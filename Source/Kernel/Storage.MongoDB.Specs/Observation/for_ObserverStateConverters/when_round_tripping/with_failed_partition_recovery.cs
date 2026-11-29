@@ -29,11 +29,7 @@ public class with_failed_partition_recovery : Specification
         };
     }
 
-    void Because()
-    {
-        var joined = new ObserverStateWithFailedPartitions { Id = "observer", FailedPartitions = [_expected] };
-        _restored = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(joined.ToBson()).ToKernel().FailedPartitions.Single();
-    }
+    void Because() => _restored = BsonSerializer.Deserialize<FailedPartition>(_expected.ToBson());
 
     [Fact] void should_keep_the_exact_cursor_and_replay_boundary() => _restored.RecoveryCursor.ShouldEqual(_expected.RecoveryCursor);
     [Fact] void should_keep_the_whole_recovery_owner() => _restored.RecoveryOwner.ShouldEqual(_expected.RecoveryOwner);

@@ -21,6 +21,8 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
 
     IMongoCollection<ObserverPartitionCounts> _handledCountsCollection => namespaceDatabase.GetCollection<ObserverPartitionCounts>(WellKnownCollectionNames.ObserverHandledCounts);
 
+    IMongoCollection<FailedPartition> _failedPartitionsCollection => namespaceDatabase.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions);
+
     /// <inheritdoc/>
     public ISubject<IEnumerable<Chronicle.Storage.Observation.ObserverState>> ObserveAll() =>
         Subject.Create<IEnumerable<Chronicle.Storage.Observation.ObserverState>>(
@@ -33,7 +35,7 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
         var state = await _collection
             .Aggregate()
             .Match(_ => _.Id == observerId)
-            .JoinWithFailedPartitions()
+            .JoinWithFailedPartitionCount(_failedPartitionsCollection)
             .FirstOrDefaultAsync().ConfigureAwait(false);
 
         if (state is null)
@@ -52,7 +54,7 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
     /// <inheritdoc/>
     public async Task<IEnumerable<Chronicle.Storage.Observation.ObserverState>> GetAll()
     {
-        var aggregation = _collection.Aggregate().JoinWithFailedPartitions();
+        var aggregation = _collection.Aggregate().JoinWithFailedPartitionCount(_failedPartitionsCollection);
         var cursor = await aggregation.ToCursorAsync();
         return (await cursor.ToListAsync()).ToKernel();
     }

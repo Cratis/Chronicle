@@ -13,7 +13,6 @@ public class when_round_tripping_partition_claims : Specification
     KernelObserverState _state;
     KernelObserverState _result;
     KernelObserverState _legacy;
-    KernelObserverState _withFailedPartitions;
 
     void Establish() => _state = KernelObserverState.Empty with
     {
@@ -31,7 +30,6 @@ public class when_round_tripping_partition_claims : Specification
     {
         var document = _state.ToMongoDB().ToBsonDocument();
         _result = BsonSerializer.Deserialize<ObserverState>(document).ToKernel();
-        _withFailedPartitions = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(document).ToKernel();
         _legacy = BsonSerializer.Deserialize<ObserverState>((KernelObserverState.Empty with { Identifier = "legacy" }).ToMongoDB().ToBsonDocument()).ToKernel();
     }
 
@@ -47,9 +45,6 @@ public class when_round_tripping_partition_claims : Specification
     [Fact] void should_keep_the_wide_resume_position() => _result.ObserverWideClaim.ResumePosition.ShouldEqual(_state.ObserverWideClaim.ResumePosition);
     [Fact] void should_keep_empty_wide_pending_work() => _result.ObserverWideClaim.PendingWork.ShouldBeEmpty();
     [Fact] void should_keep_the_revision() => _result.OwnershipRevision.ShouldEqual(new OwnershipRevision(7));
-    [Fact] void should_map_claims_with_failed_partitions() => _withFailedPartitions.PartitionClaims.Count().ShouldEqual(2);
-    [Fact] void should_map_wide_claims_with_failed_partitions() => _withFailedPartitions.ObserverWideClaim.Job.ShouldEqual(_state.ObserverWideClaim.Job);
-    [Fact] void should_map_revision_with_failed_partitions() => _withFailedPartitions.OwnershipRevision.ShouldEqual(new OwnershipRevision(7));
     [Fact] void should_keep_legacy_claims_null() => _legacy.PartitionClaims.ShouldBeNull();
     [Fact] void should_keep_legacy_wide_claim_null() => _legacy.ObserverWideClaim.ShouldBeNull();
     [Fact] void should_keep_legacy_revision_null() => _legacy.OwnershipRevision.ShouldBeNull();

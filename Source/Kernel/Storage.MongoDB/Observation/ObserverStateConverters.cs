@@ -86,45 +86,6 @@ public static class ObserverStateConverters
         };
 
     /// <summary>
-    /// Converts a MongoDB representation of an observer state with failed partitions to its kernel representation.
-    /// </summary>
-    /// <param name="state">The MongoDB observer state.</param>
-    /// <returns>The kernel representation of the observer state.</returns>
-    public static Chronicle.Storage.Observation.ObserverState ToKernel(this ObserverStateWithFailedPartitions state) =>
-        new(
-            state.Id,
-            state.LastHandledEventSequenceNumber,
-            state.RunningState,
-            state.ReplayingPartitions.ToHashSet(),
-            state.CatchingUpPartitions.ToHashSet(),
-            state.FailedPartitions,
-            state.FailedPartitions.Count(),
-            state.IsReplaying,
-            state.SubscribesToAllEvents)
-        {
-            Owner = state.Owner,
-            PartitionClaims = state.PartitionClaims,
-            ObserverWideClaim = state.ObserverWideClaim,
-            OwnershipRevision = state.OwnershipRevision,
-            TypeSetControl = state.TypeSetControl,
-            Initialization = state.Initialization,
-            DeliveryFences = state.DeliveryFences,
-            AlertLifecycleId = state.AlertLifecycleId,
-            AlertRevision = state.AlertRevision,
-            AlertDisposition = state.AlertDisposition,
-            QuarantineEpisodeId = state.QuarantineEpisodeId,
-            WebhookProbe = state.WebhookProbe,
-            DurableSubscription = state.DurableSubscription,
-            NextEventSequenceNumber = state.NextEventSequenceNumber,
-            TailEventSequenceNumber = state.TailEventSequenceNumber,
-            InFlightPartitions = state.InFlightPartitions.ToHashSet(),
-            HandledEventCount = state.HandledEventCount,
-            HandledEventCountPerEventType = state.HandledEventCountPerEventType.ToDictionary(
-                kvp => (Concepts.Events.EventTypeId)kvp.Key,
-                kvp => (Concepts.Events.EventCount)kvp.Value)
-        };
-
-    /// <summary>
     /// Converts a collection of MongoDB representations of observer states to their kernel representations.
     /// </summary>
     /// <param name="states">The MongoDB observer states.</param>

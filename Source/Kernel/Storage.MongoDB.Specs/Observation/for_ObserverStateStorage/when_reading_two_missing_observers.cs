@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using MongoDB.Driver;
 
@@ -24,6 +25,8 @@ public class when_reading_two_missing_observers(MongoDBFixture fixture) : Specif
         var database = _client.GetDatabase(_databaseName);
         var namespaceDatabase = Substitute.For<IEventStoreNamespaceDatabase>();
         namespaceDatabase.GetObserverStateCollection().Returns(database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers));
+        namespaceDatabase.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions)
+            .Returns(database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions));
         _storage = new ObserverStateStorage(namespaceDatabase);
     }
 
