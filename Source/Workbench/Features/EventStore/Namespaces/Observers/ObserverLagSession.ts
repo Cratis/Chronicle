@@ -36,7 +36,8 @@ export interface ObserverLagSessionOptions {
  * (attaching, a selection, the viewport, the page being shown, the poll, an expiry) only marks the session dirty and asks
  * for a pump. The pump does nothing while the session is detached or the page hidden, never runs batches closer together
  * than the minimum interval, and after each run sets exactly one timer for whatever comes next: the poll, the nearest
- * measurement expiry or the clock. It can be attached, detached and attached again, as React does in strict mode, and each
+ * measurement expiry, the clock or the next rate-limited batch of an unfinished rotation. It can be attached, detached
+ * and attached again, as React does in strict mode, and each
  * attach starts a fresh controller, so nothing read before a detach is shown after it. What is on screen and what is
  * selected outlive an attach, because the cells report themselves before the view that owns the session attaches it.
  */
@@ -49,7 +50,6 @@ export class ObserverLagSession {
     private timer: ReturnType<typeof setTimeout> | undefined;
     private armedFor = Number.POSITIVE_INFINITY;
     private dirty = false;
-    private selectionDirty = false;
     private lastBatchAt = Number.NEGATIVE_INFINITY;
     private nextPollAt = 0;
     private nextClockAt = 0;
@@ -79,11 +79,15 @@ export class ObserverLagSession {
     attach() {
         if (this.controller) return;
 
-        const controller = new ObserverLagController({ reader: this.options.reader, onChange: () => this.measurementArrived() });
+        const controller = new ObserverLagController({
+            reader: this.options.reader,
+            onChange: () => this.measurementArrived(),
+            onReadSettled: () => this.schedule()
+        });
         this.controller = controller;
         this.visible.forEach(target => controller.setVisible(target, true));
         controller.setPaused(this.isHidden);
-        this.selectionDirty = true;
+        controller.setSelection(this.selected);
         this.detachFromPage = this.options.visibility.subscribe(() => this.pageVisibilityChanged());
         this.request();
     }
@@ -103,7 +107,7 @@ export class ObserverLagSession {
     select(target: ObserverLagTarget | undefined) {
         if (this.keyOf(target) === this.keyOf(this.selected)) return;
         this.selected = target;
-        this.selectionDirty = true;
+        this.controller?.setSelection(target);
         this.request();
     }
 
@@ -143,7 +147,6 @@ export class ObserverLagSession {
     private measurementArrived() {
         this.now = Date.now();
         this.options.onChange();
-        this.schedule();
     }
 
     private disarm() {
@@ -165,7 +168,7 @@ export class ObserverLagSession {
         }
 
         const due = [this.nextPollAt, this.nextClockAt];
-        if (this.dirty) due.push(this.lastBatchAt + minBatchIntervalMs);
+        if (this.wantsBatch(this.controller)) due.push(this.lastBatchAt + minBatchIntervalMs);
 
         const expiry = this.controller.nextExpiryAfter(this.now);
         if (expiry !== undefined) due.push(expiry + 1);
@@ -178,6 +181,10 @@ export class ObserverLagSession {
         this.timer = setTimeout(() => this.pump(), boundedDelay([wake], Date.now()));
     }
 
+    private wantsBatch(controller: ObserverLagController) {
+        return this.dirty || controller.needsBatch;
+    }
+
     private pump() {
         this.timer = undefined;
         this.armedFor = Number.POSITIVE_INFINITY;
@@ -185,12 +192,10 @@ export class ObserverLagSession {
         if (!controller || this.isHidden) return;
 
         this.now = Date.now();
-        const batchDue = this.dirty && this.now >= this.lastBatchAt + minBatchIntervalMs;
+        const batchDue = this.wantsBatch(controller) && this.now >= this.lastBatchAt + minBatchIntervalMs;
         if (batchDue || this.now >= this.nextPollAt) {
-            controller.refresh(this.selectionDirty ? { target: this.selected } : undefined);
-            this.selectionDirty = false;
+            if (controller.refresh()) this.lastBatchAt = this.now;
             this.dirty = false;
-            this.lastBatchAt = this.now;
             this.nextPollAt = this.now + refreshIntervalMs;
         }
         if (this.now >= this.nextClockAt) this.nextClockAt = this.now + clockIntervalMs;

@@ -21,7 +21,10 @@ export interface ObserverLagControllerOptions {
     /** Called when a measurement arrived and what is shown may have changed. */
     onChange: () => void;
 
-    /** The most observers read in one cycle, including the selected observer. */
+    /** Called after a reader slot is freed, even if the measurement was discarded. */
+    onReadSettled?: () => void;
+
+    /** The most observers read in one rate-limited batch, including the selected observer. */
     maxPerCycle?: number;
 
     /** The most reads outstanding at once, aborted ones included until they settle. */
@@ -35,6 +38,24 @@ export interface ObserverLagControllerOptions {
 export const observerLagKey = (target: ObserverLagTarget) =>
     JSON.stringify([target.eventStore, target.namespace, target.eventSequenceId, target.observerId]);
 
+interface RotationState {
+    visible: ReadonlyMap<string, ObserverLagTarget>;
+    selectedKey: string | undefined;
+    readInCycle: ReadonlySet<string>;
+    inFlight: ReadonlyMap<string, AbortController>;
+}
+
+/** Selection first, then viewport order. Budget and reader slots limit starts, not membership in the rotation. */
+function nextReads(state: RotationState, capacity: number): string[] {
+    if (capacity <= 0) return [];
+
+    const wanted = new Set<string>();
+    if (state.selectedKey) wanted.add(state.selectedKey);
+    for (const key of state.visible.keys()) wanted.add(key);
+
+    return [...wanted].filter(key => !state.readInCycle.has(key) && !state.inFlight.has(key)).slice(0, capacity);
+}
+
 /**
  * Reads the sampled lag of the observers a view shows, a bounded number at a time. It is created per mounted view and
  * disposed with it; a read that finishes after that, or for an observer no longer shown, is discarded.
@@ -42,34 +63,46 @@ export const observerLagKey = (target: ObserverLagTarget) =>
 export class ObserverLagController {
     private readonly reader: ObserverLagReader;
     private readonly onChange: () => void;
-    private readonly maxPerCycle: number;
+    private readonly onReadSettled: (() => void) | undefined;
+    private readonly maxPerBatch: number;
     private readonly maxOutstanding: number;
     private readonly maxEntries: number;
 
     private readonly cache = new Map<string, ObserverLag | undefined>();
-    private readonly targets = new Map<string, ObserverLagTarget>();
-    private readonly visible = new Set<string>();
+    private readonly visible = new Map<string, ObserverLagTarget>();
     private readonly inFlight = new Map<string, AbortController>();
-    private readonly readInCycle = new Set<string>();
-    private queue: string[] = [];
-    private selectedKey: string | undefined;
-    private outstanding = 0;
-    private cursor = 0;
-    private generation = 0;
+    private rotation: Set<string> | undefined;
+    private selected: ObserverLagTarget | undefined;
+    private remainingInBatch = 0;
     private paused = false;
     private disposed = false;
 
     constructor(options: ObserverLagControllerOptions) {
         this.reader = options.reader;
         this.onChange = options.onChange;
-        this.maxPerCycle = options.maxPerCycle ?? 20;
+        this.onReadSettled = options.onReadSettled;
+        this.maxPerBatch = options.maxPerCycle ?? 20;
         this.maxOutstanding = options.maxOutstanding ?? 4;
         this.maxEntries = options.maxEntries ?? 200;
     }
 
-    /** True while reads are queued or outstanding, so a new cycle does not overlap. */
+    /** True while a reader slot is occupied. */
     get isBusy() {
-        return this.queue.length > 0 || this.outstanding > 0;
+        return this.inFlight.size > 0;
+    }
+
+    /** The rotation has more work, exhausted this batch, and can use a new batch as soon as it is due. */
+    get needsBatch() {
+        if (this.paused || this.remainingInBatch !== 0) return false;
+        return this.plannedReads(this.freeSlots).length > 0;
+    }
+
+    private get freeSlots() {
+        return this.maxOutstanding - this.inFlight.size;
+    }
+
+    private get selectedKey() {
+        return this.selected ? observerLagKey(this.selected) : undefined;
     }
 
     /** The last measurement read for the target, or undefined when none has been, or the read failed. */
@@ -85,25 +118,26 @@ export class ObserverLagController {
     /** Records that a target scrolled into or out of view. Starts nothing; call {@link refresh}. */
     setVisible(target: ObserverLagTarget, isVisible: boolean) {
         const key = observerLagKey(target);
-        if (isVisible) {
-            this.visible.add(key);
-            this.targets.set(key, target);
-        } else {
-            this.visible.delete(key);
-            if (key !== this.selectedKey) this.targets.delete(key);
-        }
+        if (isVisible) this.visible.set(key, target);
+        else this.visible.delete(key);
     }
 
-    /** Selects the target the detail shows, or none. It is read ahead of everything else. */
+    /** Selects the target the detail shows, starting it ahead of other work when a slot is available. */
     select(target: ObserverLagTarget | undefined) {
+        this.setSelection(target);
+        if (!target) return;
+
+        if (this.rotation) this.pump();
+        else this.refresh();
+    }
+
+    /** Records selection before completions can refill reader slots; opens no new batch. */
+    setSelection(target: ObserverLagTarget | undefined) {
         if (this.disposed) return;
 
-        this.applySelection(target);
-        if (!this.selectedKey) return;
-
-        this.beginCycleWhenIdle();
-        this.prioritise(this.selectedKey);
-        this.pump();
+        const previous = this.selectedKey;
+        this.selected = target;
+        if (previous && !this.isWanted(previous)) this.inFlight.get(previous)?.abort();
     }
 
     /** Stops reading while the page is hidden. Resuming starts nothing; the owner asks for a refresh when it wants one. */
@@ -111,27 +145,22 @@ export class ObserverLagController {
         if (this.paused === paused || this.disposed) return;
         this.paused = paused;
         if (paused) {
-            this.queue = [];
+            this.rotation = undefined;
+            this.remainingInBatch = 0;
             this.inFlight.forEach(controller => controller.abort());
         }
     }
 
-    /**
-     * Applies an optional selection change and queues the selected and visible targets before starting any reads.
-     * A new cycle queues the next slice of visible targets. Each target in the slice that stays visible is read once.
-     * An active cycle only reprioritizes queued reads or adds unread targets within the remaining budget.
-     */
-    refresh(selection?: { target: ObserverLagTarget | undefined }) {
-        if (this.disposed || this.paused) return;
+    /** Runs work at a rate-limited tick. Returns whether this opened a batch, possibly within an existing rotation. */
+    refresh(selection?: { target: ObserverLagTarget | undefined }): boolean {
+        if (this.disposed || this.paused) return false;
 
-        if (selection) this.applySelection(selection.target);
-        if (this.beginCycleWhenIdle()) {
-            if (this.selectedKey) this.enqueue(this.selectedKey);
-            this.enqueueNextVisible();
-        } else {
-            this.enqueueUnread(selection?.target);
-        }
+        if (selection) this.setSelection(selection.target);
+        this.rotation ??= new Set();
+        const openBatch = this.needsBatch;
+        if (openBatch) this.remainingInBatch = this.maxPerBatch;
         this.pump();
+        return openBatch;
     }
 
     /** The measurement expiries not yet passed, earliest first, so a view can wake when one stops describing the observer. */
@@ -145,113 +174,59 @@ export class ObserverLagController {
     /** Aborts what is outstanding and forgets everything; nothing that finishes afterwards is kept. */
     dispose() {
         this.disposed = true;
-        this.generation++;
-        this.queue = [];
+        this.rotation = undefined;
         this.inFlight.forEach(controller => controller.abort());
         this.cache.clear();
-        this.targets.clear();
         this.visible.clear();
-    }
-
-    private applySelection(target: ObserverLagTarget | undefined) {
-        const previous = this.selectedKey;
-        const selectedKey = target && observerLagKey(target);
-        this.selectedKey = selectedKey;
-        if (this.isLeftBehind(previous)) {
-            this.targets.delete(previous);
-            this.inFlight.get(previous)?.abort();
-        }
-        if (target && selectedKey) this.targets.set(selectedKey, target);
-    }
-
-    /** Starts a new budget when nothing is queued or outstanding. Returns whether it did. */
-    private beginCycleWhenIdle() {
-        if (this.isBusy) return false;
-        this.readInCycle.clear();
-        return true;
-    }
-
-    private get hasCycleRoom() {
-        return this.readInCycle.size + this.queue.length < this.maxPerCycle;
-    }
-
-    private enqueue(key: string) {
-        if (this.readInCycle.has(key) || this.queue.includes(key)) return;
-        if (this.hasCycleRoom) this.queue.push(key);
-    }
-
-    /** Moves the selection to the front without dropping any other queued read. */
-    private prioritise(key: string) {
-        this.enqueue(key);
-        const index = this.queue.indexOf(key);
-        if (index <= 0) return;
-        this.queue.splice(index, 1);
-        this.queue.unshift(key);
-    }
-
-    /** Counts the cursor against the whole viewport so selecting a visible row never shifts the rotation. */
-    private enqueueNextVisible() {
-        const visible = [...this.visible];
-        for (let visited = 0; visited < visible.length && this.hasCycleRoom; visited++) {
-            const index = this.cursor % visible.length;
-            this.cursor = (index + 1) % visible.length;
-            const key = visible[index];
-            if (key !== this.selectedKey) this.enqueue(key);
-        }
-    }
-
-    private enqueueUnread(newSelection: ObserverLagTarget | undefined) {
-        const selected = this.selectedKey;
-        if (selected) {
-            const needsPriority = newSelection !== undefined || !this.cache.has(selected);
-            if (needsPriority) this.prioritise(selected);
-        }
-        [...this.visible].filter(key => key !== selected && !this.cache.has(key)).forEach(key => this.enqueue(key));
-    }
-
-    private get hasCapacity() {
-        return !this.paused && !this.disposed && this.outstanding < this.maxOutstanding;
-    }
-
-    private isLeftBehind(previous: string | undefined): previous is string {
-        return previous !== undefined && previous !== this.selectedKey && !this.visible.has(previous);
+        this.selected = undefined;
     }
 
     private isWanted(key: string) {
         return key === this.selectedKey || this.visible.has(key);
     }
 
-    private pump() {
-        // Work for something no longer on screen is dropped before it costs a request.
-        this.queue = this.queue.filter(key => this.isWanted(key));
-        while (this.hasCapacity && this.queue.length > 0) {
-            const key = this.queue.shift()!;
-            if (this.canStart(key)) this.start(key);
-        }
+    private plannedReads(capacity: number) {
+        if (!this.rotation) return [];
+
+        return nextReads({
+            visible: this.visible,
+            selectedKey: this.selectedKey,
+            readInCycle: this.rotation,
+            inFlight: this.inFlight
+        }, capacity);
     }
 
-    private canStart(key: string) {
-        return !this.inFlight.has(key) && this.targets.has(key);
+    private pump() {
+        if (!this.rotation || this.paused) return;
+
+        const capacity = Math.min(this.freeSlots, this.remainingInBatch);
+        for (const key of this.plannedReads(capacity)) {
+            this.rotation.add(key);
+            this.remainingInBatch--;
+            this.start(key);
+        }
+        if (this.isBusy || this.plannedReads(1).length > 0) return;
+
+        this.rotation = undefined;
+        this.remainingInBatch = 0;
     }
 
     private start(key: string) {
+        const target = key === this.selectedKey ? this.selected! : this.visible.get(key)!;
         const controller = new AbortController();
-        const generation = this.generation;
         this.inFlight.set(key, controller);
-        this.readInCycle.add(key);
-        this.outstanding++;
 
-        // Outstanding is released only when the read settles, so an aborted read still counts against the cap.
-        this.reader(this.targets.get(key)!, controller.signal)
+        // An aborted read still occupies its reader slot until it settles.
+        this.reader(target, controller.signal)
             .catch(() => undefined)
-            .then(lag => this.complete(key, generation, controller, lag));
+            .then(lag => this.complete(key, controller.signal, lag));
     }
 
-    private complete(key: string, generation: number, controller: AbortController, lag: ObserverLag | undefined) {
-        this.outstanding--;
-        if (this.inFlight.get(key) === controller) this.inFlight.delete(key);
+    private complete(key: string, signal: AbortSignal, lag: ObserverLag | undefined) {
+        this.inFlight.delete(key);
+        if (this.disposed) return;
 
-        if (this.isCurrent(key, generation, controller)) {
+        if (!signal.aborted && this.isWanted(key)) {
             this.cache.delete(key);
             this.cache.set(key, lag);
             this.evict(key);
@@ -259,10 +234,7 @@ export class ObserverLagController {
         }
 
         this.pump();
-    }
-
-    private isCurrent(key: string, generation: number, controller: AbortController) {
-        return generation === this.generation && !controller.signal.aborted && this.isWanted(key);
+        this.onReadSettled?.();
     }
 
     /** Keeps the cache within its cap: the least recently read go first, those not on screen before those that are. */

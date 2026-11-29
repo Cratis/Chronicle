@@ -3,7 +3,7 @@
 
 import { a_controller, target } from '../given/a_controller';
 
-describe('when an observer is selected during a full cycle', () => {
+describe('when an observer is selected before the batch has drained', () => {
     let context: a_controller;
 
     beforeEach(async () => {
@@ -14,16 +14,18 @@ describe('when an observer is selected during a full cycle', () => {
         for (let index = 0; index < context.reads.length; index++) await context.complete(index);
     });
 
-    it('should read every queued row within the cycle budget', () =>
-        context.requestedIds.should.deep.equal(Array.from({ length: 20 }, (_, index) => `o${index}`)));
+    it('should read the selection first when a slot opens without exceeding the 20-read budget', () => {
+        context.requestedIds[4].should.equal('elsewhere');
+        context.reads.length.should.equal(20);
+    });
 
-    it('should read an unqueued selection first in the next cycle', () => {
+    it('should read the remaining visible rows before repeating any reads', () => {
         context.controller.refresh();
-        context.requestedIds[20].should.equal('elsewhere');
+        context.requestedIds.slice(20).should.deep.equal(['o19', 'o20', 'o21', 'o22']);
     });
 });
 
-describe('when a queued observer is selected during a full cycle', () => {
+describe('when a visible observer is selected during a batch', () => {
     let context: a_controller;
 
     beforeEach(async () => {
