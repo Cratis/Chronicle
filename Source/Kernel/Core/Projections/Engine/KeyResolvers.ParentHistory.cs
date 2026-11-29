@@ -43,13 +43,12 @@ public partial class KeyResolvers
         while (inclusive || from > EventSequenceNumber.First)
         {
             var upTo = inclusive ? from : from - 1;
-            var history = await eventSequenceStorage.GetInstancesOfAnyInRange([source], types, from, upTo);
-            if (!history.TryGetValue(source, out var candidates) || candidates.Count == 0)
+            var candidate = await FoldParentHistorySink.ReadCandidate(eventSequenceStorage, sink, source, types, from, upTo);
+            if (candidate is null)
             {
                 break;
             }
 
-            var candidate = candidates[^1];
             var resolved = await TryResolveParentCandidate(parentProjection, eventSequenceStorage, sink, candidate);
             if (resolved.HasValue)
             {
