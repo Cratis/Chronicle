@@ -14,10 +14,13 @@ namespace Cratis.Chronicle.Concepts.Observation;
 public class FailedPartition
 {
     /// <summary>
-    /// The maximum number of attempts retained in <see cref="Attempts"/>. A partition that keeps failing beyond
-    /// this discards its oldest attempts instead of growing its document without bound.
+    /// The maximum number of historical attempts - those made before the most recent retry budget reset, at index
+    /// less than <see cref="AttemptsBeforeBudgetReset"/> - retained in <see cref="Attempts"/>. A partition that keeps
+    /// resetting its budget discards its oldest historical attempts instead of growing its document without bound.
+    /// Attempts counted against the current budget are never trimmed, so <see cref="AttemptsInCurrentBudget"/> and
+    /// the attempt the current budget started from are unaffected.
     /// </summary>
-    const int MaxAttempts = 100;
+    const int MaxRetainedHistoricalAttempts = 50;
 
     [Id(13)]
     List<FailedPartitionAttempt> _attempts = [];
@@ -139,9 +142,11 @@ public class FailedPartition
     public void AddAttempt(FailedPartitionAttempt attempt)
     {
         _attempts.Add(attempt);
-        if (_attempts.Count <= MaxAttempts) return;
 
-        _attempts.RemoveAt(0);
-        AttemptsBeforeBudgetReset = Math.Max(0, AttemptsBeforeBudgetReset - 1);
+        var excessHistoricalAttempts = AttemptsBeforeBudgetReset - MaxRetainedHistoricalAttempts;
+        if (excessHistoricalAttempts <= 0) return;
+
+        _attempts.RemoveRange(0, excessHistoricalAttempts);
+        AttemptsBeforeBudgetReset -= excessHistoricalAttempts;
     }
 }
