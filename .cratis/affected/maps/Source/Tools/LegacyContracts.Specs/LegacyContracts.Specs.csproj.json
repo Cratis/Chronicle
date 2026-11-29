@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "builtAt": "d381b3df75256956d0f4f838dfe5e3ab82d6664c",
+  "builtAt": "4d96605a7c386550b20db17e35ef2b76c851046f",
   "project": "Source/Tools/LegacyContracts.Specs/LegacyContracts.Specs.csproj",
   "granularity": "class",
   "files": [
