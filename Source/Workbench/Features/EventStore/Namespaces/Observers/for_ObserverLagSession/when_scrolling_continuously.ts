@@ -4,34 +4,29 @@
 import { vi } from 'vitest';
 import { a_session, target } from './given/a_session';
 
-describe('when the viewport keeps changing faster than any wake is due', () => {
+describe('when the viewport keeps changing before a measurement expires', () => {
     let context: a_session;
-    let readsBeforePoll: number;
-    let changesBeforeExpiry: number;
+    const validityMs = 2_001;
 
     beforeEach(async () => {
         context = new a_session();
-        context.validityMs = 40_000;
-        context.session.setVisible(target('a'), true);
+        context.validityMs = validityMs;
+        context.session.setVisible(target('measured'), true);
         context.session.attach();
-        await vi.advanceTimersByTimeAsync(300);
-        context.reads.length = 0;
-        // Scroll every 100 ms: each update re-schedules, and must never push the armed wake later.
-        for (let elapsed = 0; elapsed < 29_000; elapsed += 100) {
-            context.session.setVisible(target(`row${elapsed}`), true);
-            context.session.setVisible(target(`row${elapsed}`), false);
-            await vi.advanceTimersByTimeAsync(100);
-        }
-        readsBeforePoll = context.reads.length;
-        changesBeforeExpiry = context.changes;
-        for (let elapsed = 0; elapsed < 14_000; elapsed += 100) {
-            context.session.setVisible(target(`late${elapsed}`), true);
-            context.session.setVisible(target(`late${elapsed}`), false);
-            await vi.advanceTimersByTimeAsync(100);
-        }
+        await context.settle();
+        context.session.setVisible(target('measured'), false);
     });
     afterEach(() => context.dispose());
 
-    it('should still fire the poll on time', () => (context.reads.length - readsBeforePoll).should.be.greaterThan(0));
-    it('should still wake for the expiry on time', () => context.changes.should.be.greaterThan(changesBeforeExpiry));
+    it('should wake just after the cached measurement expires, between batch and clock wakes', async () => {
+        const expiresAt = Date.now() + validityMs;
+        for (let elapsed = 0; elapsed < 2_000; elapsed += 100) {
+            context.session.setVisible(target('passing'), true);
+            context.session.setVisible(target('passing'), false);
+            await vi.advanceTimersByTimeAsync(100);
+        }
+
+        await vi.advanceTimersByTimeAsync(2);
+        context.session.now.should.equal(expiresAt + 1);
+    });
 });

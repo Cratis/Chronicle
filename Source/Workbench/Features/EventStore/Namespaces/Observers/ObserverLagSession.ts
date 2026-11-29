@@ -187,9 +187,7 @@ export class ObserverLagSession {
         this.now = Date.now();
         const batchDue = this.dirty && this.now >= this.lastBatchAt + minBatchIntervalMs;
         if (batchDue || this.now >= this.nextPollAt) {
-            // The selection is applied first so it has the first claim on free slots.
-            if (this.selectionDirty) controller.select(this.selected);
-            controller.refresh();
+            controller.refresh(this.selectionDirty ? { target: this.selected } : undefined);
             this.selectionDirty = false;
             this.dirty = false;
             this.lastBatchAt = this.now;

@@ -96,17 +96,13 @@ export class ObserverLagController {
 
     /** Selects the target the detail shows, or none. It is read ahead of everything else. */
     select(target: ObserverLagTarget | undefined) {
-        const previous = this.selectedKey;
-        this.selectedKey = target ? observerLagKey(target) : undefined;
-        if (this.isLeftBehind(previous)) {
-            this.targets.delete(previous);
-            this.inFlight.get(previous)?.abort();
-        }
-        if (!target || this.disposed) return;
+        if (this.disposed) return;
 
-        this.targets.set(this.selectedKey!, target);
+        this.applySelection(target);
+        if (!this.selectedKey) return;
+
         this.beginCycleWhenIdle();
-        this.prioritise(this.selectedKey!);
+        this.prioritise(this.selectedKey);
         this.pump();
     }
 
@@ -121,20 +117,19 @@ export class ObserverLagController {
     }
 
     /**
-     * Reads the selected target and the visible ones, rotating through the visible ones fairly. A cycle has one budget
-     * of reads that every refresh and selection until it has drained draws on, so refreshing again while it is under
-     * way adds only what is left of it.
+     * Applies an optional selection change and queues the selected and visible targets before starting any reads.
+     * A new cycle rotates across the visible targets. An active cycle shares its remaining budget across refreshes
+     * and selection changes until it drains.
      */
-    refresh() {
+    refresh(selection?: { target: ObserverLagTarget | undefined }) {
         if (this.disposed || this.paused) return;
 
-        const candidates = [...this.visible].filter(key => key !== this.selectedKey);
+        if (selection) this.applySelection(selection.target);
         if (this.beginCycleWhenIdle()) {
             if (this.selectedKey) this.enqueue(this.selectedKey);
-            this.nextCycle(candidates).forEach(key => this.enqueue(key));
+            this.enqueueNextVisible();
         } else {
-            candidates.filter(key => this.isUnread(key)).forEach(key => this.enqueue(key));
-            if (this.selectedKey && this.isUnread(this.selectedKey)) this.prioritise(this.selectedKey);
+            this.enqueueUnread(selection?.target);
         }
         this.pump();
     }
@@ -156,6 +151,17 @@ export class ObserverLagController {
         this.cache.clear();
         this.targets.clear();
         this.visible.clear();
+    }
+
+    private applySelection(target: ObserverLagTarget | undefined) {
+        const previous = this.selectedKey;
+        const selectedKey = target && observerLagKey(target);
+        this.selectedKey = selectedKey;
+        if (this.isLeftBehind(previous)) {
+            this.targets.delete(previous);
+            this.inFlight.get(previous)?.abort();
+        }
+        if (target && selectedKey) this.targets.set(selectedKey, target);
     }
 
     private isUnread(key: string) {
@@ -191,12 +197,24 @@ export class ObserverLagController {
         this.queue = [key, ...this.queue.filter(queued => queued !== key)];
     }
 
-    /** Takes the next slice of the visible targets, continuing where the last cycle stopped. */
-    private nextCycle(candidates: string[]) {
-        const count = Math.min(this.maxPerCycle - this.cycleReads, candidates.length);
-        const picks = Array.from({ length: count }, (_, offset) => candidates[(this.cursor + offset) % candidates.length]);
-        this.cursor = count === 0 ? 0 : (this.cursor + count) % candidates.length;
-        return picks;
+    /** Counts the cursor against the whole viewport so selecting a visible row never shifts the rotation. */
+    private enqueueNextVisible() {
+        const visible = [...this.visible];
+        for (let visited = 0; visited < visible.length && this.cycleReads < this.maxPerCycle; visited++) {
+            const index = this.cursor % visible.length;
+            this.cursor = (index + 1) % visible.length;
+            const key = visible[index];
+            if (key !== this.selectedKey) this.enqueue(key);
+        }
+    }
+
+    private enqueueUnread(newSelection: ObserverLagTarget | undefined) {
+        const selected = this.selectedKey;
+        if (selected) {
+            const needsPriority = newSelection !== undefined || this.isUnread(selected);
+            if (needsPriority) this.prioritise(selected);
+        }
+        [...this.visible].filter(key => key !== selected && this.isUnread(key)).forEach(key => this.enqueue(key));
     }
 
     private get hasCapacity() {
