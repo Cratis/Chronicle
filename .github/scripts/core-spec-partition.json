@@ -282,6 +282,14 @@
             "weight": 0.0005180354105902306
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_ObserverLag.",
+            "weight": 0.0005180354105902306
+        },
+        {
+            "prefix": "Cratis.Chronicle.Observation.for_ObserverLagTracker.",
+            "weight": 0.0005180354105902306
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_ObserverMetrics.",
             "weight": 0.0008340370110502713
         },
