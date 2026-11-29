@@ -201,7 +201,6 @@ export class ObserverLagController {
 
         const capacity = Math.min(this.freeSlots, this.remainingInBatch);
         for (const key of this.plannedReads(capacity)) {
-            this.rotation.add(key);
             this.remainingInBatch--;
             this.start(key);
         }
@@ -227,6 +226,7 @@ export class ObserverLagController {
         if (this.disposed) return;
 
         if (!signal.aborted && this.isWanted(key)) {
+            this.rotation?.add(key);
             this.cache.delete(key);
             this.cache.set(key, lag);
             this.evict(key);

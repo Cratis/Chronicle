@@ -2,13 +2,14 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 import { vi } from 'vitest';
+import { ObserverLag } from 'Features/Observation';
 import { ObserverLagSession } from '../../ObserverLagSession';
 import { target } from './a_session';
 
 interface Read {
     id: string;
     allowed: boolean;
-    finish: () => void;
+    finish: (sample: ObserverLag) => void;
 }
 
 /** Tracks what the view actually wanted at each request, without inspecting the controller. */
@@ -23,7 +24,7 @@ export class a_deferred_viewport {
         reader: readTarget => new Promise(resolve => {
             const id = readTarget.observerId;
             const allowed = this.visible.has(id) || id === this.selected;
-            const read = { id, allowed, finish: () => resolve(undefined) };
+            const read = { id, allowed, finish: resolve };
             this.pending.add(read);
             this.reads.push(read);
         })
@@ -47,9 +48,11 @@ export class a_deferred_viewport {
 
     async finish(read: Read) {
         this.pending.delete(read);
-        read.finish();
+        const sample = new ObserverLag();
+        read.finish(sample);
         await Promise.resolve();
         await Promise.resolve();
+        return this.session.lagFor(target(read.id)) === sample;
     }
 
     dispose() {
