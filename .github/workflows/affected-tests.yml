@@ -43,6 +43,7 @@ jobs:
   affected-tests:
     permissions:
       contents: write
+      packages: read
     uses: Cratis/Workflows/.github/workflows/affected-tests.yml@main
     with:
       cli-version: 3.154.0
