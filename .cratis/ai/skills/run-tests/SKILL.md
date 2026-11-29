@@ -256,6 +256,19 @@ speculative alternative grammars.
 | Hang timeout | `--blame-hang --blame-hang-timeout 5min --blame-hang-dump-type mini` | `--hangdump --hangdump-timeout 5min --hangdump-type Mini` |
 | Code coverage | `--collect "Code Coverage"` | `--coverage` |
 
+Always set the dump type explicitly, to `mini` or `none`. These switches turn on
+dump collection even when used alone, and the default dump type is **full**, a
+whole-process memory dump of several GB per hung run: `--blame-hang`,
+`--blame-hang-timeout`, `--blame-crash`, `--hangdump`, `--hangdump-timeout`,
+`--crashdump`. For example `--blame-hang-timeout 90s` without
+`--blame-hang-dump-type` writes a full dump. This applies to ad-hoc helper
+scripts too, not only to commands you recommend.
+
+When a script or command can produce dumps, send results to a temporary
+directory (`--results-directory "$(mktemp -d)"`) or delete `TestResults/**/*.dmp`
+after reading the stack, so dumps never accumulate in the repository tree or in
+worktrees.
+
 MTP report, dump, and coverage flags require their corresponding registered
 extensions (`TrxReport`, `CrashDump`, `HangDump`, or `CodeCoverage`). Some
 framework SDKs bundle common extensions; if a flag is unrecognized, inspect

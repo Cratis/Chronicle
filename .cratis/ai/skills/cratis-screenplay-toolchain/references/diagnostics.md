@@ -60,6 +60,7 @@ then STAGE (V5 admission). Tool differences: `../SKILL.md` ("Tool versions and t
 | PLAY0455 | quoted import glob matches no file | fix the glob |
 | PLAY0196/0197/0198 | unknown query/screen; ambiguous bare name | declare or qualify `Slice.Name` |
 | PLAY1142 | a projection mapping, AutoMap or reducer copies a `secret` concept into a read model (Screenplay 6.28.0+) | leave it out or map a non-secret derived value |
+| PLAY1167 | an `agents` block exposes more than 20 distinct operations; arguments `count` and `recommendedMaximum` give the decimal counts; compilation still succeeds | expose a smaller, focused allowlist; see [agent exposure](agent-exposure.md) |
 
 ## Source reference and identifier checks
 
@@ -282,6 +283,8 @@ migration. Preview every repair; legal notes never move automatically.
 
 | Code | Severity | Meaning / fix |
 | --- | --- | --- |
+| PLAY1148 | E | Invalid tag expectation: only `then` events accept literal `tag` or a single childless `no tags`; never combine them. See [then-event tags](../../cratis-screenplay-specifications/references/event-tags.md) (Requires Screenplay 6.31.0, ESM v55) |
+| PLAY1166 | E | Invalid action presentation: `presentation` hints need a plain action with explicit `for item`; keys unique and nonempty, `placement` nonempty. Add `for item`, use a plain action or remove the hint. See [advisory row-menu placement](../../cratis-screenplay-ui-composition/references/action-subjects.md#advisory-row-menu-placement) |
 | PLAY0558 | E | Module/feature/slice/command/read-model/reaction documentation must be one nonempty fenced Markdown block; remove repeats or fix the fence. Events retain PLAY0477. |
 | PLAY0559 | W | Conflicting module/feature documentation across files; first wins. Choose one owning text; identical copies are accepted. |
 | PLAY0572 | E | Malformed/unknown persona caller or body lines; use a declared top-level persona with no body. |
@@ -366,7 +369,7 @@ Requires a Screenplay release that carries design systems (next minor after 6.2.
 
 ## Provided values (PLAY1119-PLAY1129)
 
-`provide` needs Screenplay 6.25.0. Fix by changing the model; PLAY0268 reports executing it.
+`provide` needs Screenplay 6.25.0. Fix by changing the model; a `file` or inline-code source needs ESM v57; older models refuse it with PLAY0268.
 
 | Code | Fix |
 | --- | --- |
@@ -389,7 +392,9 @@ Requires Screenplay 6.26.0. Errors fix the line; warnings leave the gate closed,
 | PLAY1137 | break the `with` cycle |
 | PLAY1138 | W: provide the value at or above the gate, or change the condition |
 | PLAY1139 | W: align the audiences of invoker and command, or accept the refusal; `when` is skipped, reactions are never gated |
-| PLAY1140, PLAY1141 | an `available for`/`with` line holds names, `and`, `or` and balanced parentheses only |
+| PLAY1140, PLAY1141 | an `available for`/`with` line holds names, `and`, `or`, `not` and balanced parentheses only |
+| PLAY1171 | `not` applies to one audience name: not on a group, another `not`, nothing, or an availability in `with`; a negated audience is ESM v58; `PLAY1139` skips a gate containing `not` |
+| PLAY1172 | W: a screen `action`/`data` gate is broader than the bound command or query; narrow it or remove it (element gates are ESM v59) |
 
 See `../../cratis-screenplay-availability/SKILL.md`.
 
@@ -606,7 +611,10 @@ or V4 execution. Run the CLI or MCP for those verdicts.
 | PLAY0816 | a specification states `then invokes <Command>`, but no reaction declared in its own slice invokes that command; a specification runs its own slice only, so the invocation can never be made |
 | PLAY0286 | spec value is not a member of the enum |
 | PLAY0287 | producer/capture/spec assigns a field the event lacks |
-| PLAY0291-0294 | bad single-line JSON / unknown key / wrong shape / duplicate key |
+| PLAY0291 | Malformed structured value; check the inline object or list, or the indented block's syntax and indentation |
+| PLAY0292 | Unknown member; use a member declared by the target type |
+| PLAY0293 | Incompatible shape; match the structured value to the declared target type |
+| PLAY0294 | Duplicate member; declare each member only once in the object |
 
 ## Batches, described handlers, text rules and protected reads
 
@@ -736,13 +744,13 @@ Publication STAGE-ESM-032, foreign facts/event captures 033, claim-reading/opaqu
 | STAGE-ESM-004 / 006 / 013 | a `StateChange` without commands; `produces` that cannot render (expression/enum conditions, literal or computed mappings, duplicate tags); event-context value other than `$context.occurred` (reactions: `$context.causedBy.*`, `$context.eventSourceId`) |
 | STAGE-ESM-005 / 015 | code rule or code validation bodies; authorization Stage cannot render exactly (role-claim URIs, nested or unresolved opaque policies, opaque-policy subjects that are not text, Uuid, Date or DateTime). Role-only, authenticated, opaque pure policies and Uuid/Date/DateTime/text claim targets render |
 | STAGE-ESM-007 / 009 / 010 / 017 | projection shape (one projection or reducer per read model, affected-instance key, unsupported query shapes, keys, unsupported `all` mappings, event-context values) |
-| STAGE-ESM-011 | specification shape not rendered (`when append` outside the single-hop reaction subset, command specifications that cascade into reactions, composite values, an unauthenticated caller carrying roles or claims, generated fixtures that do not match their strategy shape or concept rules). Command scenarios and single-hop reaction appends render |
+| STAGE-ESM-011 | specification shape not rendered (`when append` outside the single-hop reaction subset, command specifications that cascade into reactions, collection-valued members on an object or inside list elements, an unauthenticated caller carrying roles or claims, generated fixtures that do not match their strategy shape or concept rules). Command scenarios, single-hop reaction appends and the supported subset of structured values (nested scalar objects and lists of objects) render |
 | STAGE-ESM-014 | constraint shape (multi-claim in one command, optional or composite targets) |
 | STAGE-ESM-019/022 | reducer or opaque pure policy body outside the pure allowlist; a `generate rule` body that does not compile or warns (019) or shadows a type or namespace (022) |
 | STAGE-ESM-024 | interval, schedule, application, startup and shutdown triggers, opaque reaction bodies, captures, Translate, clock/trigger/capture specifications |
 | STAGE-ESM-020 | a body the model requires, including a `generate rule` attachment, is missing or changed (content hash check); blocks publication |
 | STAGE-ESM-039 | unsupported refusal branch conditions/routes/mappings, same-event multi-trigger refusal groups, localized `$refusal.message` or ambiguous multi-constraint `$refusal.constraint` |
-| STAGE-EVENT-002 / CLI-RENDER-016 | existing destination event type ids changed or unreadable; pin stored identity, never bypass with `--force` |
+| STAGE-EVENT-002 / CLI-RENDER-016 | existing destination event type ids changed or unreadable; pin stored identity, never bypass with `--force` (rule: [`operational-safety.md`](../../../rules/operational-safety.md)) |
 | STAGE-BASELINE-001–004 | whole-application warnings: changed/missing admitted event revision, unreadable baseline, unavailable or stale assessment; keep `baseline check` as the independent CI gate |
 | CLI-RENDER-017 / 018 | persisted PATH root cannot open / `--name` differs from saved application name; resolve root state, never discard identities |
 | STAGE-CRATIS-005 | a modeled artifact would render into `Customizations/` |

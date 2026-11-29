@@ -15,6 +15,8 @@ A vertical slice owns a single behavior: the command or query, the events it pro
 
 This file is the reference for *what* goes in each part of a slice. Layout, slice types, workflow, and quality gates are in [general.md](./general.md).
 
+**In an application split into module projects**, a slice lives in the module that owns its behavior and uses another module only through that module's `.Contracts` project (an interface to ask, a public event to be told), never its commands, read models or project. Never add `InternalsVisibleTo` or compile a file into another project to make it build; [application-anatomy.md](./application-anatomy.md) has the layers and why a namespace is an identity.
+
 **Model-first check.** Before changing a slice, look for it in the accepted `.play` model under the model root (opted in per `general.md` "Model first"; where `cratis-screenplay-modeling-lifecycle` is installed, run its `scripts/model-first-status.mjs` for the decision, root and drafts). If an accepted model covers it, change the model and render or gap-fill from it; never edit Stage-managed files. See Phase 0 in [application-profile.md](./application-profile.md).
 
 ## Technical stack
@@ -46,6 +48,8 @@ A single `<Slice>.cs` therefore contains ALL of: `[Command]` records with `Handl
 ```
 
 **❌ Never split by artifact type** (`Commands/`, `Handlers/`, `Events/` folders) — that is the layered structure the slice replaces.
+
+**[convention] A name does not repeat what its path already says.** A slice is named for what it does *within its feature*, so the feature's noun is not repeated: `Credentials/Adding`, `Credentials/Renaming`, `Secrets/Rotating`, not `Credentials/AddingCredentials` or `Secrets/RotatingSecrets`. Keep the noun when the feature does not name it (`Credentials/AddingLabels`, `Credentials/SyncingClients`, `Credentials/TransferringOwnership`), and never drop it into ambiguity: if two slices of a feature would end up with the same name, the nouns stay. The same holds up the tree: a module's root feature is named for what it is (`Prism.Access.Api`, not `Prism.Access.ApiCredentials` beside `Api.Credentials`), a view's query module is `Queries` inside its slice folder, and a spec is named for the unit and the behavior, not for the folders above it. The command, event and read model keep their full names (`AddCredential`, `CredentialAdded`): they are read away from the path, in the event model, the log and the proxies, where the path is gone.
 
 ## Concepts
 
@@ -90,7 +94,7 @@ The command carries input from the caller. `Handle()` is defined directly on the
 | Command-input / cross-field / pre-handler rule (incl. injected read-model/service/identity checks) | `CommandValidator<TCommand>` with `RuleFor(...)` |
 | Handler needs fetched/computed data before it can build the event | `Provide()` — acquires inputs; only short-circuits when acquisition yields nothing usable. Validators own refusals |
 | State-dependent rule that must hold **under concurrency** | Read protection `On`: the read model as a `CommandValidator<T>` constructor (or `Handle()`) parameter; a per-stream read model or `IStreamReads`/`StreamDecision` for one stream; an aggregate for a rich lifecycle. `[ProtectedDecision]` + `DecisionRead<T>` is the older per-command opt-in. Under `Off` (set explicitly, or the Arc 22 behavior) injection is a hint |
-| Uniqueness | Chronicle `[Unique]` / `IConstraint` (race-safe) — not a read-model pre-check |
+| Uniqueness (a value used once, a fact once per stream) | Chronicle `[Unique]` / `IConstraint` (race-safe) — **never** a read-model pre-check or a state read in `Provide()`/`Handle()`, which races and says nothing the kernel enforces. Elixir: `unique/2`, `unique_event_type/1` or a standalone `Constraint` module |
 | Genuinely exceptional failure (bug, missing infra) | `throw` a domain exception |
 
 **Do not throw for normal business rejection.** A thrown exception (from `Provide()` or `Handle()`) surfaces as an exception/HTTP 500, *not* a validation result. Recoverable, user-facing rejections are validation: `ValidationResult.Error(...)` via a validator or `Result<,>`. (For step-by-step business-rule placement, invoke the **cratis-arc-command-validation** skill.)
@@ -294,6 +298,10 @@ public record Author(AuthorId Id, AuthorName Name)
 }
 ```
 
+**[convention] Projections over reducers.** A read model is built by a **projection** by default (model-bound attributes, then fluent `IProjectionFor<T>`; in Elixir the `Cratis.Chronicle.Projections` DSL). Reach for a **reducer** only when a projection cannot express the transition (branching on prior state, calculations, guards) and say why in the read model's doc. A projection is declarative, so the kernel can replay, optimize and diagram it; a reducer is code you own and run.
+
+**[convention] A read model owns its artifacts.** The read model, its projection (or, by exception, reducer) and its queries live together, in the slice folder of the read model and in one file named for it, not in files named for their technical function (`Queries`, `Reducer`, `Projection`). In Elixir that is one file with the read model's module containing its projection/reducer and its queries as nested modules, the way a command and its events share a file.
+
 **[convention] No default values on `[ReadModel]` constructor parameters** — omit `= null`, `= default`, `= default!`, `= 0`, `= false`, `= ""`, `= []`. Chronicle writes the projected value on the first event, so a sentinel default is never correct and hides missing projection wiring. The only permitted defaults are enum variants that represent an explicit initial state and `[SetValue<T>]`-driven `bool` flags. Use `T?` for data genuinely absent before the relevant event fires.
 
 **[convention] Read-model boundaries & naming.** Read models are shaped for consumers and command policies, not CRUD-style aggregate DTOs. Split one when it starts mixing unrelated lifecycles — the test is coupling (state that changes for different reasons), not size. The event log is already the canonical history/audit trail, so name a model `AuditLog`/`ActivityLog` only when it genuinely is an audit surface; for curated UI projections prefer names like `Timeline`, `WorkSurface`, `Summary`, `Detail`, or `Policy`. (This is "specialization over reuse" applied to read models.)
@@ -449,6 +457,7 @@ Frontend commands run through the Cratis dialogs — never a vendor or hand-roll
 ## See also
 
 - [general.md](./general.md) — layout, slice types, workflow, quality gates.
+- [application-anatomy.md](./application-anatomy.md) — how the source tree grows from one project to modules and contracts; the slice stays the unit.
 - [concepts.md](./concepts.md) — `ConceptAs<T>` / `EventSourceId<T>` full patterns.
 - [reactors.md](./reactors.md) — reactor signatures and side-effect rules.
 - [specs.md](./specs.md) — `CommandScenario` / `EventScenario` / `ReadModelScenario` / `ReactorScenario`.
