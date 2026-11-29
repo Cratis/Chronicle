@@ -21,7 +21,7 @@ export interface ObserverLagControllerOptions {
     /** Called when a measurement arrived and what is shown may have changed. */
     onChange: () => void;
 
-    /** The most visible observers read in one cycle; the selected observer comes on top of these. */
+    /** The most observers read in one cycle, including the selected observer. */
     maxPerCycle?: number;
 
     /** The most reads outstanding at once, aborted ones included until they settle. */
@@ -50,11 +50,11 @@ export class ObserverLagController {
     private readonly targets = new Map<string, ObserverLagTarget>();
     private readonly visible = new Set<string>();
     private readonly inFlight = new Map<string, AbortController>();
+    private readonly readInCycle = new Set<string>();
     private queue: string[] = [];
     private selectedKey: string | undefined;
     private outstanding = 0;
     private cursor = 0;
-    private cycleReads = 0;
     private generation = 0;
     private paused = false;
     private disposed = false;
@@ -118,8 +118,8 @@ export class ObserverLagController {
 
     /**
      * Applies an optional selection change and queues the selected and visible targets before starting any reads.
-     * A new cycle rotates across the visible targets. An active cycle shares its remaining budget across refreshes
-     * and selection changes until it drains.
+     * A new cycle queues the next slice of visible targets. Each target in the slice that stays visible is read once.
+     * An active cycle only reprioritizes queued reads or adds unread targets within the remaining budget.
      */
     refresh(selection?: { target: ObserverLagTarget | undefined }) {
         if (this.disposed || this.paused) return;
@@ -164,43 +164,35 @@ export class ObserverLagController {
         if (target && selectedKey) this.targets.set(selectedKey, target);
     }
 
-    private isUnread(key: string) {
-        return !this.cache.has(key) && !this.inFlight.has(key) && !this.queue.includes(key);
-    }
-
     /** Starts a new budget when nothing is queued or outstanding. Returns whether it did. */
     private beginCycleWhenIdle() {
         if (this.isBusy) return false;
-        this.cycleReads = 0;
+        this.readInCycle.clear();
         return true;
     }
 
-    /** Queues a read if the cycle has budget left and it is not queued already. Returns whether the read is queued. */
+    private get hasCycleRoom() {
+        return this.readInCycle.size + this.queue.length < this.maxPerCycle;
+    }
+
     private enqueue(key: string) {
-        if (this.queue.includes(key)) return true;
-        if (this.cycleReads >= this.maxPerCycle) return false;
-        this.cycleReads++;
-        this.queue.push(key);
-        return true;
+        if (this.readInCycle.has(key) || this.queue.includes(key)) return;
+        if (this.hasCycleRoom) this.queue.push(key);
     }
 
-    /**
-     * Puts the key at the front of the queue. When the cycle has no budget left it takes the place of the last queued
-     * read instead, so a selection is never kept waiting behind rows and the cycle never reads more than its budget.
-     */
+    /** Moves the selection to the front without dropping any other queued read. */
     private prioritise(key: string) {
-        if (!this.queue.includes(key)) {
-            if (this.cycleReads < this.maxPerCycle) this.cycleReads++;
-            else if (this.queue.length > 0) this.queue.pop();
-            else return;
-        }
-        this.queue = [key, ...this.queue.filter(queued => queued !== key)];
+        this.enqueue(key);
+        const index = this.queue.indexOf(key);
+        if (index <= 0) return;
+        this.queue.splice(index, 1);
+        this.queue.unshift(key);
     }
 
     /** Counts the cursor against the whole viewport so selecting a visible row never shifts the rotation. */
     private enqueueNextVisible() {
         const visible = [...this.visible];
-        for (let visited = 0; visited < visible.length && this.cycleReads < this.maxPerCycle; visited++) {
+        for (let visited = 0; visited < visible.length && this.hasCycleRoom; visited++) {
             const index = this.cursor % visible.length;
             this.cursor = (index + 1) % visible.length;
             const key = visible[index];
@@ -211,10 +203,10 @@ export class ObserverLagController {
     private enqueueUnread(newSelection: ObserverLagTarget | undefined) {
         const selected = this.selectedKey;
         if (selected) {
-            const needsPriority = newSelection !== undefined || this.isUnread(selected);
+            const needsPriority = newSelection !== undefined || !this.cache.has(selected);
             if (needsPriority) this.prioritise(selected);
         }
-        [...this.visible].filter(key => key !== selected && this.isUnread(key)).forEach(key => this.enqueue(key));
+        [...this.visible].filter(key => key !== selected && !this.cache.has(key)).forEach(key => this.enqueue(key));
     }
 
     private get hasCapacity() {
@@ -246,6 +238,7 @@ export class ObserverLagController {
         const controller = new AbortController();
         const generation = this.generation;
         this.inFlight.set(key, controller);
+        this.readInCycle.add(key);
         this.outstanding++;
 
         // Outstanding is released only when the read settles, so an aborted read still counts against the cap.
