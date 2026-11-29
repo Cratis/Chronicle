@@ -34,10 +34,15 @@ public partial class Observer
     }
 
     /// <summary>
-    /// Withdraws the published sample, because the observer stopped being measurable or started a catch-up, until the watchdog renews it.
+    /// Withdraws the published sample until the watchdog renews it. A catch-up also discards a cached stall so it cannot return after handover.
     /// </summary>
     void InvalidateLagGauge()
     {
+        if (IsCatchingUpForLag && _lagSample.Status == ObserverLagStatus.Stalled)
+        {
+            _lagSample = ObserverLagSample.NotSampled;
+        }
+
         if (_gauge is not { } gauge || gauge.Snapshot.LagSample is null) return;
         gauge.Publish(gauge.Snapshot with { LagSample = null });
     }
