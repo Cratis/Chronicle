@@ -8,6 +8,7 @@ using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.DependencyInjection;
 using Grpc.Core;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.ReadModels;
 
@@ -15,8 +16,9 @@ namespace Cratis.Chronicle.ReadModels;
 /// Coordinates storage-wide inventory before admitting any physical read-model database.
 /// </summary>
 /// <param name="storage">The authoritative definition and sink storage.</param>
+/// <param name="logger">The logger that records why an inventory or a read check could not establish eligibility.</param>
 [Singleton]
-public class ReadModelSinkProvenance(IStorage storage) : IReadModelSinkProvenance
+public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProvenance>? logger = null) : IReadModelSinkProvenance
 {
     readonly Lock _gate = new();
     Task _pending = Task.CompletedTask;
@@ -48,6 +50,7 @@ public class ReadModelSinkProvenance(IStorage storage) : IReadModelSinkProvenanc
         }
         catch (Exception exception) when (exception is not RpcException)
         {
+            logger?.ReadEligibilityUnavailable(eventStore, @namespace, exception);
             throw Unavailable();
         }
     }
@@ -83,6 +86,8 @@ public class ReadModelSinkProvenance(IStorage storage) : IReadModelSinkProvenanc
         }
         catch (Exception exception) when (exception is not RpcException)
         {
+            // The caller only sees a refusal that reads like an access error; the cause has to be recorded here or it is lost.
+            logger?.InventoryUnavailable(eventStore, exception);
             throw Unavailable();
         }
     }
