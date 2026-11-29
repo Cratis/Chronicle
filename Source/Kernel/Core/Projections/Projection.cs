@@ -416,7 +416,8 @@ public class Projection(
 
         foreach (var @event in events)
         {
-            var keyResult = await projection.GetKeyResolverFor(@event.Context.EventType)(eventSequenceStorage, NullSink.Instance, @event);
+            var keySink = new FoldParentHistorySink(eventSequenceStorage);
+            var keyResult = await projection.GetKeyResolverFor(@event.Context.EventType)(eventSequenceStorage, keySink, @event);
             if (keyResult is not ResolvedKey resolved)
             {
                 continue;
@@ -428,7 +429,7 @@ public class Projection(
             var changeset = new Changeset<AppendedEvent, ExpandoObject>(objectComparer, @event, result.Model);
             var context = new ProjectionEventContext(key, @event, changeset, projection.GetOperationTypeFor(@event.Context.EventType), false);
             context = await initialize.Perform(projection, context);
-            await HandleEventFor(projection, context, NullSink.Instance, eventSequenceStorage);
+            await HandleEventFor(projection, context, keySink, eventSequenceStorage);
             SeedAtCreation(projection, context);
             VerifyFlatCompositeKey(context);
             result = ApplySingleReadModelChanges(projection, context, result);
