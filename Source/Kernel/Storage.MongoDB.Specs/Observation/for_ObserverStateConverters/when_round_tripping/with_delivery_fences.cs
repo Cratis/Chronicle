@@ -27,7 +27,7 @@ public class with_delivery_fences : Specification
         };
         var document = state.ToMongoDB().ToBson();
         _ordinary = BsonSerializer.Deserialize<ObserverState>(document).ToKernel();
-        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(document).ToKernel();
+        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitionCount>(document).ToKernel();
         _legacyDocument = new KernelObserverState { Identifier = "legacy" }.ToMongoDB().ToBsonDocument();
         _legacy = BsonSerializer.Deserialize<ObserverState>(_legacyDocument).ToKernel();
         _released = BsonSerializer.Deserialize<ObserverState>((state with { DeliveryFences = [] }).ToMongoDB().ToBson()).ToKernel();

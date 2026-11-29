@@ -31,7 +31,7 @@ public class when_round_tripping_partition_claims : Specification
     {
         var document = _state.ToMongoDB().ToBsonDocument();
         _result = BsonSerializer.Deserialize<ObserverState>(document).ToKernel();
-        _withFailedPartitions = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(document).ToKernel();
+        _withFailedPartitions = BsonSerializer.Deserialize<ObserverStateWithFailedPartitionCount>(document).ToKernel();
         _legacy = BsonSerializer.Deserialize<ObserverState>((KernelObserverState.Empty with { Identifier = "legacy" }).ToMongoDB().ToBsonDocument()).ToKernel();
     }
 

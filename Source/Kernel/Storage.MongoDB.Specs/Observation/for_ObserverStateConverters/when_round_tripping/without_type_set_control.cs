@@ -17,7 +17,7 @@ public class without_type_set_control : Specification
     {
         _document = new KernelObserverState { Identifier = "legacy-observer" }.ToMongoDB().ToBsonDocument();
         _ordinary = BsonSerializer.Deserialize<ObserverState>(_document).ToKernel();
-        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(_document).ToKernel();
+        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitionCount>(_document).ToKernel();
     }
 
     [Fact] void should_omit_the_new_field() => _document.Contains("typeSetControl").ShouldBeFalse();

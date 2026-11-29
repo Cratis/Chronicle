@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Arc.MongoDB;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.MongoDB;
 using Cratis.Chronicle.Storage.MongoDB.Observation;
 using Cratis.Chronicle.Storage.Observation;
@@ -49,6 +50,8 @@ public class when_old_kernel_reads_and_writes_new_claims : Specifications.Specif
         await _fixture.StopKernel();
         var database = Substitute.For<IEventStoreNamespaceDatabase>();
         database.GetObserverStateCollection().Returns(_database.GetCollection<MongoObserverState>(WellKnownCollectionNames.Observers));
+        database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions)
+            .Returns(_database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions));
         _storage = new(database);
         _before = await _storage.Get(_identifier);
         await _storage.Save(_before with

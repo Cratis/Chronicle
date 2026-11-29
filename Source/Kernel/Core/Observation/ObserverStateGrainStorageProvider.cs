@@ -94,6 +94,5 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         || state.SubscribesToAllEvents
         || state.ReplayingPartitions.Count > 0
         || state.CatchingUpPartitions.Count > 0
-        || state.InFlightPartitions.Count > 0
-        || state.FailedPartitions.Any();
+        || state.InFlightPartitions.Count > 0;
 }

@@ -30,6 +30,9 @@ public class an_observer_state_storage(ChronicleInProcessFixture fixture) : Inte
         _database
             .GetCollection<ObserverPartitionCounts>(WellKnownCollectionNames.ObserverHandledCounts)
             .Returns(_mongoDatabase.GetCollection<ObserverPartitionCounts>(WellKnownCollectionNames.ObserverHandledCounts));
+        _database
+            .GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions)
+            .Returns(_mongoDatabase.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions));
 
         _storage = new ObserverStateStorage(_database);
         await Task.CompletedTask;

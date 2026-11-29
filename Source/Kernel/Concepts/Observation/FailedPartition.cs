@@ -13,6 +13,12 @@ namespace Cratis.Chronicle.Concepts.Observation;
 [Alias("Cratis.Chronicle.Concepts.Observation.FailedPartition")]
 public class FailedPartition
 {
+    /// <summary>
+    /// The maximum number of attempts retained in <see cref="Attempts"/>. A partition that keeps failing beyond
+    /// this discards its oldest attempts instead of growing its document without bound.
+    /// </summary>
+    const int MaxAttempts = 100;
+
     [Id(13)]
     List<FailedPartitionAttempt> _attempts = [];
 
@@ -133,5 +139,9 @@ public class FailedPartition
     public void AddAttempt(FailedPartitionAttempt attempt)
     {
         _attempts.Add(attempt);
+        if (_attempts.Count <= MaxAttempts) return;
+
+        _attempts.RemoveAt(0);
+        AttemptsBeforeBudgetReset = Math.Max(0, AttemptsBeforeBudgetReset - 1);
     }
 }

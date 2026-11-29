@@ -29,7 +29,7 @@ public class with_type_set_control : Specification
         var state = new KernelObserverState { Identifier = "observer", TypeSetControl = control };
         var bson = state.ToMongoDB().ToBson();
         _ordinary = BsonSerializer.Deserialize<ObserverState>(bson).ToKernel();
-        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(bson).ToKernel();
+        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitionCount>(bson).ToKernel();
     }
 
     [Fact] void should_keep_one_member_for_both_generations() => _ordinary.TypeSetControl.Members.Count.ShouldEqual(1);

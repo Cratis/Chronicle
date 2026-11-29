@@ -26,7 +26,7 @@ public class with_initialization : Specification
         {
             var document = new KernelObserverState { Identifier = "observer", Initialization = new(state, ["unfinished job", "unsettled handover"]), RunningState = ObserverRunningState.Initializing }.ToMongoDB().ToBson();
             _ordinary = BsonSerializer.Deserialize<ObserverState>(document).ToKernel();
-            _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(document).ToKernel();
+            _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitionCount>(document).ToKernel();
             restored.Add(_ordinary.Initialization.State);
         }
 

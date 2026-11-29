@@ -86,19 +86,23 @@ public static class ObserverStateConverters
         };
 
     /// <summary>
-    /// Converts a MongoDB representation of an observer state with failed partitions to its kernel representation.
+    /// Converts a MongoDB representation of an observer state with a failed partition count to its kernel representation.
     /// </summary>
     /// <param name="state">The MongoDB observer state.</param>
     /// <returns>The kernel representation of the observer state.</returns>
-    public static Chronicle.Storage.Observation.ObserverState ToKernel(this ObserverStateWithFailedPartitions state) =>
+    /// <remarks>
+    /// The failed partitions themselves are never embedded through this path - only their count is. A caller that
+    /// needs the actual partitions reads them explicitly through <see cref="Cratis.Chronicle.Storage.Observation.IFailedPartitionsStorage"/>.
+    /// </remarks>
+    public static Chronicle.Storage.Observation.ObserverState ToKernel(this ObserverStateWithFailedPartitionCount state) =>
         new(
             state.Id,
             state.LastHandledEventSequenceNumber,
             state.RunningState,
             state.ReplayingPartitions.ToHashSet(),
             state.CatchingUpPartitions.ToHashSet(),
-            state.FailedPartitions,
-            state.FailedPartitions.Count(),
+            [],
+            (int)(state.FailedPartitionCountResult.FirstOrDefault()?.Count ?? 0),
             state.IsReplaying,
             state.SubscribesToAllEvents)
         {
@@ -130,5 +134,19 @@ public static class ObserverStateConverters
     /// <param name="states">The MongoDB observer states.</param>
     /// <returns>The kernel representations of the observer states.</returns>
     public static IEnumerable<Chronicle.Storage.Observation.ObserverState> ToKernel(this IEnumerable<ObserverState> states) =>
+        states.Select(ToKernel).ToArray();
+
+    /// <summary>
+    /// Converts a collection of MongoDB representations of observer states joined with their failed partition count
+    /// to their kernel representations.
+    /// </summary>
+    /// <param name="states">The MongoDB observer states joined with their failed partition count.</param>
+    /// <returns>The kernel representations of the observer states.</returns>
+    /// <remarks>
+    /// Without this overload, a call on an <see cref="IEnumerable{T}"/> of <see cref="ObserverStateWithFailedPartitionCount"/>
+    /// binds to the overload above through covariance, so every element converts through the plain
+    /// <see cref="ToKernel(ObserverState)"/> instead - losing the joined count entirely.
+    /// </remarks>
+    public static IEnumerable<Chronicle.Storage.Observation.ObserverState> ToKernel(this IEnumerable<ObserverStateWithFailedPartitionCount> states) =>
         states.Select(ToKernel).ToArray();
 }

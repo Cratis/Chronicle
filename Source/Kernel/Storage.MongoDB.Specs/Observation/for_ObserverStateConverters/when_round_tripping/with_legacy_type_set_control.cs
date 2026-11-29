@@ -23,7 +23,7 @@ public class with_legacy_type_set_control : Specification
         storedControl.Remove("retirementResults");
         storedControl.Remove("pendingChange");
         _saved = BsonSerializer.Deserialize<ObserverState>(document).ToKernel();
-        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(document).ToKernel();
+        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitionCount>(document).ToKernel();
     }
 
     [Fact] void should_keep_the_committed_revision() => _saved.TypeSetControl.Revision.Value.ShouldEqual(7);

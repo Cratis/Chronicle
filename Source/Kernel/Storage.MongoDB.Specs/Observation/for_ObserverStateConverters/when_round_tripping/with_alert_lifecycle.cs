@@ -27,7 +27,7 @@ public class with_alert_lifecycle : Specification
     {
         var bson = _original.ToMongoDB().ToBson();
         _ordinary = BsonSerializer.Deserialize<ObserverState>(bson).ToKernel();
-        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(bson).ToKernel();
+        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitionCount>(bson).ToKernel();
     }
 
     [Fact] void should_round_trip_the_lifecycle() => _ordinary.AlertLifecycleId.ShouldEqual(_original.AlertLifecycleId);

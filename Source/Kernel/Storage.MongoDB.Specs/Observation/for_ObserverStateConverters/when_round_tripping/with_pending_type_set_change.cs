@@ -31,7 +31,7 @@ public class with_pending_type_set_change : Specification
         };
         var bson = new KernelObserverState { Identifier = "observer", TypeSetControl = control }.ToMongoDB().ToBson();
         _saved = BsonSerializer.Deserialize<ObserverState>(bson).ToKernel();
-        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(bson).ToKernel();
+        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitionCount>(bson).ToKernel();
     }
 
     [Fact] void should_keep_the_retirement_operation() => _saved.TypeSetControl.RetirementResults[0].OperationId.ShouldEqual(_operation);
