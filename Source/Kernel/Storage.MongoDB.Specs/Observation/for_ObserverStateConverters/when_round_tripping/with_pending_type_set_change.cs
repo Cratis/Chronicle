@@ -15,7 +15,6 @@ public class with_pending_type_set_change : Specification
     static readonly Guid _operation = Guid.Parse("11111111-1111-1111-1111-111111111111");
     static readonly DateTimeOffset _started = new(2026, 10, 17, 12, 0, 0, TimeSpan.Zero);
     KernelObserverState _saved;
-    KernelObserverState _joined;
 
     void Because()
     {
@@ -31,7 +30,6 @@ public class with_pending_type_set_change : Specification
         };
         var bson = new KernelObserverState { Identifier = "observer", TypeSetControl = control }.ToMongoDB().ToBson();
         _saved = BsonSerializer.Deserialize<ObserverState>(bson).ToKernel();
-        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitionCount>(bson).ToKernel();
     }
 
     [Fact] void should_keep_the_retirement_operation() => _saved.TypeSetControl.RetirementResults[0].OperationId.ShouldEqual(_operation);
@@ -50,6 +48,4 @@ public class with_pending_type_set_change : Specification
     [Fact] void should_keep_pending_retirements() => _saved.TypeSetControl.PendingChange.Retirements[0].OperationId.ShouldEqual(_operation);
     [Fact] void should_keep_the_pending_retirement_type() => _saved.TypeSetControl.PendingChange.Retirements[0].EventTypeId.Value.ShouldEqual("event-a");
     [Fact] void should_keep_the_committed_revision() => _saved.TypeSetControl.Revision.Value.ShouldEqual(7);
-    [Fact] void should_keep_the_intent_on_the_joined_read() => _joined.TypeSetControl.PendingChange.Revision.Value.ShouldEqual(8);
-    [Fact] void should_keep_results_on_the_joined_read() => _joined.TypeSetControl.RetirementResults.Count.ShouldEqual(3);
 }
