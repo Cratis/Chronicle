@@ -1,5 +1,5 @@
 {
-  "SourceRevision": "0ec74e0e6688cc520c74c053e6011154482f505f",
+  "SourceRevision": "1fca2b21505d5cc0abea6f01f5196fef69cae45c",
   "Files": [
     {
       "Source": "agents/browser-operator.md",
@@ -554,7 +554,7 @@
     {
       "Source": "hooks/README.md",
       "Destination": "hooks/README.md",
-      "Hash": "3A53EBC74EB0597283AB69CB497BA652A60DBF34C70F9FE7DB4E07974CA8887E"
+      "Hash": "01E253ADF6EDD2B42F470225249597ADE9D20F160643491AA8BDD36777C4A4A7"
     },
     {
       "Source": "hooks/scripts/cratis-check-pr.mjs",
@@ -599,7 +599,7 @@
     {
       "Source": "hooks/scripts/cratis-guard-writes.sh",
       "Destination": "hooks/scripts/cratis-guard-writes.sh",
-      "Hash": "8773F4233D7752A3B0DECE61EC8B1FFF7C13668A967D8411F0D7B3D635698E5A"
+      "Hash": "35E5FF114CBFA2F18568FDDF45145742B3EEC4A97D1D07492D1D1EA3D85B6FCC"
     },
     {
       "Source": "hooks/scripts/cratis-pattern-scan.sh",

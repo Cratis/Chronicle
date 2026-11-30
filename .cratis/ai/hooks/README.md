@@ -374,6 +374,8 @@ first. Non-empty `.ai-work/` directories, even when tracked, are additionally ke
 - Agent controls: `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`,
   `.pi/settings.json`, `.pi/extensions/**`, `.cratis/ai.manifest.json` and `.cratis/ai.json`
 - The installed `.cratis/ai/**` corpus, including when its manifest is missing or unreadable.
+  Project-owned files inside it stay writable: `.cratis/ai/rules/project.md`,
+  `.cratis/ai/rules/project/**` and `.cratis/ai/quality-gates.project.json`.
   Adapter paths in `.claude/**` and `.pi/**` are protected according to the manifest's
   `Integrations` entries. Both addressed paths and symlink destinations are checked, including
   the Claude settings link to the hook template. Without an installation manifest, authored
