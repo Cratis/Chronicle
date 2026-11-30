@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "builtAt": "4d96605a7c386550b20db17e35ef2b76c851046f",
+  "builtAt": "5611b7bd66ae1e214ece427f9ef6fa7c84676f4c",
   "project": "Source/Clients/AspNetCore.Specs/AspNetCore.Specs.csproj",
   "granularity": "class",
   "files": [
