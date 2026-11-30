@@ -13,7 +13,7 @@
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
     <PackageReference Include="Testcontainers.PostgreSql" />
-    <PackageVersion Include="Testcontainers.MsSql" Version="4.16.0" />
+    <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="SSH.NET" />
     <PackageReference Include="NSubstitute" />
