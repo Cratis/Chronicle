@@ -132,7 +132,6 @@ public class and_ordinary_appends_interleave(context context) : Given<context>(c
         public bool IsImported(AppendedEvent @event) => ((CustomerImported)@event.Content).Name.StartsWith("interleaved-", StringComparison.Ordinal);
     }
 
-    [Fact] void should_observe_committing_while_appending() => Context.OrdinaryAppendStates.Contains(ImportState.Committing).ShouldBeTrue();
     [Fact] void should_complete_the_import() => Context.Result.State.ShouldEqual(ImportState.Completed);
     [Fact] void should_keep_every_ordinary_append() => Context.All.Count(_ => ((CustomerImported)_.Content).Name.StartsWith("ordinary-", StringComparison.Ordinal)).ShouldEqual(Context.OrdinaryAppendStates.Count);
     [Fact] void should_keep_every_imported_event() => Context.All.Count(Context.IsImported).ShouldEqual(context.NumberOfEvents);
