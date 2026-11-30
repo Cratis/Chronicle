@@ -104,3 +104,16 @@ test('--dry-run entry point issues zero non-GET calls through injectable fetch',
     assert.ok(methods.every(method => method === 'GET'));
     assert.equal(JSON.parse(output[0]).verdict, 'stale');
 });
+
+test('main() surfaces the specific failure code instead of the generic bucket', async () => {
+    const fetchImpl = async url => {
+        let data;
+        if (url.includes('/runs?')) data = { total_count: 0, workflow_runs: [] };
+        else if (url.includes('/issues?')) data = [{ number: 1, title: trackerTitle, user: bot, state: 'open' }, { number: 2, title: trackerTitle, user: bot, state: 'open' }];
+        else assert.fail(`Unexpected URL ${url}`);
+        return { ok: true, json: async () => data, headers: new Headers() };
+    };
+    const output = [];
+    assert.equal(await main({ environment: { GITHUB_REPOSITORY: repo, GITHUB_TOKEN: 'fixture' }, fetchImpl, now, output: line => output.push(line) }), 1);
+    assert.equal(JSON.parse(output[0]).error, 'tracker-ambiguous');
+});

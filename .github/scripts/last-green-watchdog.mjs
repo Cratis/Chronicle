@@ -170,7 +170,10 @@ export async function main({ environment = process.env, argv = process.argv.slic
         output(JSON.stringify(result));
         return 0;
     } catch (error) {
-        output(JSON.stringify({ status: 'failed', error: error.message === 'tracker-missing' ? 'tracker-missing' : 'watchdog-reporting-failed' }));
+        // Every code thrown by this module and its imports is a static, secret-free string
+        // (see requireEvidence/ReportingError) - safe to surface as-is. Collapsing them all into
+        // one generic bucket destroys exactly the detail needed to diagnose why a run failed.
+        output(JSON.stringify({ status: 'failed', error: error instanceof Error && error.message ? error.message : 'watchdog-reporting-failed' }));
         return 1;
     }
 }
