@@ -70,6 +70,18 @@ test('train 8 model selects two parts; all larger counts lose even with perfect 
     assert.throws(() => planShards(projects, { ...timings, shardOverheadSeconds: -1 }), /shard overhead/);
 });
 
+test('refresh and production agree on the slowest shard when Core weights do not sum to one', async () => {
+    const timings = JSON.parse(await readFile(new URL('./spec-shard-timings.json', import.meta.url), 'utf8'));
+    const partition = await loadPartition();
+    const scaledUnits = partition.units.map(unit => ({ ...unit, weight: unit.weight * 1.001 }));
+    const [best] = candidatePlans(scaledUnits, timings.measurements, timings.core);
+    assert.equal(best.count, CORE_PARTS);
+    const projects = [...timings.measurements.map(record => record.project), CORE_PROJECT];
+    const plan = planShards(projects, timings, partitionUnits(scaledUnits));
+    const difference = Math.abs(slowest(plan) - slowest(best.shards) - timings.shardOverheadSeconds);
+    assert.ok(difference < 0.001, `Slowest shard timings differ by ${difference} seconds`);
+});
+
 test('shard overhead is separate from per-project intervals and requires successful step timings', () => {
     const logs = [log([{ project: 'A', seconds: 8 }]), log([{ project: 'B', seconds: 6 }])];
     const jobs = [1, 2].map(index => ({ name: `specs-other (${index})`, steps: [{ name: 'Run tests with coverage',
