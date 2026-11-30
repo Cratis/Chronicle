@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Serialization;
@@ -19,8 +20,15 @@ namespace Cratis.Chronicle.Events;
 [Scoped]
 public class EventSerializer : IEventSerializer
 {
+    /// <summary>
+    /// The options derived from the common ones, shared by every event store using the same common options. An options
+    /// instance builds, and keeps, its own type metadata and member accessors for every type it serializes, so one per
+    /// event store repeated that work, and held its code, once for every namespace.
+    /// </summary>
+    static readonly ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> _sharedOptions = new();
+
     readonly ICanProvideAdditionalEventInformation[] _additionalEventInformationProviders;
-    readonly JsonSerializerOptions _serializerOptions;
+    readonly IEventTypes _eventTypes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EventSerializer"/> class.
@@ -37,23 +45,10 @@ public class EventSerializer : IEventSerializer
         JsonSerializerOptions serializerOptions,
         IDerivedTypes? derivedTypes = null)
     {
-        _serializerOptions = new JsonSerializerOptions(serializerOptions)
-        {
-            PropertyNameCaseInsensitive = true,
-            Converters =
-            {
-                new EventRedactedConverters(eventTypes)
-            }
-        };
-
-        // Ensure polymorphic event content (properties typed as a base/abstract type with [DerivedType]
-        // subtypes) round-trips with its discriminator. The common options may not carry the derived-type
-        // converter depending on when they were configured, so add it here when missing — otherwise the
-        // discriminator and concrete subtype properties are dropped and the value serializes as its base type.
-        if (!_serializerOptions.Converters.Any(converter => converter is DerivedTypeJsonConverterFactory))
-        {
-            _serializerOptions.Converters.Add(new DerivedTypeJsonConverterFactory(derivedTypes ?? TypeUniverse.CurrentDerivedTypes()));
-        }
+        _eventTypes = eventTypes;
+        SerializerOptions = derivedTypes is null
+            ? _sharedOptions.GetValue(serializerOptions, common => CreateOptions(common, null))
+            : CreateOptions(serializerOptions, derivedTypes);
 
         var providers = new List<ICanProvideAdditionalEventInformation>();
         foreach (var providerType in clientArtifacts.AdditionalEventInformationProviders)
@@ -68,13 +63,19 @@ public class EventSerializer : IEventSerializer
         _additionalEventInformationProviders = [.. providers];
     }
 
+    /// <summary>
+    /// Gets the <see cref="JsonSerializerOptions"/> events are serialized with.
+    /// </summary>
+    internal JsonSerializerOptions SerializerOptions { get; }
+
     /// <inheritdoc/>
-    public Task<object> Deserialize(Type type, JsonObject json) => Task.FromResult(json.Deserialize(type, _serializerOptions)!);
+    public Task<object> Deserialize(Type type, JsonObject json) =>
+        Task.FromResult(EventTypesInScope.Use(_eventTypes, () => json.Deserialize(type, SerializerOptions)!));
 
     /// <inheritdoc/>
     public Task<JsonObject> Serialize(object @event)
     {
-        var eventAsJson = (JsonSerializer.SerializeToNode(@event, _serializerOptions) as JsonObject)!;
+        var eventAsJson = EventTypesInScope.Use(_eventTypes, () => (JsonSerializer.SerializeToNode(@event, SerializerOptions) as JsonObject)!);
 
         if (_additionalEventInformationProviders.Length == 0)
         {
@@ -89,6 +90,29 @@ public class EventSerializer : IEventSerializer
     {
         // Content is already deserialized to the correct type
         return Task.FromResult(@event.Content);
+    }
+
+    static JsonSerializerOptions CreateOptions(JsonSerializerOptions common, IDerivedTypes? derivedTypes)
+    {
+        var options = new JsonSerializerOptions(common)
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters =
+            {
+                new EventRedactedConverters()
+            }
+        };
+
+        // Ensure polymorphic event content (properties typed as a base/abstract type with [DerivedType]
+        // subtypes) round-trips with its discriminator. The common options may not carry the derived-type
+        // converter depending on when they were configured, so add it here when missing - otherwise the
+        // discriminator and concrete subtype properties are dropped and the value serializes as its base type.
+        if (!options.Converters.Any(converter => converter is DerivedTypeJsonConverterFactory))
+        {
+            options.Converters.Add(new DerivedTypeJsonConverterFactory(derivedTypes ?? TypeUniverse.CurrentDerivedTypes()));
+        }
+
+        return options;
     }
 
     async Task<JsonObject> ProvideAdditionalInformationFor(JsonObject eventAsJson)
