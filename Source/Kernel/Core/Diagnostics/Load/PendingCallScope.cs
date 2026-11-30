@@ -36,31 +36,6 @@ public sealed class PendingCallScope : IDisposable
     }
 
     /// <summary>
-    /// Registers how to stop counting a pending call with the current scope, if there is one.
-    /// </summary>
-    /// <param name="release">What to do when the caller abandons the call.</param>
-    internal static void Register(Action release)
-    {
-        var scope = _current.Value;
-        if (scope is null)
-        {
-            return;
-        }
-
-        lock (scope._lock)
-        {
-            if (scope._releases is null)
-            {
-                // Abandoned before the call was registered: the caller already stopped waiting.
-                release();
-                return;
-            }
-
-            scope._releases.Add(release);
-        }
-    }
-
-    /// <summary>
     /// Stops counting every call registered in this scope as pending. Safe to call more than once.
     /// </summary>
     public void Abandon()
@@ -93,5 +68,30 @@ public sealed class PendingCallScope : IDisposable
 
         _disposed = true;
         _current.Value = _previous;
+    }
+
+    /// <summary>
+    /// Registers how to stop counting a pending call with the current scope, if there is one.
+    /// </summary>
+    /// <param name="release">What to do when the caller abandons the call.</param>
+    internal static void Register(Action release)
+    {
+        var scope = _current.Value;
+        if (scope is null)
+        {
+            return;
+        }
+
+        lock (scope._lock)
+        {
+            if (scope._releases is null)
+            {
+                // Abandoned before the call was registered: the caller already stopped waiting.
+                release();
+                return;
+            }
+
+            scope._releases.Add(release);
+        }
     }
 }
