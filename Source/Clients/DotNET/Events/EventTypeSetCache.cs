@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -35,6 +36,13 @@ internal sealed class EventTypeSetCache<TValue>
 {
     readonly Node _root = new();
 
+    /// <summary>
+    /// Sets in which no type is collectible live as long as the process, so nothing needs releasing and a plain key does.
+    /// The trie costs a node (a weak table, a lock and an entry) for every event type of every artifact, which for hundreds
+    /// of reducers over a thousand event types is hundreds of thousands of objects held for nothing.
+    /// </summary>
+    readonly ConcurrentDictionary<FlatKey, Node> _flat = new();
+
     enum Role
     {
         Artifact = 0,
@@ -59,6 +67,11 @@ internal sealed class EventTypeSetCache<TValue>
         }
 
         Array.Sort(links);
+        if (!links.Any(link => link.Type.IsCollectible))
+        {
+            return _flat.GetOrAdd(FlatKey.From(links), static _ => new()).GetOrBuild(links, build);
+        }
+
         var node = _root;
         var previous = default(Link);
         foreach (var link in links)
@@ -171,5 +184,48 @@ internal sealed class EventTypeSetCache<TValue>
             children = new();
             return Interlocked.CompareExchange(ref slot, children, null) ?? children;
         }
+    }
+
+    sealed class FlatKey : IEquatable<FlatKey>
+    {
+        readonly Link[] _links;
+        readonly int _hash;
+
+        FlatKey(Link[] links)
+        {
+            _links = links;
+            HashCode hash = default;
+            foreach (var link in links)
+            {
+                hash.Add(link);
+            }
+
+            _hash = hash.ToHashCode();
+        }
+
+        /// <summary>
+        /// Creates the key for sorted links; the same set always yields the same sequence, and repeated links are dropped.
+        /// </summary>
+        /// <param name="links">The sorted links.</param>
+        /// <returns>The <see cref="FlatKey"/>.</returns>
+        public static FlatKey From(Link[] links)
+        {
+            var distinct = new List<Link>(links.Length);
+            foreach (var link in links)
+            {
+                if (distinct.Count == 0 || link != distinct[^1])
+                {
+                    distinct.Add(link);
+                }
+            }
+
+            return new([.. distinct]);
+        }
+
+        public bool Equals(FlatKey? other) => other is not null && _hash == other._hash && _links.AsSpan().SequenceEqual(other._links);
+
+        public override bool Equals(object? obj) => Equals(obj as FlatKey);
+
+        public override int GetHashCode() => _hash;
     }
 }
