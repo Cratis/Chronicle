@@ -463,7 +463,8 @@ agent_control_in_root() {
         return 1
     fi
     if [ -f "$policy_root/.cratis/ai.manifest.json" ] || [ -d "$policy_root/.cratis/ai" ]; then
-        if control_match "$target_rel" '.cratis/ai/*'; then return 0; fi
+        # Project-owned files live inside the managed tree but belong to the repository, not the corpus.
+        if control_match "$target_rel" '.cratis/ai/*' && ! names_match "$target_rel" '.cratis/ai/rules/project.md' '.cratis/ai/rules/project/*' '.cratis/ai/quality-gates.project.json'; then return 0; fi
         if [ -f "$policy_root/.cratis/ai.manifest.json" ] && control_match "$target_rel" '.claude/*' '.pi/*'; then
             # Integration paths, not corpus Files, establish adapter ownership.
             managed="$(jq -r '
