@@ -93,7 +93,7 @@ public partial class Observer
         await WriteStateAsync();
 
         _isPreparingCatchup = false;
-        _walkingEveryPartition = _subscription.DeliversPartitionPages;
+        _walkingEveryPartition = _subscription.CatchesUpInOneSweep;
 
         // Reached when a brand-new job's steps prepared. Only a job that has partitions to catch up is forward
         // progress; one with none is the zero-work lap and must not reset the consecutive-stranding count the
