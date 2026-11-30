@@ -31,6 +31,10 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
     /// <exception cref="RpcException">The database cannot authorize the requested read.</exception>
     public async Task EnsureReadable(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition definition)
     {
+        // The System store holds the kernel's own read models. Access to it is already limited to administrators, and
+        // legacy producer evidence from other event stores in a shared database must not refuse the kernel's own startup.
+        if (SystemStoreAccess.IsSystem(eventStore)) return;
+
         if (SinkProvenanceExemptions.IsNonDatabase(definition.Sink.Type))
         {
             if (!SinkProvenanceExemptions.AllowsPublicReads(definition.Sink.Type)) throw Unavailable();
@@ -46,7 +50,12 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
             }
 
             var state = (await provenance.ReadState()).Validate();
-            if (!state.IsComplete || state.Restricted || await provenance.IsQuarantined()) throw Unavailable();
+            var quarantined = await provenance.IsQuarantined();
+            if (!state.IsComplete || state.Restricted || quarantined)
+            {
+                logger?.ReadRefused(eventStore, @namespace, state.IsComplete, state.Restricted, quarantined);
+                throw Unavailable();
+            }
         }
         catch (Exception exception) when (exception is not RpcException)
         {

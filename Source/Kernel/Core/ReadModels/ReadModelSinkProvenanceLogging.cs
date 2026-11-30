@@ -13,4 +13,7 @@ internal static partial class ReadModelSinkProvenanceLogging
 
     [LoggerMessage(LogLevel.Error, "Read model sink provenance for event store '{EventStore}' in namespace '{Namespace}' could not establish eligibility; the caller is refused as if it lacked access")]
     internal static partial void ReadEligibilityUnavailable(this ILogger<ReadModelSinkProvenance> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Read model sink provenance refused a read in event store '{EventStore}' namespace '{Namespace}' (inventory complete: {IsComplete}, restricted: {Restricted}, quarantined: {Quarantined})")]
+    internal static partial void ReadRefused(this ILogger<ReadModelSinkProvenance> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, bool isComplete, bool restricted, bool quarantined);
 }
