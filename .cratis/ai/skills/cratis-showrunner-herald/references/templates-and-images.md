@@ -8,8 +8,6 @@ Emails/
   invitation.json          the values the invitation email accepts
   invitation.en.html       English
   invitation.nb.html       Norwegian
-  images/
-    logo.png
 ```
 
 ## Manifest
@@ -25,7 +23,7 @@ Emails/
 ```
 
 A plain string is an optional value. A required value that is missing or blank stops the email
-before it is queued. A name cannot be both a value and a group (`inviter` and `inviter.name`),
+before it is queued, as does an undeclared value. A name cannot be both a value and a group (`inviter` and `inviter.name`),
 and `look` is reserved for `look.brandColor` and `look.footer`.
 
 ## Template
@@ -42,7 +40,6 @@ preview: Accept the invitation before {{date invitation.expiresAt "d MMMM"}}
 <head><style>.button { background-color: {{look.brandColor}}; color: #ffffff; }</style></head>
 <body>
   <table role="presentation" width="600" align="center"><tr><td>
-    <img src="cid:logo.png" alt="Ledger" width="120">
     {{#if inviter.name}}<p>{{inviter.name}} invited you.</p>{{/if}}
     <a class="button" href="{{invitation.link}}">Accept the invitation</a>
     <p>{{look.footer}}</p>
@@ -57,15 +54,24 @@ attributes at render. Media queries stay in the element.
 
 ## Rendering rules
 
-- Every value is HTML-encoded in the body, quotes in attributes included. Subject and preview are plain text and not encoded.
+- Value substitutions in the HTML body are HTML-encoded, including quotes in
+  attributes. The subject is plain text. Preview text is filled as plain text,
+  then HTML-encoded when inserted as the hidden preheader.
 - The subject is collapsed to one line. The plain-text alternative is generated from the HTML.
 - Dates are ISO 8601 and formatted in the culture of the email's language.
 - Language falls back from `nb-NO` to `nb` to `DefaultLanguage`; the language used is recorded.
 
 ## Images
 
-Referenced as `cid:logo.png` and embedded inline, so nothing is hosted and no remote content has
-to be allowed. PNG, JPEG and GIF are embedded. SVG and anything else fail the rendering with an
-error naming the file, because mail clients do not render SVG; export a PNG at twice the display
-size. A referenced image that is missing also fails rendering. File names use letters, digits,
-dots, dashes and underscores and are looked up only inside the images folder.
+Choose inline images only when the template needs them. Put `logo.png` in
+`Emails/images/`, then add this inside the existing `AddHerald` callback:
+
+```csharp
+herald.ImagesFolder = Path.Combine(builder.Environment.ContentRootPath, "Emails", "images");
+```
+
+Add `<img src="cid:logo.png" alt="Ledger" width="120">` to the template.
+With the folder transport, open the `.eml` and confirm the logo is attached
+inline. An unset folder or missing file prevents rendering. Use PNG, JPEG or
+GIF; SVG is refused. File names may contain letters, digits, dots, dashes and
+underscores and are looked up only in the configured images folder.

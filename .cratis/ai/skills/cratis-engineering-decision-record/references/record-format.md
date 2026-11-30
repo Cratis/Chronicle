@@ -9,7 +9,7 @@
 - Corrections after acceptance
 - Index
 
-The shape below is the one Cratis repositories that keep a `decisions/` folder
+The shape below is the one Cratis repositories that keep a decision folder
 converge on. A repository that already defines a stricter local shape stays
 authoritative; add fields there rather than dropping the ones listed here.
 
@@ -51,7 +51,7 @@ Do not invent a word for a state one of these sets already names.
 
 | Value | Meaning |
 | --- | --- |
-| `none` | Accepted, but nothing has been built against it yet. |
+| `none` | No implementation has been recorded; this is also the stage for a new proposal. |
 | `implemented` | The change the decision calls for exists in the tree. |
 | `verified` | A signal observed this time confirms the implementation. |
 
@@ -99,7 +99,7 @@ A record's body carries, in this order:
 A typo fix or added context goes under a dated banner inside the record:
 
 ```markdown
-> **2026-03-04 — clarification.** The decision text below said "client"; every
+> **YYYY-MM-DD — clarification.** The decision text below said "client"; every
 > use of that word means the generated client SDK, not a consuming application.
 > The choice itself is unchanged.
 ```
@@ -111,6 +111,5 @@ banner.
 
 The folder carries an index listing every record with its id, title, status,
 stage, decided date, and decider. The index is regenerated whenever a record is
-added or its status changes; a record the index omits is a record the consult
-step will never find. Two checks keep it honest: every file in the folder appears
+added or any indexed field changes; the consult step starts from this index. Two checks keep it honest: every file in the folder appears
 in the index, and every index entry resolves to a file.

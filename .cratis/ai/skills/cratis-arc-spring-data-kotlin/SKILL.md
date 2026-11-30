@@ -1,6 +1,6 @@
 ---
 name: cratis-arc-spring-data-kotlin
-description: Use when wiring Spring Data JPA or MongoDB persistence, current-state injection or storage-backed observations in JVM Arc. Not for Chronicle projections, C# EF Core or query transport alone.
+description: Use when wiring Spring Data JPA or MongoDB persistence, current-state injection or storage-backed observations in an Arc Kotlin application (Kotlin only). Not for building a Chronicle projection (use cratis-chronicle-project-view).
 license: MIT
 ---
 <!-- cratis-ai-managed: skills/cratis-arc-spring-data-kotlin/SKILL.md -->
@@ -8,20 +8,17 @@ license: MIT
 <!-- Copyright (c) Cratis. All rights reserved. -->
 <!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
 
-# Use Spring Data with JVM Arc
+# Use Spring Data with Arc in Kotlin
 
 Keep Spring Data responsible for persistence and Arc responsible for the
 model-bound command/query pipeline. Repository injection alone does not isolate
 tenants or turn a repository into an observable source.
 
-## Verified product sources
+## Install
 
-Source: `Arc.Kotlin`: `Integrations/SpringDataJpa`,
-`Integrations/SpringDataMongo` (observable query services/extensions, contextual
-read-model providers, tenant access and converters) and
-`Documentation/guides/spring-data/*.mdx`.
-Add `io.cratis:arc-spring-data-jpa:<version>` or
-`io.cratis:arc-spring-data-mongodb:<version>`; both include the Arc Spring Boot
+Start with the application’s existing store. Add `io.cratis:arc-spring-data-jpa`
+for a relational store or `io.cratis:arc-spring-data-mongodb` for documents.
+Both include the Arc Spring Boot
 starter and corresponding Spring Data starter. Spring owns repository discovery,
 datasource/entity manager, Mongo client and their standard configuration.
 
@@ -51,15 +48,15 @@ data class TaskView(@Id val id: String = "", val title: String = "") {
 interface TaskViewRepository : JpaRepository<TaskView, String>
 ```
 
-The same injection pattern works with `MongoRepository`, fragments or an
-application query service. Java uses static query methods on its mapped type.
+Choose `MongoRepository` when the model is a MongoDB document. The same
+`@FromServices` pattern works with repository fragments or application query services.
 Protect the query with the application's authorization policy; mapping does
 not make it safe to expose anonymously.
 
 A query can declare exact non-null Spring Data Commons `Pageable` and `Sort`.
 KSP binds them from the captured `QueryRequest`, not thread-local request scope.
 Such queries must return exact `org.springframework.data.domain.Page<T>`;
-Arc normalizes it into `QueryPage<T>` before renderers, preserving pre-page
+Arc normalizes it into `QueryPage<T>` before rendering, preserving pre-page
 total count. Page size zero means unpaged; blank sort field means unsorted.
 Do not confuse Spring Data `Page<T>` with a nonexistent Arc `Page<T>`.
 
@@ -72,7 +69,7 @@ Equal-strength claims fail startup. Registry-owned model parameters resolve
 before ordinary services, using the generated command key and captured tenant.
 Keys must already match the persistence identifier type, not need coercion.
 Missing required rows or keys yield `dependencyUnavailable`; nullable Kotlin
-parameters/Java `Optional` observe absence. Resolver failures remain exceptions.
+parameters observe absence. Resolver failures remain exceptions.
 
 ## Stream storage snapshots
 
@@ -98,57 +95,16 @@ extensions on Arc's `MongoObservableQuery` or `JpaObservableQuery`, not foreign
 repositories or collections. Import the extensions from the store's package.
 Flows are cold and close their subscription on cancellation. `observeShared`
 explicitly shares one subscription and replays the latest complete snapshot.
-Java uses `observePublisher` or `MongoObservations`/`JpaObservations` helpers.
 
 MongoDB change streams require a replica set or sharded cluster; invalidations
 cause a fresh filtered snapshot so rows that stop matching disappear. JPA
 observations are **in-process only**: publish committed changes through
 `DatabaseChangePublisher`. There is no silent polling or cross-process JPA
-notification. A tenant label on a JPA notification is not storage isolation.
+notification. In Java, subscribe to the `Flow.Publisher` from
+`MongoObservations.observe(queries, TaskView.class, criteria)` for the same MongoDB snapshot pattern.
+A tenant label on a JPA notification is not storage isolation.
 
-## Tenant-bound storage and concepts
-
-Resolve/authenticate the tenant using `cratis-arc-identity-and-tenancy-kotlin`
-first. Then select certified isolated stores:
-
-- JPA: an application `JpaPersistenceUnitResolver` returns a `JpaPersistenceUnit`
-  certified for the requested tenant/namespace and mapped type.
-- Mongo: a `TenantAwareMongoOperationsResolver` returns `TenantMongoOperations`
-  for the exact tenant. Unknown tenants throw; mismatched certificates fail,
-  never fall back to a default database.
-- `TenantContextMongoAccess.operations()` resolves the ambient tenant on **each
-  call**, not at construction. Establish `withTenant` explicitly; the command
-  pipeline does not create this ambient scope for you. Java on a plain thread
-  uses `operationsForCurrentTenant()` inside `TenantContextBridge.withTenant`;
-  a Java command handler uses the explicit-tenant overload instead of blocking
-  inside its coroutine. The auto-configured access has no fallback tenant.
-
-Plain injected repositories are not automatically routed by tenant. Native
-collection access uses Arc's `NamingPolicy`, while Spring Data operations respect
-`@Document`; choose deliberately. For Chronicle projection collection alignment,
-read [../cratis-arc-command-kotlin/references/read-model-naming.md](../cratis-arc-command-kotlin/references/read-model-naming.md)
-when upgrading or changing names.
-
-Concept persistence needs store-specific converters: JPA attribute converters
-(or embedded ids for composite identity), Mongo concrete scalar read/write pairs.
-Do not persist a generic `ConceptAs` wrapper as an arbitrary object or assume a
-JSON converter also handles BSON/JPA. Read the tagged `concepts-jpa.mdx` and
-`concepts-mongodb.mdx` guides for the actual identifier type and converter registration.
-
-## Transactions are explicit, thread-bound opt-ins
-
-`cratis.arc.spring-data.jpa.command-transactions-enabled` and
-`cratis.arc.spring-data.mongodb.command-transactions-enabled` default to false.
-Enable only for a verified fixed store and identity-aligned transaction manager.
-Dynamic tenant stores are not auto-enrolled. Even enabled, command persistence
-must not suspend or switch threads: imperative Spring transactions are not
-coroutine-safe. They commit only a successful final `CommandResult` and roll
-back failures when completing on the opening thread.
-
-There is **no distributed transaction** across JPA, MongoDB and Chronicle.
-Chronicle completion follows local scopes, but a local store may already commit
-before another store or Chronicle fails. Define reconciliation for partial or
-indeterminate outcomes rather than claiming atomic cross-store success.
+Read [storage boundaries](references/storage-boundaries.md) when selecting a tenant’s store, persisting concepts, or enabling command transactions.
 
 ## Verify
 
@@ -160,5 +116,6 @@ indeterminate outcomes rather than claiming atomic cross-store success.
 - For JPA, verify committed notifications, rollback suppression and the intended
   in-process boundary; test thread affinity before enabling transactions.
 
-Query transport: `cratis-arc-query-kotlin`. Chronicle projections:
-`cratis-chronicle-client-kotlin`, not a Spring Data observation.
+For query transport, use `cratis-arc-expose-query`. For the Chronicle JVM client, use the `cratis-chronicle-select-client` skill (in `cratis/chronicle`); this skill covers Spring Data observation.
+
+For an existing projection, read [how to change collection names safely](references/read-model-naming.md).

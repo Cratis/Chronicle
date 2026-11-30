@@ -2,6 +2,69 @@
   "schemaVersion": "1.0",
   "publicProfiles": [
     {
+      "id": "cratis/application",
+      "composes": [
+        "cratis/application/csharp",
+        "cratis/application/elixir",
+        "cratis/application/java",
+        "cratis/application/kotlin",
+        "cratis/application/typescript",
+        "cratis/arc/core",
+        "cratis/arc/react",
+        "cratis/chronicle/core",
+        "cratis/components",
+        "cratis/fundamentals",
+        "cratis/specifications/dotnet",
+        "cratis/specifications/typescript"
+      ],
+      "availableTargets": [
+        "cratis-application-growth",
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-commits-and-pull-requests",
+        "cratis-event-model-diagram",
+        "cratis-fundamentals-name-value",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-review-event-model",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-observability",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-diagnose-slice",
+        "cratis-platform-verify-service-handoff",
+        "cratis-specifications-exercise-backend"
+      ],
+      "languages": [
+        "csharp",
+        "elixir",
+        "java",
+        "kotlin",
+        "react",
+        "typescript"
+      ]
+    },
+    {
       "id": "cratis",
       "composes": [
         "cratis/application",
@@ -76,6 +139,34 @@
         "cratis/stage",
         "cratis/studio"
       ],
+      "availableTargets": [
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-fundamentals-name-value",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
+      ],
       "languages": [
         "csharp",
         "elixir",
@@ -90,35 +181,6 @@
       ]
     },
     {
-      "id": "cratis/application",
-      "composes": [
-        "cratis/application/csharp",
-        "cratis/application/elixir",
-        "cratis/application/java",
-        "cratis/application/kotlin",
-        "cratis/application/typescript",
-        "cratis/arc/core",
-        "cratis/arc/react",
-        "cratis/chronicle/core",
-        "cratis/components",
-        "cratis/fundamentals",
-        "cratis/specifications/dotnet",
-        "cratis/specifications/typescript"
-      ],
-      "availableTargets": [
-        "cratis-application-growth",
-        "cratis-observability"
-      ],
-      "languages": [
-        "csharp",
-        "elixir",
-        "java",
-        "kotlin",
-        "react",
-        "typescript"
-      ]
-    },
-    {
       "id": "cratis/application/arc-chronicle",
       "composes": [
         "cratis/arc/core",
@@ -129,7 +191,38 @@
       ],
       "availableTargets": [
         "cratis-application-growth",
-        "cratis-observability"
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-declare-operation",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-mcp-operation",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-inspect-observer",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-multi-service-local-orchestration",
+        "cratis-observability",
+        "cratis-platform-configure-environment",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-diagnose-slice",
+        "cratis-platform-verify-service-handoff",
+        "cratis-showrunner-herald",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "csharp"
@@ -145,7 +238,30 @@
       ],
       "availableTargets": [
         "cratis-application-growth",
-        "cratis-observability"
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-declare-operation",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-mcp-operation",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-observability",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "csharp"
@@ -162,7 +278,29 @@
       ],
       "availableTargets": [
         "cratis-application-growth",
-        "cratis-observability"
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-multi-service-local-orchestration",
+        "cratis-observability",
+        "cratis-platform-configure-environment",
+        "cratis-platform-deliver-slice",
+        "cratis-showrunner-herald",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "csharp"
@@ -183,7 +321,32 @@
       ],
       "availableTargets": [
         "cratis-application-growth",
-        "cratis-observability"
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-fundamentals-name-value",
+        "cratis-observability",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-start-application",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "csharp",
@@ -200,7 +363,33 @@
         "cratis/screenplay"
       ],
       "availableTargets": [
-        "cratis-observability"
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-fundamentals-name-value",
+        "cratis-observability",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "elixir"
@@ -215,7 +404,34 @@
         "cratis/screenplay"
       ],
       "availableTargets": [
-        "cratis-observability"
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-fundamentals-name-value",
+        "cratis-observability",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-start-application",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "java"
@@ -230,7 +446,34 @@
         "cratis/screenplay"
       ],
       "availableTargets": [
-        "cratis-observability"
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-fundamentals-name-value",
+        "cratis-observability",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-start-application",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "kotlin"
@@ -248,7 +491,35 @@
       ],
       "availableTargets": [
         "cratis-application-growth",
-        "cratis-observability"
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-observability",
+        "cratis-performance-review",
+        "cratis-platform-deliver-slice",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend",
+        "cratis-specifications-observe-ui",
+        "cratis-specifications-test-application-ui",
+        "cratis-ux-review"
       ],
       "languages": [
         "csharp",
@@ -265,7 +536,34 @@
         "cratis/specifications/typescript"
       ],
       "availableTargets": [
-        "cratis-observability"
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-declare-operation",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-fundamentals-name-value",
+        "cratis-observability",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "typescript",
@@ -279,6 +577,24 @@
         "cratis/arc/java",
         "cratis/arc/kotlin"
       ],
+      "availableTargets": [
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-declare-operation",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
+      ],
       "languages": [
         "csharp",
         "java",
@@ -289,15 +605,29 @@
     },
     {
       "id": "cratis/arc/client-kotlin",
+      "composes": [],
       "availableTargets": [
-        "cratis-commits-and-pull-requests",
-        "cratis-rtk",
-        "cratis-arc-command-kotlin",
-        "cratis-arc-query-kotlin",
-        "cratis-arc-validation-kotlin",
-        "cratis-arc-testing-kotlin",
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
         "cratis-arc-identity-and-tenancy-kotlin",
-        "cratis-arc-spring-data-kotlin"
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-spring-data-kotlin",
+        "cratis-arc-testing-kotlin",
+        "cratis-arc-validate-command",
+        "cratis-arc-validation-kotlin",
+        "cratis-code-review",
+        "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "java",
@@ -306,19 +636,25 @@
     },
     {
       "id": "cratis/arc/core",
+      "composes": [],
       "availableTargets": [
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-declare-operation",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-mcp-operation",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
-        "cratis-arc-command",
-        "cratis-arc-command-execution",
-        "cratis-arc-command-operation",
-        "cratis-arc-command-validation",
-        "cratis-arc-configuration",
-        "cratis-arc-hosting",
-        "cratis-arc-mcp",
-        "cratis-arc-neo4j",
-        "cratis-arc-observable-query-http",
-        "cratis-arc-query-paging"
+        "cratis-security-review"
       ],
       "languages": [
         "csharp",
@@ -334,6 +670,22 @@
         "cratis/arc/identity",
         "cratis/language/csharp"
       ],
+      "availableTargets": [
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
+      ],
       "languages": [
         "csharp",
         "react",
@@ -346,7 +698,11 @@
         "cratis/arc/core"
       ],
       "availableTargets": [
-        "cratis-arc-ef-core-migration"
+        "cratis-arc-connect-storage",
+        "cratis-arc-migrate-relational-schema",
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "csharp"
@@ -359,7 +715,21 @@
         "cratis/language/elixir"
       ],
       "availableTargets": [
-        "cratis-arc-elixir"
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "elixir"
@@ -372,7 +742,22 @@
         "cratis/fundamentals/go"
       ],
       "availableTargets": [
-        "cratis-arc-go"
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-declare-operation",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "go"
@@ -384,7 +769,11 @@
         "cratis/arc/core"
       ],
       "availableTargets": [
-        "cratis-arc-authentication-authorization-and-identity"
+        "cratis-arc-authorize-request",
+        "cratis-arc-isolate-tenant",
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "csharp",
@@ -398,6 +787,11 @@
         "cratis/arc/client-kotlin",
         "cratis/language/java"
       ],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
+      ],
       "languages": [
         "java"
       ]
@@ -407,6 +801,11 @@
       "composes": [
         "cratis/arc/client-kotlin",
         "cratis/language/kotlin"
+      ],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "kotlin"
@@ -418,8 +817,20 @@
         "cratis/arc/core"
       ],
       "availableTargets": [
-        "cratis-application-react-specifications",
-        "cratis-arc-react-page",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-react-bind-slice",
+        "cratis-arc-react-separate-view-model",
+        "cratis-code-review",
+        "cratis-components-choose-control",
+        "cratis-components-coordinate-feedback",
+        "cratis-components-display-list",
+        "cratis-components-edit-schema-data",
+        "cratis-components-explore-data",
+        "cratis-components-submit-form",
+        "cratis-performance-review",
+        "cratis-security-review",
+        "cratis-specifications-observe-ui",
+        "cratis-specifications-test-application-ui",
         "cratis-ux-review"
       ],
       "languages": [
@@ -429,16 +840,32 @@
     },
     {
       "id": "cratis/arc/server-typescript",
+      "composes": [],
       "availableTargets": [
-        "cratis-commits-and-pull-requests",
-        "cratis-rtk",
-        "cratis-arc-command-typescript",
-        "cratis-arc-query-typescript",
-        "cratis-arc-validation-typescript",
-        "cratis-arc-tenancy-typescript",
+        "cratis-arc-authorize-request",
+        "cratis-arc-code-analysis-typescript",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-declare-operation",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
         "cratis-arc-storage-typescript",
+        "cratis-arc-tenancy-typescript",
         "cratis-arc-testing-typescript",
-        "cratis-arc-code-analysis-typescript"
+        "cratis-arc-validate-command",
+        "cratis-arc-validation-typescript",
+        "cratis-code-review",
+        "cratis-commits-and-pull-requests",
+        "cratis-observability",
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "typescript"
@@ -449,6 +876,11 @@
       "composes": [
         "cratis/arc/server-typescript",
         "cratis/language/typescript"
+      ],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "typescript"
@@ -466,6 +898,19 @@
         "cratis/chronicle/typescript",
         "cratis/chronicle/web-workbench"
       ],
+      "availableTargets": [
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client"
+      ],
       "languages": [
         "csharp",
         "elixir",
@@ -477,10 +922,24 @@
     },
     {
       "id": "cratis/chronicle/client-dotnet",
+      "composes": [],
       "availableTargets": [
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-inspect-observer",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
-        "cratis-chronicle-client-dotnet"
+        "cratis-security-review"
       ],
       "languages": [
         "csharp"
@@ -488,10 +947,26 @@
     },
     {
       "id": "cratis/chronicle/client-elixir",
+      "composes": [],
       "availableTargets": [
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-inspect-observer",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
-        "cratis-chronicle-client-elixir"
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "elixir"
@@ -504,7 +979,20 @@
         "cratis/fundamentals/go"
       ],
       "availableTargets": [
-        "cratis-chronicle-client-go"
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "go"
@@ -515,16 +1003,35 @@
       "composes": [
         "cratis/chronicle/client-kotlin"
       ],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
+      ],
       "languages": [
         "java"
       ]
     },
     {
       "id": "cratis/chronicle/client-kotlin",
+      "composes": [],
       "availableTargets": [
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
-        "cratis-chronicle-client-kotlin"
+        "cratis-security-review"
       ],
       "languages": [
         "java",
@@ -533,9 +1040,14 @@
     },
     {
       "id": "cratis/chronicle/client-python",
+      "composes": [],
       "availableTargets": [
+        "cratis-chronicle-select-client",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "python"
@@ -543,10 +1055,25 @@
     },
     {
       "id": "cratis/chronicle/client-typescript",
+      "composes": [],
       "availableTargets": [
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
-        "cratis-chronicle-client-typescript"
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "typescript"
@@ -558,7 +1085,13 @@
         "cratis/chronicle/core"
       ],
       "availableTargets": [
-        "cratis-chronicle-compliance"
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state"
       ],
       "languages": [
         "csharp",
@@ -567,23 +1100,20 @@
     },
     {
       "id": "cratis/chronicle/core",
+      "composes": [],
       "availableTargets": [
+        "cratis-chronicle-deploy-kernel",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk",
-        "cratis-chronicle-configuration",
-        "cratis-chronicle-decision-reads",
-        "cratis-chronicle-event-constraints",
-        "cratis-chronicle-event-modeling",
-        "cratis-chronicle-event-type-migration",
-        "cratis-chronicle-hosting",
-        "cratis-chronicle-projection",
-        "cratis-chronicle-reactor",
-        "cratis-chronicle-read-model",
-        "cratis-chronicle-reducer",
         "cratis-event-model-diagram",
-        "cratis-multi-service-architecture",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-review-event-model",
+        "cratis-modeling-trace-existing-behavior",
         "cratis-multi-service-local-orchestration",
-        "cratis-showrunner-herald"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "csharp",
@@ -609,6 +1139,11 @@
         "cratis/chronicle/client-elixir",
         "cratis/language/elixir"
       ],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
+      ],
       "languages": [
         "elixir"
       ]
@@ -618,6 +1153,11 @@
       "composes": [
         "cratis/chronicle/client-java",
         "cratis/language/java"
+      ],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "java"
@@ -629,16 +1169,25 @@
         "cratis/chronicle/client-kotlin",
         "cratis/language/kotlin"
       ],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
+      ],
       "languages": [
         "kotlin"
       ]
     },
     {
       "id": "cratis/chronicle/mcp",
+      "composes": [],
       "availableTargets": [
+        "cratis-chronicle-mcp-inspection",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
-        "cratis-chronicle-mcp-inspection"
+        "cratis-security-review"
       ],
       "languages": [
         "language-agnostic"
@@ -647,10 +1196,11 @@
     {
       "id": "cratis/chronicle/multi-tenancy",
       "composes": [
+        "cratis/chronicle/compliance",
         "cratis/chronicle/core"
       ],
       "availableTargets": [
-        "cratis-chronicle-multi-tenancy"
+        "cratis-chronicle-connect-application"
       ],
       "languages": [
         "csharp",
@@ -662,6 +1212,11 @@
       "composes": [
         "cratis/chronicle/client-typescript",
         "cratis/language/typescript"
+      ],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "typescript"
@@ -681,11 +1236,15 @@
     },
     {
       "id": "cratis/cli",
+      "composes": [],
       "availableTargets": [
-        "cratis-commits-and-pull-requests",
-        "cratis-rtk",
         "cratis-chronicle-cli-operations",
-        "cratis-environments-and-secrets"
+        "cratis-code-review",
+        "cratis-commits-and-pull-requests",
+        "cratis-environments-and-secrets",
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "shell"
@@ -697,7 +1256,10 @@
         "cratis/cli"
       ],
       "availableTargets": [
-        "cratis-cli-terminal-workbench"
+        "cratis-cli-terminal-workbench",
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "shell"
@@ -705,9 +1267,13 @@
     },
     {
       "id": "cratis/codescene",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
+        "cratis-security-review",
         "guiding-refactoring-with-code-health",
         "prioritizing-technical-debt",
         "risk-based-testing-with-code-health",
@@ -719,9 +1285,13 @@
     },
     {
       "id": "cratis/playwright",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "language-agnostic"
@@ -729,16 +1299,26 @@
     },
     {
       "id": "cratis/components",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk",
         "cratis-components-accessibility",
-        "cratis-components-common-controls",
-        "cratis-components-data-surfaces",
-        "cratis-components-schema-editor",
-        "cratis-components-stepper-command-dialog",
-        "cratis-components-styling",
-        "cratis-components-toolbar",
+        "cratis-components-build-canvas",
+        "cratis-components-choose-control",
+        "cratis-components-compose-toolbar",
+        "cratis-components-coordinate-feedback",
+        "cratis-components-display-list",
+        "cratis-components-edit-schema-data",
+        "cratis-components-explore-data",
+        "cratis-components-host-chat",
+        "cratis-components-submit-form",
+        "cratis-components-theme-application",
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review",
+        "cratis-specifications-observe-ui",
+        "cratis-specifications-test-application-ui",
         "cratis-ux-review"
       ],
       "languages": [
@@ -748,13 +1328,17 @@
     },
     {
       "id": "cratis/content",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
         "cratis-content-length",
         "cratis-developer-marketing",
         "cratis-discoverability",
         "cratis-release-notes",
+        "cratis-security-review",
         "cratis-social-feed-post",
         "cratis-technical-examples",
         "cratis-writing-voice-and-cadence"
@@ -766,14 +1350,18 @@
     },
     {
       "id": "cratis/documentation",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk",
         "cratis-discoverability",
         "cratis-documentation-writing",
         "cratis-engineering-docs-authoring",
         "cratis-llm-friendly-documentation",
+        "cratis-performance-review",
         "cratis-release-notes",
+        "cratis-rtk",
+        "cratis-security-review",
         "cratis-technical-examples",
         "cratis-writing-voice-and-cadence"
       ],
@@ -790,6 +1378,34 @@
         "cratis/full/java",
         "cratis/full/kotlin",
         "cratis/full/typescript"
+      ],
+      "availableTargets": [
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-fundamentals-name-value",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "csharp",
@@ -809,6 +1425,19 @@
         "cratis/chronicle/csharp",
         "cratis/modeling/screenplay-stage"
       ],
+      "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
+      ],
       "languages": [
         "csharp",
         "react",
@@ -823,6 +1452,27 @@
         "cratis/chronicle/elixir",
         "cratis/modeling/screenplay-stage"
       ],
+      "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
+      ],
       "languages": [
         "elixir",
         "language-agnostic"
@@ -835,6 +1485,27 @@
         "cratis/arc/java",
         "cratis/chronicle/java",
         "cratis/modeling/screenplay-stage"
+      ],
+      "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "java",
@@ -849,6 +1520,27 @@
         "cratis/chronicle/kotlin",
         "cratis/modeling/screenplay-stage"
       ],
+      "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
+      ],
       "languages": [
         "kotlin",
         "language-agnostic"
@@ -862,6 +1554,27 @@
         "cratis/chronicle/typescript",
         "cratis/modeling/screenplay-stage"
       ],
+      "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-platform-deliver-slice",
+        "cratis-specifications-exercise-backend"
+      ],
       "languages": [
         "typescript",
         "react",
@@ -870,11 +1583,15 @@
     },
     {
       "id": "cratis/fundamentals",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-fundamentals-name-value",
+        "cratis-fundamentals-telemetry",
+        "cratis-performance-review",
         "cratis-rtk",
-        "cratis-fundamentals-concept",
-        "cratis-fundamentals-telemetry"
+        "cratis-security-review"
       ],
       "languages": [
         "csharp"
@@ -886,7 +1603,10 @@
         "cratis/language/go"
       ],
       "availableTargets": [
-        "cratis-fundamentals-concept-go"
+        "cratis-code-review",
+        "cratis-fundamentals-concept-go",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "go"
@@ -898,7 +1618,10 @@
         "cratis/fundamentals"
       ],
       "availableTargets": [
-        "cratis-fundamentals-type-discovery"
+        "cratis-code-review",
+        "cratis-fundamentals-type-discovery",
+        "cratis-performance-review",
+        "cratis-security-review"
       ],
       "languages": [
         "csharp"
@@ -906,9 +1629,13 @@
     },
     {
       "id": "cratis/language/csharp",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "csharp"
@@ -916,9 +1643,13 @@
     },
     {
       "id": "cratis/language/elixir",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "elixir"
@@ -926,9 +1657,13 @@
     },
     {
       "id": "cratis/language/go",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "go"
@@ -936,9 +1671,13 @@
     },
     {
       "id": "cratis/language/java",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "java"
@@ -946,9 +1685,13 @@
     },
     {
       "id": "cratis/language/kotlin",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "kotlin"
@@ -956,9 +1699,13 @@
     },
     {
       "id": "cratis/language/typescript",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
       ],
       "languages": [
         "typescript"
@@ -966,10 +1713,14 @@
     },
     {
       "id": "cratis/lens",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
-        "cratis-lens-browser-extension"
+        "cratis-lens-browser-extension",
+        "cratis-security-review"
       ],
       "languages": [
         "csharp",
@@ -979,10 +1730,15 @@
     },
     {
       "id": "cratis/methodology/governed-releases",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-platform-prepare-release-pr",
         "cratis-commits-and-pull-requests",
         "cratis-rtk",
-        "cratis-governed-release-methodology"
+        "cratis-governed-release-methodology",
+        "cratis-security-review"
       ],
       "languages": []
     },
@@ -992,17 +1748,26 @@
         "cratis/screenplay",
         "cratis/stage"
       ],
+      "availableTargets": [
+        "cratis-event-model-diagram",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-review-event-model",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-onboarding-runtime"
+      ],
       "languages": [
         "language-agnostic"
       ]
     },
     {
       "id": "cratis/review",
+      "composes": [],
       "availableTargets": [
-        "cratis-commits-and-pull-requests",
-        "cratis-rtk",
         "cratis-code-review",
+        "cratis-commits-and-pull-requests",
         "cratis-performance-review",
+        "cratis-rtk",
         "cratis-security-review"
       ],
       "languages": [
@@ -1013,32 +1778,32 @@
     },
     {
       "id": "cratis/screenplay",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-event-model-diagram",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-review-event-model",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
         "cratis-rtk",
+        "cratis-screenplay-accept-model",
         "cratis-screenplay-authentication-and-onboarding",
-        "cratis-screenplay-automations-and-translations",
+        "cratis-screenplay-author-extension",
         "cratis-screenplay-availability",
-        "cratis-screenplay-captures-and-reactions",
-        "cratis-screenplay-command-surface",
-        "cratis-screenplay-delivery-planning",
-        "cratis-screenplay-discovery",
-        "cratis-screenplay-event-modeling",
-        "cratis-screenplay-extension-packages",
-        "cratis-screenplay-legacy-extraction",
-        "cratis-screenplay-model-authoring",
-        "cratis-screenplay-model-review",
-        "cratis-screenplay-modeling-lifecycle",
-        "cratis-screenplay-projections",
-        "cratis-screenplay-read-surface",
-        "cratis-screenplay-render-and-gap-fill",
-        "cratis-screenplay-reverse-engineering",
-        "cratis-screenplay-scenario-coverage",
-        "cratis-screenplay-slice-design",
-        "cratis-screenplay-specifications",
+        "cratis-screenplay-declare-slice",
+        "cratis-screenplay-edit-workspace",
+        "cratis-screenplay-handoff-slice",
+        "cratis-screenplay-model-automation",
+        "cratis-screenplay-model-interaction",
+        "cratis-screenplay-model-translation",
+        "cratis-screenplay-onboard-workspace",
+        "cratis-screenplay-recover-intent",
+        "cratis-screenplay-specify-outcome",
         "cratis-screenplay-streams-and-consistency",
-        "cratis-screenplay-toolchain",
-        "cratis-screenplay-ui-composition"
+        "cratis-security-review"
       ],
       "languages": [
         "language-agnostic"
@@ -1046,10 +1811,13 @@
     },
     {
       "id": "cratis/specifications",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
-        "cratis-specification-by-example"
+        "cratis-security-review"
       ],
       "languages": [
         "language-agnostic"
@@ -1061,12 +1829,9 @@
         "cratis/specifications"
       ],
       "availableTargets": [
-        "cratis-application-slice-conformance",
-        "cratis-application-slice-specifications",
-        "cratis-chronicle-event-specifications",
-        "cratis-chronicle-read-model-specifications",
-        "cratis-specifications-csharp",
         "coverage-analysis",
+        "cratis-specifications-exercise-backend",
+        "cratis-specifications-isolate-behavior",
         "filter-syntax",
         "platform-detection",
         "run-tests"
@@ -1081,7 +1846,7 @@
         "cratis/specifications"
       ],
       "availableTargets": [
-        "cratis-specifications-typescript"
+        "cratis-specifications-test-typescript-behavior"
       ],
       "languages": [
         "typescript",
@@ -1090,11 +1855,16 @@
     },
     {
       "id": "cratis/stage",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
-        "cratis-rtk",
         "cratis-onboarding-runtime",
-        "cratis-stage-rendering-and-sandbox"
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review",
+        "cratis-stage-render-slice",
+        "cratis-stage-run-sandbox"
       ],
       "languages": [
         "language-agnostic"
@@ -1102,13 +1872,93 @@
     },
     {
       "id": "cratis/studio",
+      "composes": [],
       "availableTargets": [
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
         "cratis-rtk",
+        "cratis-security-review",
         "cratis-studio-mcp-safety-guidance"
       ],
       "languages": [
         "language-agnostic"
+      ]
+    },
+    {
+      "id": "cratis/v2/application",
+      "composes": [],
+      "availableTargets": [
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-declare-operation",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-mcp-operation",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-migrate-relational-schema",
+        "cratis-arc-page-query",
+        "cratis-arc-react-bind-slice",
+        "cratis-arc-react-separate-view-model",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-deploy-kernel",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-inspect-observer",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
+        "cratis-components-build-canvas",
+        "cratis-components-choose-control",
+        "cratis-components-compose-toolbar",
+        "cratis-components-coordinate-feedback",
+        "cratis-components-display-list",
+        "cratis-components-edit-schema-data",
+        "cratis-components-explore-data",
+        "cratis-components-host-chat",
+        "cratis-components-submit-form",
+        "cratis-components-theme-application",
+        "cratis-fundamentals-name-value",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-review-event-model",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
+        "cratis-platform-configure-environment",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-diagnose-slice",
+        "cratis-platform-start-application",
+        "cratis-platform-verify-service-handoff",
+        "cratis-screenplay-accept-model",
+        "cratis-screenplay-author-extension",
+        "cratis-screenplay-declare-slice",
+        "cratis-screenplay-edit-workspace",
+        "cratis-screenplay-handoff-slice",
+        "cratis-screenplay-model-automation",
+        "cratis-screenplay-model-interaction",
+        "cratis-screenplay-model-translation",
+        "cratis-screenplay-onboard-workspace",
+        "cratis-screenplay-recover-intent",
+        "cratis-screenplay-specify-outcome",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend",
+        "cratis-specifications-isolate-behavior",
+        "cratis-specifications-observe-ui",
+        "cratis-stage-render-slice"
+      ],
+      "languages": [
+        "csharp",
+        "typescript"
       ]
     }
   ],
@@ -1136,7 +1986,33 @@
     },
     {
       "id": "cratis/engineering/core",
+      "composes": [],
       "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
+        "cratis-platform-contribute-change",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-prepare-release-pr",
         "cratis-commits-and-pull-requests",
         "cratis-rtk",
         "cratis-ci-pipeline-performance",
@@ -1155,7 +2031,9 @@
         "cratis-engineering-release-trains",
         "cratis-engineering-review-rounds",
         "cratis-release-notes",
+        "cratis-security-review",
         "cratis-session-handoff",
+        "cratis-specifications-exercise-backend",
         "cratis-technical-examples"
       ],
       "languages": [
@@ -1170,7 +2048,9 @@
       ],
       "availableTargets": [
         "cratis-engineering-csharp-conventions",
-        "cratis-orleans-jobs"
+        "cratis-fundamentals-name-value",
+        "cratis-fundamentals-type-discovery",
+        "cratis-observability"
       ],
       "languages": [
         "csharp"
@@ -1186,15 +2066,69 @@
         "cratis/engineering/dotnet/testing",
         "cratis/engineering/dotnet/refactoring"
       ],
+      "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
+        "cratis-platform-deliver-slice",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend"
+      ],
       "languages": [
         "csharp"
       ]
     },
     {
       "id": "cratis/engineering/dotnet/performance",
+      "composes": [],
       "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-prepare-release-pr",
         "cratis-rtk",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend",
         "microbenchmarking",
         "analyzing-dotnet-performance",
         "vectorization",
@@ -1206,9 +2140,36 @@
     },
     {
       "id": "cratis/engineering/dotnet/diagnostics",
+      "composes": [],
       "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-prepare-release-pr",
         "cratis-rtk",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend",
         "dotnet-trace-collect",
         "dump-collect",
         "pvanalyze"
@@ -1219,9 +2180,36 @@
     },
     {
       "id": "cratis/engineering/dotnet/msbuild",
+      "composes": [],
       "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-prepare-release-pr",
         "cratis-rtk",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend",
         "msbuild",
         "directory-build-organization",
         "eliminate-redundant-restores",
@@ -1237,9 +2225,37 @@
     },
     {
       "id": "cratis/engineering/dotnet/orleans",
+      "composes": [],
       "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-orleans-jobs",
+        "cratis-performance-review",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-prepare-release-pr",
         "cratis-rtk",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend",
         "orleans"
       ],
       "languages": [
@@ -1248,9 +2264,36 @@
     },
     {
       "id": "cratis/engineering/dotnet/testing",
+      "composes": [],
       "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-prepare-release-pr",
         "cratis-rtk",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend",
         "platform-detection",
         "run-tests",
         "filter-syntax",
@@ -1263,9 +2306,36 @@
     },
     {
       "id": "cratis/engineering/dotnet/migrate-dotnet11",
+      "composes": [],
       "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-prepare-release-pr",
         "cratis-rtk",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend",
         "migrate-dotnet10-to-dotnet11"
       ],
       "languages": [
@@ -1274,9 +2344,36 @@
     },
     {
       "id": "cratis/engineering/dotnet/refactoring",
+      "composes": [],
       "availableTargets": [
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-page-query",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-modeling-design-event-model",
+        "cratis-modeling-discover-timeline",
+        "cratis-modeling-trace-existing-behavior",
+        "cratis-performance-review",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-prepare-release-pr",
         "cratis-rtk",
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend",
         "csharp-refactoring",
         "dotnet-aot-compat"
       ],
@@ -1325,6 +2422,10 @@
       "id": "cratis/engineering/typescript",
       "composes": [
         "cratis/engineering/core"
+      ],
+      "availableTargets": [
+        "cratis-fundamentals-name-value",
+        "cratis-specifications-test-typescript-behavior"
       ],
       "languages": [
         "typescript"

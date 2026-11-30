@@ -4,7 +4,7 @@
 
 # .NET setup and options
 
-Source: Fundamentals `Source/DotNET/OpenTelemetry/` (`OpenTelemetryExtensions.cs`, `InstrumentationExtensions.cs`, `CratisOpenTelemetryOptions.cs`), package `Cratis.OpenTelemetry`, namespace `Cratis.OpenTelemetry`. Read the release you consume.
+Use package and namespace `Cratis.OpenTelemetry`.
 
 ## Entry points
 
@@ -30,7 +30,7 @@ Use one of them, never two. The application callbacks run before the service pro
 | `SecondsHistogramBoundaries` | 0, 0.005 ... 10 seconds | Bucket boundaries for duration histograms |
 | `MetricPolicies` | empty | Per-metric overrides |
 
-Extra sources example (application-owned scopes outside `Cratis.*` need an explicit subscription; see **cratis-fundamentals-telemetry**):
+Extra sources example (application-owned scopes outside `Cratis.*` need an explicit subscription; see `cratis-fundamentals-telemetry` in `cratis/fundamentals`):
 
 ```csharp
 builder.AddCratisOpenTelemetry(options =>

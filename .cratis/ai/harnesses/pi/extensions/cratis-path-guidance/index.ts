@@ -6,7 +6,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ManagedRule } from '../shared/ManagedRule.ts';
-import { rulesForPath } from '../shared/rules.ts';
+import { rulesForPath, rulesRoot } from '../shared/rules.ts';
 import type { LoadedSkill } from './LoadedSkill.ts';
 import type { SkillMatch } from './SkillMatch.ts';
 import type { SkillTrigger } from './SkillTrigger.ts';
@@ -159,7 +159,7 @@ export default function (pi: ExtensionAPI): void {
         const text = [
             pendingRules.length === 0
                 ? undefined
-                : `\n\n[cratis-rules] Rules that apply to ${matchedFiles.join(', ')}:\n\n${pendingRules.map(rule => rule.content).join('\n\n')}`,
+                : `\n\n[cratis-rules] Rules that apply to ${matchedFiles.join(', ')}:\nCratis rules directory: ${rulesRoot(cwd)}\n\n${pendingRules.map(rule => rule.content).join('\n\n')}`,
             pendingMatches.length === 0 ? undefined : `\n\n${hintLine(cwd, hintedFiles, pendingMatches)}`,
         ].filter(part => part !== undefined).join('');
         return { content: [...existing, { type: 'text', text }] };

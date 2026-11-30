@@ -1,0 +1,9 @@
+<!-- cratis-ai-managed: skills/cratis-components-accessibility/references/focus-and-announcements.md -->
+# Focus and announcements beyond form fields
+
+- For a query table, verify that loading is announced as status and refusal as an alert; the empty row means there are no matching rows, not that a request failed. Use `Message live={false}` when placing it inside an existing live region to avoid a duplicate announcement.
+- Keep the toolbar's default arrow-key navigation. Choose this when the host must own arrow-key handling: set `focusMode={ToolbarFocusMode.None}` on `Toolbar` (import both from `@cratis/components/Toolbar`). This keeps native focus behavior and turns off the built-in keyboard handling; verify that Tab still reaches the tools and arrow keys follow the host's behavior.
+- Give `FilterPanel` a descriptive name. Verify that Escape dismisses the non-modal filter and returns focus to its trigger. Drill-ins and breadcrumbs in schema/object editors use native buttons: test Tab and activation rather than assuming an arrow-key grid.
+- After dialog refusal, check where focus lands. The dialog focuses a supplied feedback target, the enabled confirm button, or the title. Fix inaccessible field errors at the control; color alone does not name a failure.
+- Use `ErrorBoundary` with a neutral, localizable `fallback`; send diagnostics through `onError`. A fallback function receives `reset`; `onReset` runs before remounting the protected section. Do not render exception text to users.
+- The host still owns skip links, visible focus, target size, contrast, responsiveness, reduced motion and forced colors. Preserve `--cratis-focus-ring` behavior when styling; do not target the underlying renderer's class names. For a screenshot review of visible risks, use `cratis-ux-review`; it cannot verify keyboard or assistive behavior.

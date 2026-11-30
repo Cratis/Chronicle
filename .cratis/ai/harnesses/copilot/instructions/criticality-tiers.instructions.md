@@ -1,7 +1,7 @@
 ---
-applyTo: "**/*"
+applyTo: "**/.cratis/ai/rules/criticality-tiers.*"
 paths:
-  - "**/*"
+  - "**/.cratis/ai/rules/criticality-tiers.*"
 ---
 <!-- cratis-ai-managed: harnesses/copilot/instructions/criticality-tiers.instructions.md -->
 <!-- cratis-ai: generated Copilot instructions. Do not edit; rules/ is the source. -->

@@ -1,0 +1,8 @@
+# cratis-ai-managed: rules/code-health-policy.txt
+# Code Health floor
+
+Score Tier A and maintained Tier B code, not Tier C or generated files. If the tools or account are unavailable, or the score is unknown, say so and continue. See `codescene` for tool approvals.
+
+- Changed files must not decline. The floor is 9.5; aim for 10 on new code. Do not widen a narrow fix for unrelated uplift or put Code Health above Cratis conventions.
+- Run `code_health_review` while shaping each in-scope file. Make at most one behavior-preserving uplift pass, then run `code_health_score` once and `pre_commit_code_health_safeguard` once (or `analyze_change_set` against the base).
+- Report each file's before/after score, any gap and its reason. Suggest follow-up if the floor exceeds safe scope. A reported reason closes the item; an unreported gap belongs in the ordinary review, not a new round. Never trigger another build or test solely for scoring.

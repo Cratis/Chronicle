@@ -1,6 +1,6 @@
 ---
 name: cratis-engineering-consolidation-guard
-description: Use when consolidating branches, re-landing reverted work or checking restored commits for lost changes. Not for ordinary base merges, pull request descriptions or general code review.
+description: Use when folding branches, restoring commits or re-landing reverted work. Not for deciding whether to continue inherited work (use cratis-engineering-inherited-work).
 license: LICENSE
 ---
 <!-- cratis-ai-managed: skills/cratis-engineering-consolidation-guard/SKILL.md -->
@@ -24,8 +24,7 @@ the same guard against that original change, not against the revert.
 
 ## When the guard applies
 
-- Folding two or more pull requests onto one branch, as
-  [pull-requests.md](../../rules/pull-requests.md) asks for small related work.
+- Folding related work from two or more pull requests onto one branch.
 - Re-landing reverted work, whether by reverting the revert, cherry-picking the
   original commits, or merging the original branch again.
 - Restoring commits by cherry-pick: from a deleted branch, a closed pull
@@ -38,119 +37,30 @@ work it replaces; there, specify the behavior instead.
 
 ## Consolidate without rewriting history
 
-[git-commits.md](../../rules/git-commits.md) forbids rebase, squash and force.
+Preserve history: never rebase, squash or force-push.
 Each permitted way to consolidate also records its source in history, which is
 what lets CI find the sources without being told:
 
 | Situation | Default | Recorded as |
 | --- | --- | --- |
 | Fold a pull request | `git merge --no-ff pr631` | a merge whose second parent is the folded tip |
-| Restore commits | `git cherry-pick -x <sha>` | a `(cherry picked from commit <sha>)` line |
+| Restore commits | `git cherry-pick -x <sha>` | a `(cherry picked from commit <sha>)` line; verify it after resolving conflicts |
 | Re-land reverted work | `git revert <revert-sha>` | `This reverts commit <revert-sha>.` |
 
 Choose cherry-pick over reverting the revert when only some of the original
 commits come back; every change left out is then a finding that needs a
 disposition.
 
-## Name the sources
-
-A source is either a ref or a range `<from>..<ref>`. A bare ref means the change
-since `merge-base(<base>, <ref>)`; the range means the change since
-`merge-base(<from>, <ref>)`.
-
-| Source | Argument |
-| --- | --- |
-| A folded pull request | `git fetch origin "refs/pull/631/head:pr631"`, then `pr631` |
-| A merged pull request being re-landed, merge commit `M` | `M^1..M^2` |
-| A single commit `C`, or a pull request that landed as one commit | `C^..C` |
-| A branch commits were cherry-picked from | its head ref, or `C^..C` per commit |
-
-Fetch the pull request's own head ref rather than its branch: `refs/pull/<n>/head`
-survives the branch being deleted.
-
-Work that already landed needs the range form. Its commits are ancestors of the
-base, so `merge-base(<base>, <ref>)` is the tip itself and the comparison would
-be empty; the script refuses that with exit `2` rather than reporting a pass.
-
-Confirm a folded branch has not moved since it was fetched. When
-`gh pr view 631 --json headRefOid --jq .headRefOid` differs from
-`git rev-parse pr631`, fetch again and fold the new commits before verifying.
-
-## Run the guard
-
-Execute [scripts/verify-consolidation.sh](scripts/verify-consolidation.sh) inside
-the repository, with the consolidation ref first and every source after it.
-
-Requires git 2.28 or later (`git --version`); with an older git, run the three
-checks below by hand.
-
-```bash
-guard=<skill-directory>/scripts/verify-consolidation.sh
-git fetch origin
-for n in 631 640 652; do git fetch origin "refs/pull/$n/head:pr$n"; done
-"$guard" consolidate/backlog-filters pr631 pr640 pr652
-```
-
-A re-land of a merged pull request, given the original merge commit:
-
-```bash
-landed=<original-merge-sha>
-"$guard" reland/dashboard-counters "$landed^1..$landed^2"
-```
-
-Options: `--base <ref>` (default `origin/main`), `--spec-pattern <regex>` for a
-repository whose specifications are not `for_*`/`when_*` folders,
-`--allow-rewritten <sha>` and `--allow-spec-delta <n>` for dispositions, and
-`--creation-factor <n>` for `git range-diff` pairing.
-
-Before choosing sources by hand, list the ones history records and compare:
-
-```bash
-"$guard" --discover consolidate/backlog-filters
-```
-
-A source on one list and not the other is a finding of its own: either a fold
-that was not intended, or an intended one that never happened.
-
-**Pass:** exit `0` with `0 finding(s)` and a nonzero path count. Exit `1` lists
-findings. Exit `2` means it could not run (an unresolvable ref, or a source
-with nothing to compare); that is never a pass.
-After changing the script, run `"$guard" --self-test`;
-it plants each kind of loss in a scratch repository and passes only when every
-one is reported.
-
-## Why commit pairing is not enough
-
-`git range-diff` compares commits, not the resulting tree.
-
-- **After a true merge, every folded commit is an ancestor of the
-  consolidation** and pairs with itself, however much the merge resolution
-  threw away. A re-land is the same: the original commits are already in the
-  base's history.
-- **What matters is per path.** A file the source added must exist; a file it
-  modified must not still hold its pre-change content; a file it deleted must
-  not hold its pre-change content again. That content check is the one that sees
-  a resolution reverting a file.
-- **Pairing still matters when commits are copied.** After cherry-picks, a
-  source commit with no identical patch in the consolidation was dropped or
-  rewritten. The script matches by `git patch-id` first, because the `-x` line
-  alone makes `range-diff` report every cherry-pick as changed.
-- **Byte equality catches whole-file loss, not partial loss.** The script lists
-  every path that differs from the source tip as `review:`; read
-  `git diff <source-tip> <consolidation> -- <path>` for each one another source
-  or the base does not explain.
-
-The specification ratchet covers what the other checks share a blind spot for:
-the consolidation must carry at least as many specification files as the base
-plus each source's net addition. It is a count, so read the content findings
-first; they name the paths.
+Use [source selection and the guard command](references/source-verification.md) for every consolidation. Read [verification details](references/verification-details.md) when interpreting findings or checking by hand.
 
 ## Disposition of every finding
 
 Each finding gets exactly one disposition before the merge:
 
 - **Restore it** in a new commit, for example
-  `git checkout pr631 -- src/Filters/ByOwner.cs`, then commit. Re-run the guard.
+  `git restore --source=pr631 --worktree -- "$path"`, then review and commit.
+  Restore a whole file only if it does not overwrite legitimate combined changes.
+  Re-run the guard.
 - **Accept it in history** when a rewritten commit differs only by conflict
   resolution (after reading its range-diff), or when two sources added the same
   specification path. Commit the disposition as a trailer, so CI honors it and
@@ -177,11 +87,11 @@ verification notes.
 
 ## Make it a required check
 
-A guard an agent can skip is a suggestion. Run it in CI on every pull request,
-discover the sources from history, fail on exit `1` and `2`, and add the job to
-the branch's required status checks with no bypass for the identity that
-merges. Read [references/ci-required-check.md](references/ci-required-check.md)
-when adding or reviewing that workflow.
+Run a trusted copy of the guard on every pull request. Discover sources from
+head history, fail on exit `1` and `2`, and require the protected workflow or
+trusted check source with no bypass for merging identities. Follow the
+[required check recipe](references/ci-required-check.md) to keep the PR from
+changing the verifier that judges it.
 
 ## Pitfalls
 
@@ -192,7 +102,6 @@ when adding or reviewing that workflow.
 - **Trusting a green build.** The specifications that would have failed are the
   ones the merge deleted.
 - **Fixing a finding by force-pushing or squashing the branch.** That removes
-  the evidence and breaks [git-commits.md](../../rules/git-commits.md); restore
-  in a new commit.
+  the evidence; restore the missing work in a new commit.
 - **Folding from a branch name.** A deleted branch cannot be fetched again;
   `refs/pull/<n>/head` can.

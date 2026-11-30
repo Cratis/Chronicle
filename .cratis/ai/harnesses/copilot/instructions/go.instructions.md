@@ -1,11 +1,7 @@
 ---
-applyTo: "**/*.go,go.mod,go.sum,**/go.mod,**/go.sum"
+applyTo: "**/*.go"
 paths:
   - "**/*.go"
-  - "go.mod"
-  - "go.sum"
-  - "**/go.mod"
-  - "**/go.sum"
 ---
 <!-- cratis-ai-managed: harnesses/copilot/instructions/go.instructions.md -->
 <!-- cratis-ai: generated Copilot instructions. Do not edit; rules/ is the source. -->
@@ -28,8 +24,6 @@ exact commands.
   preference does not replace minimum-version testing. Do not raise it incidentally
   or rewrite unrelated code to modernize syntax. Verify unfamiliar APIs against the
   documentation for that minimum, and keep experimental features opt-in.
-- Iterators require Go 1.23; `T.Context` and `B.Loop` require 1.24;
-  stable `testing/synctest` and `WaitGroup.Go` require 1.25.
 - Prefer the standard library when it meets the contract. Review dependency
   capability, license and compatibility before adding one.
 - Change module files only for authorized dependency work. Review tidy changes,
@@ -61,9 +55,11 @@ exact commands.
   mutation or values that must not be copied, and avoid public embedding that
   promotes dependency methods. Mark retired API with a `Deprecated:` paragraph
   naming the replacement.
-- Use named domain values instead of interchangeable primitives. Defined types
-  do not inherit codec methods; explicitly forward text/JSON codecs and test wire
-  formats. See `cratis-fundamentals-concept-go` when using Fundamentals.Go.
+- Use named domain values instead of interchangeable primitives. A defined
+  string or number type encodes natively; a type defined over a UUID or struct
+  does not inherit its codec methods, so forward text/JSON codecs explicitly and
+  test wire formats. For Fundamentals.Go concepts see the
+  `cratis-fundamentals-concept-go` skill (`cratis/fundamentals/go` profile).
 - Specify `Close` ownership, repeated-close behavior and use after close, and
   document concurrent-use guarantees for clients, handles and callbacks.
 - Use generics for meaningful type-safe reuse, not speculative abstraction; do not
@@ -143,11 +139,8 @@ exact commands.
 
 ## Adaptation and attribution
 
-This condensed rule adapts the repository-owned Go baseline at
-[Chronicle.Go v0.9.1](https://github.com/Cratis/Chronicle.Go/blob/v0.9.1/.cratis/ai/rules/go.md)
-and [Arc.Go v0.1.1](https://github.com/Cratis/Arc.Go/blob/v0.1.1/.cratis/ai/rules/go.md),
-not their project paths or commands. The baseline's adapted readability,
-error-boundary, public-option and goroutine recommendations retain attribution:
+Adapted from the repository-owned Go rules in Chronicle.Go and Arc.Go.
+The readability, error-boundary, public-option and goroutine recommendations retain attribution:
 [Google Go style](https://google.github.io/styleguide/go/guide.html), Google,
 [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/); and
 [Uber Go style](https://github.com/uber-go/guide/blob/master/style.md), Uber

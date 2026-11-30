@@ -23,66 +23,26 @@ workflows.
 
 ## Change detection and the aggregator
 
-Run a cheap `changes` job, gate heavy jobs on its outputs, and require one
-always-run aggregator.
+Use the repository's existing change detector and keep one always-run gate as
+the required check. Arc's pull-request workflow follows this pattern: a cheap
+`changes` job classifies affected inputs and the heavy jobs depend on its
+outputs. Define the following contract before adding or narrowing a filter:
 
-```yaml
-jobs:
-  changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
-    steps:
-      - uses: actions/checkout@v7 # pin by full commit SHA
-        with:
-          fetch-depth: 2
-      - id: diff
-        run: |
-          if git diff --name-only HEAD^1 HEAD | grep -q -v -E '^(Documentation/|.*\.md$)'; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "code=false" >> "$GITHUB_OUTPUT"
-          fi
+1. Classify the complete change set for the event. On pull requests, use the
+   PR files API or a merge-base comparison against the actual target; on
+   push, compare the before and after SHAs rather than only the last commit.
+   If you cannot enumerate the full diff, run the full checks or fail closed.
+2. Gate only jobs whose dependencies the classifier accounts for. Include
+   build configuration, shared code and workflows where they affect the job.
+3. List the classifier and every gated job in the required gate's `needs`.
+   Set `if: always()` on the gate; fail on any unexpected result. A classifier
+   must succeed and a job may be skipped only when the classifier said it
+   was unnecessary. Do not accept a skipped prerequisite as ordinary success.
 
-  build:
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - run: echo build
-
-  checks:
-    if: always()
-    needs: [changes, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Require every needed job to pass or be skipped by design
-        env:
-          RESULTS: ${{ toJSON(needs.*.result) }}
-        run: |
-          echo "$RESULTS"
-          if echo "$RESULTS" | jq -e 'any(. == "failure" or . == "cancelled")' > /dev/null; then
-            exit 1
-          fi
-```
-
-- Require only `checks` in branch protection. Adding a job to the workflow then
-  means adding it to `needs`; nothing else changes.
-- `if: always()` is essential: without it the aggregator is skipped when a needed
-  job fails, and a skipped required check counts as passing.
-- List every job in `needs`. `needs.*.result` covers direct needs only, and a
-  job missing from the list can fail unnoticed.
-- The aggregator itself needs a runner, so it adds one scheduling boundary; keep
-  it on a cheap runner with a short timeout.
-- Keep workflow-level `paths:` for workflows nothing requires (a docs site
-  build). For one event, `paths` and `paths-ignore` cannot be combined; use
-  `paths` with `!` negation patterns.
+Keep the check name unchanged. Verify a documentation-only PR, a code PR, and
+a classifier failure before requiring the gate. Keep workflow-level `paths`
+filters for workflows no required check depends on. For one event, do not
+combine `paths` and `paths-ignore`; use `!` patterns in `paths` if needed.
 
 ## Avoiding redundant runs
 
@@ -101,8 +61,7 @@ concurrency:
 ```
 
 Use the repository's actual default branch. Keep publish/release/deploy workflows
-separate and follow their non-cancelling queue rules in
-[github-actions.md](../../../rules/github-actions.md). Cancellation stops obsolete
+separate and queue them without cancelling in-progress work. Cancellation stops obsolete
 PR runs; it does not deduplicate `push` and `pull_request` events, whose refs differ.
 Use change detection above to avoid unrelated heavy jobs without suppressing the
 required aggregator. Retain any required `merge_group` trigger as described below.

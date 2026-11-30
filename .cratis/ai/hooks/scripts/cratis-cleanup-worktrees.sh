@@ -21,8 +21,20 @@
 # Missing, failed, unparseable or ambiguous checks keep the worktree (including shared-inode names).
 # `git worktree remove` is never given --force.
 #
+# Disk is reclaimed in two ways, because a worktree's weight is its build output, not its source:
+#   * A delivered worktree whose only ignored files are regenerable build output (bin, obj,
+#     node_modules, dist, ...) has that output deleted first, so it can then be removed. Without this
+#     step every worktree that was ever built was kept forever as "has ignored/untracked files".
+#   * With --reclaim (the default for manual runs and SessionStart) the same regenerable output is
+#     deleted from every OTHER linked worktree that is idle, unlocked and not held by a live process,
+#     including worktrees whose work is not delivered. Source, commits, branches, stashes, work
+#     records and every non-regenerable ignored file stay; the next build recreates the output.
+#     Idle = nothing touched in CRATIS_RECLAIM_IDLE_MINUTES (default 60). Only ignored, untracked
+#     directories with a well-known build-output name are ever deleted. Opt out: --no-reclaim or
+#     CRATIS_HOOKS_SKIP_RECLAIM=1.
+#
 # Usage:
-#   cratis-cleanup-worktrees.sh [--dry-run] [--quiet] [--no-fetch] [--include-work-records=<path>]...
+#   cratis-cleanup-worktrees.sh [--dry-run] [--quiet] [--no-fetch] [--no-reclaim] [--include-work-records=<path>]...
 #                                                                 run in the repository (any worktree)
 #   --include-work-records=<path>                                bypass record preservation for this
 #                                                                 exact worktree only; repeatable, manual
@@ -38,10 +50,10 @@
 # shellcheck disable=SC2016  # the self-test checks are single-quoted on purpose: they are eval-ed later
 set -uo pipefail
 
-DRY=0; QUIET=0; FETCH=1; HOOK=0; SELFTEST=0; WORK_RECORD_PATHS=()
+DRY=0; QUIET=0; FETCH=1; HOOK=0; SELFTEST=0; RECLAIM=''; WORK_RECORD_PATHS=()
 for a in "$@"; do
     case "$a" in
-        --dry-run) DRY=1 ;; --quiet) QUIET=1 ;; --no-fetch) FETCH=0 ;;
+        --dry-run) DRY=1 ;; --quiet) QUIET=1 ;; --no-fetch) FETCH=0 ;; --reclaim) RECLAIM=1 ;; --no-reclaim) RECLAIM=0 ;;
         --hook) HOOK=1; QUIET=1 ;; --self-test) SELFTEST=1 ;;
         --include-work-records|--include-work-records=)
             echo "cratis-cleanup-worktrees: --include-work-records requires an explicit worktree path (--include-work-records=<path>)" >&2; exit 2 ;;
@@ -72,6 +84,14 @@ if [ "$HOOK" = 1 ]; then
     if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" || exit 0; fi
 fi
 [ "${CRATIS_HOOKS_SKIP_CLEANUP:-}" = 1 ] && [ "$SELFTEST" = 0 ] && exit 0
+# Reclaiming build output from idle worktrees costs a process scan per candidate: manual runs and
+# SessionStart do it, the per-command PostToolUse hook does not.
+if [ -z "$RECLAIM" ]; then
+    if [ "$HOOK" = 1 ] && [ "$EVENT" != "SessionStart" ]; then RECLAIM=0; else RECLAIM=1; fi
+fi
+[ "${CRATIS_HOOKS_SKIP_RECLAIM:-}" = 1 ] && RECLAIM=0
+IDLE_MINUTES=${CRATIS_RECLAIM_IDLE_MINUTES:-60}
+[[ "$IDLE_MINUTES" =~ ^[0-9]+$ ]] || IDLE_MINUTES=60
 
 # ── Self-test ─────────────────────────────────────────────────────────────────
 if [ "$SELFTEST" = 1 ]; then
@@ -89,8 +109,9 @@ if [ "$SELFTEST" = 1 ]; then
     mk delivered;  (cd "$t/wt-delivered" && echo d > d && git add d && git commit -qm d)
     mk dirty;      (cd "$t/wt-dirty" && echo x > x && git add x && git commit -qm x)
     mk unmerged;   (cd "$t/wt-unmerged" && echo u > u && git add u && git commit -qm u)
+    (cd "$t/wt-unmerged" && mkdir obj && echo k > obj/keep && git add -f obj/keep && git commit -qm keep)
     mk fresh                                    # brand new, no commits: must survive
-    for b in records empty-records locked locked-detached tracked-records scoped-records ignored live-holder; do
+    for b in built records empty-records locked locked-detached tracked-records scoped-records ignored live-holder; do
         mk "$b"; (cd "$t/wt-$b" && echo "$b" > "$b" && git add "$b" && git commit -qm "$b")
         case "$b" in
             tracked-records|scoped-records)
@@ -100,7 +121,10 @@ if [ "$SELFTEST" = 1 ]; then
         git merge -q --no-ff "$b" -m "merge $b"
     done
     mkdir "$t/wt-records/.ai-work" "$t/wt-empty-records/.ai-work"
-    printf '.ai-work/\nignored-output\n' >> "$t/repo/.git/info/exclude"
+    printf '.ai-work/\nignored-output\nbin/\nobj/\nnode_modules/\n' >> "$t/repo/.git/info/exclude"
+    mkdir -p "$t/wt-built/bin/Debug" "$t/wt-unmerged/bin" "$t/wt-unmerged/node_modules/pkg" "$t/wt-unmerged/obj" "$t/wt-live-holder/bin" "$t/repo/bin"
+    echo b > "$t/wt-built/bin/Debug/a.dll"; echo o > "$t/wt-unmerged/bin/o.dll"; echo n > "$t/wt-unmerged/node_modules/pkg/i.js"
+    echo j > "$t/wt-unmerged/obj/junk"; echo h > "$t/wt-live-holder/bin/h.dll"; echo m > "$t/repo/bin/m.dll"
     echo handoff > "$t/wt-records/.ai-work/.handoff"
     echo build > "$t/wt-ignored/ignored-output"
     (cd "$t/wt-live-holder" && exec sleep 120) & holder=$!
@@ -134,8 +158,24 @@ if [ "$SELFTEST" = 1 ]; then
     chk "locked detached reported"     'grep -Fq "worktree $t/wt-locked-detached (detached): locked" <<<"$out"'
     chk "live holder kept"             '[ -d "$t/wt-live-holder" ]'
     chk "live holder reason reported"  'grep -F "worktree $t/wt-live-holder (live-holder):" <<<"$out" | grep -E ": (live holder|live process)" >/dev/null'
+    chk "built delivered worktree removed" '[ ! -d "$t/wt-built" ]'
+    chk "built delivered branch removed"   '! git rev-parse -q --verify refs/heads/built >/dev/null'
+    chk "fresh worktree output kept"   '[ -f "$t/wt-unmerged/bin/o.dll" ] && [ -f "$t/wt-unmerged/node_modules/pkg/i.js" ]'
     chk "ignored file kept"            '[ -f "$t/wt-ignored/ignored-output" ]'
     chk "ignored file reason"          'grep -Fq "has ignored/untracked files; archive or remove them first" <<<"$out"'
+    out=$(CRATIS_RECLAIM_IDLE_MINUTES=0 "$self" --no-fetch --dry-run 2>&1) || { echo "FAIL: reclaim dry-run exit $?"; echo "$out"; exit 1; }
+    chk "reclaim dry-run reports"      'grep -Fq "would reclaim" <<<"$out"'
+    chk "reclaim dry-run deletes none" '[ -f "$t/wt-unmerged/bin/o.dll" ]'
+    out=$(CRATIS_RECLAIM_IDLE_MINUTES=0 "$self" --no-fetch --no-reclaim 2>&1) || { echo "FAIL: no-reclaim exit $?"; echo "$out"; exit 1; }
+    chk "no-reclaim deletes none"      '[ -f "$t/wt-unmerged/bin/o.dll" ]'
+    out=$(CRATIS_RECLAIM_IDLE_MINUTES=0 "$self" --no-fetch 2>&1) || { echo "FAIL: reclaim exit $?"; echo "$out"; exit 1; }
+    chk "idle build output reclaimed"  '[ ! -d "$t/wt-unmerged/bin" ] && [ ! -d "$t/wt-unmerged/node_modules" ]'
+    chk "reclaim keeps source"         '[ -f "$t/wt-unmerged/u" ] && [ -d "$t/wt-unmerged" ]'
+    chk "reclaim keeps tracked output" '[ -f "$t/wt-unmerged/obj/keep" ]'
+    chk "reclaim keeps main output"    '[ -f "$t/repo/bin/m.dll" ]'
+    chk "reclaim skips live holder"    '[ -f "$t/wt-live-holder/bin/h.dll" ]'
+    chk "reclaim keeps other ignored"  '[ -f "$t/wt-ignored/ignored-output" ]'
+    chk "reclaim is reported"          'grep -Fq "reclaimed $t/wt-unmerged" <<<"$out"'
     out=$("$self" --no-fetch --dry-run 2>&1) || { echo "FAIL: dry-run exit $?"; echo "$out"; exit 1; }
     chk "dry-run reports live holder"  'grep -F "kept    worktree $t/wt-live-holder (live-holder):" <<<"$out" | grep -E ": (live holder|live process)" >/dev/null'
     out=$(printf '%s' '{"hook_event_name":"SessionStart"}' | "$self" --no-fetch "--include-work-records=$t/wt-tracked-records" --hook 2>&1) || { echo "FAIL: hook exit $?"; echo "$out"; exit 1; }
@@ -451,6 +491,45 @@ worktree_clean() {
     if [ -n "$status" ]; then note_kept "worktree $wt ($name): delivered but has uncommitted changes"; return 1; fi
     return 0
 }
+# ── Reclaim regenerable build output ──────────────────────────────────────────
+# Only directories that are git-ignored, untracked in full, not symlinks and named like build output.
+RECLAIM_NAMES='^(bin|obj|node_modules|dist|build|out|coverage|TestResults|_build|target|\.vite|\.next|\.nuxt|\.turbo|\.nx|\.angular|\.parcel-cache|\.gradle|\.venv|__pycache__)$'
+RECLAIM_HELD=0; RECLAIMED=(); RECLAIMED_KB=0; RECLAIMED_PATHS=$'\n'
+RECLAIM_DEADLINE=$(( $(date +%s) + $([ "$HOOK" = 1 ] && echo 45 || echo 900) ))
+# Idle: no git metadata and no file outside node_modules changed within the window. Build output counts
+# as activity, so a worktree someone just built or tested in is left alone.
+worktree_idle() {
+    local w="$1" gd
+    [ "$IDLE_MINUTES" -gt 0 ] || return 0
+    gd=$(git -C "$w" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    [ -z "$(find "$gd/HEAD" "$gd/index" "$gd/logs/HEAD" -mmin "-$IDLE_MINUTES" -print -quit 2>/dev/null)" ] || return 1
+    [ -z "$(find "$w" -name node_modules -prune -o -type f -mmin "-$IDLE_MINUTES" -print -quit 2>/dev/null)" ]
+}
+reclaim_worktree() {
+    local w="$1" label="$2" force="${3:-0}" p kb total=0 names='' dirs=() abs
+    [ "$RECLAIM" = 1 ] && [ -d "$w" ] || return 0
+    case "$RECLAIMED_PATHS" in *$'\n'"$w"$'\n'*) return 0 ;; esac
+    [ "$(date +%s)" -lt "$RECLAIM_DEADLINE" ] || return 0
+    [ "$force" = 1 ] || worktree_idle "$w" || return 0
+    while IFS= read -r -d '' p; do
+        p=${p%/}
+        [[ -n "$p" && "${p##*/}" =~ $RECLAIM_NAMES ]] || continue
+        abs="$w/$p"
+        [ -d "$abs" ] && [ ! -L "$abs" ] || continue
+        [ -z "$(git -C "$w" ls-files -- "$p" 2>/dev/null | head -n 1)" ] || continue
+        dirs+=("$p")
+    done < <(git -C "$w" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
+    [ "${#dirs[@]}" -gt 0 ] || return 0
+    if ! check_holders "$w"; then RECLAIM_HELD=1; return 0; fi
+    for p in "${dirs[@]}"; do
+        kb=$(du -sk "$w/$p" 2>/dev/null | awk '{print $1}'); total=$((total + ${kb:-0}))
+        case "$names " in *" ${p##*/} "*) ;; *) names="$names ${p##*/}" ;; esac
+    done
+    RECLAIMED_PATHS="$RECLAIMED_PATHS$w"$'\n'
+    if [ "$DRY" = 1 ]; then RECLAIMED+=("$w ($label): would reclaim $((total / 1024)) MB (${#dirs[@]} dirs:$names)"); RECLAIMED_KB=$((RECLAIMED_KB + total)); return 0; fi
+    for p in "${dirs[@]}"; do rm -rf -- "${w:?}/$p" 2>/dev/null; done
+    RECLAIMED_KB=$((RECLAIMED_KB + total)); RECLAIMED+=("$w ($label): $((total / 1024)) MB build output (${#dirs[@]} dirs:$names)")
+}
 execute_worktree() {
     local name="${br:-detached}" ev="$1" current
     current=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || return 0
@@ -462,6 +541,8 @@ execute_worktree() {
         fi
         if [ -n "$records" ]; then note_kept "worktree $wt ($name): has work records (.ai-work/)"; return 0; fi
     fi
+    RECLAIM_HELD=0; reclaim_worktree "$wt" "$name" 1
+    if [ "$RECLAIM_HELD" = 1 ]; then note_kept "worktree $wt ($name): $HOLDER_REASON"; return 0; fi
     worktree_clean || return 0
     local kb; kb=$(du -sk "$wt" 2>/dev/null | awk '{print $1}')
     if ! check_holders "$wt"; then note_kept "worktree $wt ($name): $HOLDER_REASON"; return 0; fi
@@ -525,12 +606,33 @@ for ((i=0; i<${#PLAN_KIND[@]}; i++)); do
     else note_kept "branch $br: git refused to delete it"; fi
 done
 
+# ── Reclaim build output from the worktrees that stay ─────────────────────────
+reclaim_entry() {
+    [ -n "$rwt" ] || return 0
+    if [ "$rfirst" = 1 ]; then rfirst=0; return 0; fi
+    [ "$rlocked" = 0 ] || return 0
+    case "$here/" in "$rwt"/*) return 0 ;; esac
+    reclaim_worktree "$rwt" "$rbr" 0
+}
+if [ "$RECLAIM" = 1 ]; then
+    rwt=''; rbr=''; rlocked=0; rfirst=1
+    while IFS= read -r line; do
+        case "$line" in
+            "worktree "*) reclaim_entry; rwt=${line#worktree }; rbr=''; rlocked=0 ;;
+            "branch "*) rbr=${line#branch refs/heads/} ;;
+            "locked"*) rlocked=1 ;;
+        esac
+    done < <(git worktree list --porcelain; echo)
+    reclaim_entry
+fi
+
 # ── Report ────────────────────────────────────────────────────────────────────
 summary="cratis-cleanup-worktrees: ${#REMOVED[@]} removed, ${#KEPT[@]} kept"
 [ "$FREED_KB" -gt 0 ] && summary="$summary, $((FREED_KB / 1024)) MB freed"
+[ "${#RECLAIMED[@]}" -gt 0 ] && summary="$summary, $((RECLAIMED_KB / 1024)) MB build output $([ "$DRY" = 1 ] && echo reclaimable || echo reclaimed) from ${#RECLAIMED[@]} worktrees"
 [ "${LOG_NOFETCH:-0}" = 1 ] && summary="$summary (fetch failed: compared against the last fetched $default)"
 if [ "$HOOK" = 1 ]; then
-    [ "${#REMOVED[@]}" -gt 0 ] || { [ "$EVENT" = "SessionStart" ] && [ "${#KEPT[@]}" -gt 0 ]; } || exit 0
+    [ "${#REMOVED[@]}" -gt 0 ] || [ "${#RECLAIMED[@]}" -gt 0 ] || { [ "$EVENT" = "SessionStart" ] && [ "${#KEPT[@]}" -gt 0 ]; } || exit 0
     msg="$summary."
     [ "${#KEPT[@]}" -gt 0 ] && msg="$msg Kept (not delivered or not safe to remove): $(printf '%s; ' "${KEPT[@]}")"
     command -v jq >/dev/null 2>&1 && jq -nc --arg m "$msg" --arg e "$EVENT" '{systemMessage:$m,hookSpecificOutput:{hookEventName:$e,additionalContext:$m}}' || printf '%s\n' "$msg" >&2
@@ -539,6 +641,7 @@ fi
 if [ "$QUIET" = 0 ]; then
     echo "$summary"
     for r in "${REMOVED[@]+"${REMOVED[@]}"}"; do echo "  removed $r"; done
+    for r in "${RECLAIMED[@]+"${RECLAIMED[@]}"}"; do echo "  reclaimed $r"; done
     for k in "${KEPT[@]+"${KEPT[@]}"}"; do echo "  kept    $k"; done
 fi
 exit 0
