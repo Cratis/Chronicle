@@ -3,8 +3,8 @@
 
 // Runs the real Docker/entrypoint.sh against a fake server, so the signal forwarding and the exit status
 // the container reports are proven without an image. SQL storage skips the embedded mongod, and the
-// port diagnostics degrade to a stub outside the image. local-entrypoint.sh and pr_entrypoint.sh always
-// start mongod, so they are held to the same supervision block instead (see #5361).
+// port diagnostics degrade to a stub outside the image. The embedded MongoDB cases stub both MongoDB
+// binaries and run all three entrypoints; their server supervision must stay in sync (see #5361).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -15,6 +15,7 @@ import path from 'node:path';
 
 const docker = path.resolve('Docker');
 const entrypoint = path.join(docker, 'entrypoint.sh');
+const entrypointNames = ['entrypoint.sh', 'local-entrypoint.sh', 'pr_entrypoint.sh'];
 const deadline = 20000;
 
 // Traps TERM like the .NET host: it logs the signal, takes a moment to drain, then exits. It started in
@@ -42,11 +43,15 @@ done
 exit 99
 `;
 
+async function writeExecutable(directory, name, contents) {
+    const file = path.join(directory, name);
+    await writeFile(file, contents);
+    await chmod(file, 0o755);
+}
+
 async function workspace() {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'chronicle-entrypoint-'));
-    const server = path.join(directory, 'Cratis.Chronicle.Server');
-    await writeFile(server, fakeServer);
-    await chmod(server, 0o755);
+    await writeExecutable(directory, 'Cratis.Chronicle.Server', fakeServer);
     return directory;
 }
 
@@ -58,30 +63,59 @@ async function waitFor(file) {
     }
 }
 
-async function run(environment, act = async () => {}) {
+async function run(environment, act = async () => {}, launch = async () => [entrypoint]) {
     const directory = await workspace();
+    let timer;
     try {
-        const child = spawn('bash', [entrypoint], {
+        const child = spawn('bash', await launch(directory), {
             cwd: directory,
             env: { ...process.env, Cratis__Chronicle__Storage__Type: 'MsSql', ...environment },
             stdio: ['ignore', 'pipe', 'pipe'],
         });
         let output = '';
+        let stderr = '';
         child.stdout.on('data', chunk => { output += chunk; });
-        child.stderr.on('data', chunk => { output += chunk; });
-        const exited = new Promise(resolve => child.on('exit', (code, signal) => resolve({ code, signal })));
-        const timer = setTimeout(() => child.kill('SIGKILL'), deadline);
+        child.stderr.on('data', chunk => { output += chunk; stderr += chunk; });
+        const closed = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal })));
+        timer = setTimeout(() => child.kill('SIGKILL'), deadline);
         await writeFile(path.join(directory, 'entrypoint.pid'), String(child.pid));
         await waitFor(path.join(directory, 'ready'));
         await act(child);
-        const result = await exited;
-        clearTimeout(timer);
+        const result = await closed;
         const log = path.join(directory, 'signals.log');
         const signals = existsSync(log) ? (await readFile(log, 'utf8')).trim().split('\n') : [];
-        return { ...result, signals, output };
+        return { ...result, signals, output, stderr };
     } finally {
+        clearTimeout(timer);
         await rm(directory, { recursive: true, force: true });
     }
+}
+
+function runWithMongo(name, nofile) {
+    return run({
+        Cratis__Chronicle__Storage__Type: 'MongoDB',
+        Cratis__Chronicle__Storage__ConnectionDetails: '',
+        PATH: `.:${process.env.PATH}`,
+    }, child => child.kill('SIGTERM'), async directory => {
+        // Replace only the absolute executable path in a test copy; preserve any redirections.
+        const source = await readFile(path.join(docker, name), 'utf8');
+        await writeFile(path.join(directory, name), source.replace('/usr/bin/mongod', './mongod'));
+        await writeExecutable(directory, 'mongod', `#!/usr/bin/env bash
+printf '%s\\n' 'embedded mongod stdout'
+touch mongo-ready
+exec sleep 30
+`);
+        await writeExecutable(directory, 'mongosh', '#!/usr/bin/env bash\ntest -f mongo-ready\n');
+        return ['-c', `
+# Use the real soft limit unless the host cannot set it to the requested value.
+if ! ulimit -Sn "$1" 2>/dev/null || [ "$(ulimit -n)" != "$1" ]; then
+  export TEST_NOFILE="$1"
+  ulimit() { printf '%s\\n' "$TEST_NOFILE"; }
+  export -f ulimit
+fi
+exec bash "./$2"
+`, 'set-nofile', String(nofile), name];
+    });
 }
 
 test('forwards TERM to the server and exits with its status', async () => {
@@ -128,6 +162,23 @@ test('keeps the server status when TERM arrives as the server exits', async () =
     }
 });
 
+for (const name of entrypointNames) {
+    test(`${name} warns on stderr below the embedded MongoDB nofile minimum without failing`, async () => {
+        const result = await runWithMongo(name, 63999);
+        assert.equal(result.code, 0, result.output);
+        const warnings = result.stderr.split('\n').filter(line => line.includes('--ulimit nofile='));
+        assert.equal(warnings.length, 1, result.output);
+        assert.match(warnings[0], /\b63999\b.*\b64000\b.*--ulimit nofile=65536:65536/, result.output);
+    });
+
+    test(`${name} keeps embedded mongod output and does not warn at the nofile minimum`, async () => {
+        const result = await runWithMongo(name, 64000);
+        assert.equal(result.code, 0, result.output);
+        assert.doesNotMatch(result.stderr, /--ulimit nofile=/, result.output);
+        assert.match(result.output, /embedded mongod stdout/, result.output);
+    });
+}
+
 // Up to MongoDB cleanup, which differs because pr_entrypoint.sh always starts mongod.
 function supervision(script) {
     const start = script.indexOf('server_pid=""');
@@ -138,7 +189,7 @@ function supervision(script) {
 
 test('local and PR entrypoints supervise the server the same way', async () => {
     const expected = supervision(await readFile(entrypoint, 'utf8'));
-    for (const name of ['local-entrypoint.sh', 'pr_entrypoint.sh']) {
+    for (const name of entrypointNames.slice(1)) {
         assert.equal(supervision(await readFile(path.join(docker, name), 'utf8')), expected, name);
     }
 });
