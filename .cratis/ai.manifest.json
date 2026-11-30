@@ -72,11 +72,6 @@
       "Hash": "0BD180C4742AEFCBA19320971361F4C731462DB5B10CF2DEAFC1FF138FDCA889"
     },
     {
-      "Source": "harnesses/copilot/instructions/codescene.instructions.md",
-      "Destination": "harnesses/copilot/instructions/codescene.instructions.md",
-      "Hash": "BE62CCA5FC46C86F667A58B18B22862789BC6E1FBD510E5AF66ADF49E3816428"
-    },
-    {
       "Source": "harnesses/copilot/instructions/components.instructions.md",
       "Destination": "harnesses/copilot/instructions/components.instructions.md",
       "Hash": "C80C309A0072447786CE8C326B2C3C01E4279B2A42988E945C2E68CEED4DBAA7"
@@ -182,16 +177,6 @@
       "Hash": "B14057551F8DB394821820FD4BAB8FBE326001663210F360E8A5F3C2071279E1"
     },
     {
-      "Source": "harnesses/copilot/instructions/go-engineering.instructions.md",
-      "Destination": "harnesses/copilot/instructions/go-engineering.instructions.md",
-      "Hash": "E1657DF150116CAA51A85D6F1F716CD102FB37CE376469D771E97B5CC4A2065E"
-    },
-    {
-      "Source": "harnesses/copilot/instructions/go.instructions.md",
-      "Destination": "harnesses/copilot/instructions/go.instructions.md",
-      "Hash": "1B4FD1794E2113AE4B5F837C48E36FF79900CB32957E7325CA9FBCC9496C892D"
-    },
-    {
       "Source": "harnesses/copilot/instructions/guards-and-fuses.instructions.md",
       "Destination": "harnesses/copilot/instructions/guards-and-fuses.instructions.md",
       "Hash": "D16A2E22341B326A1132052997C789EF1BD019D67F5D6E4EE1087555BBF47B92"
@@ -200,11 +185,6 @@
       "Source": "harnesses/copilot/instructions/issue-assignment.instructions.md",
       "Destination": "harnesses/copilot/instructions/issue-assignment.instructions.md",
       "Hash": "F4E5601842224759FCF7A614B6ADDB03AC1B3FBA6315040436F1238DDC47F131"
-    },
-    {
-      "Source": "harnesses/copilot/instructions/java.instructions.md",
-      "Destination": "harnesses/copilot/instructions/java.instructions.md",
-      "Hash": "E5445F1248A91F5826FC0B7A52A49D199DBA0EDBF7E1B97BF98B7EA5478FFDBF"
     },
     {
       "Source": "harnesses/copilot/instructions/kotlin.instructions.md",
@@ -1097,16 +1077,6 @@
       "Hash": "A3522A362B988DDE49001C91A23CB1C252F76EDB22B7316DB1CA64828FC0195F"
     },
     {
-      "Source": "skills/cratis-arc-authorize-request/references/go.md",
-      "Destination": "skills/cratis-arc-authorize-request/references/go.md",
-      "Hash": "A117B12312FAEFC763D0FF9FB5B8953561627C624591A0850B03E2FF39C3C659"
-    },
-    {
-      "Source": "skills/cratis-arc-authorize-request/references/java.md",
-      "Destination": "skills/cratis-arc-authorize-request/references/java.md",
-      "Hash": "C7D117EF40B01DB12D3A803CA80D7B97037568CFADEF44E213F941E633C9A45A"
-    },
-    {
       "Source": "skills/cratis-arc-authorize-request/references/kotlin.md",
       "Destination": "skills/cratis-arc-authorize-request/references/kotlin.md",
       "Hash": "A29A26679509FB70BDCC97514EF4B8B33073859D1258F82BFFAE2D4138FF83ED"
@@ -1135,16 +1105,6 @@
       "Source": "skills/cratis-arc-connect-storage/references/elixir.md",
       "Destination": "skills/cratis-arc-connect-storage/references/elixir.md",
       "Hash": "97F3F9F6954BF71D6A3580D7A1088EFDFD8B0FFBB66610A32E9CFB8D3607E701"
-    },
-    {
-      "Source": "skills/cratis-arc-connect-storage/references/go.md",
-      "Destination": "skills/cratis-arc-connect-storage/references/go.md",
-      "Hash": "2F7E0F5086A25E45476EFCF89F0467065A64BE4CC1240EAA7361F28D757509AF"
-    },
-    {
-      "Source": "skills/cratis-arc-connect-storage/references/java.md",
-      "Destination": "skills/cratis-arc-connect-storage/references/java.md",
-      "Hash": "C7288D8A695475ECA43BF7A971D84BF8BD25C35840051EC3710F2B39393BF303"
     },
     {
       "Source": "skills/cratis-arc-connect-storage/references/kotlin.md",
@@ -1177,16 +1137,6 @@
       "Hash": "064ECE04966F4A0132B2399F4E577F20F256D0BE5BFA5AEA001D86644F687F2F"
     },
     {
-      "Source": "skills/cratis-arc-declare-command/references/go.md",
-      "Destination": "skills/cratis-arc-declare-command/references/go.md",
-      "Hash": "2CC06FC4D6A798D03F2650CD61B194B48F2978316BEF3EA7ADA50E84ADAF7B18"
-    },
-    {
-      "Source": "skills/cratis-arc-declare-command/references/java.md",
-      "Destination": "skills/cratis-arc-declare-command/references/java.md",
-      "Hash": "693A370962C95D6BCF81EB371E63B05393A060473E4F60CBDF3DBBC0B7110BA4"
-    },
-    {
       "Source": "skills/cratis-arc-declare-command/references/kotlin.md",
       "Destination": "skills/cratis-arc-declare-command/references/kotlin.md",
       "Hash": "92CEA2B34314A95217B5F3704B1B8795ABEAC2E61915F63FFA27B8149AD1C370"
@@ -1217,16 +1167,6 @@
       "Hash": "972931CAFBCA726ED3FFAE5B5A0BB3405F97B0C7FF941FA7C7898D97D39F8295"
     },
     {
-      "Source": "skills/cratis-arc-declare-operation/references/go.md",
-      "Destination": "skills/cratis-arc-declare-operation/references/go.md",
-      "Hash": "944C8DB534F369F499B37A89EABFAB3C40A69E79368AFDBF340F1A1C39EA14FB"
-    },
-    {
-      "Source": "skills/cratis-arc-declare-operation/references/java.md",
-      "Destination": "skills/cratis-arc-declare-operation/references/java.md",
-      "Hash": "1C88C861EC197551014F422FF6E336C6BBC1E4F2833C3A79397D0231CBB7352D"
-    },
-    {
       "Source": "skills/cratis-arc-declare-operation/references/kotlin.md",
       "Destination": "skills/cratis-arc-declare-operation/references/kotlin.md",
       "Hash": "ADF75638619A8B2692800C669C7137DC75D1256D8689B129D40887307234780B"
@@ -1255,16 +1195,6 @@
       "Source": "skills/cratis-arc-diagnose-live-query/references/elixir.md",
       "Destination": "skills/cratis-arc-diagnose-live-query/references/elixir.md",
       "Hash": "BF0AC9A463971F3CF7149561D35E02AC8C80285EDB4EF70F1F67078E4F3403E8"
-    },
-    {
-      "Source": "skills/cratis-arc-diagnose-live-query/references/go.md",
-      "Destination": "skills/cratis-arc-diagnose-live-query/references/go.md",
-      "Hash": "360602DB61C390375AA91C3A31BEFE7A6C9FC6DCC9D61371F216613BF1470D79"
-    },
-    {
-      "Source": "skills/cratis-arc-diagnose-live-query/references/java.md",
-      "Destination": "skills/cratis-arc-diagnose-live-query/references/java.md",
-      "Hash": "68EE310BDB0511D3BD823F43C4C9BFF90E406B811DDBF07072A556ACEA79B409"
     },
     {
       "Source": "skills/cratis-arc-diagnose-live-query/references/kotlin.md",
@@ -1312,16 +1242,6 @@
       "Hash": "BB59BA6164922E80BDD759EC51D5954B9C3543D71C51DA2E25ABBE45463937C9"
     },
     {
-      "Source": "skills/cratis-arc-expose-query/references/go.md",
-      "Destination": "skills/cratis-arc-expose-query/references/go.md",
-      "Hash": "EB429B6A769316D3AA273E00667719E15BD2D03E2C5DFC8617E9CBB95B1AA950"
-    },
-    {
-      "Source": "skills/cratis-arc-expose-query/references/java.md",
-      "Destination": "skills/cratis-arc-expose-query/references/java.md",
-      "Hash": "5B4634B7E5E0FA1D4B1268C6DA94F065F227E0D806F724F83038FE147CC91A12"
-    },
-    {
       "Source": "skills/cratis-arc-expose-query/references/kotlin.md",
       "Destination": "skills/cratis-arc-expose-query/references/kotlin.md",
       "Hash": "2DCA2E1C2F2218B22B1B59B652C0F21B6F9AFC1F775E758F823A2739479ED835"
@@ -1350,16 +1270,6 @@
       "Source": "skills/cratis-arc-generate-proxies/references/elixir.md",
       "Destination": "skills/cratis-arc-generate-proxies/references/elixir.md",
       "Hash": "2A587C663C6C9B029E33A1BBA1BEFBB8F1E767A74FBCF195B14ED2D5D8548F65"
-    },
-    {
-      "Source": "skills/cratis-arc-generate-proxies/references/go.md",
-      "Destination": "skills/cratis-arc-generate-proxies/references/go.md",
-      "Hash": "8B5392913A5EB5BFC4ACED33EA4E393CDF46485285A09FEB4EB59EB73C7226D9"
-    },
-    {
-      "Source": "skills/cratis-arc-generate-proxies/references/java.md",
-      "Destination": "skills/cratis-arc-generate-proxies/references/java.md",
-      "Hash": "657550BBFDB05E5ADA8803F4A41B59F984C93260E51BD0DD7AF27071E06D9A07"
     },
     {
       "Source": "skills/cratis-arc-generate-proxies/references/kotlin.md",
@@ -1402,16 +1312,6 @@
       "Hash": "19B50CA6EF0BACB747A7A45E064A5FBBF8909BC63060DAF91E758DC0E94174FB"
     },
     {
-      "Source": "skills/cratis-arc-host-application/references/go.md",
-      "Destination": "skills/cratis-arc-host-application/references/go.md",
-      "Hash": "F798341140DBA019CA09848A839795E337CF690A87C65E496633C115F5EC1DBF"
-    },
-    {
-      "Source": "skills/cratis-arc-host-application/references/java.md",
-      "Destination": "skills/cratis-arc-host-application/references/java.md",
-      "Hash": "05AD810F6891F78CAD66B926B0C4D093AFA87E766F4D683F27710A9A3D9641CA"
-    },
-    {
       "Source": "skills/cratis-arc-host-application/references/kotlin.md",
       "Destination": "skills/cratis-arc-host-application/references/kotlin.md",
       "Hash": "6D514BB2822AFEB5AC424E6B93ECBCAA3D7B85F58CD6784DB8F4B5E24A148351"
@@ -1447,16 +1347,6 @@
       "Hash": "74A6EF3460B5355F0370A75107C27FA4B5547BDEE2737E369161A4F399B71986"
     },
     {
-      "Source": "skills/cratis-arc-invoke-command/references/go.md",
-      "Destination": "skills/cratis-arc-invoke-command/references/go.md",
-      "Hash": "0A62AA9556B18ECC8BB36774D614D0745034372720EC753F2E0199E193D67218"
-    },
-    {
-      "Source": "skills/cratis-arc-invoke-command/references/java.md",
-      "Destination": "skills/cratis-arc-invoke-command/references/java.md",
-      "Hash": "41007845727143C7093CE1D121ACC3761656B0905F0270ADB71F454DE84BF3E4"
-    },
-    {
       "Source": "skills/cratis-arc-invoke-command/references/kotlin.md",
       "Destination": "skills/cratis-arc-invoke-command/references/kotlin.md",
       "Hash": "8B79C32CF40F69FFD52FC8D3BAA5B9638F7347544DAD2B6EE80023F76ECE0933"
@@ -1485,16 +1375,6 @@
       "Source": "skills/cratis-arc-isolate-tenant/references/elixir.md",
       "Destination": "skills/cratis-arc-isolate-tenant/references/elixir.md",
       "Hash": "24BB984141B21EB06C0877A8BB51261E35F134847AEF21C231D4ED1B9DF22B6F"
-    },
-    {
-      "Source": "skills/cratis-arc-isolate-tenant/references/go.md",
-      "Destination": "skills/cratis-arc-isolate-tenant/references/go.md",
-      "Hash": "23C12AF77BF8D41032D9B0D232FCDF117A8AD723CF325582491109C159B89396"
-    },
-    {
-      "Source": "skills/cratis-arc-isolate-tenant/references/java.md",
-      "Destination": "skills/cratis-arc-isolate-tenant/references/java.md",
-      "Hash": "9CBC393E23878BDCD817EE60A5DE358BDC548BEAA6B355573CCF3C8C710F1FDA"
     },
     {
       "Source": "skills/cratis-arc-isolate-tenant/references/kotlin.md",
@@ -1530,16 +1410,6 @@
       "Source": "skills/cratis-arc-page-query/references/elixir.md",
       "Destination": "skills/cratis-arc-page-query/references/elixir.md",
       "Hash": "974D8EAFDBDD861226DEF1FBB57E1C04E73B1A4E8C2F1EB1DE15E14A28EF3951"
-    },
-    {
-      "Source": "skills/cratis-arc-page-query/references/go.md",
-      "Destination": "skills/cratis-arc-page-query/references/go.md",
-      "Hash": "2502BD1F7C331FD15F03A5B520A9D172EB7939C5E4AB6B762A5DE1253F09A77B"
-    },
-    {
-      "Source": "skills/cratis-arc-page-query/references/java.md",
-      "Destination": "skills/cratis-arc-page-query/references/java.md",
-      "Hash": "8A34D3F110EBD00CAD88737509B6AA86862952EDDF1609287B081D6C5DB9A08E"
     },
     {
       "Source": "skills/cratis-arc-page-query/references/kotlin.md",
@@ -1622,16 +1492,6 @@
       "Hash": "2C90F361B7830572ED078DA393F481B2DEF2F1E0C7274FFA46E4E03018CFA267"
     },
     {
-      "Source": "skills/cratis-arc-select-backend-sdk/references/go.md",
-      "Destination": "skills/cratis-arc-select-backend-sdk/references/go.md",
-      "Hash": "83F8D6F6E31317D7EB0C436F570CB972A51D56F5CB503F7CA727DD9AE6933973"
-    },
-    {
-      "Source": "skills/cratis-arc-select-backend-sdk/references/java.md",
-      "Destination": "skills/cratis-arc-select-backend-sdk/references/java.md",
-      "Hash": "15E0011BE265BDAB2D7F0C6179990D59ED2DFC465AC06241BFF009C34667ABBD"
-    },
-    {
       "Source": "skills/cratis-arc-select-backend-sdk/references/kotlin.md",
       "Destination": "skills/cratis-arc-select-backend-sdk/references/kotlin.md",
       "Hash": "FD5E2089E7C10BC796B01334D458F83CA805621A7FA77069FFA717AA9D5CAC89"
@@ -1687,16 +1547,6 @@
       "Hash": "9BFCB6BB162112DAA3348F3149F789F320F87BBF125E9C555954AEE49C02E3C1"
     },
     {
-      "Source": "skills/cratis-arc-validate-command/references/go.md",
-      "Destination": "skills/cratis-arc-validate-command/references/go.md",
-      "Hash": "966FAB77CC8F7BF41582758793D236D332A7C3FC2C046C79254BCCDD93A024DF"
-    },
-    {
-      "Source": "skills/cratis-arc-validate-command/references/java.md",
-      "Destination": "skills/cratis-arc-validate-command/references/java.md",
-      "Hash": "AB491E627F6A07A015BA8A23ED29BA52C9468D3BF559359382829C9B2558B9CB"
-    },
-    {
       "Source": "skills/cratis-arc-validate-command/references/kotlin.md",
       "Destination": "skills/cratis-arc-validate-command/references/kotlin.md",
       "Hash": "4B134FB28127F51C0B8C2730926BA6C580BC8CF450C117B71043CC7C62886793"
@@ -1747,16 +1597,6 @@
       "Hash": "11DD022EB83C03EC90E47089CADF5BA3EE2D19888A6D4B3EC40109F7468CA859"
     },
     {
-      "Source": "skills/cratis-chronicle-connect-application/references/go.md",
-      "Destination": "skills/cratis-chronicle-connect-application/references/go.md",
-      "Hash": "DF9BECF8CB1F10654D8245FEE30E8953580F04379FE47961CCD097539C6CCB8A"
-    },
-    {
-      "Source": "skills/cratis-chronicle-connect-application/references/java.md",
-      "Destination": "skills/cratis-chronicle-connect-application/references/java.md",
-      "Hash": "5D3414375CE8103241FAE2D8E00BDD962DDC4D2FE49A968E21808530EFE4EF20"
-    },
-    {
       "Source": "skills/cratis-chronicle-connect-application/references/kotlin.md",
       "Destination": "skills/cratis-chronicle-connect-application/references/kotlin.md",
       "Hash": "70EF1BFD20C8D34ED7EF380787277ABAD27651122C9819C22D55C3B6324C1E3C"
@@ -1785,16 +1625,6 @@
       "Source": "skills/cratis-chronicle-constrain-append/references/elixir.md",
       "Destination": "skills/cratis-chronicle-constrain-append/references/elixir.md",
       "Hash": "7E47513F6D6D66F91EE1D59FEEF14B0B78F629131B5883B61F5AC619094ED28B"
-    },
-    {
-      "Source": "skills/cratis-chronicle-constrain-append/references/go.md",
-      "Destination": "skills/cratis-chronicle-constrain-append/references/go.md",
-      "Hash": "13D23EB37F2F95456FCDA5931687F26543256A7E86D6AC65AE25023E9DE031B5"
-    },
-    {
-      "Source": "skills/cratis-chronicle-constrain-append/references/java.md",
-      "Destination": "skills/cratis-chronicle-constrain-append/references/java.md",
-      "Hash": "646BA8706A8723FEEBB5CE974179C4BD1AB4B87908800D3AD910A4F5023101EF"
     },
     {
       "Source": "skills/cratis-chronicle-constrain-append/references/kotlin.md",
@@ -1852,16 +1682,6 @@
       "Hash": "F83EF8D10311B0BA1795497D44F98CF0BDC0188CCA4E95755C580A4DFD20F14F"
     },
     {
-      "Source": "skills/cratis-chronicle-evolve-event/references/go.md",
-      "Destination": "skills/cratis-chronicle-evolve-event/references/go.md",
-      "Hash": "52886C221F7365DA199259BC4E8F10455192C2E63E347C778DEB833EAC3345AD"
-    },
-    {
-      "Source": "skills/cratis-chronicle-evolve-event/references/java.md",
-      "Destination": "skills/cratis-chronicle-evolve-event/references/java.md",
-      "Hash": "AE6CA37DFE36F326B62FF0BD4B05905C7AE5A290967A2A5BD809758AE9C6408A"
-    },
-    {
       "Source": "skills/cratis-chronicle-evolve-event/references/kotlin.md",
       "Destination": "skills/cratis-chronicle-evolve-event/references/kotlin.md",
       "Hash": "A514D47ECCD5CCBB144BC8E851574D86EF8128129A192C1EB79536A6C7E1DB6E"
@@ -1890,16 +1710,6 @@
       "Source": "skills/cratis-chronicle-inspect-observer/references/elixir.md",
       "Destination": "skills/cratis-chronicle-inspect-observer/references/elixir.md",
       "Hash": "F03881127945940822BEDAC581B9476C232B9E76F42EEF151DBDE13FBFA12CEF"
-    },
-    {
-      "Source": "skills/cratis-chronicle-inspect-observer/references/go.md",
-      "Destination": "skills/cratis-chronicle-inspect-observer/references/go.md",
-      "Hash": "1F4B62A1EA8970AC10CCC8D673B5A983BCCAADC6795C665BF46BC7099A220EEF"
-    },
-    {
-      "Source": "skills/cratis-chronicle-inspect-observer/references/java.md",
-      "Destination": "skills/cratis-chronicle-inspect-observer/references/java.md",
-      "Hash": "18B5AD60EFECE0A17A3FAED8EA5FDFE90E7F1D24D5679DB59E94D887E6876E57"
     },
     {
       "Source": "skills/cratis-chronicle-inspect-observer/references/kotlin.md",
@@ -1937,16 +1747,6 @@
       "Hash": "341A9B313F7EA4CB6E5CE5B0639D33D7B218AC16A472C4E7E25829FB6E6C98F8"
     },
     {
-      "Source": "skills/cratis-chronicle-project-view/references/go.md",
-      "Destination": "skills/cratis-chronicle-project-view/references/go.md",
-      "Hash": "2FC29A9B9F2506D3C03E720A7F9A51FA65923EB7E8C8D561163D65FCF630E1E6"
-    },
-    {
-      "Source": "skills/cratis-chronicle-project-view/references/java.md",
-      "Destination": "skills/cratis-chronicle-project-view/references/java.md",
-      "Hash": "0664DA60D4A713F553D850D53242E00304A94697D89A97B5AD4DF649DBD9CE8D"
-    },
-    {
       "Source": "skills/cratis-chronicle-project-view/references/kotlin.md",
       "Destination": "skills/cratis-chronicle-project-view/references/kotlin.md",
       "Hash": "B01032A41B33221C8A9133E39484565275ED34E6173456A14B8A322479CD43E6"
@@ -1982,16 +1782,6 @@
       "Hash": "FF4B86471592A31808A40002474914922E9550161AC3DA22495FED78F8C1DF81"
     },
     {
-      "Source": "skills/cratis-chronicle-protect-decision/references/go.md",
-      "Destination": "skills/cratis-chronicle-protect-decision/references/go.md",
-      "Hash": "D574218F0A2FA9A0F9896147BD744EC912515DFFB06A8CFD689830E7000A11E1"
-    },
-    {
-      "Source": "skills/cratis-chronicle-protect-decision/references/java.md",
-      "Destination": "skills/cratis-chronicle-protect-decision/references/java.md",
-      "Hash": "23B8CD1ED51C7F229CBD50B4900D89DB8B2585CE7CBB4E0B5552E68C7BCF2F55"
-    },
-    {
       "Source": "skills/cratis-chronicle-protect-decision/references/kotlin.md",
       "Destination": "skills/cratis-chronicle-protect-decision/references/kotlin.md",
       "Hash": "577ACC880EDD4A1D2646050356FB1CFE55A19905DBC185F63CAA0EAB30317FA3"
@@ -2022,16 +1812,6 @@
       "Hash": "206E67E52BFA6EAA2B5ED6681F3E9561875E149DECDEC59C70EE667F95B04613"
     },
     {
-      "Source": "skills/cratis-chronicle-protect-personal-data/references/go.md",
-      "Destination": "skills/cratis-chronicle-protect-personal-data/references/go.md",
-      "Hash": "C934CFC5F32B47C4079EEF93DA750AC0F0C8E2BAD79790AC8475F92FBCE0E50A"
-    },
-    {
-      "Source": "skills/cratis-chronicle-protect-personal-data/references/java.md",
-      "Destination": "skills/cratis-chronicle-protect-personal-data/references/java.md",
-      "Hash": "E8DB3F6EFA60300BCA6898DE21A1BD034939813C5DEDE408E8C72A0A8F519C85"
-    },
-    {
       "Source": "skills/cratis-chronicle-protect-personal-data/references/kotlin.md",
       "Destination": "skills/cratis-chronicle-protect-personal-data/references/kotlin.md",
       "Hash": "306AD8BF0DF5F25E5488CC058068ACA4EDCBF7108C86E8449F434DD77B0E1157"
@@ -2060,16 +1840,6 @@
       "Source": "skills/cratis-chronicle-publish-contract/references/elixir.md",
       "Destination": "skills/cratis-chronicle-publish-contract/references/elixir.md",
       "Hash": "9D1709A83F9AA607D3757899D1A800386303CD5CAF01B4F837C3D56F327B4A97"
-    },
-    {
-      "Source": "skills/cratis-chronicle-publish-contract/references/go.md",
-      "Destination": "skills/cratis-chronicle-publish-contract/references/go.md",
-      "Hash": "491EAE11A5F1F52F56763CA4538D532C2330A4EA859B1010D02E3EB45719112C"
-    },
-    {
-      "Source": "skills/cratis-chronicle-publish-contract/references/java.md",
-      "Destination": "skills/cratis-chronicle-publish-contract/references/java.md",
-      "Hash": "467A541482339D49965421BBDC2CEF7D129E026B33E49B3315C7381197B24E65"
     },
     {
       "Source": "skills/cratis-chronicle-publish-contract/references/kotlin.md",
@@ -2107,16 +1877,6 @@
       "Hash": "D3EAFDB5463B533CCE86CB2E447D0A7C324DAE2A546828EDE658C47502E6FA33"
     },
     {
-      "Source": "skills/cratis-chronicle-react-to-fact/references/go.md",
-      "Destination": "skills/cratis-chronicle-react-to-fact/references/go.md",
-      "Hash": "8515B028B4E5A5FD1D21E5944DCE6512B2FC16035A2D1624921C748702F953B4"
-    },
-    {
-      "Source": "skills/cratis-chronicle-react-to-fact/references/java.md",
-      "Destination": "skills/cratis-chronicle-react-to-fact/references/java.md",
-      "Hash": "1415DDB3F003A6739A526781FC6075B7E3225CE94C3BC9415178A1D159272565"
-    },
-    {
       "Source": "skills/cratis-chronicle-react-to-fact/references/kotlin.md",
       "Destination": "skills/cratis-chronicle-react-to-fact/references/kotlin.md",
       "Hash": "B8E23A9FBDCAFC31CBCA208F4B1A765C044BA4FF683148BCB3C9DF174BDA2330"
@@ -2145,16 +1905,6 @@
       "Source": "skills/cratis-chronicle-record-event/references/elixir.md",
       "Destination": "skills/cratis-chronicle-record-event/references/elixir.md",
       "Hash": "5415147A0ACDC4B7393B109808D87C8630F395E58ADC930966C9F7F0FDABE9BA"
-    },
-    {
-      "Source": "skills/cratis-chronicle-record-event/references/go.md",
-      "Destination": "skills/cratis-chronicle-record-event/references/go.md",
-      "Hash": "20BCC13DF535722B16CA1AD5C736E85E57AD27F0FBE5377BC106C5888A17A6B6"
-    },
-    {
-      "Source": "skills/cratis-chronicle-record-event/references/java.md",
-      "Destination": "skills/cratis-chronicle-record-event/references/java.md",
-      "Hash": "0C2B96017F72426E5BAB2D060DD05919C5CC445E2C80D05FE7C21B99F3C88B3C"
     },
     {
       "Source": "skills/cratis-chronicle-record-event/references/kotlin.md",
@@ -2187,16 +1937,6 @@
       "Hash": "FB7BC9DA7AAE080F5352C5398273979C14940F1FE677BEB9707C1BEAB0EDA686"
     },
     {
-      "Source": "skills/cratis-chronicle-reduce-state/references/go.md",
-      "Destination": "skills/cratis-chronicle-reduce-state/references/go.md",
-      "Hash": "F51652A2D83E228AE947BB9510F2E9D499DB31B67277640B75497CFD6146AB49"
-    },
-    {
-      "Source": "skills/cratis-chronicle-reduce-state/references/java.md",
-      "Destination": "skills/cratis-chronicle-reduce-state/references/java.md",
-      "Hash": "9D3270C68D4A5457CD01F68BE0724B6A2C5B8C2059AF23D9DB9458B4181739F3"
-    },
-    {
       "Source": "skills/cratis-chronicle-reduce-state/references/kotlin.md",
       "Destination": "skills/cratis-chronicle-reduce-state/references/kotlin.md",
       "Hash": "7983CFE6DCB7CEF8EA37F6FCB457EE4EFD85CF683AD5F706590C3A6484F770E1"
@@ -2225,16 +1965,6 @@
       "Source": "skills/cratis-chronicle-select-client/references/elixir.md",
       "Destination": "skills/cratis-chronicle-select-client/references/elixir.md",
       "Hash": "81C1D55E6E86013A186B626B1F1E56BA58A3C4ED24CFC89930A1011668B0B486"
-    },
-    {
-      "Source": "skills/cratis-chronicle-select-client/references/go.md",
-      "Destination": "skills/cratis-chronicle-select-client/references/go.md",
-      "Hash": "360A7EE597364608519610F9CF8DEA5759A7147393AE2C9552A8E21CFAB525DB"
-    },
-    {
-      "Source": "skills/cratis-chronicle-select-client/references/java.md",
-      "Destination": "skills/cratis-chronicle-select-client/references/java.md",
-      "Hash": "77FB6322EA502CE038F34A6B7C4AAEBB4174AED59D5C1600E557CF2EFEE19DE7"
     },
     {
       "Source": "skills/cratis-chronicle-select-client/references/kotlin.md",
@@ -2772,11 +2502,6 @@
       "Hash": "C20FD4FF9DBA0808B31E2B26441CC1C29235A14BD63B22B9A47CB6EF32C2C6F0"
     },
     {
-      "Source": "skills/cratis-engineering-local-cross-repo-verification/references/go-jvm-python-elixir.md",
-      "Destination": "skills/cratis-engineering-local-cross-repo-verification/references/go-jvm-python-elixir.md",
-      "Hash": "5B9752037B2CFCA8A3D4E018362DEFB1E1823FB5E773899DA539D49111286F88"
-    },
-    {
       "Source": "skills/cratis-engineering-local-cross-repo-verification/references/helper-runbook.md",
       "Destination": "skills/cratis-engineering-local-cross-repo-verification/references/helper-runbook.md",
       "Hash": "ACC8DC5782807ED539823522265CA52375F0A8AB4B2D114BCB32DD2B2B9A25BB"
@@ -2925,16 +2650,6 @@
       "Source": "skills/cratis-fundamentals-name-value/references/elixir.md",
       "Destination": "skills/cratis-fundamentals-name-value/references/elixir.md",
       "Hash": "DA3A846E9BF923934097725224936C4A5693215D76DD918A7164CD0B0DA9AE39"
-    },
-    {
-      "Source": "skills/cratis-fundamentals-name-value/references/go.md",
-      "Destination": "skills/cratis-fundamentals-name-value/references/go.md",
-      "Hash": "E844C186B41AC87A9262331FDF0A007CDE49918F00AA0946FEE299FE66FBAEAD"
-    },
-    {
-      "Source": "skills/cratis-fundamentals-name-value/references/java.md",
-      "Destination": "skills/cratis-fundamentals-name-value/references/java.md",
-      "Hash": "780D4A4C340CA0020C9004B72C02F02C988EF703C25B8EC2415A7FACD6823049"
     },
     {
       "Source": "skills/cratis-fundamentals-name-value/references/kotlin.md",
@@ -3200,11 +2915,6 @@
       "Source": "skills/cratis-platform-start-application/references/csharp.md",
       "Destination": "skills/cratis-platform-start-application/references/csharp.md",
       "Hash": "859DBD27BEF70BBA6CFE369DBA13D8B6A8E6766E33C5C852E50BFCDF0AD61AD1"
-    },
-    {
-      "Source": "skills/cratis-platform-start-application/references/java.md",
-      "Destination": "skills/cratis-platform-start-application/references/java.md",
-      "Hash": "88BBD59AD12730B7F7EC4C89EDBE7B966EBC1F1E866ECF3B24FAE7C9B422BBDC"
     },
     {
       "Source": "skills/cratis-platform-start-application/references/kotlin.md",
@@ -3650,16 +3360,6 @@
       "Source": "skills/cratis-specifications-exercise-backend/references/elixir.md",
       "Destination": "skills/cratis-specifications-exercise-backend/references/elixir.md",
       "Hash": "C2324D651A9BD7534A9941EAB85820D2DE220DF4E67C9B888B6F93FD095C7CAB"
-    },
-    {
-      "Source": "skills/cratis-specifications-exercise-backend/references/go.md",
-      "Destination": "skills/cratis-specifications-exercise-backend/references/go.md",
-      "Hash": "B704F4B92C4AD6FBBABAD0B3C1BB125F8A1B66D3208B5A09A39F3172C0201A7A"
-    },
-    {
-      "Source": "skills/cratis-specifications-exercise-backend/references/java.md",
-      "Destination": "skills/cratis-specifications-exercise-backend/references/java.md",
-      "Hash": "E716024271236A71AA9FD92291C53C93D5CDFE6AC53DFBBD295767192396FDC2"
     },
     {
       "Source": "skills/cratis-specifications-exercise-backend/references/kotlin.md",
@@ -4383,12 +4083,6 @@
       "PreserveExisting": false
     },
     {
-      "Path": ".claude/prompts",
-      "Target": "../.cratis/ai/prompts",
-      "IsDirectory": true,
-      "PreserveExisting": false
-    },
-    {
       "Path": ".claude/rules",
       "Target": "../.cratis/ai/rules",
       "IsDirectory": true,
@@ -4463,12 +4157,6 @@
     {
       "Path": ".github/instructions",
       "Target": "../.cratis/ai/harnesses/copilot/instructions",
-      "IsDirectory": true,
-      "PreserveExisting": false
-    },
-    {
-      "Path": ".github/prompts",
-      "Target": "../.cratis/ai/prompts",
       "IsDirectory": true,
       "PreserveExisting": false
     },
@@ -4611,5 +4299,6 @@
   "UnsupportedMcpServers": [],
   "McpExtensions": [
     "pi/screenplay"
-  ]
+  ],
+  "FileHashVersion": 2
 }
