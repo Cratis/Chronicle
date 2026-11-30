@@ -170,7 +170,10 @@ export async function main({ environment = process.env, argv = process.argv.slic
         output(JSON.stringify(result));
         return 0;
     } catch (error) {
-        output(JSON.stringify({ status: 'failed', error: error.message === 'tracker-missing' ? 'tracker-missing' : 'watchdog-reporting-failed' }));
+        // Every throw in this module graph uses a static, bounded code (never raw
+        // exception text or interpolated response content), so it is safe to report as-is —
+        // unlike the generic bucket this replaced, which left every failure but one unreadable.
+        output(JSON.stringify({ status: 'failed', error: error.message }));
         return 1;
     }
 }
