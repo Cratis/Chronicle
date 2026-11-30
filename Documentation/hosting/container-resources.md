@@ -5,6 +5,8 @@ description: Memory, CPU and garbage collection settings for the Chronicle kerne
 
 This page describes how the Chronicle kernel image runs today, which .NET garbage collection (GC) settings you can change, and how to size a container limit from your own workload. For the general production checklist, see [Production deployment](production.md). For single-instance platforms, see [Container Apps, App Service and Cloud Run](azure-container-hosting.md).
 
+If you use a Chronicle image with embedded MongoDB, also configure its [file descriptor limit](configuration/docker.md#file-descriptor-limit-for-embedded-mongodb).
+
 ## What the image runs with
 
 The production image is built with these settings:
