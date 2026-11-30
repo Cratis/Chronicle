@@ -1,6 +1,6 @@
 ---
 name: cratis-application-growth
-description: Use when a Cratis application's source tree must grow from one project into modules or module projects, untangle a catch-all project, rename namespaces after moves, or decide whether a new application starts modular. Not for service splits (cratis-multi-service-architecture) or one slice's contents.
+description: Use when a Cratis application’s source tree must grow from one project into modules or module projects, untangle a catch-all project, rename namespaces after moves, or decide whether a new application starts modular. Not for verifying communication between separately deployed services (use cratis-platform-verify-service-handoff).
 license: MIT
 ---
 <!-- cratis-ai-managed: skills/cratis-application-growth/SKILL.md -->
@@ -10,19 +10,17 @@ license: MIT
 
 # Grow an application's anatomy
 
-The stages, layers, invariants and identity table are the rule
-[application-anatomy.md](../../rules/application-anatomy.md); read it first. This skill is the
-procedure. The slice stays the unit throughout ([vertical-slices.md](../../rules/vertical-slices.md)).
+Keep each slice together throughout the move. Preserve stored identities until the separate rename window.
 
-The order is fixed: **decide, guard, move, untangle, rename, verify.** Each phase is done when its
-check passes; do not start the next one before.
+For an existing application, **decide, guard, move, untangle, rename if needed, and verify**. Finish each phase before the next so a failed gate identifies the change that caused it.
 
 ## 1. Decide
 
-1. Name the current stage and the signal that justifies the next, in the rule's terms. No signal, no move.
-2. A new application starts at stage 2 or 3 only for a rule-listed reason; otherwise stage 1.
+1. Name the current stage and the signal that justifies the next, using the [stage guide](references/stages.md#stages-and-promotion). No signal, no move.
+2. **Choose a modular start when** a new application already meets a stage 2 or 3 signal; otherwise start with one backend project and one frontend package.
 3. Read the accepted decision records that describe the current structure. If the target contradicts one,
-   write the superseding record first (**cratis-engineering-decision-record**); a record binds until then.
+   write the superseding record first; a record binds until then. See
+   `cratis-engineering-decision-record` (in the `cratis/engineering/core` profile).
 4. Write down the target: the modules, the platform projects (each with one stated purpose), and
    where every existing project goes.
 
@@ -30,64 +28,32 @@ Done when: the target is written and no accepted record contradicts it.
 
 ## 2. Guard before moving
 
-1. Add the architecture gates from the rule's *Gates* section as specs, in a project of their own.
-2. Record the current numbers as committed baselines: seams, `InternalsVisibleTo` grants, references between
-   modules, platform-to-module references, folders without project or README, namespace/folder
-   mismatches, frontend boundary violations.
-3. Each gate fails when its baseline grows and asks for the baseline to shrink when coupling is removed.
+1. Add the [architecture gates](references/stages.md#architecture-gates) as specs in a project of their own.
+2. Commit current violation counts as baselines. Fail on an increase and shrink the baseline in the same change that removes a violation.
 
 Done when: the gates run in the normal spec pass and fail on a planted violation (add one grant, see red, remove it).
 
 ## 3. Move, and only move
 
-Keep namespaces and assembly names while moving; moving a file changes no identity, a namespace change
-does (rule, *What a rename changes*).
+Keep namespaces and assembly names while moving. A path-only move leaves name-based identities intact; changing the namespace can change them. Inventory [affected identities](references/stages.md#what-a-rename-changes-in-net), then see the [rename window](references/rename-window.md).
 
-| Move | Steps (each a separate commit; build and run specs after each) |
-| --- | --- |
-| **1 → 2** | Create the module folder, `git mv` the related feature folders under it, add its `README.md`. |
-| **2 → 3** | Create the module project and frontend package; `git mv` the module folder into them; reference only what the rule's layer table allows. Add the module declaration and register its routes, navigation and settings by convention. |
-| **3 → 4** | At the first cross-module need, create `<Module>.Contracts` in the owning module and point the consumer at it. Replace the direct reference; never keep both. |
-
-- `git mv` for files; no behavior change, rename or refactor in a move commit.
-- When a project is renamed and stored names are assembly-qualified, keep its `AssemblyName`.
-- A folder whose namespace no longer matches goes into the namespace allowlist until the rename window.
-- Never add `InternalsVisibleTo` or a seam to make a move compile. A move that would need one waits
-  until step 4 has replaced the dependency.
-- Large reshapes split into lanes: one worktree and branch per module or engine, each owning disjoint
-  folders, merged into one integration branch. Re-run every gate after each merge; when two lanes both
-  shrank a baseline, record the merged value, never the larger one.
+Follow the [path-only move steps](references/move-and-untangle.md#path-only-moves) for the selected stage. If a move cannot compile without a new cross-module dependency, replace that dependency first.
 
 Done when: build, specs and gates pass and every baseline is equal or smaller.
 
 ## 4. Untangle
 
-For each dependency that points up or sideways, pick one fix:
+Replace each upward or sideways dependency using the [dependency guide](references/move-and-untangle.md#replace-a-dependency). Use it also when dissolving a catch-all project or troubleshooting cutover.
 
-| The dependency is | Fix |
-| --- | --- |
-| A question or request to another module | Grain or service interface in the owner's `.Contracts` |
-| "Tell me when" | Public event in the owner's `.Contracts`; the consumer reacts |
-| A module needing an external provider | Port in the module's `.Contracts`; each `Integration.<Provider>` project implements it |
-| Platform code that knows a module | Discovery interface in the platform; the module implements it |
-| Technical code with no domain | Move it to Infrastructure (or Components for UI) |
-
-**Dissolving a catch-all project** (`Global`, `Shared`, `Common`): measure what other projects actually
-import from it, folder by folder. Each cluster that several modules use becomes a platform project with
-one purpose (shell and tenancy into the host or a `Tenancy.Contracts`, an engine into its own project
-with contracts); everything else moves into the module that owns it. Delete the project when it is empty.
-
-**Retiring a project that owns event types** removes those types: their stored events and registrations
-need an event-store plan (**cratis-chronicle-event-type-migration**) before the project goes.
+**Before retiring a project that owns persisted events**, preserve the types and their replay path. If registrations or stored events need to change, plan that migration separately with `cratis-chronicle-evolve-event` (in `cratis/chronicle`).
 
 Done when: the seam baseline and the module-reference baseline reach zero.
 
 ## 5. Rename window
 
-Rename namespaces to `<Company>.<Product>.<Project>.<folder path>` **once**, after the moves, as a
-production rollout. Read [references/rename-window.md](references/rename-window.md) before starting it.
+**Choose a separate rename rollout when** namespaces must change. Align with the repository namespace convention after the moves; preserve stored and public identities or plan their transition. Read [references/rename-window.md](references/rename-window.md) before starting it.
 
-Done when: the namespace allowlist is empty and the stored-identity repair has passed its dry run and tests.
+Done when: the namespace allowlist is empty or every remaining exception has an owner, and any required repair has passed its dry run and tests.
 
 ## 6. Verify
 
@@ -104,22 +70,4 @@ Then boot the host and drive it end to end (integration specs over HTTP, then a 
 Unit specs construct types directly; they do not see DI registration order, routes, generated proxies or
 name-scoped filters, which is where structural changes break. Say which phases were not run.
 
-## Pitfalls
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| Observers replay from the start, side effects repeat | A namespace or type name changed an observer identity | Pin the id, or repair stored identities before starting the new version |
-| `IFoo` not resolved, or the wrong implementation wins | Interface moved to `.Contracts`, so the same-namespace convention no longer binds; or extra bindings ran before explicit registrations | Register the pair explicitly; apply generated bindings once, after all explicit ones |
-| 404 from the frontend or a script after a rename | Arc routes follow the namespace | Regenerate proxies; replace hard-coded routes; update reverse-proxy rewrites |
-| A generated proxy lost members after a split | A project that only references a type emitted a copy over the owner's proxy | Generate each project into its own package; map referenced assemblies with `AssemblyToPackageMapping` (**cratis-arc-command**, proxy generation) |
-| API docs, authorization or Release stripping silently stopped applying | Code keyed on a namespace or path | Replace name keys with explicit declarations or one shared pattern |
-| Stored jobs fail to resume after a project rename or a move | Job type names are assembly-qualified | Keep `AssemblyName`; for a job type moved to another assembly, rewrite the stored names or leave a type forwarder |
-| Module B does not compile without module A's internals | Hidden coupling | Contract or lower project; never `InternalsVisibleTo` |
-| Gate baseline keeps growing | Moving and refactoring in one step | Split the commit; fix the dependency, not the baseline |
-
-## Related
-
-- **cratis-multi-service-architecture**: modules deployed as separate services.
-- **cratis-chronicle-event-type-migration**: deliberate event identity or schema changes.
-- **cratis-engineering-decision-record**: superseding the structure's accepted records.
-- **cratis-application-slice-conformance**: a slice against its model after a move.
+The host composes modules; platform code knows none. For example, Billing owns invoicing; Orders consumes Billing.Contracts, not Billing implementation files through a compile include. Before moving namespaces, inventory persisted observer and model IDs; preserve identity or plan a verified migration before rollout.

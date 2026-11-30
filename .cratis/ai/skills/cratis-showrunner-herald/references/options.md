@@ -4,7 +4,7 @@
 | Option | Default | Meaning |
 |---|---|---|
 | `TemplatesFolder` | required | Folder with the templates; must exist. |
-| `ImagesFolder` | none | Folder with the images; optional when no template has an image. |
+| `ImagesFolder` | none | Set this to an existing folder only when a template references inline images. |
 | `DefaultLanguage` | `en` | Language used when no template exists in the language asked for. |
 | `Sender.Address` | required | The address the emails come from. |
 | `Sender.Name`, `Sender.ReplyTo` | empty | Display name; where replies go. |
@@ -13,7 +13,7 @@
 | `Transport` | `Smtp` | `Smtp`, or `Folder` to write `.eml` files. |
 | `Smtp.Host`, `Smtp.Port` | none, `587` | The mail server. |
 | `Smtp.Security` | `StartTls` | `StartTls` (587), `Tls` (465) or `None` (a relay on the same machine or network). |
-| `Smtp.UserName`, `Smtp.Password` | empty | Sign-in; leave both empty for an open relay. The password is a secret. |
+| `Smtp.UserName`, `Smtp.Password` | empty | Sign-in; leave both empty for a trusted relay that does not require authentication. The password is a secret. |
 | `PickupFolder` | none | Where the `Folder` transport writes. |
 | `Retry.MaxAttempts` | `6` | Deliveries tried before the email fails for good. |
 | `Retry.InitialDelay`, `Retry.MaxDelay` | 30 s, 1 h | Wait after the first failure, doubling up to the maximum. |

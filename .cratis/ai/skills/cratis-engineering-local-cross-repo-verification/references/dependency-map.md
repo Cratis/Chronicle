@@ -66,9 +66,9 @@ order, or a planned pack without `ids` or `pack` rows.
   local image.
 - A repository you did not name keeps its released version: Stage reaches Arc, Chronicle
   reaches Orleans. A binary break through that hop is a finding about the consumer's pins.
-- The current Screenplay rows list only npm IDs although Stage and Studio consume its NuGet
-  packages; `closure` exits 2 for them until the map has the Screenplay NuGet `ids`. Read the
-  IDs from the producer's publish workflow and add them first.
+- The shipped Screenplay rows omit NuGet IDs. For Stage or Studio, use the
+  [Screenplay recipe](worked-examples.md#screenplay--stage-and-studio-nuget-and-npm)
+  to supply the inventory in a scratch map before planning.
 
 ## Extend it
 

@@ -1,0 +1,10 @@
+<!-- cratis-ai-managed: skills/cratis-observability/references/elixir.md -->
+# Measure one Elixir append and follow it to the kernel
+
+Add the OpenTelemetry SDK and exporter in the application when traces must leave the process; the Chronicle client API dependency alone does not export them. Configure the resource service name and the `:trace_context` propagator. For append duration, attach one handler to `[:cratis, :chronicle, :client, :append, :stop]` with `:telemetry.attach/4`. Read `measurements.duration` in native time units and convert it with `System.convert_time_unit/3`. A stop can carry `error: true`; count it separately rather than treating every stop as success.
+
+Record a bounded outcome and duration, not event contents or source IDs. `[:chronicle, :observer, :lag]` is a different event; an append duration is not delivery lag. Append a synthetic event inside an active span, then find the corresponding kernel span under the same trace. The outbound interceptor propagates W3C trace context for the calling process. If the trace breaks, check that the application started an SDK, the exporter is configured and the active context reached the process making the call. See [Chronicle kernel export](chronicle-kernel-export.md) for kernel meter subscriptions. On the Elixir side, `Cratis.Chronicle.Client` is the span scope, not a meter to attach with `:telemetry`.
+
+Apply the same `:start`, `:stop` and `:exception` handling to `[:cratis, :chronicle, :client, :reactor, :handle, ...]` and `[:cratis, :chronicle, :client, :reducer, :reduce, ...]`; a returned error can set `error: true` on `:stop`. Keep `cratis.event_source.id` off (the default): it can identify a person. The opt-in is `config :cratis_chronicle, trace_event_source_id: true`; use it only when the privacy policy permits the attribute.
+
+A `Task` runs in a different process and does not inherit the caller's active trace context. The kernel does not store trace context on events; a reactor or reducer span is not a trace link to the original append. Verify lag separately without recording source IDs.

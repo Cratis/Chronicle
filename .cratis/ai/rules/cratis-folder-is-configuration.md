@@ -5,27 +5,10 @@ paths:
 ---
 <!-- cratis-ai-managed: rules/cratis-folder-is-configuration.md -->
 
-# `.cratis/` is configuration, never a place to produce things
+# `.cratis/` is configuration
 
-The `.cratis/` folder is a configuration folder, like `.vscode/` or `.github/`. It holds
-project configuration and the shared AI corpus itself, and nothing else.
+Keep tool settings, manifests and the AI corpus here; never write deliverables or scratch work here. Put source, generated code, docs, tests, migrations and artifacts in their project-owned folders. Put plans, handoffs and scratch files in `.ai-work/`.
 
-- **Allowed:** `.cratis/ai.json` and `.cratis/ai.manifest.json`, the installed corpus under
-  `.cratis/ai/`, and other tool configuration a Cratis tool reads (settings, profiles,
-  connection and environment descriptors).
-- **Never produce anything there that can end up in production or that a person or
-  product consumes as a deliverable:** Screenplay models and `.play` files, source code,
-  generated code, specifications, documentation, migrations, assets, data, build output.
-  Those belong in the project's own structure: `Source/` or `src/`, `Documentation/`,
-  the product's own folders. A Screenplay model goes where the project's `.play` files
-  already are, else under `Source/` or `src/`, else in a `Screenplay/` folder at the
-  repository root.
-- **Work records are not exempt from a home.** Plans, handovers and scratch notes go in
-  `.ai-work/`, never in `.cratis/`; see [local-work-artifacts.md](./local-work-artifacts.md).
-- **Never hand-edit installed corpus files under `.cratis/ai/`** in a consuming
-  repository; they are managed by the channel that installed them.
-- If a request would put a deliverable under `.cratis/`, put it in the project structure
-  instead and say so in one line; do not ask permission to follow this rule.
-- A repository that already keeps a model under `.cratis/screenplay/` keeps working: read
-  it where it is, but do not add new deliverables there, and offer to move it to the
-  project structure when the user is changing it anyway.
+Put new Screenplay models with existing project-owned `.play` files, otherwise under `Source/`, `src/` or a root `Screenplay/` directory. An existing configured model in `.cratis/screenplay/` may be read in place; do not add new deliverables there. If a request names `.cratis/` for a deliverable, use the project location and say so.
+
+Never hand-edit the installed corpus in a consuming repository. See [Shared AI distribution](./ai-distribution.md).

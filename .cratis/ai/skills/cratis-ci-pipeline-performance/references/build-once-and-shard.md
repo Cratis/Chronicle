@@ -30,6 +30,8 @@ Merge shards first, then re-measure.
 
 ## Shape
 
+Replace each `<commit-sha>` with the reviewed action commit and substitute your build tuple and project paths.
+
 ```yaml
 jobs:
   build:
@@ -38,8 +40,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7 # pin by full commit SHA
-      - uses: actions/setup-dotnet@v6 # pin by full commit SHA
+      - uses: actions/checkout@<commit-sha>
+      - uses: actions/setup-dotnet@<commit-sha>
       - uses: Cratis/Workflows/.github/actions/dotnet-cache@main
       - run: dotnet build Repo.slnx --configuration Release
       - name: Archive build output
@@ -47,7 +49,7 @@ jobs:
           set -euo pipefail
           find . -type d -name bin -not -path '*/node_modules/*' -not -path './.git/*' -print0 \
             | tar --null -T - --zstd -cf build-output.tar.zst
-      - uses: actions/upload-artifact@v7 # pin by full commit SHA
+      - uses: actions/upload-artifact@<commit-sha>
         with:
           name: build-output
           path: build-output.tar.zst
@@ -73,9 +75,9 @@ jobs:
           - shard: specs-3
             projects: Source/Client.Specs Source/Tools.Specs
     steps:
-      - uses: actions/checkout@v7 # pin by full commit SHA
-      - uses: actions/setup-dotnet@v6 # pin by full commit SHA
-      - uses: actions/download-artifact@v8 # pin by full commit SHA
+      - uses: actions/checkout@<commit-sha>
+      - uses: actions/setup-dotnet@<commit-sha>
+      - uses: actions/download-artifact@<commit-sha>
         with:
           name: build-output
       - run: tar --zstd -xf build-output.tar.zst
@@ -92,7 +94,7 @@ jobs:
             mkdir -p "$RUNNER_TEMP/test-results"
             # xUnit v3 mtp-off example: resolve each project's actual AssemblyName/TFM.
             "$project/bin/Release/net10.0/$(basename "$project")" \
-              -trx "$RUNNER_TEMP/test-results/$(basename "$project").trx" || failed=1
+              -result-trx "$RUNNER_TEMP/test-results/$(basename "$project").trx" || failed=1
           done
           exit "$failed"
       - name: Verify every project ran tests
@@ -108,7 +110,7 @@ jobs:
             [ "$executed" -gt 0 ] || failed=1
           done
           exit "$failed"
-      - uses: actions/upload-artifact@v7 # pin by full commit SHA
+      - uses: actions/upload-artifact@<commit-sha>
         if: ${{ !cancelled() }}
         with:
           name: test-results-${{ matrix.shard }}
@@ -117,9 +119,9 @@ jobs:
 ```
 
 Each matrix entry carries its own `projects` list, which the test step reads, so
-shards run different tests. For a test framework filter instead of a project list,
-carry the filter in the entry (`filter: FullyQualifiedName~Core`) and pass it as
-`--filter`. Keep the assignment in the workflow or one checked-in script so that
+shards run different tests. If you shard VSTest projects by filter instead of project list, carry the filter
+in the entry and pass it to `dotnet test --filter`. For built executables use
+the runner’s native filter syntax; VSTest filters are not portable. Keep the assignment in the workflow or one checked-in script so that
 adding a project cannot leave it unassigned; review the list when a project is added.
 
 To balance, read each shard job's median duration from the slowest-jobs table of
@@ -173,9 +175,8 @@ build performance references).
 ## Specs from built executables
 
 xUnit v3 projects are executables: run the built file from the build tuple's output
-directory instead of `dotnet test`, which rebuilds implicitly. Native filters are
-owned by [running-specs](../../cratis-specifications-csharp/references/running-specs.md);
-do not restate the syntax here. Fail closed on counts:
+directory instead of `dotnet test`, which rebuilds implicitly. Use the repository's
+configured test runner and its native filter syntax. Fail closed on counts:
 
 - every shard reports executed > 0;
 - the total across shards equals the spec count before the change;

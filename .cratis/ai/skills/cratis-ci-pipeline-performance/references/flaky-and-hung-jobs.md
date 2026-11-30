@@ -26,8 +26,8 @@ cost runner-minutes and developer trust; diagnose before retrying.
 
 ```bash
 dotnet test VSTest.Specs.csproj --configuration Release --no-build \
-  --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini \
-  --blame-crash --blame-crash-dump-type mini \
+  --blame-hang-timeout 5m --blame-hang-dump-type mini \
+  --blame-crash-dump-type mini \
   --results-directory TestResults
 ```
 
@@ -35,8 +35,10 @@ dotnet test VSTest.Specs.csproj --configuration Release --no-build \
   crash and hang dump extensions and options (`--hangdump-type Mini`, `--crashdump-type Mini`); do not mix the two sets of switches.
 - Always pass an explicit dump type. `--blame-hang-timeout` or `--blame-hang` alone defaults to a full dump of several GB; use `mini` (or `none`), and delete `TestResults/**/*.dmp` after reading the stack.
 - Read the stack (for example `dotnet-dump analyze <file>` then `clrstack -all`), keep the text output, and delete the `.dmp` file. Use a full dump only for a named investigation that needs heap contents.
-- Upload `TestResults` as an artifact with `if: ${{ !cancelled() }}`, so the dump
-  survives the failure.
+- If the investigation needs CI artifacts, use `if: ${{ !cancelled() }}` to retain
+  diagnostics on failure. Dumps can contain secrets even in mini mode. Use
+  fixture-only jobs, restrict access and retention, and prefer sanitized text
+  output to a dump artifact.
 
 ## Retry only a diagnosed flake
 

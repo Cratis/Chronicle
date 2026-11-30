@@ -14,31 +14,19 @@
 - Arc → Chronicle (NuGet)
 - Fundamentals → Arc → Chronicle under one stamp
 
-Run times below are rounded from one measured run on a shared machine; queue wait is not included.
 Use absolute producer/consumer paths for your checkouts and the entry point's
 `local` helper variable. These recipes define work to execute, not pre-verified
 results. Substitute actual regression filters and CI commands; stop on a failed
-step. Apply the entry point's check/restore/cleanup sequence to both repositories.
+step. Apply the helper runbook’s check/restore/cleanup sequence to both repositories.
 
 
 ## Chronicle kernel → Studio integration specs
 
 1. Reproduce Studio's integration bug against its released client/kernel. Record
    the regression filter and inspect Studio's CI build/test commands.
-2. Generate the stamp and pack client packages plus their dependencies.
-   A client solution filter can omit CodeAnalysis. Include its package explicitly:
-
-   ```bash
-   stamp=$(bash "$local" stamp "$producer")
-   bash "$local" pack-nuget "$producer" "$stamp" path/to/client.slnf
-   bash "$local" pack-nuget "$producer" "$stamp" \
-     Source/Clients/DotNET.CodeAnalysis.Package/DotNET.CodeAnalysis.Package.csproj
-   ```
-
-   Create the filter in ignored scratch space with paths appropriate to that
-   Chronicle checkout. Inspect the nuspec dependencies: Contracts and every other
-   local dependency must exist in the feed at the same stamp. Do not proceed if a
-   required package is missing simply because one pack command passed.
+2. Follow the helper’s closure plan for Chronicle → Studio. The mapped client
+   filter includes the code-analysis package project. Require `verify-pack` to
+   pass before using those client packages in Studio.
 3. Publish the Release development kernel for the daemon's RID, build Workbench
    `wwwroot`, and build/inspect `cratis/chronicle:<stamp>-development-slim` as in
    [docker-images.md](docker-images.md). Preserve generated proxy edits.
@@ -50,29 +38,25 @@ step. Apply the entry point's check/restore/cleanup sequence to both repositorie
    ```bash
    export CHRONICLE_KERNEL_VERSION="$stamp"
    cd "$consumer"
-   dotnet build path/to/Studio.slnx -c Release -p:StudioFullBuild=true -warnaserror
+   dotnet build path/to/Studio.slnx -c Release -warnaserror
    ./<integration-project-dir>/bin/Release/<TFM>/<AssemblyName> <runner-specific-filter>
    ```
 
    Resolve the actual output and filter for `Source/Integrations/Specs/Specs.csproj`
-   via [running-specs](../../cratis-specifications-csharp/references/running-specs.md).
+   from the project's test runner and repository workflow.
    Without apphost use `dotnet <TargetPath.dll>`; only VSTest uses
    `dotnet test <project> -c Release --no-build --filter '<regression>'`.
    Inspect the current consumer workflow before claiming CI equivalence.
    Studio defaults kernel selection to the client version when the environment
-   override is absent. Ensure logs show the stamped local image. Local Debug
-   Studio builds skip analyzers; use `-p:StudioFullBuild=true` to match CI analyzer
-   coverage. Then run all required consumer gates, not only the filtered spec.
+   override is absent. Ensure logs show the stamped local image. For a local Debug check only, use `-p:StudioFullBuild=true` when
+   analyzer coverage is required. Then run all required consumer gates, not only the filtered spec.
 6. If the bug remains, change Chronicle and repeat with a distinct stamp. If it
    passes, run `check` before commits/pushes, restore, unset overrides, check again,
    stop task-owned containers and review/apply stamp-scoped cleanup. Release the
    producer normally and bump Studio to released pins later; never commit local
    package versions or the local image selector.
 
-In run time this loop takes minutes: client packs about 1–2 minutes, kernel
-publish a few minutes, image build seconds with a warm cache, the Studio spec
-project build about 6 minutes, and the spec class itself seconds. When the spec
-fails because the local kernel refuses to start (for example a startup
+When the spec fails because the local kernel refuses to start (for example a startup
 requirement the consumer's container setup does not satisfy yet), that is a
 real finding about the consumer, not about the overlay: read the container log
 before changing the producer.
@@ -94,9 +78,8 @@ spec executable (or `dotnet <TargetPath.dll>` without apphost) for each project 
 VSTest projects use `dotnet test <project> --no-build --configuration Release --framework
 net10.0`. Inspect the current consumer workflow before claiming equivalence. Finish by listing Arc's `obj/project.assets.json` files for the stamp.
 
-- Pass: the Fundamentals IDs in `project.assets.json` are at the stamp, build has 0 warnings and 0 errors, 18 spec projects run and none fail.
-- Time: pack about 4 min, build about 6 min, the spec projects about 18 min.
-- Pitfall: skipping the embedded viewer build makes four `Screenplay.Embedded.Specs` fail
+- Pass: the Fundamentals IDs in `project.assets.json` are at the stamp, the required build succeeds and every selected spec runner exits successfully.
+- Pitfall: skipping the embedded viewer build can make `Screenplay.Embedded.Specs` fail
   with a 404 for the viewer. It is the missing step, not the overlay.
 - Pitfall: Arc's own `@cratis/fundamentals` npm line is out of scope for the NuGet stamp.
 - Skip producer specs when the producer is unchanged `origin/main`; its CI covered that SHA.
@@ -122,8 +105,6 @@ scripts/generate-scene-package-catalog.mjs --check`, then in Core `yarn build` a
 
 - Pass: every installed `@cratis/components*` copy is at the stamp (`yarn why` and the installed `package.json` files),
   `yarn why` shows one resolution, and every gate above exits 0.
-- Time: Components `ci` about 7 min, all-workspace build about 1 min, pack about 2 min,
-  Studio install under 30 s, Studio gates about 8 min.
 - Pitfall: `yarn workspace @cratis/components run ci` builds only the core package. Run
   `yarn build` at the Components root before `pack-npm`, or the adapter tarballs have no
   `dist` and Studio fails with `Failed to resolve entry for package
@@ -133,30 +114,27 @@ scripts/generate-scene-package-catalog.mjs --check`, then in Core `yarn build` a
 
 ## Chronicle clients → Direct (NuGet)
 
-```bash
-stamp=$(bash "$local" stamp "$chronicle")
-(cd "$chronicle" && dotnet pack Source/Clients/Packages.slnf -c Release -p:PackageVersion=$stamp -p:Version=$stamp \
-  -p:IsPackaging=true -p:DisableProxyGenerator=true -p:DisableDockerBuild=true -o "$CRATIS_LOCAL_FEED/nuget")
-bash "$local" use-nuget "$direct" "$stamp"
-```
+Use `bash "$local" closure "Direct=$direct" "Chronicle=$chronicle"` and follow
+its printed plan. The mapped `pack-nuget` command passes Chronicle’s packaging
+properties as `--property` arguments and records the resulting stamp.
 
-Gates (Direct `build.yml`): `dotnet build Source/Direct/Direct.csproj -c Release
--p:DisableProxyGenerator=true`, the same in Debug with `-warnaserror`, then the project's
-verified built Debug spec entrypoint. Build `Source/Assurance/Assurance.csproj` in the
-matching configuration and run its verified spec entrypoint too; do not guess assembly
-names or start an application server. See [running-specs](../../cratis-specifications-csharp/references/running-specs.md);
-only VSTest uses `dotnet test <project> --no-build` in that configuration. Inspect the
-current consumer workflow before claiming equivalence. Then check `project.assets.json`. Image-based specs also need the producer image tag.
+Run the affected backend targets from Direct's `build.yml` using the printed
+NuGet overlay environment. The host target is `Source/Core/Core.csproj`, built
+in Release and Debug with `-p:DisableProxyGenerator=true -p:CratisProxiesSkip=true`;
+Debug adds `-warnaserror -m:1 -p:UseSharedCompilation=false`. For the Debug
+architecture lane, build `Source/Architecture.Specs/Architecture.Specs.csproj`
+with the same Debug flags, then run
+`node .github/scripts/spec5-gate.mjs new --project Architecture.Specs`.
+When the integration lane applies, build `Source/Specs.EndToEnd/Specs.EndToEnd.csproj`
+in Debug as well and run `node .github/scripts/spec5-gate.mjs integration --mode new --shard "$shard"`
+for each shard named by the workflow. Set up the lane's prerequisites first,
+including the stamped kernel when the regression crosses that boundary.
 
-- Pass for a consumer whose pins lag the producer: every Chronicle ID is in the feed at the
-  stamp, the Release build with the owner's floors passes, and `project.assets.json` shows every
-  stamped ID at the stamp. The Debug `-warnaserror` build and the specs are gated on the consumer owner's pin
-  bump (Arc, Orleans, Screenplay, MongoDB.Driver) and on the analyzer fixes the newer pins
-  bring. Record that dependency; do not edit the consumer's source or tracked pins.
-- Time: pack about 5 min; the Release build about 2 min.
-- Pitfall: pass pack properties as `-p:` arguments to `dotnet pack`, never
-  as environment variables; `pack-nuget` takes none. An exported `IsPackaging=true` reaches Chronicle's nested
-  `dotnet run` code generator and fails with a multi-target error.
+- Pass only when `verify-assets` confirms the planned Chronicle resolution and
+  the applicable gates execute successfully. Report a lane you cannot run as
+  unverified; a passing Release build does not stand in for Debug or specs.
+- Pitfall: do not export `IsPackaging=true`. That variable leaks to nested
+  `dotnet run` in Chronicle and can select multiple target frameworks.
 - Pitfall: a consumer whose pins lag the producer's own pins fails with NU1109 or NU1605.
   That is the upgrade the consumer would need anyway; record the bump list.
 - Pitfall: a released umbrella package can pull in a released package that is also stamped
@@ -164,24 +142,34 @@ current consumer workflow before claiming equivalence. Then check `project.asset
 
 ## Screenplay → Stage and Studio (NuGet and npm)
 
+The shipped map has the Screenplay pack target and npm ID, but no NuGet IDs.
+Add the verified inventory to a scratch copy; do not edit the shipped map or
+consumer pins. Set `scratch` to an absolute ignored directory and `local` to
+the helper's absolute path:
+
 ```bash
-stamp=$(bash "$local" stamp "$screenplay")
-(cd "$screenplay" && yarn install && yarn workspaces foreach -Rt --from @cratis/screenplay-mcp-app run build \
-  && bash "$local" pack-nuget . "$stamp" Screenplay.slnx && yarn build && bash "$local" pack-npm . "$stamp")
-bash "$local" use-nuget "$stage" "$stamp"; bash "$local" use-nuget "$studio" "$stamp"
-bash "$local" use-npm "$studio" "$stamp"       # at the workspace root, not the nested app
+map="$scratch/screenplay-map.tsv"
+cp "$(dirname "$local")/dependency-map.tsv" "$map"
+printf 'ids\tScreenplay\tnuget\t%s\n' 'Cratis.Screenplay,Cratis.Screenplay.CanonicalCorpus,Cratis.Screenplay.Conformance,Cratis.Screenplay.Contexts,Cratis.Screenplay.Contracts,Cratis.Screenplay.Matching,Cratis.Screenplay.Mcp,Cratis.Screenplay.Tool' >> "$map"
+bash "$local" closure --map "$map" "Stage=$stage" "Screenplay=$screenplay"
+bash "$local" closure --map "$map" "Studio=$studio" "Screenplay=$screenplay"
 ```
 
-`closure` exits 2 for this chain until `dependency-map.tsv` has the Screenplay NuGet `ids` (it lists
-only npm IDs); add them from the publish workflow first, then use the printed commands and its one
-`verify-pack`.
+Before executing either plan's pack commands, run `yarn install` and
+`yarn workspaces foreach -Rt --from @cratis/screenplay-mcp-app run build`
+from the Screenplay root; the .NET packages embed the built board. Build the
+language workspace (`yarn build` at the root) before `pack-npm`. Use one stamp
+for both plans; pack NuGet once and npm once. Run each plan's `verify-pack`
+after packing, then run its overlay, restore and `verify-assets` steps. Studio
+needs both the NuGet and npm resolution checks; install at its workspace root.
 
-Gates: Stage's frontend `npm ci`, test and build, then `dotnet build` in Debug and the repository's
-own spec-shard helper; skip probes that need a live kernel or database and say so. Studio:
-`dotnet build` of its solution in Debug with warnings as errors, then the frontend `yarn ci` and
-`yarn build` of every workspace that consumes the language package.
-
-- Pass: `project.assets.json` shows the stamp in both NuGet consumers and `yarn why` at the Studio workspace root shows one resolution; specs executed > 0.
+For Stage, build in Debug and use `.github/spec-shards.py` as in `dotnet-build.yml`;
+if the regression crosses the frontend, also run `npm ci --prefix Source/Frontend`,
+`npm test --prefix Source/Frontend` and `npm run build --prefix Source/Frontend`.
+For Studio, use the Debug backend lanes in `backend-specs.yml` and the frontend
+builds for the workspaces that consume the language package. Run the reproducer
+in each affected consumer; report any live-service lane you cannot run as
+unverified. Finish with each plan's restore and leak checks.
 - Pitfall: a repository without a committed lockfile fails `yarn install --immutable`; use plain
   `yarn install` there.
 - Pitfall: yarn hoists to the root `node_modules`; check and install at the root.
@@ -210,13 +198,12 @@ with `NODE_OPTIONS=--max-old-space-size=4096`.
 - Pitfall: build the Arc embedded viewer before the .NET build, or the Arc build fails.
 - Pitfall: Chronicle resolves Arc packages to the stamp only where its manifests pin them; a
   released package that depends on a released Arc package keeps that version. Record it.
-- Pitfall: `use-npm` overlays only the consumer repository root `package.json` and has no option to
-  target `Source/Workbench`, so this recipe does not put the Arc npm packages under the Workbench.
-  To verify them there, run `pack-npm` in Arc, then add `file:` resolutions to the Workbench
-  manifest by hand and run `yarn install`; do not claim the Workbench result without that step.
-- Pitfall: the Workbench is its own Yarn project with its own lockfile. `restore` refuses to
-  put back a changed lockfile; in a throwaway worktree check out the two manifests and remove the
-  helper's backup folder.
+- Choose npm as well when the Workbench must exercise changed Arc packages.
+  Run `pack-npm` in Arc, then `use-npm "$chronicle" "$stamp" --dir Source/Workbench`
+  via the helper. Install in `Source/Workbench` and run `verify-assets --npm`
+  with the same `--dir` before the Workbench gate. Use the normal `restore`
+  command. If it detects unrelated lockfile edits, review its retained backups
+  instead of discarding the file.
 
 ## Fundamentals → Arc → Chronicle under one stamp
 
@@ -241,5 +228,3 @@ its direct Fundamentals pin at the release and bring back the `MissingMethodExce
   inspect the nuspec of each pack before overlaying it.
 - A stamp is tied to the commit of the repository it was generated from. After changing any
   layer, generate a new stamp and repeat the chain.
-- Time: each pack 15–30 minutes with queue waits; the Chronicle build and specs about 5 minutes
-  of run time each.

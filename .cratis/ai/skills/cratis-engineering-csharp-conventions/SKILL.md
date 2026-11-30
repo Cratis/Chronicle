@@ -1,6 +1,6 @@
 ---
 name: cratis-engineering-csharp-conventions
-description: Use when writing or reviewing C# house style in a Cratis repository, including naming, formatting and service lifetimes. Not for product API behavior or specification authoring.
+description: Use when writing or reviewing C# naming, formatting or service lifetimes. Not for specification authoring (use cratis-specifications-exercise-backend).
 license: LICENSE
 ---
 <!-- cratis-ai-managed: skills/cratis-engineering-csharp-conventions/SKILL.md -->
@@ -11,22 +11,6 @@ These are the house conventions Cratis maintainers apply across every
 repository. They are **conventions**, not framework contracts: nothing here is
 enforced by an analyzer unless this skill says so. Follow them for consistency;
 do not claim the framework requires them.
-
-## Verified product sources
-
-| Package | Purpose |
-| --- | --- |
-| `Cratis.Fundamentals` | DI lifetime attributes and `IInstancesOf<T>` instance resolution |
-
-## Route near misses
-
-- The question is what a Cratis product API *does*: resolve it against the
-  owning product repository, not against this style guide.
-- The subject is a specification file: the specification conventions own the
-  `Establish`/`Because`/`should_` pattern and the `for_`/`when_` hierarchy.
-- The subject is TypeScript or React: this skill covers C# only.
-- The subject is repository structure or documentation: those are separate
-  workflows.
 
 ## Quick reference
 
@@ -43,40 +27,11 @@ do not claim the framework requires them.
 - Never throw a built-in exception type. Always define a domain exception.
 - `record` for events, commands, read models, concepts, and DTOs.
 - `is null` and `is not null` — never `== null` or `!= null`.
-- Blank line before the opening `{` of every block.
+- Braces go on their own lines. Leave a blank line before a standalone nested block, not between a declaration or control statement and its opening brace.
 - A final `return` sits on its own line.
 - Private fields are `_camelCase`; interfaces take the `I` prefix.
 - American English everywhere — initialize, behavior, color, serialize.
 - Every file starts with the repository license header.
-
-## Formatting
-
-```csharp
-// Copyright (c) Cratis. All rights reserved.
-// Licensed under the MIT license. See LICENSE file in the project root for full license information.
-
-namespace <RootNamespace>.<Feature>;
-
-using <Namespace>.<First>;
-using <Namespace>.<Second>;
-
-// Blank line before the opening brace of every block
-if (<condition>)
-{
-    <statement>;
-}
-
-// Expression-bodied form for simple members
-public string <PropertyName> => $"{<First>} {<Second>}";
-
-// The final return stands alone
-public <ReturnType> <MethodName>()
-{
-    var result = <expression>;
-
-    return result;
-}
-```
 
 ## Naming
 
@@ -105,24 +60,18 @@ the domain, not the pattern.
 
 Read the reference that covers the decision at hand rather than all three.
 
-## The two rules most often got wrong
+## Dependency lifetimes
 
-**Anything taking a scoped dependency is scoped or transient, never a
-singleton.** A singleton may not depend on anything that belongs to a tenant, a
-user, or a request. Capturing a scoped collaborator does not throw — it silently
-binds to the root scope's default namespace forever and returns empty results.
-The fix is almost always to drop `[Singleton]`, not to reach for
-`IServiceScopeFactory`. See
-[exceptions-logging-and-di.md](references/exceptions-logging-and-di.md).
+Use constructor injection. For services discovered by Cratis conventions, leave
+transient services unannotated. Use `[Scoped]` when they need one instance per
+scope, and `[Singleton]` only for process-wide, thread-safe services whose entire
+dependency graph is safe at that lifetime. A captive dependency can fail scope
+validation; without it, the singleton can retain root-scope state instead of the
+request's state.
 
-Enable it on an existing codebase in this order, or it will simply refuse to
-start: turn it on locally first, fix everything it names, and only then let it
-reach the deployed environments. Turning it on before the sweep converts a
-silent multi-tenant bug into a production outage.
-
-**Use `IInstancesOf<T>`, never `IEnumerable<T>`, to enumerate implementations of
-an abstraction.** `IEnumerable<T>` only works when every implementation is
-hand-registered, which defeats convention-based discovery.
+Inject `IInstancesOf<T>` for convention-discovered implementations. Use
+`IEnumerable<T>` when consuming the container's explicitly registered service set
+(for example a third-party registration contract); it is not type discovery.
 
 ## Verify
 
@@ -138,8 +87,8 @@ hand-registered, which defeats convention-based discovery.
 - Every public type, method, property, and operator carries multiline XML
   documentation with `<param>` and `<returns>` where applicable.
 - No `[Singleton]` takes a scoped dependency or holds tenant-, user-, or
-  request-bound state, and the host sets `ValidateScopes` and `ValidateOnBuild`
-  in every environment.
+  request-bound state. Arc keeps `ValidateOnBuild` off and `ValidateScopes` on
+  in Development; integration specs exercise request-time resolutions.
 - No `services.Add*<TInterface, TImplementation>()` registers a type that exists
   to be discovered by convention.
 - Text is American English.

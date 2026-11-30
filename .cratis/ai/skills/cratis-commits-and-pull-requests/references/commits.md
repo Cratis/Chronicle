@@ -11,10 +11,11 @@
 - Commit messages
 - When to commit
 - Staging discipline
+- Before an authorized commit
 
 Commits are the permanent record of how the codebase evolved. Each commit should tell a clear story: *what* changed and *why*. A reviewer reading `git log --oneline` should understand the arc of the work without opening any diffs.
 
-The history rules (append-only history, the forbidden commands, merge commits only) stay always-on in [git-commits.md](../../../rules/git-commits.md). This reference holds the procedure.
+History is append-only. Never rebase, squash, amend, or force-push; integrate branches with merge commits.
 
 ## Why history is never rewritten
 
@@ -99,7 +100,7 @@ Add integration specs for observer replay on redaction
 
 ## When to commit
 
-- **After each logical unit passes the build**: `dotnet build` with zero errors and zero warnings, or `yarn compile` with zero errors.
+- **After verifying the staged unit** as described under “Before an authorized commit”, with zero errors and zero warnings. If its tests built the same inputs in the required configuration, do not build them again.
 - **Before starting a different kind of work**: about to switch from fixing a bug to adding a feature? Commit the bug fix first.
 - **After completing specs for a change**: if the specs are a separate commit from the source change.
 - **Never commit code that does not compile.** Every commit must be a buildable, working state of the codebase.
@@ -109,3 +110,11 @@ Add integration specs for observer replay on redaction
 - Use `git add <specific files>` rather than `git add .` or `git add -A`. Only stage files that belong to the current logical unit.
 - Review `git diff --cached` before committing to verify nothing unrelated was staged.
 - If you realize mid-commit that unrelated changes are mixed in, unstage them and commit only the related subset.
+
+Use separate worktrees for parallel changes. Merge related history; undo a delivered change with revert rather than reset or rewrite.
+
+## Before an authorized commit
+
+Run `git diff --name-only --cached`. Map staged C# files to their nearest `.csproj`, and staged TypeScript files to the nearest `package.json` with a test script. Run only the owning projects' specs using the repository's local verification procedure. Reuse a passing check only when it covered the exact, unchanged staged inputs. If the owner is unclear, report the gap rather than running the whole repository. For rule-only or documentation-only commits, run only the applicable content, link or corpus checks.
+
+Claude’s `Stop` gate checks the working tree at turn end, not the staged set at commit time.

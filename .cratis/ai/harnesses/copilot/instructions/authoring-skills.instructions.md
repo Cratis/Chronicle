@@ -9,106 +9,85 @@ paths:
 <!-- cratis-ai-managed: harnesses/copilot/instructions/authoring-skills.instructions.md -->
 <!-- cratis-ai: generated Copilot instructions. Do not edit; rules/ is the source. -->
 
-<!-- Copyright (c) Cratis. All rights reserved. -->
-<!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
+# Authoring skills and rules
 
-# Authoring skills and instructions
+A skill teaches one task. Add one when a reader cannot complete a task with the existing skills, not to document a product area. These rules apply to skills written for the Cratis corpus. A vendored third-party skill keeps its upstream text, license and notice; change it only to keep its links and packaging valid.
 
-## 1. What a skill is
+## Name and description
 
-Trigger (when to use / when not) · the how (steps, patterns, one minimal correct example each) · choosing (use X when…, not Y) · pitfalls (with the diagnostic code you'll see) · verification (command + what a pass looks like). Timeless: describe current behavior without saying it is current.
+- The directory name equals `name`: 1–64 lowercase letters, digits and single hyphens, no leading or trailing hyphen, and neither `anthropic` nor `claude`. A new skill is named `cratis-<area>-<task>`.
+- Use only the portable frontmatter fields `name`, `description`, `license`, `compatibility`, `metadata` and `allowed-tools`. Vendor-specific values go under `metadata`, as strings.
+- The description starts with `Use when` or `Use before` and states the task and the situation in the reader's words, then names the nearest skill to use instead. It holds invocation conditions only: capabilities, outputs and how-to belong in the body. Write it in neutral voice, without `I`, `you` or `your`, because descriptions are loaded as instructions.
 
-Write for the class of task, not the run the skill came from. Keep that run as evaluation evidence, but strip its repository, file names and one-off examples; a skill fitted to its origin fails on the next task.
+For example: `Use when an existing Arc query needs server-side paging. Not for creating a read model (use cratis-chronicle-project-view).`
 
-A code-breaking prerequisite belongs in one `Requires` line with the version-check command and the fallback. This is a compatibility gate, not a release history. Use American English in authored text.
+## Body
 
-## 2. Frontmatter and routing
+- **One default.** Give one recommended path and at most three choices in total, each with "choose this when". An exclusion points to exactly one other skill.
+- **Steps a newcomer can follow.** Start from stated prerequisites. Give one small correct example per pattern, the output the reader should observe and what to do when it is absent. Separate example names from conventions, and read-only inspection from writes.
+- **Observable done-conditions.** Every step ends in something checkable: a file exists, a command passes, a named check returns a value. A step without one invites stopping when the result merely looks plausible.
+- **A reason beside every absolute.** The reason lets the reader recognize where the rule stops applying; volume and capitals add nothing.
+- **Prune by behavior.** For each sentence ask whether deleting it would change what the reader does. If not, remove the whole sentence. Never shorten by cutting a step, a condition or an example that changes behavior.
+- **Write for the class of task**, not the run the skill came from: strip that run's repository, file names and one-off details.
+- **American English** in authored text.
 
-Use portable fields: `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`. Keep extension metadata under `metadata` so other harnesses can load the skill.
+## Checked, timeless claims
 
-- Match `name` to the directory: 1–64 lowercase letters, digits and single hyphens; no edge hyphen or reserved `anthropic`/`claude` words. These constraints keep discovery portable.
-- Write only invocation conditions in the description, starting with `Use when…` or `Use before…`. Include concrete words from the user's request so the router can distinguish neighbors. Keep capabilities, outputs, API lists and how-to instructions in the body. Add `Not for…` or a sibling pointer only when it clarifies a real near-miss; an isolated skill may use a positive trigger alone.
-- Use neutral imperative or third-person phrasing, not `I`/`you`/`your`; descriptions enter instruction context, where shifting voice obscures who acts. Quoted command text and inline code are not the author's voice.
-- Aim for one positive sentence and, where useful, one boundary sentence, normally below 300 characters within the hard 1–1024 limit. No tag-like text, versions or research-process vocabulary: the listing is for routing, not evidence.
+Check every API, flag, shape, package and default against the latest released version before writing it. Keep the evidence in review notes, not in the skill: no source paths, line citations, commit hashes, issue or pull-request numbers, probe results or dates.
 
-An anchored `Use when` or `Use before` lead and neutral voice are required even with `SKILL_AUTHORING_MODE=warn`. A summary followed by a trigger is invalid. Meta-language findings follow that switch; brevity is guidance, not a truncation rule. Structural checks cannot prove semantic routing: review every description against its body and nearest sibling.
+**Latest only.** Skills and rules assume the latest released Cratis packages and teach their newest idiomatic API. Never name a Cratis package version, the release that introduced or changed a behavior, or what older releases do, and never pin a version in a Cratis install command. When a release changes a behavior, update the guidance to the new behavior instead of describing both. A non-Cratis platform requirement, such as a .NET SDK or Node.js major version, is stated only when the reader must act on it.
 
-For example: `Use when an existing Arc query needs server-side paging. Not for creating a read model.` An isolated skill can say `Use before leaving a GitHub review comment.` Do not replace a capability summary with a disguised summary such as “Use when a skill that builds, validates and publishes artifacts is needed.”
+**Conventional first, no restated defaults.** Lead with the pattern the Cratis documentation and samples use by default. Omit arguments, attributes and options whose value equals the default, for example `[GeneratedValue]` rather than `[GeneratedValue("authorId")]` on a parameter named `authorId`. Present a non-default form only as an alternative with the specific need that calls for it.
 
-The overlap lint warns when positive trigger token sets have Jaccard similarity (intersection / union) **>= 0.4**, compared before rounding. It lowercases ASCII word tokens, deduplicates them and removes routing boilerplate and common function words. Only the explicit `Use when` (or equivalent) clause counts, stopping at negative routing; empty triggers never match. The warning stays advisory even in strict mode: shared vocabulary is a review signal, not proof of competing scope. Sharpen the trigger and add a sibling pointer rather than padding it with unrelated words.
+## Size, references and links
 
-## 3. Budget and progressive disclosure
+- Aim for under 750 words in `SKILL.md`. Verification fails a body above 500 lines or 20,000 characters.
+- Put conditional detail in `references/`, one level deep, and name every reference file from `SKILL.md` with the condition for reading it. A reference above 100 lines opens with a `## Contents` list.
+- At the actual handoff, use a relative link such as `../cratis-<name>/SKILL.md` only if every profile and language selection that installs the source also installs the target; otherwise name the target skill in backticks without linking to it.
+- A skill never links or refers to a path that exists only in the corpus repository, such as its documentation, evaluations or verification sources. Installed skills are read without them.
+- Refer to a rule by name, in backticks, with the profile that installs it. Do not link to a rule from a skill: the rule may not be installed where the skill is.
 
-Target at most 400 body lines and 16,000 characters; the hard limits remain 500 lines and 20,000 characters. A warning starts above the 16,000-character target, so a body that outgrows it is split before it nears the hard limit; characters only approximate tokens.
+## Tasks that several SDKs implement
 
-Keep decision rules, the core workflow and pre-action traps in `SKILL.md`. Move conditional detail to `references/`, with a direct `Read references/x.md when…` pointer for every file, including assets and scripts. `LICENSE`, `NOTICE` and `verification.json` are exempt as licensing/verifier metadata; existing reasoned asset exceptions fail when stale. Direct pointers prevent partial nested reads from hiding required context. References over 100 lines open with generated `## Contents`; a single fenced example with an early introduction is exempt because it has no sections to navigate. Use forward-slash paths for portability.
+Cratis applications are written in C#, TypeScript (Node server and React), Kotlin, Java, Go and Elixir, and the SDK feature sets differ; Python has no released application SDK. Write one skill per task, not one per language. An existing shared skill whose `SKILL.md` carries a single language's code is converted: that code moves to its `references/<lang>.md`, and the other languages get a reference or a stated gap.
 
-## 4. Timeless text
+- **`SKILL.md` stays implementation-neutral.** It states the decision, the default, the expected outcome and when to stop, and it contains no host-language code. It tells the reader which artifact selects which reference: `*.csproj` → C#, a Node server `package.json` → TypeScript, `*.kt` → Kotlin, `*.java` → Java, `go.mod` → Go, `mix.exs` → Elixir. A React `.tsx` consumer of generated proxies is a different task from a Node server.
+- **Each SDK gets its own reference:** `references/csharp.md`, `typescript.md`, `kotlin.md`, `java.md`, `go.md`, `elixir.md`. Java has its own file even where its annotations match Kotlin's. Each reference gives the native prerequisite, one worked example, the observable result and what to do when it is absent. Split a reference into `references/<lang>-<topic>.md` only when one file cannot hold the material usefully.
+- **State every gap.** For each SDK without the capability, `SKILL.md` names it as unsupported and gives the safe alternative. Never let the reader adapt another language's reference. Python gets `references/python.md` only for a verified boundary, such as contracts or an external worker, never for a guessed recipe.
+- **Split into a separate skill** only when the trigger, default, nearest exclusion or done-condition differs, or when only one implementation exists (EF Core migrations, MCP exposure, Spring Data, ESLint, React view models). Such a skill teaches its one implementation directly, with no router. Syntax differences alone never justify a second skill.
 
-Describe behavior, syntax and diagnostics without dates or relative-time claims. Remove release/probe results, issue/PR/decision numbers, source-line citations, commit hashes, bundled versions and research-only pages; these age without helping the next task. No provenance, contradictions or release-baseline pages, nor verified-source headings in skills. Preserve a diagnostic's identifier, not the investigation history.
+Neutral modeling, Screenplay and operator skills may use topical references; that exception never covers language-specific material in a shared skill.
 
-Before removing a version, decide what it marks; deleting it blindly turns a true statement into a false one:
+## One source of truth
 
-- **History** (when something was verified, probed or shipped): remove it.
-- **The release that introduced a behavior**: keep it as a `Requires` line naming that release, confirmed in the product's release tags, never the version something happened to be checked at.
-- **A behavior that changed, or a defect fixed, in a release**: keep a `Requires` line that also says what older releases do, or remove it only when no supported user can run an older release.
+A skill owns its task. Another skill or rule that touches the task hands off to it instead of repeating the steps, because copies diverge on the next edit. Resolve a contradiction at its source.
 
-Keep pins in `product-sync.json` and compatibility documentation under `Documentation/`, not repeated prose. Track product-documentation conflicts in the product's issues. A minimum-construct table is useful only when it is short and contains actual code-breaking prerequisites.
+## MCP tools and scripts
 
-## 5. Instruction style
+Name the server once, then its protocol tool: the `screenplay` MCP server's `propose-ast` tool. The harness-native tool name comes from the connected client's tool listing; a fixed prefix can address the wrong server.
 
-Give one default and the condition for choosing an alternative, rather than an equal-options menu. Put the reason beside an absolute so the agent can recognize its boundary; volume and ALL-CAPS add no evidence. Prefer concrete, checkable directions over vague quality requests. Use the terms in [glossary.md](./glossary.instructions.md); define an unfamiliar term on first use to avoid competing meanings. Prefer a compact term the model already knows (*tracer bullet*, *red/green*, *vertical slice*) to explaining the concept; a new Cratis term is defined once in `glossary.md`.
+Put a repeatable mechanical operation in `scripts/` when a script removes repeated reasoning. Say to execute it, with its prerequisites, inputs, errors and pass signal. The script preserves the wrapped command's exit status: apparent success after a check that did not run is not verification.
 
-Give every workflow step an observable done-condition (a file exists, a command passes, a named check returns a value). A step without one invites premature completion: the agent stops when the step looks plausible, not when it is done.
+## Rules
 
-Prune by behavior, not length. For each sentence ask whether deleting it would change what the agent does; if not, it is a no-op and the whole sentence goes, rather than trimming its words. Explanations of what the model already knows are the usual no-ops. Never shorten by cutting steps, conditions or examples that change behavior, and settle disagreements by running the skill or its evaluations, not by argument. Show one minimal correct example per pattern and an exact verification command with the observable pass condition.
+`general.md` stays within one page and holds only what every session needs. Add a rule only for a constraint that applies regardless of task; anything task-shaped belongs in a skill. Every other rule declares `applyTo` and `paths` globs narrow enough that it loads only where it applies, and a `profile` when only some repositories need it.
 
-## 6. One source of truth
+Prose does not enforce itself. A constraint that an analyzer, a lint, a hook or CI can check ships as that check, with at most a one-line pointer in a rule.
 
-Link the owning rule instead of copying it into skills, agents or prompts; copies diverge on the next edit. A pointer may state when to read that rule, but does not redefine it. Resolve contradictions at their source rather than relying on a harness's precedence behavior.
+## Evaluate behavior
 
-## 7. MCP tools
+When authoring or materially changing a skill, keep at least three realistic requests that should select it and three near misses that name the sibling that should win in `Evaluations/corpus-v2/skills/<skill>/trigger.json`. Keep one to three output tasks with checkable assertions in `evals.json` in the same directory.
 
-Name the server once, then its protocol tool: for example, the `screenplay` MCP server's `propose-ast` tool. Resolve the harness-native invocation name from the connected client's tool listing instead of assuming one naming scheme works in every harness. For servers the corpus does not register, resolve the user's configured alias; a fixed prefix can address the wrong server.
+In the shared corpus checkout, on request only, run the cases in `Evaluations/corpus-v2/skills/<skill>/trigger.json` and `evals.json` manually where supplied. `verify` checks inputs, not routing or improvement; if model runs are not run, report behavior as **unverified**. Use the same harness and model in two isolated runs: one with the skill installed normally, one clean control without that skill or cached skill context. Keep other settings and sibling skills identical. Do not preload the skill for a routing test. Grade the expected route (including `sibling` near-misses) and the output assertions separately; report pass rates against the control. Never run these cases in CI or incur model charges by default. Share only sanitized scores and failure categories, not secrets, local paths or transcripts.
 
-## 8. Deterministic scripts
+## Change together, then verify
 
-Put repeatable mechanical operations in `scripts/` when a script can eliminate repeated reasoning. Say explicitly to execute it (or, when needed, read it as reference), with prerequisites, inputs, errors and the pass signal. Handle known errors in the script and preserve the command's exit status; apparent success after an unperformed check is not verification. Keep judgment in prose.
+Change the skill, its `references/` and its entry in `profile-catalog.json` in one change. Regenerate the harness adapters after changing a rule; never edit a generated adapter. Then run:
 
-## 9. Evaluations
+```bash
+yarn workspace @cratis/harness-setup run setup
+yarn workspace @cratis/ai-verification run verify
+git diff --check
+```
 
-Give new skills both trigger and output evaluation inputs. Existing unevaluated skills are a shrinking baseline, not permission to exempt new ones. Each evaluation set has 16–20 unique trigger queries: 8–10 positive (`shouldTrigger: true`) and 8–10 negative (`shouldTrigger: false`), plus 3–5 output tasks with 3–5 nonempty assertions each. Make negatives tricky near-misses and name the sibling that should win in their notes; that note quality is review guidance, not a shape check. Compare with-skill outputs to a without-skill baseline to show what the instructions improve.
-
-When changing a description, run trigger evaluations before and after when authorized to spend model usage. Keep results untracked in `.ai-work/skill-evaluations/` and summarize them for reviewers, not in the skill. CI validates inputs without calling models; missing model runs remain explicitly unverified.
-
-## 10. Review checklist
-
-- The description contains only invocation conditions, starts with `Use when` or `Use before`, and distinguishes real near-misses where useful; voice is neutral with no capability summary or meta/history claims.
-- Body has headroom; every reference, asset and script is directly named; long references have Contents.
-- Text is timeless; no research-only pages or verified-source headings remain.
-- Defaults, escape conditions, adjacent reasons, glossary terms and correct examples are clear.
-- Every workflow step has an observable done-condition; no sentence fails the no-op test; examples fit the class of task, not the run the skill came from.
-- Rules are linked, not duplicated; MCP server and native naming are resolved.
-- Mechanical steps use scripts where warranted; verification names the command and pass condition.
-- Evaluation inputs cover positive and near-miss routing and baseline output behavior; report any runs not performed.
-- Always-on content meets the budget below. Apply the same timelessness and clarity review to rules, agents and prompts.
-
-## 11. Always-on content
-
-Keep `general.md` to facts needed in every session, at most 200 lines. Warn above 24,000 bytes and above 91,000 combined bytes for rules without `paths`; line length alone can hide context bloat. Review globally applied Copilot instructions above 4,000 characters. These budgets leave room for source and task context, rather than promising a token count. The corpus verification caps the rule bytes each harness loads at session start and fails above a cap: displace or demote text to an on-demand skill, or raise the cap in a reviewed change.
-
-Every proposed rule names its enforcement: analyzer-enforceable, CI-enforceable or judgment-shaped. The first two ship as the analyzer, lint or CI check, with at most a one-line pointer in prose; only judgment-shaped rules are written out, because prose does not enforce itself and costs context in every session that loads it.
-
-Use path-scoped rules for file-specific invariants and skills for particular operations. Hooks and CI enforce mechanical constraints; natural-language rules do not replace permission controls.
-
-## Sources
-
-- https://agentskills.io/specification
-- https://www.aihero.dev/skills-writing-for-agents
-- https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices
-- https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md
-- https://code.claude.com/docs/en/memory
-- https://learn.chatgpt.com/docs/agent-configuration/agents-md
-- https://developers.openai.com/cookbook/examples/skills_in_api
-- https://docs.github.com/en/copilot/tutorials/customize-code-review
-- https://cursor.com/docs/context/rules
+A pass is exit code 0 from each. Finally, read the skill as someone who has never seen the artifact; if a step is missing, add it.

@@ -1,30 +1,25 @@
 ---
 name: cratis-engineering-regression-cluster
-description: Use when a third regression hits the same surface, a fix keeps being reapplied or recurring failures need a shared cause. Not for isolated bugs, consolidation loss checks or false-success effect boundaries.
+description: Use when three or more failures on the same surface may share a cause. Not for diagnosing silent partial success (use cratis-engineering-effect-boundaries).
 license: LICENSE
 ---
 <!-- cratis-ai-managed: skills/cratis-engineering-regression-cluster/SKILL.md -->
 
-# The third issue on one surface names a failure class
+# Check whether repeated failures share a cause
 
-Each bug fixed alone adds one specification for one symptom. When the same
-**surface** (one screen, endpoint, command, query, workflow, module or rule
-area) breaks a third time, the instances share a cause that no specification
-owns yet, and the fourth instance is already on its way. Stop fixing instances:
-name the **failure class**, give it an **owning gate**, then fix the instance.
+Name the observed failure, the promised outcome and the first boundary where they differ. If the cause is unknown, identify the observation that would distinguish the alternatives. Preserve the guarantee the failing check protects.
 
 ## Count first
 
-Before fixing an issue, count the earlier ones on its surface:
+Before fixing an issue, set `surface_path` to the relevant repository path and search for earlier occurrences:
 
 ```bash
 gh issue list --state all --search "<surface> in:title,body" --limit 50
-git log --oneline -- <paths of the surface>
+git log --oneline -- "$surface_path"
 ```
 
-Count bugs, regressions, reverts and review findings, open or closed. Fewer
-than three: fix the instance with a regression specification. Three or more:
-follow the steps below before writing the fix.
+Count distinct occurrences across bugs, regressions, reverts and review findings, open or closed. The example limits issue results to 50; narrow broad queries before treating the returned set as complete. Fewer
+than three: fix the instance with a regression specification. Three or more: compare their failure signatures. Follow the steps below only for a shared signature; if the evidence points to one path, fix and prove that path alone.
 
 ## Steps
 
@@ -38,13 +33,12 @@ follow the steps below before writing the fix.
    verification script, or one specification suite that covers every member of
    the class (every filter, every endpoint), not one specification per bug. A
    class that only judgment can catch gets a review checklist entry, and the
-   choice is stated as judgment-shaped; see the enforcement rule in
-   [authoring-skills.md](../../rules/authoring-skills.md).
+   choice is stated as judgment-shaped. Do not rely on a checklist or prose
+   when an executable check can enforce the constraint.
 3. **Prove the gate fails** on the current broken instance, or on the earlier
    instances with their fixes reverted, before fixing anything. A gate that
-   passes on the broken code owns nothing; follow
-   [guards-and-fuses.md](../../rules/guards-and-fuses.md) so it cannot pass
-   vacuously.
+   passes on the broken code owns nothing. Check that it examines the intended
+   subjects and cannot pass on an empty selection.
 4. **Register the class.** When the repository keeps a failure-class table or
    gate inventory, add one row: class, owning gate, where it runs. Otherwise
    put the class name in the gate's failure message and the specification or

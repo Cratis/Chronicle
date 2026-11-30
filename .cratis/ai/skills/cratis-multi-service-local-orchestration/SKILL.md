@@ -1,6 +1,6 @@
 ---
 name: cratis-multi-service-local-orchestration
-description: Use when laying out or locally running several Cratis services with Aspire or Compose, or diagnosing a wrong local kernel or store. Not for service-contract design or production kernel hosting.
+description: Use when laying out or locally running several Cratis services with Aspire or Compose, or diagnosing a wrong local kernel or store. Not for deploying the Chronicle kernel to production (use cratis-chronicle-deploy-kernel).
 license: MIT
 ---
 <!-- cratis-ai-managed: skills/cratis-multi-service-local-orchestration/SKILL.md -->
@@ -14,7 +14,6 @@ Locally, a multi-service Cratis system is **one** Chronicle kernel hosting one
 event store per service, one MongoDB replica set behind it, every service as its
 own process with its own store name, and one frontend per service. Cross-store
 forwarding only works inside one kernel, so never start a kernel per service.
-`cratis-multi-service-architecture` owns why the services are split this way.
 
 ## Lay out the repository
 
@@ -40,7 +39,7 @@ Shop/
   except contracts projects.
 - One model folder per service (`<Service>/Screenplay/`), never one folder above all
   services: a folder of `.play` files is one application. Read
-  `cratis-screenplay-streams-and-consistency` (multi-service models) before modeling.
+  `cratis-screenplay-streams-and-consistency` (in `cratis/screenplay`) for multi-service models before modeling.
 
 ## Choose the orchestrator
 
@@ -51,68 +50,13 @@ Shop/
 Both need the same five decisions per service: kernel address, store name,
 read-model database, startup order and a health endpoint.
 
-## Aspire AppHost
+## Default: Aspire AppHost
 
-Add the `Cratis.Chronicle.Aspire` package to the AppHost only. `AddCratisChronicle`
-runs the development image in run mode (bundled MongoDB, self-signed TLS, the
-well-known development client) and the production image in publish mode.
-
-```csharp
-// AppHost/Program.cs
-using Aspire.Hosting.ApplicationModel;
-using Cratis.Chronicle.Aspire;
-
-var builder = DistributedApplication.CreateBuilder(args);
-
-var mongo = builder.AddCratisChronicleMongoDB();
-var chronicle = builder.AddCratisChronicle("chronicle", c => c.WithMongoDB(mongo));
-var grpc = chronicle.GetEndpoint("grpc");
-
-// The development client id and secret come from the AppHost's own configuration
-// (see `cratis-chronicle-client-dotnet`), never from literals in source.
-const string scheme = "chronicle://";
-var chronicleClient = builder.Configuration["Chronicle:Client"];
-var chronicleSecret = builder.Configuration["Chronicle:Secret"];
-
-AddService<Projects.Ordering>("ordering", "Ordering");
-AddService<Projects.Billing>("billing", "Billing");
-
-builder.Build().Run();
-
-void AddService<TProject>(string name, string eventStore)
-    where TProject : IProjectMetadata, new() =>
-    builder.AddProject<TProject>(name)
-        .WithEnvironment("Cratis__Chronicle__ConnectionString",
-            $"{scheme}{chronicleClient}:{chronicleSecret}@{grpc.Property(EndpointProperty.HostAndPort)}")
-        .WithEnvironment("Cratis__Chronicle__EventStore", eventStore)
-        .WithEnvironment("Cratis__MongoDB__Server", mongo.Resource.ConnectionStringExpression)
-        .WithEnvironment("Cratis__MongoDB__Database", eventStore)
-        .WaitFor(chronicle);
-```
-
-Rules behind each line:
-
-- **Set `Cratis__Chronicle__ConnectionString` explicitly.** `WithReference(chronicle)`
-  supplies the resource's connection string as `ConnectionStrings__chronicle`, a
-  setting the Chronicle client does not read; it binds `Cratis:Chronicle` and
-  otherwise falls back to `localhost:35000`. A service that appears to work with
-  only `WithReference` is reaching a kernel on port 35000 by accident.
-- **Set `Cratis__Chronicle__EventStore` per service.** It is required, and it is the
-  origin name the other services' contracts use.
-- **MongoDB must be a replica set.** `AddCratisChronicleMongoDB()` starts a
-  single-node replica set and hands back a connection string with
-  `directConnection=true`. Aspire's own `AddMongoDB` is a standalone server:
-  Chronicle's observers and observable queries then silently do nothing.
-- **Point Arc's read models at the same server.** Each service's `Cratis:MongoDB`
-  `Server` is the replica set and `Database` is the service's event-store name,
-  the pairing the Stage-rendered scaffold uses.
-- **`WaitFor(chronicle)`** orders startup; the client also reconnects on its own.
-- The development client and secret are for a local kernel only. Publish mode
-  selects the production image, which needs storage, a TLS certificate and an
-  encryption certificate (`cratis-chronicle-hosting`).
-
-To reach the kernel at a fixed address (the CLI default, a browser bookmark), pin
-the host port: `chronicle.WithEndpoint("grpc", endpoint => endpoint.Port = 35000);`.
+Add the Chronicle Aspire package to the AppHost. Use one local kernel and one
+MongoDB replica set with a distinct event store and read-model database for
+each service. Each service references the shared kernel through Aspire.
+Read [the Aspire AppHost example](references/aspire.md) for the wiring and for
+choosing a slim image, a named resource, or a fixed host port.
 
 ## Docker Compose
 
@@ -122,7 +66,7 @@ TLS) to `127.0.0.1` only; its dedicated health port (8080 here, HTTP without TLS
 stays inside the network for the health check; the Orleans ports 11111 and 30000
 stay unpublished for a single node. Services reach the kernel at
 the `chronicle` service name on port 35000, with the development client id and
-secret in the connection string (`cratis-chronicle-client-dotnet`). Read
+secret in the connection string. Read
 [references/docker-compose.md](references/docker-compose.md) for the complete file
 and the per-service settings.
 
@@ -140,7 +84,7 @@ cratis chronicle subscriptions list
 
 `-e <store>` on a single command overrides the context. Under Aspire without a
 pinned port, use the host port the dashboard shows for the `grpc` endpoint.
-`cratis-chronicle-cli-operations` owns the rest of the CLI.
+`cratis-chronicle-cli-operations` (in `cratis/cli`) owns the rest of the CLI.
 
 ## Frontends
 
@@ -172,9 +116,7 @@ pinned port, use the host port the dashboard shows for the `grpc` endpoint.
 
 ## Route near misses
 
-- Contracts, subscriptions, delivery and idempotency between services:
-  `cratis-multi-service-architecture`.
-- Kernel storage, TLS, certificates, clustering and production images:
-  `cratis-chronicle-hosting`.
-- Bootstrapping one Arc service: `cratis-arc-hosting`.
-- Rendering a service from its model: `cratis-screenplay-render-and-gap-fill`.
+- Contracts and subscriptions: the `cratis-chronicle-publish-contract` skill (in `cratis/chronicle`). Verifying delivery: the `cratis-platform-verify-service-handoff` skill (in `cratis/application/arc-chronicle`).
+- Kernel storage, TLS, certificates, clustering and production images: `cratis-chronicle-deploy-kernel`.
+- Bootstrapping one Arc service: the `cratis-arc-host-application` skill (in `cratis/arc`); with Chronicle, use the `cratis-chronicle-connect-application` skill (in `cratis/chronicle/client-dotnet`).
+- Rendering a service from its model: the `cratis-stage-render-slice` skill (in `cratis/stage`).

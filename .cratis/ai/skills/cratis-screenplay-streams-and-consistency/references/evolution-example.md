@@ -3,22 +3,20 @@
 
 A complete design-mode model showing the three evolution routes from `evolution.md`: a new
 generation (compatible change), an identity-aware rename that keeps the authored stored-name
-intent as an `id` pin, and a changed meaning that becomes a new event. Several generations
-alone select ESM v4; the differing event pin selects v16.
-It carries `storedName`, but released Stage 4.92.0 does not admit v16: this example
-does not prove rendered stored-history compatibility.
-See `evolution.md` for source evidence and the deployment boundary.
+intent as an `id` pin, and a changed meaning that becomes a new event.
+Binding `storedName` does not prove rendered stored-history compatibility; verify that the chosen renderer preserves it.
+See [event evolution](evolution.md) for the deployment boundary.
 
 ```screenplay
-// cratis-screenplay-streams-and-consistency: event evolution, complete design-mode example (V1, warnings as errors).
+// cratis-screenplay-streams-and-consistency: event evolution, complete model example.
 // - MembershipRenewed: a compatible change (new property with a defined default for old facts),
 //   declared as generation 2 in full beside generation 1, in the same slice.
 // - MembershipPaused: the persisted event formerly stored as "MembershipSuspended"; renamed
-//   through the identity-aware path, which carries the old storedName in ESM v16.
+//   through the identity-aware path, which carries the old storedName.
 // - MembershipEnded vs MembershipTerminatedForBreach: a change of meaning is a NEW event, not
 //   a generation.
-// Screenplay does not express migrations/upcasters (Documentation/screenplay/events.md); the
-// target must convert generation 1 facts and explicitly admit storedName in ESM v16.
+// Screenplay does not express migrations/upcasters; the
+// target must convert generation 1 facts and preserve the stored name.
 
 concept MembershipId : Uuid
 

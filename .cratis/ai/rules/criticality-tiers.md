@@ -1,7 +1,7 @@
 ---
-applyTo: "**/*"
+applyTo: "**/.cratis/ai/rules/criticality-tiers.*"
 paths:
-  - "**/*"
+  - "**/.cratis/ai/rules/criticality-tiers.*"
 ---
 <!-- cratis-ai-managed: rules/criticality-tiers.md -->
 

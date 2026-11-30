@@ -13,7 +13,7 @@
 
 | Field | NuGet (`.csproj`, `Directory.Build.props`) | npm (`package.json`) |
 | --- | --- | --- |
-| Description | `<Description>`, 80-250 characters; the first 100 are what shows | `description`, 80-160 characters |
+| Description | `<Description>`, 80–250 characters (editorial target) | `description`, 80–160 characters (editorial target) |
 | Tags | `<PackageTags>`, 5-10, `cratis` plus category terms | `keywords`, the same list |
 | Project URL | `<PackageProjectUrl>` = `https://www.cratis.io/<product>/` | `homepage`, the same |
 | Repository | `RepositoryUrl` | `repository` |
@@ -51,7 +51,7 @@ the GitHub About text. Tags are specific ("event-sourcing", "cqrs", "dotnet"); n
 Inspect effective NuGet properties on a packable project, including inherited values:
 
 ```sh
-dotnet msbuild <packable.csproj> -getProperty:Authors -getProperty:Company -getProperty:Description -getProperty:PackageProjectUrl
+dotnet msbuild <packable.csproj> -getProperty:Authors,Company,Description,PackageProjectUrl
 ```
 
 A pass shows `Cratis` for Authors and Company, a nonempty parent-product definition and the

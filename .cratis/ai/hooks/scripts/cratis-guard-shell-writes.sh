@@ -518,7 +518,7 @@ function managed_script(    i) {
         return 1
     }
     if (W[1] == "bash" && W[2] == ".cratis/ai/hooks/scripts/cratis-cleanup-worktrees.sh") {
-        for (i = 3; i <= argc; i++) if (W[i] !~ /^--(dry-run|quiet|no-fetch)$/) return 0
+        for (i = 3; i <= argc; i++) if (W[i] !~ /^--(dry-run|quiet|no-fetch|reclaim|no-reclaim)$/) return 0
         return 1
     }
     return 0

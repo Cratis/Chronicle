@@ -1,6 +1,6 @@
 ---
 name: cratis-discoverability
-description: Use when checking Cratis search discoverability, metadata, adoption claims, structured data or indexing before publication. Not for page voice, export architecture, distribution strategy or content length.
+description: Use when checking Cratis search discoverability, metadata, adoption claims, structured data or indexing before publication. Not for designing documentation exports for assistants (use cratis-llm-friendly-documentation).
 license: MIT
 ---
 <!-- cratis-ai-managed: skills/cratis-discoverability/SKILL.md -->
@@ -8,9 +8,8 @@ license: MIT
 # Discoverability before you publish
 
 Discoverability is a property of good content: a clear definition, an honest title, one name per
-thing and working links. The always-on rule is [discoverability.md](../../rules/discoverability.md);
-this skill is the procedure to run on the finished draft. If a fix makes the page worse to read,
-drop the fix and say so.
+thing and working links. Run these checks on the finished draft. If a fix makes
+the page worse to read, drop the fix and say so.
 
 ## Procedure
 
@@ -20,13 +19,13 @@ drop the fix and say so.
 4. For a built site, run the checker and fix errors; warnings are judgment calls to report.
 5. Report what was changed, what was left alone and why.
 
-Read `references/page-checklist.md` when checking a page, including docs lint baselines and LLM export budgets.
+Read [references/page-checklist.md](references/page-checklist.md) when checking a page, including docs lint baselines and LLM export budgets.
 
 ## Checks by content type
 
 - **Docs page.** The `description` is written by hand as one self-contained
-  definition or outcome sentence. Follow `writing-cratis-docs` for the page's purpose, voice and
-  structure; it takes precedence over discoverability suggestions. A scenario can help a tutorial
+  definition or outcome sentence. Preserve the page's purpose, voice and structure
+  when applying discoverability suggestions. A scenario can help a tutorial
   or explanation, but is not a required opener. Product index pages should make the product's
   purpose clear near the beginning without forcing a definition into the first sentence.
   Reference pages stay terse: title is the exact name plus its product, headings support lookup,
@@ -41,18 +40,18 @@ Read `references/page-checklist.md` when checking a page, including docs lint ba
 - **Landing page.** One primary term in the title, the `<h1>` or the first paragraph, and a
   one-sentence definition above the fold. Brand lines stay; pair them with a category term in the
   title and description. Respect the claim gate in `BRAND.md`, `MESSAGING.md` and `SITE.md`.
-- **README.** The H1 may be the product name ("Cratis <Product>"). The first sentence defines the product in 15-35 plain
-  nouns, with no logo-only or metaphor opener. Links are absolute; link the docs page.
+- **README.** The H1 may be the product name ("Cratis <Product>"). The first sentence defines the product in 15–35 plain
+  words, with no logo-only or metaphor opener. Links are absolute; link the docs page.
 - **Package metadata.** One sentence naming what the package is and which Cratis product it belongs
   to, identical to the README opener. `PackageProjectUrl` and `homepage` point at the docs page, not
-  only at GitHub. Read `references/package-metadata.md` when editing package fields, GitHub About,
+  only at GitHub. Read [references/package-metadata.md](references/package-metadata.md) when editing package fields, GitHub About,
   Docker Hub descriptions, analyzer help links, template messages or README footers. Check these
   surfaces together; Authors and Company are `Cratis`.
 
 ## Fact blocks and adoption claims
 
 For each entity page, assemble one sourced "at a glance" block from verifiable facts, with dates
-for counts. Read `references/facts-and-adoption.md` when selecting facts or calculating downloads:
+for counts. Read [references/facts-and-adoption.md](references/facts-and-adoption.md) when selecting facts or calculating downloads:
 identify entry packages and continuation predecessors, exclude sub-packages and overlapping
 shared dependencies, round down to a stated threshold, and publish the month and registries.
 Downloads are never users or customers. Omit unsupported claims instead of inventing customers,
@@ -62,13 +61,13 @@ generic; do not copy private integration names, legal entity details or factual 
 ## Names
 
 Use the canonical names, one per concept, and the first-mention rule. Read
-`references/entities.md` when naming a product, writing a definition sentence or filling `sameAs`.
+[references/entities.md](references/entities.md) when naming a product, writing a definition sentence or filling `sameAs`.
 Do not invent a name, URL, maturity word or claim that the references do not state.
 
 ## Structured data
 
 Describe only what is visible on the page, one `@graph` per page, stable `@id`s. Add no `HowTo` and
-no new `FAQPage`. Read `references/structured-data.md` for the patterns and what each page type
+no new `FAQPage`. Read [references/structured-data.md](references/structured-data.md) for the patterns and what each page type
 gets. Use only public, owner-approved founder/company facts. Do not name other people in
 structured data; never add personal data or `Person` entities for community members. Member
 profiles are `noindex`; check profile and CV routes, rendered robots directives and JSON-LD.
@@ -77,11 +76,18 @@ Without approved public founder facts, reference the organization by `@id` inste
 ## Checking a built site
 
 For a built static site (Astro `dist/` or a plain-HTML repository root), run with Node.js:
-`node <skill-directory>/scripts/verify-discoverability.mjs --root <dir> --site <https://host>`.
+`node <skill-directory>/scripts/verify-discoverability.mjs --site <https://host>`.
+Use `--root <dir>` when the built site is not in `dist`.
 It reports `<html lang>`, title, description, canonical host, `<h1>` count, JSON-LD parse errors,
 `robots.txt`, the sitemap and `llms.txt` structure. Errors exit 1; warnings do not. Pass
 `--warn-only` to downgrade errors and `--require-llms` where the site ships `llms.txt`.
 Read `scripts/verify-discoverability.mjs` only when changing the checker.
+
+## Route near misses
+
+- Voice: use `cratis-writing-voice-and-cadence`.
+- Distribution: use `cratis-developer-marketing`.
+- Length: use `cratis-content-length`.
 
 ## Pitfalls
 

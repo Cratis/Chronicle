@@ -1,6 +1,6 @@
 ---
 name: cratis-engineering-post-mortem
-description: Use when an incident, outage or failed release needs a post-incident review with a UTC timeline, root causes and owned follow-up actions. Not for fixing the defect, a repeated-regression fix or release notes.
+description: Use when an incident, outage or failed release needs a post-incident review. Not for designing a shared regression gate (use cratis-engineering-regression-cluster).
 license: LICENSE
 ---
 <!-- cratis-ai-managed: skills/cratis-engineering-post-mortem/SKILL.md -->
@@ -35,12 +35,11 @@ keep following this skill.
 1. **Scope.** Name the incident, its window, the affected surface and who
    declared it. A review without a bounded window cannot be checked.
 2. **Gather evidence.** List each source with a stable link and what was read.
-   Read logs without printing credentials; follow
-   [secrets.md](../../rules/secrets.md).
+   Read logs without printing secrets; redact credentials in anything you share.
 3. **Build the timeline in UTC.** One row per event: ISO-8601 UTC time, the
    event, a source link and a Confidence (columns: Time (UTC), Event, Source,
-   Confidence). Convert local times and note the original zone. Bold the first and last row of the
-   outage and compute the durations (total, to fix, fix to deploy).
+   Confidence). Convert local times and note the original zone. Identify the first and last observed outage events and compute only durations
+   with evidence for both endpoints; otherwise record the gap.
 4. **State impact with its measure.** A short text (how long, how much, each
    with the source of the number, estimates marked) plus an **Affected** list
    whose items each carry a Confidence. Name remaining exposure and any
@@ -64,20 +63,20 @@ keep following this skill.
    owner (a role or team) and the Status may be "Needs decision". The review
    becomes Final only when every action has exactly one named accountable
    owner and exactly one linked issue, in the repository that owns the work.
-   Prefer a gate that catches the class over a prose reminder.
+   Distinguish temporary containment from the demonstrated fix. In the action row for an enduring gate, record the recurrence or severity it addresses, its ongoing cost, and when its owner may retire it. Retain required protection until equivalent evidence exists.
 8. **Record lessons:** what went well, what went poorly and where luck helped.
 9. **Run the public-safe pass** last, before anything is published or filed.
 
-Read `references/review-template.md` for the copy-ready document format, with
+Read [references/review-template.md](references/review-template.md) for the copy-ready document format, with
 every heading, table and a small synthetic example.
 
-Read `references/public-safe-wording.md` before publishing: what to remove or
+Read [references/public-safe-wording.md](references/public-safe-wording.md) before publishing: what to remove or
 generalize, before and after pairs, and a scan checklist.
 
-Read `references/examples/silent-backup-failure.md` when the incident is a long
+Read [references/silent-backup-failure.md](references/silent-backup-failure.md) when the incident is a long
 undetected failure or a monitoring gap.
 
-Read `references/examples/unintended-release-regression.md` when the incident
+Read [references/unintended-release-regression.md](references/unintended-release-regression.md) when the incident
 is a release or deploy that caused a regression and needs a UTC timeline with
 inferred and unverified claims.
 
@@ -91,37 +90,4 @@ to verify it; the
 checklist in the public-safe reference finds nothing. Zero violations is a
 pass.
 
-## Fix proportionately
-
-An error, failed run or production incident is first a question, not a mandate for new rules. Analyse it, then pick the narrowest change that addresses the analysed cause.
-
-- **Analyse first:** reproduce it or collect the evidence, find the root cause, and size it: how often, who is affected, the blast radius, and whether it is already fixed upstream.
-- **Separate containment from the fix.** Containment is temporary, reversible, scoped to the incident, and has an expiry or removal condition. The fix is the smallest change at the root cause.
-- **Prefer fixing the defect over adding policy.** A new rule, gate, ban, mandatory manual step or blanket hardening needs evidence that the failure recurs or is severe, a stated ongoing cost (what it slows or blocks for everyone), the narrower alternatives considered, an owner and a review condition. One incident is not a pattern.
-- **Never trade a rare failure for permanent friction** on every change or release. If the mitigation costs more than the failure it prevents, it is the wrong mitigation.
-- **Remove it when the cause is fixed.** Link the incident from the rule so a later reader can retire it.
-
-## Pitfalls
-
-- **Hearsay as fact.** "Someone said" belongs in the unverified claims list until a
-  log, run or record confirms it.
-- **Mixed time zones.** One zone in the timeline, and it is UTC.
-- **A bundled action.** One issue covering several actions loses ownership of
-  each; file one per action.
-- **Filing in the reviewing repository.** The issue goes where the fix lives,
-  not where the incident was noticed.
-- **A check that accepts any answer.** A smoke test or health check that cannot
-  see the failing path, or that accepts the wrong status, is a detection gap;
-  name it and assert the exact result.
-- **One incident, one blanket.** A new gate, ban or freeze for a single incident, with
-  no cost or removal condition. Pick the narrowest fix for the analysed cause; see
-  "Fix proportionately".
-- **A protective hold with no end.** A disabled job, a freeze or a manual
-  override needs an owner, an expiry and something that watches it; otherwise
-  the protection becomes the next incident. Prefer a gate that blocks the
-  unsafe action over a switch someone must remember to flip back.
-- **A single backup or monitor.** Two mechanisms that fail independently hide
-  each other when only one is watched.
-- **Copying logs verbatim.** Quote the minimum and scrub it.
-- **Naming individuals.** Use roles; blame teaches nothing a system change can
-  keep.
+When proposing an enduring gate or a containment step, check [proportionate follow-up](references/proportionate-follow-up.md).

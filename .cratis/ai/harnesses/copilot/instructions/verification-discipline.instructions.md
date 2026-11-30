@@ -6,21 +6,15 @@ paths:
 <!-- cratis-ai-managed: harnesses/copilot/instructions/verification-discipline.instructions.md -->
 <!-- cratis-ai: generated Copilot instructions. Do not edit; rules/ is the source. -->
 
-# Verification Discipline
+# Verification discipline
 
-Verification answers whether changed behavior works. It does not establish who
-authored a file or preserve a chain of evidence about how it arrived.
+Run the smallest fresh check that crosses the changed boundary and can disprove the change. Report command, result and omissions. CI confirms afterwards.
 
-- Select specs, review and local checks by [criticality tier](./criticality-tiers.instructions.md).
-- Run one bounded phase per command with its real exit status; stop on failure. Read **cratis-engineering-ci-gates** for deadlines, phase selection and diagnostic handling.
-- **[contract] Never iterate through CI:** never push to see failures; reproduce relevant CI failures locally. Run applicable local gates before pushing; required product/integration CI still passes before merge. Integration may wait for CI only when repository policy permits and CI enforces it; call it deferred, never a local pass. Required coverage without local proof or enforced CI is unverified. On a shared machine cap parallelism, one heavy phase at once (`cratis-engineering-ci-gates`).
-- Never use filtered build/test output or printed zero-error counts as gate evidence; preserve the producer's exit status and needed diagnostics in `.ai-work/`.
-- Keep specs fast; follow [fast-feedback.md](./fast-feedback.instructions.md).
-- Keep each check deterministic and runnable locally and in CI.
-- Check output is evidence; checksums, inventories, receipts, ledgers, attestations,
-  snapshots, escrow copies and provenance records cannot replace behavior checks.
-  Do not produce these or ad-hoc `verify-*` scripts unless a repository workflow or
-  the user asks.
-- Report the conclusion and any real uncertainty in a line or two, not the
-  audit trail. Show the output when asked, when a claim is contested, or when
-  the check failed. Report failures and skipped checks honestly.
+- Reuse fixtures, not mutable state. Give parallel cases independent state, ports, paths and names without relying on order; don't serialize the suite or disable shared setup to hide interference.
+
+## Keep low-cost tests without losing guarantees
+
+- **[contract] Keep consumer-owned routing, end-to-end flow and service-boundary regression checks in the PR lane.** Do not move them upstream or to nightly.
+- **[contract] Before removing or relocating a consumer assertion, identify the specific case in the owning repository that would fail on the same regression.** Keep the assertion if there is no such case.
+- **[contract] Measure both the cold full-suite time and the focused folder-loop time for build/spec changes, before and after when test cost may change (including changes to test loops and harnesses).** Report both, with the conditions kept comparable. Fix a slowdown in the same change; a sub-minute cold run is a budget, not a reason to drop coverage.
+- Escalate a slow mandatory harness to its upstream owner instead of bypassing it.
