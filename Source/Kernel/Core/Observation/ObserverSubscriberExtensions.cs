@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Diagnostics.Load;
 using Cratis.Chronicle.Observation.Webhooks;
 
 namespace Cratis.Chronicle.Observation;
@@ -82,8 +83,9 @@ public static class ObserverSubscriberExtensions
         CancellationToken cancellationToken = default)
     {
         var started = Stopwatch.GetTimestamp();
+        using var pending = PendingCallScope.Begin();
         var call = subscriber.OnNextPage(events, context);
-        return await WaitForAnswer(call, timeout, ObserverSubscriberKey.AllPartitions, started, cancellationToken);
+        return await WaitForAnswer(call, timeout, ObserverSubscriberKey.AllPartitions, started, cancellationToken, pending);
     }
 
     /// <summary>
@@ -101,6 +103,7 @@ public static class ObserverSubscriberExtensions
         IReadOnlyList<ObserverPartitionBatch> batches,
         ObserverSubscriberContext context)
     {
+        using var pending = PendingCallScope.Begin();
         var call = subscriber.OnNextPartitions(batches, context);
         try
         {
@@ -109,6 +112,7 @@ public static class ObserverSubscriberExtensions
         catch (TimeoutException) when (timeout > TimeSpan.Zero)
         {
             _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
+            pending.Abandon();
             throw new SubscriberCallTimedOut(ObserverSubscriberKey.AllPartitions, timeout);
         }
     }
@@ -191,6 +195,7 @@ public static class ObserverSubscriberExtensions
     /// <param name="partition">The partition being delivered, for the failure.</param>
     /// <param name="started">The <see cref="Stopwatch"/> timestamp the call was made at.</param>
     /// <param name="cancellationToken">Cancellation of the wait.</param>
+    /// <param name="pending">The scope the call was made in, abandoned when the wait times out so the call stops counting as pending.</param>
     /// <returns>The <see cref="ObserverSubscriberResult"/> the subscriber answered with.</returns>
     /// <exception cref="SubscriberCallTimedOut">The configured subscriber timeout elapsed.</exception>
     /// <exception cref="SubscriberResponseTimedOut">Orleans gave up on the call before the subscriber timeout elapsed.</exception>
@@ -203,7 +208,8 @@ public static class ObserverSubscriberExtensions
         TimeSpan timeout,
         Key partition,
         long started,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        PendingCallScope? pending = null)
     {
         try
         {
@@ -221,6 +227,10 @@ public static class ObserverSubscriberExtensions
             // eventually does, or a subscriber that times out and then faults raises an unobserved task exception
             // once the task is collected.
             _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
+
+            // Nothing waits on the call any more, so the kernel must not count it as an unanswered call either: Orleans
+            // keeps it alive for its response timeout, which would hold the kernel's overload check degraded that long.
+            pending?.Abandon();
             throw new SubscriberCallTimedOut(partition, timeout);
         }
     }
@@ -305,7 +315,8 @@ public static class ObserverSubscriberExtensions
         }
 
         var started = Stopwatch.GetTimestamp();
+        using var pending = PendingCallScope.Begin();
         var call = subscriber.OnNext(partition, events, context);
-        return await WaitForAnswer(call, timeout, partition, started, cancellationToken);
+        return await WaitForAnswer(call, timeout, partition, started, cancellationToken, pending);
     }
 }
