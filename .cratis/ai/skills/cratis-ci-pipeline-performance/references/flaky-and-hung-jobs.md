@@ -33,6 +33,7 @@ dotnet test VSTest.Specs.csproj --configuration Release --no-build \
 
 - This is the VSTest form. Microsoft.Testing.Platform projects use their own
   crash and hang dump extensions and options (`--hangdump-type Mini`, `--crashdump-type Mini`); do not mix the two sets of switches.
+- Always pass an explicit dump type. `--blame-hang-timeout` or `--blame-hang` alone defaults to a full dump of several GB; use `mini` (or `none`), and delete `TestResults/**/*.dmp` after reading the stack.
 - Read the stack (for example `dotnet-dump analyze <file>` then `clrstack -all`), keep the text output, and delete the `.dmp` file. Use a full dump only for a named investigation that needs heap contents.
 - Upload `TestResults` as an artifact with `if: ${{ !cancelled() }}`, so the dump
   survives the failure.
