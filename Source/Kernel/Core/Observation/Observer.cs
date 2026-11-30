@@ -262,6 +262,7 @@ public partial class Observer(
         _statePersistenceBatchInterval = config.StatePersistenceBatchInterval < 1 ? 1 : config.StatePersistenceBatchInterval;
         _writeCoalescingInterval = TimeSpan.FromSeconds(Math.Max(config.WriteCoalescingInterval, 0));
         _watchdogIntervalSeconds = config.WatchdogInterval;
+        ConfigureLagSampling(config);
         RegisterWithSupervisor(config.WatchdogInterval);
         ConfigureIdleDeactivation(config.IdleDeactivationAfter);
         ConfigureDurableSubscriptions(config.DurableSubscriptions);
@@ -338,7 +339,7 @@ public partial class Observer(
 
     /// <inheritdoc/>
     public Task<ObserverInformationSnapshot> GetInformation() =>
-        Task.FromResult(new ObserverInformationSnapshot(observerDefinition.State, State, _subscription.IsSubscribed, _runningStateChangedAt));
+        Task.FromResult(new ObserverInformationSnapshot(observerDefinition.State, State, _subscription.IsSubscribed, _runningStateChangedAt) { LagSample = CurrentLagSample() });
 
     /// <inheritdoc/>
     public Task<ObserverSubscription> GetSubscription() => Task.FromResult(_subscription);
@@ -593,6 +594,7 @@ public partial class Observer(
         SupersedeRecoveryAfterQuarantine();
         var wasHeldByClient = IsHeldByClient;
         _subscription = ObserverSubscription.Unsubscribed;
+        InvalidateLagGauge();
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
         await PauseJobs();
@@ -786,6 +788,7 @@ public partial class Observer(
     {
         ResetRecoveryFlagsForEntering(state);
         _isQuarantined = state is QuarantinedObserver;
+        if (state is BaseObserverState { RunningState: not ObserverRunningState.Active }) InvalidateLagGauge();
         await _alertMutationLock.WaitAsync();
         try
         {
@@ -886,6 +889,7 @@ public partial class Observer(
     {
         try
         {
+            WithdrawLagGauge();
             if (_removed || !_observerExists)
             {
                 await base.OnDeactivateAsync(reason, cancellationToken);
@@ -1135,6 +1139,7 @@ public partial class Observer(
         NotePreparationEnded();
         _catchupRecoveryAttempts = 0;
         _subscription = ObserverSubscription.Unsubscribed;
+        InvalidateLagGauge();
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
     }

@@ -22,7 +22,10 @@ import { getObserverRunningStateAsText } from './getObserverRunningStateAsText';
 import { getObserverTypeAsText } from './getObserverTypeAsText';
 import { getObserverOwnerAsText } from './getObserverOwnerAsText';
 import { ObserverDetails } from './ObserverDetails';
-import { ObserverSequenceType } from './ObserverSequenceType';
+import { ObserverLagCell } from './ObserverLagCell';
+import { type ObserverLagTarget } from './ObserverLagController';
+import { useObserverLag } from './useObserverLag';
+import { formatPosition, presentObserverLag } from './observerLagPresentation';
 import { useRelativePath } from '../../../../Utils/useRelativePath';
 import {
     type ObserverRow,
@@ -32,31 +35,8 @@ import {
     observerTypeFilterOptions,
     runningStateFilterOptions,
     sequenceTypeFilterOptions,
-    toObserverRow
+    toObserverRows
 } from './observerRows';
-
-const legacyEventLogSequenceId = '00000000-0000-0000-0000-000000000000';
-
-const getObserverSequenceType = (eventSequenceId: string) => {
-    switch (eventSequenceId) {
-        case '':
-        case 'event-log':
-        case legacyEventLogSequenceId:
-            return ObserverSequenceType.eventLog;
-        case 'system':
-            return ObserverSequenceType.system;
-        case 'outbox':
-            return ObserverSequenceType.outbox;
-        case 'inbox':
-            return ObserverSequenceType.inbox;
-    }
-
-    if (eventSequenceId.startsWith('inbox-')) {
-        return ObserverSequenceType.inbox;
-    }
-
-    return ObserverSequenceType.custom;
-};
 
 const observerType = (observer: ObserverInformation) => getObserverTypeAsText(observer.type);
 
@@ -65,6 +45,10 @@ const observerOwner = (observer: ObserverInformation) => getObserverOwnerAsText(
 const runningState = (observer: ObserverInformation) => {
     return getObserverRunningStateAsText(observer.runningState);
 };
+
+// The position the observer last persisted, not what the watchdog sampled. Sorting stays on the number.
+const nextEventSequenceNumber = (observer: ObserverRow) =>
+    formatPosition(observer.nextEventSequenceNumber) ?? strings.eventStore.namespaces.observers.lag.notShown;
 
 // Nothing at all in the cell when there is nothing to report - a column of blanks and ticks is scannable
 // in a way that a column of 'no' is not.
@@ -91,13 +75,17 @@ export const Observers = withViewModel(ObserversViewModel, ({ viewModel }) => {
     const [failedPartitions] = AllFailedPartitions.when(!!params.namespace).use(queryArgs);
     const failedPartitionCounts = countFailedPartitionsByObserver(failedPartitions.data);
 
-    const searchTerm = searchText.trim().toLowerCase();
+    const lagTarget = (observer: ObserverInformation): ObserverLagTarget => ({
+        eventStore: params.eventStore!,
+        namespace: params.namespace!,
+        eventSequenceId: observer.eventSequenceId,
+        observerId: observer.id
+    });
+    const selectedLagTarget = viewModel.selectedObserver ? lagTarget(viewModel.selectedObserver) : undefined;
+    const lagView = useObserverLag(params.eventStore!, params.namespace!, selectedLagTarget);
 
-    const observerRows = (observers.data ?? [])
-        .map(observer => toObserverRow(observer, getObserverSequenceType(observer.eventSequenceId), failedPartitionCounts))
-        .filter(observer => searchTerm === ''
-            || observer.id.toLowerCase().includes(searchTerm)
-            || observer.eventSequenceId.toLowerCase().includes(searchTerm));
+
+    const observerRows = toObserverRows(observers.data, failedPartitionCounts, searchText);
 
     const menuItems: ActionMenuItem[] = [
         {
@@ -222,7 +210,11 @@ export const Observers = withViewModel(ObserversViewModel, ({ viewModel }) => {
                                 field='nextEventSequenceNumber'
                                 dataType='numeric'
                                 header={strings.eventStore.namespaces.observers.columns.nextEventSequenceNumber}
-                                sortable />
+                                sortable
+                                body={nextEventSequenceNumber} />
+                            <Column
+                                header={strings.eventStore.namespaces.observers.lag.column}
+                                body={(observer: ObserverRow) => <ObserverLagCell target={lagTarget(observer)} view={lagView} />} />
                             <Column
                                 field='handledEventCount'
                                 dataType='numeric'
@@ -256,7 +248,9 @@ export const Observers = withViewModel(ObserversViewModel, ({ viewModel }) => {
                             <ObserverDetails
                                 observer={viewModel.selectedObserver}
                                 eventStore={params.eventStore!}
-                                namespace={params.namespace!} />
+                                namespace={params.namespace!}
+                                lag={presentObserverLag(lagView.lagFor(selectedLagTarget!), lagView.now)}
+                                isLagLoaded={lagView.hasResult(selectedLagTarget!)} />
                         </Allotment.Pane>}
                 </Allotment>
             </div>
