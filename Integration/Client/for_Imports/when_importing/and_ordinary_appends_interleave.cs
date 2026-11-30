@@ -16,17 +16,17 @@ public class and_ordinary_appends_interleave(context context) : Given<context>(c
     public class context(ChronicleFixture chronicleFixture) : Specification<ChronicleFixture>(chronicleFixture)
     {
         /// <summary>
-        /// Enough chunks for the ordinary appends to land between them on every storage, while a store that catches up
-        /// a partition at a time, as SQL Server does, still delivers every event within the wait.
+        /// Enough events for many chunks without overwhelming stores that catch up a partition at a time, as SQL Server does.
         /// </summary>
         public const int NumberOfEvents = 6000;
-        public const int OrdinaryAppends = 50;
+
+        const int MaxOrdinaryAppends = 3000;
 
         public override IEnumerable<Type> EventTypes => [typeof(CustomerImported)];
         public override IEnumerable<Type> Reactors => [typeof(ImportedCustomersReactor)];
 
         public ImportResult Result;
-        public ImportState StateWhenAppending;
+        public IReadOnlyList<ImportState?> OrdinaryAppendStates;
         public IImmutableList<AppendedEvent> All;
 
         async Task Because()
@@ -34,18 +34,9 @@ public class and_ordinary_appends_interleave(context context) : Given<context>(c
             var started = Stopwatch.StartNew();
             ImportedCustomersReactor.Handled.Clear();
             await EventStore.Reactors.WaitTillActive<ImportedCustomersReactor>();
-            await using var import = await EventStore.EventLog.BeginImport(new ImportOptions { MaxEventsPerChunk = 500, WaitForCommit = false });
+            await using var import = await EventStore.EventLog.BeginImport(new ImportOptions { MaxEventsPerChunk = 200, WaitForCommit = false });
             await import.Add(Customers.Stream("interleaved", NumberOfEvents));
-            await import.Complete();
-
-            // The ordinary appends start only once the commit is under way, so they land between imported chunks.
-            StateWhenAppending = await import.WaitTill(_ => _ == ImportState.Committing, TimeSpan.FromSeconds(60));
-            for (var index = 0; index < OrdinaryAppends; index++)
-            {
-                await EventStore.EventLog.Append($"ordinary-{index}", new CustomerImported($"ordinary-{index}"));
-            }
-
-            await import.WaitTill(ImportProgressWaits.IsTerminal, TimeSpan.FromSeconds(120));
+            await CompleteWhileAppending(import);
             Result = await import.Complete();
             var committedAfter = started.Elapsed;
             All = await EventStore.EventLog.GetFromSequenceNumber(EventSequenceNumber.First);
@@ -58,6 +49,55 @@ public class and_ordinary_appends_interleave(context context) : Given<context>(c
             {
                 Console.WriteLine(await KernelProblems());
                 throw new ReactorDidNotReachTheTail(tail, await EventStore.Reactors.GetStateFor<ImportedCustomersReactor>(), ImportedCustomersReactor.Handled.Count, committedAfter, started.Elapsed);
+            }
+        }
+
+        async Task CompleteWhileAppending(IEventImport import)
+        {
+            const int notObserved = -1;
+            var latestState = notObserved;
+            var terminal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var subscription = import.Progress.Subscribe(
+                progress =>
+                {
+                    Volatile.Write(ref latestState, (int)progress.State);
+                    if (ImportProgressWaits.IsTerminal(progress.State)) terminal.TrySetResult();
+                },
+                error => terminal.TrySetException(error),
+                () => terminal.TrySetException(new InvalidOperationException("Import progress ended before reporting a terminal state.")));
+
+            // Appends are already in flight when the commit starts; no progress notification starts the loop.
+            // Chunks call the sequence separately (Source/Kernel/Core/Imports/ImportCommitWork.cs:199-216,240),
+            // so ordinary appends can land between them.
+            using var stopAppending = new CancellationTokenSource();
+            var appending = AppendOrdinaryEvents(stopAppending.Token);
+            try
+            {
+                await import.Complete();
+                await terminal.Task.WaitAsync(TimeSpan.FromSeconds(120));
+            }
+            finally
+            {
+                await stopAppending.CancelAsync();
+                OrdinaryAppendStates = await appending;
+            }
+
+            async Task<IReadOnlyList<ImportState?>> AppendOrdinaryEvents(CancellationToken cancellationToken)
+            {
+                var states = new List<ImportState?>();
+                for (var index = 0; index < MaxOrdinaryAppends && !cancellationToken.IsCancellationRequested; index++)
+                {
+                    var observed = Volatile.Read(ref latestState);
+                    ImportState? state = observed == notObserved ? null : (ImportState)observed;
+                    if (state is { } value && ImportProgressWaits.IsTerminal(value)) break;
+
+                    var name = $"ordinary-{index}";
+                    var result = await EventStore.EventLog.Append(name, new CustomerImported(name));
+                    if (!result.IsSuccess) throw new InvalidOperationException($"Ordinary append '{name}' failed: {string.Join(", ", result.Errors)}");
+                    states.Add(state);
+                }
+
+                return states;
             }
         }
 
@@ -92,9 +132,9 @@ public class and_ordinary_appends_interleave(context context) : Given<context>(c
         public bool IsImported(AppendedEvent @event) => ((CustomerImported)@event.Content).Name.StartsWith("interleaved-", StringComparison.Ordinal);
     }
 
-    [Fact] void should_append_while_the_import_commits() => Context.StateWhenAppending.ShouldEqual(ImportState.Committing);
+    [Fact] void should_observe_committing_while_appending() => Context.OrdinaryAppendStates.Contains(ImportState.Committing).ShouldBeTrue();
     [Fact] void should_complete_the_import() => Context.Result.State.ShouldEqual(ImportState.Completed);
-    [Fact] void should_keep_every_ordinary_append() => Context.All.Count(_ => ((CustomerImported)_.Content).Name.StartsWith("ordinary-", StringComparison.Ordinal)).ShouldEqual(context.OrdinaryAppends);
+    [Fact] void should_keep_every_ordinary_append() => Context.All.Count(_ => ((CustomerImported)_.Content).Name.StartsWith("ordinary-", StringComparison.Ordinal)).ShouldEqual(Context.OrdinaryAppendStates.Count);
     [Fact] void should_keep_every_imported_event() => Context.All.Count(Context.IsImported).ShouldEqual(context.NumberOfEvents);
     [Fact] void should_have_ordinary_appends_between_imported_events() => Context.All.SkipWhile(_ => !Context.IsImported(_)).Reverse().SkipWhile(_ => !Context.IsImported(_)).Any(_ => !Context.IsImported(_)).ShouldBeTrue();
     [Fact] void should_deliver_every_event_to_the_observer_exactly_once() => Context.DescribeDuplicates().ShouldEqual(string.Empty);
