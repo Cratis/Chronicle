@@ -1289,7 +1289,7 @@ public partial class Sink(
         var pathSegments = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments).ToArray();
         foreach (var (cacheKey, cachedState) in _bulkStateCache)
         {
-            if (TryFindValueInDocument(cachedState, pathSegments, 0, childRemoved.Key) && _bulkKeysByCacheKey.TryGetValue(cacheKey, out var cachedKey))
+            if (BulkStateValueMatch.TryFindValueInDocument(cachedState, pathSegments, 0, childRemoved.Key) && _bulkKeysByCacheKey.TryGetValue(cacheKey, out var cachedKey))
             {
                 // The cached write key may carry child array indexers; the parent document is identified by its root key only.
                 yield return cachedKey with { ArrayIndexers = ArrayIndexers.NoIndexers };

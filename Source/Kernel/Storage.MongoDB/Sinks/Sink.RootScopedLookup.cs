@@ -41,7 +41,7 @@ public partial class Sink
 
     Option<Key> FindScopedRootInBulkState(PropertyPath childPropertyPath, object childValue, Key rootKey, ExpandoObject? state)
     {
-        if (state is null || !TryFindValueInDocument(state, childPropertyPath.Segments.ToArray(), 0, childValue)) return Option<Key>.None();
+        if (state is null || !BulkStateValueMatch.TryFindValueInDocument(state, childPropertyPath.Segments.ToArray(), 0, childValue)) return Option<Key>.None();
         var cacheKey = SinkCacheKey.For(ConvertScopedRootKey(rootKey));
         return new Option<Key>(_bulkKeysByCacheKey.GetValueOrDefault(cacheKey, rootKey));
     }
