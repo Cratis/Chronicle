@@ -186,7 +186,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
         {
             var viaOwnCreationEvent = await TryResolveViaCreationEventSource(
                 @event,
-                key.Value!.ToString()!,
+                CreationEventSourceOf(key),
                 projection.EventTypes.Where(et => et.Id != @event.Context.EventType.Id),
                 projection,
                 eventSequenceStorage,
@@ -290,6 +290,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
         return null;
     }
+
+    /// <summary>
+    /// Gets the event source a key could name. A key built from several values has none of its own, so looking its text up as one can only miss.
+    /// </summary>
+    /// <param name="key">The key to get the event source for.</param>
+    /// <returns>The event source text, or null when the key cannot name an event source.</returns>
+    static string? CreationEventSourceOf(Key key) => key.Value is null or ExpandoObject ? null : key.Value.ToString();
 
     static bool CanResolveExistingChildBySink(IProjection parentProjection, [NotNullWhen(true)] object? childKeyValue, AppendedEvent @event) =>
         !parentProjection.HasParent &&
@@ -446,7 +453,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
             // under the wrong child.
             var viaChildCreation = await TryResolveViaCreationEventSource(
                 @event,
-                childKey.Value?.ToString()!,
+                CreationEventSourceOf(childKey),
                 projection.OwnEventTypes.Where(et => et.Id != @event.Context.EventType.Id),
                 parentProjection,
                 eventSequenceStorage,
@@ -512,7 +519,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
     {
         var childCreationResult = await TryResolveViaCreationEventSource(
             @event,
-            childKey.Value?.ToString()!,
+            CreationEventSourceOf(childKey),
             projection.OwnEventTypes.Where(et => et.Id != @event.Context.EventType.Id),
             parentProjection,
             eventSequenceStorage,
@@ -541,7 +548,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
         var parentCreationEvent = await TryGetCreationEventSource(
             @event,
-            parentKey.Value?.ToString()!,
+            CreationEventSourceOf(parentKey),
             projection.OwnEventTypes,
             eventSequenceStorage);
         if (parentCreationEvent is null)
@@ -579,7 +586,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
     async Task<ParentEventResult?> TryResolveViaCreationEventSource(
         AppendedEvent @event,
-        string eventSourceId,
+        string? eventSourceId,
         IEnumerable<EventType> candidateEventTypes,
         IProjection resolverProjection,
         Storage.EventSequences.IEventSequenceStorage eventSequenceStorage,
@@ -640,10 +647,15 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
     async Task<AppendedEvent?> TryGetCreationEventSource(
         AppendedEvent @event,
-        string eventSourceId,
+        string? eventSourceId,
         IEnumerable<EventType> candidateEventTypes,
         Storage.EventSequences.IEventSequenceStorage eventSequenceStorage)
     {
+        if (string.IsNullOrEmpty(eventSourceId))
+        {
+            return null;
+        }
+
         var creationEventTypes = candidateEventTypes
             .Select(et => new EventType(et.Id, EventTypeGeneration.First))
             .Distinct()
@@ -676,7 +688,9 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
             return null;
         }
 
-        var cursor = await eventSequenceStorage.GetRange(headSequenceNumber, @event.Context.SequenceNumber - 1, eventSourceId, creationEventTypes);
+        // The head is the earliest matching event of this source, so it is the creation event itself. Read exactly
+        // that position rather than scanning (and converting) a window of the source's history for its first entry.
+        var cursor = await eventSequenceStorage.GetRange(headSequenceNumber, headSequenceNumber, eventSourceId, creationEventTypes);
         while (await cursor.MoveNext())
         {
             var creationEvent = cursor.Current.FirstOrDefault();
