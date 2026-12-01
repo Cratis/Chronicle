@@ -33,7 +33,7 @@ public class when_resolving_events_for_a_stream_without_its_parent_event : given
         }
     }
 
-    [Fact] void should_defer_every_event_until_its_parent_exists() => _outcomes.All(_ => _.Result is DeferredKey).ShouldBeTrue();
+    [Fact] void should_defer_every_event_until_its_parent_exists() => _outcomes.TrueForAll(_ => _.Result is DeferredKey).ShouldBeTrue();
     [Fact] void should_never_read_more_than_the_creation_event_itself() => _rangeWidths.Max().ShouldEqual(0UL);
     [Fact] void should_use_the_same_number_of_reads_for_the_last_event_as_for_the_second() => _outcomes[^1].Calls.ShouldEqual(_outcomes[1].Calls);
     [Fact] void should_only_look_up_the_stream_as_an_event_source() => _headSources.Distinct().Single().ShouldEqual(Stream);

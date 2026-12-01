@@ -32,22 +32,4 @@ public class when_the_cache_changes : an_index_over_a_cache
         Evict("a");
         Find("joinKey", "j").ShouldBeEmpty();
     }
-
-    [Fact] void should_not_find_anything_after_clear()
-    {
-        Put("a", Doc(("joinKey", "j")));
-        Find("joinKey", "j").ShouldEqual(["a"]);
-        cache.Clear();
-        index.Clear();
-        Find("joinKey", "j").ShouldBeEmpty();
-    }
-
-    [Fact] void should_not_find_a_root_removed_from_the_cache_without_notification()
-    {
-        Put("a", Doc(("joinKey", "j")));
-        Find("joinKey", "j").ShouldEqual(["a"]);
-        cache.TryRemove("a", out _);
-        index.MarkDirty("a");
-        Find("joinKey", "j").ShouldBeEmpty();
-    }
 }

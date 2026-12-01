@@ -291,6 +291,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
         return null;
     }
 
+    /// <summary>
+    /// Gets the event source a key could name. A key built from several values has none of its own, so looking its text up as one can only miss.
+    /// </summary>
+    /// <param name="key">The key to get the event source for.</param>
+    /// <returns>The event source text, or null when the key cannot name an event source.</returns>
+    static string? CreationEventSourceOf(Key key) => key.Value is null or ExpandoObject ? null : key.Value.ToString();
+
     static bool CanResolveExistingChildBySink(IProjection parentProjection, [NotNullWhen(true)] object? childKeyValue, AppendedEvent @event) =>
         !parentProjection.HasParent &&
         !RecursiveChildProjections.Of(parentProjection).Any() &&
@@ -637,9 +644,6 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
         return new ParentEventResult(null, KeyResolverResult.Resolved(resolvedKey.Key));
     }
-
-    // A key built from several values has no event source of its own, so looking its text up as one can only miss.
-    static string? CreationEventSourceOf(Key key) => key.Value is null or ExpandoObject ? null : key.Value.ToString();
 
     async Task<AppendedEvent?> TryGetCreationEventSource(
         AppendedEvent @event,
