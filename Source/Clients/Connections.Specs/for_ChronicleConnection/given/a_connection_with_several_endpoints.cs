@@ -40,6 +40,7 @@ public class a_connection_with_several_endpoints : Specification
     protected Dictionary<ChronicleServerAddress, Func<Task<CompatibilityResponse>>> _compatibility;
     protected int _disconnectedCalls;
     protected int _keepAlivesAnswered;
+    protected Action _onChannelCreated = static () => { };
     readonly Channel<TaskCompletionSource> _watchdogDelays = Channel.CreateUnbounded<TaskCompletionSource>();
     readonly object _changeGate = new();
     readonly object _handlersGate = new();
@@ -51,6 +52,7 @@ public class a_connection_with_several_endpoints : Specification
     protected virtual bool WatchdogTicksQuickly => false;
     protected virtual bool SkipCompatibilityCheck => true;
     protected virtual bool SkipKeepAlive => false;
+    protected virtual TimeSpan ConnectedHandlersTimeout => TimeSpan.FromMinutes(5);
 
     void Establish()
     {
@@ -157,8 +159,10 @@ public class a_connection_with_several_endpoints : Specification
             loadBalancerStrategy: _loadBalancer,
             timeProvider: _time)
         {
+            ConnectedHandlersTimeout = ConnectedHandlersTimeout,
             HttpHandlerWrapper = inner =>
             {
+                _onChannelCreated();
                 var handler = new a_tracking_http_handler(inner);
                 lock (_handlersGate)
                 {

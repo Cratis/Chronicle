@@ -48,6 +48,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// </summary>
     internal const int ResolutionFailuresBeforeError = 10;
 
+    const long NoAttempt = -1;
+
     static readonly TimeSpan _startGracePeriod = TimeSpan.FromMilliseconds(100);
 
     readonly ChronicleConnectionString _connectionString;
@@ -67,9 +69,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     readonly bool _skipKeepAlive;
     readonly IChronicleServerAddressResolver _serverAddressResolver;
     readonly ILoadBalancerStrategy _loadBalancerStrategy;
-    readonly SemaphoreSlim _connectLock = new(1, 1);
     readonly ConnectionWatchdog _watchDog;
     readonly TimeProvider _timeProvider;
+    SemaphoreSlim _connectLock = new(1, 1);
     ChronicleServerAddress? _currentServerAddress;
     GrpcChannel? _channel;
     IConnectionService? _connectionService;
@@ -84,6 +86,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     bool _hasEverConnected;
     volatile string _attemptPhase = "idle";
     volatile string? _attemptEndpoint;
+    volatile bool _runningConnectedHandlers;
+    long _attemptStarted = NoAttempt;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ChronicleConnection"/> class.
@@ -295,6 +299,13 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     internal TimeSpan EndpointHandshakeTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Gets the longest a connect attempt holds the connect lock while the connected handlers run. Registration of the
+    /// artifacts is a connected handler and can legitimately take long against a busy kernel, but it must not pin the
+    /// lock for as long as it takes: past this the lock is released and the handlers carry on in the background.
+    /// </summary>
+    internal TimeSpan ConnectedHandlersTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// Gets how the connection service for a server is created. Specs replace this to fake the keep-alive stream per server.
     /// </summary>
     internal Func<ChronicleServerAddress, CallInvoker, IConnectionService>? ConnectionServiceFactory { get; init; }
@@ -304,11 +315,23 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// </summary>
     internal Func<SocketsHttpHandler, HttpMessageHandler>? HttpHandlerWrapper { get; init; }
 
+    /// <summary>
+    /// Gets whether there is a connection to use: the lifecycle is connected, or this attempt has the services of
+    /// its channel and is running the connected handlers.
+    /// </summary>
+    /// <remarks>
+    /// The handlers register artifacts and so need the services. The lifecycle is flagged connected before they run for
+    /// that reason, but a dropped session flags it disconnected again while they are still running, and a handler
+    /// that then asked for the services waited for the connect lock held by the very attempt that is waiting for the
+    /// handler. The attempt's own services are usable meanwhile, so they are handed out instead of waiting.
+    /// </remarks>
+    bool IsEstablished => Lifecycle.IsConnected || (_runningConnectedHandlers && _servicesMatchCurrentChannel);
+
     /// <inheritdoc/>
     public async ValueTask<IServices> GetServices(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!Lifecycle.IsConnected)
+        if (!IsEstablished)
         {
             await Connect().WaitAsync(cancellationToken);
             EnsureServicesMatchCurrentChannel();
@@ -494,7 +517,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     async Task Connect(bool respectFailureBackoff)
     {
-        if (Lifecycle.IsConnected)
+        if (IsEstablished)
         {
             return;
         }
@@ -505,16 +528,18 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
 
         var connectTimeout = TimeSpan.FromSeconds(_connectTimeout);
-        if (!await _connectLock.WaitAsync(connectTimeout, _cancellationToken))
+        var gate = _connectLock;
+        if (!await gate.WaitAsync(connectTimeout, _cancellationToken))
         {
             RecordConnectFailure();
             _logger.WaitingForConnectAttemptTimedOut(DescribeAttempt(), _connectTimeout);
+            AbandonConnectAttemptIfStuck();
             throw new ConnectionTimedOut(DescribeCurrentEndpoint(), _connectTimeout);
         }
 
         try
         {
-            if (Lifecycle.IsConnected)
+            if (IsEstablished)
             {
                 return;
             }
@@ -526,6 +551,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 ThrowIfWithinConnectFailureBackoff();
             }
 
+            Interlocked.Exchange(ref _attemptStarted, _timeProvider.GetTimestamp());
             await ConnectInternal();
             _lastConnectFailure = null;
         }
@@ -536,7 +562,83 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
         finally
         {
-            _connectLock.Release();
+            // An abandoned attempt belongs to a lock nobody waits on any more; it must not clear the new attempt's clock.
+            if (ReferenceEquals(_connectLock, gate))
+            {
+                Interlocked.Exchange(ref _attemptStarted, NoAttempt);
+            }
+
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Abandons the connect attempt in progress when it has held the connect lock for longer than any step of it is allowed to take.
+    /// </summary>
+    /// <remarks>
+    /// Every step of an attempt is bounded, so an attempt past that bound is hung on something that will not come back.
+    /// Left alone it starves every later attempt, including the watchdog's, for as long as the process lives. The lock
+    /// is replaced rather than waited for, so the next attempt starts clean; the hung attempt keeps its old lock and
+    /// whatever it was waiting on, and its channel is torn down so it fails if it ever wakes up.
+    /// </remarks>
+    void AbandonConnectAttemptIfStuck()
+    {
+        var started = Interlocked.Read(ref _attemptStarted);
+        if (started == NoAttempt)
+        {
+            return;
+        }
+
+        var elapsed = _timeProvider.GetElapsedTime(started);
+        if (elapsed < TimeSpan.FromSeconds(_connectTimeout * 2) + ConnectedHandlersTimeout)
+        {
+            return;
+        }
+
+        var stuck = _connectLock;
+        if (!ReferenceEquals(Interlocked.CompareExchange(ref _connectLock, new SemaphoreSlim(1, 1), stuck), stuck))
+        {
+            return;
+        }
+
+        _logger.AbandonedStuckConnectAttempt(DescribeAttempt(), (int)elapsed.TotalSeconds);
+        Interlocked.Exchange(ref _attemptStarted, NoAttempt);
+        _runningConnectedHandlers = false;
+        _lastConnectFailure = null;
+        DisposeCurrentAttempt();
+    }
+
+    /// <summary>
+    /// Runs the connected handlers without letting them hold the connect lock for longer than <see cref="ConnectedHandlersTimeout"/>.
+    /// </summary>
+    /// <returns>Awaitable task. It faults when a handler failed within the time allowed.</returns>
+    async Task RunConnectedHandlers()
+    {
+        _attemptPhase = "running connected handlers";
+        _runningConnectedHandlers = true;
+        try
+        {
+            var handlers = ExecutionContextDetached.Start(() => Task.Run(Lifecycle.Connected));
+
+            // Measured by the system clock, like the start grace period: it is a guard against a hang, not part of the
+            // connect budget, and a handler is free to fail with a timeout of its own, which must reach the caller as it is.
+            using var patience = new CancellationTokenSource();
+            var finished = await Task.WhenAny(handlers, Task.Delay(ConnectedHandlersTimeout, TimeProvider.System, patience.Token));
+            await patience.CancelAsync();
+            if (ReferenceEquals(finished, handlers))
+            {
+                await handlers;
+                return;
+            }
+
+            _logger.ConnectedHandlersStillRunning(DescribeAttempt(), (int)ConnectedHandlersTimeout.TotalSeconds);
+
+            // They keep running and the lifecycle logs each handler's failure, so a late one is only observed here.
+            _ = handlers.ContinueWith(static task => task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+        finally
+        {
+            _runningConnectedHandlers = false;
         }
     }
 
@@ -795,8 +897,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         {
             _logger.Connected();
             _hasEverConnected = true;
-            _attemptPhase = "running connected handlers";
-            await ExecutionContextDetached.Start(() => Task.Run(Lifecycle.Connected));
+            await RunConnectedHandlers();
             return true;
         }
 
@@ -890,10 +991,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
         _logger.Connected();
         _hasEverConnected = true;
-        _attemptPhase = "running connected handlers";
         try
         {
-            await ExecutionContextDetached.Start(() => Task.Run(Lifecycle.Connected));
+            await RunConnectedHandlers();
         }
         catch
         {
@@ -967,7 +1067,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     void ConnectIfNotConnected()
     {
-        if (!Lifecycle.IsConnected)
+        if (!IsEstablished)
         {
             Connect().GetAwaiter().GetResult();
             EnsureServicesMatchCurrentChannel();
