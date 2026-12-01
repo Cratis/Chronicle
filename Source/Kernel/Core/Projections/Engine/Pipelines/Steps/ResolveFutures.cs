@@ -161,7 +161,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         var parent = projection.Parent;
         while (parent is not null)
         {
-            if (parent.EventTypes.Any(type => type.Id == eventType))
+            // A parent's EventTypes include those of all its children; only its own event types can create it.
+            if (parent.OwnEventTypes.Any(type => type.Id == eventType))
             {
                 return true;
             }
