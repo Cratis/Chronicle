@@ -197,6 +197,7 @@ KernelStartupDiagnostics.ReportIdentityProviderCertificate(chronicleOptions, log
 KernelStartupDiagnostics.ReportLegacySchemaEvolution(chronicleOptions, logger);
 KernelStartupDiagnostics.ReportSubscriberTimeout(chronicleOptions, logger);
 KernelStartupDiagnostics.ReportGrainDirectory(chronicleOptions, logger);
+await CrashDumpRetention.Apply(CrashDumpSettings.Read(Environment.GetEnvironmentVariable), chronicleOptions.CrashDumps.Retain, logger);
 ForwardedHeadersTrust.Configure(builder.Services, chronicleOptions);
 
 // A trusted proxy's identity headers are only accepted from the proxy itself, which needs the connection's own peer
