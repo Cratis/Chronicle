@@ -524,7 +524,10 @@ public partial class Observer(
         PublishFailedPartitionsGauge();
         await ApplyPendingStartAtTail(storageWasReset);
         await BeginAlertLifecycle();
-        await LeaveQuarantineForSubscription();
+        if (!await LeaveEntryStrandedByFailedSetup())
+        {
+            await LeaveQuarantineForSubscription();
+        }
 
         _subscriptionSetupFailed = true;
         try
@@ -1093,15 +1096,14 @@ public partial class Observer(
                 if (!await ValidateStoredWebhookTarget()) return;
             }
 
-            if (recovering || (_subscriptionSetupFailed && _recoveriesInProgress == 0 && !IsQuarantined &&
-                await GetCurrentState() is CatchingUpInFlight))
+            if (recovering)
             {
                 // A failed entry write can strand the machine in CatchingUpInFlight, which cannot enter
                 // itself. Leave it without resetting progress or granting authority to release quarantine.
                 _subscriptionSetupFailed = true;
                 await TransitionTo<Disconnected>();
             }
-            else if (!automatic)
+            else if (!await LeaveEntryStrandedByFailedSetup() && !automatic)
             {
                 await LeaveQuarantineForSubscription();
             }

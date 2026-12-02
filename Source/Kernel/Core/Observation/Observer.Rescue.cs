@@ -26,12 +26,17 @@ public partial class Observer
     /// being driven forward and are left alone, and a catch-up job that is preparing or running is never started a
     /// second time.
     /// </remarks>
+    bool HasPartitionRecoveryPending => Failures.Partitions.Any(partition => !partition.IsQuarantined);
+
     async Task CheckStrandedSubscription()
     {
-        if (Failures.Partitions.Any(partition => !partition.IsQuarantined) || !await QueueLostSubscription())
+        if (HasPartitionRecoveryPending || !await QueueLostSubscription())
         {
             return;
         }
+
+        // A deferral interleaves with the lookups above and its retry then owns the partition's recovery.
+        if (HasPartitionRecoveryPending) return;
 
         logger.WatchdogRescuingStrandedObserver(State.NextEventSequenceNumber);
         await TransitionTo<Routing>();

@@ -49,6 +49,12 @@ public class an_application_observer_whose_resubscription_entry_failed_to_persis
                 _onQueue = true;
                 return new AppendedEventsQueueSubscription(call.Arg<ObserverKey>(), 0);
             });
+        _appendedEventsQueues.Configure().SubscribeToAllEventTypes(Arg.Any<ObserverKey>(), Arg.Any<ObserverFilters?>())
+            .Returns(call =>
+            {
+                _onQueue = true;
+                return new AppendedEventsQueueSubscription(call.Arg<ObserverKey>(), 0);
+            });
         _appendedEventsQueues.Unsubscribe(Arg.Any<AppendedEventsQueueSubscription>()).Returns(_ =>
         {
             _onQueue = false;
@@ -69,5 +75,5 @@ public class an_application_observer_whose_resubscription_entry_failed_to_persis
         _jobsManager.ClearReceivedCalls();
     }
 
-    protected Task Subscribe() => _observer.Subscribe<IObserverSubscriber>(ObserverType.Reactor, [_eventType], SiloAddress.Zero);
+    protected virtual Task Subscribe() => _observer.Subscribe<IObserverSubscriber>(ObserverType.Reactor, [_eventType], SiloAddress.Zero);
 }
