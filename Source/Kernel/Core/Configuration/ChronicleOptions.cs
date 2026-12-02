@@ -106,6 +106,11 @@ public class ChronicleOptions : IValidatableObject
     public Startup Startup { get; init; } = new();
 
     /// <summary>
+    /// Gets the optional startup crash dump retention configuration.
+    /// </summary>
+    public CrashDumps CrashDumps { get; init; } = new();
+
+    /// <summary>
     /// Feature toggles for Chronicle.
     /// </summary>
     public Features Features { get; init; } = new Features();
@@ -315,6 +320,7 @@ public class ChronicleOptions : IValidatableObject
             ValidateShutdown,
             ValidateSinksAsEnumerable,
             ValidateStartup,
+            ValidateCrashDumps,
             ValidateWebhooks
         }.SelectMany(_ => _());
 
@@ -373,6 +379,14 @@ public class ChronicleOptions : IValidatableObject
         if (Startup.BusySiloWaitLimit < TimeSpan.Zero)
         {
             yield return new ValidationResult("Startup.BusySiloWaitLimit must be non-negative.", [$"{nameof(Startup)}.{nameof(Configuration.Startup.BusySiloWaitLimit)}"]);
+        }
+    }
+
+    IEnumerable<ValidationResult> ValidateCrashDumps()
+    {
+        if (CrashDumps.Retain < 0)
+        {
+            yield return new ValidationResult("CrashDumps.Retain must be non-negative.", ["CrashDumps.Retain"]);
         }
     }
 

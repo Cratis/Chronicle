@@ -212,7 +212,11 @@ The production image carries `createdump` next to the .NET runtime in `/app`, so
 
 Always set `DOTNET_DbgMiniDumpName`. Without it the runtime writes `/tmp/coredump.<pid>`, not to the volume you mounted for dumps, so the dump is lost with the container or fills a small scratch volume.
 
-A heap dump is about as large as the kernel's memory use: a kernel that has only just started, with no clients, wrote 770 MiB. Give the volume room for more than one dump of the kernel's memory limit. Every crash writes another dump, so a kernel that keeps crashing and restarting keeps filling the volume. Copy dumps off promptly and delete them once copied.
+A heap dump is about as large as the kernel's memory use: a kernel that has only just started, with no clients, wrote 770 MiB. Crash dump retention is off by default (`Cratis__Chronicle__CrashDumps__Retain=0`), so dumps accumulate until you remove them. To keep the newest two, set `Cratis__Chronicle__CrashDumps__Retain=2`. Only opt in on a dedicated dump directory with a single kernel writer. When dumps are enabled, the kernel deletes the oldest matching files at startup, including on the first start after you opt in. Copy out any dumps you need to keep before enabling retention.
+
+Use a fixed part in the file name, as in `/dumps/core.%h.%t`. In the file name, `%h` matches host-name characters, `%t` and `%p` match ASCII digits, and `%%` matches a literal percent sign. Do not use placeholders in the directory path. The kernel ignores `.partial` files, never follows links, and skips pruning if it cannot complete the scan within five seconds or 1,000 directory entries. See [Crash dump retention](configuration/root-properties.md#crash-dump-retention) for details.
+
+With retention set to `N`, allow room for `N + 1` dumps of the kernel's memory limit. The extra space is for the next write, before startup can prune again. This is sizing guidance for equal-sized dumps, not a byte limit. Retention matches final file names; it does not verify that a dump is complete.
 
 Add the volume and the variables to the `docker run` command you already use; the storage, TLS and authentication settings shown earlier on this page stay as they are:
 
