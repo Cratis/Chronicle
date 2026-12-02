@@ -140,7 +140,7 @@ public class ConnectionWatchdog(
 
     async Task ReconnectWithRetry()
     {
-        await tasks.Delay((int)(Jitter() * MaxInitialReconnectDelayMilliseconds), cancellationToken);
+        await tasks.Delay((int)(Math.Clamp(Jitter(), 0, 1) * MaxInitialReconnectDelayMilliseconds), cancellationToken);
 
         for (var attempt = 1; !cancellationToken.IsCancellationRequested; attempt++)
         {
