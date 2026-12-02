@@ -8,6 +8,7 @@ using System.Reactive.Threading.Tasks;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
@@ -593,10 +594,10 @@ public partial class Reducers : IReducers
         }
     }
 
-    void ReconnectIfCurrent(IReducerHandler handler, CancellationToken cancellationToken)
+    async Task ReconnectIfCurrent(IReducerHandler handler, CancellationToken cancellationToken)
     {
-        // Resolve outside the ownership lock: connecting can wait for lifecycle work that needs that lock.
-        var services = _servicesAccessor.Services;
+        // Await services outside the ownership lock: connecting can wait for lifecycle work that needs that lock.
+        var services = await _servicesAccessor.GetServices(cancellationToken);
         lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
         {
             if (!CanReconnect(handler, cancellationToken))
@@ -772,7 +773,7 @@ public partial class Reducers : IReducers
                 }
 
                 _logger.ReconnectingReducer(handler.Id);
-                ReconnectIfCurrent(handler, cancellationToken);
+                await ReconnectIfCurrent(handler, cancellationToken);
                 return;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

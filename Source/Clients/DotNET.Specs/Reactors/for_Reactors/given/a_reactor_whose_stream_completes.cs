@@ -38,8 +38,11 @@ public class a_reactor_whose_stream_completes : all_dependencies
             .Returns(_ => _firstStreamCompleted ? ReRegister() : _firstStream);
         _eventStore.EventTypes.Returns(_eventTypes);
         _eventTypes.AllClrTypes.Returns([]);
+        ConfigureConnection();
         _handler = _reactors.Register<MyReactor>().GetAwaiter().GetResult();
     }
+
+    protected virtual void ConfigureConnection() { }
 
     protected async Task CompleteTheStreamAndRunTheCapturedWork()
     {
