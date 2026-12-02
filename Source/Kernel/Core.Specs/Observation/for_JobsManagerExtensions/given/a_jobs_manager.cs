@@ -17,6 +17,7 @@ public class a_jobs_manager : Specification
     protected IJobsManager _jobsManager;
     protected CatchUpObserverRequest _request;
     protected ObserverKey _observerKey;
+    protected readonly RecordingObserverJobLogger<ICatchUpObserver> _logs = new();
 
     protected bool _onAlreadyRunningJobWasCalled;
     protected bool _onResumeWasCalled;
@@ -54,6 +55,7 @@ public class a_jobs_manager : Specification
     protected JobState AJob(JobStatus status, ObserverKey? forObserver = null) => new()
     {
         Id = JobId.New(),
+        Type = new JobType("stored-catch-up-job"),
         Status = status,
         Request = new CatchUpObserverRequest(forObserver ?? _observerKey, ObserverType.Reactor, EventSequenceNumber.First, [])
     };
@@ -67,7 +69,7 @@ public class a_jobs_manager : Specification
 
     protected async Task StartOrResume(Func<CatchUpObserverRequest, bool>? requestPredicate = null, ICollection<JobId>? concludedJobs = null, int maxJobsToDrop = 0) =>
         _result = await _jobsManager.StartOrResumeObserverJobFor<ICatchUpObserver, CatchUpObserverRequest>(
-            NullLogger.Instance,
+            _logs,
             _request,
             requestPredicate,
             onAlreadyRunningJob: () => Record(() => _onAlreadyRunningJobWasCalled = true),

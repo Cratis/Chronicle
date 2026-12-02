@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Microsoft.Extensions.Logging;
 
@@ -92,29 +93,30 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     {
         var jobs = await JobsManager.GetOutstandingJobsOf<TJob>();
         var request = CreateRequest();
+        var observerKey = request.ObserverKey;
 
         // The exclusion is read after the lookup, so it covers jobs that concluded while it was in flight. A listing is no
         // evidence that a concluded job has finished - the jobs manager reports a failed lookup as an empty listing - so
         // nothing is forgotten here. The filter runs to completion before anything else is awaited.
         jobs = SelectJobsOfTheObserver(jobs, request);
         var now = DateTimeOffset.UtcNow;
-        jobs = await DeleteAbandonedJobs(jobs, now);
+        jobs = await DeleteAbandonedJobs(jobs, now, observerKey);
 
         var alreadyRunningJob = jobs.FirstOrDefault(job => job.IsLive(now));
         if (alreadyRunningJob is not null)
         {
-            return await ReportRunningJob(alreadyRunningJob);
+            return await ReportRunningJob(alreadyRunningJob, observerKey);
         }
 
         var pausedJobs = jobs.Where(IsResumable).ToList();
-        if (MaxJobsToDrop > 0 && !await TryDropJobsThatCanNeverResume(pausedJobs))
+        if (MaxJobsToDrop > 0 && !await TryDropJobsThatCanNeverResume(pausedJobs, observerKey))
         {
             // A job that can never resume blocks the work, or may still do so after a failed delete, so nothing is started until a later lookup lists none. The caller re-arms its own retry.
             return JobId.NotSet;
         }
 
         var pausedJob = pausedJobs.FirstOrDefault();
-        return pausedJob is not null ? await ResumeJob(pausedJob) : await StartNewJob(request);
+        return pausedJob is not null ? await ResumeJob(pausedJob, observerKey) : await StartNewJob(request);
     }
 
     ImmutableList<JobState> SelectJobsOfTheObserver(IImmutableList<JobState> jobs, TRequest request) =>
@@ -129,31 +131,32 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     /// </summary>
     /// <param name="jobs">The jobs to look through.</param>
     /// <param name="now">The current time.</param>
+    /// <param name="observerKey">The observer whose jobs are being looked up.</param>
     /// <returns>The jobs that remain.</returns>
-    async Task<IImmutableList<JobState>> DeleteAbandonedJobs(IImmutableList<JobState> jobs, DateTimeOffset now)
+    async Task<IImmutableList<JobState>> DeleteAbandonedJobs(IImmutableList<JobState> jobs, DateTimeOffset now, ObserverKey observerKey)
     {
         var abandoned = jobs.Where(job => JobLiveness.PreparationAbandoned(job, now)).ToList();
         foreach (var job in abandoned)
         {
-            Logger.DeletingAbandonedPreparingJob(job.Id);
+            Logger.DeletingAbandonedPreparingJob(job.Id, job.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
             await JobsManager.Delete(job.Id);
         }
 
         return jobs.RemoveRange(abandoned);
     }
 
-    async Task<JobId> ReportRunningJob(JobState runningJob)
+    async Task<JobId> ReportRunningJob(JobState runningJob, ObserverKey observerKey)
     {
-        Logger.FoundRunningJob(runningJob.Id);
+        Logger.FoundRunningJob(runningJob.Id, runningJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnAlreadyRunningJob();
         return runningJob.Id;
     }
 
     bool IsResumable(JobState job) => job.Status == JobStatus.Stopped && !(IsObsolete?.Invoke((TRequest)job.Request) ?? false);
 
-    async Task<JobId> ResumeJob(JobState pausedJob)
+    async Task<JobId> ResumeJob(JobState pausedJob, ObserverKey observerKey)
     {
-        Logger.FoundStoppedJob(pausedJob.Id);
+        Logger.FoundStoppedJob(pausedJob.Id, pausedJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnResume();
 
         // Resuming can refuse - the observer is no longer subscribed, the job was never prepared. Reporting
@@ -165,15 +168,20 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
             return pausedJob.Id;
         }
 
-        Logger.CouldNotResumeJob(pausedJob.Id);
+        Logger.CouldNotResumeJob(pausedJob.Id, pausedJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnResumeRefused();
-        await RemoveRefusedJobThatNeverPrepared(pausedJob);
+        await RemoveRefusedJobThatNeverPrepared(pausedJob, observerKey);
         return JobId.NotSet;
     }
 
     async Task<JobId> StartNewJob(TRequest request)
     {
-        Logger.NeedToStartJob();
+        var jobTypes = JobTypes.Instance;
+        var jobType = jobTypes is not null && jobTypes.GetFor(typeof(TJob)).TryPickT0(out var registeredType, out _)
+            ? registeredType
+            : (JobType)typeof(TJob);
+        var observerKey = request.ObserverKey;
+        Logger.NeedToStartJob(jobType, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnStartNew();
         if (StampBeforeStart is not null)
         {
@@ -190,7 +198,8 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         // already handling the same observer job. The observer's watchdog retries later, so
         // failing to start must not take the caller (potentially silo startup) down.
         var error = startResult is not null && startResult.TryGetError(out var startError) ? startError : default;
-        Logger.CouldNotStartJob(error);
+        observerKey = request.ObserverKey;
+        Logger.CouldNotStartJob(jobType, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId, error);
         return JobId.NotSet;
     }
 
@@ -198,13 +207,14 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     /// Removes a stopped job whose resume was refused when it was stopped before it prepared any step.
     /// </summary>
     /// <param name="refusedJob">The job that refused to resume.</param>
+    /// <param name="observerKey">The observer whose job was refused.</param>
     /// <remarks>
     /// Such a job has nothing to resume and never will, so every later lookup would find it, refuse it again and leave the
     /// observer retrying catch-up in a tight loop. It carries no work: removing it lets the next catch-up start a job of its
     /// own. A caller that reports drops owns a per-turn budget of them, and this removal takes from that budget like any
     /// other drop, so a turn never deletes more than it allows; the job is then removed by a later turn instead.
     /// </remarks>
-    async Task RemoveRefusedJobThatNeverPrepared(JobState refusedJob)
+    async Task RemoveRefusedJobThatNeverPrepared(JobState refusedJob, ObserverKey observerKey)
     {
         var budgetAllowsRemoval = OnJobsDropped is null || MaxJobsToDrop > 0;
         if (!JobLiveness.NeverPrepared(refusedJob) || !budgetAllowsRemoval)
@@ -212,7 +222,7 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
             return;
         }
 
-        Logger.RemovingUnresumableJob(refusedJob.Id);
+        Logger.RemovingUnresumableJob(refusedJob.Id, refusedJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await JobsManager.Delete(refusedJob.Id);
         OnJobsDropped?.Invoke(1);
     }
@@ -221,13 +231,14 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     /// Deletes up to the allowed number of stopped jobs that were never prepared.
     /// </summary>
     /// <param name="pausedJobs">The stopped jobs.</param>
+    /// <param name="observerKey">The observer whose jobs may be dropped.</param>
     /// <returns>True if there was no job that can never resume, so the work can go on; false if any was found, whether or not it could be deleted.</returns>
     /// <remarks>
     /// Deleting returns normally even when the job could not be removed, and a lookup that fails reports an empty listing, so
     /// a deletion is never taken as proof. Once a job has been dropped the caller starts nothing; its next retry looks the
     /// jobs up afresh and goes on only when no such job is listed.
     /// </remarks>
-    async Task<bool> TryDropJobsThatCanNeverResume(List<JobState> pausedJobs)
+    async Task<bool> TryDropJobsThatCanNeverResume(List<JobState> pausedJobs, ObserverKey observerKey)
     {
         var unresumableJobs = pausedJobs.Where(job => !job.WasEverPrepared()).ToList();
         if (unresumableJobs.Count == 0)
@@ -238,7 +249,7 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         var dropped = 0;
         foreach (var jobToDrop in unresumableJobs.Take(MaxJobsToDrop))
         {
-            if (!await TryDrop(jobToDrop))
+            if (!await TryDrop(jobToDrop, observerKey))
             {
                 break;
             }
@@ -250,17 +261,17 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
         return false;
     }
 
-    async Task<bool> TryDrop(JobState jobToDrop)
+    async Task<bool> TryDrop(JobState jobToDrop, ObserverKey observerKey)
     {
         try
         {
-            Logger.DroppingJobThatCanNeverResume(jobToDrop.Id);
+            Logger.DroppingJobThatCanNeverResume(jobToDrop.Id, jobToDrop.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
             await JobsManager.Delete(jobToDrop.Id);
             return true;
         }
         catch (Exception ex)
         {
-            Logger.CouldNotDropJob(jobToDrop.Id, ex);
+            Logger.CouldNotDropJob(jobToDrop.Id, jobToDrop.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId, ex);
             return false;
         }
     }
