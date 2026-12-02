@@ -731,7 +731,7 @@ public partial class ProjectionsManager(
 
             // Only on success - a pair left out here is one the next registration reconciles. Concurrent
             // because the fan-out subscribes definitions and namespaces in parallel.
-            if (await observer.IsSubscriptionEstablished())
+            if (await observer.IsSubscriptionEstablished() && await HasTheEventTypesOwed(observer, definition, projection, owed: reactivateRetired))
             {
                 _subscribed.TryAdd(pair, default);
                 _pendingRevival.TryRemove(pair, out _);
