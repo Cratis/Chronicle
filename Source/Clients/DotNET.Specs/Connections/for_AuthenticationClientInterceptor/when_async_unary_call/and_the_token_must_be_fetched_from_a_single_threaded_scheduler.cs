@@ -14,6 +14,8 @@ public class and_the_token_must_be_fetched_from_a_single_threaded_scheduler : gi
 {
     const string Token = "fetched-token";
     static readonly TimeSpan _deadline = TimeSpan.FromSeconds(10);
+    readonly TaskCompletionSource _tokenRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource<string?> _tokenIssued = new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskScheduler _grainScheduler;
     Metadata? _sentHeaders;
     bool _completed;
@@ -31,17 +33,21 @@ public class and_the_token_must_be_fetched_from_a_single_threaded_scheduler : gi
             CancellationToken.None,
             TaskCreationOptions.None,
             _grainScheduler).Unwrap();
+
+        // The token is issued only once the fetch is under way, so the fetch never completes synchronously.
+        _tokenRequested.Task.Wait(_deadline);
+        _tokenIssued.SetResult(Token);
         _completed = call.Wait(_deadline);
     }
 
     [Fact] void should_complete_the_call() => _completed.ShouldBeTrue();
     [Fact] void should_send_the_fetched_token() => _sentHeaders!.GetValue(AuthenticationClientInterceptor.AuthorizationMetadataKey).ShouldEqual($"Bearer {Token}");
 
-    static async Task<string?> FetchToken()
+    async Task<string?> FetchToken()
     {
-        // Stands in for a token request that does not complete synchronously: its continuation goes to the current scheduler.
-        await Task.Yield();
-        return Token;
+        // Stands in for a token request that goes to the network: its continuation is scheduled on the current scheduler.
+        _tokenRequested.SetResult();
+        return await _tokenIssued.Task;
     }
 
     AsyncUnaryCall<TestResponse> Continue(TestRequest request, ClientInterceptorContext<TestRequest, TestResponse> context)
