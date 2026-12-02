@@ -12,6 +12,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.Properties;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Orleans.Core;
 using Orleans.TestKit;
@@ -26,11 +27,13 @@ public class a_projection_grain_with_replay_on_definition_change : Specification
     protected Storage.IStorage _storage;
     protected INamespaces _namespaces;
     protected Observation.IObserver _observer;
+    protected readonly Cratis.Chronicle.given.CapturingLogger<Projection> _projectionLogger = new();
     protected IProjectionFactory _projectionFactory;
 
     async Task Establish()
     {
         _silo = new TestKitSilo();
+        _silo.AddService<ILogger<Projection>>(_projectionLogger);
 
         var definitionComparer = Substitute.For<IProjectionDefinitionComparer>();
         definitionComparer
