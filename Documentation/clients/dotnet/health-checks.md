@@ -83,6 +83,54 @@ automatic registration is off. Background-retry attempts set the flag too; betwe
 last failed outcome keeps readiness down. If application code needs to wait for the current run,
 use `WaitForRegistration` to receive its new outcome instead of the previous one.
 
+## Reading startup status without contacting Chronicle
+
+Use `GetStartupStatus` when you need a local readiness decision for a specific store, including
+while it is still opening or reconnecting. The lookup neither opens the store nor contacts the
+kernel. Supply the exact store name, namespace, and registration mode used to open it. An unknown
+key returns `NotStarted`.
+
+This separate endpoint captures an already constructed `IChronicleClient` named `client` when
+routes are mapped. Open and register your store through your usual startup path, not through
+this endpoint. The example returns 503 while startup is incomplete or an outstanding projection
+call is taking too long. If you opt in to requiring recent projection evidence, it also returns
+503 when that evidence is missing or stale. Otherwise it returns 200.
+
+```csharp
+var clock = TimeProvider.System;
+// Set to TimeSpan.FromMinutes(2), for example, only if the store sends regular projection traffic.
+TimeSpan? maxEvidenceAge = null;
+var maxCallAge = TimeSpan.FromSeconds(15);
+
+app.MapGet("/ready/orders", () =>
+{
+    var status = client.GetStartupStatus("orders", EventStoreNamespaceName.Default, RegistrationMode.Inline);
+    var evidenceMissingOrStale = maxEvidenceAge is { } evidenceAge &&
+        (status.LastSuccessfulProjectionInteraction is not { } lastSuccess || clock.GetUtcNow() - lastSuccess > evidenceAge);
+    if (status.State != EventStoreStartupState.Completed ||
+        evidenceMissingOrStale ||
+        (status.OldestOutstandingProjectionCallAge is { } callAge && callAge > maxCallAge))
+    {
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    return Results.Ok();
+});
+```
+
+Choose thresholds and evidence requirements for the traffic your application actually sends.
+An idle but healthy store may have no recent evidence. With `EventTypesOnly` or `AtDeployment`,
+the client may never send a projection RPC. An absent call age means nothing is in flight;
+a zero age means a call just started. If a call never finishes, its age keeps growing across
+reconnects. Once it exceeds the threshold, this endpoint keeps returning 503 until the call
+finishes, whether by a reply, a failure, or cancellation.
+
+Unlike the built-in check, this endpoint can require recent evidence from existing projection
+traffic. The timestamp records confirmed application or a successful projection definition or
+state reply, not queue acceptance. These are observations about earlier replies on the current
+connection, not proof that the projection manager is healthy now or that any projection has
+caught up with appended events.
+
 ## Related
 
 - [Get started](./getting-started.md) shows how to wire the client into a host.

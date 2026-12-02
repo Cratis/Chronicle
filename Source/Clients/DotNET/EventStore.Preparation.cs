@@ -39,7 +39,17 @@ public partial class EventStore
         StopBackgroundRegistrationRetry();
         Connection.Lifecycle.OnConnected -= RegisterAfterConnect;
         Connection.Lifecycle.OnDisconnected -= MarkRegistrationAfterDisconnect;
+        DetachManualStartupNotifications();
         if (Occurrences is IDisposable disposable) disposable.Dispose();
+    }
+
+    /// <summary>Detaches the status-only notifications installed by client-owned manual stores.</summary>
+    internal void DetachManualStartupNotifications()
+    {
+        if (_autoDiscoverAndRegister || StartupTracker is null) return;
+
+        Connection.Lifecycle.OnConnected -= AwaitManualStartupRegistration;
+        Connection.Lifecycle.OnDisconnected -= MarkManualStartupDisconnected;
     }
 
     /// <summary>
@@ -76,6 +86,7 @@ public partial class EventStore
         lock (RegistrationSync)
         {
             _publishedDisconnectEpoch = _disconnectEpoch;
+            StartupTracker?.FailLocalPreparation();
             Registration = new RegistrationOutcome(true, _projections.ArtifactRegistrations, failure)
             {
                 IdentityDrift = Registration.IdentityDrift,

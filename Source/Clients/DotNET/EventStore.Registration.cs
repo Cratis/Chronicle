@@ -16,6 +16,8 @@ public partial class EventStore
     Task? _registrationTask;
     long _disconnectEpoch;
     long _publishedDisconnectEpoch;
+    (long Epoch, bool Success)? _startupRegistrationResult;
+    long _startupAdmissionEpoch;
 
     /// <summary>
     /// Gets whether this event store was retired because its namespace was removed while the client was disconnected.
@@ -27,15 +29,16 @@ public partial class EventStore
 
     object RegistrationSync => LazyInitializer.EnsureInitialized(ref _registrationSync);
 
-    long DisconnectEpoch
+    /// <summary>Records that a connected manual store still needs explicit registration.</summary>
+    /// <returns>A completed notification task.</returns>
+    internal Task AwaitManualStartupRegistration()
     {
-        get
+        lock (RegistrationSync)
         {
-            lock (RegistrationSync)
-            {
-                return _disconnectEpoch;
-            }
+            if (Connection.Lifecycle.IsConnected) StartupTracker?.AwaitManualRegistration();
         }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -49,12 +52,44 @@ public partial class EventStore
         // longer lists is let go instead. Failing to ask is not a reason to let go: register as usual.
         if (Interlocked.Read(ref _disconnectEpoch) > 0 && Namespace != EventStoreNamespaceName.Default && await WasNamespaceRemoved())
         {
+            StartupTracker?.Retire();
             IsRetired = true;
             DetachAutomaticRegistration();
             return;
         }
 
         await RegisterAll();
+    }
+
+    (long Epoch, long StartupEpoch) BeginRegistrationPass()
+    {
+        lock (RegistrationSync)
+        {
+            var startupEpoch = 0L;
+            if (StartupTracker is { } tracker)
+            {
+                // A shared automatic flight can start a pass in a newer epoch before the transport reconnects.
+                startupEpoch = _autoDiscoverAndRegister ? tracker.ConnectionEpoch : _startupAdmissionEpoch;
+                if (Connection.Lifecycle.IsConnected) BeginStartupAttempt(startupEpoch);
+            }
+
+            return (_disconnectEpoch, startupEpoch);
+        }
+    }
+
+    long? BeginStartupAttempt(long epoch) => StartupTracker?.BeginAttempt(epoch, _registrationMode, ClientObserverHosting.IsAvailable(Connection));
+
+    Task CompleteStartupArtifact(Task operation, (long Epoch, long? Id) attempt, RegistrationArtifactKind kind) =>
+        StartupTracker is { } tracker && attempt.Id is { } id ? tracker.CompleteArtifact(operation, attempt.Epoch, id, kind) : operation;
+
+    Task MarkManualStartupDisconnected()
+    {
+        lock (RegistrationSync)
+        {
+            StartupTracker?.Disconnect();
+        }
+
+        return Task.CompletedTask;
     }
 
     async Task<bool> WasNamespaceRemoved()
@@ -75,6 +110,7 @@ public partial class EventStore
         lock (RegistrationSync)
         {
             _disconnectEpoch++;
+            StartupTracker?.Disconnect();
             Registration = Registration with { IsRegistering = true };
         }
 
@@ -108,6 +144,17 @@ public partial class EventStore
                 }
 
                 Registration = Registration with { IsRegistering = _publishedDisconnectEpoch != _disconnectEpoch };
+                if (StartupTracker is { } tracker && _startupRegistrationResult is { } result)
+                {
+                    var state = EventStoreStartupState.Failed;
+                    if (result.Success)
+                    {
+                        state = Connection.Lifecycle.IsConnected ? EventStoreStartupState.Completed : EventStoreStartupState.Connecting;
+                    }
+
+                    tracker.FinishRegistration(result.Epoch, state);
+                }
+
                 _registrationTask = null;
             }
 
@@ -120,7 +167,7 @@ public partial class EventStore
         }
     }
 
-    bool PublishRegistration(long epoch, IImmutableList<ArtifactIdentityDrift> drift, Exception? runFailure)
+    bool PublishRegistration(long epoch, long startupEpoch, IImmutableList<ArtifactIdentityDrift> drift, Exception? runFailure)
     {
         var published = false;
 
@@ -143,6 +190,11 @@ public partial class EventStore
                         IdentityDrift = drift,
                         IsRegistering = epoch != _disconnectEpoch
                     };
+                    if (StartupTracker is { } tracker && tracker.ConnectionEpoch == startupEpoch)
+                    {
+                        _startupRegistrationResult = (startupEpoch, Registration.IsSuccess);
+                    }
+
                     published = true;
                 }
             },

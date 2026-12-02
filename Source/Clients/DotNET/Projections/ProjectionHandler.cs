@@ -47,7 +47,9 @@ public class ProjectionHandler(
             EventSequenceId = eventSequenceId
         };
         var servicesAccessor = (eventStore.Connection as IChronicleServicesAccessor)!;
-        var state = await servicesAccessor.Services.Observers.GetObserverInformation(request);
+        var observers = servicesAccessor.Services.Observers;
+        var tracker = (eventStore as EventStore)?.StartupTracker;
+        var state = await EventStoreStartupTracker.ObserveProjectionReply(tracker, () => observers.GetObserverInformation(request));
         return new ProjectionState(
             state.RunningState.ToClient(),
             state.IsSubscribed,
