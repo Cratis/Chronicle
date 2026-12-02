@@ -127,7 +127,7 @@ public class a_connection_with_several_endpoints : Specification
         _tasks.Delay(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                // A delay never elapses by itself; it ends when the spec ticks the watchdog (or the connection is cancelled).
+                // Poll, initial reconnect, and retry delays end only when the spec releases them or cancels the connection.
                 var tick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 call.Arg<CancellationToken>().Register(() => tick.TrySetCanceled());
                 if (WatchdogTicksQuickly)
@@ -231,18 +231,27 @@ public class a_connection_with_several_endpoints : Specification
         Observable.Return(new ConnectionKeepAlive { ConnectionId = "connection" }).Concat(Observable.Never<ConnectionKeepAlive>());
 
     /// <summary>
-    /// Ends the watchdog's current monitor delay and returns once the watchdog has acted on that tick and is waiting again.
+    /// Releases the poll and initial jittered wait after a loss, then waits for the first reconnect attempt to finish.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    protected async Task AdvanceWatchdogThroughFirstReconnectAttempt()
+    {
+        await ReleaseWatchdogDelay();
+        await TickWatchdog();
+    }
+
+    /// <summary>
+    /// Ends the watchdog's current delay and waits for it to reach its next delay.
     /// </summary>
     /// <returns>Awaitable task.</returns>
     protected async Task TickWatchdog()
     {
-        var tick = await _watchdogDelays.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
-        tick.TrySetResult();
+        await ReleaseWatchdogDelay();
         await _watchdogDelays.Reader.WaitToReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
     }
 
     /// <summary>
-    /// Ends the watchdog's current delay without waiting for it to act, for a spec whose attempt only ends when the manual clock moves.
+    /// Ends the watchdog's current delay without waiting for it to reach the next delay.
     /// </summary>
     /// <returns>Awaitable task.</returns>
     protected async Task ReleaseWatchdogDelay()

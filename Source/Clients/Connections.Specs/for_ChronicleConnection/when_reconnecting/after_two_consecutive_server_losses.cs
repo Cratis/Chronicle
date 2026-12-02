@@ -28,14 +28,14 @@ public class after_two_consecutive_server_losses : given.a_connection_with_sever
         ResolveTo(_b);
         _streams[_b] = () => Observable.Return(new ConnectionKeepAlive()).Concat(_secondSession);
         firstSession.OnCompleted();
-        await TickWatchdog();
+        await AdvanceWatchdogThroughFirstReconnectAttempt();
         _afterFirstLoss = _connection.CurrentServerAddress;
 
         // And once more, to yet another node, on the very same connection.
         ResolveTo(_c);
         _streams[_c] = () => Observable.Return(new ConnectionKeepAlive()).Concat(thirdSession);
         _secondSession.OnCompleted();
-        await TickWatchdog();
+        await AdvanceWatchdogThroughFirstReconnectAttempt();
 
         // The replaced session talking after it was replaced must not disturb the connection.
         _disconnectedAfterRecovery = _disconnectedCalls;

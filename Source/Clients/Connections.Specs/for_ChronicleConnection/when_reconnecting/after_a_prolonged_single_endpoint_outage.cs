@@ -21,7 +21,9 @@ public class after_a_prolonged_single_endpoint_outage : given.a_connection_with_
         _streams[_a] = () => Observable.Throw<ConnectionKeepAlive>(new RpcException(new Status(StatusCode.Unavailable, "synthetic outage")));
         session.OnCompleted();
 
-        for (var attempt = 0; attempt < 4; attempt++)
+        _time.Advance(TimeSpan.FromMinutes(5));
+        await AdvanceWatchdogThroughFirstReconnectAttempt();
+        for (var attempt = 1; attempt < 4; attempt++)
         {
             _time.Advance(TimeSpan.FromMinutes(5));
             await TickWatchdog();

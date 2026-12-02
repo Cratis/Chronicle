@@ -32,6 +32,7 @@ public class ConnectionWatchdog(
     TimeProvider? timeProvider = null)
 {
     const int MonitorIntervalMilliseconds = 1000;
+    const int MaxInitialReconnectDelayMilliseconds = 1000;
 
     static readonly TimeSpan _keepAliveStaleAfter = TimeSpan.FromSeconds(5);
     static readonly TimeSpan _maxReconnectBackoff = TimeSpan.FromSeconds(30);
@@ -48,6 +49,11 @@ public class ConnectionWatchdog(
     /// Diagnostics only. It must return a description that is safe to log - never a credential or a raw connection string.
     /// </remarks>
     internal Func<string> DiagnosticContext { get; set; } = static () => "no connect context available";
+
+    /// <summary>
+    /// Gets or sets the source of jitter values for reconnect delays. Defaults to values in [0, 1).
+    /// </summary>
+    internal Func<double> Jitter { get; set; } = Random.Shared.NextDouble;
 
     /// <summary>
     /// Records that a keep-alive was observed, marking the session as healthy.
@@ -73,8 +79,12 @@ public class ConnectionWatchdog(
         _ = ExecutionContextDetached.Start(() => tasks.Run(RunAsync, cancellationToken));
     }
 
-    static TimeSpan BackoffFor(int attempt) =>
-        TimeSpan.FromSeconds(Math.Min(_maxReconnectBackoff.TotalSeconds, Math.Pow(2, attempt - 1)));
+    TimeSpan BackoffFor(int attempt)
+    {
+        var ceiling = Math.Min(_maxReconnectBackoff.TotalSeconds, Math.Pow(2, attempt - 1));
+        var jitter = Math.Clamp(Jitter(), 0, 1);
+        return TimeSpan.FromSeconds(ceiling * (0.5 + (0.5 * jitter)));
+    }
 
     string DescribeAttempt()
     {
@@ -130,6 +140,8 @@ public class ConnectionWatchdog(
 
     async Task ReconnectWithRetry()
     {
+        await tasks.Delay((int)(Jitter() * MaxInitialReconnectDelayMilliseconds), cancellationToken);
+
         for (var attempt = 1; !cancellationToken.IsCancellationRequested; attempt++)
         {
             logger.Reconnecting(attempt);
