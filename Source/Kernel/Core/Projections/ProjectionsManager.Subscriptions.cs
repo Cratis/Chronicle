@@ -110,7 +110,9 @@ public partial class ProjectionsManager
 
                 // An observer released while dormant is subscribed: its durable subscription and its queue entry hold the
                 // subscription, and asking it would wake it. Starting, a silo leaving and the timers all pass here.
-                if (await IsHeldByDurableSubscription(definition, @namespace))
+                var pair = (definition.Identifier, @namespace);
+                var owed = _owedResubscribe.ContainsKey(pair);
+                if (!owed && await IsHeldByDurableSubscription(definition, @namespace))
                 {
                     _subscribed.TryAdd((definition.Identifier, @namespace), default);
                     return;
@@ -119,8 +121,8 @@ public partial class ProjectionsManager
                 // What a registration still owes is not settled by an established subscription: an observer of a changed
                 // definition has the one it made with the previous definition, without the event types added since.
                 // Only pairs a registration left behind pay for it; everything else keeps the single cheap question.
-                var revive = _pendingRevival.ContainsKey((definition.Identifier, @namespace));
-                if (reconcile && !revive && await observer.IsSubscriptionEstablished())
+                var revive = _pendingRevival.ContainsKey(pair);
+                if (reconcile && !revive && !owed && await observer.IsSubscriptionEstablished())
                 {
                     _subscribed.TryAdd((definition.Identifier, @namespace), default);
                     return;
@@ -193,9 +195,11 @@ public partial class ProjectionsManager
 
                 await SetProjectionDefinition(definition);
 
-                // Reviving takes a fresh subscription: a reconciling one cannot end a retirement.
+                // Reviving takes a fresh subscription: a reconciling one cannot end a retirement. So does an observer
+                // that may have the event types of a replaced definition, though that one leaves a retired observer retired.
                 var revive = _pendingRevival.ContainsKey((definition.Identifier, @namespace));
-                await SubscribeIfNotSubscribed(definition, readModel, @namespace, reactivateRetired: revive, reconcile: reconcile && !revive);
+                var fresh = revive || _owedResubscribe.ContainsKey((definition.Identifier, @namespace));
+                await SubscribeIfNotSubscribed(definition, readModel, @namespace, reactivateRetired: revive, reconcile: reconcile && !fresh);
                 var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(definition.Identifier, _eventStoreName, @namespace, definition.EventSequenceId));
                 if (!await observer.IsSubscriptionEstablished())
                 {
@@ -262,7 +266,7 @@ public partial class ProjectionsManager
 
         // A pair a registration still owes is repaired even when it is cached: a pass that began before the
         // registration can have cached the subscription made with the definition it replaced.
-        var owedNamespaces = _pendingRevival.Keys.Select(pair => pair.Namespace).ToHashSet();
+        var owedNamespaces = _pendingRevival.Keys.Concat(_owedResubscribe.Keys).Select(pair => pair.Namespace).ToHashSet();
         var missingNamespaces = namespaces.Where(namespaceName => reconcileAll || owedNamespaces.Contains(namespaceName) ||
             activeDefinitions.Any(definition => !_subscribed.ContainsKey((definition.Identifier, namespaceName))));
         await Task.WhenAll(missingNamespaces.Select(async namespaceName =>
@@ -330,6 +334,11 @@ public partial class ProjectionsManager
         foreach (var pair in _pendingRevival.Keys.Where(pair => pair.Projection == identifier))
         {
             _pendingRevival.TryRemove(pair, out _);
+        }
+
+        foreach (var pair in _owedResubscribe.Keys.Where(pair => pair.Projection == identifier))
+        {
+            _owedResubscribe.TryRemove(pair, out _);
         }
     }
 }

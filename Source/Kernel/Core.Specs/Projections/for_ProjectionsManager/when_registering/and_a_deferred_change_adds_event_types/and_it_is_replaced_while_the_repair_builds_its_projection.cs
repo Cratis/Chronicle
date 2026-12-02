@@ -1,12 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Projections;
-using Cratis.Chronicle.Concepts.Projections.Definitions;
-using Cratis.Chronicle.Concepts.ReadModels;
-using Cratis.Chronicle.Projections.Engine;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering.and_a_deferred_change_adds_event_types;
 
@@ -15,37 +10,16 @@ namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_registering.a
 /// registration that is deferred too. The replaced definition must not subscribe the observer, nor settle what the
 /// one that replaced it owes.
 /// </summary>
-public class and_it_is_replaced_while_the_repair_builds_its_projection : given.a_change_adding_event_types_left_for_the_background_repair
+public class and_it_is_replaced_while_the_repair_builds_its_projection : given.a_deferred_change_replaced_by_another_deferred_change
 {
-    static readonly EventType[] _latestEventTypes = [.. _currentEventTypes, new("event-e", 1)];
-
     readonly TaskCompletionSource<Engine.IProjection> _replacedProjection = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _buildingReplaced = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly List<EventTypeSet> _subscribedWith = [];
-    ProjectionDefinition _latest;
 
-    void Establish()
+    protected override Task<Engine.IProjection> BuildTheReplacedProjection()
     {
-        _latest = _incoming with { Tags = ["latest"] };
-
-        _definitionComparer
-            .Compare(Arg.Any<ProjectionKey>(), Arg.Any<ProjectionDefinition>(), Arg.Any<ProjectionDefinition>())
-            .Returns(call => ReferenceEquals(call.ArgAt<ProjectionDefinition>(1), call.ArgAt<ProjectionDefinition>(2))
-                ? ProjectionDefinitionCompareResult.Same
-                : ProjectionDefinitionCompareResult.Different);
-
-        var latestProjection = Substitute.For<Engine.IProjection>();
-        latestProjection.EventTypes.Returns(_latestEventTypes);
-        latestProjection.IsEventSourceKeyed.Returns(true);
-        _projectionFactory
-            .Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ProjectionDefinition>(), Arg.Any<ReadModelDefinition>())
-            .Returns(call =>
-            {
-                if (ReferenceEquals(call.ArgAt<ProjectionDefinition>(2), _latest)) return Task.FromResult(latestProjection);
-
-                _buildingReplaced.TrySetResult();
-                return _replacedProjection.Task;
-            });
+        _buildingReplaced.TrySetResult();
+        return _replacedProjection.Task;
     }
 
     async Task Because()
@@ -54,8 +28,7 @@ public class and_it_is_replaced_while_the_repair_builds_its_projection : given.a
         var repair = _silo.TimerRegistry.FireAllAsync();
         await _buildingReplaced.Task;
 
-        SpendTheBudgetOfTheNextRegistration();
-        await _grain.Register([_latest]);
+        await RegisterTheLatestDeferred();
         _subscribedWith.Add(_subscribedEventTypes);
 
         _replacedProjection.SetResult(_engineProjection);
