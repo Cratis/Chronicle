@@ -1093,7 +1093,8 @@ public partial class Observer(
                 if (!await ValidateStoredWebhookTarget()) return;
             }
 
-            if (recovering)
+            if (recovering || (_subscriptionSetupFailed && _recoveriesInProgress == 0 && !IsQuarantined &&
+                await GetCurrentState() is CatchingUpInFlight))
             {
                 // A failed entry write can strand the machine in CatchingUpInFlight, which cannot enter
                 // itself. Leave it without resetting progress or granting authority to release quarantine.
