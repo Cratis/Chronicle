@@ -39,7 +39,8 @@ public class and_the_token_must_be_fetched_from_a_single_threaded_scheduler : gi
 
     static async Task<string?> FetchToken()
     {
-        await Task.Delay(TimeSpan.FromMilliseconds(10));
+        // Stands in for a token request that does not complete synchronously: its continuation goes to the current scheduler.
+        await Task.Yield();
         return Token;
     }
 
