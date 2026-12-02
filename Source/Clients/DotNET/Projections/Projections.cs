@@ -313,66 +313,8 @@ public class Projections(
     /// <returns>The registration operation.</returns>
     internal async Task RegisterPrepared(RegisterRequest request)
     {
-        await _servicesAccessor.Services.Projections.Register(request);
-        await WaitForAcceptedRegistration(request.Registrant);
+        await RegisterAndWaitForApplication(request);
         Registered?.Invoke();
-    }
-
-    /// <summary>
-    /// Waits until the kernel has applied what it accepted from this registrant.
-    /// </summary>
-    /// <param name="registrant">The registrant the registration was made as.</param>
-    /// <returns>Awaitable task.</returns>
-    /// <exception cref="ProjectionRegistrationNotApplied">The kernel accepted the registration but could not apply it.</exception>
-    /// <remarks>
-    /// The kernel accepts a registration and answers at once; applying it happens in the background. Waiting here with
-    /// short calls, instead of one long call, is what keeps a busy kernel from timing the client out: the wait is
-    /// bounded and, when it ends, the registration is still the kernel's to apply. A kernel that does not accept
-    /// registrations answers after applying them, and has no status to wait for.
-    /// </remarks>
-    internal async Task WaitForAcceptedRegistration(string registrant)
-    {
-        if (string.IsNullOrEmpty(registrant))
-        {
-            return;
-        }
-
-        var delay = TimeSpan.FromMilliseconds(50);
-        var started = TimeProvider.System.GetTimestamp();
-        while (true)
-        {
-            RegistrationStatus status;
-            try
-            {
-                status = await _servicesAccessor.Services.Projections.GetRegistrationStatus(new() { EventStore = eventStore.Name, Registrant = registrant });
-            }
-            catch (RpcException exception) when (exception.StatusCode == StatusCode.Unimplemented)
-            {
-                return;
-            }
-
-            if (status is null)
-            {
-                return;
-            }
-
-            switch (status.State)
-            {
-                case RegistrationState.Applied:
-                    return;
-                case RegistrationState.Failed:
-                    throw new ProjectionRegistrationNotApplied(registrant, status.Failure ?? string.Empty);
-            }
-
-            if (TimeProvider.System.GetElapsedTime(started) > _maxWaitForAcceptedRegistration)
-            {
-                logger.RegistrationStillBeingApplied(registrant, _maxWaitForAcceptedRegistration);
-                return;
-            }
-
-            await Task.Delay(delay);
-            delay = TimeSpan.FromMilliseconds(Math.Min(delay.TotalMilliseconds * 2, 2000));
-        }
     }
 
     /// <summary>
@@ -558,6 +500,80 @@ public class Projections(
         }
     }
 
+    async Task RegisterAndWaitForApplication(RegisterRequest request)
+    {
+        var projections = _servicesAccessor.Services.Projections;
+        var tracker = (eventStore as EventStore)?.StartupTracker;
+        var epoch = tracker?.ProjectionEpoch;
+        await EventStoreStartupTracker.ObserveProjectionSubmission(tracker, () => projections.Register(request));
+        await WaitForAcceptedRegistration(request.Registrant, tracker, epoch);
+    }
+
+    /// <summary>
+    /// Waits until the kernel has applied what it accepted from this registrant.
+    /// </summary>
+    /// <param name="registrant">The registrant the registration was made as.</param>
+    /// <param name="tracker">Startup tracker, when the client owns the store.</param>
+    /// <param name="epoch">Connection epoch of the original submission.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="ProjectionRegistrationNotApplied">The kernel accepted the registration but could not apply it.</exception>
+    /// <remarks>
+    /// The kernel accepts a registration and answers at once; applying it happens in the background. Waiting here with
+    /// short calls, instead of one long call, is what keeps a busy kernel from timing the client out: the wait is
+    /// bounded and, when it ends, the registration is still the kernel's to apply. A kernel that does not accept
+    /// registrations answers after applying them, and has no status to wait for.
+    /// </remarks>
+    async Task WaitForAcceptedRegistration(string registrant, EventStoreStartupTracker? tracker, long? epoch)
+    {
+        if (string.IsNullOrEmpty(registrant))
+        {
+            return;
+        }
+
+        var delay = TimeSpan.FromMilliseconds(50);
+        var started = TimeProvider.System.GetTimestamp();
+        while (true)
+        {
+            RegistrationStatus status;
+            try
+            {
+                var projections = _servicesAccessor.Services.Projections;
+                var request = new GetRegistrationStatusRequest { EventStore = eventStore.Name, Registrant = registrant };
+                status = await EventStoreStartupTracker.ObserveProjectionReply(
+                    tracker,
+                    () => projections.GetRegistrationStatus(request),
+                    result => result.State == RegistrationState.Applied,
+                    epoch);
+            }
+            catch (RpcException exception) when (exception.StatusCode == StatusCode.Unimplemented)
+            {
+                return;
+            }
+
+            if (status is null)
+            {
+                return;
+            }
+
+            switch (status.State)
+            {
+                case RegistrationState.Applied:
+                    return;
+                case RegistrationState.Failed:
+                    throw new ProjectionRegistrationNotApplied(registrant, status.Failure ?? string.Empty);
+            }
+
+            if (TimeProvider.System.GetElapsedTime(started) > _maxWaitForAcceptedRegistration)
+            {
+                logger.RegistrationStillBeingApplied(registrant, _maxWaitForAcceptedRegistration);
+                return;
+            }
+
+            await Task.Delay(delay);
+            delay = TimeSpan.FromMilliseconds(Math.Min(delay.TotalMilliseconds * 2, 2000));
+        }
+    }
+
     async Task<IProjectionHandler> RegisterExplicit<TReadModel>(IExplicitProjection projection)
     {
         ExplicitProjectionRegistration registration;
@@ -602,7 +618,7 @@ public class Projections(
             // Read models are registered before the projections that maintain them, as the full registration pass does.
             await eventStore.ReadModels.Register<TReadModel>();
             var registrant = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? string.Empty;
-            await _servicesAccessor.Services.Projections.Register(new()
+            await RegisterAndWaitForApplication(new()
             {
                 EventStore = eventStore.Name,
                 Owner = ProjectionOwner.Client,
@@ -612,7 +628,6 @@ public class Projections(
                 ConnectionId = CurrentConnectionId,
                 FullSet = false
             });
-            await WaitForAcceptedRegistration(registrant);
             Registered?.Invoke();
         }
 

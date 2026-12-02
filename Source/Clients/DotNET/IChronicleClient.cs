@@ -62,6 +62,17 @@ public interface IChronicleClient
         throw new NotSupportedException("Per-store registration modes are not supported by this client.");
 
     /// <summary>
+    /// Read an already known store's local startup and projection interaction status without opening it or contacting the kernel.
+    /// </summary>
+    /// <param name="name">Exact event store name.</param>
+    /// <param name="namespace">Exact event store namespace; no namespace is resolved implicitly.</param>
+    /// <param name="registrationMode">Registration mode used when opening the store.</param>
+    /// <returns>An immutable snapshot, or a snapshot with <see cref="EventStoreStartupState.NotStarted"/> for an unknown key.</returns>
+    /// <exception cref="NotSupportedException">The client implementation does not support reading startup status.</exception>
+    EventStoreStartupStatus GetStartupStatus(EventStoreName name, EventStoreNamespaceName @namespace, RegistrationMode registrationMode) =>
+        throw new NotSupportedException("Reading startup status is not supported by this client.");
+
+    /// <summary>
     /// List all the event stores.
     /// </summary>
     /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
