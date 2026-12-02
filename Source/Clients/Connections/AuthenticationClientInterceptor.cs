@@ -96,13 +96,29 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
         }
     }
 
+    /// <summary>
+    /// Reads the access token blocking, as gRPC interceptors are synchronous. A caller on its own scheduler - an Orleans
+    /// grain turn, or anything with a synchronization context - would have the fetch's continuations scheduled back onto
+    /// the thread that is blocked waiting for them, and never complete. Such a caller reads the token from the thread pool.
+    /// </summary>
+    /// <returns>The access token, or null when none is available.</returns>
+    string? ReadAccessToken()
+    {
+        if (SynchronizationContext.Current is null && TaskScheduler.Current == TaskScheduler.Default)
+        {
+            return tokenProvider.GetAccessToken().GetAwaiter().GetResult();
+        }
+
+        return Task.Run(() => tokenProvider.GetAccessToken()).GetAwaiter().GetResult();
+    }
+
     ClientInterceptorContext<TRequest, TResponse> AddAuthorization<TRequest, TResponse>(ClientInterceptorContext<TRequest, TResponse> context)
         where TRequest : class
         where TResponse : class
     {
         try
         {
-            var token = tokenProvider.GetAccessToken().GetAwaiter().GetResult();
+            var token = ReadAccessToken();
             if (string.IsNullOrEmpty(token))
             {
                 logger.NoTokenAvailable(context.Method.FullName);
