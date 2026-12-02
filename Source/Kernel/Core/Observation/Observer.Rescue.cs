@@ -8,6 +8,8 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
+    bool HasPartitionRecoveryPending => Failures.Partitions.Any(partition => !partition.IsQuarantined);
+
     /// <summary>
     /// Recovers an observer that believes it is observing but is no longer on its appended-events queue. The queue
     /// drops subscriptions behind the observer's back when it spills to catch-up under back-pressure; if the spill's
@@ -22,16 +24,19 @@ public partial class Observer
     /// own is normal — a live delivery in flight looks exactly the same — so the queue is asked whether it still
     /// holds the subscription, and only its answer distinguishes a stranded observer from a busy one. That question
     /// comes first because it is the one that rules out the common healthy case, leaving the job scan off the path a
-    /// busy observer takes. Replaying, catching-up, failed-partition and preparing-catch-up observers are already
+    /// busy observer takes. Replaying, catching-up, retrying-partition and preparing-catch-up observers are already
     /// being driven forward and are left alone, and a catch-up job that is preparing or running is never started a
     /// second time.
     /// </remarks>
     async Task CheckStrandedSubscription()
     {
-        if (!await QueueLostSubscription())
+        if (HasPartitionRecoveryPending || !await QueueLostSubscription())
         {
             return;
         }
+
+        // A deferral interleaves with the lookups above and its retry then owns the partition's recovery.
+        if (HasPartitionRecoveryPending) return;
 
         logger.WatchdogRescuingStrandedObserver(State.NextEventSequenceNumber);
         await TransitionTo<Routing>();
@@ -43,7 +48,7 @@ public partial class Observer
     /// </summary>
     /// <returns>True when the observer must be re-routed to get its subscription back; otherwise false.</returns>
     /// <remarks>
-    /// Replaying, catching-up, failed-partition, preparing-catch-up and quarantined observers are already being driven
+    /// Replaying, catching-up, retrying-partition, preparing-catch-up and quarantined observers are already being driven
     /// forward or deliberately stopped, and an observer with a catch-up job preparing or running is re-subscribed when
     /// the job concludes, so none of them counts. The queue is asked first because it rules out the common healthy
     /// case, leaving the job scan off the path a healthy observer takes.
@@ -53,8 +58,7 @@ public partial class Observer
         if (IsQuarantined ||
             State.IsReplaying ||
             State.CatchingUpPartitions.Count > 0 ||
-            _isPreparingCatchup ||
-            Failures.HasFailedPartitions)
+            _isPreparingCatchup)
         {
             return false;
         }

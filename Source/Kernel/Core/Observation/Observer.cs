@@ -524,7 +524,10 @@ public partial class Observer(
         PublishFailedPartitionsGauge();
         await ApplyPendingStartAtTail(storageWasReset);
         await BeginAlertLifecycle();
-        await LeaveQuarantineForSubscription();
+        if (!await LeaveEntryStrandedByFailedSetup())
+        {
+            await LeaveQuarantineForSubscription();
+        }
 
         _subscriptionSetupFailed = true;
         try
@@ -1100,7 +1103,7 @@ public partial class Observer(
                 _subscriptionSetupFailed = true;
                 await TransitionTo<Disconnected>();
             }
-            else if (!automatic)
+            else if (!await LeaveEntryStrandedByFailedSetup() && !automatic)
             {
                 await LeaveQuarantineForSubscription();
             }

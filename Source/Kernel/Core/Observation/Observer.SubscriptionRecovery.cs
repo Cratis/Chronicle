@@ -123,6 +123,27 @@ public partial class Observer
         }
     }
 
+    /// <summary>
+    /// Leaves an in-flight catch-up entry that an earlier subscription setup on this activation failed to complete.
+    /// </summary>
+    /// <returns>True when the observer was disconnected so that setup can recover it; otherwise false.</returns>
+    /// <remarks>
+    /// A failed entry write strands the machine in <see cref="CatchingUpInFlight"/>, which cannot enter itself and
+    /// whose onward transition was dropped. Only the recorded setup failure tells that apart from a healthy entry
+    /// that is still running, so neither the state nor a persisted running state is taken as evidence on its own.
+    /// Progress is kept and no authority to release quarantine is granted.
+    /// </remarks>
+    async Task<bool> LeaveEntryStrandedByFailedSetup()
+    {
+        if (!_subscriptionSetupFailed || _recoveriesInProgress != 0 || IsQuarantined || await GetCurrentState() is not CatchingUpInFlight)
+        {
+            return false;
+        }
+
+        await TransitionTo<Disconnected>();
+        return true;
+    }
+
     async Task RecoverReconciledSubscription(bool allowQuarantinedWebhook)
     {
         // Keep the current state through awaited setup so failure callbacks can still establish quarantine.

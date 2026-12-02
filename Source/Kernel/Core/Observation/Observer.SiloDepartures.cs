@@ -42,7 +42,7 @@ public partial class Observer
             return;
         }
 
-        if (!await QueueLostSubscription())
+        if (Failures.HasFailedPartitions || !await QueueLostSubscription())
         {
             return;
         }
