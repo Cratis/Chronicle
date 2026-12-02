@@ -322,7 +322,6 @@ public class ChronicleClient : IChronicleClient, IDisposable
         }
         _ownedConnectionCancellation?.Dispose();
         _connection.Lifecycle.OnDisconnected -= _globalSeedRegistration.Reset;
-        _eventStores.Clear();
         _connection.Dispose();
     }
 

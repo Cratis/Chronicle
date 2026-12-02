@@ -573,7 +573,6 @@ public partial class EventStore : IEventStore
     {
         if (StartupTracker is not { } tracker) return Preparation.Discover(DiscoverAllLocal);
 
-        Preparation.ThrowIfReentered();
         return tracker.TrackRegistrationPreparation(tracker.ConnectionEpoch, () => Preparation.Discover(DiscoverAllLocal));
     }
 

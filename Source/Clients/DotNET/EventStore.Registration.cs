@@ -68,9 +68,9 @@ public partial class EventStore
             var startupEpoch = 0L;
             if (StartupTracker is { } tracker)
             {
-                var connected = Connection.Lifecycle.IsConnected;
-                startupEpoch = _autoDiscoverAndRegister && connected ? tracker.ConnectionEpoch : _startupAdmissionEpoch;
-                if (connected) BeginStartupAttempt(startupEpoch);
+                // A shared automatic flight can start a pass in a newer epoch before the transport reconnects.
+                startupEpoch = _autoDiscoverAndRegister ? tracker.ConnectionEpoch : _startupAdmissionEpoch;
+                if (Connection.Lifecycle.IsConnected) BeginStartupAttempt(startupEpoch);
             }
 
             return (_disconnectEpoch, startupEpoch);

@@ -177,11 +177,22 @@ internal sealed class EventStoreStartupTracker(TimeProvider timeProvider)
     /// <param name="epoch">Connection epoch that owns the operation.</param>
     /// <param name="prepareAndRegister">Preparation and any registration effects performed under it.</param>
     /// <returns>The operation task.</returns>
-    internal async Task TrackRegistrationPreparation(long epoch, Func<Task> prepareAndRegister)
+    internal Task TrackRegistrationPreparation(long epoch, Func<Task> prepareAndRegister)
     {
-        // Keep calls made by this attempt attributed to its epoch, even if it resumes after a disconnect.
+        // Start the work in this epoch's context without changing the task or turning synchronous throws into faults.
+        var previous = _registrationEpoch.Value;
         _registrationEpoch.Value = epoch;
-        await prepareAndRegister();
+        Task operation;
+        try
+        {
+            operation = prepareAndRegister();
+        }
+        finally
+        {
+            _registrationEpoch.Value = previous;
+        }
+
+        return operation;
     }
 
     /// <summary>Publishes a current local preparation failure attributed to startup.</summary>

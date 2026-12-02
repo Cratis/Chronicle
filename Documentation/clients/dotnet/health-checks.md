@@ -92,20 +92,23 @@ key returns `NotStarted`.
 
 This separate endpoint captures an already constructed `IChronicleClient` named `client` when
 routes are mapped. Open and register your store through your usual startup path, not through
-this endpoint. The example returns 503 while startup is incomplete, projection evidence is
-missing or stale, or an outstanding projection call is taking too long. Otherwise it returns 200.
+this endpoint. The example returns 503 while startup is incomplete or an outstanding projection
+call is taking too long. If you opt in to requiring recent projection evidence, it also returns
+503 when that evidence is missing or stale. Otherwise it returns 200.
 
 ```csharp
 var clock = TimeProvider.System;
-var maxEvidenceAge = TimeSpan.FromMinutes(2);
+// Set to TimeSpan.FromMinutes(2), for example, only if the store sends regular projection traffic.
+TimeSpan? maxEvidenceAge = null;
 var maxCallAge = TimeSpan.FromSeconds(15);
 
 app.MapGet("/ready/orders", () =>
 {
     var status = client.GetStartupStatus("orders", EventStoreNamespaceName.Default, RegistrationMode.Inline);
+    var evidenceMissingOrStale = maxEvidenceAge is { } evidenceAge &&
+        (status.LastSuccessfulProjectionInteraction is not { } lastSuccess || clock.GetUtcNow() - lastSuccess > evidenceAge);
     if (status.State != EventStoreStartupState.Completed ||
-        status.LastSuccessfulProjectionInteraction is not { } lastSuccess ||
-        clock.GetUtcNow() - lastSuccess > maxEvidenceAge ||
+        evidenceMissingOrStale ||
         (status.OldestOutstandingProjectionCallAge is { } callAge && callAge > maxCallAge))
     {
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -118,9 +121,11 @@ app.MapGet("/ready/orders", () =>
 Choose thresholds and evidence requirements for the traffic your application actually sends.
 An idle but healthy store may have no recent evidence. With `EventTypesOnly` or `AtDeployment`,
 the client may never send a projection RPC. An absent call age means nothing is in flight;
-a zero age means a call just started.
+a zero age means a call just started. If a call never finishes, its age keeps growing across
+reconnects. Once it exceeds the threshold, this endpoint keeps returning 503 until the call
+finishes, whether by a reply, a failure, or cancellation.
 
-Unlike the built-in check, this endpoint requires recent evidence from existing projection
+Unlike the built-in check, this endpoint can require recent evidence from existing projection
 traffic. The timestamp records confirmed application or a successful projection definition or
 state reply, not queue acceptance. These are observations about earlier replies on the current
 connection, not proof that the projection manager is healthy now or that any projection has
