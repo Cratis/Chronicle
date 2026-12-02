@@ -728,7 +728,7 @@ public class Projection(
             }
 
             logger.ObserverNeverResubscribed(key.ProjectionId, @namespace);
-            await AddReplayRecommendation(key, @namespace, State);
+            await AddReplayRecommendationAfterSubscriptionTimeout(key, @namespace, State);
             return;
         }
 
@@ -750,6 +750,40 @@ public class Projection(
         return expected.SetEquals(subscribed);
     }
 
+    async Task AddReplayRecommendationAfterSubscriptionTimeout(
+        ProjectionKey key,
+        EventStoreNamespaceName @namespace,
+        ProjectionDefinition currentDefinition)
+    {
+        try
+        {
+            var readModelDefinition = await GetReadModelForReplayRecommendation(key, @namespace, currentDefinition.ReadModel);
+            await AddReplayRecommendation(key, @namespace, currentDefinition, readModelDefinition, refusal: null);
+        }
+        catch (Exception exception)
+        {
+            logger.FailedToCompleteReplayRecommendation(key.ProjectionId, key.EventStore, @namespace, exception);
+            throw;
+        }
+    }
+
+    async Task<ReadModelDefinition> GetReadModelForReplayRecommendation(
+        ProjectionKey key,
+        EventStoreNamespaceName @namespace,
+        ReadModelIdentifier readModel)
+    {
+        var readModelDefinitions = storage.GetEventStore(key.EventStore).ReadModels;
+        try
+        {
+            return await readModelDefinitions.Get(readModel);
+        }
+        catch (TimeoutException exception)
+        {
+            logger.RetryingReplayRecommendationReadModelLookup(key.ProjectionId, key.EventStore, @namespace, exception);
+            return await readModelDefinitions.Get(readModel);
+        }
+    }
+
     async Task AddReplayRecommendation(
         ProjectionKey key,
         EventStoreNamespaceName @namespace,
@@ -758,6 +792,16 @@ public class Projection(
     {
         var readModelDefinitions = storage.GetEventStore(key.EventStore).ReadModels;
         var readModelDefinition = await readModelDefinitions.Get(currentDefinition.ReadModel);
+        await AddReplayRecommendation(key, @namespace, currentDefinition, readModelDefinition, refusal);
+    }
+
+    async Task AddReplayRecommendation(
+        ProjectionKey key,
+        EventStoreNamespaceName @namespace,
+        ProjectionDefinition currentDefinition,
+        ReadModelDefinition readModelDefinition,
+        string? refusal)
+    {
         var readModelMigrationRecommendation = ProjectionReplayRecommendationEvaluator.GetReadModelMigrationRecommendation(readModelDefinition);
 
         (string Description, ReplayCandidateReason Reason) replayRecommendation = readModelMigrationRecommendation switch
