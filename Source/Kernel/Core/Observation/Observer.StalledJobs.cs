@@ -45,16 +45,22 @@ public partial class Observer
             var owned = jobs.Where(_ => IsResumableObserverJob(_, now));
             foreach (var id in _stalledJobs.Find(owned, now))
             {
-                logger.ResumingStalledObserverJob(id);
+                var job = jobs.FirstOrDefault(job => job.Id == id);
+                var jobType = job?.Type ?? new JobType("unknown");
+                var progress = job?.Progress;
+                var concludedSteps = progress is null
+                    ? (int?)null
+                    : progress.SuccessfulSteps + progress.FailedSteps + progress.StoppedSteps + progress.UnreachableSteps;
+                logger.ResumingStalledObserverJob(id, jobType, _observerId, _observerKey.EventStore, _observerKey.Namespace, _observerKey.EventSequenceId, concludedSteps, progress?.TotalSteps);
 
                 // The replay resume hook calls back into this observer (GetState/Replay), so awaiting it here would
                 // deadlock the non-reentrant grain. The continuation runs on the activation scheduler.
-                _ = ResumeStalledJob(id);
+                _ = ResumeStalledJob(id, jobType);
             }
         }
         catch (Exception exception)
         {
-            logger.FindingStalledObserverJobsFailed(exception);
+            logger.FindingStalledObserverJobsFailed(_observerId, _observerKey.EventStore, _observerKey.Namespace, _observerKey.EventSequenceId, exception);
         }
     }
 
@@ -64,7 +70,7 @@ public partial class Observer
         !JobLiveness.HasConcludedAllStepsLongAgo(job, now) &&
         (job.Request is not ReplayObserverRequest || State.RunningState == ObserverRunningState.Replaying);
 
-    async Task ResumeStalledJob(JobId id)
+    async Task ResumeStalledJob(JobId id, JobType jobType)
     {
         try
         {
@@ -73,7 +79,7 @@ public partial class Observer
             {
                 if (success == ResumeJobSuccess.JobIsNotRunning)
                 {
-                    logger.StalledObserverJobNoLongerRunning(id);
+                    logger.StalledObserverJobNoLongerRunning(id, jobType, _observerId, _observerKey.EventStore, _observerKey.Namespace, _observerKey.EventSequenceId);
                 }
 
                 return;
@@ -81,7 +87,7 @@ public partial class Observer
 
             if (result.TryGetError(out var error) && error.Value is CannotResumeJobError.Unknown)
             {
-                logger.ResumingStalledObserverJobWillRetry(id);
+                logger.ResumingStalledObserverJobWillRetry(id, jobType, _observerId, _observerKey.EventStore, _observerKey.Namespace, _observerKey.EventSequenceId);
                 _stalledJobs.RetryOnNextTick(id);
                 return;
             }
@@ -91,16 +97,16 @@ public partial class Observer
                 // The job reads as running but all that is left of it is stopped steps (a shutdown cancelled them before the job
                 // recorded it). Automatic resume only restarts scheduled or running steps, so this job can never run again, yet it
                 // still counts as live and keeps the observer from replaying: stop it, and the watchdog starts a fresh one.
-                logger.StoppingObserverJobThatCannotBeResumed(id);
+                logger.StoppingObserverJobThatCannotBeResumed(id, jobType, _observerId, _observerKey.EventStore, _observerKey.Namespace, _observerKey.EventSequenceId);
                 await _jobsManager.Stop(id);
                 return;
             }
 
-            logger.StalledObserverJobNotResumed(id, error?.Value.ToString() ?? "unknown");
+            logger.StalledObserverJobNotResumed(id, jobType, _observerId, _observerKey.EventStore, _observerKey.Namespace, _observerKey.EventSequenceId, error?.Value.ToString() ?? "unknown");
         }
         catch (Exception exception)
         {
-            logger.ResumingStalledObserverJobFailed(id, exception);
+            logger.ResumingStalledObserverJobFailed(id, jobType, _observerId, _observerKey.EventStore, _observerKey.Namespace, _observerKey.EventSequenceId, exception);
             _stalledJobs.RetryOnNextTick(id);
         }
     }
