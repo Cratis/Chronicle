@@ -18,6 +18,26 @@ public partial class ProjectionsManager
     /// <inheritdoc/>
     public Task EnsureSubscribedIn(EventStoreNamespaceName @namespace) => SubscribeInNamespace(@namespace);
 
+    /// <summary>
+    /// Whether the observer has the event types of the definition a registration subscribed it with. An observer
+    /// can be established with the subscription it made for the definition the registration replaced, and that one
+    /// must not end what the registration owes. Compared by id, as the observer is subscribed with the generations
+    /// the delivery of the definition asks for.
+    /// </summary>
+    /// <param name="observer">The observer that was subscribed.</param>
+    /// <param name="definition">The definition it was subscribed for.</param>
+    /// <param name="projection">The projection built from the definition.</param>
+    /// <param name="owed">Whether the subscription is one a registration owes; any other is not asked about.</param>
+    /// <returns>True when the observer has the event types, or the subscription is not one a registration owes.</returns>
+    static async Task<bool> HasTheEventTypesOwed(IObserver observer, ProjectionDefinition definition, Engine.IProjection projection, bool owed)
+    {
+        if (!owed || definition.SubscribesToAllEvents) return true;
+
+        // An observer that cannot say is not held back: only a subscription known to be another one is.
+        var subscribed = await observer.GetEventTypes();
+        return subscribed?.Ids.SetEquals(projection.EventTypes.Select(eventType => eventType.Id)) != false;
+    }
+
     Task SubscribeInNamespace(EventStoreNamespaceName @namespace, bool reconcile = true)
     {
         // A fresh pass (namespace added, activation) subscribes even quarantined observers, which a reconciling
@@ -90,13 +110,19 @@ public partial class ProjectionsManager
 
                 // An observer released while dormant is subscribed: its durable subscription and its queue entry hold the
                 // subscription, and asking it would wake it. Starting, a silo leaving and the timers all pass here.
-                if (await IsHeldByDurableSubscription(definition, @namespace))
+                var pair = (definition.Identifier, @namespace);
+                var owed = _owedResubscribe.ContainsKey(pair);
+                if (!owed && await IsHeldByDurableSubscription(definition, @namespace))
                 {
                     _subscribed.TryAdd((definition.Identifier, @namespace), default);
                     return;
                 }
 
-                if (reconcile && await observer.IsSubscriptionEstablished())
+                // What a registration still owes is not settled by an established subscription: an observer of a changed
+                // definition has the one it made with the previous definition, without the event types added since.
+                // Only pairs a registration left behind pay for it; everything else keeps the single cheap question.
+                var revive = _pendingRevival.ContainsKey(pair);
+                if (reconcile && !revive && !owed && await observer.IsSubscriptionEstablished())
                 {
                     _subscribed.TryAdd((definition.Identifier, @namespace), default);
                     return;
@@ -107,7 +133,6 @@ public partial class ProjectionsManager
 
                 // A retired observer is left retired - unless a registration meant to revive it and ran out of
                 // subscribe budget before it got there.
-                var revive = _pendingRevival.ContainsKey((definition.Identifier, @namespace));
                 if ((state.AlertDisposition == AlertDisposition.Retired && !revive) || (reconcile && state.RunningState == ObserverRunningState.Quarantined))
                 {
                     _subscribed.TryAdd((definition.Identifier, @namespace), default);
@@ -170,7 +195,9 @@ public partial class ProjectionsManager
 
                 await SetProjectionDefinition(definition);
 
-                // Reviving takes a fresh subscription: a reconciling one cannot end a retirement.
+                // Reviving takes a fresh subscription: a reconciling one cannot end a retirement. Nothing else does: an
+                // observer that may have the event types of a replaced definition gets the current ones by reconciling,
+                // which leaves it retired or quarantined should it have become so since its state was read.
                 var revive = _pendingRevival.ContainsKey((definition.Identifier, @namespace));
                 await SubscribeIfNotSubscribed(definition, readModel, @namespace, reactivateRetired: revive, reconcile: reconcile && !revive);
                 var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(definition.Identifier, _eventStoreName, @namespace, definition.EventSequenceId));
@@ -236,7 +263,11 @@ public partial class ProjectionsManager
         // After a silo departure the cache cannot be trusted: a pass that started before it can have re-added entries.
         var reconcileAll = _reconcileAllNamespaces;
         _reconcileAllNamespaces = false;
-        var missingNamespaces = namespaces.Where(namespaceName => reconcileAll ||
+
+        // A pair a registration still owes is repaired even when it is cached: a pass that began before the
+        // registration can have cached the subscription made with the definition it replaced.
+        var owedNamespaces = _pendingRevival.Keys.Concat(_owedResubscribe.Keys).Select(pair => pair.Namespace).ToHashSet();
+        var missingNamespaces = namespaces.Where(namespaceName => reconcileAll || owedNamespaces.Contains(namespaceName) ||
             activeDefinitions.Any(definition => !_subscribed.ContainsKey((definition.Identifier, namespaceName))));
         await Task.WhenAll(missingNamespaces.Select(async namespaceName =>
         {
@@ -254,6 +285,16 @@ public partial class ProjectionsManager
 
     bool IsCurrentActiveDefinition(ProjectionDefinition definition) =>
         !definition.UsesUnsupportedEventSequence() && !_removingProjections.Contains(definition.Identifier) && definition.IsActive && State.Projections.Contains(definition) && !IsBeingReplaced(definition);
+
+    /// <summary>
+    /// Whether the definition is the one to subscribe observers with: the one a registration in progress brings, or
+    /// otherwise the registered one. Any other was replaced, and subscribing it would undo what replaced it.
+    /// </summary>
+    /// <param name="definition">The definition a subscription was started for.</param>
+    /// <returns>True when observers are to be subscribed with it.</returns>
+    bool IsTheDefinitionToSubscribe(ProjectionDefinition definition) =>
+        (_registeringDefinitions.TryGetValue(definition.Identifier, out var registering) && registering == definition) ||
+        IsCurrentActiveDefinition(definition);
 
     bool IsBeingReplaced(ProjectionDefinition definition)
     {
@@ -293,6 +334,11 @@ public partial class ProjectionsManager
         foreach (var pair in _pendingRevival.Keys.Where(pair => pair.Projection == identifier))
         {
             _pendingRevival.TryRemove(pair, out _);
+        }
+
+        foreach (var pair in _owedResubscribe.Keys.Where(pair => pair.Projection == identifier))
+        {
+            _owedResubscribe.TryRemove(pair, out _);
         }
     }
 }

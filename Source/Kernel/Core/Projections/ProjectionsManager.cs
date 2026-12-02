@@ -118,6 +118,13 @@ public partial class ProjectionsManager(
     readonly ConcurrentDictionary<(ProjectionId Projection, EventStoreNamespaceName Namespace), byte> _pendingRevival = new();
 
     /// <summary>
+    /// The definition x namespace pairs whose observer may have been left with the event types of a definition that
+    /// was replaced while it subscribed. The repair pass subscribes them afresh instead of trusting an established
+    /// subscription. Unlike <see cref="_pendingRevival"/> it carries no permission to revive a retired observer.
+    /// </summary>
+    readonly ConcurrentDictionary<(ProjectionId Projection, EventStoreNamespaceName Namespace), byte> _owedResubscribe = new();
+
+    /// <summary>
     /// An activation-local hint, never proof that the observer still has its subscription.
     /// </summary>
     readonly ConcurrentDictionary<(ProjectionId Projection, EventStoreNamespaceName Namespace), byte> _subscribed = new();
@@ -717,10 +724,12 @@ public partial class ProjectionsManager(
             {
                 var state = await observer.GetState();
                 if (state.AlertDisposition == AlertDisposition.Retired || state.RunningState == ObserverRunningState.Quarantined) return;
-
-                // Namespace reconciliation interleaves with registration and retirement; do not subscribe a stale snapshot.
-                if (!IsCurrentActiveDefinition(definition)) return;
             }
+
+            // Subscribing interleaves with registration and retirement, and waiting for admission and building the
+            // projection can outlast both. A definition replaced meanwhile must not subscribe: its event types would
+            // replace those of the one that replaced it. What is owed stays owed, for the current definition to settle.
+            if (!IsTheDefinitionToSubscribe(definition)) return;
 
             // The subscriber type is how the observer learns whether the projection's partitions may be spread across
             // the silos of a cluster. A projection that can collapse several event sources onto one read model
@@ -731,10 +740,23 @@ public partial class ProjectionsManager(
 
             // Only on success - a pair left out here is one the next registration reconciles. Concurrent
             // because the fan-out subscribes definitions and namespaces in parallel.
-            if (await observer.IsSubscriptionEstablished())
+            // Every question is asked before the definition is checked a last time: it can be replaced while any of them
+            // is awaited, and nothing may be awaited between that check and what is recorded from it.
+            var established = await observer.IsSubscriptionEstablished();
+            var settled = established && await HasTheEventTypesOwed(observer, definition, projection, owed: reactivateRetired || _owedResubscribe.ContainsKey(pair));
+            if (!IsTheDefinitionToSubscribe(definition))
+            {
+                // Replaced while the observer was subscribing, which can leave it with the event types of this
+                // definition whatever the one that replaced it did. Only that one settles the pair, afresh.
+                _subscribed.TryRemove(pair, out _);
+                if (established) _owedResubscribe.TryAdd(pair, default);
+                ScheduleResubscribeProjectionsThatAreNotSubscribed();
+            }
+            else if (settled)
             {
                 _subscribed.TryAdd(pair, default);
                 _pendingRevival.TryRemove(pair, out _);
+                _owedResubscribe.TryRemove(pair, out _);
             }
             else
             {
