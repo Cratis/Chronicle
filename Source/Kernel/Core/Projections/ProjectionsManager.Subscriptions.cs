@@ -195,11 +195,11 @@ public partial class ProjectionsManager
 
                 await SetProjectionDefinition(definition);
 
-                // Reviving takes a fresh subscription: a reconciling one cannot end a retirement. So does an observer
-                // that may have the event types of a replaced definition, though that one leaves a retired observer retired.
+                // Reviving takes a fresh subscription: a reconciling one cannot end a retirement. Nothing else does: an
+                // observer that may have the event types of a replaced definition gets the current ones by reconciling,
+                // which leaves it retired or quarantined should it have become so since its state was read.
                 var revive = _pendingRevival.ContainsKey((definition.Identifier, @namespace));
-                var fresh = revive || _owedResubscribe.ContainsKey((definition.Identifier, @namespace));
-                await SubscribeIfNotSubscribed(definition, readModel, @namespace, reactivateRetired: revive, reconcile: reconcile && !fresh);
+                await SubscribeIfNotSubscribed(definition, readModel, @namespace, reactivateRetired: revive, reconcile: reconcile && !revive);
                 var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(definition.Identifier, _eventStoreName, @namespace, definition.EventSequenceId));
                 if (!await observer.IsSubscriptionEstablished())
                 {
