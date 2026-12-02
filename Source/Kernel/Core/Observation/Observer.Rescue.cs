@@ -8,6 +8,8 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
+    bool HasPartitionRecoveryPending => Failures.Partitions.Any(partition => !partition.IsQuarantined);
+
     /// <summary>
     /// Recovers an observer that believes it is observing but is no longer on its appended-events queue. The queue
     /// drops subscriptions behind the observer's back when it spills to catch-up under back-pressure; if the spill's
@@ -26,8 +28,6 @@ public partial class Observer
     /// being driven forward and are left alone, and a catch-up job that is preparing or running is never started a
     /// second time.
     /// </remarks>
-    bool HasPartitionRecoveryPending => Failures.Partitions.Any(partition => !partition.IsQuarantined);
-
     async Task CheckStrandedSubscription()
     {
         if (HasPartitionRecoveryPending || !await QueueLostSubscription())
