@@ -94,7 +94,11 @@ public sealed partial class DecisionReads
         var context = CallContext.Default;
         var readModels = await services.ReadModels.GetDefinitions(new() { EventStore = _eventStore.Name }, context);
         var matches = readModels.ReadModels.Where(_ => _.Type.Identifier == type.GetReadModelIdentifier()).ToArray();
-        var definitions = await services.Projections.GetAllDefinitions(new() { EventStore = _eventStore.Name }, context);
+        var projectionsService = services.Projections;
+        var tracker = (_eventStore as EventStore)?.StartupTracker;
+        var definitions = await EventStoreStartupTracker.ObserveProjectionReply(
+            tracker,
+            () => projectionsService.GetAllDefinitions(new() { EventStore = _eventStore.Name }, context));
         var projections = definitions.Where(_ => _.Identifier == client.Identifier).ToArray();
         if (matches.Length == 0 || projections.Length == 0)
         {
