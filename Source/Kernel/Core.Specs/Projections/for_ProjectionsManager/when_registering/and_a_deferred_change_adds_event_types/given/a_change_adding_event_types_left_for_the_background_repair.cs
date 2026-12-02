@@ -26,6 +26,7 @@ public class a_change_adding_event_types_left_for_the_background_repair : for_Pr
     protected ProjectionDefinition _incoming;
     protected EventTypeSet _subscribedEventTypes = EventTypeSet.From(_previousEventTypes);
     protected int _subscribes;
+    bool _spendBudget = true;
 
     /// <summary>
     /// Gets a value indicating whether the observer takes the event types it is subscribed with.
@@ -51,12 +52,11 @@ public class a_change_adding_event_types_left_for_the_background_repair : for_Pr
                 : ProjectionDefinitionCompareResult.Same);
 
         // The budget is already spent by the time the fan-out of the first registration looks at it.
-        var budgetSpent = false;
         _readModelsManager.GetDefinitions().Returns(_ =>
         {
-            if (!budgetSpent)
+            if (_spendBudget)
             {
-                budgetSpent = true;
+                _spendBudget = false;
                 _clock.Advance(ProjectionsManager.RegistrationSubscribeBudget + TimeSpan.FromSeconds(1));
             }
 
@@ -76,6 +76,11 @@ public class a_change_adding_event_types_left_for_the_background_repair : for_Pr
             .ReturnsForAnyArgs(call => Subscribed(call.ArgAt<EventTypeSet>(1)));
         _observersByKey[new ObserverKey(_incoming.Identifier, EventStore, EventStoreNamespaceName.Default, _incoming.EventSequenceId).ToString()] = _observer;
     }
+
+    /// <summary>
+    /// Leaves the next registration without subscribe budget, as the first one is.
+    /// </summary>
+    protected void SpendTheBudgetOfTheNextRegistration() => _spendBudget = true;
 
     Task Subscribed(EventTypeSet eventTypes)
     {

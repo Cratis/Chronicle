@@ -717,10 +717,12 @@ public partial class ProjectionsManager(
             {
                 var state = await observer.GetState();
                 if (state.AlertDisposition == AlertDisposition.Retired || state.RunningState == ObserverRunningState.Quarantined) return;
-
-                // Namespace reconciliation interleaves with registration and retirement; do not subscribe a stale snapshot.
-                if (!IsCurrentActiveDefinition(definition)) return;
             }
+
+            // Subscribing interleaves with registration and retirement, and waiting for admission and building the
+            // projection can outlast both. A definition replaced meanwhile must not subscribe: its event types would
+            // replace those of the one that replaced it. What is owed stays owed, for the current definition to settle.
+            if (!IsTheDefinitionToSubscribe(definition)) return;
 
             // The subscriber type is how the observer learns whether the projection's partitions may be spread across
             // the silos of a cluster. A projection that can collapse several event sources onto one read model
@@ -731,7 +733,16 @@ public partial class ProjectionsManager(
 
             // Only on success - a pair left out here is one the next registration reconciles. Concurrent
             // because the fan-out subscribes definitions and namespaces in parallel.
-            if (await observer.IsSubscriptionEstablished() && await HasTheEventTypesOwed(observer, definition, projection, owed: reactivateRetired))
+            var established = await observer.IsSubscriptionEstablished();
+            if (!IsTheDefinitionToSubscribe(definition))
+            {
+                // Replaced while the observer was subscribing, which can leave it with the event types of this
+                // definition whatever the one that replaced it did. Only that one settles the pair.
+                _subscribed.TryRemove(pair, out _);
+                if (established) _pendingRevival.TryAdd(pair, default);
+                ScheduleResubscribeProjectionsThatAreNotSubscribed();
+            }
+            else if (established && await HasTheEventTypesOwed(observer, definition, projection, owed: reactivateRetired))
             {
                 _subscribed.TryAdd(pair, default);
                 _pendingRevival.TryRemove(pair, out _);

@@ -282,6 +282,16 @@ public partial class ProjectionsManager
     bool IsCurrentActiveDefinition(ProjectionDefinition definition) =>
         !definition.UsesUnsupportedEventSequence() && !_removingProjections.Contains(definition.Identifier) && definition.IsActive && State.Projections.Contains(definition) && !IsBeingReplaced(definition);
 
+    /// <summary>
+    /// Whether the definition is the one to subscribe observers with: the one a registration in progress brings, or
+    /// otherwise the registered one. Any other was replaced, and subscribing it would undo what replaced it.
+    /// </summary>
+    /// <param name="definition">The definition a subscription was started for.</param>
+    /// <returns>True when observers are to be subscribed with it.</returns>
+    bool IsTheDefinitionToSubscribe(ProjectionDefinition definition) =>
+        (_registeringDefinitions.TryGetValue(definition.Identifier, out var registering) && registering == definition) ||
+        IsCurrentActiveDefinition(definition);
+
     bool IsBeingReplaced(ProjectionDefinition definition)
     {
         var replaced = _registeringDefinitions.TryGetValue(definition.Identifier, out var registering) && registering != definition;
