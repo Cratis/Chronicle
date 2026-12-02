@@ -20,7 +20,9 @@ public class after_a_prolonged_outage_of_all_endpoints : given.a_connection_with
         _streams[_b] = () => Observable.Throw<ConnectionKeepAlive>(Unavailable());
         session.OnCompleted();
 
-        for (var attempt = 0; attempt < 4; attempt++)
+        _time.Advance(TimeSpan.FromMinutes(5));
+        await AdvanceWatchdogThroughFirstReconnectAttempt();
+        for (var attempt = 1; attempt < 4; attempt++)
         {
             _time.Advance(TimeSpan.FromMinutes(5));
             await TickWatchdog();

@@ -21,6 +21,7 @@ public class after_repeated_handshake_timeouts : given.a_connection_with_several
         // The server stops answering the handshake: every attempt runs out of its time.
         _streams[_a] = Observable.Never<ConnectionKeepAlive>;
         session.OnCompleted();
+        await ReleaseWatchdogDelay(); // Release the poll; the initial jittered wait still gates the first attempt.
         for (var failures = 1; failures <= 3; failures++)
         {
             var timerCreated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -31,6 +31,5 @@ public class and_reconnect_fails_then_succeeds : given.a_connection_watchdog
 
     [Fact] void should_retry_until_reconnected() => _reconnectCalls.ShouldEqual(3);
     [Fact] void should_notify_session_dropped_once() => _sessionDroppedCalls.ShouldEqual(1);
-    [Fact] void should_back_off_one_second_after_first_failure() => _delays[1].ShouldEqual(1000);
-    [Fact] void should_back_off_two_seconds_after_second_failure() => _delays[2].ShouldEqual(2000);
+    [Fact] void should_poll_then_wait_for_initial_jitter_then_back_off_after_each_failure() => _delays.Take(4).ShouldEqual([1000, 500, 750, 1500]);
 }

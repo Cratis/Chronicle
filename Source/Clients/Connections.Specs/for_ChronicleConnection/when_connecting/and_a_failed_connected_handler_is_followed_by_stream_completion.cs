@@ -33,7 +33,7 @@ public class and_a_failed_connected_handler_is_followed_by_stream_completion : g
         _streams[_a] = () => ++streams == 1 ? Observable.Return(new ConnectionKeepAlive()).Concat(first) : Healthy();
         _error = await Catch.Exception(() => StartConnecting().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System));
         first.OnCompleted();
-        await TickWatchdog();
+        await AdvanceWatchdogThroughFirstReconnectAttempt();
     }
 
     [Fact] void should_surface_the_original_handler_failure() => _error.ShouldBeSame(_failure);
