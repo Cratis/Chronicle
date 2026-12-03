@@ -13,13 +13,22 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_writing_state;
 [PerFactSpecificationLifecycle]
 public class and_recording_save_causes : given.an_observer_with_a_page_subscriber
 {
+    readonly given.observer_state_write_measurements _measurements = new();
+
     public and_recording_save_causes() => _silo.Options.StorageFactory = type => type == typeof(ObserverState)
-        ? new given.provider_backed_observer_state_storage(new ObserverStateGrainStorageProvider(_storage, NullLogger<ObserverStateGrainStorageProvider>.Instance), _observerKey)
+        ? new given.provider_backed_observer_state_storage(
+            new ObserverStateGrainStorageProvider(
+                _storage,
+                NullLogger<ObserverStateGrainStorageProvider>.Instance,
+                _measurements.CreateMetricSet()),
+            _observerKey)
         : null!;
 
     protected override Observers CreateObserversConfig() => new() { WriteCoalescingInterval = 0, StatePersistenceBatchInterval = 2 };
 
     void Establish() => _eventSequence.GetTailSequenceNumber().Returns(EventSequenceNumber.Unavailable);
+
+    void Destroy() => _measurements.Dispose();
 
     [Theory]
     [InlineData("threshold")]
@@ -27,8 +36,7 @@ public class and_recording_save_causes : given.an_observer_with_a_page_subscribe
     [InlineData("deactivation")]
     public async Task should_count_debounced_progress_when_saved(string trigger)
     {
-        using var measurements = new given.observer_state_write_measurements();
-        await measurements.Capture(async () =>
+        await _measurements.Capture(async () =>
         {
             await _observer.Handle("A", [AppendedEvent.EmptyWithEventSequenceNumber(10UL)]);
             switch (trigger)
@@ -45,7 +53,7 @@ public class and_recording_save_causes : given.an_observer_with_a_page_subscribe
             }
         });
 
-        measurements.SnapshotCauses.ShouldEqual<string>("debounced_progress");
+        _measurements.SnapshotCauses.ShouldEqual<string>("debounced_progress");
     }
 
     [Theory]
@@ -61,13 +69,12 @@ public class and_recording_save_causes : given.an_observer_with_a_page_subscribe
             }));
         _subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
             .Returns(ObserverSubscriberResult.Ok(10UL));
-        using var measurements = new given.observer_state_write_measurements();
 
-        await measurements.Capture(() => page
+        await _measurements.Capture(() => page
             ? _observer.HandlePage([new((Key)"A", [EventAt(10UL)]), new((Key)"B", [EventAt(11UL)])])
             : _observer.Handle("A", [EventAt(10UL)]));
 
-        measurements.SnapshotCauses.ShouldEqual<string>(page
+        _measurements.SnapshotCauses.ShouldEqual<string>(page
             ? new[] { "in_flight_marker", "in_flight_marker", "after_handling", "in_flight_marker", "after_handling" }
             : new[] { "in_flight_marker", "after_handling" });
     }
@@ -75,10 +82,9 @@ public class and_recording_save_causes : given.an_observer_with_a_page_subscribe
     [Fact]
     public async Task should_count_an_untagged_save_as_other()
     {
-        using var measurements = new given.observer_state_write_measurements();
-        await measurements.Capture(() => _observer.SetHandledStats(10UL));
+        await _measurements.Capture(() => _observer.SetHandledStats(10UL));
 
-        measurements.SnapshotCauses.ShouldEqual<string>("other");
+        _measurements.SnapshotCauses.ShouldEqual<string>("other");
     }
 
     [Fact]
@@ -89,9 +95,8 @@ public class and_recording_save_causes : given.an_observer_with_a_page_subscribe
             _observer.Dispose();
             return true;
         });
-        using var measurements = new given.observer_state_write_measurements();
-        await measurements.Capture(() => _observer.SetHandledStats(10UL));
+        await _measurements.Capture(() => _observer.SetHandledStats(10UL));
 
-        measurements.SnapshotCauses.ShouldEqual<string>("other");
+        _measurements.SnapshotCauses.ShouldEqual<string>("other");
     }
 }

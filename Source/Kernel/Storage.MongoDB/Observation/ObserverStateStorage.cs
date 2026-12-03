@@ -1,10 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Diagnostics.Metrics;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
-using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
@@ -20,10 +18,17 @@ namespace Cratis.Chronicle.Storage.MongoDB.Observation;
 /// <param name="namespaceDatabase"><see cref="IEventStoreNamespaceDatabase"/>.</param>
 public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase) : IObserverStateStorage
 {
-    static readonly Lazy<Counter<long>> _directWrites = new(() => new Meter(WellKnown.MeterName).CreateCounter<long>(
-        WellKnownMetricNames.ObserverStateDirectWrites,
-        WellKnownMetricNames.ObserverStateDirectWritesUnit,
-        "Number of direct MongoDB updates to observer state that matched a document"));
+    readonly Lazy<MetricInstrument<long, CounterMetricRecorder<long>>>? _directWrites;
+
+    /// <summary>Initializes storage that records direct observer state updates.</summary>
+    /// <param name="namespaceDatabase">The namespace database.</param>
+    /// <param name="metrics">The shared Chronicle metric set.</param>
+    internal ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase, MetricSet metrics)
+        : this(namespaceDatabase) => _directWrites = new(() => metrics.Counter<long>(
+            WellKnownMetricNames.ObserverStateDirectWrites,
+            WellKnownMetricNames.ObserverStateDirectWritesUnit,
+            "Number of direct MongoDB updates to observer state that matched a document",
+            WellKnownTelemetryAttributes.ObserverStateWriteKind));
 
     IMongoCollection<ObserverState> _collection => namespaceDatabase.GetObserverStateCollection();
 
@@ -254,13 +259,13 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
         await _collection.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = true });
     }
 
-    static void RecordDirectWrite(UpdateResult result, string kind)
+    void RecordDirectWrite(UpdateResult result, string kind)
     {
         try
         {
             if (result.IsAcknowledged && result.MatchedCount > 0)
             {
-                _directWrites.Value.Add(1, new KeyValuePair<string, object?>("kind", kind));
+                _directWrites?.Value.Record(1, kind);
             }
         }
         catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))

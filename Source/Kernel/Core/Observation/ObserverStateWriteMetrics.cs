@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Diagnostics.Metrics;
-using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Diagnostics;
 
 namespace Cratis.Chronicle.Observation;
@@ -10,13 +8,15 @@ namespace Cratis.Chronicle.Observation;
 /// <summary>
 /// Records successful observer snapshots by the local operation that triggered the save.
 /// </summary>
-internal static class ObserverStateWriteMetrics
+/// <param name="metrics">The metric set for observer snapshot saves.</param>
+internal sealed class ObserverStateWriteMetrics(MetricSet metrics)
 {
-    static readonly Lazy<Counter<long>> _writes = new(() => new Meter(WellKnown.MeterName).CreateCounter<long>(
+    static readonly AsyncLocal<ObserverStateWriteCause> _cause = new();
+    readonly Lazy<MetricInstrument<long, CounterMetricRecorder<long>>> _writes = new(() => metrics.Counter<long>(
         WellKnownMetricNames.ObserverStateWrites,
         WellKnownMetricNames.ObserverStateWritesUnit,
-        "Number of successful observer state snapshot saves"));
-    static readonly AsyncLocal<ObserverStateWriteCause> _cause = new();
+        "Number of successful observer state snapshot saves",
+        WellKnownTelemetryAttributes.ObserverStateWriteCause));
 
     /// <summary>
     /// Carries the cause through Orleans' in-process storage call without exporting it to other grain calls.
@@ -41,7 +41,7 @@ internal static class ObserverStateWriteMetrics
     /// <summary>
     /// Records a successful snapshot save in the current async scope.
     /// </summary>
-    internal static void RecordSave()
+    internal void RecordSave()
     {
         var cause = _cause.Value switch
         {
@@ -52,7 +52,7 @@ internal static class ObserverStateWriteMetrics
         };
         try
         {
-            _writes.Value.Add(1, new KeyValuePair<string, object?>("cause", cause));
+            _writes.Value.Record(1, cause);
         }
         catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
         {

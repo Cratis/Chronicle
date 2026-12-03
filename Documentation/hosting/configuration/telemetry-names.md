@@ -38,6 +38,8 @@ Every convention suffix in this table has the prefix `cratis.chronicle.`. Legacy
 | `observer.zero_work_catch_ups` | `{catch_up}` | `chronicle-observer-zero-work-catch-ups` |
 | `observer.catch_up_deferrals` | `{catch_up}` | `chronicle-observer-catch-up-deferrals` |
 | `observer.claim_divergences` | `{divergence}` | `chronicle-observer-claim-divergences` |
+| `observer.state_writes` | `{write}` | `chronicle-observer-state-writes` |
+| `observer.state_direct_writes` | `{write}` | `chronicle-observer-state-direct-writes` |
 | `observer.dormant_releases` | `{observer}` | `chronicle-observer-dormant-releases` |
 | `observer.dormant_wakes` | `{wake}` | `chronicle-observer-dormant-wakes` |
 | `observer.dormant_wakes_delayed` | `{wake}` | `chronicle-observer-dormant-wakes-delayed` |
@@ -88,6 +90,21 @@ Every convention suffix in this table has the prefix `cratis.chronicle.`. Legacy
 
 The meter is `Cratis.Chronicle`, except for the two composite-key instruments, which use `Cratis.Chronicle.Storage.Sql.CompositeKeyShadow`. Scope names do not change.
 
+### Observer state writes
+
+`cratis.chronicle.observer.state_writes` counts successful snapshot saves, tagged by what triggered the save (`cratis.chronicle.observer.state_write_cause`):
+
+| Cause | Trigger |
+| --- | --- |
+| `debounced_progress` | A skipped-event advance reached the batch threshold or was flushed by the watchdog or deactivation. |
+| `in_flight_marker` | A live delivery wrote its in-flight marker. A page writes one marker before dispatch, then can write another per partition before settling the prefetched result. |
+| `after_handling` | A live delivery wrote its outcome. This count is an upper bound on cursor advances in this path: deferrals and disconnects can save without advancing. |
+| `other` | Transitions and any other untagged save. |
+
+The cause does not describe every change in the snapshot. Any successful save can also carry a pending skipped-event advance.
+
+`cratis.chronicle.observer.state_direct_writes` counts direct MongoDB updates separately, tagged by `cratis.chronicle.observer.state_write_kind`: `running_state_changed_at`, `last_seen` (including first-seen backfill), `ownership_claim`, and `legacy_field_removal`. It counts one per acknowledged update that matched at least one document, not one per document or per database command attempted.
+
 ### Metrics without a legacy name
 
 These instruments were added after the convention. They have no legacy name and are published under their convention name and shared attribute keys in every `Telemetry:MetricNames` mode, `Legacy` included. [OpenTelemetry](open-telemetry.md#observer-state-jobs-and-append-latency) describes what they report.
@@ -113,8 +130,6 @@ These instruments were added after the convention. They have no legacy name and 
 | `observer.job.handled_steps` | `{step}` |
 | `observer.job.total_steps` | `{step}` |
 | `observer.subscriber_call.duration` | `s` |
-| `observer.state_writes` | `{write}` |
-| `observer.state_direct_writes` | `{write}` |
 | `event_sequence.append.duration` | `s` |
 | `projection.cached_graphs` | `{graph}` |
 | `projection.pipelines` | `{pipeline}` |
@@ -125,19 +140,6 @@ These instruments were added after the convention. They have no legacy name and 
 | `startup.background.units` | `{unit}` |
 | `build.info` | `1` |
 | `serialization.appended_event_schemas` | `{schema}` |
-
-`cratis.chronicle.observer.state_writes` counts successful snapshot saves, tagged by what triggered the save (`cause`):
-
-| Cause | Trigger |
-| --- | --- |
-| `debounced_progress` | A skipped-event advance reached the batch threshold or was flushed by the watchdog or deactivation. |
-| `in_flight_marker` | A live delivery wrote its in-flight marker. A page writes one marker before dispatch, then can write another per partition before settling the prefetched result. |
-| `after_handling` | A live delivery wrote its outcome. This count is an upper bound on cursor advances in this path: deferrals and disconnects can save without advancing. |
-| `other` | Transitions and any other untagged save. |
-
-The cause does not describe every change in the snapshot. Any successful save can also carry a pending skipped-event advance.
-
-`cratis.chronicle.observer.state_direct_writes` counts direct MongoDB updates separately, tagged by `kind`: `running_state_changed_at`, `last_seen` (including first-seen backfill), `ownership_claim`, and `legacy_field_removal`. It counts one per acknowledged update that matched at least one document, not one per document or per database command attempted.
 
 `cratis.chronicle.projection.cached_graphs` reports the number of compiled root projection graphs retained in the engine cache on each silo, without per-namespace attributes. The cache retains at most 256 graphs across all event stores and namespaces. Evicted graphs are rebuilt when needed; graphs still held by active pipelines are not included in this count.
 
@@ -181,6 +183,8 @@ The convention series use only the shared keys below, not both sets of keys on e
 | `Reason` | `cratis.chronicle.observer.spill_reason` |
 | `Disagreement` | `cratis.chronicle.observer.durable_subscription_disagreement` |
 | `divergence` | `cratis.chronicle.observer.claim_divergence` |
+| `StateWriteCause` | `cratis.chronicle.observer.state_write_cause` |
+| `StateWriteKind` | `cratis.chronicle.observer.state_write_kind` |
 | `WakeCause` | `cratis.chronicle.observer.wake_cause` |
 | `ResumeOutcome` | `cratis.chronicle.observer.resume_outcome` |
 | `SafetyNetOutcome` | `cratis.chronicle.observer.safety_net_outcome` |

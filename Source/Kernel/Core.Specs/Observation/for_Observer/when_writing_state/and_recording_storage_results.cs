@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Storage.MongoDB;
 using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -28,8 +29,8 @@ public class and_recording_storage_results : Specification
         observers.Save(state, key.EventSequenceId).Returns(throws
             ? Task.FromException<bool>(new TimeoutException())
             : Task.FromResult(false));
-        var provider = new ObserverStateGrainStorageProvider(storage, NullLogger<ObserverStateGrainStorageProvider>.Instance);
-        using var measurements = new given.observer_state_write_measurements();
+        using var measurements = new given.observer_state_write_measurements(MetricNames.Legacy);
+        var provider = new ObserverStateGrainStorageProvider(storage, NullLogger<ObserverStateGrainStorageProvider>.Instance, measurements.CreateMetricSet());
         await measurements.Capture(async () =>
         {
             var exception = await Catch.Exception(() => provider.WriteStateAsync(nameof(ObserverState), GrainId.Create("observer", key.ToString()), new GrainState<ObserverState>(state)));
@@ -41,17 +42,18 @@ public class and_recording_storage_results : Specification
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public async Task should_count_only_matched_mongo_updates_separately_from_snapshots(int matched)
+    [InlineData(0, MetricNames.Convention)]
+    [InlineData(1, MetricNames.Convention)]
+    [InlineData(1, MetricNames.Legacy)]
+    public async Task should_count_only_matched_mongo_updates_separately_from_snapshots(int matched, MetricNames names)
     {
         var database = Substitute.For<IEventStoreNamespaceDatabase>();
         var collection = Substitute.For<IMongoCollection<MongoObserverState>>();
         database.GetObserverStateCollection().Returns(collection);
         collection.UpdateOneAsync(Arg.Any<FilterDefinition<MongoObserverState>>(), Arg.Any<UpdateDefinition<MongoObserverState>>(), Arg.Any<UpdateOptions>(), Arg.Any<CancellationToken>())
             .Returns(new UpdateResult.Acknowledged(matched, matched, null));
-        var storage = new MongoObserverStateStorage(database);
-        using var measurements = new given.observer_state_write_measurements();
+        using var measurements = new given.observer_state_write_measurements(names);
+        var storage = new MongoObserverStateStorage(database, measurements.CreateMetricSet());
         await measurements.Capture(async () =>
         {
             await storage.SaveRunningStateChangedAt("observer", DateTimeOffset.UnixEpoch, EventSequenceId.Log);
