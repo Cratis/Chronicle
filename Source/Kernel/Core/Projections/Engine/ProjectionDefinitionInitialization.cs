@@ -16,7 +16,8 @@ internal static class ProjectionDefinitionInitialization
     {
         if (definition.Graph is not null || definition.SubscribesToAllEvents || definition.Children.Count == 0) return false;
 
-        // Mirror the root operation map in ProjectionFactory: From joined with Join is not a creator.
+        // Mirror the root operation map in ProjectionFactory: From joined with Join is not a creator,
+        // and RemovedWith is a removal contribution, not a creator.
         // Legacy normalizers change keys and every-event mappings, not these registrations or child count.
         var creators = definition.From.Keys
             .Concat((definition.FromDerivatives ?? []).SelectMany(derivative => derivative.EventTypes))
@@ -32,9 +33,6 @@ internal static class ProjectionDefinitionInitialization
         foreach (var definition in nested)
         {
             creators.UnionWith(definition.From.Keys);
-
-            // Nested RemovedWith contributes From in the existing compiled root operation map.
-            creators.UnionWith(definition.RemovedWith.Keys);
             joins.UnionWith(definition.Join.Keys);
             AddNestedOperations(definition.Nested?.Values ?? [], creators, joins);
         }
