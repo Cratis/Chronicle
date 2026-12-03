@@ -136,7 +136,12 @@ internal static class LegacyTelemetryNames
         WellKnownMetricNames.ProjectionFuturesEntriesReturned,
         WellKnownMetricNames.ProjectionFuturesPending,
         WellKnownMetricNames.ProjectionFuturesOldestPendingAge,
-        WellKnownMetricNames.ProjectionFuturesRejectedCreationCandidates
+        WellKnownMetricNames.ProjectionFuturesRejectedCreationCandidates,
+        WellKnownMetricNames.StartupPhaseDuration,
+        WellKnownMetricNames.StartupDuration,
+        WellKnownMetricNames.StartupCompleted,
+        WellKnownMetricNames.StartupBackgroundDuration,
+        WellKnownMetricNames.StartupBackgroundUnits
     };
 
     /// <summary>

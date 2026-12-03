@@ -93,6 +93,8 @@ public class a_startup_task : Specification
 
     protected virtual TimeProvider GetTimeProvider() => _timeProvider;
 
+    private protected virtual StartupMetrics? CreateStartupMetrics() => null;
+
     void EstablishStartupTask()
     {
         _startupTask = new(
@@ -112,7 +114,8 @@ public class a_startup_task : Specification
             Microsoft.Extensions.Options.Options.Create(ServerOptions),
             new StartupLogger(_logMessages, _logEntries),
             GetTimeProvider(),
-            jobRecoveryBudget: JobRecoveryBudget);
+            jobRecoveryBudget: JobRecoveryBudget,
+            startupMetrics: CreateStartupMetrics());
     }
 
     void Establish()
