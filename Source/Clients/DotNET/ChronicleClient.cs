@@ -24,7 +24,6 @@ using Cratis.Chronicle.Seeding;
 using Cratis.Chronicle.Serverless;
 using Cratis.Json;
 using Cratis.Serialization;
-using Cratis.Types;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc;
@@ -191,7 +190,9 @@ public class ChronicleClient : IChronicleClient, IDisposable
             serverAddressResolver: null,
             loadBalancerStrategy: options.LoadBalancerStrategy,
             timeProvider: null,
-            certificateAuthorities: certificateAuthorities)
+            certificateAuthorities: certificateAuthorities,
+            sessionResetOptions: options.SessionReset,
+            maximumRefusalGap: 2 * ObservationReconnectBackoff.DefaultMaxDelay)
         {
             MultiplexObservation = options.MultiplexObservation
         };
@@ -424,11 +425,11 @@ public class ChronicleClient : IChronicleClient, IDisposable
 
         var types = TypeUniverse.For(_serviceProvider);
         var complianceMetadataResolver = new ComplianceMetadataResolver(
-            new InstancesOf<ICanProvideComplianceMetadataForType>(types, _serviceProvider),
-            new InstancesOf<ICanProvideComplianceMetadataForProperty>(types, _serviceProvider));
+            new DiscoveredInstancesOf<ICanProvideComplianceMetadataForType>(types, _serviceProvider),
+            new DiscoveredInstancesOf<ICanProvideComplianceMetadataForProperty>(types, _serviceProvider));
         var securityMetadataResolver = new SecurityMetadataResolver(
-            new InstancesOf<ICanProvideSecurityMetadataForType>(types, _serviceProvider),
-            new InstancesOf<ICanProvideSecurityMetadataForProperty>(types, _serviceProvider));
+            new DiscoveredInstancesOf<ICanProvideSecurityMetadataForType>(types, _serviceProvider),
+            new DiscoveredInstancesOf<ICanProvideSecurityMetadataForProperty>(types, _serviceProvider));
         var jsonSchemaGenerator = new JsonSchemaGenerator(complianceMetadataResolver, securityMetadataResolver, _namingPolicy);
         var concurrencyScopeStrategies = new ConcurrencyScopeStrategies(Options.ConcurrencyOptions, _serviceProvider, _loggerFactory);
         var artifactActivator = new ClientArtifactsActivator(_serviceProvider, _loggerFactory);

@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -27,6 +28,10 @@ public static class ObserverSubscriberExtensions
     /// the work behind one answer is bounded, so the timeout means what it says.
     /// </remarks>
     internal const int MaximumEventsPerUnpartitionedCall = 20;
+
+    static readonly MethodInfo _onNext = typeof(IObserverSubscriber).GetMethod(nameof(IObserverSubscriber.OnNext))!;
+    static readonly MethodInfo _onNextPage = typeof(IObserverPageSubscriber).GetMethod(nameof(IObserverPageSubscriber.OnNextPage))!;
+    static readonly MethodInfo _onNextPartitions = typeof(IObserverPartitionPageSubscriber).GetMethod(nameof(IObserverPartitionPageSubscriber.OnNextPartitions))!;
 
     static readonly UnpartitionedGates _unpartitionedGates = new();
 
@@ -162,7 +167,7 @@ public static class ObserverSubscriberExtensions
         CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
-        using var pending = PendingCallScope.Begin();
+        using var pending = BeginPending(subscriber, measurement.Subject, _onNextPage);
         ObserverSubscriberResult result;
         try
         {
@@ -171,6 +176,7 @@ public static class ObserverSubscriberExtensions
         }
         catch (Exception exception)
         {
+            if (exception is TimeoutException transportTimeout) SubscriberTimeoutIdentity.Attach(transportTimeout, pending.Subject);
             measurement.Record(started, exception);
             throw;
         }
@@ -196,7 +202,7 @@ public static class ObserverSubscriberExtensions
         ObserverSubscriberContext context,
         SubscriberCallMeasurement measurement)
     {
-        using var pending = PendingCallScope.Begin();
+        using var pending = BeginPending(subscriber, measurement.Subject, _onNextPartitions);
         var started = measurement.Start();
         ObserverPageResult result;
         try
@@ -210,11 +216,12 @@ public static class ObserverSubscriberExtensions
             {
                 _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
                 pending.Abandon();
-                throw new SubscriberCallTimedOut(ObserverSubscriberKey.AllPartitions, timeout);
+                throw new SubscriberCallTimedOut(ObserverSubscriberKey.AllPartitions, timeout, pending.Subject);
             }
         }
         catch (Exception exception)
         {
+            if (exception is TimeoutException transportTimeout) SubscriberTimeoutIdentity.Attach(transportTimeout, pending.Subject);
             measurement.Record(started, exception);
             throw;
         }
@@ -332,7 +339,7 @@ public static class ObserverSubscriberExtensions
             // Nothing waits on the call any more, so the kernel must not count it as an unanswered call either: Orleans
             // keeps it alive for its response timeout, which would hold the kernel's overload check degraded that long.
             pending?.Abandon();
-            throw new SubscriberCallTimedOut(partition, timeout);
+            throw new SubscriberCallTimedOut(partition, timeout, pending?.Subject);
         }
     }
 
@@ -342,6 +349,9 @@ public static class ObserverSubscriberExtensions
     /// <param name="subscriber">The <see cref="IObserverSubscriber"/> to look for.</param>
     /// <returns>True when a gate is retained for it.</returns>
     internal static bool HasUnpartitionedGateFor(IObserverSubscriber subscriber) => _unpartitionedGates.Has(GateKeyFor(subscriber));
+
+    static PendingCallScope BeginPending(IObserverSubscriber subscriber, PendingCallSubject? subject, MethodInfo method) =>
+        PendingCallScope.Begin(subject, subscriber is GrainReference reference ? reference.GrainId : null, method);
 
     static void CheckWebhookDeadline(Key partition, TimeSpan timeout, CancellationTokenSource deadline, CancellationToken cancellationToken)
     {
@@ -428,7 +438,7 @@ public static class ObserverSubscriberExtensions
         }
 
         var started = Stopwatch.GetTimestamp();
-        using var pending = PendingCallScope.Begin();
+        using var pending = BeginPending(subscriber, measurement.Subject, _onNext);
         ObserverSubscriberResult result;
         try
         {
@@ -437,6 +447,7 @@ public static class ObserverSubscriberExtensions
         }
         catch (Exception exception)
         {
+            if (exception is TimeoutException transportTimeout) SubscriberTimeoutIdentity.Attach(transportTimeout, pending.Subject);
             measurement.Record(started, exception);
             throw;
         }

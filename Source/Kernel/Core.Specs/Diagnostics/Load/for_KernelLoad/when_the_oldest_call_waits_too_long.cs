@@ -16,7 +16,7 @@ public class when_the_oldest_call_waits_too_long : given.a_kernel_load
 
     [Fact] void should_be_degraded() => _report.Status.ShouldEqual(KernelLoadStatus.Degraded);
     [Fact] void should_name_the_grain_in_the_reason() => _report.Reasons.Single().ShouldContain("IProjectionsManager");
-    [Fact] void should_name_the_event_store_in_the_reason() => _report.Reasons.Single().ShouldContain("the-store");
+    [Fact] void should_not_name_the_event_store_in_the_reason() => Assert.DoesNotContain("the-store", _report.Reasons.Single());
     [Fact] void should_report_how_long_it_has_waited() => _report.Grains.Single().OldestPendingAge.ShouldEqual(TimeSpan.FromSeconds(16));
     [Fact] void should_report_it_as_pending() => _report.Grains.Single().Pending.ShouldEqual(1);
 }

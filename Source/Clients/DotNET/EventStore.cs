@@ -41,7 +41,6 @@ using Cratis.Chronicle.Transactions;
 using Cratis.Chronicle.Webhooks;
 using Cratis.Serialization;
 using Cratis.Traces;
-using Cratis.Types;
 using Grpc.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -254,7 +253,7 @@ public partial class EventStore : IEventStore
         eventTypes.UseMigrationServices(serviceProvider);
         EventTypes = eventTypes;
         EventSources = new EventSources.EventSources(this, clientArtifactsProvider);
-        _tagResolver = new EventTagResolver(new InstancesOf<IEventTagEnricher>(types, serviceProvider));
+        _tagResolver = new EventTagResolver(new DiscoveredInstancesOf<IEventTagEnricher>(types, serviceProvider));
         UnitOfWorkManager = new UnitOfWorkManager(
             this,
             serviceProvider.GetKeyedService<IActivitySource<UnitOfWork>>(ClientActivity.SourceName),
@@ -314,7 +313,7 @@ public partial class EventStore : IEventStore
             identityProvider,
             serviceProvider.GetRequiredKeyedService<IActivitySource<Reactors.Reactors>>(ClientActivity.SourceName),
             reactorSideEffectHandlers,
-            new ReactorContextValuesBuilder(new InstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
+            new ReactorContextValuesBuilder(new DiscoveredInstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
             new ReactorMethodArgumentsResolver(),
             loggerFactory.CreateLogger<Reactors.Reactors>(),
             loggerFactory,
@@ -410,7 +409,7 @@ public partial class EventStore : IEventStore
 
         var readModelReactorInvoker = new ReadModels.ReadModelReactorInvoker(
             reactorSideEffectHandlers,
-            new ReactorContextValuesBuilder(new InstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
+            new ReactorContextValuesBuilder(new DiscoveredInstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
             loggerFactory.CreateLogger<ReadModels.ReadModelReactorInvoker>());
 
         ReadModelReactors = new ReadModels.ReadModelReactors(

@@ -231,6 +231,25 @@ Maximum gRPC message sizes in bytes. See [gRPC Message Size](grpc-message-size) 
 
 Whether every reactor and reducer of the client is observed over one stream per connection instead of one stream each. It defaults to `true` and takes effect only against a kernel that advertises the `multiplexed-observation` capability; against an older kernel every reactor and reducer keeps its own stream whatever this is set to. Turn it off to keep per-observer streams, for example when a proxy between the client and the kernel does not suit long-lived multiplexed streams.
 
+### SessionReset
+
+Controls how the built-in .NET connection responds when the kernel refuses reactor or reducer registration for the current connection ID. A refused observer retries on the same ID. A reset takes a new ID and registers all artifacts again.
+
+| Setting | Type | Default |
+|---|---|---|
+| `ResetOnLastingRefusal` | `bool` | `false` |
+| `RefusalThreshold` | `TimeSpan` | `00:02:00` (minimum `00:00:30`) |
+| `InitialInterval` | `TimeSpan` | `00:01:00` |
+| `MaximumInterval` | `TimeSpan` | `00:30:00` |
+
+Client construction throws `ArgumentOutOfRangeException` if `InitialInterval` is zero or negative, or `MaximumInterval` is less than `InitialInterval`.
+
+A refusal counts as lasting when reports on the same ID span at least `RefusalThreshold`, with no gap between reports longer than twice the default observer reconnect ceiling (two minutes). A delivery between reports does not clear the window. The client logs a Warning once per ID when it detects a lasting refusal, even with resets disabled. The log counts reports in the window, not distinct observers.
+
+`ClientIsNotConnected` still requests the first reset immediately, even when `ResetOnLastingRefusal` is off. Later observer-reported resets wait until the pacing interval ends. The interval doubles after each reset up to `MaximumInterval`, and each wait is randomized between half and all of that interval. A ten-minute period with no accepted refusal or session-loss report on the current ID clears the reset history, even if that ID had earlier reports. There is no fixed limit on the number of resets.
+
+The client logs a reset request with its reason and the next pacing interval (Warning for the first request in an episode, Error for later ones). It logs at Information when pacing delays a request. This policy does not change reconnects triggered by the connection's keep-alive watchdog or apply to custom connections using the default `IChronicleConnection` methods.
+
 ### ProgramIdentifier
 
 A human-readable identifier for the running application. Included in root causation metadata to identify which program appended an event.

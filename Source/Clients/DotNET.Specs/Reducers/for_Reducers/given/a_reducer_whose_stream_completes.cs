@@ -3,6 +3,7 @@
 
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
+using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
 using Cratis.Chronicle.Events;
 using Microsoft.Extensions.Logging;
@@ -18,6 +19,7 @@ public class a_reducer_whose_stream_completes : all_dependencies
     protected readonly Subject<ReduceOperationMessage> _firstStream = new();
     protected readonly CancellationTokenSource _handlerCancellation = new();
     protected readonly List<Func<Task>> _reconnectWork = [];
+    protected readonly List<ConnectionId> _registrationIds = [];
     protected int _registrationsAfterCompletion;
     bool _firstStreamCompleted;
 
@@ -43,7 +45,11 @@ public class a_reducer_whose_stream_completes : all_dependencies
         handler.CancellationToken.Returns(_handlerCancellation.Token);
         _handlersByModelType[typeof(ReadModel)] = handler;
         _services.Reducers.Observe(Arg.Any<IObservable<ReducerMessage>>(), Arg.Any<CallContext>())
-            .Returns(_ => _firstStreamCompleted ? ReRegister() : _firstStream);
+            .Returns(call =>
+            {
+                call.Arg<IObservable<ReducerMessage>>().Take(1).Subscribe(message => _registrationIds.Add(message.Content.Value0!.ConnectionId));
+                return _firstStreamCompleted ? ReRegister() : _firstStream;
+            });
     }
 
     void Destroy()

@@ -67,12 +67,13 @@ public class FederationInbox(
         var inbox = grainFactory.GetEventSequence(InboxId(binding), targetEventStore, targetNamespace);
 
         var content = JsonNode.Parse(@event.Content) as JsonObject ?? [];
+        var eventType = new EventType(new EventTypeId(@event.EventType.Split('+')[0]), new EventTypeGeneration(@event.Generation));
         var result = await inbox.Append(
             new EventSourceType(@event.EventSourceType),
             new EventSourceId(@event.EventSourceId),
             new EventStreamType(@event.EventStreamType),
             new EventStreamId(@event.EventStreamId),
-            new EventType(new EventTypeId(@event.EventType.Split('+')[0]), new EventTypeGeneration(@event.Generation)),
+            eventType,
             content,
             new CorrelationId(Guid.TryParse(@event.CorrelationId, out var correlationId) ? correlationId : Guid.NewGuid()),
             [FederationCausation.Create(originEventStore, @event.SequenceNumber, binding.LogicalSource, _timeProvider.GetUtcNow())],
@@ -89,7 +90,7 @@ public class FederationInbox(
 
         return result switch
         {
-            { HasConstraintViolations: true } => "Inbox append constraint violation",
+            { HasConstraintViolations: true } => $"Inbox append constraint violation for event type '{eventType.Id}'{AppendViolationDescription.DescribeViolations(result)}",
             { HasConcurrencyViolations: true } => "Inbox append concurrency violation",
             _ => "Inbox append error"
         };
