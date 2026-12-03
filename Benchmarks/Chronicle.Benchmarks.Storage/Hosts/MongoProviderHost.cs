@@ -43,7 +43,6 @@ internal sealed class MongoProviderHost : IStorageProviderHost
         "tail -f /dev/null";
     static readonly Lazy<bool> _serialization = new(RegisterSerialization);
     IContainer? _container;
-    IMongoClient _client = null!;
     CountingClientManager _clientManager = null!;
     ServiceProvider? _services;
     MeterProvider? _meterProvider;
@@ -81,7 +80,7 @@ internal sealed class MongoProviderHost : IStorageProviderHost
 #pragma warning restore CA2000
             .Build();
         _clientManager = new CountingClientManager(Counter, MongoDBClientSettingsPreparation.GetTelemetry(_services));
-        _client = _clientManager.GetClientFor(MongoClientSettings.FromConnectionString(_connectionString));
+        _clientManager.GetClientFor(MongoClientSettings.FromConnectionString(_connectionString));
         await WaitForPrimary();
         await VerifyCommandMetrics(enabled);
     }
@@ -120,7 +119,7 @@ internal sealed class MongoProviderHost : IStorageProviderHost
     /// <inheritdoc/>
     public async Task<SettingsLedger> BuildLedger(StorageRunOptions options, LoadReading loadAtStart)
     {
-        var admin = _client.GetDatabase("admin");
+        var admin = _clientManager.Client.GetDatabase("admin");
         var build = await admin.RunCommandAsync<BsonDocument>(new BsonDocument("buildInfo", 1));
         var defaults = await admin.RunCommandAsync<BsonDocument>(new BsonDocument("getDefaultRWConcern", 1));
         var config = await admin.RunCommandAsync<BsonDocument>(new BsonDocument("replSetGetConfig", 1));
@@ -137,7 +136,7 @@ internal sealed class MongoProviderHost : IStorageProviderHost
         var facts = new ServerFacts(
             new(Image, HostFacts.ImageDigest(Image), build["version"].AsString),
             new(durability, DurabilityClassifier.ForMongo(concern, journal, majorityJournal)),
-            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"MaxConnectionPoolSize={_client.Settings.MaxConnectionPoolSize} (driver setting in effect), MongoDBCommandMetrics={options.MongoCommandMetrics}"));
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"MaxConnectionPoolSize={_clientManager.Client.Settings.MaxConnectionPoolSize} (driver setting in effect), MongoDBCommandMetrics={options.MongoCommandMetrics}"));
         return HostFacts.Ledger(StorageProvider.Mongo, options, loadAtStart, facts);
     }
 
@@ -178,7 +177,7 @@ internal sealed class MongoProviderHost : IStorageProviderHost
         };
         listener.SetMeasurementEventCallback<double>((_, _, _, _) => Interlocked.Increment(ref durationSamples));
         listener.Start();
-        await _client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
+        await _clientManager.Client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
         if (durationSamples != (enabled ? 1 : 0))
         {
             throw new InvalidOperationException("The MongoDB benchmark client did not record the expected number of command durations.");
@@ -192,7 +191,7 @@ internal sealed class MongoProviderHost : IStorageProviderHost
         {
             try
             {
-                var hello = await _client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1));
+                var hello = await _clientManager.Client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1));
                 if (hello.GetValue("isWritablePrimary", false).ToBoolean()) return;
             }
             catch (MongoException)

@@ -14,7 +14,11 @@ namespace Cratis.Chronicle.Benchmarks.Storage.Hosts;
 internal sealed class CountingClientManager(CommandCounter counter, MongoDBCommandTelemetry? telemetry) : IMongoDBClientManager, IDisposable
 {
     readonly Lock _gate = new();
-    IMongoClient? _client;
+    MongoClient? _client;
+
+    /// <summary>Gets the client created by <see cref="GetClientFor"/>.</summary>
+    /// <exception cref="InvalidOperationException">No client has been created yet.</exception>
+    internal IMongoClient Client => _client ?? throw new InvalidOperationException("No MongoDB client has been created.");
 
     /// <inheritdoc/>
     public IMongoClient GetClientFor(MongoClientSettings settings)
