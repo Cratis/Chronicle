@@ -39,4 +39,23 @@ public class when_a_webhook_delivery_is_cancelled_and_drained : Specification
         (error is OperationCanceledException).ShouldBeTrue();
         telemetry.Outcomes.Single().ShouldEqual("cancelled");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_preserve_a_classified_timeout(bool responseTimeout)
+    {
+        const string partition = "some-partition";
+        var timeout = TimeSpan.FromSeconds(1);
+        TimeoutException expected = responseTimeout
+            ? new SubscriberResponseTimedOut(partition, TimeSpan.Zero, timeout, new TimeoutException())
+            : new SubscriberCallTimedOut(partition, timeout);
+        var subscriber = Substitute.For<IWebhookObserverSubscriber>();
+        subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<ObserverSubscriberResult>(expected));
+
+        var actual = await Catch.Exception(() => subscriber.OnNextWithin(timeout, partition, [], new(null), CancellationToken.None));
+
+        Assert.Same(expected, actual);
+    }
 }

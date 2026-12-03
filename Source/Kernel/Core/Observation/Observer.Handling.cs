@@ -547,7 +547,8 @@ public partial class Observer
                     failed = true;
                     failureKind = ex.ToFailureKind();
                     failureException = ex;
-                    exceptionMessages = SubscriberTimeoutIdentity.IncludeIn(ex, ex.GetAllMessages().ToArray());
+                    var responseTimeoutSummary = SubscriberResponseTimedOut.SummaryFor(ex);
+                    exceptionMessages = SubscriberTimeoutIdentity.IncludeIn(ex, responseTimeoutSummary is not null ? [responseTimeoutSummary] : ex.GetAllMessages().ToArray());
                     exceptionStackTrace = ex.StackTrace ?? string.Empty;
                 }
             }
