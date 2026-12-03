@@ -7,13 +7,12 @@ public class and_it_is_set : given.a_projection_grain_resolving_its_identifier_p
 {
     void Establish()
     {
-        ReadModels.Has(_stored.ReadModel).Returns(true);
-        ReadModels.Get(_stored.ReadModel).Returns(ReadModelWith(_stored.ReadModel, "id"));
+        ReadModels.FindOrDefault(_stored.ReadModel).Returns(ReadModelWith(_stored.ReadModel, "id"));
     }
 
     async Task Because() => await _grain.SetDefinition(_stored);
 
     [Fact] void should_use_id_as_identifier_property() => IdentifierPropertyName.ShouldEqual("id");
-    [Fact] void should_read_only_its_own_read_model_definition() => ReadModels.Received(1).Get(_stored.ReadModel);
+    [Fact] void should_read_only_its_own_read_model_definition() => ReadModels.Received(1).FindOrDefault(_stored.ReadModel);
     [Fact] void should_not_load_all_read_model_definitions_for_the_identifier() => ReadModels.DidNotReceive().GetAll();
 }

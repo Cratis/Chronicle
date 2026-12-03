@@ -7,8 +7,7 @@ public class and_it_is_set_twice : given.a_projection_grain_resolving_its_identi
 {
     void Establish()
     {
-        ReadModels.Has(_stored.ReadModel).Returns(true);
-        ReadModels.Get(_stored.ReadModel).Returns(ReadModelWith(_stored.ReadModel, "id"));
+        ReadModels.FindOrDefault(_stored.ReadModel).Returns(ReadModelWith(_stored.ReadModel, "id"));
     }
 
     async Task Because()
@@ -17,5 +16,5 @@ public class and_it_is_set_twice : given.a_projection_grain_resolving_its_identi
         await _grain.SetDefinition(_stored);
     }
 
-    [Fact] void should_look_up_the_read_model_on_every_call() => ReadModels.Received(2).Get(_stored.ReadModel);
+    [Fact] void should_look_up_the_read_model_on_every_call() => ReadModels.Received(2).FindOrDefault(_stored.ReadModel);
 }

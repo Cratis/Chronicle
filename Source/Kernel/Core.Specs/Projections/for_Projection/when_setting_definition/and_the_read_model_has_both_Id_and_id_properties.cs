@@ -7,8 +7,7 @@ public class and_the_read_model_has_both_Id_and_id_properties : given.a_projecti
 {
     void Establish()
     {
-        ReadModels.Has(_stored.ReadModel).Returns(true);
-        ReadModels.Get(_stored.ReadModel).Returns(ReadModelWith(_stored.ReadModel, "id", "Id"));
+        ReadModels.FindOrDefault(_stored.ReadModel).Returns(ReadModelWith(_stored.ReadModel, "id", "Id"));
     }
 
     async Task Because() => await _grain.SetDefinition(_stored);

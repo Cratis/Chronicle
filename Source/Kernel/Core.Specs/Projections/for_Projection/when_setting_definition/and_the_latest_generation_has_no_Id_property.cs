@@ -9,8 +9,7 @@ public class and_the_latest_generation_has_no_Id_property : given.a_projection_g
 {
     void Establish()
     {
-        ReadModels.Has(_stored.ReadModel).Returns(true);
-        ReadModels.Get(_stored.ReadModel).Returns(ReadModelWithGenerations(
+        ReadModels.FindOrDefault(_stored.ReadModel).Returns(ReadModelWithGenerations(
             _stored.ReadModel,
             (ReadModelGeneration.First, ["Id"]),
             (2u, ["id"])));

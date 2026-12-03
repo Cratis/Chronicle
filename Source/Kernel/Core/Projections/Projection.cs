@@ -25,7 +25,6 @@ using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Recommendations;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
-using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -89,7 +88,6 @@ public class Projection(
         await WriteStateAsync();
 
         // Cache the identifier property name from the read model schema
-        _identifierPropertyName = "id"; // Default
         _identifierPropertyName = await IdentifierPropertyNameFor(storage.GetEventStore(key.EventStore), State.ReadModel);
 
         var storageUpgraded = previousDefinition.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
@@ -305,33 +303,6 @@ public class Projection(
         {
             FlatCompositeKeyState.Verify(context.Changeset, flatKey);
         }
-    }
-
-    static async Task<ReadModelDefinition?> FindReadModel(IReadModelDefinitionsStorage readModels, ReadModelIdentifier readModel)
-    {
-        if (!await readModels.Has(readModel))
-        {
-            return null;
-        }
-
-        ReadModelDefinition? definition;
-        try
-        {
-            definition = await readModels.Get(readModel);
-        }
-        catch (Exception)
-        {
-            // A read model that vanished between the existence check and the read is missing; any other failure propagates.
-            if (await readModels.Has(readModel))
-            {
-                throw;
-            }
-
-            return null;
-        }
-
-        // Storage may match identifiers with its collation; only an exact identifier match counts.
-        return definition is not null && definition.Identifier == readModel ? definition : null;
     }
 
     static ExpandoObject WithIdentifier(PreviewReadModel readModel, string identifierPropertyName)
@@ -781,8 +752,10 @@ public class Projection(
 
     async Task<string> IdentifierPropertyNameFor(IEventStoreStorage eventStore, ReadModelIdentifier readModel)
     {
-        var readModelDefinition = await FindReadModel(eventStore.ReadModels, readModel);
-        if (readModelDefinition is null)
+        var readModelDefinition = await eventStore.ReadModels.FindOrDefault(readModel);
+
+        // Storage may match identifiers with its collation; only an exact identifier match counts.
+        if (readModelDefinition is null || readModelDefinition.Identifier != readModel)
         {
             return "id";
         }

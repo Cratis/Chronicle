@@ -7,8 +7,7 @@ public class and_storage_returns_a_read_model_with_a_different_identifier_casing
 {
     void Establish()
     {
-        ReadModels.Has(_stored.ReadModel).Returns(true);
-        ReadModels.Get(_stored.ReadModel).Returns(ReadModelWith(_stored.ReadModel.Value.ToUpperInvariant(), "Id"));
+        ReadModels.FindOrDefault(_stored.ReadModel).Returns(ReadModelWith(_stored.ReadModel.Value.ToUpperInvariant(), "Id"));
     }
 
     async Task Because() => await _grain.SetDefinition(_stored);

@@ -27,6 +27,10 @@ public sealed class ReadModelDefinitionsStorage : IReadModelDefinitionsStorage
         Task.FromResult(_definitions[identifier]);
 
     /// <inheritdoc/>
+    public Task<ReadModelDefinition?> FindOrDefault(ReadModelIdentifier identifier) =>
+        Task.FromResult(_definitions.TryGetValue(identifier, out var definition) ? definition : null);
+
+    /// <inheritdoc/>
     public Task Delete(ReadModelIdentifier identifier)
     {
         _definitions.TryRemove(identifier, out _);
