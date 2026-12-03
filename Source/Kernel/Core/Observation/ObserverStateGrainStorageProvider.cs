@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Logging;
@@ -17,6 +18,15 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="logger">The logger.</param>
 public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<ObserverStateGrainStorageProvider> logger) : IGrainStorage
 {
+    readonly ObserverStateWriteMetrics? _metrics;
+
+    /// <summary>Initializes a provider that records snapshot saves.</summary>
+    /// <param name="storage">The storage.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="metrics">The shared Chronicle metric set, if configured.</param>
+    internal ObserverStateGrainStorageProvider(IStorage storage, ILogger<ObserverStateGrainStorageProvider> logger, MetricSet? metrics)
+        : this(storage, logger) => _metrics = metrics is null ? null : new(metrics);
+
     /// <inheritdoc/>
     public Task ClearStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState) => Task.CompletedTask;
 
@@ -72,6 +82,8 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
             var stored = await observers.Get(observerKey.ObserverId);
             throw new ObserverKeyDoesNotMatchDefinition(observerKey, stored.Owner ?? Concepts.EventSequences.EventSequenceId.Unspecified);
         }
+
+        _metrics?.RecordSave();
     }
 
     /// <summary>

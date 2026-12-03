@@ -5,6 +5,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="Cratis.Chronicle.Core.Specs" />
         <InternalsVisibleTo Include="Cratis.Chronicle.Storage.MongoDB.Specs" />
         <InternalsVisibleTo Include="Chronicle.Benchmarks" />
         <InternalsVisibleTo Include="Chronicle.Benchmarks.Storage" />

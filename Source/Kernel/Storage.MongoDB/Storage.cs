@@ -7,6 +7,7 @@ using System.Text.Json;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.EventSequences.Mutations;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Reactive;
 using Cratis.Types;
@@ -29,6 +30,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// <param name="systemEventStoreRelocation"><see cref="ISystemEventStoreRelocation"/> for moving the System event store's databases.</param>
 /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
 /// <param name="sinkConfigurations">The <see cref="ISinkConfigurations"/> resolving named sinks; none configured when omitted.</param>
+/// <param name="createObserverStateStorage">The factory for observer state storage with telemetry, if configured.</param>
 public class Storage(
     IDatabase database,
     Json.IExpandoObjectConverter expandoObjectConverter,
@@ -39,7 +41,8 @@ public class Storage(
     ILoggerFactory loggerFactory,
     ISystemEventStoreRelocation systemEventStoreRelocation,
     IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
-    ISinkConfigurations? sinkConfigurations = null) : IStorage
+    ISinkConfigurations? sinkConfigurations = null,
+    Func<IEventStoreNamespaceDatabase, IObserverStateStorage>? createObserverStateStorage = null) : IStorage
 {
     readonly ConcurrentDictionary<EventStoreName, IEventStoreStorage> _eventStores = new(CaseInsensitiveEventStoreNameComparer.Instance);
 
@@ -113,7 +116,8 @@ public class Storage(
             jobsStorage,
             options,
             loggerFactory,
-            mutationDigestKeys);
+            mutationDigestKeys,
+            createObserverStateStorage);
 
         return _eventStores.GetOrAdd(eventStore, created);
     }
