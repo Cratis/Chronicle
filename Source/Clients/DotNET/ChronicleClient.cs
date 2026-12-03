@@ -24,7 +24,6 @@ using Cratis.Chronicle.Seeding;
 using Cratis.Chronicle.Serverless;
 using Cratis.Json;
 using Cratis.Serialization;
-using Cratis.Types;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc;
@@ -424,11 +423,11 @@ public class ChronicleClient : IChronicleClient, IDisposable
 
         var types = TypeUniverse.For(_serviceProvider);
         var complianceMetadataResolver = new ComplianceMetadataResolver(
-            new InstancesOf<ICanProvideComplianceMetadataForType>(types, _serviceProvider),
-            new InstancesOf<ICanProvideComplianceMetadataForProperty>(types, _serviceProvider));
+            new TolerantInstancesOf<ICanProvideComplianceMetadataForType>(types, _serviceProvider),
+            new TolerantInstancesOf<ICanProvideComplianceMetadataForProperty>(types, _serviceProvider));
         var securityMetadataResolver = new SecurityMetadataResolver(
-            new InstancesOf<ICanProvideSecurityMetadataForType>(types, _serviceProvider),
-            new InstancesOf<ICanProvideSecurityMetadataForProperty>(types, _serviceProvider));
+            new TolerantInstancesOf<ICanProvideSecurityMetadataForType>(types, _serviceProvider),
+            new TolerantInstancesOf<ICanProvideSecurityMetadataForProperty>(types, _serviceProvider));
         var jsonSchemaGenerator = new JsonSchemaGenerator(complianceMetadataResolver, securityMetadataResolver, _namingPolicy);
         var concurrencyScopeStrategies = new ConcurrencyScopeStrategies(Options.ConcurrencyOptions, _serviceProvider, _loggerFactory);
         var artifactActivator = new ClientArtifactsActivator(_serviceProvider, _loggerFactory);
