@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Generations;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Projections.Engine.for_ProjectionFactory.when_generation_is_pinned.given;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
@@ -16,6 +17,7 @@ using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Changes;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
+using Cratis.Metrics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -69,15 +71,21 @@ public class a_materializing_pipeline_manager : a_projection_with_generations
         ClearSharedCalls();
     }
 
-    protected ProjectionPipelineManager CreateManager(IReadModelSinkProvenance provenance) => new(
+    protected ProjectionPipelineManager CreateManager(
+        IReadModelSinkProvenance provenance,
+        TimeProvider? timeProvider = null,
+        IMeter<ProjectionPipelineManager>? meter = null,
+        ChronicleOptions? options = null) => new(
         _managerStorage,
         _grainFactory,
         new ObjectComparer(),
         new TypeFormats(),
         Substitute.For<IReadModelsCompliance>(),
-        Options.Create(new Configuration.ChronicleOptions()),
+        Options.Create(options ?? new ChronicleOptions()),
         NullLoggerFactory.Instance,
-        provenance);
+        provenance,
+        meter,
+        timeProvider);
 
     protected void ClearSharedCalls()
     {
