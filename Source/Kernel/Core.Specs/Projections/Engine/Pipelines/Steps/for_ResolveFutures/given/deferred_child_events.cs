@@ -38,9 +38,30 @@ public class deferred_child_events : Specification
     protected IProjectionFuturesStore _futures;
     protected ResolveFutures _resolve;
     protected SaveChanges _save;
-    ICanPerformProjectionPipelineStep[] _beforeResolve;
+    readonly List<DeferredChildRun> _runs = [];
+    DeferredChildRun _run;
+
+    protected virtual PropertyPath ChildrenPath => "children";
 
     async Task Establish()
+    {
+        _futures = new PartitionRebuildFutures();
+        _run = await CreateRun(ChildrenPath, _futures);
+        _projection = _run.Projection;
+        _sink = _run.Sink;
+        _resolve = _run.Resolve;
+        _save = _run.Save;
+    }
+
+    void Destroy()
+    {
+        foreach (var run in _runs)
+        {
+            run.Sink.Dispose();
+        }
+    }
+
+    protected async Task<DeferredChildRun> CreateRun(PropertyPath childrenPath, IProjectionFuturesStore futures)
     {
         EventStoreName eventStore = "event-store";
         EventStoreNamespaceName @namespace = "namespace";
@@ -68,6 +89,9 @@ public class deferred_child_events : Specification
               "id":{"type":"string"},"name":{"type":"string"},
               "children":{"type":"array","items":{"type":"object","properties":{
                 "id":{"type":"string"},"name":{"type":"string"},"email":{"type":"string"}
+              }}},
+              "items":{"type":"array","items":{"type":"object","properties":{
+                "id":{"type":"string"},"name":{"type":"string"},"email":{"type":"string"}
               }}}
             }}
             """);
@@ -82,60 +106,40 @@ public class deferred_child_events : Specification
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = schema },
             []);
-        _projection = await factory.Create(eventStore, @namespace, Definition(), readModel, []);
-        _sink = new InMemorySink(readModel, formats);
-        _futures = new PartitionRebuildFutures();
+        var projection = await factory.Create(eventStore, @namespace, Definition(childrenPath), readModel, []);
+        var sink = new InMemorySink(readModel, formats);
         var tracker = new ProjectionFuturesTracker();
-        _resolve = new ResolveFutures(
+        var resolve = new ResolveFutures(
             tracker,
-            _futures,
+            futures,
             formats,
             new ObjectComparer(),
             Substitute.For<ICanProtectFutureChangesets>(),
             NullLogger<ResolveFutures>.Instance,
             sequence,
-            _sink);
-        _save = new SaveChanges(_futures, _sink, Substitute.For<IChangesetStorage>(), false, NullLogger<SaveChanges>.Instance);
-        _beforeResolve =
+            sink);
+        var save = new SaveChanges(futures, sink, Substitute.For<IChangesetStorage>(), false, NullLogger<SaveChanges>.Instance);
+        ICanPerformProjectionPipelineStep[] beforeResolve =
         [
-            new ResolveKey(sequence, _sink, formats, NullLogger<ResolveKey>.Instance),
-            new SetInitialState(_sink, NullLogger<SetInitialState>.Instance),
-            new HandleEvent(sequence, _sink, NullLogger<HandleEvent>.Instance),
-            new StoreFutures(tracker, _futures, NullLogger<StoreFutures>.Instance)
+            new ResolveKey(sequence, sink, formats, NullLogger<ResolveKey>.Instance),
+            new SetInitialState(sink, NullLogger<SetInitialState>.Instance),
+            new HandleEvent(sequence, sink, NullLogger<HandleEvent>.Instance),
+            new StoreFutures(tracker, futures, NullLogger<StoreFutures>.Instance)
         ];
+        var run = new DeferredChildRun(projection, sink, resolve, save, beforeResolve, childrenPath);
+        _runs.Add(run);
+        return run;
     }
-
-    void Destroy() => _sink.Dispose();
 
     protected static AppendedEvent Event(EventType type, ulong sequence, object content) => new(
         EventContext.EmptyWithEventSourceId("root") with { EventType = type, SequenceNumber = sequence },
         content.AsExpandoObject());
 
-    protected async Task<ProjectionEventContext> Process(AppendedEvent incoming, bool save = true)
-    {
-        var changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), incoming, new ExpandoObject());
-        var context = new ProjectionEventContext(Key.Undefined, incoming, changeset, _projection.GetOperationTypeFor(incoming.Context.EventType), false);
-        foreach (var step in _beforeResolve)
-        {
-            context = await step.Perform(_projection, context);
-        }
-        context = await _resolve.Perform(_projection, context);
-        if (save)
-        {
-            context = await _save.Perform(_projection, context);
-        }
-        return context;
-    }
+    protected Task<ProjectionEventContext> Process(AppendedEvent incoming, bool save = true) => _run.Process(incoming, save);
 
-    protected async Task<IDictionary<string, object?>[]> StoredChildren(Key key)
-    {
-        var state = (IDictionary<string, object?>)(await _sink.FindOrDefault(key))!;
-        return state.TryGetValue("children", out var children) && children is IEnumerable<object> items
-            ? items.Cast<IDictionary<string, object?>>().ToArray()
-            : [];
-    }
+    protected Task<IDictionary<string, object?>[]> StoredChildren(Key key) => _run.StoredChildren(key, ChildrenPath);
 
-    static ProjectionDefinition Definition()
+    static ProjectionDefinition Definition(PropertyPath childrenPath)
     {
         var children = new ChildrenDefinition(
             (PropertyPath)"id",
@@ -163,11 +167,54 @@ public class deferred_child_events : Specification
                 [_rootCreated] = new(new Dictionary<PropertyPath, string> { ["name"] = "name" }, PropertyExpression.NotSet, null)
             },
             new Dictionary<EventType, JoinDefinition>(),
-            new Dictionary<PropertyPath, ChildrenDefinition> { ["children"] = children },
+            new Dictionary<PropertyPath, ChildrenDefinition> { [childrenPath] = children },
             [],
             new FromEveryDefinition(new Dictionary<PropertyPath, string>(), false),
             new Dictionary<EventType, RemovedWithDefinition>(),
             new Dictionary<EventType, RemovedWithJoinDefinition>(),
             AutoMap: AutoMap.Disabled);
+    }
+
+    protected sealed class DeferredChildRun(
+        IProjection projection,
+        InMemorySink sink,
+        ResolveFutures resolve,
+        SaveChanges save,
+        ICanPerformProjectionPipelineStep[] beforeResolve,
+        PropertyPath childrenPath)
+    {
+        public IProjection Projection { get; } = projection;
+
+        public InMemorySink Sink { get; } = sink;
+
+        public ResolveFutures Resolve { get; } = resolve;
+
+        public SaveChanges Save { get; } = save;
+
+        public async Task<ProjectionEventContext> Process(AppendedEvent incoming, bool save = true)
+        {
+            var changeset = new Changeset<AppendedEvent, ExpandoObject>(new ObjectComparer(), incoming, new ExpandoObject());
+            var context = new ProjectionEventContext(Key.Undefined, incoming, changeset, Projection.GetOperationTypeFor(incoming.Context.EventType), false);
+            foreach (var step in beforeResolve)
+            {
+                context = await step.Perform(Projection, context);
+            }
+            context = await Resolve.Perform(Projection, context);
+            if (save)
+            {
+                context = await Save.Perform(Projection, context);
+            }
+            return context;
+        }
+
+        public Task<IDictionary<string, object?>[]> StoredChildren(Key key) => StoredChildren(key, childrenPath);
+
+        public async Task<IDictionary<string, object?>[]> StoredChildren(Key key, PropertyPath path)
+        {
+            var state = (IDictionary<string, object?>)(await Sink.FindOrDefault(key))!;
+            return state.TryGetValue(path.Path, out var children) && children is IEnumerable<object> items
+                ? items.Cast<IDictionary<string, object?>>().ToArray()
+                : [];
+        }
     }
 }

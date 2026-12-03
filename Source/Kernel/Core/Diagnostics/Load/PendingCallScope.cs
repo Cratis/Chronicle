@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reflection;
+
 namespace Cratis.Chronicle.Diagnostics.Load;
 
 /// <summary>
@@ -19,21 +21,27 @@ public sealed class PendingCallScope : IDisposable
 
     readonly Lock _lock = new();
     readonly PendingCallScope? _previous;
+    readonly GrainId? _target;
+    readonly MethodInfo? _method;
     List<Action>? _releases = [];
     bool _disposed;
 
-    PendingCallScope(PendingCallScope? previous) => _previous = previous;
+    PendingCallScope(PendingCallScope? previous, PendingCallSubject? subject, GrainId? target, MethodInfo? method)
+    {
+        _previous = previous;
+        Subject = subject;
+        _target = target;
+        _method = method;
+    }
+
+    /// <summary>Gets the observer identity used to record the outcome of this delivery.</summary>
+    internal PendingCallSubject? Subject { get; }
 
     /// <summary>
     /// Opens a scope that the current asynchronous flow, and the calls it makes, belong to until it is disposed.
     /// </summary>
     /// <returns>The <see cref="PendingCallScope"/>.</returns>
-    public static PendingCallScope Begin()
-    {
-        var scope = new PendingCallScope(_current.Value);
-        _current.Value = scope;
-        return scope;
-    }
+    public static PendingCallScope Begin() => Begin(null, null, null);
 
     /// <summary>
     /// Stops counting every call registered in this scope as pending. Safe to call more than once.
@@ -69,6 +77,25 @@ public sealed class PendingCallScope : IDisposable
         _disposed = true;
         _current.Value = _previous;
     }
+
+    /// <summary>Opens a scope whose subject applies only to the specified outgoing call.</summary>
+    /// <param name="subject">The observer identity, if available.</param>
+    /// <param name="target">The target grain, if the subscriber has a grain reference.</param>
+    /// <param name="method">The grain interface method.</param>
+    /// <returns>The scope.</returns>
+    internal static PendingCallScope Begin(PendingCallSubject? subject, GrainId? target, MethodInfo? method)
+    {
+        var scope = new PendingCallScope(_current.Value, subject, target, method);
+        _current.Value = scope;
+        return scope;
+    }
+
+    /// <summary>Resolves the current subject only for its intended outgoing call.</summary>
+    /// <param name="target">The outgoing grain id.</param>
+    /// <param name="method">The outgoing interface method.</param>
+    /// <returns>The matching subject, if any.</returns>
+    internal static PendingCallSubject? SubjectFor(GrainId target, MethodInfo? method) =>
+        _current.Value is { Subject: { } subject } scope && scope._target == target && scope._method == method ? subject : null;
 
     /// <summary>
     /// Registers how to stop counting a pending call with the current scope, if there is one.

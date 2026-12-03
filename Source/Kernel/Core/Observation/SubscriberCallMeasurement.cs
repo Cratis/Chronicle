@@ -5,6 +5,7 @@ using System.Diagnostics;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Diagnostics.Load;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -27,6 +28,26 @@ internal readonly struct SubscriberCallMeasurement(ISubscriberCallTelemetry? tel
         TimedOut = 5,
         ResponseTimedOut = 6,
         Cancelled = 7,
+    }
+
+    /// <summary>Gets the observer identity for the pending call and recorded timeouts.</summary>
+    internal PendingCallSubject? Subject { get; init; }
+
+    /// <summary>Reads the identity for a prepared job without letting diagnostics fail delivery.</summary>
+    /// <param name="observer">The observer doing the work.</param>
+    /// <param name="key">The observer's key.</param>
+    /// <returns>The observer identity when it is available.</returns>
+    internal static async Task<PendingCallSubject?> ReadSubject(IObserver observer, ObserverKey key)
+    {
+        try
+        {
+            var information = await observer.GetInformation();
+            return information?.Definition is { } definition ? new(key, definition.Type) : null;
+        }
+        catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+        {
+            return null;
+        }
     }
 
     /// <summary>Starts timing a dispatch that does not already need a timestamp for its deadline.</summary>
