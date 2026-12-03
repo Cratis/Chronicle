@@ -1,11 +1,14 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using Cratis.Arc;
 using Cratis.Arc.MongoDB;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Events.Constraints;
 using Cratis.Chronicle.Storage.EventSequences;
@@ -20,6 +23,8 @@ using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
 
 namespace Cratis.Chronicle.Benchmarks.Storage.Hosts;
 
@@ -39,6 +44,9 @@ internal sealed class MongoProviderHost : IStorageProviderHost
     static readonly Lazy<bool> _serialization = new(RegisterSerialization);
     IContainer? _container;
     IMongoClient _client = null!;
+    CountingClientManager _clientManager = null!;
+    ServiceProvider? _services;
+    MeterProvider? _meterProvider;
     string _connectionString = string.Empty;
 
     /// <inheritdoc/>
@@ -59,8 +67,23 @@ internal sealed class MongoProviderHost : IStorageProviderHost
             .Build();
         await _container.StartAsync();
         _connectionString = $"mongodb://localhost:{_container.GetMappedPublicPort(Port)}/?directConnection=true";
-        _client = new CountingClientManager(Counter).GetClientFor(MongoClientSettings.FromConnectionString(_connectionString));
+        var enabled = StorageRunOptions.Current.MongoCommandMetrics;
+        var telemetry = new Telemetry { MongoDBCommandMetrics = enabled };
+        _services = new ServiceCollection()
+            .AddChronicleMeters()
+            .AddSingleton(Options.Create(new ChronicleOptions { Telemetry = telemetry }))
+            .BuildServiceProvider();
+        _meterProvider = Sdk.CreateMeterProviderBuilder()
+            .AddMeter(WellKnown.MeterName)
+            .AddView("*", new MetricStreamConfiguration { CardinalityLimit = telemetry.MetricSeriesLimit })
+#pragma warning disable CA2000 // The provider owns the reader, which owns the exporter.
+            .AddReader(new BaseExportingMetricReader(new SeriesCountExporter()))
+#pragma warning restore CA2000
+            .Build();
+        _clientManager = new CountingClientManager(Counter, MongoDBClientSettingsPreparation.GetTelemetry(_services));
+        _client = _clientManager.GetClientFor(MongoClientSettings.FromConnectionString(_connectionString));
         await WaitForPrimary();
+        await VerifyCommandMetrics(enabled);
     }
 
     /// <inheritdoc/>
@@ -114,14 +137,17 @@ internal sealed class MongoProviderHost : IStorageProviderHost
         var facts = new ServerFacts(
             new(Image, HostFacts.ImageDigest(Image), build["version"].AsString),
             new(durability, DurabilityClassifier.ForMongo(concern, journal, majorityJournal)),
-            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"MaxConnectionPoolSize={_client.Settings.MaxConnectionPoolSize} (driver setting in effect)"));
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"MaxConnectionPoolSize={_client.Settings.MaxConnectionPoolSize} (driver setting in effect), MongoDBCommandMetrics={options.MongoCommandMetrics}"));
         return HostFacts.Ledger(StorageProvider.Mongo, options, loadAtStart, facts);
     }
 
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
-        _client?.Dispose();
+        _clientManager?.Dispose();
+        _meterProvider?.ForceFlush();
+        _meterProvider?.Dispose();
+        if (_services is not null) await _services.DisposeAsync();
         if (_container is not null) await _container.DisposeAsync();
     }
 
@@ -137,7 +163,27 @@ internal sealed class MongoProviderHost : IStorageProviderHost
     static string NewNamespace() => $"ns{Guid.NewGuid():N}";
 
     EventStoreNamespaceDatabase CreateNamespaceDatabase(string namespaceName) =>
-        new("bench-store", namespaceName, new CountingClientManager(Counter), Options.Create(new MongoDBOptions { Server = _connectionString, DirectConnection = true }));
+        new("bench-store", namespaceName, _clientManager, Options.Create(new MongoDBOptions { Server = _connectionString, DirectConnection = true }));
+
+    async Task VerifyCommandMetrics(bool enabled)
+    {
+        var durationSamples = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, activeListener) =>
+        {
+            if (instrument.Meter.Name == WellKnown.MeterName && instrument.Name == MongoDBCommandTelemetry.CommandDuration)
+            {
+                activeListener.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<double>((_, _, _, _) => Interlocked.Increment(ref durationSamples));
+        listener.Start();
+        await _client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
+        if (durationSamples != (enabled ? 1 : 0))
+        {
+            throw new InvalidOperationException("The MongoDB benchmark client did not record the expected number of command durations.");
+        }
+    }
 
     async Task WaitForPrimary()
     {
@@ -158,5 +204,22 @@ internal sealed class MongoProviderHost : IStorageProviderHost
         }
 
         throw new TimeoutException("MongoDB did not become primary within 45 seconds.");
+    }
+
+    sealed class SeriesCountExporter : BaseExporter<Metric>
+    {
+        public override ExportResult Export(in Batch<Metric> batch)
+        {
+            foreach (var metric in batch)
+            {
+                var series = 0;
+                foreach (ref readonly var point in metric.GetMetricPoints())
+                {
+                    series++;
+                }
+                Console.WriteLine($"{metric.Name}: {series} series");
+            }
+            return ExportResult.Success;
+        }
     }
 }

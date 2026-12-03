@@ -123,6 +123,15 @@ These instruments were added after the convention. They have no legacy name and 
 | `startup.background.units` | `{unit}` |
 | `build.info` | `1` |
 | `serialization.appended_event_schemas` | `{schema}` |
+| `mongodb.command.duration` | `ms` |
+| `mongodb.command.failures` | `{command}` |
+| `mongodb.command.in_flight` | `{command}` |
+| `mongodb.command.oldest_in_flight_age` | `ms` |
+| `mongodb.command.tracking_overflow` | `{command}` |
+| `mongodb.pool.checkout_duration` | `ms` |
+| `mongodb.pool.checkout_failures` | `{checkout}` |
+
+See [MongoDB commands and connection pools](open-telemetry.md#mongodb-commands-and-connection-pools) for the bounded attributes and how to enable these instruments.
 
 `cratis.chronicle.projection.cached_graphs` reports the number of compiled root projection graphs retained in the engine cache on each silo, without per-namespace attributes. The cache retains at most 256 graphs across all event stores and namespaces. Evicted graphs are rebuilt when needed; graphs still held by active pipelines are not included in this count.
 
