@@ -3,6 +3,8 @@
 
 using System.Diagnostics;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Observation;
+using Cratis.Metrics;
 using Cratis.Traces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -22,6 +24,8 @@ public static class ChronicleMetersExtensions
     public static IServiceCollection AddChronicleMeters(this IServiceCollection services)
     {
         services.AddNamedMeter(WellKnown.MeterName);
+        services.TryAddSingleton<ISubscriberCallTelemetry>(serviceProvider => new SubscriberCallTelemetry(
+            serviceProvider.GetRequiredKeyedService<IMeter<Observer>>(WellKnown.MeterName).ActualMeter));
         services.TryAddSingleton<StartupMetrics>();
         services.AddNamedActivitySource(WellKnown.MeterName);
 

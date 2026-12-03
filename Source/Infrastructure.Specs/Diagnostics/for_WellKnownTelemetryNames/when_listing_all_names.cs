@@ -22,6 +22,7 @@ public partial class when_listing_all_names : given.all_telemetry_names
         ["Attributes.EventCount"] = "cratis.event.count",
         ["Attributes.ObserverId"] = "cratis.observer.id",
         ["Attributes.ObserverType"] = "cratis.observer.type",
+        ["Attributes.ObserverSubscriberCallOutcome"] = "cratis.chronicle.observer.subscriber_call.outcome",
         ["Attributes.Replay"] = "cratis.replay",
         ["Attributes.RetryAttempt"] = "cratis.retry.attempt",
         ["Attributes.ConnectionId"] = "cratis.chronicle.connection.id",
@@ -144,6 +145,7 @@ public partial class when_listing_all_names : given.all_telemetry_names
         ["Metrics.JobFailed"] = "cratis.chronicle.job.failed",
         ["Metrics.ObserverJobHandledSteps"] = "cratis.chronicle.observer.job.handled_steps",
         ["Metrics.ObserverJobTotalSteps"] = "cratis.chronicle.observer.job.total_steps",
+        ["Metrics.ObserverSubscriberCallDuration"] = "cratis.chronicle.observer.subscriber_call.duration",
         ["Metrics.EventSequenceAppendDuration"] = "cratis.chronicle.event_sequence.append.duration",
         ["Spans.EventSequenceAppend"] = "cratis.chronicle.event_sequence.append",
         ["Spans.EventSequenceAppendMany"] = "cratis.chronicle.event_sequence.append_many",
@@ -254,6 +256,7 @@ public partial class when_listing_all_names : given.all_telemetry_names
         ["Metrics.JobFailedUnit"] = "{job}",
         ["Metrics.ObserverJobHandledStepsUnit"] = "{step}",
         ["Metrics.ObserverJobTotalStepsUnit"] = "{step}",
+        ["Metrics.ObserverSubscriberCallDurationUnit"] = "s",
         ["Metrics.EventSequenceAppendDurationUnit"] = "s"
     };
 

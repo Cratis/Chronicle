@@ -13,7 +13,7 @@ namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.when_pe
 /// <summary>
 /// Proves the step actually consults the observer's configured subscriber timeout - the knob existed for a long time
 /// without anything ever reading it. The bounding itself is specified against
-/// <see cref="ObserverSubscriberExtensions.OnNextWithin"/>; this is about the wiring.
+/// <see cref="ObserverSubscriberExtensions.OnNextWithin(IObserverSubscriber, TimeSpan, Key, IEnumerable{AppendedEvent}, ObserverSubscriberContext, CancellationToken)"/>; this is about the wiring.
 /// </summary>
 public class and_the_subscriber_does_not_answer_within_the_timeout : given.a_performing_job_step
 {

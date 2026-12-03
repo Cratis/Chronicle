@@ -8,6 +8,7 @@ namespace Cratis.Chronicle.Observation.for_ObserverSubscriberExtensions.when_cal
 
 public class and_it_answers_in_time : Specification
 {
+    readonly subscriber_call_measurements _telemetry = new();
     IObserverSubscriber _subscriber;
     ObserverSubscriberResult _result;
 
@@ -22,7 +23,12 @@ public class and_it_answers_in_time : Specification
         TimeSpan.FromMinutes(1),
         "some-partition",
         [],
-        new ObserverSubscriberContext(null));
+        new ObserverSubscriberContext(null),
+        _telemetry.Measurement,
+        CancellationToken.None);
+
+    void Destroy() => _telemetry.Dispose();
 
     [Fact] void should_return_what_the_subscriber_answered() => _result.State.ShouldEqual(ObserverSubscriberState.Ok);
+    [Fact] void should_record_the_duration_as_ok() => _telemetry.Outcomes.Single().ShouldEqual("ok");
 }

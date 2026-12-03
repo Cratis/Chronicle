@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Cratis.Chronicle.Json;
+using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.ReadModels;
@@ -19,6 +20,8 @@ public class and_chronicle_meters_are_registered : Specification
     ServiceProvider _serviceProvider;
     IObserverRegistrationGate _firstGate;
     IObserverRegistrationGate _secondGate;
+    ISubscriberCallTelemetry _firstSubscriberTelemetry;
+    ISubscriberCallTelemetry _secondSubscriberTelemetry;
     Exception? _reactorsException;
     Exception? _reducersException;
 
@@ -51,6 +54,8 @@ public class and_chronicle_meters_are_registered : Specification
         _firstGate = _serviceProvider.GetRequiredService<IObserverRegistrationGate>();
         using var scope = _serviceProvider.CreateScope();
         _secondGate = scope.ServiceProvider.GetRequiredService<IObserverRegistrationGate>();
+        _firstSubscriberTelemetry = _serviceProvider.GetRequiredService<ISubscriberCallTelemetry>();
+        _secondSubscriberTelemetry = scope.ServiceProvider.GetRequiredService<ISubscriberCallTelemetry>();
         try
         {
             _ = _serviceProvider.GetRequiredService<ReactorsService>();
@@ -72,6 +77,7 @@ public class and_chronicle_meters_are_registered : Specification
 
     void Destroy() => _serviceProvider.Dispose();
 
+    [Fact] void should_share_one_subscriber_call_recorder_across_scopes() => ReferenceEquals(_firstSubscriberTelemetry, _secondSubscriberTelemetry).ShouldBeTrue();
     [Fact] void should_resolve_reactors_service() => _reactorsException.ShouldBeNull();
     [Fact] void should_resolve_reducers_service() => _reducersException.ShouldBeNull();
     [Fact] void should_resolve_the_registration_gate() => _firstGate.ShouldNotBeNull();

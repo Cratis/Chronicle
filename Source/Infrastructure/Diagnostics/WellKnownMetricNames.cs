@@ -482,6 +482,12 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="ObserverJobTotalSteps"/>.</summary>
     public const string ObserverJobTotalStepsUnit = "{step}";
 
+    /// <summary>Time the kernel waits for an observer subscriber call after dispatch.</summary>
+    public const string ObserverSubscriberCallDuration = "cratis.chronicle.observer.subscriber_call.duration";
+
+    /// <summary>Unit of <see cref="ObserverSubscriberCallDuration"/>.</summary>
+    public const string ObserverSubscriberCallDurationUnit = "s";
+
     /// <summary>Number of calls to grains running on this silo, interleaved or not.</summary>
     public const string GrainCallsRunning = "cratis.chronicle.grain.calls.running";
 

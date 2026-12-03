@@ -102,13 +102,20 @@ internal sealed class MetricSet
     /// <param name="bucketBoundaries">The explicit bucket boundaries.</param>
     /// <param name="firstKey">The first additional convention tag key.</param>
     /// <returns>The precreated histogram.</returns>
-    internal MetricInstrument<T, HistogramMetricRecorder<T>> ConventionOnlyHistogram<T>(string name, string unit, string description, IReadOnlyList<T> bucketBoundaries, string firstKey = "")
-        where T : struct
-    {
-        var histogram = _meter?.CreateHistogram(name, unit, description, tags: null, advice: new InstrumentAdvice<T> { HistogramBucketBoundaries = bucketBoundaries });
-        return Created(new MetricInstrument<T, HistogramMetricRecorder<T>>(
-            new SingleMetricInstrument<T, HistogramMetricRecorder<T>>(new HistogramMetricRecorder<T>(histogram), ConventionTags, firstKey, string.Empty)));
-    }
+    internal MetricInstrument<T, HistogramMetricRecorder<T>> ConventionOnlyHistogram<T>(string name, string unit, string description, IReadOnlyList<T> bucketBoundaries, string firstKey)
+        where T : struct => new(new SingleMetricInstrument<T, HistogramMetricRecorder<T>>(
+            ConventionOnlyHistogram(name, unit, description, bucketBoundaries), ConventionTags, firstKey, string.Empty));
+
+    /// <summary>Creates a convention-only histogram whose recorder accepts the complete tag list per measurement.</summary>
+    /// <typeparam name="T">The measurement type.</typeparam>
+    /// <param name="name">The convention name.</param>
+    /// <param name="unit">The convention unit.</param>
+    /// <param name="description">The convention description.</param>
+    /// <param name="bucketBoundaries">The explicit bucket boundaries.</param>
+    /// <returns>The precreated histogram recorder.</returns>
+    internal HistogramMetricRecorder<T> ConventionOnlyHistogram<T>(string name, string unit, string description, IReadOnlyList<T> bucketBoundaries)
+        where T : struct => Created(new HistogramMetricRecorder<T>(
+            _meter?.CreateHistogram(name, unit, description, tags: null, advice: new InstrumentAdvice<T> { HistogramBucketBoundaries = bucketBoundaries })));
 
     /// <summary>Creates the legacy-only retry counter at its original recording point.</summary>
     /// <returns>The legacy counter, or a no-op in convention mode.</returns>

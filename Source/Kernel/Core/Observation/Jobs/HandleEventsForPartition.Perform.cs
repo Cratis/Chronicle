@@ -449,7 +449,7 @@ public partial class HandleEventsForPartition
                     .WithDeadlines(plan.Timeout, _abandonedDeliveryHold, _clock);
                 _deliveryFence = AbandonedDeliveryDrain.Capture(_deliverySubscription, plan.State.Partition, _deliveryTarget, subscriberContext);
                 var deliveryCancellation = _subscriber is IWebhookObserverSubscriber ? cancellationToken : CancellationToken.None;
-                var result = await _subscriber!.OnNextWithin(plan.Timeout, plan.State.Partition, decryptedEvents, subscriberContext, deliveryCancellation);
+                var result = await _subscriber!.OnNextWithin(plan.Timeout, plan.State.Partition, decryptedEvents, subscriberContext, _subscriberCallMeasurement, deliveryCancellation);
                 return (result, decryptedEvents);
             }
 

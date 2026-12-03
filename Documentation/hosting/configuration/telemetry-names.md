@@ -112,6 +112,7 @@ These instruments were added after the convention. They have no legacy name and 
 | `job.failed` | `{job}` |
 | `observer.job.handled_steps` | `{step}` |
 | `observer.job.total_steps` | `{step}` |
+| `observer.subscriber_call.duration` | `s` |
 | `event_sequence.append.duration` | `s` |
 | `projection.cached_graphs` | `{graph}` |
 | `projection.pipelines` | `{pipeline}` |
@@ -179,7 +180,7 @@ The convention series use only the shared keys below, not both sets of keys on e
 | `operation` | `cratis.chronicle.sql.upsert.operation` |
 | `grain_type` | `cratis.chronicle.grain.type` |
 
-The keys `cratis.replay`, `cratis.observer.type`, `cratis.chronicle.observer.state`, `cratis.chronicle.job.type` and `cratis.chronicle.grain.type` have no legacy key. Instruments with a legacy name never carry them on their legacy series.
+The keys `cratis.replay`, `cratis.observer.type`, `cratis.chronicle.observer.subscriber_call.outcome`, `cratis.chronicle.observer.state`, `cratis.chronicle.job.type` and `cratis.chronicle.grain.type` have no legacy key. Instruments with a legacy name never carry them on their legacy series.
 
 ## Span names and attributes
 

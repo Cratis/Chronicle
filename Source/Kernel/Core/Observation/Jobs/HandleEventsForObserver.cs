@@ -62,6 +62,8 @@ public partial class HandleEventsForObserver(
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly SemaphoreSlim _flushGate = new(1, 1);
     TimeSpan _abandonedDeliveryHold;
+    ISubscriberCallTelemetry? _subscriberCallTelemetry;
+    SubscriberCallMeasurement _subscriberCallMeasurement;
     DeliveryFenceContext? _deliveryFence;
     bool _stepClosed;
     bool _partitionFailedInSweep;
@@ -106,10 +108,16 @@ public partial class HandleEventsForObserver(
     /// <inheritdoc/>
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
+        _subscriberCallTelemetry = SubscriberCallTelemetry.Resolve(ServiceProvider);
         if (State.IsPrepared && State.ObserverKey != ObserverKey.NotSet)
         {
             _observer = GrainFactory.GetGrain<IObserver>(State.ObserverKey);
             _subscription = await _observer.GetSubscription();
+            if (_subscriberCallTelemetry is not null && _subscription.IsSubscribed)
+            {
+                var observerType = await SubscriberCallTelemetry.ReadObserverType(storage, State.ObserverKey);
+                _subscriberCallMeasurement = new(_subscriberCallTelemetry, State.ObserverKey.EventStore, observerType);
+            }
         }
         await base.OnActivateAsync(cancellationToken);
         var jobs = ServiceProvider.GetService<IOptions<JobsOptions>>()?.Value;
@@ -169,6 +177,7 @@ public partial class HandleEventsForObserver(
     /// <inheritdoc/>
     protected override ValueTask InitializeState(HandleEventsForObserverArguments request)
     {
+        _subscriberCallMeasurement = new(_subscriberCallTelemetry, request.ObserverKey.EventStore, request.ObserverType);
         State.ObserverKey = request.ObserverKey;
         State.EventObservationState = request.EventObservationState;
         State.EventTypes = request.EventTypes.ToArray();
@@ -1073,8 +1082,8 @@ public partial class HandleEventsForObserver(
             _deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, subscriberContext);
             if (page) onPageDispatch?.Invoke();
             var result = page
-                ? await ((IObserverPageSubscriber)subscriber!).OnNextPageWithin(subscriberTimeout, decryptedEvents, subscriberContext)
-                : await subscriber!.OnNextWithin(subscriberTimeout, partition, decryptedEvents, subscriberContext);
+                ? await ((IObserverPageSubscriber)subscriber!).OnNextPageWithin(subscriberTimeout, decryptedEvents, subscriberContext, _subscriberCallMeasurement, CancellationToken.None)
+                : await subscriber!.OnNextWithin(subscriberTimeout, partition, decryptedEvents, subscriberContext, _subscriberCallMeasurement, CancellationToken.None);
             return (result, decryptedEvents);
         }
         catch (Exception ex)

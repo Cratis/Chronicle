@@ -82,6 +82,7 @@ public partial class Observer(
 {
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly HashSet<JobId> _concludedCatchUpJobs = [];
+    ISubscriberCallTelemetry? _subscriberCallTelemetry;
 
     /// <summary>
     /// The catch-up job acquisition currently in flight, if any.
@@ -194,6 +195,10 @@ public partial class Observer(
 
     ObserverDefinition Definition => observerDefinition.State;
 
+    SubscriberCallMeasurement SubscriberCallMeasurement => _subscriberCallTelemetry is null
+        ? default
+        : new(_subscriberCallTelemetry, _observerKey.EventStore, Definition.Type);
+
     /// <summary>
     /// Gets the <see cref="ObserverReaderScope"/> every job request and key index lookup of this observer carries.
     /// </summary>
@@ -211,6 +216,7 @@ public partial class Observer(
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
+        _subscriberCallTelemetry = SubscriberCallTelemetry.Resolve(ServiceProvider);
         try
         {
             await base.OnActivateAsync(cancellationToken);
