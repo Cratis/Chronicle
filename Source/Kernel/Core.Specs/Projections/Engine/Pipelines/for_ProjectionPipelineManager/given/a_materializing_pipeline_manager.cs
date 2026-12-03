@@ -69,7 +69,7 @@ public class a_materializing_pipeline_manager : a_projection_with_generations
         ClearSharedCalls();
     }
 
-    protected ProjectionPipelineManager CreateManager(IReadModelSinkProvenance provenance) => new(
+    protected ProjectionPipelineManager CreateManager(IReadModelSinkProvenance provenance, TimeProvider? timeProvider = null) => new(
         _managerStorage,
         _grainFactory,
         new ObjectComparer(),
@@ -77,7 +77,8 @@ public class a_materializing_pipeline_manager : a_projection_with_generations
         Substitute.For<IReadModelsCompliance>(),
         Options.Create(new Configuration.ChronicleOptions()),
         NullLoggerFactory.Instance,
-        provenance);
+        provenance,
+        timeProvider: timeProvider);
 
     protected void ClearSharedCalls()
     {

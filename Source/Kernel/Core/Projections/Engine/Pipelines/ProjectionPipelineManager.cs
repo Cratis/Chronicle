@@ -361,9 +361,16 @@ public partial class ProjectionPipelineManager(
             {
                 KeepWhileDraining(key, binding);
             }
-            else if (binding.Swept && _pipelines.TryAdd(key, binding))
+            else if (binding.Swept)
             {
-                binding.Swept = false;
+                if (_pipelines.TryAdd(key, binding))
+                {
+                    binding.Swept = false;
+                }
+                else
+                {
+                    KeepWhileDraining(key, binding);
+                }
             }
         }
 
