@@ -50,8 +50,9 @@ public class a_connection : Specification
 
     protected async Task NextId()
     {
+        var droppedId = CurrentId;
         await _lifecycle.Disconnected();
-        _policy.ObserveConnectionId();
+        _policy.SessionDropped(droppedId);
     }
 
     protected void RefuseForTwoMinutes()

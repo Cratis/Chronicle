@@ -242,9 +242,11 @@ Controls how the built-in .NET connection responds when the kernel refuses react
 | `InitialInterval` | `TimeSpan` | `00:01:00` |
 | `MaximumInterval` | `TimeSpan` | `00:30:00` |
 
+Client construction throws `ArgumentOutOfRangeException` if `InitialInterval` is zero or negative, or `MaximumInterval` is less than `InitialInterval`.
+
 A refusal counts as lasting when reports on the same ID span at least `RefusalThreshold`, with no gap between reports longer than twice the default observer reconnect ceiling (two minutes). A delivery between reports does not clear the window. The client logs a Warning once per ID when it detects a lasting refusal, even with resets disabled. The log counts reports in the window, not distinct observers.
 
-`ClientIsNotConnected` still requests the first reset immediately, even when `ResetOnLastingRefusal` is off. Later observer-reported resets wait until the pacing interval ends. The interval doubles after each reset up to `MaximumInterval`, and each wait is randomized between half and all of that interval. An ID that lives ten minutes without a refusal or session-loss report clears the reset history. There is no fixed limit on the number of resets.
+`ClientIsNotConnected` still requests the first reset immediately, even when `ResetOnLastingRefusal` is off. Later observer-reported resets wait until the pacing interval ends. The interval doubles after each reset up to `MaximumInterval`, and each wait is randomized between half and all of that interval. A ten-minute period with no accepted refusal or session-loss report on the current ID clears the reset history, even if that ID had earlier reports. There is no fixed limit on the number of resets.
 
 The client logs a reset request with its reason and the next pacing interval (Warning for the first request in an episode, Error for later ones). It logs at Information when pacing delays a request. This policy does not change reconnects triggered by the connection's keep-alive watchdog or apply to custom connections using the default `IChronicleConnection` methods.
 

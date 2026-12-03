@@ -1305,14 +1305,21 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     async Task OnSessionDropped()
     {
-        if (_connectTcs?.Task.IsCompletedSuccessfully == true)
+        var droppedId = Lifecycle.ConnectionId;
+        try
         {
-            // The session went silent rather than ending, so the stream never reports it: remember the node here
-            // so the next connect tries the others first.
-            _lastDroppedAddress = _currentServerAddress;
-            _logger.Disconnected();
-            await Lifecycle.Disconnected();
-            _sessionResetPolicy.ObserveConnectionId();
+            if (_connectTcs?.Task.IsCompletedSuccessfully == true)
+            {
+                // The session went silent rather than ending, so the stream never reports it: remember the node here
+                // so the next connect tries the others first.
+                _lastDroppedAddress = _currentServerAddress;
+                _logger.Disconnected();
+                await Lifecycle.Disconnected();
+            }
+        }
+        finally
+        {
+            _sessionResetPolicy.SessionDropped(droppedId);
         }
     }
 }

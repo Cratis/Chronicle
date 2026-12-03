@@ -17,7 +17,7 @@ internal sealed class SessionResetPolicy
     internal static readonly TimeSpan DefaultMaximumRefusalGap = TimeSpan.FromMinutes(2);
 
     /// <summary>
-    /// An id that reaches this age without refusals or session loss clears the reset history.
+    /// This long without an accepted report on the current id clears the reset history.
     /// </summary>
     internal static readonly TimeSpan HealthyDuration = TimeSpan.FromMinutes(10);
 
@@ -36,7 +36,7 @@ internal sealed class SessionResetPolicy
     readonly CancellationToken _shutdown;
     ConnectionId _currentId;
     long _idStartedAt;
-    bool _reportedError;
+    long? _lastReportAt;
     long _firstRefusalAt;
     long _lastRefusalAt;
     long _refusalReports;
@@ -92,13 +92,19 @@ internal sealed class SessionResetPolicy
     }
 
     /// <summary>
-    /// Records the start of the new id after the disconnect callbacks finish.
+    /// Records the outcome of a watchdog drop after any disconnect callbacks finish.
     /// </summary>
-    internal void ObserveConnectionId()
+    /// <param name="droppedId">The connection id when the drop began.</param>
+    internal void SessionDropped(ConnectionId droppedId)
     {
         lock (_gate)
         {
             ObserveConnectionId(_timeProvider.GetTimestamp());
+            if (droppedId == _currentId && _scheduledReason is null)
+            {
+                // The watchdog consumed the request even if the handshake never completed and the id did not change.
+                _resetPending = false;
+            }
         }
     }
 
@@ -108,6 +114,8 @@ internal sealed class SessionResetPolicy
     /// <param name="connectionId">The connection id used to open the refused stream.</param>
     internal void ReportRefusal(ConnectionId connectionId)
     {
+        long? lastingReportCount = null;
+        Action? logReset = null;
         lock (_gate)
         {
             var now = _timeProvider.GetTimestamp();
@@ -132,14 +140,21 @@ internal sealed class SessionResetPolicy
             if (!_lastingRefusalLogged)
             {
                 _lastingRefusalLogged = true;
-                _logger.LastingConnectionRefusal(connectionId, _refusalReports);
+                lastingReportCount = _refusalReports;
             }
 
             if (_resetOnLastingRefusal)
             {
-                RequestReset(connectionId, "lasting connection refusal", now);
+                logReset = RequestReset(connectionId, "lasting connection refusal", now);
             }
         }
+
+        if (lastingReportCount is long count)
+        {
+            _logger.LastingConnectionRefusal(connectionId, count);
+        }
+
+        logReset?.Invoke();
     }
 
     /// <summary>
@@ -148,14 +163,14 @@ internal sealed class SessionResetPolicy
     /// <param name="connectionId">The connection id used to open the failed stream.</param>
     internal void ReportSessionLost(ConnectionId connectionId)
     {
+        Action? logReset;
         lock (_gate)
         {
             var now = _timeProvider.GetTimestamp();
-            if (TryAcceptReport(connectionId, now))
-            {
-                RequestReset(connectionId, "ClientIsNotConnected", now);
-            }
+            logReset = TryAcceptReport(connectionId, now) ? RequestReset(connectionId, "ClientIsNotConnected", now) : null;
         }
+
+        logReset?.Invoke();
     }
 
     void ObserveConnectionId(long now)
@@ -165,7 +180,7 @@ internal sealed class SessionResetPolicy
         {
             _currentId = liveId;
             _idStartedAt = now;
-            _reportedError = false;
+            _lastReportAt = null;
             _refusalReports = 0;
             _lastingRefusalLogged = false;
             _resetPending = false;
@@ -181,34 +196,34 @@ internal sealed class SessionResetPolicy
             return false;
         }
 
-        if (!_reportedError && _timeProvider.GetElapsedTime(_idStartedAt, now) >= HealthyDuration)
+        if (_timeProvider.GetElapsedTime(_lastReportAt ?? _idStartedAt, now) >= HealthyDuration)
         {
             _lastResetAt = null;
             _nextInterval = _initialInterval;
         }
 
-        _reportedError = true;
+        _lastReportAt = now;
         return true;
     }
 
-    void RequestReset(ConnectionId connectionId, string reason, long now)
+    Action? RequestReset(ConnectionId connectionId, string reason, long now)
     {
         // The watchdog consumes its flag before running disconnect handlers, which still see the old id.
         _resetPending = true;
         var remaining = TimeUntilReset(now);
         if (remaining <= TimeSpan.Zero)
         {
-            SignalReconnect(connectionId, reason, now);
-            return;
+            return SignalReconnect(connectionId, reason, now);
         }
 
-        _logger.SessionResetHeldBack(connectionId, reason, remaining);
         _scheduledReason = reason;
         if (!_resetTimerRunning)
         {
             _resetTimerRunning = true;
             _ = ExecutionContextDetached.Start(() => _tasks.Run(ResetWhenDue, _shutdown));
         }
+
+        return () => _logger.SessionResetHeldBack(connectionId, reason, remaining);
     }
 
     TimeSpan TimeUntilReset(long now) => _lastResetAt is long lastResetAt
@@ -217,29 +232,17 @@ internal sealed class SessionResetPolicy
 
     async Task ResetWhenDue()
     {
+        var releasedTimer = false;
         try
         {
             while (true)
             {
-                TimeSpan remaining;
-                lock (_gate)
+                var (remaining, logReset) = CheckScheduledReset();
+                if (remaining == TimeSpan.Zero)
                 {
-                    var now = _timeProvider.GetTimestamp();
-                    ObserveConnectionId(now);
-                    if (_shutdown.IsCancellationRequested || _scheduledReason is not { } reason)
-                    {
-                        _resetTimerRunning = false;
-                        return;
-                    }
-
-                    remaining = TimeUntilReset(now);
-                    if (remaining <= TimeSpan.Zero)
-                    {
-                        _scheduledReason = null;
-                        _resetTimerRunning = false;
-                        SignalReconnect(_currentId, reason, now);
-                        return;
-                    }
+                    releasedTimer = true;
+                    logReset?.Invoke();
+                    return;
                 }
 
                 // One timer per connection: a new id can reuse the wake-up for the same pacing window.
@@ -251,22 +254,64 @@ internal sealed class SessionResetPolicy
         {
             // The connection shut down before the reset became eligible.
         }
+        finally
+        {
+            if (!releasedTimer)
+            {
+                ClearFailedTimer();
+            }
+        }
     }
 
-    void SignalReconnect(ConnectionId connectionId, string reason, long now)
+    (TimeSpan Remaining, Action? LogReset) CheckScheduledReset()
+    {
+        lock (_gate)
+        {
+            var now = _timeProvider.GetTimestamp();
+            ObserveConnectionId(now);
+            var remaining = _scheduledReason is not null && !_shutdown.IsCancellationRequested ? TimeUntilReset(now) : TimeSpan.Zero;
+            if (remaining > TimeSpan.Zero)
+            {
+                return (remaining, null);
+            }
+
+            var logReset = _scheduledReason is { } reason ? SignalReconnect(_currentId, reason, now) : null;
+            _scheduledReason = null;
+
+            // Release atomically with the decision to stop so a new request can start its timer.
+            _resetTimerRunning = false;
+            return (TimeSpan.Zero, logReset);
+        }
+    }
+
+    void ClearFailedTimer()
+    {
+        lock (_gate)
+        {
+            _resetTimerRunning = false;
+            if (_scheduledReason is not null)
+            {
+                _scheduledReason = null;
+                _resetPending = false;
+            }
+        }
+    }
+
+    Action? SignalReconnect(ConnectionId connectionId, string reason, long now)
     {
         ObserveConnectionId(now);
         if (_shutdown.IsCancellationRequested || connectionId != _currentId)
         {
-            return;
+            return null;
         }
 
-        var repeating = _lastResetAt.HasValue;
+        var level = _lastResetAt.HasValue ? LogLevel.Error : LogLevel.Warning;
         _lastResetAt = now;
         var jitter = 0.5 + (0.5 * Math.Clamp(_nextJitter(), 0, 1));
-        _pacingInterval = jitter == 1 ? _nextInterval : _nextInterval * jitter;
+        var interval = jitter == 1 ? _nextInterval : _nextInterval * jitter;
+        _pacingInterval = interval;
         _nextInterval = _nextInterval.Ticks > _maximumInterval.Ticks / 2 ? _maximumInterval : _nextInterval * 2;
         _requestReconnect();
-        _logger.SessionResetRequested(repeating ? LogLevel.Error : LogLevel.Warning, connectionId, reason, _pacingInterval);
+        return () => _logger.SessionResetRequested(level, connectionId, reason, interval);
     }
 }
