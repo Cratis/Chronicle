@@ -38,7 +38,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
 /// <param name="provenance">The database provenance coordinator.</param>
 /// <param name="meter">The pipeline manager meter.</param>
-/// <param name="timeProvider">The <see cref="TimeProvider"/> used to judge idleness.</param>
+/// <param name="timeProvider">The <see cref="TimeProvider"/> used to schedule sweeps and judge idleness.</param>
 /// <param name="watchGates">The <see cref="IProjectionWatchGates"/> telling whether a projection is watched; without it no projection is considered watched.</param>
 /// <param name="futuresMetrics">The futures metrics recorder.</param>
 [Singleton]
@@ -54,7 +54,7 @@ public partial class ProjectionPipelineManager(
     [FromKeyedServices(WellKnown.MeterName)] IMeter<ProjectionPipelineManager>? meter = null,
     TimeProvider? timeProvider = null,
     IProjectionWatchGates? watchGates = null,
-    ProjectionFuturesMetrics? futuresMetrics = null) : IProjectionPipelineManager
+    ProjectionFuturesMetrics? futuresMetrics = null) : IProjectionPipelineManager, ILifecycleParticipant<ISiloLifecycle>
 {
     /// <summary>How often, at most, idle pipelines are looked for.</summary>
     internal static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(5);
@@ -80,7 +80,8 @@ public partial class ProjectionPipelineManager(
     /// The registrations already warned about, so an ineligible global projection is reported once per silo and not once per namespace.
     /// </summary>
     readonly ConcurrentDictionary<string, byte> _warnedGlobalProjections = new();
-    readonly object _sweepGate = new();
+
+    /// <summary>Take before sampling binding idleness. Never acquire a pipeline handle lock under this gate.</summary>
     readonly object _registryGate = new();
 
     /// <summary>
@@ -97,7 +98,6 @@ public partial class ProjectionPipelineManager(
     /// so old and new pipelines of one projection share it while locks of unused projections are released.
     /// </remarks>
     readonly ProjectionHandleLocks _handleLocks = new();
-    DateTimeOffset _lastSweep = (timeProvider ?? TimeProvider.System).GetUtcNow();
 
     /// <summary>Gets the number of pipelines currently retained.</summary>
     internal int PipelineCount => _pipelines.Count;
@@ -340,10 +340,20 @@ public partial class ProjectionPipelineManager(
     void Bind(string key, EngineProjection projection, IProjectionPipeline pipeline)
     {
         var binding = new ProjectionPipelineBinding(projection, pipeline);
-        _pipelines[key] = binding;
         pipeline.ObserveSessions(() => Rebind(key, binding));
+        lock (_registryGate)
+        {
+            // A swept binding may have reopened a session while the replacement was resolving its sink.
+            if (_pipelines.TryGetValue(key, out var previous))
+            {
+                previous.Evicted = true;
+                KeepWhileDraining(key, previous);
+            }
+
+            _pipelines[key] = binding;
+        }
+
         _metrics.Pipelines(_pipelines.Count);
-        SweepWhenDue();
     }
 
     /// <summary>
@@ -361,25 +371,20 @@ public partial class ProjectionPipelineManager(
             {
                 KeepWhileDraining(key, binding);
             }
-            else if (binding.Swept && _pipelines.TryAdd(key, binding))
+            else if (binding.Swept)
             {
-                binding.Swept = false;
+                if (_pipelines.TryAdd(key, binding))
+                {
+                    binding.Swept = false;
+                }
+                else
+                {
+                    KeepWhileDraining(key, binding);
+                }
             }
         }
 
         _metrics.Pipelines(_pipelines.Count);
-    }
-
-    void SweepWhenDue()
-    {
-        var now = _time.GetUtcNow();
-        lock (_sweepGate)
-        {
-            if (now - _lastSweep < SweepInterval) return;
-            _lastSweep = now;
-        }
-
-        SweepIdle();
     }
 
     ProjectionPipeline Build(
