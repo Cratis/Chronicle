@@ -3,26 +3,43 @@
 
 using Cratis.Chronicle.Storage.MongoDB;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Configuration;
+using MongoDB.Driver.Core.Events;
 
 namespace Cratis.Chronicle.Benchmarks.Storage.Hosts;
 
-/// <summary>Creates MongoDB clients whose command monitoring feeds a <see cref="CommandCounter"/>.</summary>
+/// <summary>Creates a MongoDB client whose command monitoring feeds a <see cref="CommandCounter"/>.</summary>
 /// <param name="counter">The counter.</param>
-internal sealed class CountingClientManager(CommandCounter counter) : IMongoDBClientManager
+/// <param name="telemetry">The production command metrics subscriber, when enabled.</param>
+internal sealed class CountingClientManager(CommandCounter counter, MongoDBCommandTelemetry? telemetry) : IMongoDBClientManager, IDisposable
 {
-    static readonly Dictionary<string, IMongoClient> _clients = [];
+    readonly Lock _gate = new();
+    MongoClient? _client;
+
+    /// <summary>Gets the client created by <see cref="GetClientFor"/>.</summary>
+    /// <exception cref="InvalidOperationException">No client has been created yet.</exception>
+    internal IMongoClient Client => _client ?? throw new InvalidOperationException("No MongoDB client has been created.");
 
     /// <inheritdoc/>
     public IMongoClient GetClientFor(MongoClientSettings settings)
     {
-        var key = $"{settings.Server}|{counter.GetHashCode()}";
-        lock (_clients)
+        lock (_gate)
         {
-            if (_clients.TryGetValue(key, out var existing)) return existing;
-            settings.ClusterConfigurator = builder => builder
-                .Subscribe<MongoDB.Driver.Core.Events.CommandSucceededEvent>(@event => counter.Record(@event.CommandName))
-                .Subscribe<MongoDB.Driver.Core.Events.CommandFailedEvent>(@event => counter.Record(@event.CommandName));
-            return _clients[key] = new MongoClient(settings);
+            if (_client is not null)
+            {
+                return _client;
+            }
+
+            var countedSettings = settings.Clone();
+            countedSettings.ClusterConfigurator += CountCommands;
+            return _client = new MongoClient(MongoDBClientSettingsPreparation.Prepare(countedSettings, MongoDBClientSettingsPreparation.KernelStorage, telemetry));
         }
     }
+
+    /// <inheritdoc/>
+    public void Dispose() => _client?.Dispose();
+
+    void CountCommands(ClusterBuilder builder) => builder
+        .Subscribe<CommandSucceededEvent>(succeeded => counter.Record(succeeded.CommandName))
+        .Subscribe<CommandFailedEvent>(failed => counter.Record(failed.CommandName));
 }

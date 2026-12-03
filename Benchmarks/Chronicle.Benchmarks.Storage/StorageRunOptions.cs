@@ -17,6 +17,7 @@ public sealed class StorageRunOptions
         ["--max-load"] = (options, value) => options.MaxLoad = ParseDouble("--max-load", value),
         ["--payload-bytes"] = (options, value) => options._payloadBytes = ParseInt("--payload-bytes", value),
         ["--mongo-topology"] = (options, value) => options.MongoTopology = value,
+        ["--mongo-command-metrics"] = (options, value) => options.MongoCommandMetrics = ParseBoolean("--mongo-command-metrics", value),
         ["--filter"] = (options, value) => options.Filter = value,
         ["--repetition"] = (options, value) => options.Repetition = ParseInt("--repetition", value),
     };
@@ -43,6 +44,9 @@ public sealed class StorageRunOptions
 
     /// <summary>Gets the MongoDB topology: `single` (a one-node replica set).</summary>
     public string MongoTopology { get; private set; } = "single";
+
+    /// <summary>Gets whether to enable Chronicle MongoDB command and pool metrics.</summary>
+    public bool MongoCommandMetrics { get; private set; }
 
     /// <summary>Gets the BenchmarkDotNet filter, `*` for everything.</summary>
     public string Filter { get; private set; } = "*";
@@ -83,6 +87,11 @@ public sealed class StorageRunOptions
         copy.Providers = [provider];
         return copy;
     }
+
+    static bool ParseBoolean(string name, string value) =>
+        bool.TryParse(value, out var parsed)
+            ? parsed
+            : throw new ArgumentException($"{name} needs true or false.");
 
     static int ParseInt(string name, string value) =>
         int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed)

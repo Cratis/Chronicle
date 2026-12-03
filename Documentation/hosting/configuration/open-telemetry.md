@@ -2,7 +2,7 @@
 title: Chronicle OpenTelemetry configuration
 description: Export Chronicle metrics, traces, and logs over OTLP, choose how traces expose event source ids, and connect a local or hosted telemetry backend.
 ---
-Chronicle exports metrics, traces, and logs through the [OpenTelemetry Protocol (OTLP)](https://opentelemetry.io/docs/specs/otlp/) so you can investigate event processing and observer failures in your telemetry backend. Instrumentation is always enabled; use standard OpenTelemetry environment variables to configure export.
+Chronicle exports metrics, traces, and logs through the [OpenTelemetry Protocol (OTLP)](https://opentelemetry.io/docs/specs/otlp/) so you can investigate event processing and observer failures in your telemetry backend. Core instrumentation is enabled by default; use standard OpenTelemetry environment variables to configure export.
 
 ## Signals
 
@@ -105,6 +105,26 @@ Chronicle instruments the following meters:
 | `Microsoft.Orleans` | Orleans distributed actor framework metrics |
 | `Grpc.AspNetCore.Server` | gRPC server request metrics |
 | .NET runtime | GC, thread pool, and memory metrics from the .NET runtime |
+
+### MongoDB commands and connection pools
+
+Set `Cratis__Chronicle__Telemetry__MongoDBCommandMetrics=true` to enable these metrics. They are off by default. The `Cratis.Chronicle` meter reports the kernel storage, Orleans provider and named MongoDB sink clients together, once per silo.
+
+| Instrument (`cratis.chronicle.mongodb.` prefix) | What it measures |
+| --- | --- |
+| `command.duration` | Time in milliseconds reported by the driver for each successful or failed command. The histogram count is the number of completed commands. |
+| `command.failures` | Commands the driver reported as failed. |
+| `command.in_flight` | Number of tracked commands that started but have no driver completion. |
+| `command.oldest_in_flight_age` | Age in milliseconds of the oldest tracked command, or zero when none are tracked. |
+| `command.tracking_overflow` | Command starts not tracked because the silo's 4,096-entry tracker was full. |
+| `pool.checkout_duration` | Time in milliseconds reported by the driver for each successful connection checkout. |
+| `pool.checkout_failures` | Failed connection checkouts, with `cratis.chronicle.mongodb.pool.checkout_failure_reason`: `pool-closed`, `timeout`, `connection-error` or `other`. |
+
+Command completions carry `cratis.chronicle.mongodb.command.name` and `cratis.chronicle.mongodb.collection.class`. Command names are limited to `find`, `getMore`, `insert`, `update`, `delete`, `findAndModify`, `aggregate`, `count`, `distinct`, `createIndexes` and `other`. Collection classes are fixed Chronicle collection names, `event-sequence`, `read-model` or `other`. No instrument includes database names, user-defined collection names, command or reply contents, or connection details.
+
+A command without a driver completion produces no duration or failure sample. Watch in-flight count and oldest age together. The tracker keeps old entries when full and counts new untracked starts as overflow; the in-flight gauge is then a lower bound, not the true count. If an untracked command does complete, it still contributes a sample under collection class `other`. Driver timing does not include event conversion after completion.
+
+Enabling these instruments raises the default `Telemetry:MetricSeriesLimit` from 500 to 1,000. Explicit limits still apply to every instrument.
 
 ### SQL startup, contention and live queries
 
@@ -237,7 +257,7 @@ With cumulative temporality, the OpenTelemetry SDK keeps a series' slot until th
 | `registration.pending`, `registration.oldest_pending_age` | Event stores whose registration inbox this silo has held since the process started. |
 | `job.failed` | Job types, a fixed list. |
 
-Each instrument is limited to `Telemetry:MetricSeriesLimit` series, 500 by default. Beyond the limit, the SDK folds the excess into one series whose only attribute is `otel.metric.overflow=true`, which can no longer be attributed to an observer. A process with thousands of observers that deliver events needs a higher limit for `observer.successful_observations` and the job-progress gauges. A process where hundreds of observers fail at once needs a higher limit for the failure instruments. Raise the limit with `Cratis:Chronicle:Telemetry:MetricSeriesLimit`, or the environment variable `Cratis__Chronicle__Telemetry__MetricSeriesLimit`. The SDK reserves memory for the full limit on every instrument, so raise it only as far as needed. `cratis.chronicle.observer.resident` stays small whatever the number of observers, and is the one to use for memory planning.
+Each instrument is limited to `Telemetry:MetricSeriesLimit` series, 500 by default (1,000 with MongoDB command metrics enabled). Beyond the limit, the SDK folds the excess into one series whose only attribute is `otel.metric.overflow=true`, which can no longer be attributed to an observer. A process with thousands of observers that deliver events needs a higher limit for `observer.successful_observations` and the job-progress gauges. A process where hundreds of observers fail at once needs a higher limit for the failure instruments. Raise the limit with `Cratis:Chronicle:Telemetry:MetricSeriesLimit`, or the environment variable `Cratis__Chronicle__Telemetry__MetricSeriesLimit`. The SDK reserves memory for the full limit on every instrument, so raise it only as far as needed. `cratis.chronicle.observer.resident` stays small whatever the number of observers, and is the one to use for memory planning.
 
 A catch-up whose observer delivers pages across partitions, projections among them, runs as one step, so its progress moves from 0 to 1 of 1. Partitioned observers have one step per partition.
 

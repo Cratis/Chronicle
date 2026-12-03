@@ -16,7 +16,10 @@ public class Telemetry
     /// </summary>
     public const int DefaultMetricSeriesLimit = 500;
 
+    const int DefaultMongoDBMetricSeriesLimit = 1000;
+
     EventSourceIdTracing? _eventSourceIdTracing;
+    int? _metricSeriesLimit;
 
     /// <summary>
     /// Gets or inits the metric naming mode. Legacy is the default until the next major release;
@@ -57,19 +60,28 @@ public class Telemetry
     public bool GrpcClientTracing { get; init; }
 
     /// <summary>
-    /// Gets or inits the most series each metric instrument holds. Defaults to <see cref="DefaultMetricSeriesLimit"/>.
+    /// Gets or inits whether Chronicle records MongoDB command and connection pool metrics. Defaults to false.
+    /// </summary>
+    public bool MongoDBCommandMetrics { get; init; }
+
+    /// <summary>
+    /// Gets or inits the most series each metric instrument holds. Defaults to 500, or 1000 with MongoDB command metrics enabled.
     /// </summary>
     /// <remarks>
     /// The SDK pre-allocates this many points per instrument, so raising it costs memory for every instrument. Beyond the
     /// limit, measurements fold into one overflow series that carries only the attribute otel.metric.overflow=true. A
     /// value below 1 uses the default.
     /// </remarks>
-    public int MetricSeriesLimit { get; init; } = DefaultMetricSeriesLimit;
+    public int MetricSeriesLimit
+    {
+        get => _metricSeriesLimit ?? ConfiguredDefaultMetricSeriesLimit;
+        init => _metricSeriesLimit = value;
+    }
 
     /// <summary>
     /// Gets the series limit to apply: <see cref="MetricSeriesLimit"/>, or the default when it is below 1.
     /// </summary>
-    internal int EffectiveMetricSeriesLimit => MetricSeriesLimit < 1 ? DefaultMetricSeriesLimit : MetricSeriesLimit;
+    internal int EffectiveMetricSeriesLimit => MetricSeriesLimit < 1 ? ConfiguredDefaultMetricSeriesLimit : MetricSeriesLimit;
 
     /// <summary>
     /// Gets whether a hash key must be valid: hashing was chosen explicitly, or a key was supplied.
@@ -78,4 +90,6 @@ public class Telemetry
     internal bool RequiresHashKey =>
         EventSourceIdTracing == EventSourceIdTracing.Hashed &&
         (_eventSourceIdTracing.HasValue || !string.IsNullOrEmpty(EventSourceIdHashKey));
+
+    int ConfiguredDefaultMetricSeriesLimit => MongoDBCommandMetrics ? DefaultMongoDBMetricSeriesLimit : DefaultMetricSeriesLimit;
 }
