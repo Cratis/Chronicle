@@ -259,6 +259,11 @@ public class ChronicleOptions(
     public bool MultiplexObservation { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets the settings for detecting lasting connection refusals and pacing observer-reported session resets.
+    /// </summary>
+    public SessionResetOptions SessionReset { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets the claim type to use for claims-based namespace resolution.
     /// This is used by the <see cref="ClaimsBasedNamespaceResolver"/> when configured via the WithClaimsBasedNamespaceResolver extension method.
     /// </summary>

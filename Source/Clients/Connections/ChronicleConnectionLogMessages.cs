@@ -69,4 +69,13 @@ internal static partial class ChronicleConnectionLogMessages
 
     [LoggerMessage(LogLevel.Debug, "Grpc channel created for address {Address}")]
     internal static partial void ChannelCreated(this ILogger<ChronicleConnection> logger, string address);
+
+    [LoggerMessage(LogLevel.Warning, "Lasting connection refusal on Chronicle connection {ConnectionId}: {ReportCount} reports")]
+    internal static partial void LastingConnectionRefusal(this ILogger<ChronicleConnection> logger, ConnectionId connectionId, long reportCount);
+
+    [LoggerMessage("Chronicle session reset requested for connection {ConnectionId}: {Reason}; next observer-reported reset allowed after {Interval}")]
+    internal static partial void SessionResetRequested(this ILogger<ChronicleConnection> logger, LogLevel level, ConnectionId connectionId, string reason, TimeSpan interval);
+
+    [LoggerMessage(LogLevel.Information, "Chronicle session reset held back for connection {ConnectionId}: {Reason}; waiting {Remaining}")]
+    internal static partial void SessionResetHeldBack(this ILogger<ChronicleConnection> logger, ConnectionId connectionId, string reason, TimeSpan remaining);
 }
