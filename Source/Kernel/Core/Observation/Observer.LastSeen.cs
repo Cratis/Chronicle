@@ -57,8 +57,10 @@ public partial class Observer
 
         try
         {
-            await ObserverStateStorage.SaveLastSeenAt(_observerId, now, _observerKey.EventSequenceId);
-            _lastSeenRecordedAt = now;
+            if (await ObserverStateStorage.SaveLastSeenAt(_observerId, now, _observerKey.EventSequenceId))
+            {
+                _lastSeenRecordedAt = now;
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -1,14 +1,14 @@
 window.COVERAGE_DATA = {
-  "lastUpdate": 1796156180939,
+  "lastUpdate": 1796261902687,
   "repoUrl": "https://github.com/Cratis/Chronicle",
   "entries": {
     "Cratis.Chronicle": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 92.4,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -323,11 +323,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.AspNetCore": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 95.1,
+        "lineCoverage": 95.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -500,11 +500,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.CodeAnalysis": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 93.5,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -679,11 +679,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Concepts": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 88.6,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -879,11 +879,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Connections": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 90.8,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -1056,11 +1056,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Contracts": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 95.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -1302,11 +1302,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Infrastructure": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 90.7,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -1539,11 +1539,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Server": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 66.59,
+        "lineCoverage": 67.59,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -1762,11 +1762,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Storage": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 92.9,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -1939,11 +1939,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Storage.MongoDB": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 87.3,
+        "lineCoverage": 87.4,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -2116,11 +2116,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Testing": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 92.5,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -2435,11 +2435,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Core": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 76.3,
+        "lineCoverage": 76.59,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -2591,11 +2591,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Storage.Sql": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 88.8,
+        "lineCoverage": 88.7,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -2733,11 +2733,11 @@ window.COVERAGE_DATA = {
     ],
     "GrpcCodeGenerator": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 69.3,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -2854,11 +2854,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Storage.Vault": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 97.7,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -2933,11 +2933,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Storage.AzureKeyVault": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 94.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3005,11 +3005,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Workbench": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 84.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3056,11 +3056,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Storage.InMemory": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 93.1,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3107,11 +3107,11 @@ window.COVERAGE_DATA = {
     ],
     "Aspire.Hosting": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 3.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3144,11 +3144,11 @@ window.COVERAGE_DATA = {
     ],
     "Chronicle.Benchmarks": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 3.1,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3181,11 +3181,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Aspire": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 37.29,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3218,11 +3218,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Compatibility": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 97.1,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3255,11 +3255,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Grpc": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 79.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3292,11 +3292,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Integration": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 95.9,
+        "lineCoverage": 95.4,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3329,11 +3329,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Integration.Api": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 97.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3366,11 +3366,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Integration.Clustering": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 98.1,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3403,11 +3403,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Kernel.Integration": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 97.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3440,11 +3440,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.MongoDB.Integration": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 25.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3477,11 +3477,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Neo4j.Integration": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 30.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3514,11 +3514,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.Storage.Neo4j": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 99.5,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3551,11 +3551,11 @@ window.COVERAGE_DATA = {
     ],
     "Cratis.Chronicle.XUnit.Integration.v3": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 93.9,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3588,11 +3588,11 @@ window.COVERAGE_DATA = {
     ],
     "Docker.DotNet": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 26.5,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3625,11 +3625,11 @@ window.COVERAGE_DATA = {
     ],
     "Docker.DotNet.Handler.Abstractions": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 91.6,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3662,11 +3662,11 @@ window.COVERAGE_DATA = {
     ],
     "Docker.DotNet.LegacyHttp": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3699,11 +3699,11 @@ window.COVERAGE_DATA = {
     ],
     "Docker.DotNet.NativeHttp": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3736,11 +3736,11 @@ window.COVERAGE_DATA = {
     ],
     "Docker.DotNet.NPipe": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3773,11 +3773,11 @@ window.COVERAGE_DATA = {
     ],
     "Docker.DotNet.Unix": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 71.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3810,11 +3810,11 @@ window.COVERAGE_DATA = {
     ],
     "Docker.DotNet.X509": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3847,11 +3847,11 @@ window.COVERAGE_DATA = {
     ],
     "EphemeralMongo": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 43.6,
+        "lineCoverage": 43.8,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3884,11 +3884,11 @@ window.COVERAGE_DATA = {
     ],
     "FluentValidation": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 18.8,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3921,11 +3921,11 @@ window.COVERAGE_DATA = {
     ],
     "GrainCompatibility": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 76.59,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3958,11 +3958,11 @@ window.COVERAGE_DATA = {
     ],
     "Humanizer": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 2.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -3995,11 +3995,11 @@ window.COVERAGE_DATA = {
     ],
     "LegacyContracts": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 63.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4032,11 +4032,11 @@ window.COVERAGE_DATA = {
     ],
     "Microsoft.Net.Http.Client": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 56.6,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4069,11 +4069,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.BroadcastChannel": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 58.5,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4106,11 +4106,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Core": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 42.2,
+        "lineCoverage": 42.7,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4143,11 +4143,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Core.Abstractions": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 45.2,
+        "lineCoverage": 46.1,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4180,11 +4180,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.DurableJobs": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4217,11 +4217,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Journaling": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4254,11 +4254,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Persistence.Memory": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4291,11 +4291,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Reminders": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 58.7,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4328,11 +4328,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Runtime": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 41.0,
+        "lineCoverage": 43.1,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4365,11 +4365,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Serialization": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 36.29,
+        "lineCoverage": 37.6,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4402,11 +4402,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Serialization.Abstractions": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 28.1,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4439,11 +4439,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Serialization.SystemTextJson": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 88.2,
+        "lineCoverage": 89.6,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4476,11 +4476,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Streaming": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4513,11 +4513,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.TestingHost": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 26.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4550,11 +4550,11 @@ window.COVERAGE_DATA = {
     ],
     "protobuf-net": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 36.6,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4587,11 +4587,11 @@ window.COVERAGE_DATA = {
     ],
     "protobuf-net.Core": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 31.5,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4624,11 +4624,11 @@ window.COVERAGE_DATA = {
     ],
     "protobuf-net.Grpc": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
-        "lineCoverage": 39.29,
+        "lineCoverage": 39.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4661,11 +4661,11 @@ window.COVERAGE_DATA = {
     ],
     "protobuf-net.Grpc.AspNetCore": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 67.09,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4698,11 +4698,11 @@ window.COVERAGE_DATA = {
     ],
     "protobuf-net.Grpc.AspNetCore.Reflection": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4735,11 +4735,11 @@ window.COVERAGE_DATA = {
     ],
     "protobuf-net.Grpc.Reflection": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 20.2,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4772,11 +4772,11 @@ window.COVERAGE_DATA = {
     ],
     "protobuf-net.Reflection": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 5.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4809,11 +4809,11 @@ window.COVERAGE_DATA = {
     ],
     "ProtoGenerator": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 43.3,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4846,11 +4846,11 @@ window.COVERAGE_DATA = {
     ],
     "SharpCompress": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4883,11 +4883,11 @@ window.COVERAGE_DATA = {
     ],
     "Testcontainers": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 39.29,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4920,11 +4920,11 @@ window.COVERAGE_DATA = {
     ],
     "Testcontainers.PostgreSql": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 75.59,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4957,11 +4957,11 @@ window.COVERAGE_DATA = {
     ],
     "WireCompatibility": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 37.7,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -4994,11 +4994,11 @@ window.COVERAGE_DATA = {
     ],
     "Orleans.Connections.Security": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 53.5,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -5024,11 +5024,11 @@ window.COVERAGE_DATA = {
     ],
     "Chronicle.Benchmarks.Storage": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 24.5,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -5047,11 +5047,11 @@ window.COVERAGE_DATA = {
     ],
     "Testcontainers.MsSql": [
       {
-        "date": "2026-12-01",
+        "date": "2026-12-03",
         "week": "2026-M12-W1",
         "lineCoverage": 0.0,
         "version": null,
-        "commit": "9dfded2"
+        "commit": "2e1f301"
       },
       {
         "date": "2026-11-30",
@@ -5071,20 +5071,19 @@ window.COVERAGE_DATA = {
   },
   "schemaVersion": 2,
   "latestAttempt": {
-    "state": "missing",
-    "attemptedAt": 1796261137932,
+    "state": "measured",
+    "attemptedAt": 1796267983619,
     "observer": {
       "releaseContext": "unverified",
-      "runId": 47011232115,
+      "runId": 47026686295,
       "runAttempt": 1,
-      "executionSha": "753f2377050efa11bceff5e0b5f18ce0499ee4af",
-      "requestedVersion": "19.201.0"
-    },
-    "reason": "no scheduled main coverage producer within 30 runs/30 days"
+      "executionSha": "ed27b565504473d42c20a4566b2895dd7b2ff715",
+      "requestedVersion": "19.202.0"
+    }
   },
   "measurement": {
-    "measuredAt": 1796156180939,
-    "commit": "9dfded2",
+    "measuredAt": 1796261902687,
+    "commit": "2e1f301",
     "version": null,
     "source": {
       "schemaVersion": 1,
@@ -5094,20 +5093,20 @@ window.COVERAGE_DATA = {
       "workflowId": 17945949,
       "event": "schedule",
       "ref": "refs/heads/main",
-      "runId": 46727933424,
+      "runId": 47005542350,
       "runAttempt": 1,
-      "headSha": "9dfded24048e3fdce45c804bc4eece2768f2bca4",
-      "measuredAt": 1796156180939,
-      "summarySha256": "0f51ac79fe3d3ffb21419e3cc549ccc85e1a8005bc5912d76b14ddee7447e06a",
+      "headSha": "2e1f3019042456b9973fbc1af9b106a08ecc00a6",
+      "measuredAt": 1796261902687,
+      "summarySha256": "dcdeb04d1f2f4d827c61ba94eab9346501773654761863f8b1330d00dab499ba",
       "scope": "dotnet-build/coverage-merge-and-cache-v1",
-      "artifactId": 15533814301,
-      "artifactName": "coverage-nightly-v1-46727933424-1",
-      "artifactDigest": "sha256:fd63143a3df4cd764f3ac5e8dde020edeeba4360d454f0f184aec610cccf9a9c",
-      "artifactSize": 322853,
-      "artifactCreatedAt": "2026-12-01T20:16:22Z",
-      "artifactExpiresAt": "2026-12-02T19:34:54Z",
-      "runCreatedAt": "2026-12-01T19:34:54Z",
-      "runUpdatedAt": "2026-12-01T20:16:27Z"
+      "artifactId": 15675672494,
+      "artifactName": "coverage-nightly-v1-47005542350-1",
+      "artifactDigest": "sha256:063cd60944b80fa48dc7d3726fdc44d863d2e6e8ae6b445c4f395196298034c4",
+      "artifactSize": 323315,
+      "artifactCreatedAt": "2026-12-03T01:38:26Z",
+      "artifactExpiresAt": "2026-12-04T00:42:56Z",
+      "runCreatedAt": "2026-12-03T00:42:56Z",
+      "runUpdatedAt": "2026-12-03T01:38:30Z"
     }
   }
 };

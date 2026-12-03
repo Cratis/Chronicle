@@ -142,7 +142,8 @@ internal static class LegacyTelemetryNames
         WellKnownMetricNames.StartupCompleted,
         WellKnownMetricNames.StartupBackgroundDuration,
         WellKnownMetricNames.StartupBackgroundUnits,
-        WellKnownMetricNames.BuildInfo
+        WellKnownMetricNames.BuildInfo,
+        WellKnownMetricNames.SerializationAppendedEventSchemas
     };
 
     /// <summary>

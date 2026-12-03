@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics.Metrics;
 using System.Dynamic;
 using System.Text.Json;
 using Cratis.Choreography.Serialization;
@@ -12,6 +13,7 @@ using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventTypes;
+using Cratis.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Orleans.Serialization;
 
@@ -26,6 +28,7 @@ public class a_serializer_for_appended_events : Specification
     protected IEventTypeSchemaCache _schemaCache;
     protected EventTypeSchema _schema;
     protected Serializer _serializer;
+    protected Meter _meter;
 
     void Establish()
     {
@@ -41,7 +44,9 @@ public class a_serializer_for_appended_events : Specification
         var storage = Substitute.For<IStorage>();
         storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
 
+        _meter = new Meter(WellKnown.MeterName);
         var services = new ServiceCollection();
+        services.AddKeyedSingleton<IMeter<AppendedEventSerializerMetrics>>(WellKnown.MeterName, new Meter<AppendedEventSerializerMetrics>(_meter));
         services.AddSingleton(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
         services.AddSingleton(Substitute.For<IExpandoObjectConverter>());
         services.AddSingleton(storage);
@@ -54,6 +59,8 @@ public class a_serializer_for_appended_events : Specification
         _schemaCache = provider.GetRequiredService<IEventTypeSchemaCache>();
         _serializer = provider.GetRequiredService<Serializer>();
     }
+
+    void Destroy() => _meter.Dispose();
 
     protected static AppendedEvent AnEvent() =>
         new(

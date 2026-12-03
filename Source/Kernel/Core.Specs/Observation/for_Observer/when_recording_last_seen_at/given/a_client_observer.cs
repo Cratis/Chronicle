@@ -35,6 +35,7 @@ public class a_client_observer : for_Observer.given.an_observer_that_lost_its_cl
         _connectedClients = Substitute.For<IConnectedClients>();
         _connectedClients.IsConnected(Arg.Any<ConnectionId>()).Returns(ClientIsConnected);
         _silo.AddProbe(_ => _connectedClients);
+        _eventStoreNamespaceStorage.Observers.SaveLastSeenAt(_observerId, Arg.Any<DateTimeOffset>(), _observerKey.EventSequenceId).Returns(true);
     }
 
     /// <summary>

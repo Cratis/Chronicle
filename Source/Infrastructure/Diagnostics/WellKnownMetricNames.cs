@@ -571,4 +571,10 @@ public static class WellKnownMetricNames
 
     /// <summary>Unit of <see cref="BuildInfo"/>.</summary>
     public const string BuildInfoUnit = "1";
+
+    /// <summary>Number of distinct schema texts cached by the appended event codec on this silo.</summary>
+    public const string SerializationAppendedEventSchemas = "cratis.chronicle.serialization.appended_event_schemas";
+
+    /// <summary>Unit of <see cref="SerializationAppendedEventSchemas"/>.</summary>
+    public const string SerializationAppendedEventSchemasUnit = "{schema}";
 }
