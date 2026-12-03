@@ -70,6 +70,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     readonly IChronicleServerAddressResolver _serverAddressResolver;
     readonly ILoadBalancerStrategy _loadBalancerStrategy;
     readonly ConnectionWatchdog _watchDog;
+    readonly SessionResetPolicy _sessionResetPolicy;
     readonly TimeProvider _timeProvider;
     SemaphoreSlim _connectLock = new(1, 1);
     ChronicleServerAddress? _currentServerAddress;
@@ -184,6 +185,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <param name="loadBalancerStrategy">Optional <see cref="ILoadBalancerStrategy"/> for selecting among multiple servers.</param>
     /// <param name="timeProvider">Optional <see cref="TimeProvider"/> used to time the back-off after a failed connect.</param>
     /// <param name="certificateAuthorities">Certificate authorities the server certificate must chain to when validation is enabled; <see langword="null"/> uses the system trust store.</param>
+    /// <param name="sessionResetOptions">Options for observer-reported session resets.</param>
+    /// <param name="maximumRefusalGap">Maximum gap between reports that count toward the same lasting refusal.</param>
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
     internal ChronicleConnection(
         ChronicleConnectionString connectionString,
@@ -205,7 +208,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         IChronicleServerAddressResolver? serverAddressResolver,
         ILoadBalancerStrategy? loadBalancerStrategy,
         TimeProvider? timeProvider,
-        X509Certificate2Collection? certificateAuthorities)
+        X509Certificate2Collection? certificateAuthorities,
+        SessionResetOptions? sessionResetOptions = null,
+        TimeSpan? maximumRefusalGap = null)
     {
         EnsureClientCredentialsUseTls(connectionString);
 
@@ -245,6 +250,17 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         {
             DiagnosticContext = DescribeAttempt
         };
+
+        _sessionResetPolicy = new(
+            sessionResetOptions ?? new(),
+            maximumRefusalGap ?? SessionResetPolicy.DefaultMaximumRefusalGap,
+            _timeProvider,
+            Random.Shared.NextDouble,
+            tasks,
+            () => Lifecycle.ConnectionId,
+            RequestReconnect,
+            _logger,
+            _cancellationToken);
 
         _cancellationToken.Register(() =>
         {
@@ -369,6 +385,12 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     /// <inheritdoc/>
     public void RequestReconnect() => _watchDog.RequestReconnect();
+
+    /// <inheritdoc/>
+    public void ReportRefusal(ConnectionId connectionId) => _sessionResetPolicy.ReportRefusal(connectionId);
+
+    /// <inheritdoc/>
+    public void ReportSessionLost(ConnectionId connectionId) => _sessionResetPolicy.ReportSessionLost(connectionId);
 
     /// <summary>
     /// Decides how reactors and reducers observe: over one multiplexed stream when it is enabled and the kernel advertises it,
@@ -1290,6 +1312,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             _lastDroppedAddress = _currentServerAddress;
             _logger.Disconnected();
             await Lifecycle.Disconnected();
+            _sessionResetPolicy.ObserveConnectionId();
         }
     }
 }
