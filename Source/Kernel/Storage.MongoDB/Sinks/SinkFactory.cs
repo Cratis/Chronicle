@@ -38,7 +38,9 @@ public class SinkFactory(
     ITypeFormats typeFormats) : ISinkFactory
 {
     readonly Lazy<ISinkProvenanceCache> _provenance = new(() => serviceProvider.GetService<ISinkProvenanceCache>() ?? new SinkProvenanceCache());
-    readonly Lazy<NamedSinkDatabases> _namedDatabases = new(() => new(serviceProvider.GetRequiredService<IOptions<ChronicleOptions>>().Value));
+    readonly Lazy<NamedSinkDatabases> _namedDatabases = new(() => new(
+        serviceProvider.GetRequiredService<IOptions<ChronicleOptions>>().Value,
+        MongoDBClientSettingsPreparation.GetTelemetry(serviceProvider)));
     readonly Lazy<IExpandoObjectConverter> _expandoObjectConverter = new(() => new ExpandoObjectConverter(typeFormats));
     readonly Lazy<IReadModelChangeStreams> _changeStreams = new(() => new ReadModelChangeStreams(serviceProvider.GetRequiredService<ILogger<ReadModelChangeStreams>>()));
 

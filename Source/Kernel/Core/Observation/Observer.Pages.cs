@@ -133,7 +133,7 @@ public partial class Observer
         // so a silo that dies in between drives catch-up on the next activation.
         State = State with { InFlightPartitions = new HashSet<Key>(State.InFlightPartitions.Concat(candidates.Select(_ => _.Partition))) };
         RecordedHandlingState();
-        await WriteStateAsync();
+        await WriteStateAsync(ObserverStateWriteCause.InFlightMarker);
         if (!_observerExists)
         {
             return;

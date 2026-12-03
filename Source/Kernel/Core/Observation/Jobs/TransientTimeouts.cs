@@ -50,7 +50,7 @@ internal static class TransientTimeouts
     /// <returns>The short message.</returns>
     internal static string ShortMessageFor(Exception exception)
     {
-        var message = exception.GetBaseException().Message;
+        var message = SubscriberResponseTimedOut.SummaryFor(exception) ?? exception.GetBaseException().Message;
         var firstLine = message.Split('\n', 2)[0].Trim();
         return firstLine.Length <= MaximumMessageLength ? firstLine : $"{firstLine[..MaximumMessageLength]}...";
     }

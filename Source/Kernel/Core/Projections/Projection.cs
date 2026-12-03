@@ -88,24 +88,7 @@ public class Projection(
         await WriteStateAsync();
 
         // Cache the identifier property name from the read model schema
-        var allReadModels = await storage.GetEventStore(key.EventStore).ReadModels.GetAll();
-        var readModelDefinition = allReadModels.FirstOrDefault(r => r.Identifier == State.ReadModel);
-        _identifierPropertyName = "id"; // Default
-
-        if (readModelDefinition is not null)
-        {
-            var schema = readModelDefinition.GetSchemaForLatestGeneration();
-
-            // Check for 'Id' first (PascalCase), then 'id' (camelCase)
-            if (schema.Properties.ContainsKey("Id"))
-            {
-                _identifierPropertyName = "Id";
-            }
-            else if (schema.Properties.ContainsKey("id"))
-            {
-                _identifierPropertyName = "id";
-            }
-        }
+        _identifierPropertyName = await IdentifierPropertyNameFor(storage.GetEventStore(key.EventStore), State.ReadModel);
 
         var storageUpgraded = previousDefinition.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
 
@@ -765,6 +748,20 @@ public class Projection(
             logger.FailedToCompleteReplayRecommendation(key.ProjectionId, key.EventStore, @namespace, exception);
             throw;
         }
+    }
+
+    async Task<string> IdentifierPropertyNameFor(IEventStoreStorage eventStore, ReadModelIdentifier readModel)
+    {
+        var readModelDefinition = await eventStore.ReadModels.FindOrDefault(readModel);
+
+        // Storage may match identifiers with its collation; only an exact identifier match counts.
+        if (readModelDefinition is null || readModelDefinition.Identifier != readModel)
+        {
+            return "id";
+        }
+
+        // Check for 'Id' first (PascalCase), then 'id' (camelCase)
+        return readModelDefinition.GetSchemaForLatestGeneration().Properties.ContainsKey("Id") ? "Id" : "id";
     }
 
     async Task<ReadModelDefinition> GetReadModelForReplayRecommendation(

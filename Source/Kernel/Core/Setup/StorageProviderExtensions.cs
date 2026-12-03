@@ -2,11 +2,14 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Setup;
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Orleans.Storage;
 using Polly;
@@ -64,7 +67,11 @@ public static class StorageProviderExtensions
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.Namespaces, CreateResilientStorageFor<Cratis.Chronicle.Namespaces.NamespacesStateStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.EventSequences, CreateResilientStorageFor<Cratis.Chronicle.EventSequences.EventSequencesStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.ObserverDefinitions, CreateResilientStorageFor<Cratis.Chronicle.Observation.ObserverDefinitionGrainStorageProvider>);
-            services.AddKeyedSingleton(WellKnownGrainStorageProviders.ObserverState, CreateResilientStorageFor<Cratis.Chronicle.Observation.ObserverStateGrainStorageProvider>);
+            services.AddSingleton(serviceProvider => new ObserverStateGrainStorageProvider(
+                serviceProvider.GetRequiredService<IStorage>(),
+                serviceProvider.GetRequiredService<ILogger<ObserverStateGrainStorageProvider>>(),
+                serviceProvider.GetService<MetricSet>()));
+            services.AddKeyedSingleton(WellKnownGrainStorageProviders.ObserverState, CreateResilientStorageFor<ObserverStateGrainStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.FailedPartitions, CreateResilientStorageFor<Cratis.Chronicle.Observation.FailedPartitionGrainStorageProvider>);
             services.AddKeyedSingleton(Cratis.Choreography.WellKnownGrainStorageProviders.Jobs, CreateResilientStorageFor<Cratis.Choreography.Jobs.JobGrainStorageProvider>);
             services.AddKeyedSingleton(Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps, CreateResilientStorageFor<Cratis.Choreography.Jobs.JobStepGrainStorageProvider>);

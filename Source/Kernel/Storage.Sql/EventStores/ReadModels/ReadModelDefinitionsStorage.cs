@@ -42,6 +42,17 @@ public class ReadModelDefinitionsStorage(EventStoreName eventStore, IDatabase da
     }
 
     /// <inheritdoc/>
+    public async Task<Concepts.ReadModels.ReadModelDefinition?> FindOrDefault(ReadModelIdentifier identifier)
+    {
+        await using var scope = await database.EventStore(eventStore);
+        var entity = await scope.DbContext.ReadModels
+            .Where(rm => rm.Id == identifier)
+            .FirstOrDefaultAsync();
+
+        return entity?.ToKernel();
+    }
+
+    /// <inheritdoc/>
     public async Task Save(Concepts.ReadModels.ReadModelDefinition definition)
     {
         await using var scope = await database.EventStore(eventStore);

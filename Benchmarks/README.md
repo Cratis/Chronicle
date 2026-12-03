@@ -502,6 +502,22 @@ Benchmarks/storage-run.sh --profile smoke --providers sqlite,pg,mongo --repetiti
 - Specs: `Chronicle.Benchmarks.Storage.Specs`.
 - A run exits non-zero when any benchmark fails, produces no report, or any measured operation fails.
 
+### MongoDB command metrics overhead
+
+Use the same append and catch-up cases with the production subscriber off and on. Both runs keep the benchmark's command counter and use the same Docker topology. Startup issues a ping and checks that it produces a command duration only when the subscriber is on. The ledger records the switch; BenchmarkDotNet reports elapsed time and allocated bytes per invocation. Compare the same batch size and event count in each pair.
+
+```bash
+dotnet build Benchmarks/Chronicle.Benchmarks.Storage/Chronicle.Benchmarks.Storage.csproj -c Release \
+  -p:DisableGrpcContractGeneration=true -p:DisableProtoGeneration=true -p:DisableProxyGenerator=true
+for enabled in false true; do
+  for method in AppendBatchBenchmark.AppendBatch CatchUpReadBenchmark.FullDrain; do
+    dotnet run --no-build -c Release --project Benchmarks/Chronicle.Benchmarks.Storage -- \
+      --profile smoke --providers mongo --filter "*$method*" --mongo-command-metrics "$enabled" \
+      --output ".ai-work/mongo-metrics/$enabled/$method" || exit $?
+  done
+done
+```
+
 ### Counting rule
 
 Both families count what reaches the database driver, so the numbers are comparable:

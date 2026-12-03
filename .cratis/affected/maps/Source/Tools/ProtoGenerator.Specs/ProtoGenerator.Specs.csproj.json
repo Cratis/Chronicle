@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "builtAt": "70beb2fe2b056d9b7c6edc6774a98c66f4840e55",
+  "builtAt": "608adf832048f232acfe623b49b86aebef508654",
   "project": "Source/Tools/ProtoGenerator.Specs/ProtoGenerator.Specs.csproj",
   "granularity": "class",
   "files": [

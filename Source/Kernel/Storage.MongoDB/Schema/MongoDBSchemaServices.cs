@@ -5,6 +5,7 @@ using Cratis.Arc.Connections;
 using Cratis.Arc.MongoDB;
 using Cratis.Chronicle.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Schema;
@@ -32,6 +33,7 @@ public static class MongoDBSchemaServices
             mongo.DatabaseNamePrefix = options.Storage.DatabaseNamePrefix;
             mongo.SystemDatabaseName = options.Storage.SystemDatabaseName;
         });
+        services.TryAddSingleton<IMongoDBClientManager>(MongoDBClientManager.Create);
         services.AddSingleton<IMongoDBStorageConnections>(provider => new MongoDBStorageConnections(
             provider.GetRequiredService<IOptions<MongoDBOptions>>(),
             provider.GetRequiredService<IStorageConnectionResolution>(),
