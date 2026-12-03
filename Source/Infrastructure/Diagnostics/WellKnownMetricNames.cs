@@ -536,6 +536,42 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="EventSequenceAppendDuration"/>.</summary>
     public const string EventSequenceAppendDurationUnit = "s";
 
+    /// <summary>Duration of a completed startup phase.</summary>
+    public const string StartupPhaseDuration = "cratis.chronicle.startup.phase.duration";
+
+    /// <summary>Unit of <see cref="StartupPhaseDuration"/>.</summary>
+    public const string StartupPhaseDurationUnit = "s";
+
+    /// <summary>Total duration of the startup task.</summary>
+    public const string StartupDuration = "cratis.chronicle.startup.duration";
+
+    /// <summary>Unit of <see cref="StartupDuration"/>.</summary>
+    public const string StartupDurationUnit = "s";
+
+    /// <summary>Whether the startup task has completed.</summary>
+    public const string StartupCompleted = "cratis.chronicle.startup.completed";
+
+    /// <summary>Unit of <see cref="StartupCompleted"/>.</summary>
+    public const string StartupCompletedUnit = "1";
+
+    /// <summary>Duration of background startup work.</summary>
+    public const string StartupBackgroundDuration = "cratis.chronicle.startup.background.duration";
+
+    /// <summary>Unit of <see cref="StartupBackgroundDuration"/>.</summary>
+    public const string StartupBackgroundDurationUnit = "s";
+
+    /// <summary>Number of completed or failed background startup units.</summary>
+    public const string StartupBackgroundUnits = "cratis.chronicle.startup.background.units";
+
+    /// <summary>Unit of <see cref="StartupBackgroundUnits"/>.</summary>
+    public const string StartupBackgroundUnitsUnit = "{unit}";
+
+    /// <summary>Version and commit of the running kernel.</summary>
+    public const string BuildInfo = "cratis.chronicle.build.info";
+
+    /// <summary>Unit of <see cref="BuildInfo"/>.</summary>
+    public const string BuildInfoUnit = "1";
+
     /// <summary>Number of distinct schema texts cached by the appended event codec on this silo.</summary>
     public const string SerializationAppendedEventSchemas = "cratis.chronicle.serialization.appended_event_schemas";
 
