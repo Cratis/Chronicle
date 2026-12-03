@@ -10,13 +10,14 @@ using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.for_ProjectionPipelineManager;
 
-public class when_delivery_outlasts_the_idle_timeout : given.a_sweepable_pipeline_manager
+public class when_delivery_outlasts_the_idle_timeout : given.a_silo_sweeping_idle_pipelines
 {
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task should_complete_delivery_and_commit_its_write_after_the_binding_is_swept(bool graph)
     {
+        await StartSweeping();
         var atWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var allowWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ExpandoObject? savedDocument = null;
@@ -43,7 +44,7 @@ public class when_delivery_outlasts_the_idle_timeout : given.a_sweepable_pipelin
         try
         {
             await atWrite.Task.WaitAsync(_deadline, TimeProvider.System);
-            await ExpireIdleBindings();
+            await AdvancePastIdleTimeout();
             FindBinding().ShouldBeNull();
             delivery.IsCompleted.ShouldBeFalse();
         }

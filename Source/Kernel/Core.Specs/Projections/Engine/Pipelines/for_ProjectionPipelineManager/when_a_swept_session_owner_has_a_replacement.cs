@@ -6,13 +6,14 @@ using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.for_ProjectionPipelineManager;
 
-public class when_a_swept_session_owner_has_a_replacement : given.a_sweepable_pipeline_manager
+public class when_a_swept_session_owner_has_a_replacement : given.a_silo_sweeping_idle_pipelines
 {
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task should_flush_and_end_the_old_session_without_replacing_the_new_binding(bool graph)
     {
+        await StartSweeping();
         var originalGraphSink = Substitute.For<IGraphSink>();
         var replacementGraphSink = Substitute.For<IGraphSink>();
         _namespaceStorage.Sinks.GetGraphFor(_readModel).Returns(originalGraphSink, replacementGraphSink);
@@ -20,7 +21,7 @@ public class when_a_swept_session_owner_has_a_replacement : given.a_sweepable_pi
         _namespaceStorage.Sinks.GetFor(_readModel).Returns(_liveSink, replacementSink);
         var projection = graph ? _graphProjection : _projection;
         var original = await _manager.GetFor(_store, _namespace, projection);
-        await ExpireIdleBindings();
+        await AdvancePastIdleTimeout();
         FindBinding().ShouldBeNull();
         var replacement = await _manager.GetFor(_store, _namespace, projection);
         replacement.ShouldNotEqual(original);
