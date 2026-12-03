@@ -12,7 +12,10 @@ namespace Cratis.Chronicle.Projections.for_Projection.given;
 
 public class a_projection_grain_resolving_its_identifier_property : a_projection_grain_with_a_versioned_definition
 {
-    protected static ReadModelDefinition ReadModelWith(string readModel, string propertyName) => new(
+    protected static ReadModelDefinition ReadModelWith(string readModel, params string[] propertyNames) =>
+        ReadModelWithGenerations(readModel, (ReadModelGeneration.First, propertyNames));
+
+    protected static ReadModelDefinition ReadModelWithGenerations(string readModel, params (ReadModelGeneration Generation, string[] PropertyNames)[] generations) => new(
         readModel,
         "the-container",
         "The",
@@ -21,10 +24,9 @@ public class a_projection_grain_resolving_its_identifier_property : a_projection
         ReadModelObserverType.Projection,
         ReadModelObserverIdentifier.Unspecified,
         SinkDefinition.None,
-        new Dictionary<ReadModelGeneration, JsonSchema>
-        {
-            [ReadModelGeneration.First] = JsonSchema.FromJson("{\"type\":\"object\",\"properties\":{\"" + propertyName + "\":{\"type\":\"string\"}}}")
-        },
+        generations.ToDictionary(
+            generation => generation.Generation,
+            generation => JsonSchema.FromJson("{\"type\":\"object\",\"properties\":{" + string.Join(',', generation.PropertyNames.Select(name => $"\"{name}\":{{\"type\":\"string\"}}")) + "}}")),
         []);
 
     protected string IdentifierPropertyName => (string)typeof(Projection)
