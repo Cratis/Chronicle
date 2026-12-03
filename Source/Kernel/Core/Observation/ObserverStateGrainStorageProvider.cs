@@ -72,6 +72,8 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
             var stored = await observers.Get(observerKey.ObserverId);
             throw new ObserverKeyDoesNotMatchDefinition(observerKey, stored.Owner ?? Concepts.EventSequences.EventSequenceId.Unspecified);
         }
+
+        ObserverStateWriteMetrics.RecordSave();
     }
 
     /// <summary>

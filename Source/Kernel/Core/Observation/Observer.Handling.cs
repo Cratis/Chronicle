@@ -429,7 +429,7 @@ public partial class Observer
             var inFlightPartitions = new HashSet<Key>(State.InFlightPartitions) { partition };
             State = State with { InFlightPartitions = inFlightPartitions };
             RecordedHandlingState();
-            await WriteStateAsync();
+            await WriteStateAsync(ObserverStateWriteCause.InFlightMarker);
             if (!_observerExists) return;
 
             using (new WriteSuspension(this))
@@ -567,7 +567,7 @@ public partial class Observer
 
                 if (stateChanged)
                 {
-                    await WriteStateAsync();
+                    await WriteStateAsync(ObserverStateWriteCause.AfterHandling);
                 }
 
                 if (_observerExists)
@@ -703,7 +703,7 @@ public partial class Observer
         _debouncedProgressWrites++;
         if (_debouncedProgressWrites >= _statePersistenceBatchInterval)
         {
-            await WriteStateAsync();
+            await WriteStateAsync(ObserverStateWriteCause.DebouncedProgress);
         }
     }
 
@@ -718,7 +718,7 @@ public partial class Observer
         await FlushPendingFailures();
         if (_debouncedProgressWrites > 0)
         {
-            await WriteStateAsync();
+            await WriteStateAsync(ObserverStateWriteCause.DebouncedProgress);
         }
     }
 

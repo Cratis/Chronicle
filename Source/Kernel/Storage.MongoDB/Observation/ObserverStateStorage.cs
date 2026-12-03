@@ -1,10 +1,13 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics.Metrics;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Storage.Observation;
 using MongoDB.Driver;
 using EventSequenceNumber = Cratis.Chronicle.Concepts.Events.EventSequenceNumber;
@@ -17,6 +20,11 @@ namespace Cratis.Chronicle.Storage.MongoDB.Observation;
 /// <param name="namespaceDatabase"><see cref="IEventStoreNamespaceDatabase"/>.</param>
 public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase) : IObserverStateStorage
 {
+    static readonly Lazy<Counter<long>> _directWrites = new(() => new Meter(WellKnown.MeterName).CreateCounter<long>(
+        WellKnownMetricNames.ObserverStateDirectWrites,
+        WellKnownMetricNames.ObserverStateDirectWritesUnit,
+        "Number of direct MongoDB updates to observer state that matched a document"));
+
     IMongoCollection<ObserverState> _collection => namespaceDatabase.GetObserverStateCollection();
 
     IMongoCollection<ObserverPartitionCounts> _handledCountsCollection => namespaceDatabase.GetCollection<ObserverPartitionCounts>(WellKnownCollectionNames.ObserverHandledCounts);
@@ -162,6 +170,7 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             ? Builders<ObserverState>.Update.Unset(_ => _.RunningStateChangedAt)
             : Builders<ObserverState>.Update.Set(_ => _.RunningStateChangedAt, runningStateChangedAt);
         var result = await _collection.UpdateOneAsync(filter, update).ConfigureAwait(false);
+        RecordDirectWrite(result, "running_state_changed_at");
         return result.MatchedCount > 0;
     }
 
@@ -171,6 +180,7 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
         var filter = Builders<ObserverState>.Filter.Eq(_ => _.Id, observerId) &
             (Builders<ObserverState>.Filter.Eq(_ => _.Owner, owner) | Builders<ObserverState>.Filter.Eq(_ => _.Owner, null));
         var result = await _collection.UpdateOneAsync(filter, Builders<ObserverState>.Update.Set(_ => _.LastSeenAt, lastSeenAt)).ConfigureAwait(false);
+        RecordDirectWrite(result, "last_seen");
         return result.MatchedCount > 0;
     }
 
@@ -181,9 +191,10 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
         if (ids.Length == 0) return new Dictionary<ObserverId, DateTimeOffset>();
 
         // A null filter also matches a missing field, and the update only fills it, so the earliest recorded time wins a race.
-        await _collection.UpdateManyAsync(
+        var result = await _collection.UpdateManyAsync(
             Builders<ObserverState>.Filter.In(_ => _.Id, ids) & Builders<ObserverState>.Filter.Eq(_ => _.LastSeenAt, null),
             Builders<ObserverState>.Update.Set(_ => _.LastSeenAt, startedAt)).ConfigureAwait(false);
+        RecordDirectWrite(result, "last_seen");
 
         var known = await _collection
             .Find(Builders<ObserverState>.Filter.In(_ => _.Id, ids) & Builders<ObserverState>.Filter.Ne(_ => _.LastSeenAt, null))
@@ -217,8 +228,11 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
     }
 
     /// <inheritdoc/>
-    public async Task ClaimOwnership(ObserverId observerId, EventSequenceId owner) =>
-        await _collection.UpdateOneAsync(_ => _.Id == observerId, Builders<ObserverState>.Update.Set(_ => _.Owner, owner)).ConfigureAwait(false);
+    public async Task ClaimOwnership(ObserverId observerId, EventSequenceId owner)
+    {
+        var result = await _collection.UpdateOneAsync(_ => _.Id == observerId, Builders<ObserverState>.Update.Set(_ => _.Owner, owner)).ConfigureAwait(false);
+        RecordDirectWrite(result, "ownership_claim");
+    }
 
     /// <inheritdoc/>
     public async Task Delete(ObserverId observerId) =>
@@ -238,6 +252,21 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             new DeleteOneModel<ObserverState>(Builders<ObserverState>.Filter.Eq(os => os.Id, currentId))
         ];
         await _collection.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = true });
+    }
+
+    static void RecordDirectWrite(UpdateResult result, string kind)
+    {
+        try
+        {
+            if (result.IsAcknowledged && result.MatchedCount > 0)
+            {
+                _directWrites.Value.Add(1, new KeyValuePair<string, object?>("kind", kind));
+            }
+        }
+        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
+        {
+            // An observation failure must not change the storage result.
+        }
     }
 
     async Task SplitLegacyPerPartitionCounts(ObserverId observerId, IDictionary<string, IDictionary<string, ulong>> legacyCounts)
@@ -264,8 +293,9 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             await _handledCountsCollection.BulkWriteAsync(writes).ConfigureAwait(false);
         }
 
-        await _collection.UpdateOneAsync(
+        var result = await _collection.UpdateOneAsync(
             _ => _.Id == observerId,
             Builders<ObserverState>.Update.Unset(_ => _.HandledEventCountPerPartition)).ConfigureAwait(false);
+        RecordDirectWrite(result, "legacy_field_removal");
     }
 }
