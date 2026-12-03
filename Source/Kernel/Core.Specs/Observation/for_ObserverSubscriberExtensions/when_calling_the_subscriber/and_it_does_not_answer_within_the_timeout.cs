@@ -23,6 +23,7 @@ public class and_it_does_not_answer_within_the_timeout : Specification
     /// Slow on purpose - infinitely so - because giving up on it is the behavior under test.
     /// </summary>
     readonly TaskCompletionSource<ObserverSubscriberResult> _neverAnswers = new();
+    readonly subscriber_call_measurements _telemetry = new();
     IObserverSubscriber _subscriber;
     Exception _thrown;
 
@@ -34,10 +35,15 @@ public class and_it_does_not_answer_within_the_timeout : Specification
     }
 
     async Task Because() => _thrown = await Catch.Exception(() =>
-        _subscriber.OnNextWithin(_timeout, "some-partition", [], new ObserverSubscriberContext(null)));
+        _subscriber.OnNextWithin(_timeout, "some-partition", [], new ObserverSubscriberContext(null), _telemetry.Measurement, CancellationToken.None));
 
-    void Destroy() => _neverAnswers.TrySetCanceled();
+    void Destroy()
+    {
+        _neverAnswers.TrySetCanceled();
+        _telemetry.Dispose();
+    }
 
     [Fact] void should_give_up_on_the_subscriber() => _thrown.ShouldBeOfExactType<SubscriberCallTimedOut>();
     [Fact] void should_classify_as_a_timeout() => _thrown.ToFailureKind().ShouldEqual(FailureKind.Timeout);
+    [Fact] void should_record_the_duration_as_timed_out() => _telemetry.Outcomes.Single().ShouldEqual("timed_out");
 }

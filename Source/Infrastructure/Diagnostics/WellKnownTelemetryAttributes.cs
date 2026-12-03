@@ -47,6 +47,9 @@ public static class WellKnownTelemetryAttributes
     /// <summary>The type of the observer.</summary>
     public const string ObserverType = "cratis.observer.type";
 
+    /// <summary>The outcome of a call to an observer subscriber.</summary>
+    public const string ObserverSubscriberCallOutcome = "cratis.chronicle.observer.subscriber_call.outcome";
+
     /// <summary>Whether the operation is part of a replay.</summary>
     public const string Replay = "cratis.replay";
 

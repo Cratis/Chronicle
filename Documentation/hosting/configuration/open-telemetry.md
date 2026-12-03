@@ -210,6 +210,7 @@ With cumulative temporality, the OpenTelemetry SDK keeps a series' slot until th
 | `observer.failed_partitions`, `observer.quarantined_partitions` | Observers that had failed or quarantined partitions at some point since the process started. |
 | `observer.running_state` | Observers that were quarantined or suspended since the process started, once per state. |
 | `observer.job.handled_steps`, `observer.job.total_steps` | Observers that ran a catch-up or replay since the process started, once per job type. |
+| `observer.subscriber_call.duration` | Event stores × observer types × call outcomes, at most 40 series per event store before the series limit. |
 | `observer.successful_observations` | Observers that delivered at least one event since the process started, twice in `Convention` mode when they also replayed (`cratis.replay` `true` and `false`). |
 | `observer.resident`, `job.running` | Event stores × namespaces × types × states. Small whatever the number of observers. |
 | `observer.lag_distance`, `observer.stalled` | At most one current series per resident observer that has a current sample. Under cumulative temporality the SDK holds a slot for every observer that was ever sampled in the process, so the bound is the resident observers over the process lifetime, before the series limit. |
@@ -225,6 +226,24 @@ The append-duration histogram uses the explicit buckets 1, 2.5, 5, 10, 25, 50, 1
 #### Successful observations include recovery work
 
 The successful observations counter now counts catch-up, replay and retry deliveries as well as live ones. Earlier Kernels counted live deliveries only. Expect dashboards built on this counter to show throughput spikes after a deployment, during a replay and while failed partitions are retried. The convention series (`cratis.chronicle.observer.successful_observations`) carry `cratis.replay`, `true` for replay deliveries, so `cratis.replay="false"` excludes replays but still includes catch-up and retries. The legacy series (`chronicle-observer-successful-observations`) keep their four tags, so recovery work raises them without a way to tell it apart.
+
+### Subscriber-call duration
+
+`cratis.chronicle.observer.subscriber_call.duration` measures how long the kernel waits for a subscriber call, in seconds. It starts at dispatch, after any delivery gate, and ends with the answer, failure, timeout or cancellation. A delivery split into chunks records one sample per dispatch. A partition page records one sample for the whole call. For ordinary webhook deliveries, the wait includes any required drain; webhook probes are not measured.
+
+The histogram is published under the same name in every `Telemetry:MetricNames` mode. It has exactly three attributes:
+
+| Attribute | Values |
+| --- | --- |
+| `cratis.event_store.name` | The event store that owns the observer. |
+| `cratis.observer.type` | `reactor`, `projection`, `reducer`, `external` or `unknown`. |
+| `cratis.chronicle.observer.subscriber_call.outcome` | `ok`, `failed`, `disconnected`, `deferred`, `timed_out`, `response_timed_out`, `cancelled` or `unknown`. |
+
+`timed_out` means the kernel stopped waiting; `response_timed_out` means the Orleans response timed out first. Calls with partition pages report either timeout as `timed_out` when the kernel timeout is enabled. A missing answer for a requested partition counts as `failed`; otherwise a mixed page uses the first outcome present in this order: `failed`, `disconnected`, `deferred`, `unknown`, `ok`.
+
+The explicit buckets are 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 30 and 60 seconds. The last two boundaries cover the default 30-second subscriber timeout and longer waits.
+
+At the default `Telemetry:MetricSeriesLimit` of 500, 12 event stores can use up to 480 series; 13 can exceed the limit. The SDK folds excess measurements into one overflow series with only `otel.metric.overflow=true`; the original event store, observer type and outcome cannot be recovered from that series.
 
 ### Suspected skipped events
 

@@ -126,6 +126,7 @@ internal static class LegacyTelemetryNames
         WellKnownMetricNames.JobFailed,
         WellKnownMetricNames.ObserverJobHandledSteps,
         WellKnownMetricNames.ObserverJobTotalSteps,
+        WellKnownMetricNames.ObserverSubscriberCallDuration,
         WellKnownMetricNames.EventSequenceAppendDuration,
         WellKnownMetricNames.ProjectionCachedGraphs,
         WellKnownMetricNames.ProjectionPipelines,
@@ -176,7 +177,8 @@ internal static class LegacyTelemetryNames
     /// </summary>
     internal static readonly IReadOnlySet<string> ConventionOnlyMetricAttributeKeys = new HashSet<string>
     {
-        WellKnownTelemetryAttributes.Replay
+        WellKnownTelemetryAttributes.Replay,
+        WellKnownTelemetryAttributes.ObserverSubscriberCallOutcome
     };
 
     /// <summary>

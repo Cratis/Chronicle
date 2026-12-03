@@ -49,21 +49,14 @@ public static class ObserverSubscriberExtensions
     /// runs. That is what makes it safe to shorten: the events are redelivered on the partition's retry, and a
     /// subscriber that eventually finishes the abandoned batch has done work that is idempotent by design.
     /// </remarks>
-    public static async Task<ObserverSubscriberResult> OnNextWithin(
+    public static Task<ObserverSubscriberResult> OnNextWithin(
         this IObserverSubscriber subscriber,
         TimeSpan timeout,
         Key partition,
         IEnumerable<AppendedEvent> events,
         ObserverSubscriberContext context,
-        CancellationToken cancellationToken = default)
-    {
-        if (subscriber is IUnpartitionedObserverSubscriber)
-        {
-            return await OnNextInBoundedCalls(subscriber, timeout, partition, events, context, cancellationToken);
-        }
-
-        return await OnNextWithinOneCall(subscriber, timeout, partition, events, context, cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        subscriber.OnNextWithin(timeout, partition, events, context, default, cancellationToken);
 
     /// <summary>
     /// Hands a whole page to a subscriber without the unpartitioned live-delivery cap.
@@ -75,18 +68,13 @@ public static class ObserverSubscriberExtensions
     /// <param name="cancellationToken">Cancellation of the wait, not the grain's work.</param>
     /// <returns>The subscriber result.</returns>
     /// <exception cref="SubscriberCallTimedOut">The subscriber did not finish within the timeout.</exception>
-    public static async Task<ObserverSubscriberResult> OnNextPageWithin(
+    public static Task<ObserverSubscriberResult> OnNextPageWithin(
         this IObserverPageSubscriber subscriber,
         TimeSpan timeout,
         IEnumerable<AppendedEvent> events,
         ObserverSubscriberContext context,
-        CancellationToken cancellationToken = default)
-    {
-        var started = Stopwatch.GetTimestamp();
-        using var pending = PendingCallScope.Begin();
-        var call = subscriber.OnNextPage(events, context);
-        return await WaitForAnswer(call, timeout, ObserverSubscriberKey.AllPartitions, started, cancellationToken, pending);
-    }
+        CancellationToken cancellationToken = default) =>
+        subscriber.OnNextPageWithin(timeout, events, context, default, cancellationToken);
 
     /// <summary>
     /// Hands a page of events spanning partitions to a subscriber and waits for its answer within the timeout.
@@ -97,25 +85,12 @@ public static class ObserverSubscriberExtensions
     /// <param name="context">The <see cref="ObserverSubscriberContext"/> for the delivery.</param>
     /// <returns>The <see cref="ObserverPageResult"/> with one result per partition.</returns>
     /// <exception cref="SubscriberCallTimedOut">Thrown when the subscriber does not answer within the timeout.</exception>
-    public static async Task<ObserverPageResult> OnNextPartitionsWithin(
+    public static Task<ObserverPageResult> OnNextPartitionsWithin(
         this IObserverPartitionPageSubscriber subscriber,
         TimeSpan timeout,
         IReadOnlyList<ObserverPartitionBatch> batches,
-        ObserverSubscriberContext context)
-    {
-        using var pending = PendingCallScope.Begin();
-        var call = subscriber.OnNextPartitions(batches, context);
-        try
-        {
-            return timeout <= TimeSpan.Zero ? await call : await call.WaitAsync(timeout);
-        }
-        catch (TimeoutException) when (timeout > TimeSpan.Zero)
-        {
-            _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
-            pending.Abandon();
-            throw new SubscriberCallTimedOut(ObserverSubscriberKey.AllPartitions, timeout);
-        }
-    }
+        ObserverSubscriberContext context) =>
+        subscriber.OnNextPartitionsWithin(timeout, batches, context, default);
 
     /// <summary>
     /// Gets the keys for the subscriber.
@@ -131,6 +106,124 @@ public static class ObserverSubscriberExtensions
     }
 
     /// <summary>
+    /// Hand a partition's events to the subscriber, giving up on the answer once the timeout elapses.
+    /// </summary>
+    /// <param name="subscriber">The <see cref="IObserverSubscriber"/> to hand the events to.</param>
+    /// <param name="timeout">How long to wait for an answer. Anything at or below zero waits indefinitely.</param>
+    /// <param name="partition">The <see cref="Key">partition</see> the events belong to.</param>
+    /// <param name="events">The <see cref="AppendedEvent">events</see> to hand over.</param>
+    /// <param name="context">The <see cref="ObserverSubscriberContext"/> for the call.</param>
+    /// <param name="measurement">Optional telemetry for each dispatch.</param>
+    /// <param name="cancellationToken">Optional <see cref="CancellationToken"/> for cancelling the wait.</param>
+    /// <returns>The <see cref="ObserverSubscriberResult"/> the subscriber answered with.</returns>
+    /// <exception cref="SubscriberCallTimedOut">Thrown when the subscriber does not answer within the timeout.</exception>
+    /// <remarks>
+    /// Every path that delivers to a subscriber goes through here, so they all bound the wait the same way and report
+    /// the same named failure when it elapses. Webhooks cancel and drain their HTTP call before returning. Other
+    /// subscribers retain the existing behavior: giving up abandons the wait rather than the work - the subscriber is a
+    /// grain and keeps processing the batch - so this bounds how long the caller is held, not how long the subscriber
+    /// runs. That is what makes it safe to shorten: the events are redelivered on the partition's retry, and a
+    /// subscriber that eventually finishes the abandoned batch has done work that is idempotent by design.
+    /// </remarks>
+    internal static async Task<ObserverSubscriberResult> OnNextWithin(
+        this IObserverSubscriber subscriber,
+        TimeSpan timeout,
+        Key partition,
+        IEnumerable<AppendedEvent> events,
+        ObserverSubscriberContext context,
+        SubscriberCallMeasurement measurement,
+        CancellationToken cancellationToken)
+    {
+        if (subscriber is IUnpartitionedObserverSubscriber)
+        {
+            return await OnNextInBoundedCalls(subscriber, timeout, partition, events, context, measurement, cancellationToken);
+        }
+
+        return await OnNextWithinOneCall(subscriber, timeout, partition, events, context, measurement, cancellationToken);
+    }
+
+    /// <summary>
+    /// Hands a whole page to a subscriber without the unpartitioned live-delivery cap.
+    /// </summary>
+    /// <param name="subscriber">The page subscriber.</param>
+    /// <param name="timeout">How long to wait; zero or less waits indefinitely.</param>
+    /// <param name="events">The ordered page.</param>
+    /// <param name="context">The subscriber context.</param>
+    /// <param name="measurement">Optional telemetry for each dispatch.</param>
+    /// <param name="cancellationToken">Cancellation of the wait, not the grain's work.</param>
+    /// <returns>The subscriber result.</returns>
+    /// <exception cref="SubscriberCallTimedOut">The subscriber did not finish within the timeout.</exception>
+    internal static async Task<ObserverSubscriberResult> OnNextPageWithin(
+        this IObserverPageSubscriber subscriber,
+        TimeSpan timeout,
+        IEnumerable<AppendedEvent> events,
+        ObserverSubscriberContext context,
+        SubscriberCallMeasurement measurement,
+        CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.GetTimestamp();
+        using var pending = PendingCallScope.Begin();
+        ObserverSubscriberResult result;
+        try
+        {
+            var call = subscriber.OnNextPage(events, context);
+            result = await WaitForAnswer(call, timeout, ObserverSubscriberKey.AllPartitions, started, cancellationToken, pending);
+        }
+        catch (Exception exception)
+        {
+            measurement.Record(started, exception);
+            throw;
+        }
+
+        measurement.Record(started, result);
+        return result;
+    }
+
+    /// <summary>
+    /// Hands a page of events spanning partitions to a subscriber and waits for its answer within the timeout.
+    /// </summary>
+    /// <param name="subscriber">The <see cref="IObserverPartitionPageSubscriber"/> to hand the page to.</param>
+    /// <param name="timeout">How long to wait. Zero or less waits without a deadline.</param>
+    /// <param name="batches">The partition batches of the page.</param>
+    /// <param name="context">The <see cref="ObserverSubscriberContext"/> for the delivery.</param>
+    /// <param name="measurement">Optional telemetry for each dispatch.</param>
+    /// <returns>The <see cref="ObserverPageResult"/> with one result per partition.</returns>
+    /// <exception cref="SubscriberCallTimedOut">Thrown when the subscriber does not answer within the timeout.</exception>
+    internal static async Task<ObserverPageResult> OnNextPartitionsWithin(
+        this IObserverPartitionPageSubscriber subscriber,
+        TimeSpan timeout,
+        IReadOnlyList<ObserverPartitionBatch> batches,
+        ObserverSubscriberContext context,
+        SubscriberCallMeasurement measurement)
+    {
+        using var pending = PendingCallScope.Begin();
+        var started = measurement.Start();
+        ObserverPageResult result;
+        try
+        {
+            var call = subscriber.OnNextPartitions(batches, context);
+            try
+            {
+                result = timeout <= TimeSpan.Zero ? await call : await call.WaitAsync(timeout);
+            }
+            catch (TimeoutException) when (timeout > TimeSpan.Zero)
+            {
+                _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
+                pending.Abandon();
+                throw new SubscriberCallTimedOut(ObserverSubscriberKey.AllPartitions, timeout);
+            }
+        }
+        catch (Exception exception)
+        {
+            measurement.Record(started, exception);
+            throw;
+        }
+
+        measurement.Record(started, result, batches);
+        return result;
+    }
+
+    /// <summary>
     /// Hands events to a webhook subscriber, cancelling and draining the HTTP call once the delivery deadline elapses.
     /// </summary>
     /// <param name="subscriber">The <see cref="IWebhookObserverSubscriber"/> to hand the events to.</param>
@@ -139,6 +232,7 @@ public static class ObserverSubscriberExtensions
     /// <param name="events">The <see cref="AppendedEvent">events</see> to hand over.</param>
     /// <param name="context">The <see cref="ObserverSubscriberContext"/> for the call.</param>
     /// <param name="cancellationToken">Cancellation of the wait.</param>
+    /// <param name="measurement">Optional telemetry for the dispatch and drain.</param>
     /// <returns>The <see cref="ObserverSubscriberResult"/> the subscriber answered with.</returns>
     /// <exception cref="SubscriberCallTimedOut">Thrown when the subscriber does not answer before the deadline.</exception>
     internal static async Task<ObserverSubscriberResult> OnNextWebhook(
@@ -147,43 +241,50 @@ public static class ObserverSubscriberExtensions
         Key partition,
         IEnumerable<AppendedEvent> events,
         ObserverSubscriberContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SubscriberCallMeasurement measurement = default)
     {
         using var timeoutCancellation = new CancellationTokenSource(deliveryDeadline.Timeout > TimeSpan.Zero ? deliveryDeadline.Timeout : Timeout.InfiniteTimeSpan, deliveryDeadline.Clock);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellation.Token);
 
-        // Orleans can cancel the caller's task before the remote turn has unwound. The non-interleavable
-        // Drain turn is a completion barrier on that same activation; do not release a timed-out delivery
-        // until it has crossed the barrier.
+        var started = measurement.Start();
         ObserverSubscriberResult result;
         try
         {
-            result = await subscriber.OnNext(partition, events, context, deadline.Token);
+            // Orleans can cancel the caller's task before the remote turn has unwound. The non-interleavable
+            // Drain turn is a completion barrier on that same activation; do not release a timed-out delivery
+            // until it has crossed the barrier.
+            try
+            {
+                result = await subscriber.OnNext(partition, events, context, deadline.Token);
+            }
+            catch (Exception exception)
+            {
+                var timedOut = deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+                await deadline.CancelAsync();
+                await subscriber.Drain();
+                if (exception is OperationCanceledException && timedOut)
+                {
+                    throw new SubscriberCallTimedOut(partition, deliveryDeadline.Timeout);
+                }
+
+                throw;
+            }
+
+            if (deadline.IsCancellationRequested)
+            {
+                await subscriber.Drain();
+            }
+
+            CheckWebhookDeadline(partition, deliveryDeadline.Timeout, deadline, cancellationToken);
         }
         catch (Exception exception)
         {
-            var timedOut = deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
-            await deadline.CancelAsync();
-            await subscriber.Drain();
-            if (exception is OperationCanceledException && timedOut)
-            {
-                throw new SubscriberCallTimedOut(partition, deliveryDeadline.Timeout);
-            }
-
+            measurement.Record(started, exception);
             throw;
         }
 
-        if (deadline.IsCancellationRequested)
-        {
-            await subscriber.Drain();
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        if (deadline.IsCancellationRequested)
-        {
-            throw new SubscriberCallTimedOut(partition, deliveryDeadline.Timeout);
-        }
-
+        measurement.Record(started, result);
         return result;
     }
 
@@ -242,6 +343,15 @@ public static class ObserverSubscriberExtensions
     /// <returns>True when a gate is retained for it.</returns>
     internal static bool HasUnpartitionedGateFor(IObserverSubscriber subscriber) => _unpartitionedGates.Has(GateKeyFor(subscriber));
 
+    static void CheckWebhookDeadline(Key partition, TimeSpan timeout, CancellationTokenSource deadline, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (deadline.IsCancellationRequested)
+        {
+            throw new SubscriberCallTimedOut(partition, timeout);
+        }
+    }
+
     /// <summary>
     /// Hands the events to an unpartitioned subscriber a bounded chunk at a time, one caller at a time per silo.
     /// </summary>
@@ -250,6 +360,7 @@ public static class ObserverSubscriberExtensions
     /// <param name="partition">The <see cref="Key">partition</see> the events belong to.</param>
     /// <param name="events">The <see cref="AppendedEvent">events</see> to hand over.</param>
     /// <param name="context">The <see cref="ObserverSubscriberContext"/> for the call.</param>
+    /// <param name="measurement">Optional telemetry for each dispatch.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> for cancelling the wait.</param>
     /// <returns>The <see cref="ObserverSubscriberResult"/> of the last call made.</returns>
     /// <remarks>
@@ -263,6 +374,7 @@ public static class ObserverSubscriberExtensions
         Key partition,
         IEnumerable<AppendedEvent> events,
         ObserverSubscriberContext context,
+        SubscriberCallMeasurement measurement,
         CancellationToken cancellationToken)
     {
         var all = events as IReadOnlyList<AppendedEvent> ?? events.ToArray();
@@ -276,7 +388,7 @@ public static class ObserverSubscriberExtensions
             await gate.Enter(cancellationToken);
             try
             {
-                result = await OnNextWithinOneCall(subscriber, timeout, partition, chunk, context, cancellationToken);
+                result = await OnNextWithinOneCall(subscriber, timeout, partition, chunk, context, measurement, cancellationToken);
             }
             finally
             {
@@ -307,16 +419,29 @@ public static class ObserverSubscriberExtensions
         Key partition,
         IEnumerable<AppendedEvent> events,
         ObserverSubscriberContext context,
+        SubscriberCallMeasurement measurement,
         CancellationToken cancellationToken)
     {
         if (subscriber is IWebhookObserverSubscriber webhook)
         {
-            return await OnNextWebhook(webhook, new(timeout, TimeProvider.System), partition, events, context, cancellationToken);
+            return await OnNextWebhook(webhook, new(timeout, TimeProvider.System), partition, events, context, cancellationToken, measurement);
         }
 
         var started = Stopwatch.GetTimestamp();
         using var pending = PendingCallScope.Begin();
-        var call = subscriber.OnNext(partition, events, context);
-        return await WaitForAnswer(call, timeout, partition, started, cancellationToken, pending);
+        ObserverSubscriberResult result;
+        try
+        {
+            var call = subscriber.OnNext(partition, events, context);
+            result = await WaitForAnswer(call, timeout, partition, started, cancellationToken, pending);
+        }
+        catch (Exception exception)
+        {
+            measurement.Record(started, exception);
+            throw;
+        }
+
+        measurement.Record(started, result);
+        return result;
     }
 }

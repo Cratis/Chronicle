@@ -60,6 +60,8 @@ public partial class HandleEventsForPartition(
 
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     TimeSpan _abandonedDeliveryHold;
+    ISubscriberCallTelemetry? _subscriberCallTelemetry;
+    SubscriberCallMeasurement _subscriberCallMeasurement;
     DeliveryFenceContext? _deliveryFence;
 
     IEventSequenceStorage? _eventSequenceStorage;
@@ -100,6 +102,7 @@ public partial class HandleEventsForPartition(
     /// <inheritdoc/>
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
+        _subscriberCallTelemetry = SubscriberCallTelemetry.Resolve(ServiceProvider);
         _grainFactory = GrainFactory;
 
         // Steps are read one by one from storage, each with its own copy of the event types its observer reads.
@@ -118,6 +121,11 @@ public partial class HandleEventsForPartition(
             if (subscription.IsSubscribed)
             {
                 BindSubscriber(subscription, State.Partition);
+                if (_subscriberCallTelemetry is not null)
+                {
+                    var observerType = await SubscriberCallTelemetry.ReadObserverType(storage, State.ObserverKey);
+                    _subscriberCallMeasurement = new(_subscriberCallTelemetry, State.ObserverKey.EventStore, observerType);
+                }
             }
         }
         await base.OnActivateAsync(cancellationToken);
@@ -143,6 +151,7 @@ public partial class HandleEventsForPartition(
     /// <inheritdoc/>
     protected override ValueTask InitializeState(HandleEventsForPartitionArguments request)
     {
+        _subscriberCallMeasurement = new(_subscriberCallTelemetry, request.ObserverKey.EventStore, request.ObserverType);
         State.EpisodeId = request.EpisodeId;
         State.DeferralId = request.DeferralId;
         State.ReplayEpoch = request.ReplayEpoch;
