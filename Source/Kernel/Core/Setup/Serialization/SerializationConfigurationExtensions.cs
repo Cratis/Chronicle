@@ -72,8 +72,17 @@ public static class SerializationConfigurationExtensions
         services.AddSingleton<IEventTypeSchemaCache, EventTypeSchemaCache>();
         services.AddSerializer(builder =>
         {
+            builder.Services.AddSingleton<AppendedEventSerializer>();
+            builder.Services.AddSingleton<IGeneralizedCodec>(provider =>
+            {
+                // Only the Orleans codec instance fills the cache on the deserialization path.
+                var codec = ActivatorUtilities.CreateInstance<AppendedEventSerializer>(provider);
+                _ = ActivatorUtilities.CreateInstance<AppendedEventSerializerMetrics>(provider, codec);
+                return codec;
+            });
+            builder.Services.AddSingleton<IGeneralizedCopier, AppendedEventSerializer>();
+            builder.Services.AddSingleton<ITypeFilter, AppendedEventSerializer>();
             builder.Services
-                .AddCompleteSerializer<AppendedEventSerializer>()
                 .AddCompleteSerializer<OneOfSerializer>()
                 .AddCompleteSerializer<ConcurrencyScopesSerializer>()
                 .AddCompleteSerializer<ConcurrencyScopeConjunctionsSerializer>()

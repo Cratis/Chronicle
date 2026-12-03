@@ -136,7 +136,8 @@ internal static class LegacyTelemetryNames
         WellKnownMetricNames.ProjectionFuturesEntriesReturned,
         WellKnownMetricNames.ProjectionFuturesPending,
         WellKnownMetricNames.ProjectionFuturesOldestPendingAge,
-        WellKnownMetricNames.ProjectionFuturesRejectedCreationCandidates
+        WellKnownMetricNames.ProjectionFuturesRejectedCreationCandidates,
+        WellKnownMetricNames.SerializationAppendedEventSchemas
     };
 
     /// <summary>

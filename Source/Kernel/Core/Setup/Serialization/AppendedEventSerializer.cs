@@ -39,6 +39,11 @@ internal sealed class AppendedEventSerializer(
 {
     readonly ConcurrentDictionary<string, JsonSchema> _schemasBySchemaJson = new();
 
+    /// <summary>
+    /// Gets the number of distinct schema texts retained by this serializer.
+    /// </summary>
+    internal int CachedSchemaCount => _schemasBySchemaJson.Count;
+
     /// <inheritdoc/>
     public object? DeepCopy(object? input, CopyContext context) => input;
 
