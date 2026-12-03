@@ -1311,23 +1311,24 @@ public partial class Sink(
             var indexes = readModel.Indexes.Any(index => index.Signature == initializedIndex.Signature)
                 ? readModel.Indexes
                 : readModel.Indexes.Append(initializedIndex);
-            foreach (var indexDefinition in indexes)
+            foreach (var declared in indexes)
             {
-                ReadModelIndexKeys.Validate(indexDefinition, readModel.GetSchemaForLatestGeneration());
-                var indexName = ReadModelIndexKeys.Name(indexDefinition);
-                var keys = ReadModelIndexKeys.For(indexDefinition);
+                ReadModelIndexKeys.Validate(declared, readModel.GetSchemaForLatestGeneration());
+                var stored = ReadModelIndexKeys.Stored(declared);
+                var indexName = ReadModelIndexKeys.Name(stored);
+                var keys = ReadModelIndexKeys.For(stored);
 
                 var candidates = existingIndexes.FindAll(index => HasMatchingKeyAndOptions(index, keys));
-                if (await IsIndexPresent(candidates, indexName, collation))
+                if (!await IsIndexPresent(candidates, indexName, collation))
                 {
-                    continue;
+                    var indexModel = new CreateIndexModel<BsonDocument>(
+                        keys,
+                        new CreateIndexOptions { Name = indexName, Background = true });
+
+                    await collection.Indexes.CreateOneAsync(indexModel);
                 }
 
-                var indexModel = new CreateIndexModel<BsonDocument>(
-                    keys,
-                    new CreateIndexOptions { Name = indexName, Background = true });
-
-                await collection.Indexes.CreateOneAsync(indexModel);
+                await DropLegacyIndex(collection, existingIndexes, declared);
             }
         }
         catch (Exception exception) when (MongoDBAuthorizationErrors.IsUnauthorized(exception, out var operation))

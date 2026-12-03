@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using MongoDB.Bson;
 
@@ -14,6 +15,25 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// </summary>
 internal static class ReadModelIndexKeys
 {
+    /// <summary>
+    /// Translates a declared index to the fields stored in MongoDB.
+    /// </summary>
+    /// <param name="declared">The declared index definition.</param>
+    /// <returns>The index definition on stored fields.</returns>
+    /// <remarks>Use only <see cref="PropertyExtensions.ToMongoDB"/> for path translation so indexes match writes and queries.</remarks>
+    internal static IndexDefinition Stored(IndexDefinition declared)
+    {
+        var properties = declared.Properties.Select(property => new IndexedProperty(new PropertyPath(property.Path.ToMongoDB()), property.Descending)).ToArray();
+        return new IndexDefinition(properties[0].Path) { Properties = properties };
+    }
+
+    /// <summary>
+    /// Determines whether the stored definition differs from the declared one.
+    /// </summary>
+    /// <param name="declared">The declared index definition.</param>
+    /// <returns>True if any indexed path changes in storage.</returns>
+    internal static bool IsTranslated(IndexDefinition declared) => Stored(declared).Signature != declared.Signature;
+
     /// <summary>
     /// Builds the complete ordered key document.
     /// </summary>

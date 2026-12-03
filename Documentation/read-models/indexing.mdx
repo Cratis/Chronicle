@@ -132,8 +132,15 @@ A manually created index on the old collection does not survive the swap.
 
 Keeping declarations on the read model gives Chronicle the information to recreate supported indexes
 on both the original storage and its replacement. MongoDB implements them as ordered single-property
-or compound indexes; a single ascending index is named `chronicle_idx_<path>`. SQL providers implement
-the same declarations using the column and expression indexes described above.
+or compound indexes; a single ascending index is named `chronicle_idx_<stored_path>` (dots become
+underscores). SQL providers implement the same declarations using the column and expression indexes
+described above.
+
+MongoDB stores `id` members as `_id` at any depth, and the index uses the stored field. For example,
+`chronicle_idx_items_id` on `items.id` becomes `chronicle_idx_items__id` on `items._id`. Compound and
+descending indexes keep the `chronicle_idx_v2_` prefix but use a hash of the stored paths and sort
+directions instead of the declared ones. On the next start, Chronicle builds the replacement on the
+existing collection and then removes the untranslated index. See [When it takes effect](#when-it-takes-effect).
 
 ## When it takes effect
 
