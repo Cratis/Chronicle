@@ -19,6 +19,14 @@ public class and_the_connection_belongs_to_another_caller : given.a_registration
 
     [Fact] void should_report_a_terminal_notification() => _terminalArrived.ShouldBeTrue();
     [Fact] void should_refuse_with_permission_denied() => ((RpcException)_errors.Single()).StatusCode.ShouldEqual(StatusCode.PermissionDenied);
+
+    [Fact]
+    void should_send_the_connection_refusal_detail()
+    {
+        // The client matches the exact status and detail from deployed kernels.
+        ((RpcException)_errors.Single()).Status.Detail.ShouldEqual("The connection is not available to the caller.");
+    }
+
     [Fact] void should_not_register_the_client() => Registrations.ShouldEqual(0);
     [Fact] void should_not_send_a_heartbeat() => _heartbeats.ShouldEqual(0);
     [Fact] void should_not_disconnect_the_existing_connection() => Disconnects.ShouldEqual(0);

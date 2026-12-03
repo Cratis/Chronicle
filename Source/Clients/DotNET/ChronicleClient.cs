@@ -190,7 +190,9 @@ public class ChronicleClient : IChronicleClient, IDisposable
             serverAddressResolver: null,
             loadBalancerStrategy: options.LoadBalancerStrategy,
             timeProvider: null,
-            certificateAuthorities: certificateAuthorities)
+            certificateAuthorities: certificateAuthorities,
+            sessionResetOptions: options.SessionReset,
+            maximumRefusalGap: 2 * ObservationReconnectBackoff.DefaultMaxDelay)
         {
             MultiplexObservation = options.MultiplexObservation
         };
