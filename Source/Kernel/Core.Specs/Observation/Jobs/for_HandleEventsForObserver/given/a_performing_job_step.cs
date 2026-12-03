@@ -58,6 +58,10 @@ public class a_performing_job_step : Specification
             }
         };
 
+    protected virtual void ConfigureBeforeActivation()
+    {
+    }
+
     static IEventTypesStorage EventTypesWithCachedDefinitions()
     {
         var storage = Substitute.For<IEventTypesStorage>();
@@ -169,6 +173,7 @@ public class a_performing_job_step : Specification
         };
 
         _stateStorage.State = _performState;
+        ConfigureBeforeActivation();
         _jobStep = await _silo.CreateGrainAsync<TestableHandleEventsForObserver>(
             JobStepId.New(),
             new JobStepKey(JobId.New(), "event-store", "event-store-namespace"));

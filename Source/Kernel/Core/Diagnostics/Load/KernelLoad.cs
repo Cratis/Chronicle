@@ -30,23 +30,28 @@ namespace Cratis.Chronicle.Diagnostics.Load;
 /// <para>
 /// The instruments are new and have no legacy name, so they are published under the convention names whatever
 /// Telemetry:MetricNames selects. The attributes are the grain interface and, where the grain's key carries one, the
-/// event store: never a grain key or an event source.
+/// event store: never a grain key or an event source. Pending subscriber gauges take their event store from the caller.
 /// </para>
 /// </remarks>
 [Singleton]
-public sealed class KernelLoad : IKernelLoad
+public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
 {
     static readonly TimeSpan _evaluationInterval = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan _oldestCallLogInterval = TimeSpan.FromMinutes(1);
 
     readonly ConcurrentDictionary<long, PendingEntry> _pending = new();
     readonly ConcurrentDictionary<Key, Counter> _running = new();
     readonly ConcurrentDictionary<Key, byte> _keys = new();
+    readonly ConcurrentDictionary<Key, byte> _pendingGaugeKeys = new();
     readonly IOptions<ChronicleOptions> _options;
     readonly ILogger<KernelLoad> _logger;
     readonly TimeProvider _timeProvider;
     readonly object _evaluationLock = new();
     long _nextCall;
     int _openStreams;
+    PendingCallSubject? _lastNamedSubject;
+    long _lastNamedAt;
+    bool _namedDuringDegradation;
     long _evaluatedAt;
     long _lastDegraded;
     volatile bool _hasEvaluated;
@@ -106,7 +111,7 @@ public sealed class KernelLoad : IKernelLoad
     public KernelLoadReport Report(int busiest = 20)
     {
         Evaluate();
-        var grains = Snapshot()
+        var grains = Snapshot().Select(_ => _.Load)
             .OrderByDescending(_ => _.OldestPendingAge)
             .ThenByDescending(_ => _.Pending)
             .ThenByDescending(_ => _.Running)
@@ -116,14 +121,10 @@ public sealed class KernelLoad : IKernelLoad
     }
 
     /// <inheritdoc/>
-    public PendingCall BeginPending(string grainType, string eventStore)
-    {
-        var key = new Key(grainType, eventStore);
-        _keys.TryAdd(key, 0);
-        var id = Interlocked.Increment(ref _nextCall);
-        _pending[id] = new PendingEntry(key, _timeProvider.GetTimestamp());
-        return new PendingCall(id);
-    }
+    public PendingCall BeginPending(string grainType, string eventStore) => BeginPending(grainType, eventStore, null);
+
+    PendingCall IPendingCallTracker.BeginPending(string grainType, string eventStore, PendingCallSubject subject) =>
+        BeginPending(grainType, eventStore, subject);
 
     /// <inheritdoc/>
     public void EndPending(PendingCall call) => _pending.TryRemove(call.Id, out _);
@@ -155,8 +156,6 @@ public sealed class KernelLoad : IKernelLoad
         ? [new(WellKnownTelemetryAttributes.GrainType, load.GrainType)]
         : [new(WellKnownTelemetryAttributes.GrainType, load.GrainType), new(WellKnownTelemetryAttributes.EventStoreName, load.EventStore)];
 
-    static string Describe(GrainLoad load) => string.IsNullOrEmpty(load.EventStore) ? load.GrainType : $"{load.GrainType} ({load.EventStore})";
-
     void RegisterInstruments(Meter? meter)
     {
         if (meter is null)
@@ -166,17 +165,17 @@ public sealed class KernelLoad : IKernelLoad
 
         meter.CreateObservableGauge(
             WellKnownMetricNames.GrainCallsRunning,
-            () => Snapshot().Select(_ => new Measurement<int>(_.Running, TagsOf(_))).ToArray(),
+            () => Snapshot().Select(_ => new Measurement<int>(_.Load.Running, TagsOf(_.Load))).ToArray(),
             WellKnownMetricNames.GrainCallsRunningUnit,
             "Number of calls running on the grains of this silo, interleaved or not, per grain type and event store");
         meter.CreateObservableGauge(
             WellKnownMetricNames.GrainCallsPending,
-            () => Snapshot().Select(_ => new Measurement<int>(_.Pending, TagsOf(_))).ToArray(),
+            () => Snapshot(forPendingGauges: true).Select(_ => new Measurement<int>(_.Load.Pending, TagsOf(_.Load))).ToArray(),
             WellKnownMetricNames.GrainCallsPendingUnit,
             "Number of calls this silo has made to grains that have not been answered, per grain type and event store");
         meter.CreateObservableGauge(
             WellKnownMetricNames.GrainCallsOldestPendingAge,
-            () => Snapshot().Select(_ => new Measurement<double>(_.OldestPendingAge.TotalSeconds, TagsOf(_))).ToArray(),
+            () => Snapshot(forPendingGauges: true).Select(_ => new Measurement<double>(_.Load.OldestPendingAge.TotalSeconds, TagsOf(_.Load))).ToArray(),
             WellKnownMetricNames.GrainCallsOldestPendingAgeUnit,
             "How long the oldest unanswered call this silo made to a grain has waited, per grain type and event store");
         meter.CreateObservableGauge(
@@ -191,26 +190,45 @@ public sealed class KernelLoad : IKernelLoad
             "Number of gRPC streaming calls this silo is serving");
     }
 
-    GrainLoad[] Snapshot()
+    PendingCall BeginPending(string grainType, string eventStore, PendingCallSubject? subject)
+    {
+        var key = new Key(grainType, eventStore);
+        _keys.TryAdd(key, 0);
+        var id = Interlocked.Increment(ref _nextCall);
+        var gaugeKey = subject is null ? key : new Key(grainType, subject.EventStore.Value);
+        _pendingGaugeKeys.TryAdd(gaugeKey, 0);
+        _pending[id] = new PendingEntry(key, gaugeKey, _timeProvider.GetTimestamp(), subject);
+        return new PendingCall(id);
+    }
+
+    LoadSnapshot[] Snapshot(bool forPendingGauges = false)
     {
         var now = _timeProvider.GetTimestamp();
-        var pending = new Dictionary<Key, (int Count, long Oldest)>();
-        foreach (var entry in _pending.Values)
-        {
-            pending.TryGetValue(entry.Key, out var current);
-            pending[entry.Key] = (current.Count + 1, current.Count == 0 ? entry.Started : Math.Min(current.Oldest, entry.Started));
-        }
-
-        var loads = new List<GrainLoad>();
-        foreach (var key in _keys.Keys)
+        var pending = FoldPending(forPendingGauges);
+        var keys = forPendingGauges ? _pendingGaugeKeys.Keys.Union(_running.Keys) : _keys.Keys;
+        var loads = new List<LoadSnapshot>();
+        foreach (var key in keys)
         {
             var running = _running.TryGetValue(key, out var counter) ? Math.Max(Volatile.Read(ref counter.Value), 0) : 0;
             pending.TryGetValue(key, out var waiting);
-            var age = waiting.Count == 0 ? TimeSpan.Zero : _timeProvider.GetElapsedTime(waiting.Oldest, now);
-            loads.Add(new GrainLoad(key.GrainType, key.EventStore, running, waiting.Count, age));
+            var age = waiting.Oldest is null ? TimeSpan.Zero : _timeProvider.GetElapsedTime(waiting.Oldest.Started, now);
+            loads.Add(new(new GrainLoad(key.GrainType, key.EventStore, running, waiting.Count, age), waiting.Oldest?.Subject));
         }
 
         return [.. loads];
+    }
+
+    Dictionary<Key, (int Count, PendingEntry Oldest)> FoldPending(bool forPendingGauges)
+    {
+        var pending = new Dictionary<Key, (int Count, PendingEntry Oldest)>();
+        foreach (var entry in _pending.Values)
+        {
+            var key = forPendingGauges ? entry.GaugeKey : entry.Key;
+            pending.TryGetValue(key, out var current);
+            pending[key] = (current.Count + 1, current.Oldest is null || entry.Started < current.Oldest.Started ? entry : current.Oldest);
+        }
+
+        return pending;
     }
 
     void Evaluate()
@@ -229,7 +247,8 @@ public sealed class KernelLoad : IKernelLoad
                 return;
             }
 
-            var reasons = overload.Enabled ? ReasonsFor(overload) : [];
+            var oldest = default(LoadSnapshot);
+            var reasons = overload.Enabled ? ReasonsFor(overload, out oldest) : [];
             var status = _status;
             if (reasons.Count > 0)
             {
@@ -249,34 +268,58 @@ public sealed class KernelLoad : IKernelLoad
             Volatile.Write(ref _evaluatedAt, now);
             _hasEvaluated = true;
             Announce(previous, status, reasons);
+            AnnounceOldest(previous, oldest, now);
         }
     }
 
     bool IsFresh(long now) => _hasEvaluated && _timeProvider.GetElapsedTime(Volatile.Read(ref _evaluatedAt), now) < _evaluationInterval;
 
-    List<string> ReasonsFor(Overload overload)
+    List<string> ReasonsFor(Overload overload, out LoadSnapshot oldest)
     {
+        oldest = default;
         var reasons = new List<string>();
-        foreach (var load in Snapshot())
+        foreach (var snapshot in Snapshot())
         {
-            if (load.OldestPendingAge.TotalSeconds > overload.MaxOldestPendingCallAgeSeconds)
+            var load = snapshot.Load;
+            if (load.OldestPendingAge.TotalSeconds > overload.MaxOldestPendingCallAgeSeconds || load.Pending > overload.MaxPendingCalls)
             {
-                reasons.Add($"The oldest call to {Describe(load)} has been waiting {load.OldestPendingAge.TotalSeconds:0} s (limit {overload.MaxOldestPendingCallAgeSeconds} s)");
-            }
-
-            if (load.Pending > overload.MaxPendingCalls)
-            {
-                reasons.Add($"{load.Pending} calls to {Describe(load)} are waiting for an answer (limit {overload.MaxPendingCalls})");
+                reasons.Add($"{load.Pending} calls to {load.GrainType} are waiting for an answer (limit {overload.MaxPendingCalls}); the oldest has been waiting {load.OldestPendingAge.TotalSeconds:0} s (limit {overload.MaxOldestPendingCallAgeSeconds} s)");
+                if (oldest.Load is null || load.OldestPendingAge > oldest.Load.OldestPendingAge)
+                {
+                    oldest = snapshot;
+                }
             }
 
             if (load.Running > overload.MaxRunningCalls)
             {
-                reasons.Add($"{load.Running} calls are running on {Describe(load)} (limit {overload.MaxRunningCalls})");
+                reasons.Add($"{load.Running} calls are running on {load.GrainType} (limit {overload.MaxRunningCalls})");
             }
         }
 
         return reasons;
     }
+
+    void AnnounceOldest(KernelLoadStatus previous, LoadSnapshot oldest, long now)
+    {
+        if (previous != KernelLoadStatus.Degraded)
+        {
+            _namedDuringDegradation = false;
+        }
+        if (oldest.Subject is not { } subject || ShouldSuppressOldest(subject, now))
+        {
+            return;
+        }
+
+        _logger.OldestPendingCallNamed(subject.ObserverId, subject.ObserverType, subject.EventStore, subject.Namespace, oldest.Load.OldestPendingAge.TotalSeconds);
+        _lastNamedSubject = subject;
+        _lastNamedAt = now;
+        _namedDuringDegradation = true;
+    }
+
+    bool ShouldSuppressOldest(PendingCallSubject subject, long now) =>
+        _lastNamedSubject is { } last &&
+        (_timeProvider.GetElapsedTime(_lastNamedAt, now) < _oldestCallLogInterval ||
+         (_namedDuringDegradation && last.ObserverKey == subject.ObserverKey));
 
     void Announce(KernelLoadStatus previous, KernelLoadStatus current, List<string> reasons)
     {
@@ -295,9 +338,11 @@ public sealed class KernelLoad : IKernelLoad
         }
     }
 
-    sealed record Key(string GrainType, string EventStore);
+    readonly record struct Key(string GrainType, string EventStore);
 
-    sealed record PendingEntry(Key Key, long Started);
+    readonly record struct LoadSnapshot(GrainLoad Load, PendingCallSubject? Subject);
+
+    sealed record PendingEntry(Key Key, Key GaugeKey, long Started, PendingCallSubject? Subject);
 
     sealed class Counter
     {
