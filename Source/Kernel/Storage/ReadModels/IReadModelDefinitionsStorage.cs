@@ -31,6 +31,13 @@ public interface IReadModelDefinitionsStorage
     Task<ReadModelDefinition> Get(ReadModelIdentifier identifier);
 
     /// <summary>
+    /// Gets a specific read model definition by its identifier, or null when it does not exist.
+    /// </summary>
+    /// <param name="identifier">The identifier of the read model definition.</param>
+    /// <returns>The read model definition, or null only when it is confirmed absent. Any other failure throws.</returns>
+    Task<ReadModelDefinition?> FindOrDefault(ReadModelIdentifier identifier);
+
+    /// <summary>
     /// Deletes a read model definition by its name.
     /// </summary>
     /// <param name="identifier">The identifier of the read model definition to delete.</param>
