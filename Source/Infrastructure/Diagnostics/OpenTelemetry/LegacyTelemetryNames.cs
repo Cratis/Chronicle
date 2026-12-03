@@ -128,7 +128,15 @@ internal static class LegacyTelemetryNames
         WellKnownMetricNames.ObserverJobTotalSteps,
         WellKnownMetricNames.EventSequenceAppendDuration,
         WellKnownMetricNames.ProjectionCachedGraphs,
-        WellKnownMetricNames.ProjectionPipelines
+        WellKnownMetricNames.ProjectionPipelines,
+        WellKnownMetricNames.ProjectionFuturesStored,
+        WellKnownMetricNames.ProjectionFuturesResolved,
+        WellKnownMetricNames.ProjectionFuturesStorageRetries,
+        WellKnownMetricNames.ProjectionFuturesListReads,
+        WellKnownMetricNames.ProjectionFuturesEntriesReturned,
+        WellKnownMetricNames.ProjectionFuturesPending,
+        WellKnownMetricNames.ProjectionFuturesOldestPendingAge,
+        WellKnownMetricNames.ProjectionFuturesRejectedCreationCandidates
     };
 
     /// <summary>

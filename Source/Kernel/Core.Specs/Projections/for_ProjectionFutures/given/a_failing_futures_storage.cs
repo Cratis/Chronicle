@@ -22,7 +22,8 @@ public class a_failing_futures_storage : the_futures_grain
         _storage.WriteStateAsync().Returns(Task.FromException(_writeFailure));
         var silo = new TestKitSilo();
         silo.Options.StorageFactory = _ => _storage;
-        _grain = await silo.CreateGrainAsync<ProjectionFutures>("test-projection");
+        silo.AddService(_telemetry.Metrics);
+        _grain = await silo.CreateGrainAsync<ProjectionFutures>(_key.ToString());
     }
 
     sealed class FuturesStorageUnavailable() : Exception("Futures storage is unavailable");
