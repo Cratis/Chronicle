@@ -242,6 +242,7 @@ public static class ObserverSubscriberExtensions
     /// <param name="measurement">Optional telemetry for the dispatch and drain.</param>
     /// <returns>The <see cref="ObserverSubscriberResult"/> the subscriber answered with.</returns>
     /// <exception cref="SubscriberCallTimedOut">Thrown when the subscriber does not answer before the deadline.</exception>
+    /// <exception cref="SubscriberResponseTimedOut">Thrown when Orleans gives up waiting for the dispatch or drain.</exception>
     internal static async Task<ObserverSubscriberResult> OnNextWebhook(
         IWebhookObserverSubscriber subscriber,
         WebhookDeliveryDeadline deliveryDeadline,
@@ -254,7 +255,7 @@ public static class ObserverSubscriberExtensions
         using var timeoutCancellation = new CancellationTokenSource(deliveryDeadline.Timeout > TimeSpan.Zero ? deliveryDeadline.Timeout : Timeout.InfiniteTimeSpan, deliveryDeadline.Clock);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellation.Token);
 
-        var started = measurement.Start();
+        var started = Stopwatch.GetTimestamp();
         ObserverSubscriberResult result;
         try
         {
@@ -267,12 +268,18 @@ public static class ObserverSubscriberExtensions
             }
             catch (Exception exception)
             {
-                var timedOut = deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+                var elapsed = Stopwatch.GetElapsedTime(started);
+                var timedOut = IsWebhookDeadlineCancellation(exception, deadline, cancellationToken);
                 await deadline.CancelAsync();
-                await subscriber.Drain();
-                if (exception is OperationCanceledException && timedOut)
+                await DrainWebhook(subscriber, partition, deliveryDeadline.Timeout);
+                if (timedOut)
                 {
                     throw new SubscriberCallTimedOut(partition, deliveryDeadline.Timeout);
+                }
+
+                if (IsUnclassifiedTimeout(exception))
+                {
+                    throw new SubscriberResponseTimedOut(partition, elapsed, deliveryDeadline.Timeout, exception);
                 }
 
                 throw;
@@ -280,7 +287,7 @@ public static class ObserverSubscriberExtensions
 
             if (deadline.IsCancellationRequested)
             {
-                await subscriber.Drain();
+                await DrainWebhook(subscriber, partition, deliveryDeadline.Timeout);
             }
 
             CheckWebhookDeadline(partition, deliveryDeadline.Timeout, deadline, cancellationToken);
@@ -303,13 +310,15 @@ public static class ObserverSubscriberExtensions
     /// <param name="partition">The partition being delivered, for the failure.</param>
     /// <param name="started">The <see cref="Stopwatch"/> timestamp the call was made at.</param>
     /// <param name="cancellationToken">Cancellation of the wait.</param>
-    /// <param name="pending">The scope the call was made in, abandoned when the wait times out so the call stops counting as pending.</param>
+    /// <param name="pending">The scope the call was made in.</param>
     /// <returns>The <see cref="ObserverSubscriberResult"/> the subscriber answered with.</returns>
     /// <exception cref="SubscriberCallTimedOut">The configured subscriber timeout elapsed.</exception>
     /// <exception cref="SubscriberResponseTimedOut">Orleans gave up on the call before the subscriber timeout elapsed.</exception>
     /// <remarks>
     /// Both surface as a <see cref="TimeoutException"/>. The difference is where it comes from: when the call task
     /// itself has faulted, it was Orleans' response timeout; when it is still running, the subscriber timeout elapsed.
+    /// The call stops counting as pending whenever the wait ends without an answer. Cancellation abandons the call
+    /// without interrupting the subscriber's work.
     /// </remarks>
     internal static async Task<ObserverSubscriberResult> WaitForAnswer(
         Task<ObserverSubscriberResult> call,
@@ -319,11 +328,14 @@ public static class ObserverSubscriberExtensions
         CancellationToken cancellationToken,
         PendingCallScope? pending = null)
     {
+        var answered = false;
         try
         {
-            return timeout <= TimeSpan.Zero
+            var result = timeout <= TimeSpan.Zero
                 ? await call.WaitAsync(cancellationToken)
                 : await call.WaitAsync(timeout, cancellationToken);
+            answered = true;
+            return result;
         }
         catch (TimeoutException timeoutException) when (call.IsFaulted)
         {
@@ -331,15 +343,24 @@ public static class ObserverSubscriberExtensions
         }
         catch (TimeoutException) when (timeout > TimeSpan.Zero)
         {
-            // The call is abandoned rather than cancelled, so nothing is awaiting it any more. Observe whatever it
-            // eventually does, or a subscriber that times out and then faults raises an unobserved task exception
-            // once the task is collected.
-            _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
-
-            // Nothing waits on the call any more, so the kernel must not count it as an unanswered call either: Orleans
-            // keeps it alive for its response timeout, which would hold the kernel's overload check degraded that long.
-            pending?.Abandon();
             throw new SubscriberCallTimedOut(partition, timeout, pending?.Subject);
+        }
+        finally
+        {
+            if (!answered)
+            {
+                // The call can fault before the wait resumes, or after the wait is abandoned. Observe either fault.
+                if (call.IsCompleted)
+                {
+                    _ = call.Exception;
+                }
+                else
+                {
+                    _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
+                }
+
+                pending?.Abandon();
+            }
         }
     }
 
@@ -352,6 +373,25 @@ public static class ObserverSubscriberExtensions
 
     static PendingCallScope BeginPending(IObserverSubscriber subscriber, PendingCallSubject? subject, MethodInfo method) =>
         PendingCallScope.Begin(subject, subscriber is GrainReference reference ? reference.GrainId : null, method);
+
+    static bool IsWebhookDeadlineCancellation(Exception exception, CancellationTokenSource deadline, CancellationToken cancellationToken) =>
+        exception is OperationCanceledException && deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+
+    static bool IsUnclassifiedTimeout(Exception exception) =>
+        exception is TimeoutException and not (SubscriberResponseTimedOut or SubscriberCallTimedOut);
+
+    static async Task DrainWebhook(IWebhookObserverSubscriber subscriber, Key partition, TimeSpan timeout)
+    {
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await subscriber.Drain();
+        }
+        catch (TimeoutException exception) when (IsUnclassifiedTimeout(exception))
+        {
+            throw new SubscriberResponseTimedOut(partition, Stopwatch.GetElapsedTime(started), timeout, exception);
+        }
+    }
 
     static void CheckWebhookDeadline(Key partition, TimeSpan timeout, CancellationTokenSource deadline, CancellationToken cancellationToken)
     {

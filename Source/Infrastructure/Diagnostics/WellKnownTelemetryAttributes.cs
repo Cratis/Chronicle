@@ -83,6 +83,12 @@ public static class WellKnownTelemetryAttributes
     /// <summary>Why a catch-up was deferred: the observer has no connected client, or too many catch-up jobs are running.</summary>
     public const string ObserverCatchUpDeferralReason = "cratis.chronicle.observer.catch_up_deferral_reason";
 
+    /// <summary>The trigger for an observer state snapshot save.</summary>
+    public const string ObserverStateWriteCause = "cratis.chronicle.observer.state_write_cause";
+
+    /// <summary>The kind of direct update to MongoDB observer state.</summary>
+    public const string ObserverStateWriteKind = "cratis.chronicle.observer.state_write_kind";
+
     /// <summary>The kind of claim divergence.</summary>
     public const string ObserverClaimDivergence = "cratis.chronicle.observer.claim_divergence";
 

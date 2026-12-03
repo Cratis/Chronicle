@@ -7,11 +7,13 @@ using Cratis.Choreography.Storage.MongoDB;
 using Cratis.Choreography.Storage.MongoDB.Jobs;
 using Cratis.Choreography.Storage.MongoDB.Serialization;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.MongoDB;
 using Cratis.Chronicle.Storage.MongoDB.EventSequences;
+using Cratis.Chronicle.Storage.MongoDB.Observation;
 using Cratis.Chronicle.Storage.MongoDB.Schema;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using Cratis.Chronicle.Storage.SingleWriter;
@@ -69,7 +71,6 @@ public static class MongoDBChronicleBuilderExtensions
     public static IChronicleBuilder WithMongoDB(this IChronicleBuilder builder, string server, string database = WellKnownDatabaseNames.Chronicle, bool useClustering = false, string databaseNamePrefix = "", string systemDatabaseName = Configuration.Storage.DefaultSystemDatabaseName)
     {
         var settings = GetMongoClientSettings(server);
-        var orleansSettings = MongoDBClientSettingsPreparation.Prepare(settings, MongoDBClientSettingsPreparation.OrleansProvider);
         database = Storage.MongoDB.DatabaseNames.WithPrefix(database, databaseNamePrefix);
 
         builder.ConfigureServices(services =>
@@ -79,6 +80,8 @@ public static class MongoDBChronicleBuilderExtensions
                 options.DatabaseNamePrefix = databaseNamePrefix;
                 options.SystemDatabaseName = systemDatabaseName;
             });
+            services.AddSingleton(provider => new OrleansMongoDBClientSettings(MongoDBClientSettingsPreparation.Prepare(
+                settings, MongoDBClientSettingsPreparation.OrleansProvider, MongoDBClientSettingsPreparation.GetTelemetry(provider))));
             var mongoClientDescriptor = services.LastOrDefault(_ => !_.IsKeyedService && _.ServiceType == typeof(IMongoClient));
             if (mongoClientDescriptor is null || mongoClientDescriptor.Lifetime != ServiceLifetime.Singleton)
             {
@@ -89,11 +92,11 @@ public static class MongoDBChronicleBuilderExtensions
                 // leaving Arc's IMongoClient registration and lifetime untouched. Never replace a consumer-provided
                 // IMongoClientFactory.
                 services.TryAddSingleton<IMongoClientFactory>(
-                    _ => new DefaultMongoClientFactory(new MongoClient(orleansSettings)));
+                    provider => new DefaultMongoClientFactory(new MongoClient(GetOrleansSettings(provider))));
             }
         });
 
-        builder.SiloBuilder.UseMongoDBClient(_ => orleansSettings);
+        builder.SiloBuilder.UseMongoDBClient(GetOrleansSettings);
 
         if (useClustering)
         {
@@ -121,11 +124,12 @@ public static class MongoDBChronicleBuilderExtensions
             // of a collection shares one stream. Registered here as well as by convention, so it does not depend on
             // the host having run convention binding; convention binding leaves an already registered service alone.
             services.TryAddSingleton<IReadModelChangeStreams, ReadModelChangeStreams>();
-            services.AddSingleton<IMongoDBClientManager, MongoDBClientManager>();
+            services.AddSingleton<IMongoDBClientManager>(MongoDBClientManager.Create);
             services.TryAddSingleton<IMongoDBTopology, MongoDBTopology>();
             services.AddSingleton<EncryptionKeyStorage>();
             services.AddSingleton<IEncryptionKeyFence>(sp => sp.GetRequiredService<EncryptionKeyStorage>());
             services.AddSingleton<IEncryptionKeyStorage>(sp => new CacheEncryptionKeyStorage(sp.GetRequiredService<EncryptionKeyStorage>()));
+            services.TryAddSingleton(sp => ObserverStateStorage.CreateFactory(sp.GetService<MetricSet>()));
             services.AddSingleton<IClusterStorage, ClusterStorage>();
             services.AddSingleton<ISingleWriterLeaseStorage, MongoDBSingleWriterLeaseStorage>();
             services.AddSingleton<ISystemStorage, SystemStorage>();
@@ -188,4 +192,8 @@ public static class MongoDBChronicleBuilderExtensions
         var url = new MongoUrl(server);
         return MongoClientSettings.FromUrl(url);
     }
+
+    static MongoClientSettings GetOrleansSettings(IServiceProvider provider) => provider.GetRequiredService<OrleansMongoDBClientSettings>().Value;
+
+    sealed record OrleansMongoDBClientSettings(MongoClientSettings Value);
 }

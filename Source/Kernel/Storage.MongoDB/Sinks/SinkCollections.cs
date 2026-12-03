@@ -39,7 +39,7 @@ public class SinkCollections(
     const int NamespaceNotFound = 26;
     const int NamespaceExists = 48;
 
-    readonly SinkCollectionNames _names = CollectionNamesFor(readModel);
+    readonly SinkCollectionNames _names = RegisterCollectionRoles(readModel, database);
     readonly ILogger<SinkCollections> _logger = logger ?? NullLogger<SinkCollections>.Instance;
     bool _isReplaying;
 
@@ -133,10 +133,14 @@ public class SinkCollections(
         return database.GetCollection<BsonDocument>(collectionName);
     }
 
-    static SinkCollectionNames CollectionNamesFor(ReadModelDefinition definition)
+    static SinkCollectionNames RegisterCollectionRoles(ReadModelDefinition definition, IMongoDatabase database)
     {
         SinkProvenanceNames.EnsureNotReserved(definition.ContainerName);
-        return SinkCollectionNames.For(definition.ContainerName);
+        var names = SinkCollectionNames.For(definition.ContainerName);
+        MongoDBCollectionClassification.Register(database, names.Primary, MongoDBCollectionClassification.ReadModel);
+        MongoDBCollectionClassification.Register(database, names.Replay, MongoDBCollectionClassification.ReadModel);
+        MongoDBCollectionClassification.Register(database, names.Promoting, MongoDBCollectionClassification.ReadModel);
+        return names;
     }
 
     static bool IsNamespaceConflict(MongoCommandException exception) =>

@@ -80,6 +80,18 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="ObserverPartitionFailures"/>.</summary>
     public const string ObserverPartitionFailuresUnit = "{failure}";
 
+    /// <summary>Number of successful observer state snapshot saves.</summary>
+    public const string ObserverStateWrites = "cratis.chronicle.observer.state_writes";
+
+    /// <summary>Unit of <see cref="ObserverStateWrites"/>.</summary>
+    public const string ObserverStateWritesUnit = "{write}";
+
+    /// <summary>Number of direct MongoDB updates to observer state that matched a document.</summary>
+    public const string ObserverStateDirectWrites = "cratis.chronicle.observer.state_direct_writes";
+
+    /// <summary>Unit of <see cref="ObserverStateDirectWrites"/>.</summary>
+    public const string ObserverStateDirectWritesUnit = "{write}";
+
     /// <summary>Number of partitions quarantined.</summary>
     public const string ObserverPartitionsQuarantined = "cratis.chronicle.observer.partitions_quarantined";
 

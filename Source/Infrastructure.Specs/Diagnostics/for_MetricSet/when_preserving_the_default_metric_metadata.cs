@@ -8,7 +8,7 @@ namespace Cratis.Chronicle.Diagnostics.for_MetricSet;
 public class when_preserving_the_default_metric_metadata : Specification
 {
     /// <summary>
-    /// Pins the metadata published on main before convention naming was introduced.
+    /// Pins the metadata published in the default legacy naming mode.
     /// </summary>
     static readonly LegacyMetric[] _expected =
     [
@@ -21,6 +21,8 @@ public class when_preserving_the_default_metric_metadata : Specification
         new("chronicle-observer-zero-work-catch-ups", null, "Number of catch-up jobs per observer that concluded without moving the observer forward: no events handled and nothing read past its position"),
         new("chronicle-observer-catch-up-deferrals", null, "Number of catch-ups per observer that were deferred instead of starting a catch-up job, by reason: no connected client, or too many catch-up jobs running"),
         new("chronicle-observer-claim-divergences", null, "Shadow partition-claim divergences from replaying/catching-up sets"),
+        new("chronicle-observer-state-writes", null, "Number of successful observer state snapshot saves"),
+        new("chronicle-observer-state-direct-writes", null, "Number of direct MongoDB updates to observer state that matched a document"),
         new("chronicle-observer-dormant-releases", null, "Number of observers released while dormant"),
         new("chronicle-observer-dormant-wakes", null, "Number of dormant observers woken, by what woke them"),
         new("chronicle-observer-dormant-wakes-delayed", null, "Number of dormant observer wakes that waited for a place under the wake admission of the silo"),
@@ -93,6 +95,8 @@ public class when_preserving_the_default_metric_metadata : Specification
         ["cratis.chronicle.observer.catch_up_deferral_reason"] = "CatchUpDeferralReason",
         ["cratis.chronicle.observer.safety_net_outcome"] = "SafetyNetOutcome",
         ["cratis.chronicle.observer.claim_divergence"] = "divergence",
+        ["cratis.chronicle.observer.state_write_cause"] = "StateWriteCause",
+        ["cratis.chronicle.observer.state_write_kind"] = "StateWriteKind",
         ["cratis.chronicle.webhook.authority"] = "authority",
         ["cratis.chronicle.sql.provider"] = "provider",
         ["cratis.chronicle.sql.schema_lock.outcome"] = "outcome",

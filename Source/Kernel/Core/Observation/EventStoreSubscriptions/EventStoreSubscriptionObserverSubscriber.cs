@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Keys;
@@ -160,24 +159,6 @@ public class EventStoreSubscriptionObserverSubscriber(
                 namedTags);
     }
 
-    static string DescribeViolations(AppendResult appendResult)
-    {
-        const int maxViolations = 5;
-        var violations = appendResult.ConstraintViolations.ToArray();
-        if (violations.Length == 0)
-        {
-            return string.Empty;
-        }
-
-        // Only schema violations carry their message: it holds the path and kind, never values. Other constraint
-        // messages (such as unique) may contain the offending values and stay out of the failure text.
-        var described = violations.Take(maxViolations).Select(_ => _.ConstraintType == ConstraintType.Schema
-            ? $"{_.ConstraintType} '{_.ConstraintName.Value}' ({_.Message.Value})"
-            : $"{_.ConstraintType} '{_.ConstraintName.Value}'");
-        var more = violations.Length > maxViolations ? $" and {violations.Length - maxViolations} more" : string.Empty;
-        return $": {string.Join(", ", described)}{more}";
-    }
-
     async Task<EventStoreSubscriptionDefinition?> ResolveDefinition(EventStoreName targetEventStore)
     {
         // Read committed policy, not the manager grain: replay/reconciliation can await this delivery.
@@ -227,7 +208,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         logger.FailedForwardingEvent(_key, state.TargetEventStore, inboxSequenceId, @event.Context.EventType.Id, failureKind);
         return ObserverSubscriberResult.Failed(
             state.LastForwarded,
-            $"Inbox append {failureKind} for event type '{@event.Context.EventType.Id}'{DescribeViolations(appendResult)}");
+            $"Inbox append {failureKind} for event type '{@event.Context.EventType.Id}'{AppendViolationDescription.DescribeViolations(appendResult)}");
     }
 
     async Task<JsonObject> MapToTargetSchema(
