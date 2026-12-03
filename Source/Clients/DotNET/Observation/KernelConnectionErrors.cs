@@ -11,6 +11,11 @@ namespace Cratis.Chronicle.Observation;
 internal static class KernelConnectionErrors
 {
     /// <summary>
+    /// The refusal detail sent by deployed kernels.
+    /// </summary>
+    internal const string ConnectionRefusedDetail = "The connection is not available to the caller.";
+
+    /// <summary>
     /// Classify an error that ended a kernel observation stream, looking through wrapping exceptions.
     /// </summary>
     /// <param name="exception">The <see cref="Exception"/> to classify.</param>
@@ -28,6 +33,10 @@ internal static class KernelConnectionErrors
             case RpcException { StatusCode: StatusCode.Unavailable }:
                 return KernelConnectionErrorKind.ConnectionLost;
 
+            case RpcException { StatusCode: StatusCode.PermissionDenied } rpc
+                when string.Equals(rpc.Status.Detail, ConnectionRefusedDetail, StringComparison.Ordinal):
+                return KernelConnectionErrorKind.ConnectionRefused;
+
             case RpcException rpc when IsClientNotConnected(rpc):
                 return KernelConnectionErrorKind.SessionLost;
 
@@ -39,7 +48,12 @@ internal static class KernelConnectionErrors
 
             case AggregateException aggregate when aggregate.InnerExceptions.Count > 0:
                 var kinds = aggregate.InnerExceptions.Select(ClassifyStreamError).ToArray();
-                if (kinds.Contains(KernelConnectionErrorKind.Failure))
+                if (kinds.All(kind => kind == KernelConnectionErrorKind.ConnectionRefused))
+                {
+                    return KernelConnectionErrorKind.ConnectionRefused;
+                }
+
+                if (kinds.Any(kind => kind is KernelConnectionErrorKind.Failure or KernelConnectionErrorKind.ConnectionRefused))
                 {
                     return KernelConnectionErrorKind.Failure;
                 }
@@ -68,7 +82,7 @@ internal static class KernelConnectionErrors
     /// from a handler is a genuine failure unless the observer itself is stopping.
     /// </remarks>
     internal static bool IsInterruptedByShutdown(this Exception exception, CancellationToken stoppingToken) =>
-        stoppingToken.IsCancellationRequested && exception.ClassifyStreamError() != KernelConnectionErrorKind.Failure;
+        stoppingToken.IsCancellationRequested && exception.ClassifyStreamError() is not (KernelConnectionErrorKind.Failure or KernelConnectionErrorKind.ConnectionRefused);
 
     static bool IsClientNotConnected(RpcException exception) =>
         exception.Status.Detail.Contains("ClientIsNotConnected", StringComparison.Ordinal)
