@@ -85,7 +85,7 @@ public class Projection(
         var compareResult = await projectionDefinitionComparer.Compare(key, previousDefinition, definition);
 
         State = definition;
-        await WriteStateAsync();
+        await WriteDefinitionState(key, previousDefinition);
 
         // Cache the identifier property name from the read model schema
         _identifierPropertyName = await IdentifierPropertyNameFor(storage.GetEventStore(key.EventStore), State.ReadModel);
@@ -830,5 +830,33 @@ public class Projection(
                 ChangeId = DefinitionChangeIdentity.For(currentDefinition),
                 Reasons = [replayRecommendation.Reason]
             });
+    }
+
+    async Task WriteDefinitionState(ProjectionKey key, ProjectionDefinition previousDefinition)
+    {
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch when (options.Value.Features.SkipUnchangedProjectionDefinitionWrites)
+        {
+            // A failed write does not prove the stored document was not replaced, so State follows storage
+            // before the failure propagates. When storage cannot be read State returns to the previous definition.
+            State = await ReadStoredDefinitionOrDefault(key) ?? previousDefinition;
+            throw;
+        }
+    }
+
+    async Task<ProjectionDefinition?> ReadStoredDefinitionOrDefault(ProjectionKey key)
+    {
+        try
+        {
+            return await storage.GetEventStore(key.EventStore).Projections.FindOrDefault(key.ProjectionId);
+        }
+        catch (Exception ex)
+        {
+            logger.FailedToReconcileDefinition(key.ProjectionId, ex);
+            return null;
+        }
     }
 }

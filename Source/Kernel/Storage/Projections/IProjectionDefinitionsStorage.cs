@@ -41,6 +41,13 @@ public interface IProjectionDefinitionsStorage
     Task<ProjectionDefinition> Get(ProjectionId id);
 
     /// <summary>
+    /// Get a specific <see cref="ProjectionDefinition"/> by its <see cref="ProjectionId"/> with one read, or null when it does not exist.
+    /// </summary>
+    /// <param name="id"><see cref="ProjectionId"/> to get for.</param>
+    /// <returns>The <see cref="ProjectionDefinition"/>, or null only when it is confirmed absent. Any other failure throws.</returns>
+    Task<ProjectionDefinition?> FindOrDefault(ProjectionId id);
+
+    /// <summary>
     /// Delete a <see cref="ProjectionDefinition"/> by its <see cref="ProjectionId"/>.
     /// </summary>
     /// <param name="id"><see cref="ProjectionId"/> of the <see cref="ProjectionDefinition"/> to delete.</param>

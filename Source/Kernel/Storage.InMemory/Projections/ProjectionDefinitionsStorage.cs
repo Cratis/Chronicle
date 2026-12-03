@@ -34,6 +34,10 @@ public sealed class ProjectionDefinitionsStorage : IProjectionDefinitionsStorage
         Task.FromResult(_definitions[id]);
 
     /// <inheritdoc/>
+    public Task<ProjectionDefinition?> FindOrDefault(ProjectionId id) =>
+        Task.FromResult(_definitions.TryGetValue(id, out var definition) ? definition : null);
+
+    /// <inheritdoc/>
     public Task Delete(ProjectionId id)
     {
         _definitions.TryRemove(id, out _);

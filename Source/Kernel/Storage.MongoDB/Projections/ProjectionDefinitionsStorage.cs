@@ -52,6 +52,14 @@ public class ProjectionDefinitionsStorage(
     }
 
     /// <inheritdoc/>
+    public async Task<ProjectionDefinition?> FindOrDefault(ProjectionId id)
+    {
+        using var result = await Collection.FindAsync(_ => _.Id == id);
+        var projection = await result.SingleOrDefaultAsync();
+        return projection?.Definitions.Last().Value.ToKernel();
+    }
+
+    /// <inheritdoc/>
     public Task Delete(ProjectionId id) =>
         Collection.DeleteOneAsync(_ => _.Id == id);
 

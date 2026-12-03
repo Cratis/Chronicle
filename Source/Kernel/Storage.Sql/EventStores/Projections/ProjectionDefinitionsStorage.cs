@@ -54,6 +54,17 @@ public class ProjectionDefinitionsStorage(EventStoreName eventStore, IDatabase d
     }
 
     /// <inheritdoc/>
+    public async Task<ProjectionDefinition?> FindOrDefault(ProjectionId id)
+    {
+        await using var scope = await database.EventStore(eventStore);
+        var entity = await scope.DbContext.Projections
+            .Where(p => p.Id == id)
+            .FirstOrDefaultAsync();
+
+        return entity?.ToKernel();
+    }
+
+    /// <inheritdoc/>
     public async Task Delete(ProjectionId id)
     {
         await using var scope = await database.EventStore(eventStore);
