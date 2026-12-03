@@ -254,7 +254,7 @@ public partial class EventStore : IEventStore
         eventTypes.UseMigrationServices(serviceProvider);
         EventTypes = eventTypes;
         EventSources = new EventSources.EventSources(this, clientArtifactsProvider);
-        _tagResolver = new EventTagResolver(new InstancesOf<IEventTagEnricher>(types, serviceProvider));
+        _tagResolver = new EventTagResolver(new TolerantInstancesOf<IEventTagEnricher>(types, serviceProvider));
         UnitOfWorkManager = new UnitOfWorkManager(
             this,
             serviceProvider.GetKeyedService<IActivitySource<UnitOfWork>>(ClientActivity.SourceName),
@@ -314,7 +314,7 @@ public partial class EventStore : IEventStore
             identityProvider,
             serviceProvider.GetRequiredKeyedService<IActivitySource<Reactors.Reactors>>(ClientActivity.SourceName),
             reactorSideEffectHandlers,
-            new ReactorContextValuesBuilder(new InstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
+            new ReactorContextValuesBuilder(new TolerantInstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
             new ReactorMethodArgumentsResolver(),
             loggerFactory.CreateLogger<Reactors.Reactors>(),
             loggerFactory,
@@ -410,7 +410,7 @@ public partial class EventStore : IEventStore
 
         var readModelReactorInvoker = new ReadModels.ReadModelReactorInvoker(
             reactorSideEffectHandlers,
-            new ReactorContextValuesBuilder(new InstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
+            new ReactorContextValuesBuilder(new TolerantInstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
             loggerFactory.CreateLogger<ReadModels.ReadModelReactorInvoker>());
 
         ReadModelReactors = new ReadModels.ReadModelReactors(
