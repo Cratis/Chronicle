@@ -92,6 +92,8 @@ public class an_order_projection_grain_with_lines_joined_to_products : Specifica
 
         var storage = Substitute.For<Storage.IStorage>();
         storage.GetEventStore(Arg.Any<EventStoreName>()).ReadModels.GetAll().Returns([ReadModelDefinition]);
+        storage.GetEventStore(Arg.Any<EventStoreName>()).ReadModels.Has(ReadModelDefinition.Identifier).Returns(true);
+        storage.GetEventStore(Arg.Any<EventStoreName>()).ReadModels.Get(ReadModelDefinition.Identifier).Returns(ReadModelDefinition);
         storage.GetEventStore(Arg.Any<EventStoreName>()).EventTypes.GetLatestForAllEventTypes().Returns(EventTypeSchemas);
         storage.GetEventStore(Arg.Any<EventStoreName>())
             .GetNamespace(Arg.Any<EventStoreNamespaceName>())
