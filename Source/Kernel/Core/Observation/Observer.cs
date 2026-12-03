@@ -195,9 +195,14 @@ public partial class Observer(
 
     ObserverDefinition Definition => observerDefinition.State;
 
-    SubscriberCallMeasurement SubscriberCallMeasurement => _subscriberCallTelemetry is null
-        ? default
-        : new(_subscriberCallTelemetry, _observerKey.EventStore, Definition.Type);
+    SubscriberCallMeasurement SubscriberCallMeasurement
+    {
+        get
+        {
+            var type = Definition.Type;
+            return new(_subscriberCallTelemetry, _observerKey.EventStore, type) { Subject = new(_observerKey, type) };
+        }
+    }
 
     /// <summary>
     /// Gets the <see cref="ObserverReaderScope"/> every job request and key index lookup of this observer carries.

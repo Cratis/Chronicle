@@ -9,11 +9,11 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.given;
@@ -35,6 +35,8 @@ public class a_performing_job_step : Specification
     protected IEventGenerationRelease _eventGenerationRelease;
     protected HandleEventsForPartitionState _performState;
     protected static readonly EventSequenceNumber first_event_sequence_number = 42ul;
+
+    internal StructuredWarningCapture<HandleEventsForPartition> WarningCapture { get; } = new();
 
     static IEventTypesStorage EventTypesWithCachedDefinitions()
     {
@@ -103,10 +105,10 @@ public class a_performing_job_step : Specification
         _eventGenerationRelease = Substitute.For<IEventGenerationRelease>();
         _silo.AddService(_eventGenerationRelease);
 
-        var logger = _silo.AddService(NullLogger<HandleEventsForPartition>.Instance);
+        _silo.AddService<ILogger<HandleEventsForPartition>>(WarningCapture);
         var loggerFactory = Substitute.For<ILoggerFactory>();
         _silo.AddService(loggerFactory);
-        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
+        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(WarningCapture);
 
         _stateStorage = _silo.AddPersistentStateStorage<HandleEventsForPartitionState>(
             nameof(JobStepState),

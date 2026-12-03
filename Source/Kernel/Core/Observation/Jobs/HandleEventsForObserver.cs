@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Observation.Webhooks;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
@@ -69,6 +70,7 @@ public partial class HandleEventsForObserver(
     bool _partitionFailedInSweep;
     ObservationOrigin _origin = ObservationOrigin.CatchUp;
     IEventSequenceStorage? _eventSequenceStorage;
+    bool _subscriberSubjectResolved;
     IObserver _observer = null!;
     ObserverSubscription _subscription = ObserverSubscription.Unsubscribed;
     Dictionary<EventType, EventTypeSchema> _eventTypeSchemas = [];
@@ -115,8 +117,15 @@ public partial class HandleEventsForObserver(
             _subscription = await _observer.GetSubscription();
             if (_subscriberCallTelemetry is not null && _subscription.IsSubscribed)
             {
-                var observerType = await SubscriberCallTelemetry.ReadObserverType(storage, State.ObserverKey);
-                _subscriberCallMeasurement = new(_subscriberCallTelemetry, State.ObserverKey.EventStore, observerType);
+                if (typeof(IWebhookObserverSubscriber).IsAssignableFrom(_subscription.SubscriberType))
+                {
+                    var observerType = await SubscriberCallTelemetry.ReadObserverType(storage, State.ObserverKey);
+                    _subscriberCallMeasurement = new(_subscriberCallTelemetry, State.ObserverKey.EventStore, observerType);
+                }
+                else
+                {
+                    await ResolveSubscriberSubject(State.ObserverKey, restoreMeasurement: true);
+                }
             }
         }
         await base.OnActivateAsync(cancellationToken);
@@ -297,6 +306,20 @@ public partial class HandleEventsForObserver(
 
     static HandleEventsForPartitionResult CreateResult(EventSequenceNumber lastSuccessfullyHandled) => new(lastSuccessfullyHandled);
 
+    async Task ResolveSubscriberSubject(ObserverKey key, bool restoreMeasurement = false)
+    {
+        if (_subscriberSubjectResolved) return;
+
+        var subject = await SubscriberCallMeasurement.ReadSubject(_observer, key);
+        if (restoreMeasurement)
+        {
+            _subscriberCallMeasurement = new(_subscriberCallTelemetry, key.EventStore, subject?.ObserverType ?? ObserverType.Unknown);
+        }
+
+        _subscriberCallMeasurement = _subscriberCallMeasurement with { Subject = subject };
+        _subscriberSubjectResolved = true;
+    }
+
     async Task<Catch<JobStepResult>> PerformPreparedStep(HandleEventsForObserverState currentState, CancellationToken cancellationToken)
     {
         var lastSuccessfullyHandledEventSequenceNumber = EventSequenceNumber.Unavailable;
@@ -320,6 +343,7 @@ public partial class HandleEventsForObserver(
                 logger.CancelledBeforeHandlingAnyEvents();
                 return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
             }
+            if (!typeof(IWebhookObserverSubscriber).IsAssignableFrom(_subscription.SubscriberType)) await ResolveSubscriberSubject(currentState.ObserverKey);
             var eventSequenceStorage = GetEventSequenceStorage(
                 currentState.ObserverKey.EventStore,
                 currentState.ObserverKey.Namespace,
@@ -483,6 +507,7 @@ public partial class HandleEventsForObserver(
                                 // the step again before it reports the partition.
                                 var shortMessage = TransientTimeouts.ShortMessageFor(handleEventsException);
                                 logger.StepTimedOut(shortMessage);
+                                var messages = SubscriberTimeoutIdentity.IncludeIn(handleEventsException, [shortMessage]);
                                 if (!await FlushReplayReports()) return ClosedResult();
                                 if (!Advanced(await FlushFromWork()))
                                 {
@@ -492,9 +517,9 @@ public partial class HandleEventsForObserver(
                                 return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
                                     CreateResult(_lastDurableCheckpoint) with
                                     {
-                                        TransientFailure = new(partition, lastEventSequenceNumberAttempted, [shortMessage]) { DeliveryFence = _deliveryFence }
+                                        TransientFailure = new(partition, lastEventSequenceNumberAttempted, messages) { DeliveryFence = _deliveryFence }
                                     },
-                                    [shortMessage],
+                                    messages,
                                     string.Empty));
                             }
 
@@ -587,7 +612,7 @@ public partial class HandleEventsForObserver(
             logger.StepTimedOut(message);
             return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
                 CreateResult(_lastDurableCheckpoint),
-                [message],
+                SubscriberTimeoutIdentity.IncludeIn(e, [message]),
                 string.Empty));
         }
         catch (Exception e)
@@ -1019,7 +1044,7 @@ public partial class HandleEventsForObserver(
     async Task<JobStepResult> HandlePageDispatchException(AppendedEvent firstEvent, Exception exception)
     {
         var messages = TransientTimeouts.IsTimeout(exception)
-            ? [TransientTimeouts.ShortMessageFor(exception)]
+            ? SubscriberTimeoutIdentity.IncludeIn(exception, [TransientTimeouts.ShortMessageFor(exception)])
             : TransientTimeouts.ShortenForStep(exception.GetAllMessages().ToArray());
         if (TransientTimeouts.IsTimeout(exception)) logger.StepTimedOut(messages[0]);
         if (!await FlushReplayReports()) return ClosedResult();
