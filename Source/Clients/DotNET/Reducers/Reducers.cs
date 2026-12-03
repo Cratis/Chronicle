@@ -630,6 +630,7 @@ public partial class Reducers : IReducers
             handler.EventSequenceId);
 
         var registration = CreateRegistration(handler);
+        ConnectionId connectionId = registration.ConnectionId;
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
         var messages = new SerializedMessages<ReducerMessage>(new(new(registration)));
@@ -679,7 +680,7 @@ public partial class Reducers : IReducers
 
                     if (!TryHandleCancelledStream(handler, scheduler, ex, cancellationToken))
                     {
-                        HandleStreamError(handler, scheduler, ex, ScheduleReconnect);
+                        HandleStreamError(handler, scheduler, connectionId, ex, ScheduleReconnect);
                     }
                 },
                 () =>
@@ -810,13 +811,15 @@ public partial class Reducers : IReducers
     void HandleStreamError(
         IReducerHandler handler,
         PartitionedDeliveryScheduler scheduler,
+        ConnectionId connectionId,
         Exception exception,
         Action scheduleReconnect)
     {
         // Any other error reconnects, whatever its kind: only the reducer's own cancellation stops it.
         // A lost kernel connection stays a Warning however long it lasts: a kernel that stays away is
         // reported at Error by the connection watchdog on every failed reconnect attempt.
-        switch (exception.ClassifyStreamError())
+        var errorKind = exception.ClassifyStreamError();
+        switch (errorKind)
         {
             case KernelConnectionErrorKind.Cancelled:
                 _logger.ReducerStreamCancelled(handler.Id, exception);
@@ -829,9 +832,14 @@ public partial class Reducers : IReducers
                 // re-registers every reducer with a fresh connection id.
                 _logger.ReducerStreamLostConnection(handler.Id, exception);
                 _ = scheduler.DrainAndDispose();
-                _eventStore.Connection.RequestReconnect();
+                _eventStore.Connection.ReportSessionLost(connectionId);
                 return;
             default:
+                if (errorKind == KernelConnectionErrorKind.ConnectionRefused)
+                {
+                    _eventStore.Connection.ReportRefusal(connectionId);
+                }
+
                 _logger.ReducerStreamFailed(handler.Id, exception);
                 break;
         }

@@ -69,6 +69,7 @@ public static class MongoDBChronicleBuilderExtensions
     public static IChronicleBuilder WithMongoDB(this IChronicleBuilder builder, string server, string database = WellKnownDatabaseNames.Chronicle, bool useClustering = false, string databaseNamePrefix = "", string systemDatabaseName = Configuration.Storage.DefaultSystemDatabaseName)
     {
         var settings = GetMongoClientSettings(server);
+        var orleansSettings = MongoDBClientSettingsPreparation.Prepare(settings, MongoDBClientSettingsPreparation.OrleansProvider);
         database = Storage.MongoDB.DatabaseNames.WithPrefix(database, databaseNamePrefix);
 
         builder.ConfigureServices(services =>
@@ -88,11 +89,11 @@ public static class MongoDBChronicleBuilderExtensions
                 // leaving Arc's IMongoClient registration and lifetime untouched. Never replace a consumer-provided
                 // IMongoClientFactory.
                 services.TryAddSingleton<IMongoClientFactory>(
-                    _ => new DefaultMongoClientFactory(new MongoClient(settings)));
+                    _ => new DefaultMongoClientFactory(new MongoClient(orleansSettings)));
             }
         });
 
-        builder.SiloBuilder.UseMongoDBClient(_ => settings);
+        builder.SiloBuilder.UseMongoDBClient(_ => orleansSettings);
 
         if (useClustering)
         {

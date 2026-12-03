@@ -21,22 +21,24 @@ namespace Cratis.Chronicle.Services.Observation.Reducers.for_Reducers;
 
 public class when_a_reducer_registers_on_a_connection_another_caller_owns : Specification
 {
-    [Fact]
-    public async Task should_refuse_before_resolving_the_definition_or_subscribing()
+    IReadModel _definitionGrain;
+    IClientReducerSubscriptions _subscriptions;
+    IReducerMediator _mediator;
+    Reducers _reducers;
+    Exception _error;
+
+    void Establish()
     {
-        const string store = "application";
-        const string readModel = "read-model";
-        const StatusCode status = StatusCode.PermissionDenied;
         var grainFactory = Substitute.For<IGrainFactory>();
-        var definitionGrain = Substitute.For<IReadModel>();
-        grainFactory.GetGrain<IReadModel>(Arg.Any<string>()).Returns(definitionGrain);
+        _definitionGrain = Substitute.For<IReadModel>();
+        grainFactory.GetGrain<IReadModel>(Arg.Any<string>()).Returns(_definitionGrain);
         grainFactory.ClearReceivedCalls();
-        var subscriptions = Substitute.For<IClientReducerSubscriptions>();
-        var mediator = Substitute.For<IReducerMediator>();
-        var reducers = new Reducers(
+        _subscriptions = Substitute.For<IClientReducerSubscriptions>();
+        _mediator = Substitute.For<IReducerMediator>();
+        _reducers = new Reducers(
             grainFactory,
-            subscriptions,
-            mediator,
+            _subscriptions,
+            _mediator,
             Substitute.For<IExpandoObjectConverter>(),
             new JsonSerializerOptions(),
             new ActivitySource<Reducers>(),
@@ -47,21 +49,33 @@ public class when_a_reducer_registers_on_a_connection_another_caller_owns : Spec
             NamespaceCasingContext.Create(),
             NoSiloSupervisor.Instance,
             Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>());
+    }
+
+    async Task Because()
+    {
         using var messages = new Subject<ReducerMessage>();
-        var observed = reducers.Observe(messages).ToTask();
+        var observed = _reducers.Observe(messages).ToTask();
 
         messages.OnNext(new ReducerMessage(new Contracts.Primitives.OneOf<RegisterReducer, ReducerResult>(new RegisterReducer
         {
             ConnectionId = "connection",
-            EventStore = store,
+            EventStore = "application",
             Namespace = "namespace",
-            Reducer = new ReducerDefinition { ReducerId = "reducer", EventSequenceId = "event-log", ReadModel = readModel }
+            Reducer = new ReducerDefinition { ReducerId = "reducer", EventSequenceId = "event-log", ReadModel = "read-model" }
         })));
-        var error = await Catch.Exception(() => observed.WaitAsync(TimeSpan.FromSeconds(5)));
-
-        (error is RpcException rpc && rpc.StatusCode == status).ShouldBeTrue();
-        subscriptions.DidNotReceive().Create(Arg.Any<ConnectedObserverKey>());
-        definitionGrain.ReceivedCalls().ShouldBeEmpty();
-        mediator.ReceivedCalls().ShouldBeEmpty();
+        _error = await Catch.Exception(() => observed.WaitAsync(TimeSpan.FromSeconds(5)));
     }
+
+    [Fact] void should_refuse_with_permission_denied() => ((RpcException)_error).StatusCode.ShouldEqual(StatusCode.PermissionDenied);
+
+    [Fact]
+    void should_send_the_connection_refusal_detail()
+    {
+        // The client matches the exact status and detail from deployed kernels.
+        ((RpcException)_error).Status.Detail.ShouldEqual("The connection is not available to the caller.");
+    }
+
+    [Fact] void should_not_create_a_subscription() => _subscriptions.DidNotReceive().Create(Arg.Any<ConnectedObserverKey>());
+    [Fact] void should_not_resolve_the_definition() => _definitionGrain.ReceivedCalls().ShouldBeEmpty();
+    [Fact] void should_not_reach_the_mediator() => _mediator.ReceivedCalls().ShouldBeEmpty();
 }

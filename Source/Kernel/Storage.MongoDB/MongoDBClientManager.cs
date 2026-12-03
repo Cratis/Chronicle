@@ -28,7 +28,9 @@ public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoD
         var identifier = (string.Join('#', settings.Servers.Select(_ => _.ToString()).Order()), settings.Credential);
         return _clients.GetOrAdd(
             identifier,
-            static (_, state) => new Lazy<IMongoClient>(() => state.Factory.Create(state.Settings), LazyThreadSafetyMode.ExecutionAndPublication),
+            static (_, state) => new Lazy<IMongoClient>(
+                () => state.Factory.Create(MongoDBClientSettingsPreparation.Prepare(state.Settings, MongoDBClientSettingsPreparation.KernelStorage)),
+                LazyThreadSafetyMode.ExecutionAndPublication),
             (Factory: clientFactory, Settings: settings)).Value;
     }
 }

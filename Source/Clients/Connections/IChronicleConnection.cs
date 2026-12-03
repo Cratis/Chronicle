@@ -26,4 +26,18 @@ public interface IChronicleConnection : IDisposable
     void RequestReconnect()
     {
     }
+
+    /// <summary>
+    /// Reports that the kernel refused access to the connection used to open an observation stream.
+    /// </summary>
+    /// <param name="connectionId">The connection id used to open the stream.</param>
+    void ReportRefusal(ConnectionId connectionId)
+    {
+    }
+
+    /// <summary>
+    /// Reports that the kernel no longer knows the connection used to open an observation stream.
+    /// </summary>
+    /// <param name="connectionId">The connection id used to open the stream.</param>
+    void ReportSessionLost(ConnectionId connectionId) => RequestReconnect();
 }
