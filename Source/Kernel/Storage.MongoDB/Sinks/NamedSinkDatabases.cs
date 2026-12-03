@@ -43,7 +43,11 @@ public class NamedSinkDatabases(ChronicleOptions options)
             (key.ToLowerInvariant(), eventStore, @namespace),
             static (target, state) =>
             {
-                var client = state.Clients.GetOrAdd(state.ConnectionDetails, static connectionString => new MongoClient(MongoClientSettings.FromUrl(new MongoUrl(connectionString))));
+                var client = state.Clients.GetOrAdd(state.ConnectionDetails, static connectionString =>
+                {
+                    var settings = MongoClientSettings.FromUrl(new MongoUrl(connectionString));
+                    return new MongoClient(MongoDBClientSettingsPreparation.Prepare(settings, MongoDBClientSettingsPreparation.NamedSink));
+                });
                 var databaseName = DatabaseNames.ForReadModels(target.EventStore, target.Namespace, state.Storage.DatabaseNamePrefix, state.Storage.SystemDatabaseName);
                 return client.GetDatabaseByExistingCasing(databaseName);
             },
