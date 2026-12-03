@@ -124,4 +124,10 @@ public static class WellKnownTelemetryAttributes
 
     /// <summary>The outcome of a background startup unit.</summary>
     public const string StartupBackgroundOutcome = "cratis.chronicle.startup.background.outcome";
+
+    /// <summary>The kernel build version, without build metadata.</summary>
+    public const string BuildVersion = "cratis.chronicle.build.version";
+
+    /// <summary>The commit stamped on the kernel build.</summary>
+    public const string BuildCommit = "cratis.chronicle.build.commit";
 }

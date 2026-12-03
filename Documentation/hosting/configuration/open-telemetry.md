@@ -147,6 +147,12 @@ The `Cratis.Chronicle` meter reports these observable gauges in every `Telemetry
 
 The background gauges appear when the work finishes or exhausts its retries. They stay absent if the work stops or aborts. The gauges do not identify individual event stores or namespaces.
 
+### Kernel build information
+
+`cratis.chronicle.build.info` is an observable gauge with the constant value `1` on the `Cratis.Chronicle` meter in every metric naming mode. It carries `cratis.chronicle.build.version` and `cratis.chronicle.build.commit`, matching the server information exposed to clients. The commit is empty for builds that have no commit stamp. Dashboards can join on this series to distinguish kernel builds during a rolling upgrade.
+
+The shared OpenTelemetry resource also carries `service.version` with the same version (without build metadata). This makes the kernel version available on traces and logs even when the metrics backend does not expose resource attributes as metric labels.
+
 ### Observer failure metrics
 
 Chronicle counts observer failures on the `Cratis.Chronicle` meter. Every one of these instruments carries the tags `EventStore`, `Namespace`, `ObserverId` and `EventSequenceId`, and no others. Neither the partition nor the event source id is a tag, so the number of series depends on the number of observers and never on how many partitions fail.

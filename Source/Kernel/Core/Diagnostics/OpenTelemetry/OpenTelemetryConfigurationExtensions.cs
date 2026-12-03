@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics.Identifiers;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
+using Cratis.Chronicle.Sys;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry.Exporter;
@@ -78,7 +79,7 @@ public static class OpenTelemetryConfigurationExtensions
 
         var otelBuilder = services.AddOpenTelemetry();
 
-        otelBuilder.ConfigureResource(resources => resources.AddService(serviceName))
+        otelBuilder.ConfigureResource(resources => resources.AddService(serviceName, serviceVersion: KernelVersion.ParseVersion(KernelVersion.InformationalVersion)))
             .WithLogging(logger =>
             {
                 if (HasOtlpEndpoint(configuration, "LOGS")) logger.AddOtlpExporter();

@@ -4,6 +4,7 @@
 using System.Diagnostics.Metrics;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Sys;
 using Cratis.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -53,6 +54,20 @@ internal sealed class StartupMetrics
             ObserveBackgroundUnits,
             WellKnownMetricNames.StartupBackgroundUnitsUnit,
             "Completed and failed units when background startup work finishes");
+
+        var informationalVersion = KernelVersion.InformationalVersion;
+        var build = new Measurement<int>(
+            1,
+            new KeyValuePair<string, object?>[]
+            {
+                new(WellKnownTelemetryAttributes.BuildVersion, KernelVersion.ParseVersion(informationalVersion)),
+                new(WellKnownTelemetryAttributes.BuildCommit, KernelVersion.ParseCommitSha(informationalVersion))
+            });
+        meter.ActualMeter?.CreateObservableGauge(
+            WellKnownMetricNames.BuildInfo,
+            () => build,
+            WellKnownMetricNames.BuildInfoUnit,
+            "Version and commit of the running kernel");
     }
 
     /// <summary>The timed startup phases.</summary>

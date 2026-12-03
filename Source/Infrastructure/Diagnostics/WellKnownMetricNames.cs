@@ -565,4 +565,10 @@ public static class WellKnownMetricNames
 
     /// <summary>Unit of <see cref="StartupBackgroundUnits"/>.</summary>
     public const string StartupBackgroundUnitsUnit = "{unit}";
+
+    /// <summary>Version and commit of the running kernel.</summary>
+    public const string BuildInfo = "cratis.chronicle.build.info";
+
+    /// <summary>Unit of <see cref="BuildInfo"/>.</summary>
+    public const string BuildInfoUnit = "1";
 }
