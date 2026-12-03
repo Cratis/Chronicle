@@ -19,7 +19,7 @@ public partial class Sink
         var legacyName = ReadModelIndexKeys.Name(declared);
         var legacyKey = ReadModelIndexKeys.For(declared);
         if (!existingIndexes.Exists(index =>
-            index.GetValue("name", BsonNull.Value) == legacyName && index.GetValue("key", BsonNull.Value).Equals(legacyKey)))
+            index.GetValue("name", BsonNull.Value) == legacyName && HasMatchingKeyAndOptions(index, legacyKey)))
         {
             return;
         }
@@ -34,7 +34,7 @@ public partial class Sink
         {
             // Another silo already removed this legacy index.
         }
-        catch (MongoException exception)
+        catch (Exception exception) when (exception is MongoException or TimeoutException)
         {
             logger.LegacyIndexNotDropped(collectionName, legacyName, exception);
         }

@@ -140,7 +140,9 @@ MongoDB stores `id` members as `_id` at any depth, and the index uses the stored
 `chronicle_idx_items_id` on `items.id` becomes `chronicle_idx_items__id` on `items._id`. Compound and
 descending indexes keep the `chronicle_idx_v2_` prefix but use a hash of the stored paths and sort
 directions instead of the declared ones. On the next start, Chronicle builds the replacement on the
-existing collection and then removes the untranslated index. See [When it takes effect](#when-it-takes-effect).
+existing collection and then removes the untranslated index. If the drop fails, Chronicle logs a
+warning and continues startup; during a rolling upgrade, an older node may rebuild the unused index,
+and the next start of an upgraded node drops it again. See [When it takes effect](#when-it-takes-effect).
 
 ## When it takes effect
 

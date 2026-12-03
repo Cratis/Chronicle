@@ -33,4 +33,8 @@ public class and_dropping_a_legacy_index_fails : given.a_sink_with_indexes
             Arg.Is<CreateIndexModel<BsonDocument>>(model => model.Options.Name == "chronicle_idx_items__id"),
             Arg.Any<CreateOneIndexOptions>(),
             Arg.Any<CancellationToken>());
+
+    [Fact]
+    async Task should_attempt_to_drop_the_legacy_index() =>
+        await _indexManager.Received(1).DropOneAsync("chronicle_idx_items_id", Arg.Any<CancellationToken>());
 }
