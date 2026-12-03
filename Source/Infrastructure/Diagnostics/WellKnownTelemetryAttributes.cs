@@ -121,4 +121,16 @@ public static class WellKnownTelemetryAttributes
 
     /// <summary>The name of the grain interface calls are made to.</summary>
     public const string GrainType = "cratis.chronicle.grain.type";
+
+    /// <summary>The name of a completed startup phase.</summary>
+    public const string StartupPhase = "cratis.chronicle.startup.phase";
+
+    /// <summary>The outcome of a background startup unit.</summary>
+    public const string StartupBackgroundOutcome = "cratis.chronicle.startup.background.outcome";
+
+    /// <summary>The kernel build version, without build metadata.</summary>
+    public const string BuildVersion = "cratis.chronicle.build.version";
+
+    /// <summary>The commit stamped on the kernel build.</summary>
+    public const string BuildCommit = "cratis.chronicle.build.commit";
 }

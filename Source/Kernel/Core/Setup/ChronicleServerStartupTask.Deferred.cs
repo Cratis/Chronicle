@@ -164,26 +164,40 @@ internal sealed partial class ChronicleServerStartupTask
         logger.DeferredStartupWorkStarted(eventStores.Count);
         var stores = eventStores.Select(_ => new DeferredEventStore(_)).ToList();
         var units = 0;
+        var completed = 0;
         var failed = 0;
-        var passes = 0;
+
+        void Finish(int passes)
+        {
+            var duration = _timeProvider.GetElapsedTime(started);
+            logger.DeferredStartupWorkFinished(duration, units, failed, passes);
+            if (failed != 0)
+            {
+                logger.DeferredStartupWorkGaveUp(failed, passes);
+            }
+
+            startupMetrics?.RecordBackgroundCompletion(duration, completed, failed);
+        }
+
         try
         {
             for (var pass = 1; pass <= MaxDeferredPasses; pass++)
             {
-                passes = pass;
                 var delay = DeferredDelay(pass);
                 failed = 0;
                 units = 0;
+                completed = 0;
                 foreach (var store in stores)
                 {
                     token.ThrowIfCancellationRequested();
                     failed += await RunDeferredEventStore(store, pass, delay, token);
                     units += store.Namespaces;
+                    completed += store.CompletedNamespaces;
                 }
 
                 if (failed == 0)
                 {
-                    logger.DeferredStartupWorkFinished(_timeProvider.GetElapsedTime(started), units, 0, pass);
+                    Finish(pass);
                     return;
                 }
 
@@ -193,8 +207,7 @@ internal sealed partial class ChronicleServerStartupTask
                 }
             }
 
-            logger.DeferredStartupWorkFinished(_timeProvider.GetElapsedTime(started), units, failed, passes);
-            logger.DeferredStartupWorkGaveUp(failed, passes);
+            Finish(MaxDeferredPasses);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -229,6 +242,7 @@ internal sealed partial class ChronicleServerStartupTask
             }
         }
 
+        var completed = 0;
         var failedNamespaces = new System.Collections.Concurrent.ConcurrentBag<EventStoreNamespaceName>();
         await Parallel.ForEachAsync(
             store.Remaining,
@@ -238,6 +252,7 @@ internal sealed partial class ChronicleServerStartupTask
                 try
                 {
                     await RehydrateNamespace(eventStore, namespaceName, namespaceToken);
+                    Interlocked.Increment(ref completed);
                 }
                 catch (Exception exception) when (!namespaceToken.IsCancellationRequested)
                 {
@@ -246,6 +261,7 @@ internal sealed partial class ChronicleServerStartupTask
                 }
             });
 
+        store.CompletedNamespaces += completed;
         store.Remaining = [.. failedNamespaces];
         logger.DeferredStartupWorkEventStoreCompleted(eventStore, _timeProvider.GetElapsedTime(started), store.Namespaces, store.Remaining.Count, pass);
         return store.Remaining.Count;
@@ -283,6 +299,8 @@ internal sealed partial class ChronicleServerStartupTask
         public List<EventStoreNamespaceName>? Remaining { get; set; }
 
         public int Namespaces { get; set; }
+
+        public int CompletedNamespaces { get; set; }
 
         public bool Complete => Remaining is { Count: 0 };
     }

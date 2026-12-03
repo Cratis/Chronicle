@@ -133,6 +133,26 @@ startup has completed, including startup migrations and silo initialization. It
 reports unhealthy during shutdown. Later on-demand schema work does not reopen
 the startup readiness gate.
 
+### Startup metrics
+
+The `Cratis.Chronicle` meter reports these observable gauges in every `Telemetry:MetricNames` mode. Once a measurement is recorded, it remains available for the life of the process.
+
+| Instrument | Unit | Attributes | Reports |
+| --- | --- | --- | --- |
+| `cratis.chronicle.startup.phase.duration` | Seconds | `cratis.chronicle.startup.phase` | Time spent in `Admission`, `SystemEventStore`, `EventStores`, `JobRecovery`, or `Authentication`. Each phase appears only after it completes. |
+| `cratis.chronicle.startup.duration` | Seconds | None | Time from the start of the startup task through its last phase. This does not measure host readiness. Absent until the task completes. |
+| `cratis.chronicle.startup.completed` | `1` | None | `0` before the startup task completes and `1` afterward. |
+| `cratis.chronicle.startup.background.duration` | Seconds | None | Time spent on deferred startup work, including time between retries. |
+| `cratis.chronicle.startup.background.units` | Units | `cratis.chronicle.startup.background.outcome` | `completed` counts successfully rehydrated event-store namespaces. `failed` counts namespaces still failing after the last pass, plus one for each store whose warm-up or namespace listing still fails. |
+
+The background gauges appear when the work finishes or exhausts its retries. They stay absent if the work stops or aborts. The gauges do not identify individual event stores or namespaces.
+
+### Kernel build information
+
+`cratis.chronicle.build.info` is an observable gauge with the constant value `1` on the `Cratis.Chronicle` meter in every metric naming mode. It carries `cratis.chronicle.build.version` and `cratis.chronicle.build.commit`, matching the server information exposed to clients. The commit is empty for builds that have no commit stamp. Dashboards can join on this series to distinguish kernel builds during a rolling upgrade.
+
+The shared OpenTelemetry resource also carries `service.version` with the same version (without build metadata). This makes the kernel version available on traces and logs even when the metrics backend does not expose resource attributes as metric labels.
+
 ### Observer failure metrics
 
 Chronicle counts observer failures on the `Cratis.Chronicle` meter. Every one of these instruments carries the tags `EventStore`, `Namespace`, `ObserverId` and `EventSequenceId`, and no others. Neither the partition nor the event source id is a tag, so the number of series depends on the number of observers and never on how many partitions fail.

@@ -116,6 +116,12 @@ These instruments were added after the convention. They have no legacy name and 
 | `event_sequence.append.duration` | `s` |
 | `projection.cached_graphs` | `{graph}` |
 | `projection.pipelines` | `{pipeline}` |
+| `startup.phase.duration` | `s` |
+| `startup.duration` | `s` |
+| `startup.completed` | `1` |
+| `startup.background.duration` | `s` |
+| `startup.background.units` | `{unit}` |
+| `build.info` | `1` |
 | `serialization.appended_event_schemas` | `{schema}` |
 
 `cratis.chronicle.projection.cached_graphs` reports the number of compiled root projection graphs retained in the engine cache on each silo, without per-namespace attributes. The cache retains at most 256 graphs across all event stores and namespaces. Evicted graphs are rebuilt when needed; graphs still held by active pipelines are not included in this count.
@@ -125,6 +131,8 @@ These instruments were added after the convention. They have no legacy name and 
 `cratis.chronicle.serialization.appended_event_schemas` is a gauge of the number of distinct schema texts retained by the Orleans appended event codec on each silo. It has no metric attributes and does not expose schema text.
 
 `observer.successful_observations` now also counts catch-up, replay and retry deliveries, in every mode. Its convention series carry `cratis.replay`. Its legacy series keep their original tags. [OpenTelemetry](open-telemetry.md#successful-observations-include-recovery-work) describes the change.
+
+See [Startup metrics](open-telemetry.md#startup-metrics) and [Kernel build information](open-telemetry.md#kernel-build-information) for these gauges and their attributes.
 
 ### Projection futures
 

@@ -15,18 +15,24 @@ public sealed class a_manual_time_provider : TimeProvider
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
     /// <inheritdoc/>
-    public override long GetTimestamp() => _elapsed;
+    public override long GetTimestamp() => Interlocked.Read(ref _elapsed);
 
     /// <inheritdoc/>
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         _expire = () =>
         {
-            _elapsed += dueTime.Ticks;
+            Advance(dueTime);
             callback(state);
         };
         return Substitute.For<ITimer>();
     }
+
+    /// <summary>
+    /// Advances elapsed time without firing a timer.
+    /// </summary>
+    /// <param name="duration">The amount of time to advance.</param>
+    public void Advance(TimeSpan duration) => Interlocked.Add(ref _elapsed, duration.Ticks);
 
     /// <summary>
     /// Advances to the deadline and invokes its callback synchronously.

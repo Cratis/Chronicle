@@ -26,6 +26,7 @@ public static class ChronicleMetersExtensions
         services.AddNamedMeter(WellKnown.MeterName);
         services.TryAddSingleton<ISubscriberCallTelemetry>(serviceProvider => new SubscriberCallTelemetry(
             serviceProvider.GetRequiredKeyedService<IMeter<Observer>>(WellKnown.MeterName).ActualMeter));
+        services.TryAddSingleton<StartupMetrics>();
         services.AddNamedActivitySource(WellKnown.MeterName);
 
         for (var index = services.Count - 1; index >= 0; index--)
