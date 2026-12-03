@@ -1,8 +1,10 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Observation;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
@@ -10,7 +12,8 @@ namespace Cratis.Chronicle.Diagnostics.Load.for_KernelLoad;
 
 public class when_the_oldest_pending_call_has_a_subject : Specification
 {
-    const string GrainType = "IObserverSubscriber";
+    const string EventSourceMarker = "event-source-marker";
+    const string PartitionMarker = "partition-marker";
     static readonly PendingCallSubject _first = new("oldest-observer", ObserverType.Projection, "first-store", "first-namespace");
     static readonly PendingCallSubject _second = new("other-observer", ObserverType.Reducer, "other-store", "other-namespace");
     readonly StructuredWarningCapture<KernelLoad> _logger = new();
@@ -25,16 +28,19 @@ public class when_the_oldest_pending_call_has_a_subject : Specification
     async Task Because()
     {
         var load = new KernelLoad(Options.Create(new ChronicleOptions { Overload = new() { MaxOldestPendingCallAgeSeconds = 15 } }), _logger, null, _time);
-        var tracker = (IPendingCallTracker)load;
-        var first = tracker.BeginPending(GrainType, string.Empty, _first);
+        var filter = new GrainCallLoadOutgoingFilter(load);
+        var first = new TaskCompletionSource();
+        var second = new TaskCompletionSource();
+        var firstCall = BeginCall(filter, _first, first.Task);
         _time.Advance(TimeSpan.FromSeconds(16));
         _reason = load.Reasons.Single();
         _health = (await new KernelOverloadHealthCheck(load).CheckHealthAsync(new HealthCheckContext())).Description;
         _initial = IdentityLogs();
 
-        tracker.BeginPending(GrainType, string.Empty, _second);
+        var secondCall = BeginCall(filter, _second, second.Task);
         _time.Advance(TimeSpan.FromSeconds(16));
-        load.EndPending(first);
+        first.SetResult();
+        await firstCall;
         _ = load.Status;
         _beforeInterval = IdentityLogs();
         _time.Advance(TimeSpan.FromSeconds(44));
@@ -43,6 +49,8 @@ public class when_the_oldest_pending_call_has_a_subject : Specification
         _time.Advance(TimeSpan.FromMinutes(2));
         _ = load.Status;
         _afterUnchanged = IdentityLogs();
+        second.SetResult();
+        await secondCall;
     }
 
     [Fact] void should_state_count_and_age_in_the_reason_and_health_description()
@@ -58,7 +66,7 @@ public class when_the_oldest_pending_call_has_a_subject : Specification
     {
         foreach (var output in new[] { _reason, _health })
         {
-            foreach (var identifier in new[] { _first.ObserverId.Value, _first.ObserverType.ToString(), _first.EventStore.Value, _first.Namespace.Value, "event-source-marker", "partition-marker" })
+            foreach (var identifier in new[] { _first.ObserverId.Value, _first.ObserverType.ToString(), _first.EventStore.Value, _first.Namespace.Value, EventSourceMarker, PartitionMarker })
             {
                 Assert.DoesNotContain(identifier, output);
             }
@@ -74,6 +82,30 @@ public class when_the_oldest_pending_call_has_a_subject : Specification
     }
 
     [Fact] void should_not_name_an_unchanged_oldest_call_again() => _afterUnchanged.Count.ShouldEqual(2);
+
+    [Fact] void should_not_log_event_source_or_partition_from_the_subscriber_key()
+    {
+        var warnings = _logger.Warnings.Where(warning => warning.Event.Name == "OldestPendingCallNamed").ToArray();
+        warnings.Length.ShouldEqual(2);
+        foreach (var warning in warnings)
+        {
+            Assert.DoesNotContain(EventSourceMarker, warning.Message);
+            Assert.DoesNotContain(PartitionMarker, warning.Message);
+        }
+    }
+
+    static async Task BeginCall(GrainCallLoadOutgoingFilter filter, PendingCallSubject subject, Task answer)
+    {
+        var subscriberKey = new ObserverSubscriberKey(subject.ObserverId, subject.EventStore, subject.Namespace, EventSequenceId.Log, $"{EventSourceMarker}:{PartitionMarker}", "silo");
+        var target = GrainId.Create("subscriber", subscriberKey);
+        var method = typeof(IObserverSubscriber).GetMethod(nameof(IObserverSubscriber.OnNext));
+        var context = Substitute.For<IOutgoingGrainCallContext>();
+        context.InterfaceMethod.Returns(method);
+        context.TargetId.Returns(target);
+        context.Invoke().Returns(answer);
+        using var scope = PendingCallScope.Begin(subject, target, method);
+        await filter.Invoke(context);
+    }
 
     static void ShouldName(Dictionary<string, object> entry, PendingCallSubject subject)
     {

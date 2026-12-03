@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Diagnostics;
 
 internal sealed class StructuredWarningCapture<T> : ILogger<T>
 {
-    internal List<(EventId Event, Dictionary<string, object> Fields)> Warnings { get; } = [];
+    internal List<(EventId Event, Dictionary<string, object> Fields, string Message)> Warnings { get; } = [];
 
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
@@ -18,7 +18,7 @@ internal sealed class StructuredWarningCapture<T> : ILogger<T>
     {
         if (IsEnabled(logLevel) && state is IEnumerable<KeyValuePair<string, object>> fields)
         {
-            Warnings.Add((eventId, fields.ToDictionary(field => field.Key, field => field.Value)));
+            Warnings.Add((eventId, fields.ToDictionary(field => field.Key, field => field.Value), formatter(state, exception)));
         }
     }
 }

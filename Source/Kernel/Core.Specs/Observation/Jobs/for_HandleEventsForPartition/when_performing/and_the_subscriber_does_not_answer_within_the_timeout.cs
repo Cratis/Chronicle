@@ -21,6 +21,7 @@ public class and_the_subscriber_does_not_answer_within_the_timeout : given.a_per
     /// <summary>
     /// Slow on purpose - infinitely so - because the step giving up on it is the behavior under test.
     /// </summary>
+    const string EventSourceMarker = "event-source-in-delivered-event";
     const ObserverType ObserverTypeMarker = ObserverType.Reducer;
     static readonly string _observerId = new('i', 300);
     static readonly string _eventStore = new('s', 300);
@@ -32,6 +33,10 @@ public class and_the_subscriber_does_not_answer_within_the_timeout : given.a_per
     {
         _performState.ObserverKey = _performState.ObserverKey with { ObserverId = _observerId, EventStore = _eventStore, Namespace = _namespace };
         _performState.Partition = new string('p', 300);
+        _eventCursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(first_event_sequence_number) with
+        {
+            Context = EventContext.Empty with { SequenceNumber = first_event_sequence_number, EventSourceId = EventSourceMarker }
+        }]);
         _observer.GetInformation().Returns(new ObserverInformationSnapshot(ObserverDefinition.Empty with { Type = ObserverTypeMarker }, new(), true, DateTimeOffset.UnixEpoch));
         _observersConfig = new Observers { SubscriberTimeout = 1 };
         _jobStep.TransientRetryDelay = TimeSpan.Zero;
@@ -71,6 +76,7 @@ public class and_the_subscriber_does_not_answer_within_the_timeout : given.a_per
         messages[0].ShouldEqual(original.Message[..240] + "...");
         foreach (var identifier in new[] { _observerId, ObserverTypeMarker.ToString(), _eventStore, _namespace }) messages[1].ShouldContain(identifier);
         Assert.DoesNotContain(_performState.Partition.ToString(), messages[1]);
+        Assert.DoesNotContain(EventSourceMarker, messages[1]);
     }
 
     [Fact] void should_omit_identity_from_the_configured_deadline_retry_and_step_timeout_reasons()

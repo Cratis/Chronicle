@@ -159,7 +159,15 @@ public partial class HandleEventsForPartition(
     /// <inheritdoc/>
     protected override ValueTask InitializeState(HandleEventsForPartitionArguments request)
     {
-        _subscriberCallMeasurement = new(_subscriberCallTelemetry, request.ObserverKey.EventStore, request.ObserverType);
+        if (State.ObserverKey != request.ObserverKey)
+        {
+            _subscriberSubjectResolved = false;
+        }
+
+        _subscriberCallMeasurement = new(_subscriberCallTelemetry, request.ObserverKey.EventStore, request.ObserverType)
+        {
+            Subject = _subscriberSubjectResolved ? _subscriberCallMeasurement.Subject : null
+        };
         State.EpisodeId = request.EpisodeId;
         State.DeferralId = request.DeferralId;
         State.ReplayEpoch = request.ReplayEpoch;

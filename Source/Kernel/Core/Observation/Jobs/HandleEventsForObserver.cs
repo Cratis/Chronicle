@@ -186,7 +186,15 @@ public partial class HandleEventsForObserver(
     /// <inheritdoc/>
     protected override ValueTask InitializeState(HandleEventsForObserverArguments request)
     {
-        _subscriberCallMeasurement = new(_subscriberCallTelemetry, request.ObserverKey.EventStore, request.ObserverType);
+        if (State.ObserverKey != request.ObserverKey)
+        {
+            _subscriberSubjectResolved = false;
+        }
+
+        _subscriberCallMeasurement = new(_subscriberCallTelemetry, request.ObserverKey.EventStore, request.ObserverType)
+        {
+            Subject = _subscriberSubjectResolved ? _subscriberCallMeasurement.Subject : null
+        };
         State.ObserverKey = request.ObserverKey;
         State.EventObservationState = request.EventObservationState;
         State.EventTypes = request.EventTypes.ToArray();

@@ -51,6 +51,7 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
     int _openStreams;
     PendingCallSubject? _lastNamedSubject;
     long _lastNamedAt;
+    bool _namedDuringDegradation;
     long _evaluatedAt;
     long _lastDegraded;
     volatile bool _hasEvaluated;
@@ -302,7 +303,7 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
     {
         if (previous != KernelLoadStatus.Degraded)
         {
-            _lastNamedSubject = null;
+            _namedDuringDegradation = false;
         }
         if (oldest.Subject is not { } subject || ShouldSuppressOldest(subject, now))
         {
@@ -312,11 +313,13 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
         _logger.OldestPendingCallNamed(subject.ObserverId, subject.ObserverType, subject.EventStore, subject.Namespace, oldest.Load.OldestPendingAge.TotalSeconds);
         _lastNamedSubject = subject;
         _lastNamedAt = now;
+        _namedDuringDegradation = true;
     }
 
     bool ShouldSuppressOldest(PendingCallSubject subject, long now) =>
         _lastNamedSubject is { } last &&
-        (last.ObserverKey == subject.ObserverKey || _timeProvider.GetElapsedTime(_lastNamedAt, now) < _oldestCallLogInterval);
+        (_timeProvider.GetElapsedTime(_lastNamedAt, now) < _oldestCallLogInterval ||
+         (_namedDuringDegradation && last.ObserverKey == subject.ObserverKey));
 
     void Announce(KernelLoadStatus previous, KernelLoadStatus current, List<string> reasons)
     {
