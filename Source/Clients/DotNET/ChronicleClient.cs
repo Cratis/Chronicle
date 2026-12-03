@@ -24,7 +24,6 @@ using Cratis.Chronicle.Seeding;
 using Cratis.Chronicle.Serverless;
 using Cratis.Json;
 using Cratis.Serialization;
-using Cratis.Types;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc;

@@ -3,7 +3,6 @@
 
 using System.Collections;
 using Cratis.Types;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle;
 
