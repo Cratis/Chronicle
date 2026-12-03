@@ -139,8 +139,8 @@ internal static partial class KeyResolversLogMessages
     [LoggerMessage(LogLevel.Warning, "FromParentHierarchy: all resolution strategies exhausted for child projection '{Path}' with parent key '{ParentKey}' — event will be skipped (no future created). This typically indicates a badly-defined projection.")]
     internal static partial void FromParentHierarchyKeyUnresolvable(this ILogger<KeyResolvers> logger, string path, string parentKey);
 
-    [LoggerMessage(LogLevel.Warning, "FromParentHierarchy: child creation event candidate at seq {CreationSeq} is later than the current event at seq {CurrentSeq} — rejecting to prevent an infinite resolution cycle")]
-    internal static partial void FromParentHierarchyChildCreationEventLaterThanCurrent(this ILogger<KeyResolvers> logger, ulong creationSeq, ulong currentSeq);
+    [LoggerMessage(LogLevel.Warning, "FromParentHierarchy: child creation event candidate at seq {CreationSeq} is later than the current event at seq {CurrentSeq} — rejecting to prevent an infinite resolution cycle (event store {EventStore}, namespace {Namespace}, projection path {ProjectionPath}, event type {EventType}, attempt {Attempt})")]
+    internal static partial void FromParentHierarchyChildCreationEventLaterThanCurrent(this ILogger<KeyResolvers> logger, ulong creationSeq, ulong currentSeq, string eventStore, string @namespace, string? projectionPath, string eventType, string attempt);
 
     [LoggerMessage(LogLevel.Debug, "FromParentHierarchy: the current event at seq {SequenceNumber} is itself the earliest candidate creation event on its stream — no earlier creation event to anchor to")]
     internal static partial void FromParentHierarchyCurrentEventIsEarliestCreationEvent(this ILogger<KeyResolvers> logger, ulong sequenceNumber);

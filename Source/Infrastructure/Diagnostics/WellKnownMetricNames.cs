@@ -20,6 +20,54 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="ProjectionPipelines"/>.</summary>
     public const string ProjectionPipelinesUnit = "{pipeline}";
 
+    /// <summary>Number of projection futures added to storage.</summary>
+    public const string ProjectionFuturesStored = "cratis.chronicle.projection.futures.stored";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesStored"/>.</summary>
+    public const string ProjectionFuturesStoredUnit = "{future}";
+
+    /// <summary>Number of resolved projection futures removed from storage.</summary>
+    public const string ProjectionFuturesResolved = "cratis.chronicle.projection.futures.resolved";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesResolved"/>.</summary>
+    public const string ProjectionFuturesResolvedUnit = "{future}";
+
+    /// <summary>Number of projection future key retries against storage.</summary>
+    public const string ProjectionFuturesStorageRetries = "cratis.chronicle.projection.futures.storage_retries";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesStorageRetries"/>.</summary>
+    public const string ProjectionFuturesStorageRetriesUnit = "{attempt}";
+
+    /// <summary>Number of reads of stored projection futures.</summary>
+    public const string ProjectionFuturesListReads = "cratis.chronicle.projection.futures.list_reads";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesListReads"/>.</summary>
+    public const string ProjectionFuturesListReadsUnit = "{read}";
+
+    /// <summary>Number of projection future entries returned by list reads.</summary>
+    public const string ProjectionFuturesEntriesReturned = "cratis.chronicle.projection.futures.entries_returned";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesEntriesReturned"/>.</summary>
+    public const string ProjectionFuturesEntriesReturnedUnit = "{future}";
+
+    /// <summary>Number of pending projection futures at last observation.</summary>
+    public const string ProjectionFuturesPending = "cratis.chronicle.projection.futures.pending";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesPending"/>.</summary>
+    public const string ProjectionFuturesPendingUnit = "{future}";
+
+    /// <summary>Age of the oldest pending projection future at last observation.</summary>
+    public const string ProjectionFuturesOldestPendingAge = "cratis.chronicle.projection.futures.oldest_pending_age";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesOldestPendingAge"/>.</summary>
+    public const string ProjectionFuturesOldestPendingAgeUnit = "s";
+
+    /// <summary>Number of later creation-event candidates rejected during parent key resolution.</summary>
+    public const string ProjectionFuturesRejectedCreationCandidates = "cratis.chronicle.projection.futures.rejected_creation_candidates";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesRejectedCreationCandidates"/>.</summary>
+    public const string ProjectionFuturesRejectedCreationCandidatesUnit = "{candidate}";
+
     /// <summary>Number of successful observations.</summary>
     public const string ObserverSuccessfulObservations = "cratis.chronicle.observer.successful_observations";
 

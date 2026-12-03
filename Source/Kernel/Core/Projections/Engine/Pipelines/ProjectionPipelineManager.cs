@@ -40,6 +40,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// <param name="meter">The pipeline manager meter.</param>
 /// <param name="timeProvider">The <see cref="TimeProvider"/> used to judge idleness.</param>
 /// <param name="watchGates">The <see cref="IProjectionWatchGates"/> telling whether a projection is watched; without it no projection is considered watched.</param>
+/// <param name="futuresMetrics">The futures metrics recorder.</param>
 [Singleton]
 public partial class ProjectionPipelineManager(
     IStorage storage,
@@ -52,7 +53,8 @@ public partial class ProjectionPipelineManager(
     IReadModelSinkProvenance provenance,
     [FromKeyedServices(WellKnown.MeterName)] IMeter<ProjectionPipelineManager>? meter = null,
     TimeProvider? timeProvider = null,
-    IProjectionWatchGates? watchGates = null) : IProjectionPipelineManager
+    IProjectionWatchGates? watchGates = null,
+    ProjectionFuturesMetrics? futuresMetrics = null) : IProjectionPipelineManager
 {
     /// <summary>How often, at most, idle pipelines are looked for.</summary>
     internal static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(5);
@@ -395,7 +397,12 @@ public partial class ProjectionPipelineManager(
         var replayScopedStorage = new ReplayScopedEventSequenceStorage(namespaceStorage.GetEventSequence(projection.EventSequenceId));
         var futuresTracker = new ProjectionFuturesTracker();
         var encryptChangeset = new EncryptChangeset(readModelsCompliance, objectComparer, eventStore, @namespace);
-        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink);
+
+        // Match the persisted grain's identity, and do not overwrite its readings with an isolated rebuild's futures.
+        var futuresKey = projectionFutures is ProjectionFuturesStore
+            ? new ProjectionFuturesKey(generation?.ObserverId.Value ?? projection.Identifier.Value, eventStore, @namespace)
+            : null;
+        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink, futuresMetrics, futuresKey);
 
         IEnumerable<ICanPerformProjectionPipelineStep> steps =
         [

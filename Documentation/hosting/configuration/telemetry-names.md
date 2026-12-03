@@ -125,6 +125,23 @@ These instruments were added after the convention. They have no legacy name and 
 
 `observer.successful_observations` now also counts catch-up, replay and retry deliveries, in every mode. Its convention series carry `cratis.replay`. Its legacy series keep their original tags. [OpenTelemetry](open-telemetry.md#successful-observations-include-recovery-work) describes the change.
 
+### Projection futures
+
+These instruments use the `Cratis.Chronicle` meter and are available in every metric naming mode.
+
+| Convention suffix | Type | Unit |
+| --- | --- | --- |
+| `projection.futures.stored` | Counter | `{future}` |
+| `projection.futures.resolved` | Counter | `{future}` |
+| `projection.futures.storage_retries` | Counter | `{attempt}` |
+| `projection.futures.list_reads` | Counter | `{read}` |
+| `projection.futures.entries_returned` | Counter | `{future}` |
+| `projection.futures.pending` | Gauge | `{future}` |
+| `projection.futures.oldest_pending_age` | Gauge | `s` |
+| `projection.futures.rejected_creation_candidates` | Counter | `{candidate}` |
+
+Use the pending count and oldest age together to spot a backlog that is not draining. They report the last observed state, not a live query: an empty sample resets both to zero, and an idle projection's samples may be stale. Compare list reads with entries returned to see how much pending data the kernel reads. Storage retries add `cratis.chronicle.projection.futures.outcome` (`resolved`, `still-pending`, or `failed`); `resolved` here means a retry found a usable key, not that the future was removed. Rejected candidates add `cratis.chronicle.projection.futures.attempt` (`first`, `retry`, or `in-memory-release`). All eight instruments carry `cratis.event_store.name`, `cratis.event_store.namespace`, and `cratis.chronicle.projection.id`. The last key identifies the persisted futures store where applicable: materialization generations that use different stores have separate series.
+
 ## Metric attributes
 
 The convention series use only the shared keys below, not both sets of keys on each measurement. Legacy series retain the legacy keys. Event source ids and partition ids remain excluded from metric dimensions in every identifier exposure mode.
