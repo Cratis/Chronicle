@@ -242,6 +242,7 @@ public static class ObserverSubscriberExtensions
     /// <param name="measurement">Optional telemetry for the dispatch and drain.</param>
     /// <returns>The <see cref="ObserverSubscriberResult"/> the subscriber answered with.</returns>
     /// <exception cref="SubscriberCallTimedOut">Thrown when the subscriber does not answer before the deadline.</exception>
+    /// <exception cref="SubscriberResponseTimedOut">Thrown when Orleans gives up waiting for the dispatch or drain.</exception>
     internal static async Task<ObserverSubscriberResult> OnNextWebhook(
         IWebhookObserverSubscriber subscriber,
         WebhookDeliveryDeadline deliveryDeadline,
@@ -254,7 +255,7 @@ public static class ObserverSubscriberExtensions
         using var timeoutCancellation = new CancellationTokenSource(deliveryDeadline.Timeout > TimeSpan.Zero ? deliveryDeadline.Timeout : Timeout.InfiniteTimeSpan, deliveryDeadline.Clock);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCancellation.Token);
 
-        var started = measurement.Start();
+        var started = Stopwatch.GetTimestamp();
         ObserverSubscriberResult result;
         try
         {
@@ -267,12 +268,18 @@ public static class ObserverSubscriberExtensions
             }
             catch (Exception exception)
             {
-                var timedOut = deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+                var elapsed = Stopwatch.GetElapsedTime(started);
+                var timedOut = IsWebhookDeadlineCancellation(exception, deadline, cancellationToken);
                 await deadline.CancelAsync();
-                await subscriber.Drain();
-                if (exception is OperationCanceledException && timedOut)
+                await DrainWebhook(subscriber, partition, deliveryDeadline.Timeout);
+                if (timedOut)
                 {
                     throw new SubscriberCallTimedOut(partition, deliveryDeadline.Timeout);
+                }
+
+                if (IsUnclassifiedTimeout(exception))
+                {
+                    throw new SubscriberResponseTimedOut(partition, elapsed, deliveryDeadline.Timeout, exception);
                 }
 
                 throw;
@@ -280,7 +287,7 @@ public static class ObserverSubscriberExtensions
 
             if (deadline.IsCancellationRequested)
             {
-                await subscriber.Drain();
+                await DrainWebhook(subscriber, partition, deliveryDeadline.Timeout);
             }
 
             CheckWebhookDeadline(partition, deliveryDeadline.Timeout, deadline, cancellationToken);
@@ -366,6 +373,25 @@ public static class ObserverSubscriberExtensions
 
     static PendingCallScope BeginPending(IObserverSubscriber subscriber, PendingCallSubject? subject, MethodInfo method) =>
         PendingCallScope.Begin(subject, subscriber is GrainReference reference ? reference.GrainId : null, method);
+
+    static bool IsWebhookDeadlineCancellation(Exception exception, CancellationTokenSource deadline, CancellationToken cancellationToken) =>
+        exception is OperationCanceledException && deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+
+    static bool IsUnclassifiedTimeout(Exception exception) =>
+        exception is TimeoutException and not (SubscriberResponseTimedOut or SubscriberCallTimedOut);
+
+    static async Task DrainWebhook(IWebhookObserverSubscriber subscriber, Key partition, TimeSpan timeout)
+    {
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await subscriber.Drain();
+        }
+        catch (TimeoutException exception) when (IsUnclassifiedTimeout(exception))
+        {
+            throw new SubscriberResponseTimedOut(partition, Stopwatch.GetElapsedTime(started), timeout, exception);
+        }
+    }
 
     static void CheckWebhookDeadline(Key partition, TimeSpan timeout, CancellationTokenSource deadline, CancellationToken cancellationToken)
     {
