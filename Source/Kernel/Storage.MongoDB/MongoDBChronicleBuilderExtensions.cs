@@ -16,7 +16,6 @@ using Cratis.Chronicle.Storage.MongoDB.EventSequences;
 using Cratis.Chronicle.Storage.MongoDB.Observation;
 using Cratis.Chronicle.Storage.MongoDB.Schema;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
-using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Storage.SingleWriter;
 using Cratis.Compliance.MongoDB;
 using Microsoft.Extensions.DependencyInjection;
@@ -128,11 +127,7 @@ public static class MongoDBChronicleBuilderExtensions
             services.AddSingleton<EncryptionKeyStorage>();
             services.AddSingleton<IEncryptionKeyFence>(sp => sp.GetRequiredService<EncryptionKeyStorage>());
             services.AddSingleton<IEncryptionKeyStorage>(sp => new CacheEncryptionKeyStorage(sp.GetRequiredService<EncryptionKeyStorage>()));
-            services.TryAddSingleton<Func<IEventStoreNamespaceDatabase, IObserverStateStorage>>(sp =>
-            {
-                var metrics = sp.GetService<MetricSet>();
-                return database => metrics is null ? new ObserverStateStorage(database) : new ObserverStateStorage(database, metrics);
-            });
+            services.TryAddSingleton(sp => ObserverStateStorage.CreateFactory(sp.GetService<MetricSet>()));
             services.AddSingleton<IClusterStorage, ClusterStorage>();
             services.AddSingleton<ISingleWriterLeaseStorage, MongoDBSingleWriterLeaseStorage>();
             services.AddSingleton<ISystemStorage, SystemStorage>();

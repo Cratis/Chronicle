@@ -27,7 +27,10 @@ public static class ChronicleMetersExtensions
     public static IServiceCollection AddChronicleMeters(this IServiceCollection services)
     {
         services.AddNamedMeter(WellKnown.MeterName);
-        services.TryAddSingleton(serviceProvider => new MetricSet(
+
+        // Self-binding can register MetricSet by type, but DI cannot call its internal constructor.
+        services.RemoveAll<MetricSet>();
+        services.AddSingleton(serviceProvider => new MetricSet(
             serviceProvider.GetRequiredKeyedService<IMeter<ObserverStateGrainStorageProvider>>(WellKnown.MeterName).ActualMeter,
             serviceProvider.GetRequiredService<IOptions<ChronicleOptions>>().Value.Telemetry.MetricNames));
         services.TryAddSingleton<ISubscriberCallTelemetry>(serviceProvider => new SubscriberCallTelemetry(

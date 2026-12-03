@@ -20,15 +20,8 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
 {
     readonly Lazy<MetricInstrument<long, CounterMetricRecorder<long>>>? _directWrites;
 
-    /// <summary>Initializes storage that records direct observer state updates.</summary>
-    /// <param name="namespaceDatabase">The namespace database.</param>
-    /// <param name="metrics">The shared Chronicle metric set.</param>
-    internal ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase, MetricSet metrics)
-        : this(namespaceDatabase) => _directWrites = new(() => metrics.Counter<long>(
-            WellKnownMetricNames.ObserverStateDirectWrites,
-            WellKnownMetricNames.ObserverStateDirectWritesUnit,
-            "Number of direct MongoDB updates to observer state that matched a document",
-            WellKnownTelemetryAttributes.ObserverStateWriteKind));
+    ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase, Lazy<MetricInstrument<long, CounterMetricRecorder<long>>>? directWrites)
+        : this(namespaceDatabase) => _directWrites = directWrites;
 
     IMongoCollection<ObserverState> _collection => namespaceDatabase.GetObserverStateCollection();
 
@@ -257,6 +250,21 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             new DeleteOneModel<ObserverState>(Builders<ObserverState>.Filter.Eq(os => os.Id, currentId))
         ];
         await _collection.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = true });
+    }
+
+    /// <summary>Creates namespace storage instances that share a single direct-write counter.</summary>
+    /// <param name="metrics">The shared Chronicle metric set, if configured.</param>
+    /// <returns>The factory for namespace observer state storage.</returns>
+    internal static Func<IEventStoreNamespaceDatabase, IObserverStateStorage> CreateFactory(MetricSet? metrics)
+    {
+        Lazy<MetricInstrument<long, CounterMetricRecorder<long>>>? directWrites = metrics is null
+            ? null
+            : new(() => metrics.Counter<long>(
+                WellKnownMetricNames.ObserverStateDirectWrites,
+                WellKnownMetricNames.ObserverStateDirectWritesUnit,
+                "Number of direct MongoDB updates to observer state that matched a document",
+                WellKnownTelemetryAttributes.ObserverStateWriteKind));
+        return database => new ObserverStateStorage(database, directWrites);
     }
 
     void RecordDirectWrite(UpdateResult result, string kind)

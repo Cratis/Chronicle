@@ -53,7 +53,7 @@ public class and_recording_storage_results : Specification
         collection.UpdateOneAsync(Arg.Any<FilterDefinition<MongoObserverState>>(), Arg.Any<UpdateDefinition<MongoObserverState>>(), Arg.Any<UpdateOptions>(), Arg.Any<CancellationToken>())
             .Returns(new UpdateResult.Acknowledged(matched, matched, null));
         using var measurements = new given.observer_state_write_measurements(names);
-        var storage = new MongoObserverStateStorage(database, measurements.CreateMetricSet());
+        var storage = MongoObserverStateStorage.CreateFactory(measurements.CreateMetricSet())(database);
         await measurements.Capture(async () =>
         {
             await storage.SaveRunningStateChangedAt("observer", DateTimeOffset.UnixEpoch, EventSequenceId.Log);
