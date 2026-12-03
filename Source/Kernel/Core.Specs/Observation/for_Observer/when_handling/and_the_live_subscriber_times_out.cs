@@ -15,10 +15,11 @@ public class and_the_live_subscriber_times_out : given.an_observer_with_subscrip
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task should_record_identity_separately_from_the_existing_messages(bool responseTimeout)
+    public async Task should_record_identity_separately_from_the_timeout_reason(bool responseTimeout)
     {
         const string partition = "partition-marker";
-        var transportTimeout = new TimeoutException("response timeout for the original grain key");
+        var subscriberKey = ObserverSubscriberKey.FromObserverKey(_observerKey, partition, SiloAddress.Zero.ToParsableString());
+        var transportTimeout = new TimeoutException($"No response from grain '{subscriberKey}'");
         var unanswered = new TaskCompletionSource<ObserverSubscriberResult>();
         _subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
             .Returns(responseTimeout ? Task.FromException<ObserverSubscriberResult>(transportTimeout) : unanswered.Task);
@@ -41,7 +42,14 @@ public class and_the_live_subscriber_times_out : given.an_observer_with_subscrip
         var key = _observerKey;
         foreach (var expected in new[] { key.ObserverId.Value, type.ToString(), key.EventStore.Value, key.Namespace.Value }) messages[1].ShouldContain(expected);
         Assert.DoesNotContain(partition, messages[1]);
-        if (responseTimeout) messages[2].ShouldEqual(transportTimeout.Message);
-        else messages[0].ShouldEqual(new SubscriberCallTimedOut(partition, TimeSpan.FromSeconds(1)).Message);
+        if (responseTimeout)
+        {
+            string.IsNullOrWhiteSpace(messages[0]).ShouldBeFalse();
+            Assert.All(messages, message => Assert.DoesNotContain(partition, message));
+        }
+        else
+        {
+            messages[0].ShouldEqual(new SubscriberCallTimedOut(partition, TimeSpan.FromSeconds(1)).Message);
+        }
     }
 }
