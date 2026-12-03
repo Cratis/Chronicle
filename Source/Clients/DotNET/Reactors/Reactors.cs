@@ -770,6 +770,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
         _logger.RegisteringReactor(handler.Id);
         var request = BuildRegisterRequest(registration);
+        ConnectionId connectionId = request.ConnectionId;
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
         var messages = new SerializedMessages<ReactorMessage>(new(new(request)));
@@ -880,8 +881,13 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                         _logger.ReactorStreamLostConnection(handler.Id, ex);
                         messages.Dispose();
                         _ = scheduler.DrainAndDispose();
-                        _eventStore.Connection.RequestReconnect();
+                        _eventStore.Connection.ReportSessionLost(connectionId);
                         return;
+                    }
+
+                    if (errorKind == KernelConnectionErrorKind.ConnectionRefused)
+                    {
+                        _eventStore.Connection.ReportRefusal(connectionId);
                     }
 
                     var streamFailed = new ReactorObservationStreamFailed(handler.Id, ex);

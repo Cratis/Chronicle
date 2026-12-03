@@ -27,5 +27,10 @@ internal enum KernelConnectionErrorKind
     /// The kernel no longer knows this client's connection, for instance after the kernel node that held it restarted.
     /// Retrying the same stream with the same connection id can never succeed - the client has to reconnect.
     /// </summary>
-    SessionLost = 3
+    SessionLost = 3,
+
+    /// <summary>
+    /// The kernel refused access to the observer's connection id.
+    /// </summary>
+    ConnectionRefused = 4
 }

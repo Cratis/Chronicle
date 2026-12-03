@@ -23,8 +23,8 @@ public sealed class EventTagResolver(IEnumerable<IEventTagEnricher> enrichers)
         new AmbientEventTagEnricher(),
         new AudiencePropertyEventTagEnricher(),
 
-        // Discovery also finds the built-in enrichers (they are already listed above) and can yield null for a
-        // discovered type the service provider cannot create; neither belongs in the pipeline.
+        // Discovery also finds the built-in enrichers (they are already listed above); a caller-supplied collection
+        // may contain null. Neither belongs in the pipeline.
         .. enrichers.Where(_ => _ is not null and not AmbientEventTagEnricher and not AudiencePropertyEventTagEnricher)
     ];
 
