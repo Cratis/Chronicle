@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Storage.Projections;
 
@@ -25,6 +26,17 @@ public interface IProjectionFuturesStorage
     /// <param name="projectionId">The projection identifier.</param>
     /// <returns>Collection of pending futures.</returns>
     Task<IEnumerable<ProjectionFuture>> GetForProjection(ProjectionId projectionId);
+
+    /// <summary>
+    /// Get candidates for the awaited parent, including futures at that path without a canonical key.
+    /// </summary>
+    /// <param name="projectionId">The projection identifier.</param>
+    /// <param name="parentPath">The stored parent path.</param>
+    /// <param name="canonicalKey">The canonical key of the awaited parent.</param>
+    /// <returns>Candidate futures; the caller verifies each candidate's parent key.</returns>
+    // A future's parent key is fixed at creation. Old writers cannot change it, so including null keys
+    // finds unindexed futures, and verifying the parent key rejects false positives.
+    Task<IEnumerable<ProjectionFuture>> GetAwaiting(ProjectionId projectionId, PropertyPath parentPath, string canonicalKey);
 
     /// <summary>
     /// Remove a future.
