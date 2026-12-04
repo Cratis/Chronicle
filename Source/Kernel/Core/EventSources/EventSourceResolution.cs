@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSources;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage.EventSources;
 using Cratis.Monads;
@@ -36,6 +37,7 @@ internal static class EventSourceResolution
     /// <param name="eventSourceType">The requested <see cref="EventSourceType"/>.</param>
     /// <param name="eventStreamType">The requested <see cref="EventStreamType"/>.</param>
     /// <param name="correlationId">The <see cref="CorrelationId"/> of the append, used when reporting failure.</param>
+    /// <param name="definitionsByName">Optional definition cache owned by the current append batch.</param>
     /// <returns>The event source type to write, or a failed <see cref="AppendResult"/>.</returns>
     /// <remarks>
     /// An append that does not name an event source is accepted exactly as before, even when its event source type
@@ -46,14 +48,20 @@ internal static class EventSourceResolution
         EventSourceName? eventSource,
         EventSourceType eventSourceType,
         EventStreamType eventStreamType,
-        CorrelationId correlationId)
+        CorrelationId correlationId,
+        Dictionary<EventSourceName, EventSourceDefinition?>? definitionsByName = null)
     {
         if (eventSource?.IsSet != true)
         {
             return eventSourceType;
         }
 
-        var definition = await eventSources.Find(eventSource);
+        if (definitionsByName is null || !definitionsByName.TryGetValue(eventSource, out var definition))
+        {
+            definition = await eventSources.Find(eventSource);
+            definitionsByName?.Add(eventSource, definition);
+        }
+
         if (definition is null)
         {
             return Failed(correlationId, UnknownEventSource, $"The event source '{eventSource}' is not registered.");
