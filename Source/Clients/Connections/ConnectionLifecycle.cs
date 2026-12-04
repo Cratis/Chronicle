@@ -151,5 +151,14 @@ public class ConnectionLifecycle(ILogger<ConnectionLifecycle> logger) : IConnect
         ConnectionId = ConnectionId.New();
     }
 
+    /// <inheritdoc/>
+    public void RenewConnectionId()
+    {
+        if (!IsConnected)
+        {
+            ConnectionId = ConnectionId.New();
+        }
+    }
+
     static Task Nothing() => Task.CompletedTask;
 }

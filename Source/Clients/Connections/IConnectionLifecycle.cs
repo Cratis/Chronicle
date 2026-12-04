@@ -39,4 +39,14 @@ public interface IConnectionLifecycle
     /// </summary>
     /// <returns>Awaitable task.</returns>
     Task Disconnected();
+
+    /// <summary>
+    /// Replaces the connection identifier, so the next handshake does not reuse one the kernel may still hold.
+    /// </summary>
+    /// <remarks>
+    /// Called after a handshake that did not complete, while not connected. Does nothing unless implemented.
+    /// </remarks>
+    void RenewConnectionId()
+    {
+    }
 }

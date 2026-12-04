@@ -89,6 +89,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     volatile string? _attemptEndpoint;
     volatile bool _runningConnectedHandlers;
     long _attemptStarted = NoAttempt;
+    long _lockHeldWithoutAttemptSince = NoAttempt;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ChronicleConnection"/> class.
@@ -537,7 +538,31 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
     }
 
-    async Task Connect(bool respectFailureBackoff)
+    /// <summary>
+    /// Connects, moving to the thread pool first when the caller runs on a scheduler of its own.
+    /// </summary>
+    /// <param name="respectFailureBackoff">Whether to fail fast while the back-off after a failed attempt runs.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The rest of a connect is scheduled back onto the caller's scheduler. A caller that blocks on it - the synchronous
+    /// <see cref="IChronicleServicesAccessor.Services"/> from an Orleans grain turn, or from anything with a synchronization
+    /// context - blocks the very thread that continuation needs. When the connect lock was handed to such a caller, it
+    /// held the lock forever without ever starting an attempt, and every later connect, the watchdog's included, timed out
+    /// waiting for it (#6550).
+    /// </remarks>
+    Task Connect(bool respectFailureBackoff)
+    {
+        if (IsEstablished)
+        {
+            return Task.CompletedTask;
+        }
+
+        return SynchronizationContext.Current is not null || TaskScheduler.Current != TaskScheduler.Default
+            ? Task.Run(() => ConnectUnderLock(respectFailureBackoff))
+            : ConnectUnderLock(respectFailureBackoff);
+    }
+
+    async Task ConnectUnderLock(bool respectFailureBackoff)
     {
         if (IsEstablished)
         {
@@ -574,6 +599,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
 
             Interlocked.Exchange(ref _attemptStarted, _timeProvider.GetTimestamp());
+            Interlocked.Exchange(ref _lockHeldWithoutAttemptSince, NoAttempt);
             await ConnectInternal();
             _lastConnectFailure = null;
         }
@@ -588,6 +614,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             if (ReferenceEquals(_connectLock, gate))
             {
                 Interlocked.Exchange(ref _attemptStarted, NoAttempt);
+                Interlocked.Exchange(ref _lockHeldWithoutAttemptSince, NoAttempt);
+                _attemptPhase = "idle";
             }
 
             gate.Release();
@@ -606,13 +634,21 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     void AbandonConnectAttemptIfStuck()
     {
         var started = Interlocked.Read(ref _attemptStarted);
+        var bound = TimeSpan.FromSeconds(_connectTimeout * 2) + ConnectedHandlersTimeout;
         if (started == NoAttempt)
         {
-            return;
+            // Held, yet nothing started: whoever was handed the lock never got to run. No connected handlers can be
+            // running without an attempt, so only the connect timeouts bound it (#6550).
+            started = LockHeldWithoutAttemptSince();
+            bound = TimeSpan.FromSeconds(_connectTimeout * 2);
+            if (started == NoAttempt)
+            {
+                return;
+            }
         }
 
         var elapsed = _timeProvider.GetElapsedTime(started);
-        if (elapsed < TimeSpan.FromSeconds(_connectTimeout * 2) + ConnectedHandlersTimeout)
+        if (elapsed < bound)
         {
             return;
         }
@@ -625,9 +661,28 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
         _logger.AbandonedStuckConnectAttempt(DescribeAttempt(), (int)elapsed.TotalSeconds);
         Interlocked.Exchange(ref _attemptStarted, NoAttempt);
+        Interlocked.Exchange(ref _lockHeldWithoutAttemptSince, NoAttempt);
+        _attemptPhase = "idle";
         _runningConnectedHandlers = false;
         _lastConnectFailure = null;
         DisposeCurrentAttempt();
+    }
+
+    /// <summary>
+    /// Gets since when the connect lock has been seen held while no attempt had started, starting that clock now if it was not running.
+    /// </summary>
+    /// <returns>The timestamp, or <see cref="NoAttempt"/> when the lock is free.</returns>
+    long LockHeldWithoutAttemptSince()
+    {
+        if (_connectLock.CurrentCount > 0)
+        {
+            Interlocked.Exchange(ref _lockHeldWithoutAttemptSince, NoAttempt);
+            return NoAttempt;
+        }
+
+        var now = _timeProvider.GetTimestamp();
+        var since = Interlocked.CompareExchange(ref _lockHeldWithoutAttemptSince, now, NoAttempt);
+        return since == NoAttempt ? now : since;
     }
 
     /// <summary>
@@ -1008,6 +1063,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         catch (Exception ex) when (ex is TimeoutException or ConnectionUnavailable or RpcException)
         {
             _logger.EndpointHandshakeFailed(DescribeEndpoint(address), ex is RpcException rpc ? rpc.StatusCode.ToString() : ex.Message);
+            await PrepareForNextHandshake(address, ex);
             return false;
         }
 
@@ -1033,6 +1089,43 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             throw;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Leaves nothing from a failed handshake for the next one to trip over.
+    /// </summary>
+    /// <param name="address">The server that did not complete the handshake.</param>
+    /// <param name="error">Why it did not.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// A kernel can keep the identifier of a connection whose handshake never completed, and refuse it on the next
+    /// attempt as belonging to someone else; a new identifier cannot collide with it. A refusal of the credentials
+    /// is not fixed by asking again with the same token, and the keep-alive stream is not retried by the
+    /// authentication interceptor, so the token is refreshed here. The refresh is bounded by the connect timeout and its
+    /// failure is only logged: the next attempt reports whatever the kernel says then (#6550).
+    /// </remarks>
+    async Task PrepareForNextHandshake(ChronicleServerAddress address, Exception error)
+    {
+        if (!Lifecycle.IsConnected)
+        {
+            Lifecycle.RenewConnectionId();
+        }
+
+        if (error is not RpcException { StatusCode: StatusCode.Unauthenticated or StatusCode.PermissionDenied } refused)
+        {
+            return;
+        }
+
+        _logger.RefreshingTokenAfterRefusedHandshake(DescribeEndpoint(address), refused.StatusCode.ToString());
+        try
+        {
+            await Task.Run(() => _tokenProvider.Refresh(_cancellationToken))
+                .WaitAsync(TimeSpan.FromSeconds(_connectTimeout), TimeProvider.System, _cancellationToken);
+        }
+        catch (Exception refreshError) when (!_cancellationToken.IsCancellationRequested)
+        {
+            _logger.TokenRefreshAfterRefusedHandshakeFailed(TokenDiagnostics.Label(TokenDiagnostics.Categorize(refreshError)));
+        }
     }
 
     /// <summary>

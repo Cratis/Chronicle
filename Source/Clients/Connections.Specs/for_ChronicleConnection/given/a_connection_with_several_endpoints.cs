@@ -53,6 +53,7 @@ public class a_connection_with_several_endpoints : Specification
     protected virtual bool SkipCompatibilityCheck => true;
     protected virtual bool SkipKeepAlive => false;
     protected virtual TimeSpan ConnectedHandlersTimeout => TimeSpan.FromMinutes(5);
+    protected virtual ITokenProvider? TokenProvider => null;
 
     void Establish()
     {
@@ -153,6 +154,7 @@ public class a_connection_with_several_endpoints : Specification
             _cancellation.Token,
             _logger,
             skipTlsValidation: true,
+            tokenProvider: TokenProvider,
             skipCompatibilityCheck: SkipCompatibilityCheck,
             skipKeepAlive: SkipKeepAlive,
             serverAddressResolver: resolver,
