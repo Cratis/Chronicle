@@ -105,7 +105,7 @@ public record AppendMany(
 
         if (ExpectedIncarnation is not null)
         {
-            return (EffectReceipt is null
+            return NamespaceActivation.OnCurrentActivation(() => EffectReceipt is null
                 ? eventSequence.AppendManyToNamespace(ExpectedIncarnation, events, correlationId, causationChain, identity, concurrencyScopes)
                 : eventSequence.AppendManyWithEffectReceiptToNamespace(ExpectedIncarnation, events, correlationId, causationChain, identity, concurrencyScopes, EffectReceipt)).WithUnknownOutcome(correlationId);
         }

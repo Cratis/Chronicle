@@ -93,7 +93,7 @@ public record AppendManyOnce(
         var identity = principalAccessor.Current.ResolveCausedBy(CausedBy);
         var settlement = ExpectedIncarnation is null
             ? await sequence.AppendManyWithIdempotencyKeys(events, keys, correlationId, chain, identity, legacyScopes)
-            : await sequence.AppendManyWithIdempotencyKeysToNamespace(ExpectedIncarnation, events, keys, correlationId, chain, identity, legacyScopes);
+            : await NamespaceActivation.OnCurrentActivation(() => sequence.AppendManyWithIdempotencyKeysToNamespace(ExpectedIncarnation, events, keys, correlationId, chain, identity, legacyScopes));
 
         return AppendManyOnceResult.From(settlement);
     }

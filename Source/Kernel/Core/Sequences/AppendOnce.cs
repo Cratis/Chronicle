@@ -112,7 +112,7 @@ public record AppendOnce(
         var scope = ConcurrencyScope?.ToChronicle() ?? Concepts.EventSequences.Concurrency.ConcurrencyScope.None;
         var settlement = ExpectedIncarnation is null
             ? await sequence.AppendWithIdempotencyKey(@event, key, correlationId, chain, identity, scope)
-            : await sequence.AppendWithIdempotencyKeyToNamespace(ExpectedIncarnation, @event, key, correlationId, chain, identity, scope);
+            : await NamespaceActivation.OnCurrentActivation(() => sequence.AppendWithIdempotencyKeyToNamespace(ExpectedIncarnation, @event, key, correlationId, chain, identity, scope));
 
         return AppendOnceResult.From(settlement);
     }

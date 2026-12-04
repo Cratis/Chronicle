@@ -131,13 +131,12 @@ public record Append(
     Task<AppendResult> AppendBound(IGrainFactory grainFactory, RequestCausation causation, ICurrentPrincipalAccessor principalAccessor, IReadOnlyCollection<Concepts.Events.NamedTag> namedTags)
     {
         var correlationId = CorrelationId ?? Guid.NewGuid();
-        return grainFactory.GetEventSequence(EventSequenceId, EventStore, Namespace).AppendToNamespace(
-            ExpectedIncarnation!,
-            CreateEvent(namedTags),
-            correlationId,
-            Causation?.ToChronicle() ?? causation.GetCurrentChain(),
-            principalAccessor.Current.ResolveCausedBy(CausedBy),
-            ConcurrencyScope?.ToChronicle() ?? Concepts.EventSequences.Concurrency.ConcurrencyScope.None).WithUnknownOutcome(correlationId);
+        var eventSequence = grainFactory.GetEventSequence(EventSequenceId, EventStore, Namespace);
+        var @event = CreateEvent(namedTags);
+        var chain = Causation?.ToChronicle() ?? causation.GetCurrentChain();
+        var identity = principalAccessor.Current.ResolveCausedBy(CausedBy);
+        var scope = ConcurrencyScope?.ToChronicle() ?? Concepts.EventSequences.Concurrency.ConcurrencyScope.None;
+        return NamespaceActivation.OnCurrentActivation(() => eventSequence.AppendToNamespace(ExpectedIncarnation!, @event, correlationId, chain, identity, scope)).WithUnknownOutcome(correlationId);
     }
 
     EventSequences.EventToAppend CreateEvent(IReadOnlyCollection<Concepts.Events.NamedTag> namedTags)
@@ -172,7 +171,7 @@ public record Append(
         var chain = Causation?.ToChronicle() ?? causation.GetCurrentChain();
         var identity = principalAccessor.Current.ResolveCausedBy(CausedBy);
         var append = ExpectedIncarnation is { } incarnation
-            ? eventSequence.AppendManyWithEffectReceiptToNamespace(incarnation, events, correlationId, chain, identity, scopes, EffectReceipt!)
+            ? NamespaceActivation.OnCurrentActivation(() => eventSequence.AppendManyWithEffectReceiptToNamespace(incarnation, events, correlationId, chain, identity, scopes, EffectReceipt!))
             : eventSequence.AppendManyWithEffectReceipt(events, correlationId, chain, identity, scopes, EffectReceipt!);
         var result = await append.WithUnknownOutcome(correlationId);
 

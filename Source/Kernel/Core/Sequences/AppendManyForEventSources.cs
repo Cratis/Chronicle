@@ -93,7 +93,7 @@ public record AppendManyForEventSources(
         var conjunctions = scopes.AsT0;
         if (ExpectedIncarnation is not null)
         {
-            return (EffectReceipt is null
+            return NamespaceActivation.OnCurrentActivation(() => EffectReceipt is null
                 ? eventSequence.AppendManyWithConjunctionsToNamespace(ExpectedIncarnation, events, correlationId, causationChain, identity, conjunctions)
                 : eventSequence.AppendManyWithConjunctionsAndEffectReceiptToNamespace(ExpectedIncarnation, events, correlationId, causationChain, identity, conjunctions, EffectReceipt)).WithUnknownOutcome(correlationId);
         }
