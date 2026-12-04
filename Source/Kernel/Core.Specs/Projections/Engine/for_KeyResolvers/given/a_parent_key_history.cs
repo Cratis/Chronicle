@@ -1,9 +1,11 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Properties;
@@ -35,11 +37,13 @@ public class a_parent_key_history : Specification
     {
         _storage = new InMemoryEventSequenceStorage("parent-key-replay", EventStoreNamespaceName.Default, EventSequenceId.Log, Substitute.For<IIdentityStorage>());
         _sink = Substitute.For<ISink>();
+        _sink.FindOrDefault(Arg.Any<Key>()).Returns(Task.FromResult<ExpandoObject?>(null));
         _resolvers = new KeyResolvers(NullLogger<KeyResolvers>.Instance);
         _parent = Substitute.For<IProjection>();
         _parent.Path.Returns(new ProjectionPath("Root"));
         _parent.EventTypes.Returns([_parentEventType]);
         _parent.OwnEventTypes.Returns([_parentEventType]);
+        _parent.ChildrenPropertyPath.Returns(PropertyPath.NotSet);
         _parent.IdentifiedByProperty.Returns(PropertyPath.NotSet);
         _parent.GetKeyResolverFor(_parentEventType).Returns(_resolvers.FromEventValueProvider(EventValueProviders.EventContent("rootId")));
         _child = Substitute.For<IProjection>();

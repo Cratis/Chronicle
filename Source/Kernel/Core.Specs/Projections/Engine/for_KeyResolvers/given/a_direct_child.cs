@@ -51,6 +51,7 @@ public class a_direct_child : Specification
         _childProjection.Path.Returns((ProjectionPath)"configurations -> hubs");
 
         Storage.WithParentHistory(ParentKey);
+        _sink.FindOrDefault(Arg.Any<Key>()).Returns(call => _preview.FindOrDefault(call.Arg<Key>()));
         _sink.TryFindRootKeyByChildValue(Arg.Any<PropertyPath>(), Arg.Any<object>()).ReturnsForAnyArgs(call =>
         {
             var path = call.ArgAt<PropertyPath>(0);
