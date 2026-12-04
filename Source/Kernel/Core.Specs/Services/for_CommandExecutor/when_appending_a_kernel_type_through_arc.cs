@@ -42,10 +42,10 @@ public class when_appending_a_kernel_type_through_arc : Specification
 
         modelBound.IsAuthorized.ShouldBeTrue();
         modelBound.IsValid.ShouldBeFalse();
-        modelBound.ValidationResults.Single().Members.ShouldContainOnly([nameof(Append.EventType)]);
+        modelBound.ValidationResults.Single().Members.ShouldContainOnly(["eventType"]);
         modelBound.ExceptionMessages.ShouldBeEmpty();
         grpc.IsAuthorized.ShouldBeTrue();
-        grpc.ValidationResults.Single().Members.ShouldContainOnly([nameof(Append.EventType)]);
+        grpc.ValidationResults.Single().Members.ShouldContainOnly(["eventType"]);
         grpc.ExceptionMessages.ShouldBeEmpty();
     }
 
@@ -86,6 +86,7 @@ public class when_appending_a_kernel_type_through_arc : Specification
     static IStorage CreateStorage(Concepts.Events.EventType kernel, bool registryHasClientRow)
     {
         var storage = Substitute.For<IStorage>();
+        storage.HasEventStore(Arg.Any<EventStoreName>()).Returns(true);
         IEnumerable<EventTypeSchema> rows = registryHasClientRow ? [new(kernel, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema())] : [];
         storage.GetEventStore("store").EventTypes.GetFor(Arg.Any<IEnumerable<EventTypeId>>()).Returns(rows);
         return storage;

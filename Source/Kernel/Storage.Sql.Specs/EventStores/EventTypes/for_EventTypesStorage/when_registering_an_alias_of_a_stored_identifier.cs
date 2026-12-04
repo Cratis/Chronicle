@@ -31,7 +31,7 @@ public abstract class when_registering_an_alias_of_a_stored_identifier : given.a
         _aliasStoredSeparately = await context.EventTypes.CountAsync() == 2;
     }
 
-    [Fact] void should_not_succeed_silently() => (_refused || _aliasStoredSeparately).ShouldBeTrue();
-    [Fact] void should_keep_the_owner_of_the_stored_row() => _after.Owner.ShouldEqual(_before.Owner);
-    [Fact] void should_keep_the_schemas_of_the_stored_row() => _after.Schemas.SequenceEqual(_before.Schemas).ShouldBeTrue();
+    [Fact] public void should_not_succeed_silently() => (_refused || _aliasStoredSeparately).ShouldBeTrue();
+    [Fact] public void should_keep_the_owner_of_the_stored_row() => _after.Owner.ShouldEqual(_before.Owner);
+    [Fact] public void should_keep_the_schemas_of_the_stored_row() => _after.Schemas.SequenceEqual(_before.Schemas).ShouldBeTrue();
 }
