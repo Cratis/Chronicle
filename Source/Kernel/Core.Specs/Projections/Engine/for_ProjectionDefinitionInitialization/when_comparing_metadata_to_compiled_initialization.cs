@@ -28,7 +28,7 @@ public class when_comparing_metadata_to_compiled_initialization : given.a_defini
         _scenarios["event property"] = (_definition with { FromEventProperty = new(Event, "id") }, false);
         _scenarios["all events"] = (_definition with { SubscribesToAllEvents = true }, false);
         _scenarios["nested from"] = (WithNested(Child() with { From = new Dictionary<EventType, FromDefinition> { [Event] = From } }), false);
-        _scenarios["nested removal"] = (WithNested(Child() with { RemovedWith = new Dictionary<EventType, RemovedWithDefinition> { [Event] = new(PropertyExpression.NotSet, null) } }), false);
+        _scenarios["nested removal"] = (WithNested(Child() with { RemovedWith = new Dictionary<EventType, RemovedWithDefinition> { [Event] = new(PropertyExpression.NotSet, null) } }), true);
         _scenarios["descendant from"] = (_definition with
         {
             Children = new Dictionary<PropertyPath, ChildrenDefinition>

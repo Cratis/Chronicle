@@ -309,6 +309,7 @@ public partial class EventSequenceStorage(
         IReadOnlyCollection<NamedTag> namedTags)
     {
         var writeIssued = false;
+        var writeAcknowledged = false;
         try
         {
             occurred = StoredTimestamps.Normalize(occurred);
@@ -347,6 +348,7 @@ public partial class EventSequenceStorage(
             var collection = _collection;
             writeIssued = true;
             await collection.InsertOneAsync(@event).ConfigureAwait(false);
+            writeAcknowledged = true;
 
             // Return the content for the event type's generation
             var returnContent = content.TryGetValue(eventType.Generation, out var value) ? value : content.Values.FirstOrDefault() ?? [];
@@ -389,7 +391,7 @@ public partial class EventSequenceStorage(
                 GenerationalHashes = contentHashes.ToDictionary(_ => (int)_.Key.Value, _ => _.Value)
             });
         }
-        catch (MongoWriteException writeException) when (writeException.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        catch (MongoWriteException error) when (writeIssued && !writeAcknowledged && SequenceNumberCollisions.IsSequenceNumberCollision(error))
         {
             // Get the highest sequence number in the collection and add 1 to get the next available
             var highest = await _collection.Find(FilterDefinition<Event>.Empty)
@@ -400,7 +402,11 @@ public partial class EventSequenceStorage(
             var nextAvailableSequenceNumber = highest?.SequenceNumber.Next() ?? EventSequenceNumber.First;
             return new DuplicateEventSequenceNumber(nextAvailableSequenceNumber);
         }
-        catch (Exception error)
+        catch (MongoWriteException error) when (writeIssued && !writeAcknowledged && SequenceNumberCollisions.IsDefinitiveDuplicateKey(error))
+        {
+            throw new EventsNotCommitted(error);
+        }
+        catch (Exception error) when (!writeAcknowledged)
         {
             throw ClassifySingleAppendFailure(error, writeIssued);
         }

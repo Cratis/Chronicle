@@ -216,7 +216,7 @@ public static class ObserverSubscriberExtensions
             {
                 _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
                 pending.Abandon();
-                throw new SubscriberCallTimedOut(ObserverSubscriberKey.AllPartitions, timeout, pending.Subject);
+                throw new SubscriberCallTimedOut(timeout, pending.Subject);
             }
         }
         catch (Exception exception)
@@ -274,7 +274,7 @@ public static class ObserverSubscriberExtensions
                 await DrainWebhook(subscriber, partition, deliveryDeadline.Timeout);
                 if (timedOut)
                 {
-                    throw new SubscriberCallTimedOut(partition, deliveryDeadline.Timeout);
+                    throw new SubscriberCallTimedOut(deliveryDeadline.Timeout);
                 }
 
                 if (IsUnclassifiedTimeout(exception))
@@ -290,7 +290,7 @@ public static class ObserverSubscriberExtensions
                 await DrainWebhook(subscriber, partition, deliveryDeadline.Timeout);
             }
 
-            CheckWebhookDeadline(partition, deliveryDeadline.Timeout, deadline, cancellationToken);
+            CheckWebhookDeadline(deliveryDeadline.Timeout, deadline, cancellationToken);
         }
         catch (Exception exception)
         {
@@ -343,7 +343,7 @@ public static class ObserverSubscriberExtensions
         }
         catch (TimeoutException) when (timeout > TimeSpan.Zero)
         {
-            throw new SubscriberCallTimedOut(partition, timeout, pending?.Subject);
+            throw new SubscriberCallTimedOut(timeout, pending?.Subject);
         }
         finally
         {
@@ -393,12 +393,12 @@ public static class ObserverSubscriberExtensions
         }
     }
 
-    static void CheckWebhookDeadline(Key partition, TimeSpan timeout, CancellationTokenSource deadline, CancellationToken cancellationToken)
+    static void CheckWebhookDeadline(TimeSpan timeout, CancellationTokenSource deadline, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (deadline.IsCancellationRequested)
         {
-            throw new SubscriberCallTimedOut(partition, timeout);
+            throw new SubscriberCallTimedOut(timeout);
         }
     }
 

@@ -57,6 +57,7 @@ Every convention suffix in this table has the prefix `cratis.chronicle.`. Legacy
 | `webhook.circuit_rejections` | `{delivery}` | `chronicle-webhook-circuit-rejected` |
 | `event_sequence.appended_events` | `{event}` | `chronicle-event-sequences-appended-events` |
 | `event_sequence.duplicate_sequence_numbers` | `{event}` | `chronicle-event-sequences-duplicate-event-sequence-numbers` |
+| `event_sequence.sequence_number_collisions_exhausted` | `{append}` | `chronicle-event-sequences-sequence-number-collisions-exhausted` |
 | `event_sequence.append_failures` | `{event}` | `chronicle-event-sequences-failed-appended-events` |
 | `event_sequence.constraint_violations` | `{violation}` | `chronicle-event-sequences-constraint-violations` |
 | `event_sequence.unknown_append_outcomes` | `{append}` | `chronicle-event-sequences-append-outcomes-unknown` |

@@ -94,6 +94,12 @@ public partial class EventSequence(
     ISiloSupervisor? supervisor = null) : Grain<EventSequenceState>, IEventSequence, IOnBroadcastChannelSubscribed
 {
     /// <summary>
+    /// Caps collisions per append. Renumbering jumps past the committed tail, so a short race can clear
+    /// without letting a persistent competing writer hold the grain turn indefinitely.
+    /// </summary>
+    internal const int MaxSequenceNumberCollisionAttempts = 10;
+
+    /// <summary>
     /// Caps the reports of refused names, so a caller cycling through distinct names cannot grow memory or the log.
     /// </summary>
     static readonly BoundedReporter _reservedNameReports = new(8);
@@ -774,7 +780,8 @@ public partial class EventSequence(
                 {
                     MarkAppendOutcomeUnknown(eventsToAppend[0].SequenceNumber);
                     return Task.FromResult(new AppendManyResult { CorrelationId = correlationId, Errors = [AppendError.AppendOutcomeUnknown] });
-                })
+                },
+                () => AppendManyResult.Failed(correlationId, [AppendError.SequenceNumberCollisionsPersisted]))
             : await AppendEffectToStorage(eventsToAppend, effectReceipt, correlationId);
     }
 
@@ -811,10 +818,12 @@ public partial class EventSequence(
         Func<DuplicateEventSequenceNumber, Task> renumber,
         Func<Task<TFailure?>> validateRetry,
         Func<Task<TAppended?>> settle,
-        Func<Task<TFailure>> unknown)
+        Func<Task<TFailure>> unknown,
+        Func<TFailure> collisionsPersisted)
         where TAppended : class
         where TFailure : class
     {
+        var collisions = 0;
         while (true)
         {
             Result<TAppended, DuplicateEventSequenceNumber> result;
@@ -829,8 +838,17 @@ public partial class EventSequence(
             }
             if (!result.TryGetError(out var duplicateError)) return Result<TAppended, TFailure>.Success(result.AsT0);
             await renumber(duplicateError);
+            if (SequenceNumberCollisionsExhausted(++collisions)) return collisionsPersisted();
             if (await validateRetry() is { } failure) return failure;
         }
+    }
+
+    bool SequenceNumberCollisionsExhausted(int attempts)
+    {
+        if (attempts < MaxSequenceNumberCollisionAttempts) return false;
+        logger.SequenceNumberCollisionsExhausted(_eventSequenceId, attempts);
+        _metrics?.SequenceNumberCollisionsExhausted();
+        return true;
     }
 
     Task RenumberAppendMany(List<EventToAppendToStorage> eventsToAppend, DuplicateEventSequenceNumber error)
@@ -1003,7 +1021,8 @@ public partial class EventSequence(
                 {
                     MarkAppendOutcomeUnknown(attempted!.SequenceNumber);
                     return Task.FromResult(AppendResult.Failed(correlationId, [AppendError.AppendOutcomeUnknown]));
-                });
+                },
+                () => AppendResult.Failed(correlationId, [AppendError.SequenceNumberCollisionsPersisted]));
             if (appendResult.TryGetError(out var retryFailure)) return retryFailure;
 
             committed = appendResult.AsT0;
