@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
@@ -15,7 +14,7 @@ namespace Cratis.Chronicle.Projections;
 /// Compares two <see cref="ProjectionDefinition"/> instances without losing any member.
 /// </summary>
 /// <remarks>
-/// Unlike the definition digest this includes registration metadata, and event-type dictionary keys keep their tombstone flag.
+/// Unlike the definition digest this includes registration metadata and keeps ordering, and event-type dictionary keys keep their tombstone flag.
 /// Any serialization failure or difference reports the definitions as different, so callers fall toward writing.
 /// </remarks>
 internal static class ProjectionDefinitionEquality
@@ -32,9 +31,11 @@ internal static class ProjectionDefinitionEquality
     {
         try
         {
-            return JsonNode.DeepEquals(
-                JsonSerializer.SerializeToNode(first, _options),
-                JsonSerializer.SerializeToNode(second, _options));
+            // Member, dictionary and array order are kept: property mappers run in declaration order, so a reorder can change the output.
+            return string.Equals(
+                JsonSerializer.Serialize(first, _options),
+                JsonSerializer.Serialize(second, _options),
+                StringComparison.Ordinal);
         }
         catch (Exception)
         {

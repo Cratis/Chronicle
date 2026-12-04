@@ -64,6 +64,7 @@ public class Projection(
     readonly ObserverManager<INotifyProjectionDefinitionsChanged> _definitionObservers = new(TimeSpan.FromDays(365 * 4), logger);
     readonly Dictionary<EventStoreNamespaceName, EngineProjection> _projectionsByNamespace = new();
     string _identifierPropertyName = "id";
+    bool _fullPathPending;
 
     /// <inheritdoc/>
     public async Task SetDefinition(ProjectionDefinition definition)
@@ -85,15 +86,14 @@ public class Projection(
         var compareResult = await projectionDefinitionComparer.Compare(key, previousDefinition, definition);
 
         State = definition;
-        await WriteDefinitionState(key, previousDefinition);
+        var forceFullPath = _fullPathPending;
+        await WriteDefinitionState(previousDefinition);
 
         // Cache the identifier property name from the read model schema
         _identifierPropertyName = await IdentifierPropertyNameFor(storage.GetEventStore(key.EventStore), State.ReadModel);
 
-        var storageUpgraded = previousDefinition.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
-
         // First writes, including re-writes after removal, must also reach subscribers that activated early.
-        if (compareResult != ProjectionDefinitionCompareResult.Same || storageUpgraded)
+        if (MustNotify(compareResult, previousDefinition, definition, forceFullPath))
         {
             _projectionsByNamespace.Clear();
             await _definitionObservers.Notify(notifier => notifier.OnProjectionDefinitionsChanged(definition));
@@ -832,51 +832,26 @@ public class Projection(
             });
     }
 
-    async Task WriteDefinitionState(ProjectionKey key, ProjectionDefinition previousDefinition)
+    static bool MustNotify(ProjectionDefinitionCompareResult compareResult, ProjectionDefinition previous, ProjectionDefinition definition, bool forceFullPath)
+    {
+        var storageUpgraded = previous.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
+        return compareResult != ProjectionDefinitionCompareResult.Same || storageUpgraded || forceFullPath;
+    }
+
+    async Task WriteDefinitionState(ProjectionDefinition previousDefinition)
     {
         try
         {
             await WriteStateAsync();
+            _fullPathPending = false;
         }
         catch when (options.Value.Features.SkipUnchangedProjectionDefinitionWrites)
         {
-            // A failed write does not prove the stored document was not replaced, so State follows storage
-            // before the failure propagates. When storage cannot be read State returns to the previous definition.
-            var reconciled = await ReadStoredDefinitionOrDefault(key) ?? previousDefinition;
-            State = reconciled;
-            if (!ReferenceEquals(reconciled, previousDefinition) && !ProjectionDefinitionEquality.AreIdentical(reconciled, previousDefinition))
-            {
-                // The incoming definition was committed. Engines built from the previous one are stale and subscribers have not heard of it.
-                _projectionsByNamespace.Clear();
-                await NotifyReconciled(reconciled);
-            }
-
+            // A failed write may or may not have reached storage. Runtime state stays with the engines built from the previous
+            // definition, and the next registration takes the full path, so evolution and notification run exactly once on success.
+            State = previousDefinition;
+            _fullPathPending = true;
             throw;
-        }
-    }
-
-    async Task NotifyReconciled(ProjectionDefinition reconciled)
-    {
-        try
-        {
-            await _definitionObservers.Notify(notifier => notifier.OnProjectionDefinitionsChanged(reconciled));
-        }
-        catch (Exception ex)
-        {
-            logger.FailedToNotifyReconciledDefinition(reconciled.Identifier, ex);
-        }
-    }
-
-    async Task<ProjectionDefinition?> ReadStoredDefinitionOrDefault(ProjectionKey key)
-    {
-        try
-        {
-            return await storage.GetEventStore(key.EventStore).Projections.FindOrDefault(key.ProjectionId);
-        }
-        catch (Exception ex)
-        {
-            logger.FailedToReconcileDefinition(key.ProjectionId, ex);
-            return null;
         }
     }
 }

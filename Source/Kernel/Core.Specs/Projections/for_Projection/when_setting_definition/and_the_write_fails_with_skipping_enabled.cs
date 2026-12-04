@@ -5,11 +5,9 @@ using Cratis.Chronicle.Concepts.Projections.Definitions;
 
 namespace Cratis.Chronicle.Projections.for_Projection.when_setting_definition;
 
-public class and_the_write_fails_before_commit_with_skipping_enabled : given.a_projection_grain_whose_definition_write_fails
+public class and_the_write_fails_with_skipping_enabled : given.a_projection_grain_whose_definition_write_fails
 {
     ProjectionDefinition _reported;
-
-    void Establish() => Stored.FindOrDefault(_stored.Identifier).Returns(_stored);
 
     async Task Because()
     {
@@ -18,6 +16,6 @@ public class and_the_write_fails_before_commit_with_skipping_enabled : given.a_p
     }
 
     [Fact] void should_rethrow_the_write_failure() => _failure.ShouldBeOfExactType<TimeoutException>();
-    [Fact] void should_report_the_stored_definition() => _reported.ShouldEqual(_stored);
+    [Fact] void should_keep_the_definition_the_engines_were_built_from() => _reported.ShouldEqual(_stored);
     [Fact] Task should_not_notify_subscribers() => _subscriber.DidNotReceive().OnProjectionDefinitionsChanged(Arg.Any<ProjectionDefinition>());
 }
