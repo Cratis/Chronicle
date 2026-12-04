@@ -36,7 +36,8 @@ public class the_provider : Specification
         storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
         eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(eventStoreNamespaceStorage);
         observerStateStorage.Get(Arg.Any<ObserverId>()).Returns(Task.FromResult(new ObserverState()));
-        observerStateStorage.Save(Arg.Any<ObserverState>(), Arg.Any<Concepts.EventSequences.EventSequenceId>()).Returns(true);
+        observerStateStorage.Save(Arg.Any<ObserverState>(), Arg.Any<Concepts.EventSequences.EventSequenceId>(), Arg.Any<ObserverWriterToken?>()).Returns(true);
+        observerStateStorage.ClaimWriter(Arg.Any<ObserverId>(), Arg.Any<Concepts.EventSequences.EventSequenceId>()).Returns(ObserverWriterToken.New());
         failedPartitionsStorage.GetFor(Arg.Any<ObserverId>()).Returns(Task.FromResult(new FailedPartitions()));
     }
 }

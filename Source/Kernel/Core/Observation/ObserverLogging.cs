@@ -136,6 +136,21 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Debug, "Finished replay for partition {Partition}")]
     internal static partial void FinishedReplayForPartition(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Warning, "Restored the retry reminders of {Count} failed partitions whose follow-up write was lost")]
+    internal static partial void FailedPartitionRetryWakeupsRestored(this ILogger<Observer> logger, int count);
+
+    [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} position {Cursor} is ahead of the confirmed tail {ConfirmedTail} of event sequence {EventSequenceId}; expected next {ExpectedNext}. Holding delivery in quarantine; the log may have been restored or truncated. Clear the quarantine to continue from {ExpectedNext}, then replay if the sink reflects events no longer in the log")]
+    internal static partial void CursorAheadOfConfirmedTail(this ILogger<Observer> logger, ObserverId observerId, EventSequenceId eventSequenceId, EventSequenceNumber cursor, EventSequenceNumber confirmedTail, EventSequenceNumber expectedNext);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read the tail of the event sequence to confirm the position {Cursor} of observer {ObserverId}; continuing unchanged")]
+    internal static partial void CursorAgainstTailUnconfirmed(this ILogger<Observer> logger, Exception exception, EventSequenceNumber cursor, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Quarantine cleared: moved the position of the observer from {Cursor} back to {ExpectedNext} after the event log")]
+    internal static partial void CursorAheadOfTailAcknowledged(this ILogger<Observer> logger, EventSequenceNumber cursor, EventSequenceNumber expectedNext);
+
+    [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} checkpoint write was refused because a newer activation owns it; sealing and deactivating this activation")]
+    internal static partial void StaleCheckpointWriterSealed(this ILogger<Observer> logger, ObserverId observerId);
+
     [LoggerMessage(LogLevel.Debug, "Failing partition {Partition} has successfully recovered")]
     internal static partial void FailingPartitionRecovered(this ILogger<Observer> logger, Key partition);
 
