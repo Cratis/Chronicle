@@ -145,6 +145,27 @@ If you still need a local development kernel, `docker run -d --name chronicle -p
 
 Use [Connection strings](/chronicle/connection-strings/) to correct the client address, or [Get started](/chronicle/get-started/) to work through a local setup.
 
+### The kernel refused a connection or keep-alive
+
+When the kernel refuses a client's connect handshake or keep-alive, it writes one warning that names a reason. Identical refusals are logged once a minute; the entry says how many were skipped. The entry never contains the token or any header, only the connection id and the caller's subject or client id.
+
+| Reason | What to check |
+| --- | --- |
+| `token_missing` | The client sent no bearer token. Check the client's authentication settings. |
+| `unsupported_credentials` | The `Authorization` header is not a bearer token. |
+| `token_expired` | The token expired. Check the clock on the client and the kernel, and that the client renews its token. |
+| `token_not_yet_valid` | The token is not valid yet. Check for clock skew between the client and the token issuer. |
+| `token_signature_invalid` | The token was not signed by a key the kernel trusts. Check the configured authority. |
+| `token_audience_invalid`, `token_issuer_invalid` | The token was issued for another audience or by another issuer than the kernel expects. |
+| `authority_unreachable` | The kernel could not reach the authority that validates tokens. |
+| `token_no_longer_valid`, `token_invalid`, `token_rejected` | The built-in authority no longer accepts the token. It may be expired, revoked or unknown. The entry names the error code. |
+| `policy_forbidden` | The caller is authenticated but not allowed to call the operation. |
+| `unidentified_caller` | The token has neither a subject nor a client id. |
+| `missing_connection_id` | The keep-alive carried no connection id. |
+| `not_reserved_for_caller` | The connection is not held by this caller. It may have been released or expired, never opened, or opened by another caller. |
+| `reserved_by_another_caller`, `claimed_by_another_caller`, `registered_on_another_silo` | Another caller holds the connection id. Check that each client uses its own connection id. |
+| `ownership_unverifiable` | The kernel could not verify the connection across the cluster in time. The client retries. |
+
 ## Kernel nodes can't connect to each other
 
 After an upgrade to 19.172.0 or later, nodes of a MongoDB or SQL cluster that use a TLS certificate file can fail to connect when the certificate lacks the client authentication usage. The logs contain `Invalid client certificate for client authentication`. See [Nodes cannot connect to each other after upgrading](/chronicle/hosting/configuration/tls/#nodes-cannot-connect-to-each-other-after-upgrading).

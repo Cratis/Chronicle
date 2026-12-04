@@ -6,7 +6,6 @@ using Cratis.Chronicle.Clients;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Clients;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
 
@@ -18,6 +17,7 @@ namespace Cratis.Chronicle.Services.Clients.for_ConnectionService.given;
 public class a_service_with_real_ownership : Specification
 {
     protected const string Id = "the-connection";
+    protected ConnectionLogger _log = new();
     protected IConnectedClients _connectedClients;
     protected ConnectionOwnership _ownership;
     private protected KernelConnectionService _service;
@@ -58,7 +58,7 @@ public class a_service_with_real_ownership : Specification
             _openConnections,
             ownership,
             new ConnectedClientsVisibility(options, ownership, new Microsoft.AspNetCore.Http.HttpContextAccessor(), AuthenticatedCalls.ApplicationServices()),
-            NullLogger<KernelConnectionService>.Instance,
+            _log,
             options);
     }
 

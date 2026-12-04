@@ -52,6 +52,7 @@ internal sealed class ConnectionService(
     static readonly Status _notAvailableToCaller = new(StatusCode.PermissionDenied, "The connection is not available to the caller.");
     static readonly Lazy<string> _schemaDefinition = new(GenerateSchema);
     static readonly Lazy<WireContract> _wireContract = new(() => WireContractReader.Read(Contracts.WireContractDescriptorSet.Bytes));
+    readonly RefusalLogThrottle _refusals = new();
     readonly TimeSpan _keepAliveInterval = TimeSpan.FromSeconds(options.Value.ConnectedClients.KeepAliveIntervalSeconds);
 
     /// <summary>
@@ -116,12 +117,12 @@ internal sealed class ConnectionService(
 #pragma warning restore MA0042
         if (access == ConnectionAccessOutcome.Unverifiable)
         {
-            logger.KeepAliveOwnershipUnverifiable(keepAlive.ConnectionId);
+            LogRefusal(nameof(ConnectionKeepAlive), keepAlive.ConnectionId, caller.Owner, ConnectionRefusalReason.OwnershipUnverifiable);
             throw new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified."));
         }
         if (access == ConnectionAccessOutcome.Denied)
         {
-            logger.KeepAliveRefused(keepAlive.ConnectionId);
+            LogRefusal(nameof(ConnectionKeepAlive), keepAlive.ConnectionId, caller.Owner, ConnectionRefusalReasonExtensions.ForDeniedKeepAlive(keepAlive.ConnectionId, caller.Owner));
             throw new RpcException(_notAvailableToCaller);
         }
 
@@ -280,7 +281,7 @@ internal sealed class ConnectionService(
         var token = Guid.NewGuid();
         if (owner.IsUnidentified)
         {
-            logger.ConnectionRefusedWithoutIdentity(request.ConnectionId);
+            LogRefusal(nameof(Connect), request.ConnectionId, owner, ConnectionRefusalReason.UnidentifiedCaller);
             subject.OnError(new RpcException(_notAvailableToCaller));
             return;
         }
@@ -319,14 +320,14 @@ internal sealed class ConnectionService(
 
             if (isElsewhere)
             {
-                logger.ConnectionRefusedForAnotherCaller(request.ConnectionId);
+                LogRefusal(nameof(Connect), request.ConnectionId, owner, ConnectionRefusalReason.RegisteredOnAnotherSilo);
                 return ReservationOutcome.Refused;
             }
 
             var reservation = await TryReserve(request, owner, token, cancellationToken);
             if (reservation == ReservationOutcome.Refused)
             {
-                logger.ConnectionRefusedForAnotherCaller(request.ConnectionId);
+                LogRefusal(nameof(Connect), request.ConnectionId, owner, ConnectionRefusalReason.ReservedByAnotherCaller);
             }
 
             return reservation;
@@ -390,6 +391,32 @@ internal sealed class ConnectionService(
         return granted ? ReservationOutcome.Granted : ReservationOutcome.Refused;
     }
 
+    /// <summary>
+    /// Logs a refused handshake or keep-alive, once per window for identical refusals. Only the subject or client identifier
+    /// of the caller is logged, never the token or any other claim.
+    /// </summary>
+    /// <param name="operation">The name of the refused operation.</param>
+    /// <param name="connectionId">The connection identifier.</param>
+    /// <param name="owner">The caller.</param>
+    /// <param name="reason">Why it was refused.</param>
+    void LogRefusal(string operation, string connectionId, ConnectionOwner owner, ConnectionRefusalReason reason)
+    {
+        if (!_refusals.ShouldLog($"{operation}|{reason}|{connectionId}", RegistrationTimeProvider.GetUtcNow(), out var suppressed))
+        {
+            return;
+        }
+
+        var subject = owner.IsUnidentified || string.IsNullOrEmpty(owner.Subject) ? "<unidentified>" : owner.Subject;
+        if (operation == nameof(ConnectionKeepAlive))
+        {
+            logger.KeepAliveRefused(connectionId, subject, reason.ToLogValue(), suppressed);
+        }
+        else
+        {
+            logger.HandshakeRefused(connectionId, subject, reason.ToLogValue(), suppressed);
+        }
+    }
+
     void ReleaseReservation(string connectionId, ConnectionOwner owner, Guid token)
     {
         var reservation = grainFactory.GetGrain<IConnectionReservation>(connectionId);
@@ -437,7 +464,7 @@ internal sealed class ConnectionService(
 
             if (ownership.Claim(request.ConnectionId, owner) == ConnectionClaim.Refused)
             {
-                logger.ConnectionRefusedForAnotherCaller(request.ConnectionId);
+                LogRefusal(nameof(Connect), request.ConnectionId, owner, ConnectionRefusalReason.ClaimedByAnotherCaller);
                 subject.OnError(new RpcException(_notAvailableToCaller));
                 return;
             }

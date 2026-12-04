@@ -21,6 +21,7 @@ using Cratis.Chronicle.Storage.Sql.Schema;
 using Cratis.Chronicle.Workbench;
 using Cratis.DependencyInjection;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
@@ -454,6 +455,7 @@ hostBuilder
 
        // Add authentication services
        services.AddChronicleAuthentication(chronicleOptions);
+       services.AddSingleton<IAuthorizationMiddlewareResultHandler, RefusedCallLogger>();
 
        // Convention binding and authentication setup auto-register the storage implementations of every
        // referenced backend (MongoDB, SQL, and in-memory) alongside each other. Orleans resolves
