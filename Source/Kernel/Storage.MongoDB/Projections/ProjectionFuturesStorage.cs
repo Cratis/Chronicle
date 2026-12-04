@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Projections;
 using MongoDB.Driver;
 using ProjectionFutureMongo = Cratis.Chronicle.Storage.MongoDB.Projections.ProjectionFuture;
@@ -168,6 +169,20 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
         return documents
             .Select(document => new ParkedFutureReference(document.Id, new Concepts.Events.EventType(document.Event.EventType.Id, document.Event.EventType.Generation)))
             .ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<Concepts.Projections.ProjectionFuture>> GetAwaiting(ProjectionId projectionId, PropertyPath parentPath, string canonicalKey)
+    {
+        await EnsureIndexes();
+        var filters = Builders<ProjectionFutureMongo>.Filter;
+        var filter = filters.Eq(f => f.ProjectionId, projectionId) &
+            filters.Eq(f => f.ParentPath, parentPath.Path) &
+            filters.In(f => f.CanonicalParentKey, [canonicalKey, null]) &
+            Pending;
+        var documents = await _collection.Find(filter).ToListAsync();
+
+        return documents.Select(future => future.ToKernel(jsonSerializerOptions)).ToArray();
     }
 
     /// <inheritdoc/>
