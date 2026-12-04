@@ -22,7 +22,7 @@ public class when_the_same_observer_degrades_the_silo_again_while_recovering : S
         var options = Options.Create(new ChronicleOptions { Overload = new() { MaxOldestPendingCallAgeSeconds = 15, RecoverySeconds = 30 } });
         var load = new KernelLoad(options, _logger, null, _time);
         var tracker = (IPendingCallTracker)load;
-        var first = tracker.BeginPending("IObserverSubscriber", string.Empty, subject);
+        var first = tracker.BeginPending("IObserverSubscriber", string.Empty, subject, "OnNext", "observer");
         _time.Advance(TimeSpan.FromSeconds(16));
         _statuses.Add(load.Status);
         _firstWarningCount = IdentityWarningCount();
@@ -30,7 +30,7 @@ public class when_the_same_observer_degrades_the_silo_again_while_recovering : S
         load.EndPending(first);
         _time.Advance(TimeSpan.FromSeconds(1));
         _statuses.Add(load.Status);
-        var second = tracker.BeginPending("IObserverSubscriber", string.Empty, subject);
+        var second = tracker.BeginPending("IObserverSubscriber", string.Empty, subject, "OnNext", "observer");
         _time.Advance(TimeSpan.FromSeconds(16));
         _statuses.Add(load.Status);
         _earlyReentryWarningCount = IdentityWarningCount();
@@ -38,7 +38,7 @@ public class when_the_same_observer_degrades_the_silo_again_while_recovering : S
         load.EndPending(second);
         _time.Advance(TimeSpan.FromSeconds(27));
         _statuses.Add(load.Status);
-        tracker.BeginPending("IObserverSubscriber", string.Empty, subject);
+        tracker.BeginPending("IObserverSubscriber", string.Empty, subject, "OnNext", "observer");
         _time.Advance(TimeSpan.FromSeconds(17));
         _statuses.Add(load.Status);
         _lateReentryWarningCount = IdentityWarningCount();

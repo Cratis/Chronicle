@@ -9,6 +9,7 @@ using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reactors;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Identities;
+using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Reactors.SideEffects;
 using Cratis.Traces;
 using Microsoft.Extensions.Logging;
@@ -105,7 +106,7 @@ public class all_dependencies : Specification
         contractReactors.Observe(Arg.Any<IObservable<ReactorMessage>>(), Arg.Any<CallContext>())
             .Returns(Observable.Never<EventsToObserve>());
 
-        var connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();
+        var connection = CreateConnection();
         _servicesAccessor = connection as IChronicleServicesAccessor;
         _servicesAccessor.Services.Returns(_services);
         _eventStore.Connection.Returns(connection);
@@ -133,6 +134,7 @@ public class all_dependencies : Specification
             _logger,
             _loggerFactory)
         {
+            StartPacer = CreateStartPacer(connection),
             GenerationDelivery = GenerationDelivery,
             MaxConcurrentPartitions = MaxConcurrentPartitions,
             ReconnectDelay = ReconnectDelay,
@@ -141,6 +143,10 @@ public class all_dependencies : Specification
             ScheduleReconnectWork = ScheduleReconnectWork
         };
     }
+
+    protected virtual IChronicleConnection CreateConnection() => Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();
+
+    private protected virtual ObserverStartPacer? CreateStartPacer(IChronicleConnection connection) => null;
 
     protected virtual ICausationManager CreateCausationManager() => Substitute.For<ICausationManager>();
 

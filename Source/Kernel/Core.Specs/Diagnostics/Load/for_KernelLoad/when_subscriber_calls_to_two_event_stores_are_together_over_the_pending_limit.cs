@@ -13,8 +13,8 @@ public class when_subscriber_calls_to_two_event_stores_are_together_over_the_pen
         foreach (var store in new[] { "store-a", "store-b" })
         {
             var subject = new PendingCallSubject("observer", ObserverType.Reactor, store, "namespace");
-            tracker.BeginPending("IObserverSubscriber", string.Empty, subject);
-            tracker.BeginPending("IObserverSubscriber", string.Empty, subject);
+            tracker.BeginPending("IObserverSubscriber", string.Empty, subject, "OnNext", "observer");
+            tracker.BeginPending("IObserverSubscriber", string.Empty, subject, "OnNext", "observer");
         }
     }
 
