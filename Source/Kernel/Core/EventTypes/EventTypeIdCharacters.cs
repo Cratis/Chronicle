@@ -18,18 +18,28 @@ internal static class EventTypeIdCharacters
     public const string Required = "Event type identifier is required.";
 
     /// <summary>
+    /// The validation message for an invalid event sequence identifier.
+    /// </summary>
+    public const string SequenceRequired = "Event sequence identifier is required.";
+
+    /// <summary>
     /// The validation message for an invalid event type name in the create command.
     /// </summary>
     public const string NameRequired = "Event type name is required.";
 
     /// <summary>
-    /// Determines whether an identifier is nonempty and contains only printable characters without whitespace.
+    /// Determines whether an identifier is nonempty and contains only printable characters; the ordinary space is the only whitespace allowed.
     /// </summary>
     /// <param name="id">The identifier to check.</param>
     /// <returns>Whether the identifier is valid.</returns>
     public static bool IsValid(string? id)
     {
         if (string.IsNullOrEmpty(id))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(id))
         {
             return false;
         }
@@ -47,10 +57,10 @@ internal static class EventTypeIdCharacters
         return true;
     }
 
-    static bool IsPrintable(Rune rune) => Rune.GetUnicodeCategory(rune) is not (
+    static bool IsPrintable(Rune rune) => rune.Value == ' ' || (Rune.GetUnicodeCategory(rune) is not (
         UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.OtherNotAssigned or UnicodeCategory.PrivateUse or
         UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator) &&
-        !IsInvisibleGraphic(rune.Value);
+        !IsInvisibleGraphic(rune.Value));
 
     /// <summary>
     /// Default-ignorable marks and filler letters are not caught by the category check.

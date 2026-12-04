@@ -53,6 +53,11 @@ public class SystemSequenceAppendCommandFilter : ICommandFilter
 
     static ValidationResult? FindRefusal(AppendTarget target)
     {
+        if (!EventTypeIdCharacters.IsValid(target.Sequence?.Value))
+        {
+            return ValidationResult.Error(EventTypeIdCharacters.SequenceRequired, [nameof(Append.EventSequenceId)]);
+        }
+
         var systemSequence = SystemSequenceAppendRules.IsSystem(target.Sequence);
         var protectedType = false;
         var index = 0;

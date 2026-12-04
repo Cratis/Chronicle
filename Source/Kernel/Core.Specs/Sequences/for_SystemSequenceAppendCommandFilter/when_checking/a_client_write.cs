@@ -94,6 +94,31 @@ public class a_client_write : Specification
         result.ValidationResults.Single().Message.ShouldEqual("Event type identifier is required.");
     }
 
+    [Theory]
+    [InlineData("System\u00AD")]
+    [InlineData("System\u200B")]
+    [InlineData("Sys\u00A0tem")]
+    [InlineData("event\u0007-log")]
+    public async Task should_refuse_destination_sequences_with_invisible_characters_with_the_invalid_identifier_error(string destination)
+    {
+        var result = await _filter.OnExecution(ContextFor(Command(WriteForm.Append, destination, _client)));
+        result.IsValid.ShouldBeFalse();
+        result.ValidationResults.Single().Message.ShouldEqual("Event sequence identifier is required.");
+    }
+
+    [Theory]
+    [InlineData("event-log")]
+    [InlineData("my event log")]
+    public async Task should_accept_ordinary_destination_sequences(string destination) =>
+        (await _filter.OnExecution(ContextFor(Command(WriteForm.Append, destination, _client)))).ShouldBeNull();
+
+    [Fact]
+    public async Task should_accept_an_ordinary_space_inside_an_event_type_id()
+    {
+        var type = new EventType("client event", 1, false);
+        (await _filter.OnExecution(ContextFor(Command(WriteForm.Append, EventSequenceId.Log, type)))).ShouldBeNull();
+    }
+
     static CommandContext ContextFor(object command) => new(CorrelationId.New(), command.GetType(), command, [], new CommandContextValues());
 
     static object Command(WriteForm form, EventSequenceId sequence, EventType type) => form switch

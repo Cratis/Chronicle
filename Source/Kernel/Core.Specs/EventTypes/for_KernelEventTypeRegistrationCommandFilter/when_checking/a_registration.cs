@@ -55,6 +55,15 @@ public class a_registration : Specification
         await ShouldRefuseAsInvalid(new CreateEventType("store", id), "Event type name is required.");
     }
 
+    [Fact]
+    public async Task should_accept_an_ordinary_space_inside_an_identifier()
+    {
+        var registration = new Registration { Type = new() { Id = "client event" }, Owner = Owner.Client };
+        await ShouldRefuse(new RegisterSingleEventType("store", registration), false);
+        await ShouldRefuse(new RegisterEventTypes("store", [registration], false), false);
+        await ShouldRefuse(new CreateEventType("store", "client event"), false);
+    }
+
     async Task ShouldRefuseAsInvalid(object command, string message = "Event type identifier is required.")
     {
         var context = new CommandContext(CorrelationId.New(), command.GetType(), command, [], new CommandContextValues());
