@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Dynamic;
+using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Projections.Engine.for_KeyResolvers.when_resolving_a_grandchild_from_the_sink.given;
 
@@ -15,6 +16,10 @@ public class two_roots_with_children : when_identifying_read_model_key_for_neste
 
     void Establish()
     {
+        var features = PropertyPath.Root.AddArrayIndex("features");
+        RootProjection.ChildrenPropertyPath.Returns(PropertyPath.Root);
+        FeatureProjection.ChildrenPropertyPath.Returns(features);
+        SliceProjection.ChildrenPropertyPath.Returns(features.AddArrayIndex("slices"));
         _rootSink = new PreviewSink("id");
         Storage.WithParentHistory(FeatureKey);
     }
