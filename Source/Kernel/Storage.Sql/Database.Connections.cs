@@ -6,6 +6,7 @@ using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Arc.EntityFrameworkCore.Concepts;
 using Cratis.Arc.EntityFrameworkCore.Connections;
+using Cratis.Choreography.Storage.Sql.Jobs;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.Connections;
@@ -168,6 +169,42 @@ public partial class Database
 
         return TargetFor(identity, purpose, connectionString, resolved);
     }
+
+    async Task<SqlTarget> JobsTarget(DatabaseIdentity identity, Func<DatabaseIdentity, Task<string>> knownConnectionString)
+    {
+        var resolved = await _resolution.Resolve(identity, ConnectionPurpose.Runtime).ConfigureAwait(false);
+        string connectionString;
+        if (SqlConnectionStrings.OwnsPlacement(resolved))
+        {
+            connectionString = SqlConnectionStrings.WithPlacement(options.Value.Storage.ConnectionDetails, resolved);
+        }
+        else
+        {
+            connectionString = UsesBindings
+                ? await knownConnectionString(identity).ConfigureAwait(false)
+                : ConnectionStringFor($"+es+{identity.EventStore}+{identity.Namespace}");
+        }
+
+        var schema = _resolution.SchemaFor(resolved);
+        return new SqlTarget(
+            SqlConnectionStrings.WithPooling(SqlConnectionStrings.WithSchema(connectionString, schema), options.Value.Storage.PostgreSqlPooling),
+            schema,
+            _resolution.IsConfigured ? _resolution.RequestFor(identity, ConnectionPurpose.Runtime) : null);
+    }
+
+    DbContextOptions<JobsDbContext> JobsOptions(DatabaseIdentity identity, SqlTarget target) =>
+        OptionsFor(_jobsOptions, $"jobs:{identity.EventStore}:{identity.Namespace}", target);
+
+    Task<string> KnownJobsConnectionString(DatabaseIdentity identity) => Task.FromResult(VerifySchema
+        ? KnownConnectionString(identity)
+        : _databaseNames.Known(identity, () => new ClusterDbContext(BuildOptions<ClusterDbContext>(ClusterTarget(ConnectionPurpose.Runtime)))));
+
+    Task<string> KnownJobsConnectionStringAsync(DatabaseIdentity identity) => _databaseNames.KnownAsync(identity, async () =>
+    {
+        var resolved = await _resolution.Resolve(DatabaseIdentity.Cluster, ConnectionPurpose.Runtime);
+        var target = TargetFor(DatabaseIdentity.Cluster, ConnectionPurpose.Runtime, options.Value.Storage.ConnectionDetails, resolved);
+        return new ClusterDbContext(BuildOptions<ClusterDbContext>(target));
+    });
 
     SqlTarget ClusterTarget(ConnectionPurpose purpose)
     {

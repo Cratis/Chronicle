@@ -175,4 +175,7 @@ public class EventStoreNamespaceStorage(
             await scope.DbContext.Set<Sql.EventStores.Occurrences.ScheduleCursorEntry>().AnyAsync() ||
             await scope.DbContext.Set<Sql.EventStores.Occurrences.EffectReceiptEntry>().AnyAsync();
     }
+
+    /// <inheritdoc/>
+    public Task PrepareJobsStorage() => database is Database sql ? sql.PrepareJobsStorage(eventStore, @namespace) : Task.CompletedTask;
 }

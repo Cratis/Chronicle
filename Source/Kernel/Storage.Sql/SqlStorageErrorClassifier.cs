@@ -34,7 +34,9 @@ public class SqlStorageErrorClassifier : IStorageErrorClassifier
     // https://github.com/dotnet/efcore/blob/v10.0.0/src/EFCore.SqlServer/Storage/Internal/SqlServerTransientExceptionDetector.cs
     // #4895 PR 3b review, finding 3: connection loss (53, -1) and our existing attempt timeout (-2).
     // A timed-out index write is safe to retry: it is idempotent and abandonment requires confirmation.
+    // 258 is the operating system wait timeout the driver reports when the pre-login handshake of a new
+    // connection times out against a server that is up but busy (#6419); like -2 it says nothing was done.
     internal static bool IsTransientSqlServerNumber(int number) => number is
         233 or 10060 or 4060 or 40613 or 40197 or 49918 or 49919 or 49920 or 40501 or 10928 or 10929 or 1205 or
-        20 or 64 or 10053 or 10054 or 53 or -1 or -2;
+        20 or 64 or 10053 or 10054 or 53 or -1 or -2 or 258;
 }
