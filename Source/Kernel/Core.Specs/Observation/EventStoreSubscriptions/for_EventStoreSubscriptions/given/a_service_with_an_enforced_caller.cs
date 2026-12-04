@@ -44,7 +44,7 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
         _log.Add(Committed(_tail, typeof(EventStoreSubscriptionRemoved).GetEventType()));
 
         var storageSequence = Substitute.For<IEventSequenceStorage>();
-        storageSequence.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(_ => Task.FromResult(_log.Max(_ => _.Context.SequenceNumber)));
+        storageSequence.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(_ => Task.FromResult(_log.Max(entry => entry.Context.SequenceNumber)!));
         storageSequence
             .GetWindow(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(CursorBefore((EventSequenceNumber)call[1])));
@@ -74,10 +74,10 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
     protected static AppendedEvent Committed(EventSequenceNumber slot, EventType type) =>
         new(EventContext.Empty with { SequenceNumber = slot, EventType = type, EventSourceId = "subscription" }, new ExpandoObject());
 
-    protected void CommitSigned(EventSequenceNumber slot, EventStoreSubscriptionAdded signed)
+    protected void CommitSigned(EventSequenceNumber slot, EventStoreSubscriptionAdded registration)
     {
         _log.Add(Committed(slot, typeof(EventStoreSubscriptionAdded).GetEventType()));
-        _contents[slot.Value] = signed;
+        _contents[slot.Value] = registration;
     }
 
     protected EventStoreSubscriptionAdded SignedFor(EventSequenceNumber predecessor) =>

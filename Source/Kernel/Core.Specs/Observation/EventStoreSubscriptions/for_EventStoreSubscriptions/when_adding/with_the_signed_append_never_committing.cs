@@ -3,9 +3,9 @@
 
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
-using Cratis.Chronicle.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.EventSequences.Concurrency;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptions.when_adding;
 
@@ -23,7 +23,7 @@ public class with_the_signed_append_never_committing : given.a_service_with_an_e
         // The manager remembers reservations like the real one, so a retry is judged against what was left behind.
         var reserved = new List<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>();
         _subscriptionsManager.GetSubscriptionDefinitions().Returns(_ => reserved.ToArray());
-        _subscriptionsManager.Add(Arg.Do<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>(definition => reserved.Add(definition)));
+        _subscriptionsManager.Add(Arg.Do<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>(reserved.Add));
         _subscriptionsManager.Remove(Arg.Do<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId>(id => reserved.RemoveAll(_ => _.Identifier == id)));
     }
 

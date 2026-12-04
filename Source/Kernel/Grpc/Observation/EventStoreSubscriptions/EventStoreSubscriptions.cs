@@ -44,9 +44,6 @@ internal sealed class EventStoreSubscriptions(
 {
     static readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
 
-    static SemaphoreSlim GateFor(string eventStore, string subscription) =>
-        _gates.GetOrAdd($"{eventStore}/{subscription}", _ => new SemaphoreSlim(1, 1));
-
     /// <inheritdoc/>
     public async Task Add(AddEventStoreSubscriptions request, CallContext context = default)
     {
@@ -165,6 +162,9 @@ internal sealed class EventStoreSubscriptions(
             NamedTags = definition.NamedTags.Select(tag => new Contracts.Events.NamedTag { Name = tag.Name.Value, Value = tag.Value }).ToList()
         });
     }
+
+    static SemaphoreSlim GateFor(string eventStore, string subscription) =>
+        _gates.GetOrAdd($"{eventStore}/{subscription}", _ => new SemaphoreSlim(1, 1));
 
     static Identity CausedBy()
     {
