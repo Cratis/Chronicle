@@ -22,6 +22,7 @@ using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine.DeclarationLanguage;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Services.Events;
@@ -54,6 +55,7 @@ namespace Cratis.Chronicle.Services.Projections;
 /// <param name="options">The <see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
+/// <param name="telemetry">The optional registration metrics recorder.</param>
 internal sealed class Projections(
     IGrainFactory grainFactory,
     IExpandoObjectConverter expandoObjectConverter,
@@ -65,7 +67,8 @@ internal sealed class Projections(
     IConnectionOwnership connectionOwnership,
     IOptions<ChronicleOptions> options,
     ILogger<Projections> logger,
-    INamespaceCasing namespaceCasing) : IProjections
+    INamespaceCasing namespaceCasing,
+    IRegistrationTelemetry? telemetry = null) : IProjections
 {
     /// <summary>
     /// The property a materialized read model carries its key in, which is what the read side looks it up by.
@@ -81,16 +84,36 @@ internal sealed class Projections(
     /// <inheritdoc/>
     public async Task Register(RegisterRequest request, CallContext context = default)
     {
-        await SystemStoreGuard.EnsureNotSystem(context, new(request.EventStore), StoreAccess.Manage);
-        foreach (var definition in request.Projections)
+        using var duration = RegistrationTelemetry.StartDuration(telemetry, RegistrationKind.Projections);
+        telemetry?.Received(RegistrationKind.Projections, request.Projections.Count);
+        try
         {
-            SystemStoreGuard.EnsureNotSystem(new(request.EventStore, definition.Identifier, definition.ReadModel, definition.EventSequenceId));
-            if (EventSequenceIdExtensions.IsSystemSequence(definition.EventSequenceId)) throw SystemStoreGuard.RefusedException();
+            await SystemStoreGuard.EnsureNotSystem(context, new(request.EventStore), StoreAccess.Manage);
+            foreach (var definition in request.Projections)
+            {
+                SystemStoreGuard.EnsureNotSystem(new(request.EventStore, definition.Identifier, definition.ReadModel, definition.EventSequenceId));
+                if (EventSequenceIdExtensions.IsSystemSequence(definition.EventSequenceId)) throw SystemStoreGuard.RefusedException();
+            }
         }
+        catch
+        {
+            telemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Refused);
+            throw;
+        }
+
         var projectionsManager = grainFactory.GetGrain<IProjectionsManager>(request.EventStore);
         var owner = (Concepts.Projections.ProjectionOwner)(int)request.Owner;
         var projections = request.Projections.Select(_ => _.ToChronicle(owner)).ToArray();
-        Array.ForEach(projections, EnsurePublicSequence);
+        try
+        {
+            Array.ForEach(projections, EnsurePublicSequence);
+        }
+        catch (RpcException)
+        {
+            telemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Refused);
+            throw;
+        }
+
         if (!string.IsNullOrEmpty(request.ConnectionId))
         {
             var access = await connectionOwnership.Verify(grainFactory, request.ConnectionId, ConnectionCallers.From(context, options.Value).Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
@@ -125,21 +148,35 @@ internal sealed class Projections(
             Concepts.Projections.ProjectionOwner? fullSetOwner = request.FullSet && registrant is not null ? owner : null;
             if (!TryComputeSignature(projections, fullSetOwner, registrant, version, out var signature))
             {
+                using var directRoute = RegistrationRoute.Enter(RegistrationRoute.Origin.Client, RegistrationKind.Projections);
                 await projectionsManager.Register(projections, fullSetOwner, registrant, version);
                 return;
             }
 
             // The kernel takes the registration in and answers; applying it happens in the background, so what the
             // kernel is busy with does not reach the client. A silo that cannot take the registration in leaves it to be applied first.
-            if (options.Value.Registration.AcceptAsynchronously && await TryAccept(request.EventStore, signature, projections, fullSetOwner, registrant, version))
+            if (options.Value.Registration.AcceptAsynchronously)
             {
-                return;
+                bool accepted;
+                using (RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.Projections, RegistrationTelemetry.PhaseName.Admitting))
+                {
+                    accepted = await TryAccept(request.EventStore, signature, projections, fullSetOwner, registrant, version);
+                }
+
+                if (accepted)
+                {
+                    telemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.AcceptedPending);
+                    return;
+                }
             }
 
             // A caller that gives up cancels the registration it was waiting for, so that it does not keep running for nobody.
             using var cancellation = new GrainCancellationTokenSource();
             await using var abandonment = context.CancellationToken.Register(() => _ = cancellation.Cancel());
-            await SharedProjectionRegistration.Register(projectionsManager, signature, projections, fullSetOwner, registrant, version, cancellation.Token);
+            using (RegistrationRoute.Enter(RegistrationRoute.Origin.Client, RegistrationKind.Projections))
+            {
+                await SharedProjectionRegistration.Register(projectionsManager, signature, projections, fullSetOwner, registrant, version, cancellation.Token);
+            }
         }
         catch (RegistrationBusyException busy)
         {

@@ -20,6 +20,8 @@ using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Services.Events;
@@ -54,6 +56,7 @@ namespace Cratis.Chronicle.Services.Observation.Reducers;
 /// <param name="siloSupervisor">The <see cref="ISiloSupervisor"/> that runs the checks of client subscriptions.</param>
 /// <param name="provenance">The database provenance coordinator.</param>
 /// <param name="dormantObservers">The <see cref="IDormantObservers"/> that confirms a subscription without waking a dormant observer; none means every check calls the observer.</param>
+/// <param name="telemetry">The optional registration metrics recorder.</param>
 internal sealed class Reducers(
     IGrainFactory grainFactory,
     IClientReducerSubscriptions clientReducerSubscriptions,
@@ -68,7 +71,8 @@ internal sealed class Reducers(
     INamespaceCasing namespaceCasing,
     ISiloSupervisor siloSupervisor,
     IReadModelSinkProvenance provenance,
-    IDormantObservers? dormantObservers = null) : IReducers
+    IDormantObservers? dormantObservers = null,
+    IRegistrationTelemetry? telemetry = null) : IReducers
 {
     /// <summary>
     /// The size, in characters, of a reducer's serialized state from which each reduce is reported as expensive.
@@ -91,6 +95,7 @@ internal sealed class Reducers(
         var caller = ConnectionCallers.From(context, options.Value);
 
         var registrationTcs = new TaskCompletionSource<RegisterReducer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handshake = telemetry is null ? null : new RegistrationTelemetry.StreamHandshake(telemetry, RegistrationKind.Reducers);
         var pendingDeliveries = new PendingDeliveries<ReducerSubscriberResult>();
         IClientReducerSubscription? clientObserver = null;
         var stateFingerprints = new ReducerStateFingerprints(MaxCachedStateFingerprints);
@@ -113,9 +118,14 @@ internal sealed class Reducers(
             switch (message.Content.Value)
             {
                 case RegisterReducer register:
+                    handshake?.Receive();
                     if (SystemStoreGuard.RegistrationRefusal(new(register.EventStore, register.Namespace, register.Reducer.ReducerId, register.Reducer.EventSequenceId, register.Reducer.ReadModel, register.ConnectionId)) is { } refusal)
                     {
-                        registrationTcs.TrySetException(refusal);
+                        if (registrationTcs.TrySetException(refusal))
+                        {
+                            handshake?.Complete(RegistrationOutcome.Refused);
+                        }
+
                         break;
                     }
 
@@ -160,10 +170,17 @@ internal sealed class Reducers(
                     namespaceName = registration.Namespace;
 
                     var reducerDefinition = registration.Reducer.ToChronicle() with { PageDelivery = registration.PageDelivery.ToChronicle() };
-                    using (var gate = await ObserverRegistrationGateLease.Enter(registrationGate, cancellation.Token))
+                    ObserverRegistrationGateLease gate;
+                    using (RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.Reducers, RegistrationTelemetry.PhaseName.Admitting))
+                    {
+                        gate = await ObserverRegistrationGateLease.Enter(registrationGate, cancellation.Token);
+                    }
+
+                    using (gate)
                     {
                         try
                         {
+                            using var validating = RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.Reducers, RegistrationTelemetry.PhaseName.Validating);
                             model = await grainFactory.GetReadModel(registration.Reducer.ReadModel, registration.EventStore).GetDefinition();
                             ValidateReadModelDefinition(registration, model);
                             await provenance.EnsureReadable(registration.EventStore, registration.Namespace, model);
@@ -296,6 +313,7 @@ internal sealed class Reducers(
 
                             clientObserver = clientReducerSubscriptions.Create(key);
                             var reducer = clientObserver;
+                            using var subscribing = RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.Reducers, RegistrationTelemetry.PhaseName.Subscribing);
                             await ObserverRegistrationEstablishment.Establish(
                                 () => reducer.SetDefinitionAndSubscribe(reducerDefinition),
                                 (attempt, _) => logger.SubscribingTimedOut(registration.Reducer.ReducerId, registration.ConnectionId, attempt),
@@ -312,6 +330,7 @@ internal sealed class Reducers(
                         }
                     }
 
+                    handshake?.Complete(RegistrationOutcome.Applied);
                     var observerGrain = grainFactory.GetGrain<IObserver>(new ObserverKey(registration.Reducer.ReducerId, registration.EventStore, registration.Namespace, registration.Reducer.EventSequenceId));
                     await ClientSubscriptionKeeper.KeepWhileConnected(
                         () => reducerDefinition.IsActive
@@ -337,10 +356,14 @@ internal sealed class Reducers(
                 }
                 catch (OperationCanceledException)
                 {
+                    handshake?.Complete(RegistrationOutcome.Cancelled);
                     clientObserver = ObserverAfterCancellation(clientObserver, revoked, (observerId, connectionId));
                 }
                 catch (Exception ex)
                 {
+                    handshake?.Complete(ex is RpcException { StatusCode: StatusCode.PermissionDenied or StatusCode.InvalidArgument }
+                        ? RegistrationOutcome.Refused
+                        : RegistrationOutcome.Failed);
                     logger.Disengage(observerId, connectionId, ex);
                     context.RecordFailure(ex);
                     observer.OnError(ex);
@@ -359,6 +382,7 @@ internal sealed class Reducers(
 
         register = context.CancellationToken.Register(() =>
         {
+            handshake?.Complete(RegistrationOutcome.Cancelled);
             logger.ObserverStreamDisconnected(observerId, connectionId);
             stateFingerprints.Clear();
             pendingDeliveries.Disconnect(new(ObserverSubscriberResult.Disconnected(), new ExpandoObject()));
@@ -381,27 +405,47 @@ internal sealed class Reducers(
                 if (access == ConnectionAccessOutcome.Unverifiable)
                 {
                     logger.ConnectionOwnershipUnverifiable(registration.ConnectionId);
-                    registrationTcs.TrySetException(new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified.")));
+                    if (registrationTcs.TrySetException(new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified."))))
+                    {
+                        handshake?.Complete(RegistrationOutcome.Failed);
+                    }
+
                     return;
                 }
                 if (access == ConnectionAccessOutcome.Denied)
                 {
                     logger.ConnectionNotAvailableToCaller(registration.ConnectionId);
-                    registrationTcs.TrySetException(new RpcException(new Status(StatusCode.PermissionDenied, "The connection is not available to the caller.")));
+                    if (registrationTcs.TrySetException(new RpcException(new Status(StatusCode.PermissionDenied, "The connection is not available to the caller."))))
+                    {
+                        handshake?.Complete(RegistrationOutcome.Refused);
+                    }
+
                     return;
                 }
 
                 logger.Registering(registration.Reducer.ReducerId, registration.EventStore, registration.Namespace, registration.Reducer.EventSequenceId, registration.ConnectionId);
                 stateFingerprints.Enabled = registration.StateCaching?.Enabled == true;
                 await SystemStoreGuard.CompleteRegistration(context, registration.EventStore, registration.Namespace, StoreAccess.Read | StoreAccess.Manage, registrationTcs, registration);
+                if (registrationTcs.Task.Exception?.InnerException is { } error)
+                {
+                    handshake?.Complete(error is RpcException { StatusCode: StatusCode.PermissionDenied }
+                        ? RegistrationOutcome.Refused
+                        : RegistrationOutcome.Failed);
+                }
             }
             catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
             {
-                registrationTcs.TrySetCanceled(context.CancellationToken);
+                if (registrationTcs.TrySetCanceled(context.CancellationToken))
+                {
+                    handshake?.Complete(RegistrationOutcome.Cancelled);
+                }
             }
             catch (Exception exception)
             {
-                registrationTcs.TrySetException(exception);
+                if (registrationTcs.TrySetException(exception))
+                {
+                    handshake?.Complete(RegistrationOutcome.Failed);
+                }
             }
         }
     }

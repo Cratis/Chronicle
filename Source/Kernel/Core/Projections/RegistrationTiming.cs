@@ -8,10 +8,14 @@ namespace Cratis.Chronicle.Projections;
 /// from a queued one when it times out for the caller.
 /// </summary>
 /// <param name="clock">The <see cref="TimeProvider"/> to measure with.</param>
-sealed class RegistrationTiming(TimeProvider clock)
+/// <param name="collectPhases">Whether entered phases should be measured for telemetry.</param>
+sealed class RegistrationTiming(TimeProvider clock, bool collectPhases = false)
 {
     readonly DateTimeOffset _started = clock.GetUtcNow();
     readonly Dictionary<RegistrationPhase, TimeSpan> _phases = [];
+    readonly List<(RegistrationPhase Phase, TimeSpan Elapsed)>? _enteredPhases = collectPhases ? [] : null;
+    RegistrationPhase? _activePhase;
+    long _phaseStarted;
     DateTimeOffset _lastMark = clock.GetUtcNow();
 
     /// <summary>Gets or sets the number of definitions submitted.</summary>
@@ -38,6 +42,20 @@ sealed class RegistrationTiming(TimeProvider clock)
     /// <summary>Gets the time spent retiring unregistered projections.</summary>
     public TimeSpan Retiring => Phase(RegistrationPhase.Retiring);
 
+    /// <summary>Gets the elapsed times of phases that actually ran.</summary>
+    public IEnumerable<(RegistrationPhase Phase, TimeSpan Elapsed)> EnteredPhases => _enteredPhases ?? [];
+
+    /// <summary>Starts measuring an entered phase separately from the log's mark intervals.</summary>
+    /// <param name="phase">The phase that is starting.</param>
+    public void Enter(RegistrationPhase phase)
+    {
+        if (_enteredPhases is not null)
+        {
+            _activePhase = phase;
+            _phaseStarted = clock.GetTimestamp();
+        }
+    }
+
     /// <summary>
     /// Attributes the time since the previous mark to a phase.
     /// </summary>
@@ -47,12 +65,29 @@ sealed class RegistrationTiming(TimeProvider clock)
         var now = clock.GetUtcNow();
         _phases[phase] = now - _lastMark;
         _lastMark = now;
+        CompleteEnteredPhase();
     }
 
     /// <summary>
     /// Records the total time taken.
     /// </summary>
-    public void Complete() => Total = clock.GetUtcNow() - _started;
+    public void Complete()
+    {
+        Total = clock.GetUtcNow() - _started;
+        CompleteEnteredPhase();
+    }
+
+    void CompleteEnteredPhase()
+    {
+        if (_activePhase is not { } phase)
+        {
+            return;
+        }
+
+        var elapsed = clock.GetElapsedTime(_phaseStarted);
+        _enteredPhases!.Add((phase, elapsed));
+        _activePhase = null;
+    }
 
     TimeSpan Phase(RegistrationPhase phase) => _phases.GetValueOrDefault(phase);
 }
