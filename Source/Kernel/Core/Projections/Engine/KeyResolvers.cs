@@ -11,6 +11,7 @@ using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -23,6 +24,8 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// <param name="futuresMetrics">The futures metrics recorder.</param>
 public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuturesMetrics? futuresMetrics) : IKeyResolvers
 {
+    static readonly TypeFormats _typeFormats = new();
+
     /// <summary>Initializes a new instance of the <see cref="KeyResolvers"/> class without kernel metrics.</summary>
     /// <param name="logger">The logger.</param>
     public KeyResolvers(ILogger<KeyResolvers> logger) : this(logger, null)
@@ -807,7 +810,11 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             parentProjection.ChildrenPropertyPath,
             identifiedByProperty,
             parentIdentifierForFuture,
-            parentKey);
+            parentKey) with
+        {
+            CanonicalParentKey = ProjectionFutureParentKey.Canonical(
+                parentKey, parentProjection.ChildrenPropertyPath, childPropertyPath, projection.TargetReadModelSchema, _typeFormats)
+        };
 
         return new ParentEventResult(null, KeyResolverResult.Deferred(future));
     }
