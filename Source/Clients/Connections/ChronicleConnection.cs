@@ -32,7 +32,6 @@ using DnsClient;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
-using Grpc.Net.Client.Configuration;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc.Client;
 
@@ -1146,24 +1145,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                     DisposeHttpClient = true,
                     MaxReceiveMessageSize = _maxReceiveMessageSize,
                     MaxSendMessageSize = _maxSendMessageSize,
-                    ServiceConfig = new ServiceConfig
-                    {
-                        MethodConfigs =
-                        {
-                            new MethodConfig
-                            {
-                                Names = { MethodName.Default },
-                                RetryPolicy = new RetryPolicy
-                                {
-                                    MaxAttempts = 5,
-                                    InitialBackoff = TimeSpan.FromSeconds(1),
-                                    MaxBackoff = TimeSpan.FromSeconds(10),
-                                    BackoffMultiplier = 1.5,
-                                    RetryableStatusCodes = { StatusCode.Unavailable }
-                                }
-                            }
-                        }
-                    }
+                    ServiceConfig = ChannelServiceConfig.Create()
                 });
 
             _logger.ChannelCreated(DescribeEndpoint(serverAddress));
