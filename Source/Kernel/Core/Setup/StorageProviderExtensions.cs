@@ -3,9 +3,11 @@
 
 using Cratis.Chronicle;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,9 +41,11 @@ public static class StorageProviderExtensions
             context.EnableReloads<ResilientStorageOptions>();
             var options = context.GetOptions<ResilientStorageOptions>();
 
-            // The downgrade floor and observer-key ownership are deterministic refusals; retrying cannot change them.
+            // The downgrade floor, observer-key ownership and namespace fence refusals are deterministic refusals or unknown outcomes; retrying cannot change them.
             options.Retry.ShouldHandle = new PredicateBuilder().Handle<Exception>(exception =>
-                exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition);
+                exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition
+                    and not NamespaceCommitRejected and not NamespaceCommitOutcomeUnknown and not NamespaceIncarnationRequiresReactivation
+                    and not NamespaceCommitNotSupported and not NamespaceClosing and not NamespaceRecoveryRequired);
             builder.AddRetry(options.Retry);
             builder.AddTimeout(options.Timeout);
 

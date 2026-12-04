@@ -27,8 +27,11 @@ public class ResilientGrainStorage(IGrainStorage storage, ResiliencePipelineProv
         await storage.ReadStateAsync(stateName, grainId, grainState)).AsTask());
 
     /// <inheritdoc/>
-    public Task WriteStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState) => Gated(() => _resiliencePipeline.ExecuteAsync(async _ =>
-        await storage.WriteStateAsync(stateName, grainId, grainState)).AsTask());
+    public Task WriteStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState) =>
+        storage is IOwnWriteRetries owner && owner.OwnsWriteRetries(grainId)
+            ? Gated(() => storage.WriteStateAsync(stateName, grainId, grainState))
+            : Gated(() => _resiliencePipeline.ExecuteAsync(async _ =>
+                await storage.WriteStateAsync(stateName, grainId, grainState)).AsTask());
 
     /// <inheritdoc/>
     public Task ClearStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState) => Gated(() => _resiliencePipeline.ExecuteAsync(async _ =>

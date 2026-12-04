@@ -68,6 +68,16 @@ public partial class EventSequence
         }
 
         State.MutationEpoch = State.MutationEpoch.Settled();
-        await WriteStateAsync();
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch (NamespaceCommitRejected)
+        {
+            // The activation is retired or its namespace was never provisioned. The settled epoch stays in memory so this
+            // activation never validates against an odd one; it retires instead of failing to activate.
+            logger.DroppedSnapshotOfRetiredNamespaceActivation(_eventSequenceKey);
+            DeactivateOnIdle();
+        }
     }
 }
