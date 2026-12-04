@@ -25,7 +25,7 @@ public class identical_keep_alive_refusals_are_repeated : given.a_service_with_r
     }
 
     [Fact] void should_log_the_first_refusal_in_each_window() => _warnings.Count.ShouldEqual(2);
-    [Fact] void should_report_the_refusals_it_skipped() => _warnings[1].ShouldContain("2 identical refusals suppressed");
+    [Fact] void should_report_the_refusals_it_skipped() => _warnings[1].ShouldContain("2 refusals suppressed");
 
     sealed class Clock : TimeProvider
     {

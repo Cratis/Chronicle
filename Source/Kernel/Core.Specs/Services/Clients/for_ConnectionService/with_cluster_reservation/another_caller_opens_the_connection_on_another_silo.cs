@@ -16,5 +16,5 @@ public class another_caller_opens_the_connection_on_another_silo : given.a_two_s
 
     [Fact] void should_be_refused() => ((RpcException)_result).StatusCode.ShouldEqual(StatusCode.PermissionDenied);
     [Fact] void should_not_leave_a_claim_on_the_second_silo() => Owns(_ownershipB, "bob").ShouldBeFalse();
-    [Fact] void should_log_why_it_was_refused() => _log.Entries.Single(_ => _.Level == LogLevel.Warning).Message.ShouldContain("bob");
+    [Fact] void should_log_a_fingerprint_of_who_was_refused() => _log.Entries.Single(_ => _.Level == LogLevel.Warning).Message.ShouldContain(RefusalFingerprint.Of("bob"));
 }

@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Clients;
 using Cratis.Chronicle.Services;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.Net.Http.Headers;
@@ -11,56 +10,39 @@ using Microsoft.Net.Http.Headers;
 namespace Cratis.Chronicle.Server.Authentication;
 
 /// <summary>
-/// Logs why a gRPC call was refused by authentication or the authorization policy, then lets the default handler respond as usual.
+/// Logs why a gRPC call was refused by authentication or the authorization policy, then always lets the handler it decorates respond.
 /// </summary>
-internal sealed class RefusedCallLogger : IAuthorizationMiddlewareResultHandler
+/// <remarks>
+/// It reads the reason recorded during validation (see <see cref="RefusedCallCapture"/>); it never authenticates again and never
+/// logs an exception, a header, a token or a raw value from the request.
+/// </remarks>
+/// <param name="logger">The <see cref="ILogger{T}"/>.</param>
+/// <param name="timeProvider">The <see cref="TimeProvider"/>.</param>
+/// <param name="throttle">The <see cref="RefusalLogThrottle"/> shared by everything that logs refusals.</param>
+/// <param name="inner">The handler that produces the response.</param>
+internal sealed class RefusedCallLogger(
+    ILogger<RefusedCallLogger> logger,
+    TimeProvider timeProvider,
+    RefusalLogThrottle throttle,
+    IAuthorizationMiddlewareResultHandler inner) : IAuthorizationMiddlewareResultHandler
 {
-    const string AuthenticationScheme = "MultiScheme";
-    readonly RefusalLogThrottle _throttle = new();
-    readonly ILogger<RefusedCallLogger> _logger;
-    readonly TimeProvider _timeProvider;
-    readonly IAuthorizationMiddlewareResultHandler _inner;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="RefusedCallLogger"/> class.
-    /// </summary>
-    /// <param name="logger">The <see cref="ILogger{T}"/>.</param>
-    /// <param name="timeProvider">The <see cref="TimeProvider"/>.</param>
-    public RefusedCallLogger(ILogger<RefusedCallLogger> logger, TimeProvider timeProvider)
-        : this(logger, timeProvider, new AuthorizationMiddlewareResultHandler())
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="RefusedCallLogger"/> class with the handler that produces the response.
-    /// </summary>
-    /// <param name="logger">The <see cref="ILogger{T}"/>.</param>
-    /// <param name="timeProvider">The <see cref="TimeProvider"/>.</param>
-    /// <param name="inner">The handler that produces the response.</param>
-    internal RefusedCallLogger(ILogger<RefusedCallLogger> logger, TimeProvider timeProvider, IAuthorizationMiddlewareResultHandler inner)
-    {
-        _logger = logger;
-        _timeProvider = timeProvider;
-        _inner = inner;
-    }
-
     /// <inheritdoc/>
-    public async Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult authorizeResult)
+    public Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult authorizeResult)
     {
         try
         {
             if ((authorizeResult.Challenged || authorizeResult.Forbidden) && IsGrpc(context))
             {
-                await Log(context, authorizeResult);
+                Log(context, authorizeResult);
             }
         }
         catch (Exception ex)
         {
-            // Logging why a call was refused must never change the response to it.
-            _logger.FailedToLogRefusal(ex);
+            // Logging why a call was refused must never change the response to it, or keep the handler from running.
+            FailedToLog(ex);
         }
 
-        await _inner.HandleAsync(next, context, policy, authorizeResult);
+        return inner.HandleAsync(next, context, policy, authorizeResult);
     }
 
     static bool IsGrpc(HttpContext context) =>
@@ -74,7 +56,7 @@ internal sealed class RefusedCallLogger : IAuthorizationMiddlewareResultHandler
         return space < 0 ? header : header[..space];
     }
 
-    async Task Log(HttpContext context, PolicyAuthorizationResult authorizeResult)
+    void Log(HttpContext context, PolicyAuthorizationResult authorizeResult)
     {
         string outcome;
         string reason;
@@ -83,21 +65,33 @@ internal sealed class RefusedCallLogger : IAuthorizationMiddlewareResultHandler
         if (authorizeResult.Challenged)
         {
             outcome = "unauthenticated";
-            var result = await context.AuthenticateAsync(AuthenticationScheme);
-            (reason, detail) = RefusedCallReasons.Classify(result, SchemeOf(context));
+            (reason, detail) = RefusedCallCapture.Recorded(context) ?? RefusedCallReasons.Unrecorded(SchemeOf(context));
         }
         else
         {
             outcome = "permission_denied";
             reason = RefusedCallReasons.PolicyForbidden;
             var owner = ConnectionOwner.From(context.User);
-            if (!owner.IsUnidentified) subject = owner.Subject;
+            if (!owner.IsUnidentified) subject = RefusalFingerprint.Of(owner.Subject);
         }
 
-        var rpc = context.Request.Path.Value ?? string.Empty;
-        if (_throttle.ShouldLog($"{rpc}|{outcome}|{reason}", _timeProvider.GetUtcNow(), out var suppressed))
+        var rpc = RefusedCallReasons.RpcName(context.Request.Path.Value);
+        if (throttle.ShouldLog($"{rpc}|{outcome}|{reason}|{detail}", timeProvider.GetUtcNow(), out var suppressed))
         {
-            _logger.CallRefused(rpc, outcome, reason, detail, subject, suppressed);
+            logger.CallRefused(rpc, outcome, reason, detail, subject, suppressed);
+        }
+    }
+
+    void FailedToLog(Exception exception)
+    {
+        try
+        {
+            logger.FailedToLogRefusal(exception.GetType().Name);
+        }
+#pragma warning disable RCS1075 // Not even reporting the failure may keep the response from being sent.
+        catch (Exception)
+#pragma warning restore RCS1075
+        {
         }
     }
 }

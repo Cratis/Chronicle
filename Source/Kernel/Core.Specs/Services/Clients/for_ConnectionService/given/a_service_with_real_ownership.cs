@@ -18,6 +18,8 @@ public class a_service_with_real_ownership : Specification
 {
     protected const string Id = "the-connection";
     protected ConnectionLogger _log = new();
+    private protected RefusalLogThrottle _refusals = new();
+    Func<KernelConnectionService> _newService;
     protected IConnectedClients _connectedClients;
     protected ConnectionOwnership _ownership;
     private protected KernelConnectionService _service;
@@ -51,7 +53,7 @@ public class a_service_with_real_ownership : Specification
         _ownership = new();
         var ownership = new ReleaseSignallingOwnership(_ownership, () => _released.TrySetResult());
         _openConnections = new();
-        _service = new(
+        _newService = () => new(
             grainFactory,
             localSilo,
             new ConnectedClientsQuery(grainFactory, options),
@@ -59,8 +61,12 @@ public class a_service_with_real_ownership : Specification
             ownership,
             new ConnectedClientsVisibility(options, ownership, new Microsoft.AspNetCore.Http.HttpContextAccessor(), AuthenticatedCalls.ApplicationServices()),
             _log,
-            options);
+            options,
+            refusals: _refusals);
+        _service = _newService();
     }
+
+    private protected KernelConnectionService SecondService() => _newService();
 
     protected int Calls(string method) => _connectedClients.ReceivedCalls().Count(call => call.GetMethodInfo().Name == method);
 

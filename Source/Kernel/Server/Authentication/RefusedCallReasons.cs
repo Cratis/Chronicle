@@ -2,19 +2,17 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Net.Sockets;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.IdentityModel.Tokens;
-using OpenIddict.Validation.AspNetCore;
 
 namespace Cratis.Chronicle.Server.Authentication;
 
 /// <summary>
-/// Classifies why a call was refused authentication into a stable reason. Only exception types and error codes are
-/// used, never the token, the header or an exception message.
+/// The stable reasons a call is refused authentication, and how they are told. Only exception types are used, never
+/// the token, a header or an exception message.
 /// </summary>
-#pragma warning disable SA1600 // The reasons are named by their values.
 internal static class RefusedCallReasons
 {
+#pragma warning disable SA1600 // The reasons are named by their values.
     internal const string TokenMissing = "token_missing";
     internal const string UnsupportedCredentials = "unsupported_credentials";
     internal const string TokenExpired = "token_expired";
@@ -24,37 +22,23 @@ internal static class RefusedCallReasons
     internal const string TokenIssuerInvalid = "token_issuer_invalid";
     internal const string AuthorityUnreachable = "authority_unreachable";
     internal const string TokenInvalid = "token_invalid";
-    internal const string TokenNoLongerValid = "token_no_longer_valid";
     internal const string TokenRejected = "token_rejected";
-    internal const string ValidationError = "validation_error";
     internal const string PolicyForbidden = "policy_forbidden";
-
 #pragma warning restore SA1600
 
     /// <summary>
-    /// Classifies the failed authentication of a call.
+    /// The rpc name logged when the request path is not a gRPC method name.
     /// </summary>
-    /// <param name="result">The <see cref="AuthenticateResult"/>.</param>
-    /// <param name="authorizationScheme">The scheme of the Authorization header, or null when there is none.</param>
-    /// <returns>The reason, and a detail that is an exception type or an error code.</returns>
-    internal static (string Reason, string Detail) Classify(AuthenticateResult result, string? authorizationScheme)
+    internal const string UnknownRpc = "unknown";
+
+    /// <summary>
+    /// Classifies a failed token validation by the type of the exception.
+    /// </summary>
+    /// <param name="failure">The <see cref="Exception"/> the validation failed with.</param>
+    /// <returns>The reason, and the type of the exception that decided it.</returns>
+    internal static (string Reason, string Detail) Classify(Exception failure)
     {
-        if (authorizationScheme is null) return (TokenMissing, string.Empty);
-        if (!authorizationScheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase)) return (UnsupportedCredentials, string.Empty);
-        if (result.None) return (TokenMissing, string.Empty);
-
-        if (result.Properties?.Items.TryGetValue(OpenIddictValidationAspNetCoreConstants.Properties.ErrorUri, out var errorUri) == true
-            && ErrorIdOf(errorUri) is { } id)
-        {
-            return (id switch
-            {
-                "ID2019" => TokenNoLongerValid,
-                "ID2004" => TokenInvalid,
-                _ => TokenRejected
-            }, id);
-        }
-
-        for (var exception = result.Failure; exception is not null; exception = exception.InnerException)
+        for (var exception = (Exception?)failure; exception is not null; exception = exception.InnerException)
         {
             var reason = exception switch
             {
@@ -66,17 +50,45 @@ internal static class RefusedCallReasons
                 HttpRequestException or IOException or SocketException => AuthorityUnreachable,
                 _ => null
             };
-            if (reason is not null) return (reason, exception.GetType().FullName ?? string.Empty);
+            if (reason is not null) return (reason, exception.GetType().Name);
         }
 
-        return result.Failure is SecurityTokenException
-            ? (TokenInvalid, result.Failure.GetType().FullName ?? string.Empty)
-            : (ValidationError, result.Failure?.GetType().FullName ?? string.Empty);
+        return (failure is SecurityTokenException ? TokenInvalid : TokenRejected, failure.GetType().Name);
     }
 
-    static string? ErrorIdOf(string? errorUri)
+    /// <summary>
+    /// Tells why a call was refused when no validation step recorded a reason.
+    /// </summary>
+    /// <param name="authorizationScheme">The scheme of the Authorization header, or null when there is none.</param>
+    /// <returns>The reason, and a detail.</returns>
+    internal static (string Reason, string Detail) Unrecorded(string? authorizationScheme)
     {
-        var id = errorUri?[(errorUri.LastIndexOf('/') + 1)..];
-        return id is { Length: 6 } && id.StartsWith("ID", StringComparison.Ordinal) && id[2..].All(char.IsAsciiDigit) ? id : null;
+        if (authorizationScheme is null) return (TokenMissing, string.Empty);
+        if (!authorizationScheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase)) return (UnsupportedCredentials, string.Empty);
+
+        // The token was presented and refused by a step that records no reason. The authority is OpenIddict, which reports
+        // an expired token and a revoked or unknown one with the same error, so this is deliberately neutral.
+        return (TokenRejected, "unrecorded");
     }
+
+    /// <summary>
+    /// Gets the canonical gRPC method name of a request path.
+    /// </summary>
+    /// <param name="path">The request path, such as /Cratis.Chronicle.Contracts.Clients.ConnectionService/Connect.</param>
+    /// <returns>The service and method, such as ConnectionService/Connect, or <see cref="UnknownRpc"/> when the path is not one. The raw path is never returned.</returns>
+    internal static string RpcName(string? path)
+    {
+        var segments = path?.Split('/');
+        if (!IsMethodPath(segments))
+        {
+            return UnknownRpc;
+        }
+
+        return $"{segments![1][(segments[1].LastIndexOf('.') + 1)..]}/{segments[2]}";
+    }
+
+    static bool IsMethodPath(string[]? segments) =>
+        segments is { Length: 3 } && segments[0].Length == 0 && IsName(segments[1]) && IsName(segments[2]) && !segments[2].Contains('.', StringComparison.Ordinal);
+
+    static bool IsName(string value) => value.Length is > 0 and <= 128 && value.All(_ => char.IsAsciiLetterOrDigit(_) || _ is '.' or '_');
 }

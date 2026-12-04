@@ -147,7 +147,7 @@ Use [Connection strings](/chronicle/connection-strings/) to correct the client a
 
 ### The kernel refused a connection or keep-alive
 
-When the kernel refuses a client's connect handshake or keep-alive, it writes one warning that names a reason. Identical refusals are logged once a minute; the entry says how many were skipped. The entry never contains the token or any header, only the connection id and the caller's subject or client id.
+When the kernel refuses a client's connect handshake or keep-alive, it writes one warning that names a reason. Identical refusals are logged once a minute, and the kernel logs a bounded number of refusals per minute overall; the entry says how many refusals were suppressed since the last one. The entry never contains the token, a header, an exception message or the raw request path: it names the gRPC method, and shows only short fingerprints of the connection id and of the caller's subject, which let you correlate entries without revealing either.
 
 | Reason | What to check |
 | --- | --- |
@@ -158,7 +158,8 @@ When the kernel refuses a client's connect handshake or keep-alive, it writes on
 | `token_signature_invalid` | The token was not signed by a key the kernel trusts. Check the configured authority. |
 | `token_audience_invalid`, `token_issuer_invalid` | The token was issued for another audience or by another issuer than the kernel expects. |
 | `authority_unreachable` | The kernel could not reach the authority that validates tokens. |
-| `token_no_longer_valid`, `token_invalid`, `token_rejected` | The built-in authority no longer accepts the token. It may be expired, revoked or unknown. The entry names the error code. |
+| `token_invalid` | The token failed validation in a way that is not one of the above. |
+| `token_rejected` | The token was presented and refused, but the validation step that refused it records no more specific reason. With the built-in authority, a revoked, unknown or wrong-audience token ends up here. |
 | `policy_forbidden` | The caller is authenticated but not allowed to call the operation. |
 | `unidentified_caller` | The token has neither a subject nor a client id. |
 | `missing_connection_id` | The keep-alive carried no connection id. |

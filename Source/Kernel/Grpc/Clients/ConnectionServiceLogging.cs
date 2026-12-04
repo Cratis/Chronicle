@@ -35,11 +35,11 @@ internal static partial class ConnectionServiceLogMessages
     [LoggerMessage(LogLevel.Information, "The registry of connected clients no longer knows connection {ConnectionId}, which is still open. Registering it again")]
     internal static partial void RegisteringClientAgain(this ILogger<ConnectionService> logger, string connectionId);
 
-    [LoggerMessage(LogLevel.Warning, "Refused the connect handshake for connection {ConnectionId} from {Subject}: {Reason} ({Suppressed} identical refusals suppressed since the last entry)")]
-    internal static partial void HandshakeRefused(this ILogger<ConnectionService> logger, string connectionId, string subject, string reason, int suppressed);
+    [LoggerMessage(LogLevel.Warning, "Refused the connect handshake for connection {ConnectionFingerprint} from {SubjectFingerprint}: {Reason} ({Suppressed} refusals suppressed since the last entry)")]
+    internal static partial void HandshakeRefused(this ILogger<ConnectionService> logger, string connectionFingerprint, string subjectFingerprint, string reason, int suppressed);
 
-    [LoggerMessage(LogLevel.Warning, "Refused a keep-alive for connection {ConnectionId} from {Subject}: {Reason} ({Suppressed} identical refusals suppressed since the last entry)")]
-    internal static partial void KeepAliveRefused(this ILogger<ConnectionService> logger, string connectionId, string subject, string reason, int suppressed);
+    [LoggerMessage(LogLevel.Warning, "Refused a keep-alive for connection {ConnectionFingerprint} from {SubjectFingerprint}: {Reason} ({Suppressed} refusals suppressed since the last entry)")]
+    internal static partial void KeepAliveRefused(this ILogger<ConnectionService> logger, string connectionFingerprint, string subjectFingerprint, string reason, int suppressed);
 
     [LoggerMessage(LogLevel.Warning, "Could not check that connection {ConnectionId} is still registered. Retrying at the next keep-alive")]
     internal static partial void FailedToKeepClientRegistered(this ILogger<ConnectionService> logger, string connectionId, Exception exception);

@@ -31,6 +31,7 @@ namespace Cratis.Chronicle.Services.Clients;
 /// <param name="logger"><see cref="ILogger"/> for logging.</param>
 /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
 /// <param name="kernelLoad">The <see cref="IKernelLoad"/> telling how busy this silo is, reported on every keep-alive.</param>
+/// <param name="refusals">The <see cref="RefusalLogThrottle"/> shared by every call, as the service is activated for each call.</param>
 internal sealed class ConnectionService(
     IGrainFactory grainFactory,
     ILocalSiloDetails localSiloDetails,
@@ -40,7 +41,8 @@ internal sealed class ConnectionService(
     IConnectedClientsVisibility visibility,
     ILogger<ConnectionService> logger,
     IOptions<ChronicleOptions> options,
-    IKernelLoad? kernelLoad = null) : IConnectionService
+    IKernelLoad? kernelLoad = null,
+    RefusalLogThrottle? refusals = null) : IConnectionService
 {
     /// <summary>
     /// How many keep-alive intervals a reservation lease lasts without being renewed. The holder renews it every
@@ -52,7 +54,7 @@ internal sealed class ConnectionService(
     static readonly Status _notAvailableToCaller = new(StatusCode.PermissionDenied, "The connection is not available to the caller.");
     static readonly Lazy<string> _schemaDefinition = new(GenerateSchema);
     static readonly Lazy<WireContract> _wireContract = new(() => WireContractReader.Read(Contracts.WireContractDescriptorSet.Bytes));
-    readonly RefusalLogThrottle _refusals = new();
+    readonly RefusalLogThrottle _refusals = refusals ?? new();
     readonly TimeSpan _keepAliveInterval = TimeSpan.FromSeconds(options.Value.ConnectedClients.KeepAliveIntervalSeconds);
 
     /// <summary>
@@ -392,8 +394,8 @@ internal sealed class ConnectionService(
     }
 
     /// <summary>
-    /// Logs a refused handshake or keep-alive, once per window for identical refusals. Only the subject or client identifier
-    /// of the caller is logged, never the token or any other claim.
+    /// Logs a refused handshake or keep-alive, once per window for identical refusals. Only fingerprints of the connection id and
+    /// of the subject or client identifier of the caller are logged, never the token or any other claim.
     /// </summary>
     /// <param name="operation">The name of the refused operation.</param>
     /// <param name="connectionId">The connection identifier.</param>
@@ -406,7 +408,9 @@ internal sealed class ConnectionService(
             return;
         }
 
-        var subject = owner.IsUnidentified || string.IsNullOrEmpty(owner.Subject) ? "<unidentified>" : owner.Subject;
+        // The connection id and the subject are chosen by the caller, so only a fingerprint of either is logged.
+        var subject = owner.IsUnidentified || string.IsNullOrEmpty(owner.Subject) ? "<unidentified>" : RefusalFingerprint.Of(owner.Subject);
+        connectionId = RefusalFingerprint.Of(connectionId);
         if (operation == nameof(ConnectionKeepAlive))
         {
             logger.KeepAliveRefused(connectionId, subject, reason.ToLogValue(), suppressed);
