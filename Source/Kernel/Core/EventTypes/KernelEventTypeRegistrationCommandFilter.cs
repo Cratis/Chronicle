@@ -5,8 +5,8 @@ using Cratis.Arc.Commands;
 using Cratis.Arc.Validation;
 using Cratis.Chronicle.Sequences;
 using Cratis.DependencyInjection;
-using Registration = Cratis.Chronicle.Contracts.Events.EventTypeRegistration;
 using Owner = Cratis.Chronicle.Contracts.Events.EventTypeOwner;
+using Registration = Cratis.Chronicle.Contracts.Events.EventTypeRegistration;
 
 namespace Cratis.Chronicle.EventTypes;
 

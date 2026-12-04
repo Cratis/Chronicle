@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Sequences;
 using Cratis.Chronicle.Storage.Imports;
+using AppendedEvent = Cratis.Chronicle.Concepts.Events.AppendedEvent;
 
 namespace Cratis.Chronicle.Imports;
 
@@ -40,17 +41,17 @@ public class ImportCommitWork(
     readonly Func<int, TimeSpan> _retryDelay = retryDelay ?? (attempt => TimeSpan.FromMilliseconds(Math.Min(10_000, 500 * attempt)));
     readonly int _commitChunkSize = Math.Max(1, commitChunkSize);
 
-    /// <summary>
-    /// Recovers durable events that must not be sent back through the append path.
-    /// </summary>
-    internal Func<EventSequenceId, EventSequenceNumber, HashSet<long>, CancellationToken, Task<Dictionary<long, AppendedEvent>>>? Recover { get; init; }
-
     enum ValidationPass
     {
         Completed = 0,
         Restart = 1,
         WaitForRoom = 2
     }
+
+    /// <summary>
+    /// Recovers durable events that must not be sent back through the append path.
+    /// </summary>
+    internal Func<EventSequenceId, EventSequenceNumber, HashSet<long>, CancellationToken, Task<Dictionary<long, AppendedEvent>>>? Recover { get; init; }
 
     /// <summary>
     /// Runs the work from wherever the import stands.
@@ -118,6 +119,16 @@ public class ImportCommitWork(
         var next = appended.Max() + 1;
         return next > searchFrom.Value ? new EventSequenceNumber(next) : searchFrom;
     }
+
+    static ImportEventOutcome RecoveredOrRejected(ImportEventToAppend @event, Dictionary<long, AppendedEvent> recovered) =>
+        recovered.TryGetValue(@event.Index, out var stored)
+            ? new(@event.Index, @event.Event.EventType, ImportEventOutcomeKind.Appended, stored.Context.SequenceNumber, [])
+            : new(@event.Index, @event.Event.EventType, ImportEventOutcomeKind.Rejected, EventSequenceNumber.Unavailable, [SystemSequenceAppendRules.Refusal]);
+
+    static ImportEventToAppend[] RefusedEvents(ImportRecord record, IReadOnlyList<ImportEventToAppend> slice) =>
+        SystemSequenceAppendRules.IsSystem(record.EventSequenceId)
+            ? slice.Where(_ => SystemSequenceAppendRules.IsServerOwned(_.Event.EventType.Id.Value)).ToArray()
+            : [];
 
     async Task<List<ImportRejection>> Validate(ImportRecord record, IEventSequence sequence, CancellationToken cancellationToken)
     {
@@ -290,16 +301,6 @@ public class ImportCommitWork(
 
     Task<Dictionary<long, AppendedEvent>> RecoverRefusedEvents(EventSequenceId sequence, EventSequenceNumber searchFrom, HashSet<long> indexes, CancellationToken cancellationToken) =>
         (Recover ?? throw new InvalidOperationException("Import recovery is required for the system event sequence."))(sequence, searchFrom, indexes, cancellationToken);
-
-    static ImportEventOutcome RecoveredOrRejected(ImportEventToAppend @event, Dictionary<long, AppendedEvent> recovered) =>
-        recovered.TryGetValue(@event.Index, out var stored)
-            ? new(@event.Index, @event.Event.EventType, ImportEventOutcomeKind.Appended, stored.Context.SequenceNumber, [])
-            : new(@event.Index, @event.Event.EventType, ImportEventOutcomeKind.Rejected, EventSequenceNumber.Unavailable, [SystemSequenceAppendRules.Refusal]);
-
-    static ImportEventToAppend[] RefusedEvents(ImportRecord record, IReadOnlyList<ImportEventToAppend> slice) =>
-        SystemSequenceAppendRules.IsSystem(record.EventSequenceId)
-            ? slice.Where(_ => SystemSequenceAppendRules.IsServerOwned(_.Event.EventType.Id.Value)).ToArray()
-            : [];
 
     async Task<IReadOnlyList<IReadOnlyList<ImportEventToAppend>>> Slices(int chunkIndex)
     {

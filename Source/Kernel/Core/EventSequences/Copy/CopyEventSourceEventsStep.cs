@@ -98,35 +98,6 @@ public class CopyEventSourceEventsStep(
         }
     }
 
-    async Task Copy(IEventCursor? cursor, CopyWork work, CancellationToken cancellationToken)
-    {
-        if (cursor is null)
-        {
-            return;
-        }
-
-        var batch = new List<(EventToAppend Event, IdempotencyKey Key)>();
-        while (await cursor.MoveNext())
-        {
-            foreach (var @event in cursor.Current)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                batch.Add(await ToCopy(@event, work.State, work.Key, work.Content, cancellationToken));
-                if (batch.Count >= BatchSize)
-                {
-                    await Append(work.Sequence, batch, work.Causation, work.State);
-                    batch.Clear();
-                }
-            }
-        }
-
-        if (batch.Count > 0)
-        {
-            await Append(work.Sequence, batch, work.Causation, work.State);
-        }
-    }
-
     static async Task<IEventCursor?> OpenCopyCursor(
         IEventSequenceStorage source,
         CopyEventSourceEventsStepState state,
@@ -159,6 +130,35 @@ public class CopyEventSourceEventsStep(
             {
                 throw new InvalidOperationException(SystemSequenceAppendRules.Refusal);
             }
+        }
+    }
+
+    async Task Copy(IEventCursor? cursor, CopyWork work, CancellationToken cancellationToken)
+    {
+        if (cursor is null)
+        {
+            return;
+        }
+
+        var batch = new List<(EventToAppend Event, IdempotencyKey Key)>();
+        while (await cursor.MoveNext())
+        {
+            foreach (var @event in cursor.Current)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                batch.Add(await ToCopy(@event, work.State, work.Key, work.Content, cancellationToken));
+                if (batch.Count >= BatchSize)
+                {
+                    await Append(work.Sequence, batch, work.Causation, work.State);
+                    batch.Clear();
+                }
+            }
+        }
+
+        if (batch.Count > 0)
+        {
+            await Append(work.Sequence, batch, work.Causation, work.State);
         }
     }
 

@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Sequences;
 [Singleton]
 public class SystemSequenceAppendCommandFilter : ICommandFilter
 {
-    static readonly IReadOnlyDictionary<Type, Func<object, AppendTarget>> _targets = new Dictionary<Type, Func<object, AppendTarget>>
+    static readonly Dictionary<Type, Func<object, AppendTarget>> _targets = new Dictionary<Type, Func<object, AppendTarget>>
     {
         [typeof(Append)] = Bind<Append>(command => Single(command.EventSequenceId, command.EventType)),
         [typeof(AppendWithNamedTags)] = Bind<AppendWithNamedTags>(command => Single(command.EventSequenceId, command.EventType)),
