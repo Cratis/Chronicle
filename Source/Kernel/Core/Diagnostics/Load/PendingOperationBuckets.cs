@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.InteropServices;
+
 namespace Cratis.Chronicle.Diagnostics.Load;
 
 /// <summary>
@@ -45,17 +47,6 @@ internal sealed class PendingOperationBuckets(TimeProvider timeProvider)
         }
     }
 
-    void ExportKey(List<Sample> samples, KernelLoad.Key key, Dictionary<Operation, Bucket> buckets, Dictionary<Operation, int> counts, long now)
-    {
-        UpdateExisting(buckets, counts, now);
-        AdmitNew(buckets, counts, now);
-        RecordSamples(samples, key, buckets, counts);
-        if (buckets.Count == 0)
-        {
-            _exported.Remove(key);
-        }
-    }
-
     static void AdmitNew(Dictionary<Operation, Bucket> buckets, Dictionary<Operation, int> counts, long now)
     {
         foreach (var (operation, count) in counts.OrderByDescending(_ => _.Value)
@@ -95,6 +86,17 @@ internal sealed class PendingOperationBuckets(TimeProvider timeProvider)
         }
     }
 
+    void ExportKey(List<Sample> samples, KernelLoad.Key key, Dictionary<Operation, Bucket> buckets, Dictionary<Operation, int> counts, long now)
+    {
+        UpdateExisting(buckets, counts, now);
+        AdmitNew(buckets, counts, now);
+        RecordSamples(samples, key, buckets, counts);
+        if (buckets.Count == 0)
+        {
+            _exported.Remove(key);
+        }
+    }
+
     void UpdateExisting(Dictionary<Operation, Bucket> buckets, Dictionary<Operation, int> counts, long now)
     {
         foreach (var (operation, bucket) in buckets.ToArray())
@@ -114,9 +116,21 @@ internal sealed class PendingOperationBuckets(TimeProvider timeProvider)
         }
     }
 
+    /// <summary>
+    /// Identifies a pending operation by the method called and the caller.
+    /// </summary>
+    /// <param name="Method">The method being called.</param>
+    /// <param name="Caller">The source of the call.</param>
     internal readonly record struct Operation(string Method, string Caller);
 
+    /// <summary>
+    /// Represents one exported pending-operation count.
+    /// </summary>
+    /// <param name="Key">The grain type and event store.</param>
+    /// <param name="Operation">The operation being counted.</param>
+    /// <param name="Count">The number of pending calls.</param>
     internal readonly record struct Sample(KernelLoad.Key Key, Operation Operation, int Count);
 
+    [StructLayout(LayoutKind.Auto)]
     readonly record struct Bucket(long LastSeen, long? IdleSince);
 }

@@ -162,6 +162,30 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
         ? [new(WellKnownTelemetryAttributes.GrainType, load.GrainType)]
         : [new(WellKnownTelemetryAttributes.GrainType, load.GrainType), new(WellKnownTelemetryAttributes.EventStoreName, load.EventStore)];
 
+    static Dictionary<Key, Dictionary<PendingOperationBuckets.Operation, int>> FoldPendingByOperation(ICollection<PendingEntry> entries, bool forPendingGauge)
+    {
+        var groups = new Dictionary<Key, Dictionary<PendingOperationBuckets.Operation, int>>();
+        foreach (var entry in entries)
+        {
+            var key = forPendingGauge ? entry.GaugeKey : entry.Key;
+            if (!groups.TryGetValue(key, out var counts))
+            {
+                counts = [];
+                groups.Add(key, counts);
+            }
+
+            counts[entry.Operation] = counts.GetValueOrDefault(entry.Operation) + 1;
+        }
+
+        return groups;
+    }
+
+    static string MostPending(Dictionary<PendingOperationBuckets.Operation, int>? counts) => counts is null
+        ? string.Empty
+        : "; most: " + string.Join(", ", counts.OrderByDescending(_ => _.Value)
+            .ThenBy(_ => _.Key.Method, StringComparer.Ordinal).ThenBy(_ => _.Key.Caller, StringComparer.Ordinal)
+            .Take(3).Select(_ => $"{_.Key.Method} from {_.Key.Caller} {_.Value}"));
+
     void RegisterInstruments(Meter? meter)
     {
         if (meter is null)
@@ -258,29 +282,6 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
 
         return pending;
     }
-
-    static Dictionary<Key, Dictionary<PendingOperationBuckets.Operation, int>> FoldPendingByOperation(ICollection<PendingEntry> entries, bool forPendingGauge)
-    {
-        var groups = new Dictionary<Key, Dictionary<PendingOperationBuckets.Operation, int>>();
-        foreach (var entry in entries)
-        {
-            var key = forPendingGauge ? entry.GaugeKey : entry.Key;
-            if (!groups.TryGetValue(key, out var counts))
-            {
-                counts = [];
-                groups.Add(key, counts);
-            }
-
-            counts[entry.Operation] = counts.GetValueOrDefault(entry.Operation) + 1;
-        }
-
-        return groups;
-    }
-
-    static string MostPending(Dictionary<PendingOperationBuckets.Operation, int>? counts) => counts is null ? string.Empty :
-        "; most: " + string.Join(", ", counts.OrderByDescending(_ => _.Value)
-            .ThenBy(_ => _.Key.Method, StringComparer.Ordinal).ThenBy(_ => _.Key.Caller, StringComparer.Ordinal)
-            .Take(3).Select(_ => $"{_.Key.Method} from {_.Key.Caller} {_.Value}"));
 
     void Evaluate()
     {
@@ -393,6 +394,11 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
         }
     }
 
+    /// <summary>
+    /// Identifies a load group by grain type and event store.
+    /// </summary>
+    /// <param name="GrainType">The grain type.</param>
+    /// <param name="EventStore">The event store name, if known.</param>
     internal readonly record struct Key(string GrainType, string EventStore);
 
     readonly record struct LoadSnapshot(GrainLoad Load, PendingCallSubject? Subject);
