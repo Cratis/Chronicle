@@ -18,8 +18,11 @@ public class a_kernel_load_with_pending_operations : Specification
     {
         _meter = new Meter(nameof(a_kernel_load_with_pending_operations));
         _time = new ManualTimeProvider();
-        _load = new KernelLoad(Options.Create(new ChronicleOptions { Overload = new() { MaxPendingCalls = 3 } }),
-            NullLogger<KernelLoad>.Instance, _meter, _time);
+        _load = new KernelLoad(
+            Options.Create(new ChronicleOptions { Overload = new() { MaxPendingCalls = 3 } }),
+            NullLogger<KernelLoad>.Instance,
+            _meter,
+            _time);
     }
 
     void Destroy() => _meter.Dispose();

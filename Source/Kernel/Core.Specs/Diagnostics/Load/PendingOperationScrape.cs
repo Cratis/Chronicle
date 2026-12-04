@@ -21,8 +21,11 @@ internal static class PendingOperationScrape
         listener.SetMeasurementEventCallback<int>((_, count, tags, _) =>
         {
             var values = tags.ToArray().ToDictionary(_ => _.Key, _ => _.Value as string);
-            samples.Add(new(values[WellKnownTelemetryAttributes.GrainMethod]!, values[WellKnownTelemetryAttributes.GrainCaller]!,
-                values.GetValueOrDefault(WellKnownTelemetryAttributes.EventStoreName), count));
+            samples.Add(new(
+                values[WellKnownTelemetryAttributes.GrainMethod]!,
+                values[WellKnownTelemetryAttributes.GrainCaller]!,
+                values.GetValueOrDefault(WellKnownTelemetryAttributes.EventStoreName),
+                count));
         });
         listener.Start();
         listener.RecordObservableInstruments();
