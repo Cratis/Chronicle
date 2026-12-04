@@ -944,7 +944,14 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     {
         try
         {
-            await TokenRequests.WaitWithin(_tokenProvider.GetAccessToken, budget, _timeProvider, _cancellationToken);
+            // A provider may block synchronously before it returns its task. Ask it from the thread pool so the endpoint
+            // budget bounds that too, and the connect lock is never held by a provider that does not answer.
+            await TokenRequests.WaitWithin(
+                token => Task.Run(() => _tokenProvider.GetAccessToken(token), token),
+                budget,
+                _timeProvider,
+                _cancellationToken,
+                AllowToStart);
             return true;
         }
         catch (Exception ex) when (!_cancellationToken.IsCancellationRequested)

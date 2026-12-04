@@ -15,12 +15,14 @@ static class TokenRequests
     /// <param name="timeout">The maximum wait.</param>
     /// <param name="timeProvider">The clock for the timeout.</param>
     /// <param name="cancellationToken">Cancellation of the caller's wait.</param>
+    /// <param name="allowToStart">Optional real-time grace for a request just moved off the caller's thread, given before the timeout is armed.</param>
     /// <returns>The token, if available.</returns>
     internal static async Task<string?> WaitWithin(
         Func<CancellationToken, Task<string?>> operation,
         TimeSpan timeout,
         TimeProvider timeProvider,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<Task, Task>? allowToStart = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var cancellation = new CancellationTokenSource();
@@ -28,6 +30,11 @@ static class TokenRequests
         try
         {
             request = operation(cancellation.Token);
+            if (allowToStart is not null)
+            {
+                await allowToStart(request).ConfigureAwait(false);
+            }
+
             return request.IsCompleted
                 ? await request.ConfigureAwait(false)
                 : await request.WaitAsync(timeout > TimeSpan.Zero ? timeout : TimeSpan.Zero, timeProvider, cancellationToken).ConfigureAwait(false);
