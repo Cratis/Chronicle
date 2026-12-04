@@ -78,7 +78,7 @@ The catalog covers the following scopes. Names below are unprefixed examples; a 
 | --- | --- | --- |
 | Cluster (`chronicle`) | `event-stores` | Discovery only; document identity index |
 | Event store (`orders+es`) | `namespaces`, `constraints` | Namespace discovery and current constraint definitions; document identity indexes |
-| Event store (`orders+es`) | `occurrences` | Trigger/state and schedule/state |
+| Event store (`orders+es`) | `occurrences` | Trigger/state, schedule/state, and owner/state (`owner-state`) for expiring a disconnected worker's leases |
 | Namespace (`orders+es+Default`) | `event-sequences` | Discovery only; document identity index |
 | Namespace | `event-log`, `system`, `outbox`, registered custom sequences | Event lookup/history, publication identity, subject |
 | Namespace | `effect-receipts`, `<sequence>+closed_streams` | Occurrence lookup and closed scope/owner |
@@ -86,7 +86,7 @@ The catalog covers the following scopes. Names below are unprefixed examples; a 
 | Namespace | `alert-incidents`, `failed-partitions`, `in-flight-events` | Alert browsing, observer and partition lookups |
 | Namespace | `observer-handled-counts` | Observer lookup (`observer-id`) |
 | Namespace | `observer-definition-change-progress`, `observer-definition-change-continuations`, `observer-definition-change-restart-plans`, `observer-definition-change-inventory` | Observer/revision/identity lookups |
-| Namespace | `occurrences`, `encryption-keys` | Occurrence delivery and encryption identifier/revision |
+| Namespace | `occurrences`, `encryption-keys` | Occurrence delivery (including `owner-state`) and encryption identifier/revision |
 | Prefix-derived namespace on the jobs server | `jobs`, `job-steps`, `failed-job-steps`, `job-step-plans` | Status, type, creation order, job identity, plan incarnation, step order |
 | Reserved global encryption scope | `encryption-keys` | Encryption identifier/revision |
 
