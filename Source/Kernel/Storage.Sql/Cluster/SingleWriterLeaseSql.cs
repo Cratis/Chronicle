@@ -18,7 +18,9 @@ namespace Cratis.Chronicle.Storage.Sql.Cluster;
 /// </summary>
 internal sealed class SingleWriterLeaseSql
 {
-    // Keep only the most recent target; a reconfiguration must resolve its own default schema.
+    /// <summary>
+    /// Caches only the most recent target, so a reconfiguration resolves its own default schema.
+    /// </summary>
     volatile ResolvedSchema? _resolvedSchema;
 
     /// <summary>
@@ -98,6 +100,33 @@ internal sealed class SingleWriterLeaseSql
         _ => ("strftime('%Y-%m-%d %H:%M:%f', 'now')", "strftime('%Y-%m-%d %H:%M:%f', 'now', {6})")
     };
 
+    static string? GetCandidateConnectionString(ClusterDbContext context)
+    {
+        // An externally supplied connection or a connection interceptor can choose a principal at open time.
+        var options = context.GetService<IDbContextOptions>();
+        if (RelationalOptionsExtension.Extract(options).Connection is not null) return null;
+        if (options.FindExtension<CoreOptionsExtension>()?.Interceptors?.OfType<IDbConnectionInterceptor>().Any() == true) return null;
+
+        return context.Database.GetConnectionString();
+    }
+
+    static bool HasFixedDatabaseAndUser(ClusterDbContext context, string connectionString)
+    {
+        if (context.Database.IsNpgsql())
+        {
+            var target = new NpgsqlConnectionStringBuilder(connectionString);
+            return !string.IsNullOrEmpty(target.Database) && !string.IsNullOrEmpty(target.Username);
+        }
+
+        if (context.Database.IsSqlServer())
+        {
+            var target = new SqlConnectionStringBuilder(connectionString);
+            return !target.IntegratedSecurity && !string.IsNullOrEmpty(target.InitialCatalog) && !string.IsNullOrEmpty(target.UserID);
+        }
+
+        return false;
+    }
+
     async Task<string> Table(ClusterDbContext context, CancellationToken cancellationToken)
     {
         var entity = context.Model.FindEntityType(typeof(SingleWriterLeaseRow))!;
@@ -124,33 +153,6 @@ internal sealed class SingleWriterLeaseSql
         }
 
         return schema;
-    }
-
-    static string? GetCandidateConnectionString(ClusterDbContext context)
-    {
-        // An externally supplied connection or a connection interceptor can choose a principal at open time.
-        var options = context.GetService<IDbContextOptions>();
-        if (RelationalOptionsExtension.Extract(options).Connection is not null) return null;
-        if (options.FindExtension<CoreOptionsExtension>()?.Interceptors?.OfType<IDbConnectionInterceptor>().Any() == true) return null;
-
-        return context.Database.GetConnectionString();
-    }
-
-    static bool HasFixedDatabaseAndUser(ClusterDbContext context, string connectionString)
-    {
-        if (context.Database.IsNpgsql())
-        {
-            var target = new NpgsqlConnectionStringBuilder(connectionString);
-            return !string.IsNullOrEmpty(target.Database) && !string.IsNullOrEmpty(target.Username);
-        }
-
-        if (context.Database.IsSqlServer())
-        {
-            var target = new SqlConnectionStringBuilder(connectionString);
-            return !target.IntegratedSecurity && !string.IsNullOrEmpty(target.InitialCatalog) && !string.IsNullOrEmpty(target.UserID);
-        }
-
-        return false;
     }
 
     sealed class ResolvedSchema(string? provider, string connectionString, string name)
