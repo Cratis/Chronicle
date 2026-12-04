@@ -11,11 +11,11 @@ public class and_the_target_generation_is_missing : given.a_subscriber_with_even
 {
     ObserverSubscriberResult _result = null!;
 
-    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.GetAll().Returns([
+    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(
         new EventStoreSubscriptionDefinition("subscription", "Admin", [new EventType("event-type-1", 2)])
         {
             GenerationDelivery = EventGenerationDelivery.Pinned
-        }]);
+        });
 
     async Task Because() => _result = await Forward();
 

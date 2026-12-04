@@ -48,4 +48,12 @@ public static class EventStoreSubscriptionObserverIds
         targetEventStore = new EventStoreName(value[(index + Separator.Length)..]);
         return true;
     }
+
+    internal static EventStoreSubscriptionId? GetSubscriptionId(ObserverId observerId, EventStoreName targetEventStore)
+    {
+        var suffix = $"{Separator}{targetEventStore.Value}";
+        return observerId.Value.EndsWith(suffix, StringComparison.Ordinal)
+            ? new EventStoreSubscriptionId(observerId.Value[..^suffix.Length])
+            : null;
+    }
 }
