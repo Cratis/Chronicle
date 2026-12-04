@@ -75,6 +75,8 @@ public class when_preserving_the_default_metric_metadata : Specification
 
     [Fact] void should_preserve_every_legacy_instrument() => LegacyTelemetryNames.Metrics.Values.SelectMany(_ => _).OrderBy(_ => _.Name).ShouldEqual(_expected.OrderBy(_ => _.Name));
 
+    [Fact] void should_publish_pending_calls_by_operation_under_its_convention_name() => LegacyTelemetryNames.ConventionOnlyMetrics.Contains(WellKnownMetricNames.GrainCallsPendingByOperation).ShouldBeTrue();
+
     [Fact]
     void should_preserve_every_legacy_dimension_key() => LegacyTelemetryNames.MetricAttributeKeys.OrderBy(_ => _.Key).ShouldEqual(new Dictionary<string, string>
     {

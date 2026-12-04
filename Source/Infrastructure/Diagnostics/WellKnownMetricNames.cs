@@ -512,6 +512,12 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="GrainCallsPending"/>.</summary>
     public const string GrainCallsPendingUnit = "{call}";
 
+    /// <summary>Number of unanswered grain calls by grain type, event store, method and caller.</summary>
+    public const string GrainCallsPendingByOperation = "cratis.chronicle.grain.calls.pending_by_operation";
+
+    /// <summary>Unit of <see cref="GrainCallsPendingByOperation"/>.</summary>
+    public const string GrainCallsPendingByOperationUnit = "{call}";
+
     /// <summary>How long the oldest unanswered call this silo made to a grain has been waiting.</summary>
     public const string GrainCallsOldestPendingAge = "cratis.chronicle.grain.calls.oldest_pending_age";
 
