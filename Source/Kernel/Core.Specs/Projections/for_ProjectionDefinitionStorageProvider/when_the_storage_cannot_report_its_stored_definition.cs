@@ -13,6 +13,7 @@ public class when_the_storage_cannot_report_its_stored_definition : given.a_skip
 
     async Task Because() => await Write();
 
+    [Fact] Task should_have_asked_storage() => _eventStoreStorage.Projections.Received(1).FindOrDefault(Arg.Any<ProjectionId>());
     [Fact] Task should_preserve_provenance() => _provenance.Received(1).Preserve(Arg.Any<EventStoreName>());
     [Fact] Task should_save() => _eventStoreStorage.Projections.Received(1).Save(_firstDefinition);
 }
