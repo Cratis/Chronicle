@@ -47,6 +47,8 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             entity.IdentifiedByProperty = updated.IdentifiedByProperty;
             entity.ParentIdentifiedByProperty = updated.ParentIdentifiedByProperty;
             entity.ParentKeyJson = updated.ParentKeyJson;
+            entity.CanonicalParentKey = updated.CanonicalParentKey;
+            entity.ParentKeyHash = updated.ParentKeyHash;
             entity.Created = updated.Created;
             await scope.DbContext.SaveChangesAsync();
         }
