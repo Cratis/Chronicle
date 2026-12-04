@@ -30,4 +30,11 @@ public record ProjectionFuture(
     PropertyPath IdentifiedByProperty,
     PropertyPath ParentIdentifiedByProperty,
     Key ParentKey,
-    DateTimeOffset Created);
+    DateTimeOffset Created)
+{
+    /// <summary>
+    /// Gets the schema-typed key for the awaited parent, or null when lookup must fall back to the original key.
+    /// </summary>
+    [Id(9)]
+    public string? CanonicalParentKey { get; init; }
+}

@@ -35,4 +35,8 @@ public record ProjectionFuture(
     /// </summary>
     [BsonIgnoreIfNull]
     public BsonDocument? Context { get; init; }
+
+    /// <summary>Gets the schema-typed key of the awaited parent, when known.</summary>
+    [BsonIgnoreIfNull]
+    public string? CanonicalParentKey { get; init; }
 }
