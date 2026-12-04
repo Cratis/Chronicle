@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Cratis.Chronicle.Concepts;
@@ -16,6 +17,28 @@ namespace Cratis.Chronicle.Registrations;
 [Singleton]
 public sealed class RegistrationTelemetry : IRegistrationTelemetry
 {
+    static readonly FrozenDictionary<RegistrationKind, string> _kindValues = new Dictionary<RegistrationKind, string>
+    {
+        [RegistrationKind.EventTypes] = "event_types",
+        [RegistrationKind.Constraints] = "constraints",
+        [RegistrationKind.ReadModels] = "read_models",
+        [RegistrationKind.Projections] = "projections",
+        [RegistrationKind.Reactors] = "reactors",
+        [RegistrationKind.Reducers] = "reducers",
+    }.ToFrozenDictionary();
+
+    static readonly FrozenDictionary<RegistrationOutcome, string> _outcomeValues = new Dictionary<RegistrationOutcome, string>
+    {
+        [RegistrationOutcome.Applied] = "applied",
+        [RegistrationOutcome.Unchanged] = "unchanged",
+        [RegistrationOutcome.Refused] = "refused",
+        [RegistrationOutcome.Failed] = "failed",
+        [RegistrationOutcome.AcceptedPending] = "accepted_pending",
+        [RegistrationOutcome.Joined] = "joined",
+        [RegistrationOutcome.Cancelled] = "cancelled",
+        [RegistrationOutcome.Ignored] = "ignored",
+    }.ToFrozenDictionary();
+
     readonly MetricInstrument<long, CounterMetricRecorder<long>> _received;
     readonly MetricInstrument<long, CounterMetricRecorder<long>> _definitions;
     readonly MetricInstrument<long, CounterMetricRecorder<long>> _outcomes;
@@ -83,17 +106,17 @@ public sealed class RegistrationTelemetry : IRegistrationTelemetry
     /// <inheritdoc/>
     public void Received(RegistrationKind kind, int definitions)
     {
-        RecordCount(_received, 1, KindValue(kind));
-        RecordCount(_definitions, definitions, KindValue(kind));
+        RecordCount(_received, 1, _kindValues.GetValueOrDefault(kind, string.Empty));
+        RecordCount(_definitions, definitions, _kindValues.GetValueOrDefault(kind, string.Empty));
     }
 
     /// <inheritdoc/>
     public void Outcome(RegistrationKind kind, RegistrationOutcome outcome) =>
-        RecordCount(_outcomes, 1, KindValue(kind), OutcomeValue(outcome));
+        RecordCount(_outcomes, 1, _kindValues.GetValueOrDefault(kind, string.Empty), _outcomeValues.GetValueOrDefault(outcome, string.Empty));
 
     /// <inheritdoc/>
     public void DeferredCompletion(RegistrationKind kind, bool applied) =>
-        RecordCount(_deferredCompletions, 1, KindValue(kind), applied ? "applied" : "failed");
+        RecordCount(_deferredCompletions, 1, _kindValues.GetValueOrDefault(kind, string.Empty), applied ? "applied" : "failed");
 
     /// <inheritdoc/>
     public void Duration(RegistrationKind kind, TimeSpan elapsed) => RecordDuration(_duration, kind, elapsed);
@@ -117,30 +140,6 @@ public sealed class RegistrationTelemetry : IRegistrationTelemetry
     /// <returns>The scope that records the elapsed time.</returns>
     internal static PhaseScope StartDuration(IRegistrationTelemetry? telemetry, RegistrationKind kind, TimeProvider? clock = null) =>
         new(telemetry, kind, null, clock ?? TimeProvider.System);
-
-    static string KindValue(RegistrationKind kind) => kind switch
-    {
-        RegistrationKind.EventTypes => "event_types",
-        RegistrationKind.Constraints => "constraints",
-        RegistrationKind.ReadModels => "read_models",
-        RegistrationKind.Projections => "projections",
-        RegistrationKind.Reactors => "reactors",
-        RegistrationKind.Reducers => "reducers",
-        _ => string.Empty
-    };
-
-    static string OutcomeValue(RegistrationOutcome outcome) => outcome switch
-    {
-        RegistrationOutcome.Applied => "applied",
-        RegistrationOutcome.Unchanged => "unchanged",
-        RegistrationOutcome.Refused => "refused",
-        RegistrationOutcome.Failed => "failed",
-        RegistrationOutcome.AcceptedPending => "accepted_pending",
-        RegistrationOutcome.Joined => "joined",
-        RegistrationOutcome.Cancelled => "cancelled",
-        RegistrationOutcome.Ignored => "ignored",
-        _ => string.Empty
-    };
 
     static HistogramMetricRecorder<double> Histogram(MetricSet metrics, string name, string unit, string description) =>
         metrics.ConventionOnlyHistogram(name, unit, description, DurationBuckets);
@@ -166,7 +165,7 @@ public sealed class RegistrationTelemetry : IRegistrationTelemetry
 
     static void RecordDuration(HistogramMetricRecorder<double> recorder, RegistrationKind kind, TimeSpan elapsed)
     {
-        var tags = new TagList { { WellKnownTelemetryAttributes.RegistrationKind, KindValue(kind) } };
+        var tags = new TagList { { WellKnownTelemetryAttributes.RegistrationKind, _kindValues.GetValueOrDefault(kind, string.Empty) } };
         try
         {
             recorder.Record(elapsed.TotalSeconds, in tags);

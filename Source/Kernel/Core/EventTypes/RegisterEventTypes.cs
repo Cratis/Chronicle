@@ -83,8 +83,7 @@ public record RegisterEventTypes
             var changed = await registrar.Register(EventStore, Types, skipValidation, storage, eventTypesCacheClient, patternCapture, telemetry);
             outcome = changed ? RegistrationOutcome.Applied : RegistrationOutcome.Unchanged;
         }
-        catch (Exception exception) when (exception is EventTypeSchemaChanged or InvalidMigrationPropertyForEventType ||
-            (exception is AggregateException aggregate && aggregate.InnerExceptions.All(error => error is EventTypeSchemaChanged)))
+        catch (Exception exception) when (IsRegistrationRefusal(exception))
         {
             outcome = RegistrationOutcome.Refused;
             throw;
@@ -94,4 +93,8 @@ public record RegisterEventTypes
             telemetry?.Outcome(RegistrationKind.EventTypes, outcome);
         }
     }
+
+    static bool IsRegistrationRefusal(Exception exception) =>
+        exception is EventTypeSchemaChanged or InvalidMigrationPropertyForEventType ||
+            (exception is AggregateException aggregate && aggregate.InnerExceptions.All(error => error is EventTypeSchemaChanged));
 }

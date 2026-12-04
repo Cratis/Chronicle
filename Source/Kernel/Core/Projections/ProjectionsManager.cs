@@ -228,24 +228,7 @@ public partial class ProjectionsManager(
             return;
         }
 
-        // This method interleaves, so another identical registration may have started while the check above awaited;
-        // running through the queue joins it when it has.
-        _abandonedRegistrations.TryRemove(signature, out _);
-        var completion = _registrationQueue.Run(signature, flight => LeadSharedRegistration(signature, submitted, fullSetOwner, registrant, version, route, flight), caller, out var joined);
-        if (joined)
-        {
-            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Joined);
-        }
-
-        try
-        {
-            await completion;
-        }
-        catch (RegistrationBusyException) when (!joined)
-        {
-            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Refused);
-            throw;
-        }
+        await QueueSharedRegistration(signature, new(submitted, fullSetOwner, registrant, version), route, caller);
     }
 
     /// <inheritdoc/>
@@ -256,7 +239,8 @@ public partial class ProjectionsManager(
         RegistrationOutcome outcome;
         try
         {
-            outcome = await RegisterForRoute(definitions, fullSetOwner, registrant, version, route);
+            var submitted = definitions as IReadOnlyList<ProjectionDefinition> ?? [.. definitions];
+            outcome = await RegisterForRoute(new(submitted, fullSetOwner, registrant, version), route);
         }
         catch
         {
@@ -347,9 +331,32 @@ public partial class ProjectionsManager(
     IRegistrationTelemetry? ClientTelemetry(RegistrationRoute.Origin route) =>
         route == RegistrationRoute.Origin.Client ? telemetry : null;
 
-    async Task<RegistrationOutcome> RegisterForRoute(IEnumerable<ProjectionDefinition> definitions, ProjectionOwner? fullSetOwner, string? registrant, string? version, RegistrationRoute.Origin route)
+    async Task QueueSharedRegistration(string signature, ProjectionRegistrationSubmission submission, RegistrationRoute.Origin route, CancellationToken caller)
     {
-        var submitted = definitions as IReadOnlyList<ProjectionDefinition> ?? [.. definitions];
+        var clientTelemetry = ClientTelemetry(route);
+
+        // Another identical registration may have started while checking for a recent repeat. The queue joins it.
+        _abandonedRegistrations.TryRemove(signature, out _);
+        var completion = _registrationQueue.Run(signature, flight => LeadSharedRegistration(signature, submission, route, flight), caller, out var joined);
+        if (joined)
+        {
+            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Joined);
+        }
+
+        try
+        {
+            await completion;
+        }
+        catch (RegistrationBusyException) when (!joined)
+        {
+            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Refused);
+            throw;
+        }
+    }
+
+    async Task<RegistrationOutcome> RegisterForRoute(ProjectionRegistrationSubmission submission, RegistrationRoute.Origin route)
+    {
+        var (submitted, fullSetOwner, registrant, version) = submission;
         var signature = TryComputeRegistrationSignature(submitted, fullSetOwner, registrant, version);
         if (signature is not null && _abandonedRegistrations.TryRemove(signature, out _))
         {
@@ -366,7 +373,7 @@ public partial class ProjectionsManager(
         _lastRegistrationSignature = null;
         try
         {
-            var changed = await RegisterDefinitions(submitted, fullSetOwner, registrant, version, route);
+            var changed = await RegisterDefinitions(submission, route);
             _lastRegistrationSignature = signature;
             _lastRegistrationCompletedAt = _clock.GetUtcNow();
             return changed ? RegistrationOutcome.Applied : RegistrationOutcome.Unchanged;
@@ -377,19 +384,19 @@ public partial class ProjectionsManager(
         }
     }
 
-    async Task<bool> RegisterDefinitions(IEnumerable<ProjectionDefinition> definitions, ProjectionOwner? fullSetOwner, string? registrant, string? version, RegistrationRoute.Origin route)
+    async Task<bool> RegisterDefinitions(ProjectionRegistrationSubmission submission, RegistrationRoute.Origin route)
     {
         CheckForDepartedSilos();
         var phaseTelemetry = route == RegistrationRoute.Origin.None ? null : telemetry;
         var timing = new RegistrationTiming(_clock, phaseTelemetry is not null);
         try
         {
-            return await RegisterDefinitions(definitions, fullSetOwner, registrant, version, timing);
+            return await RegisterDefinitions(submission, timing);
         }
         finally
         {
             timing.Complete();
-            logger.RegistrationTimings(_eventStoreName, registrant ?? string.Empty, timing.Definitions, timing.Changed, timing.Skipped, timing.Total.TotalMilliseconds, timing.Detecting.TotalMilliseconds, timing.Engine.TotalMilliseconds, timing.Subscribing.TotalMilliseconds, timing.Retiring.TotalMilliseconds);
+            logger.RegistrationTimings(_eventStoreName, submission.Registrant ?? string.Empty, timing.Definitions, timing.Changed, timing.Skipped, timing.Total.TotalMilliseconds, timing.Detecting.TotalMilliseconds, timing.Engine.TotalMilliseconds, timing.Subscribing.TotalMilliseconds, timing.Retiring.TotalMilliseconds);
             if (phaseTelemetry is not null)
             {
                 foreach (var (phase, elapsed) in timing.EnteredPhases)
@@ -400,8 +407,9 @@ public partial class ProjectionsManager(
         }
     }
 
-    async Task<bool> RegisterDefinitions(IEnumerable<ProjectionDefinition> definitions, ProjectionOwner? fullSetOwner, string? registrant, string? version, RegistrationTiming timing)
+    async Task<bool> RegisterDefinitions(ProjectionRegistrationSubmission submission, RegistrationTiming timing)
     {
+        var (definitions, fullSetOwner, registrant, version) = submission;
         timing.Enter(RegistrationPhase.Detecting);
         var namespaces = (await GrainFactory.GetGrain<INamespaces>(_eventStoreName).GetAll()).ToArray();
         var definitionList = FilterUnsupportedKernelDefinitions(StampWithVersion(definitions, version));
@@ -464,34 +472,7 @@ public partial class ProjectionsManager(
         }
         else
         {
-            logger.RegisteringChangedDefinitions(changedDefinitions.Count);
-            timing.Enter(RegistrationPhase.Engine);
-            var acceptedByEngine = await RegisterWithEngine(changedDefinitions, failures);
-            timing.Mark(RegistrationPhase.Engine);
-
-            // Subscribe projections immediately so that seeded events appended after registration
-            // are not missed due to the asynchronous timer-based subscription scheduling
-            _registrationSubscribeDeadline = _clock.GetUtcNow() + RegistrationSubscribeBudget;
-            timing.Enter(RegistrationPhase.Subscribing);
-            try
-            {
-                foreach (var (identifier, exception) in await SetDefinitionAndSubscribeForProjections(acceptedByEngine, reactivateRetired: true))
-                {
-                    failures[identifier] = exception;
-                }
-            }
-            finally
-            {
-                _registrationSubscribeDeadline = null;
-                timing.Skipped = _pendingRevival.Count;
-                timing.Mark(RegistrationPhase.Subscribing);
-            }
-
-            // Merge fully accepted definitions. Storage upgrades were already retained after SetDefinition:
-            // a later namespace failure must not roll them back to legacy defaults. Other failed definitions
-            // stay out so the next registration reconciles every layer idempotently.
-            MergeIntoState(changedDefinitions.Where(definition => !failures.ContainsKey(definition.Identifier)));
-            await WriteStateAsync();
+            await RegisterChangedDefinitions(changedDefinitions, failures, timing);
         }
 
         // Existing namespaces are repaired off the registration turn: a whole-store pass can outlast
@@ -524,6 +505,38 @@ public partial class ProjectionsManager(
         return timing.Changed > 0 || registrantsChanged || olderThanStored.Count > 0 || retiredOrphans;
     }
 
+    async Task RegisterChangedDefinitions(List<ProjectionDefinition> changedDefinitions, Dictionary<ProjectionId, Exception> failures, RegistrationTiming timing)
+    {
+        logger.RegisteringChangedDefinitions(changedDefinitions.Count);
+        timing.Enter(RegistrationPhase.Engine);
+        var acceptedByEngine = await RegisterWithEngine(changedDefinitions, failures);
+        timing.Mark(RegistrationPhase.Engine);
+
+        // Subscribe projections immediately so that seeded events appended after registration
+        // are not missed due to the asynchronous timer-based subscription scheduling
+        _registrationSubscribeDeadline = _clock.GetUtcNow() + RegistrationSubscribeBudget;
+        timing.Enter(RegistrationPhase.Subscribing);
+        try
+        {
+            foreach (var (identifier, exception) in await SetDefinitionAndSubscribeForProjections(acceptedByEngine, reactivateRetired: true))
+            {
+                failures[identifier] = exception;
+            }
+        }
+        finally
+        {
+            _registrationSubscribeDeadline = null;
+            timing.Skipped = _pendingRevival.Count;
+            timing.Mark(RegistrationPhase.Subscribing);
+        }
+
+        // Merge fully accepted definitions. Storage upgrades were already retained after SetDefinition:
+        // a later namespace failure must not roll them back to legacy defaults. Other failed definitions
+        // stay out so the next registration reconciles every layer idempotently.
+        MergeIntoState(changedDefinitions.Where(definition => !failures.ContainsKey(definition.Identifier)));
+        await WriteStateAsync();
+    }
+
     /// <summary>
     /// Startup and namespace notifications are documented fresh subscriptions: unlike watchdog repair,
     /// they may end quarantine, but never revive a retired observer.
@@ -541,7 +554,7 @@ public partial class ProjectionsManager(
         logger.ChangedDefinitions(_eventStoreName, string.Join(", ", changed.Select(definition => $"{definition.Identifier} ({_changeReasons.GetValueOrDefault(definition.Identifier, "changed")})")));
     }
 
-    async Task LeadSharedRegistration(string signature, IEnumerable<ProjectionDefinition> definitions, ProjectionOwner? fullSetOwner, string? registrant, string? version, RegistrationRoute.Origin route, CancellationToken abandoned)
+    async Task LeadSharedRegistration(string signature, ProjectionRegistrationSubmission submission, RegistrationRoute.Origin route, CancellationToken abandoned)
     {
         try
         {
@@ -549,7 +562,7 @@ public partial class ProjectionsManager(
             // registration is marked so that its turn is skipped instead of applying work nobody is waiting for.
             await using var abandonment = abandoned.Register(() => _abandonedRegistrations[signature] = 0);
             using var marker = RegistrationRoute.Enter(route, RegistrationKind.Projections);
-            await GrainFactory.GetGrain<IProjectionsManager>(_eventStoreName).Register(definitions, fullSetOwner, registrant, version);
+            await GrainFactory.GetGrain<IProjectionsManager>(_eventStoreName).Register(submission.Definitions, submission.FullSetOwner, submission.Registrant, submission.Version);
         }
         finally
         {
