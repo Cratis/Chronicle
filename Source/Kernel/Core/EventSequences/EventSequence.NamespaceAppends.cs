@@ -53,6 +53,16 @@ public partial class EventSequence : IDisposable
         if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
         var fenced = EventSequenceStorage as INamespaceFencedEventSequenceStorage ?? throw new NamespaceCommitNotSupported(new NotSupportedException());
 
+        // Concurrency scopes and constraints are validated against what this activation cached. When the caller holds
+        // the namespace's current incarnation and this activation was loaded in another, that cache belongs to the
+        // removed namespace, so nothing may be decided from it: the activation retires and the caller is redispatched.
+        // Any other mismatch is a stale caller, which the storage fence refuses.
+        if (expectedIncarnation != _activationIncarnation && await IsOpenIncarnation(expectedIncarnation))
+        {
+            DeactivateOnIdle();
+            throw new NamespaceIncarnationRequiresReactivation();
+        }
+
         // The grain is non-reentrant. This typed binding is owned by this call, never caller ambient context.
         _namespaceAppendStorage = new(fenced, new(expectedIncarnation, _namespaceActivationLifetime.Token) { ActivationIncarnation = _activationIncarnation });
         try
@@ -68,6 +78,13 @@ public partial class EventSequence : IDisposable
         {
             _namespaceAppendStorage = null;
         }
+    }
+
+    async Task<bool> IsOpenIncarnation(NamespaceIncarnationId incarnation)
+    {
+        if (storage.GetEventStore(_eventSequenceKey.EventStore) is not IHaveNamespaceIncarnations incarnations) return false;
+        var marker = await incarnations.GetNamespaceMarker(_eventSequenceKey.Namespace).Get();
+        return marker is { IsOpen: true } && marker.Incarnation == incarnation;
     }
 
     Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> AppendSingleWithNamespaceFence(EventToAppendToStorage attempted, IReadOnlyCollection<NamedTag> namedTags, EventSourceName? eventSource, Func<Task<Result<AppendedEvent, DuplicateEventSequenceNumber>>> legacyAppend) =>
