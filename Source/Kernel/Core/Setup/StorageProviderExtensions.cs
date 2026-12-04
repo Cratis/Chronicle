@@ -36,8 +36,8 @@ public static class StorageProviderExtensions
             builder.Configuration.GetSection(ConfigurationPath.Combine("Chronicle", "ResilientStorage")));
         builder.Services.AddResiliencePipeline(ResilientGrainStorage.ResiliencePipelineKey, static (builder, context) =>
         {
-            context.EnableReloads<ResilientStorageOptions>();
-            var options = context.GetOptions<ResilientStorageOptions>();
+            context.EnableReloads<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
+            var options = context.GetOptions<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
 
             // The downgrade floor and observer-key ownership are deterministic refusals; retrying cannot change them.
             options.Retry.ShouldHandle = new PredicateBuilder().Handle<Exception>(exception =>
