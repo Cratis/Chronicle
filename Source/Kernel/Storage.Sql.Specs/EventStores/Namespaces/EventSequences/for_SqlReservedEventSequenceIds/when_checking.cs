@@ -5,7 +5,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for
 
 public class when_checking : Specification
 {
-    readonly SqlReservedEventSequenceIds _reserved = new();
+    readonly SqlReservedEventSequenceIds _reserved = new(Substitute.For<IDatabase>());
 
     bool IsReserved(string id) => _reserved.IsReserved(new Concepts.EventSequences.EventSequenceId(id));
 

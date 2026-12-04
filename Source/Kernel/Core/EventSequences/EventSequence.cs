@@ -185,7 +185,11 @@ public partial class EventSequence(
         _statePersistenceInterval = Math.Max(1, options.Value.Events.StatePersistenceInterval);
         ConstraintIndexRepair = options.Value.ConstraintIndexRepair;
 
-        await EventSequenceStorage.EnsureIndexes();
+        if (IsBuiltInId(_eventSequenceId.Value))
+        {
+            await EventSequenceStorage.EnsureIndexes();
+        }
+
         await base.OnActivateAsync(cancellationToken);
         await SettleInterruptedMutation();
         await InitializeConstraintIndexes();
@@ -202,7 +206,7 @@ public partial class EventSequence(
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
     {
         EndReconciliation();
-        if (!_mayWriteSequence) return;
+        if (!await MayWriteAsync()) return;
         _constraintIndexRepairTimer?.Dispose();
         _constraintIndexRepairTimer = null;
         await SettleLiveDispatchBeforeDeactivation();
@@ -241,7 +245,7 @@ public partial class EventSequence(
     /// </remarks>
     public async Task RefreshConstraints()
     {
-        if (!_mayWriteSequence) return;
+        if (!await MayWriteAsync()) return;
         var version = await ConstraintsGrain.GetVersion();
         _constraints = await constraintValidatorSetFactory.Create(_eventSequenceKey);
         _constraintsVersion = version;
@@ -312,7 +316,7 @@ public partial class EventSequence(
         EventStreamType? eventStreamType = null,
         EventStreamId? eventStreamId = null)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var content = eventSerializer.Serialize(@event);
         var eventType = @event.GetType().GetEventType();
 
@@ -367,7 +371,7 @@ public partial class EventSequence(
         DateTimeOffset? occurred = null,
         Subject? subject = null)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         return await Append(eventSourceType, eventSourceId, eventStreamType, eventStreamId, eventType, content, correlationId, causation, causedBy, tags, concurrencyScope, occurred, subject, []);
     }
 
@@ -389,7 +393,7 @@ public partial class EventSequence(
         IReadOnlyCollection<NamedTag> namedTags,
         EventSourceName? eventSource = null)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         return await AppendValidated(eventSourceType, eventSourceId, eventStreamType, eventStreamId, eventType, content, correlationId, causation, causedBy, tags, concurrencyScope, occurred, subject, namedTags, eventSource);
     }
 
@@ -401,7 +405,7 @@ public partial class EventSequence(
         Identity causedBy,
         ConcurrencyScopes concurrencyScopes)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         return await AppendManyValidated(events, correlationId, causation, causedBy, concurrencyScopes);
     }
 
@@ -414,7 +418,7 @@ public partial class EventSequence(
         IEnumerable<Causation> causation,
         Identity causedBy)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         if (string.Equals(_eventSequenceKey.EventStore.Value, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase))
         {
             throw new SystemEventStoreEventsAreImmutable();
@@ -437,6 +441,7 @@ public partial class EventSequence(
         var (contentAsExpandoObject, _) = await MakeEventCompliant(@event.Context.EventSourceId, protectionSchema, content, @event.Context.Subject);
         var hash = eventHashCalculator.Calculate(eventType.Id, @event.Context.EventSourceId, contentAsExpandoObject);
 
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         await PrepareConstraintIndexesForRevision(@event);
         var revisedBy = await IdentityStorage.GetFor(causedBy.WithoutDuplicates());
         await Mutating(() => EventSequenceStorage.Revise(
@@ -460,7 +465,7 @@ public partial class EventSequence(
         IEnumerable<Causation> causation,
         Identity causedBy)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         if (string.Equals(_eventSequenceKey.EventStore.Value, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase))
         {
             throw new SystemEventStoreEventsAreImmutable();
@@ -471,6 +476,7 @@ public partial class EventSequence(
             _eventSequenceId,
             sequenceNumber);
 
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var redactedBy = await IdentityStorage.GetFor(causedBy.WithoutDuplicates());
         var affectedEvent = await Mutating(() => EventSequenceStorage.Redact(
             sequenceNumber,
@@ -504,7 +510,7 @@ public partial class EventSequence(
         IEnumerable<Causation> causation,
         Identity causedBy)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         if (string.Equals(_eventSequenceKey.EventStore.Value, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase))
         {
             throw new SystemEventStoreEventsAreImmutable();
@@ -516,6 +522,7 @@ public partial class EventSequence(
             eventSourceId,
             eventTypes);
 
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var redactedBy = await IdentityStorage.GetFor(causedBy.WithoutDuplicates());
         var affectedEventTypes = await Mutating(() => EventSequenceStorage.Redact(
             eventSourceId,
@@ -529,10 +536,10 @@ public partial class EventSequence(
     }
 
     /// <inheritdoc/>
-    public Task<Result<EventSequenceNumber, CompleteStreamError>> CompleteStream(EventStreamType eventStreamType, EventStreamId eventStreamId)
+    public async Task<Result<EventSequenceNumber, CompleteStreamError>> CompleteStream(EventStreamType eventStreamType, EventStreamId eventStreamId)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
-        return CompleteStream(new ClosedStreamScope(
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        return await CompleteStream(new ClosedStreamScope(
             EventStreamType: eventStreamType.Value.Length == 0 ? EventStreamType.All : eventStreamType,
             EventStreamId: eventStreamId.Value.Length == 0 ? EventStreamId.Default : eventStreamId));
     }
@@ -540,7 +547,7 @@ public partial class EventSequence(
     /// <inheritdoc/>
     public async Task<Result<EventSequenceNumber, CompleteStreamError>> CompleteStream(ClosedStreamScope scope, EventSequenceNumber? expectedTailSequenceNumber = default)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         scope = scope.Normalized();
         if (scope.IsEmpty) return CompleteStreamError.EmptyScope;
         if (scope.IsDefaultStreamOnly) return CompleteStreamError.DefaultStreamCannotBeCompleted;
@@ -573,7 +580,7 @@ public partial class EventSequence(
     /// <inheritdoc/>
     public async Task<Result<Sequences.ReopenStreamScopeError>> ReopenCompletedStream(ClosedStreamScope scope, string reason, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         scope = scope.Normalized();
         var exactClosures = (await ClosedStreamsStorage.GetAll()).Where(closure => closure.Scope == scope).ToArray();
         if (!exactClosures.Any(closure => closure.Owner == ClosedStreamOwner.Manual))
@@ -757,6 +764,7 @@ public partial class EventSequence(
         CorrelationId correlationId,
         Occurrences.EffectReceipt? effectReceipt)
     {
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendToStorage()
         {
             logger.AppendManyCallingStorage(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, _eventSequenceId, eventsToAppend.Count);
@@ -873,6 +881,7 @@ public partial class EventSequence(
         EventPublication? publication,
         EventSequenceNumber? compensationFor = null)
     {
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         AppendedEvent committed;
         try
         {
@@ -1024,11 +1033,13 @@ public partial class EventSequence(
     /// </summary>
     /// <param name="eventToAppend">The <see cref="EventToAppendToStorage"/> to append.</param>
     /// <returns>The appended event, or the duplicate sequence number error.</returns>
+    /// <exception cref="ReservedEventSequenceName">The event sequence shares storage with a built-in event sequence.</exception>
     /// <remarks>
     /// The batch append is the storage operation that carries the event source, so a single event is appended as a batch of one.
     /// </remarks>
     async Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> AppendThroughEventSource(EventToAppendToStorage eventToAppend)
     {
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var result = eventToAppend.NamedTags.Count > 0
             ? await EventSequenceStorage.AppendManyWithNamedTags([eventToAppend])
             : await EventSequenceStorage.AppendMany([eventToAppend]);
@@ -1418,7 +1429,7 @@ public partial class EventSequence(
 
     async Task OnConstraintsChanged(ConstraintsChanged payload)
     {
-        if (!_mayWriteSequence) return;
+        if (!await MayWriteAsync()) return;
         _constraints = await constraintValidatorSetFactory.Create(_eventSequenceKey);
     }
 

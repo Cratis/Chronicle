@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -98,6 +99,9 @@ public class a_closing_constraint_reindex_step : Specification
         schemaCache.ReturnsForAll<ValueTask<JsonSchema>>(async call => await _schemaCache.GetProtectionSchemaFor(call.ArgAt<Concepts.EventStoreName>(0), call.ArgAt<EventTypeId>(1), call.ArgAt<EventTypeGeneration>(2), call.ArgAt<JsonSchema>(3)));
         silo.AddService(schemaCache);
         silo.AddService(NullLogger<ReindexConstraintsStep>.Instance);
+        var reservedIds = Substitute.For<IReservedEventSequenceIds>();
+        reservedIds.WellKnownDestinationOf(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EventSequenceId>()).Returns(Task.FromResult<EventSequenceId?>(null));
+        silo.AddService(reservedIds);
         silo.AddPersistentStateStorage<ReindexConstraintsStepState>(nameof(ReindexConstraintsStepState), Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps);
         _step = await silo.CreateGrainAsync<ReindexConstraintsStep>(_runId.Value, new JobStepKey(_jobId, "store", "ns"));
         _state = new() { EventSequenceId = EventSequenceId.Log, Changes = [new("closing", true, [ConstraintChangeType.EventAdded])] };

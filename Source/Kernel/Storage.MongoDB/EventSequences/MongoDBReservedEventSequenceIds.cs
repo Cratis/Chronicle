@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reflection;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences;
 
@@ -43,6 +44,18 @@ public class MongoDBReservedEventSequenceIds : IReservedEventSequenceIds
             value.EndsWith(ConstraintSuffix, StringComparison.OrdinalIgnoreCase) ||
             value.EndsWith(ClosedStreamsSuffix, StringComparison.OrdinalIgnoreCase) ||
             IsUniqueConstraintsV2Collection(value);
+    }
+
+    /// <inheritdoc/>
+    public Task<EventSequenceId?> WellKnownDestinationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId)
+    {
+        var value = eventSequenceId.Value;
+        EventSequenceId? destination = null;
+        if (string.Equals(value, EventSequenceId.Log.Value, StringComparison.Ordinal)) destination = EventSequenceId.Log;
+        else if (string.Equals(value, EventSequenceId.System.Value, StringComparison.Ordinal)) destination = EventSequenceId.System;
+        else if (string.Equals(value, EventSequenceId.Outbox.Value, StringComparison.Ordinal)) destination = EventSequenceId.Outbox;
+        else if (value.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal)) destination = EventSequenceId.Inbox;
+        return Task.FromResult(destination);
     }
 
     static bool IsUniqueConstraintsV2Collection(string value) =>

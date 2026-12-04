@@ -13,6 +13,7 @@ public partial class EventSequence
 {
     async Task StoreKeyedBatch(List<KeyedAppend> requests, List<EventToAppendToStorage> batch, List<ConstraintValidationContext> contexts, CorrelationId correlationId, ConcurrencyScopes scopes)
     {
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var retriedNonCommit = false;
         while (batch.Count > 0)
         {

@@ -25,6 +25,12 @@ internal static partial class EventSequenceLogMessages
     [LoggerMessage(LogLevel.Warning, "Event sequence '{EventSequenceId}' for event store {EventStore} on namespace {Namespace} uses a reserved name; writes to it are refused. Rename or export it")]
     internal static partial void RefusedReservedEventSequenceName(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId);
 
+    [LoggerMessage(LogLevel.Warning, "Event sequence '{EventSequenceId}' for event store {EventStore} on namespace {Namespace} resolves to the built-in event sequence '{Destination}'; writes to it are refused")]
+    internal static partial void RefusedReservedDestination(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, EventSequenceId destination);
+
+    [LoggerMessage(LogLevel.Warning, "Could not verify that event sequence '{EventSequenceId}' for event store {EventStore} on namespace {Namespace} does not share storage with a built-in event sequence; the write is refused")]
+    internal static partial void FailedResolvingReservedDestination(this ILogger<EventSequence> logger, Exception exception, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId);
+
     [LoggerMessage(LogLevel.Warning, "Failed reconciling namespace subscriptions for event store {EventStore} in namespace {Namespace}. The next event-log timer tick will retry")]
     internal static partial void FailedReconcilingNamespaceSubscriptions(this ILogger<EventSequence> logger, Exception exception, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 
 namespace Cratis.Chronicle.Storage.EventSequences;
@@ -16,4 +17,17 @@ public interface IReservedEventSequenceIds
     /// <param name="eventSequenceId">The <see cref="EventSequenceId"/> to check.</param>
     /// <returns>True when the identifier equals (ignoring case) a collection or table name the provider keeps for itself, or ends with a suffix the provider derives per event sequence or read model; otherwise false.</returns>
     bool IsReserved(EventSequenceId eventSequenceId);
+
+    /// <summary>
+    /// Finds the built-in event sequence whose storage, or row keys, the given identifier resolves to under the provider's own comparison rules.
+    /// </summary>
+    /// <param name="eventStore">The event store the sequence belongs to.</param>
+    /// <param name="namespace">The namespace the sequence belongs to.</param>
+    /// <param name="eventSequenceId">The <see cref="EventSequenceId"/> to resolve.</param>
+    /// <returns>The built-in <see cref="EventSequenceId"/> (event log, system, outbox or inbox) it shares storage with, or null when it does not share storage with one.</returns>
+    /// <exception cref="UnexpectedReservedDestinationAnswer">The provider gave an answer that cannot be interpreted.</exception>
+    /// <remarks>
+    /// Callers pass identifiers that are not exactly a built-in one. Any failure must surface as an exception, never as null.
+    /// </remarks>
+    Task<EventSequenceId?> WellKnownDestinationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId);
 }
