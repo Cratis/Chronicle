@@ -19,6 +19,12 @@ public class ConnectionLifecycle(ILogger<ConnectionLifecycle> logger) : IConnect
     /// Guards the two handler lists.
     /// </summary>
     readonly Lock _handlers = new();
+
+    /// <summary>
+    /// Guards the identifier against being renewed while the disconnected handlers still run under the old one.
+    /// </summary>
+    readonly Lock _identity = new();
+    bool _disconnecting;
     Connected _onConnected = Nothing;
     Disconnected _onDisconnected = Nothing;
 
@@ -132,7 +138,12 @@ public class ConnectionLifecycle(ILogger<ConnectionLifecycle> logger) : IConnect
     /// <inheritdoc/>
     public async Task Disconnected()
     {
-        IsConnected = false;
+        lock (_identity)
+        {
+            _disconnecting = true;
+            IsConnected = false;
+        }
+
         logger.Disconnected();
         var tasks = _onDisconnected.GetInvocationList().Select(_ => ExecutionContextDetached.Start(() => Task.Run(async () =>
         {
@@ -146,17 +157,33 @@ public class ConnectionLifecycle(ILogger<ConnectionLifecycle> logger) : IConnect
             }
         }))).ToArray();
 
-        await Task.WhenAll(tasks);
-
-        ConnectionId = ConnectionId.New();
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            lock (_identity)
+            {
+                ConnectionId = ConnectionId.New();
+                _disconnecting = false;
+            }
+        }
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Not while connected, and not while the disconnected handlers run: they are tearing down the session of the
+    /// current identifier, which is renewed once they are done.
+    /// </remarks>
     public void RenewConnectionId()
     {
-        if (!IsConnected)
+        lock (_identity)
         {
-            ConnectionId = ConnectionId.New();
+            if (!IsConnected && !_disconnecting)
+            {
+                ConnectionId = ConnectionId.New();
+            }
         }
     }
 

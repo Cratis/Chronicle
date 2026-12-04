@@ -24,8 +24,8 @@ public class and_the_lock_is_held_by_a_caller_that_never_starts_its_attempt : gi
         _streams[_a] = Healthy;
 
         // Stands for a caller that was handed the lock and whose continuation is never scheduled.
-        var connectLock = (SemaphoreSlim)typeof(ChronicleConnection).GetField("_connectLock", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_connection)!;
-        await connectLock.WaitAsync();
+        var gate = (ConnectGate)typeof(ChronicleConnection).GetField("_connectGate", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(_connection)!;
+        await gate.Semaphore.WaitAsync();
 
         _firstWaiter = await Catch.Exception(() => _connection.Connect().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System));
         _abandonedAfterFirstWait = _logger.Messages.Any(_ => _.Contains("is abandoned"));

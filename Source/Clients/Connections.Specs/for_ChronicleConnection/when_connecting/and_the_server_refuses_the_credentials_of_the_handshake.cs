@@ -17,11 +17,21 @@ public class and_the_server_refuses_the_credentials_of_the_handshake : given.a_c
     protected override ITokenProvider? TokenProvider => _tokenProvider;
 
     readonly ITokenProvider _tokenProvider = Substitute.For<ITokenProvider>();
+    readonly TaskCompletionSource _refreshed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    void Establish() => _tokenProvider.Refresh(Arg.Any<CancellationToken>()).Returns(_ =>
+    {
+        _refreshed.TrySetResult();
+        return Task.FromResult<string?>(null);
+    });
 
     async Task Because()
     {
         _streams[_a] = () => Observable.Throw<ConnectionKeepAlive>(new RpcException(new Status(StatusCode.Unauthenticated, "token expired")));
         await Catch.Exception(() => _connection.Connect().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System));
+
+        // The refresh runs in the background so it cannot hold up trying the next server.
+        await Catch.Exception(() => _refreshed.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System));
     }
 
     [Fact] void should_refresh_the_access_token() => _tokenProvider.Received(1).Refresh(Arg.Any<CancellationToken>());
