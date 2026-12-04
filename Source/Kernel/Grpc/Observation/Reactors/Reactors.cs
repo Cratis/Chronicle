@@ -297,7 +297,7 @@ internal sealed class Reactors(
             register?.Dispose();
         });
 
-        return MonitorRegistration(observable, handshake.Task, context, (messagesSubscription, register));
+        return MonitorRegistration(observable, handshake, context, (messagesSubscription, register));
 
         async Task VerifyRegistration(RegisterReactor registration)
         {
@@ -353,12 +353,13 @@ internal sealed class Reactors(
         return new HasReactorResponse { Exists = true, EventSequenceId = definition.EventSequenceId.Value };
     }
 
-    static IObservable<EventsToObserve> MonitorRegistration(IObservable<EventsToObserve> source, Task<RegisterReactor> registration, CallContext context, (IDisposable Messages, CancellationTokenRegistration? Registration) lifetime) =>
-        Observable.FromAsync(() => registration.WaitAsync(context.CancellationToken))
+    static IObservable<EventsToObserve> MonitorRegistration(IObservable<EventsToObserve> source, ObserverRegistrationHandshake<RegisterReactor> handshake, CallContext context, (IDisposable Messages, CancellationTokenRegistration? Registration) lifetime) =>
+        Observable.FromAsync(() => handshake.Task.WaitAsync(context.CancellationToken))
             .Catch<RegisterReactor, OperationCanceledException>(_ => Observable.Empty<RegisterReactor>())
             .SelectMany(arguments => StoreCapabilityGuard.EndWhenRevoked(source, context, arguments.EventStore, arguments.Namespace, StoreAccess.Read | StoreAccess.Manage))
             .Finally(() =>
             {
+                handshake.RecordStreamDisposal();
                 lifetime.Messages.Dispose();
                 lifetime.Registration?.Dispose();
             });
