@@ -49,6 +49,7 @@ public interface IProjectionDefinitionsStorage
     /// Storages that do not override this cannot prove what is stored, so callers must take their normal path. Implement it only
     /// when the definition is returned exactly as it round-trips through UTF-8 serialization, as the built-in Mongo and SQL providers do;
     /// a provider that persists strings in another lossless form (raw UTF-16, for example) must not implement it.
+    /// The read must be fresh and see the latest committed write (no cache or lagging replica), since an equal result suppresses the save.
     /// </remarks>
     /// <exception cref="NotSupportedException">The storage cannot report its stored definition.</exception>
     Task<ProjectionDefinition?> FindOrDefault(ProjectionId id) => throw new NotSupportedException();
