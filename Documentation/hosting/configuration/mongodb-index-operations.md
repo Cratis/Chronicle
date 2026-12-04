@@ -85,6 +85,7 @@ The catalog covers the following scopes. Names below are unprefixed examples; a 
 | Namespace | Existing `<sequence>+<constraint>+constraint` and `+values+constraint` | Value or owner lookup and sparse subject lookup |
 | Namespace | `alert-incidents`, `failed-partitions`, `in-flight-events` | Alert browsing, observer and partition lookups |
 | Namespace | `observer-handled-counts` | Observer lookup (`observer-id`) |
+| Namespace | `behavior-patterns` | Scope and facet-set lookup (`scope-facet-set`) |
 | Namespace | `observer-definition-change-progress`, `observer-definition-change-continuations`, `observer-definition-change-restart-plans`, `observer-definition-change-inventory` | Observer/revision/identity lookups |
 | Namespace | `occurrences`, `encryption-keys` | Occurrence delivery (including `owner-state`) and encryption identifier/revision |
 | Prefix-derived namespace on the jobs server | `jobs`, `job-steps`, `failed-job-steps`, `job-step-plans` | Status, type, creation order, job identity, plan incarnation, step order |
