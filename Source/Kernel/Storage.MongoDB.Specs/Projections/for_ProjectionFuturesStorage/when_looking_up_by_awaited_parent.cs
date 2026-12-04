@@ -5,7 +5,6 @@ using System.Text.Json;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using MongoDB.Bson;
-using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Projections.for_ProjectionFuturesStorage;
 
