@@ -76,6 +76,12 @@ public class ProjectionFutureEntity
     /// </summary>
     public string ParentKeyJson { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the schema-typed key for the awaited parent, when known.</summary>
+    public string? CanonicalParentKey { get; set; }
+
+    /// <summary>Gets or sets the bounded lookup hash of the parent path and canonical key.</summary>
+    public string? ParentKeyHash { get; set; }
+
     /// <summary>
     /// Gets or sets when this future was created.
     /// </summary>
