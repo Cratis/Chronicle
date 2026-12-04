@@ -89,7 +89,7 @@ internal sealed class ReadModels(
         }
         catch
         {
-            telemetry?.Outcome(RegistrationKind.ReadModels, RegistrationOutcome.Refused);
+            telemetry?.Outcome(RegistrationKind.ReadModels, KernelRegistrationOutcome.Refused);
             throw;
         }
 
@@ -118,7 +118,7 @@ internal sealed class ReadModels(
         }
         catch
         {
-            telemetry?.Outcome(RegistrationKind.ReadModels, RegistrationOutcome.Refused);
+            telemetry?.Outcome(RegistrationKind.ReadModels, KernelRegistrationOutcome.Refused);
             throw;
         }
 

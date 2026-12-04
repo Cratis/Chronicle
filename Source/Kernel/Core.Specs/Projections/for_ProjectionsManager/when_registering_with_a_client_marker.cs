@@ -26,7 +26,7 @@ public class when_registering_with_a_client_marker : given.a_projections_manager
         await _grain.Register([CreateDefinition("projection", "read-model")]);
     }
 
-    [Fact] void should_count_one_application() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, RegistrationOutcome.Applied);
-    [Fact] void should_count_one_ignored_repeat() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, RegistrationOutcome.Ignored);
+    [Fact] void should_count_one_application() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Applied);
+    [Fact] void should_count_one_ignored_repeat() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Ignored);
     [Fact] void should_measure_the_entered_engine_phase_once() => _telemetry.Received(1).Phase(RegistrationKind.Projections, RegistrationTelemetry.PhaseName.Engine, Arg.Any<TimeSpan>());
 }

@@ -51,6 +51,6 @@ public class and_the_handshake_is_refused : Specification
         await Catch.Exception(() => observed.WaitAsync(TimeSpan.FromSeconds(3)));
     }
 
-    [Fact] void should_count_the_refusal() => _telemetry.Received(1).Outcome(RegistrationKind.Reactors, RegistrationOutcome.Refused);
+    [Fact] void should_count_the_refusal() => _telemetry.Received(1).Outcome(RegistrationKind.Reactors, KernelRegistrationOutcome.Refused);
     [Fact] void should_not_measure_subscription_establishment() => _telemetry.DidNotReceive().Phase(RegistrationKind.Reactors, RegistrationTelemetry.PhaseName.Subscribing, Arg.Any<TimeSpan>());
 }

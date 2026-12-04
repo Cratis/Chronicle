@@ -29,6 +29,6 @@ public class and_telemetry_records_container_drift : given.a_read_models_manager
         await Catch.Exception(() => _manager.Register([first with { ContainerName = "another-container" }]));
     }
 
-    [Fact] void should_count_the_client_refusal() => _telemetry.Received(1).Outcome(RegistrationKind.ReadModels, RegistrationOutcome.Refused);
+    [Fact] void should_count_the_client_refusal() => _telemetry.Received(1).Outcome(RegistrationKind.ReadModels, KernelRegistrationOutcome.Refused);
     [Fact] void should_not_count_an_applying_phase() => _telemetry.DidNotReceive().Phase(RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Applying, Arg.Any<TimeSpan>());
 }

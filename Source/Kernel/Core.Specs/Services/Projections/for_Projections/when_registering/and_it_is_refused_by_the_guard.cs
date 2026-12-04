@@ -59,6 +59,6 @@ public class and_it_is_refused_by_the_guard : Specification
     }));
 
     [Fact] void should_count_one_request_with_one_definition() => _telemetry.Received(1).Received(RegistrationKind.Projections, 1);
-    [Fact] void should_count_one_answer() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, RegistrationOutcome.Refused);
+    [Fact] void should_count_one_answer() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Refused);
     [Fact] void should_not_admit_a_refused_registration() => _inbox.DidNotReceiveWithAnyArgs().AcceptProjections(default!, default!, default, default, default);
 }

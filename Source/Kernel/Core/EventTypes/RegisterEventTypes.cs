@@ -77,15 +77,15 @@ public record RegisterEventTypes
 #endif
         using var duration = RegistrationTelemetry.StartDuration(telemetry, RegistrationKind.EventTypes);
         telemetry?.Received(RegistrationKind.EventTypes, Types.Count());
-        var outcome = RegistrationOutcome.Failed;
+        var outcome = KernelRegistrationOutcome.Failed;
         try
         {
             var changed = await registrar.Register(EventStore, Types, skipValidation, storage, eventTypesCacheClient, patternCapture, telemetry);
-            outcome = changed ? RegistrationOutcome.Applied : RegistrationOutcome.Unchanged;
+            outcome = changed ? KernelRegistrationOutcome.Applied : KernelRegistrationOutcome.Unchanged;
         }
         catch (Exception exception) when (IsRegistrationRefusal(exception))
         {
-            outcome = RegistrationOutcome.Refused;
+            outcome = KernelRegistrationOutcome.Refused;
             throw;
         }
         finally

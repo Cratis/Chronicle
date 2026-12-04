@@ -16,7 +16,7 @@ public interface IRegistrationTelemetry
     /// <summary>Records one answer to a client submission.</summary>
     /// <param name="kind">The registration kind.</param>
     /// <param name="outcome">The answer.</param>
-    void Outcome(RegistrationKind kind, RegistrationOutcome outcome);
+    void Outcome(RegistrationKind kind, KernelRegistrationOutcome outcome);
 
     /// <summary>Records a persisted terminal outcome of a previously accepted submission.</summary>
     /// <param name="kind">The registration kind.</param>

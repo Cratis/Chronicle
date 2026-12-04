@@ -30,8 +30,8 @@ public class when_recording_an_outcome : Specification
 
     void Because()
     {
-        _telemetry.Outcome(RegistrationKind.Projections, RegistrationOutcome.Applied);
-        _telemetry.Outcome(RegistrationKind.Projections, RegistrationOutcome.Applied);
+        _telemetry.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Applied);
+        _telemetry.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Applied);
     }
 
     void Destroy()

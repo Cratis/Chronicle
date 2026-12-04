@@ -48,7 +48,7 @@ public class Constraints(IClusterClient clusterClient, IConstraintIndexes constr
     public async Task Register(IEnumerable<IConstraintDefinition> definitions)
     {
         var clientTelemetry = RegistrationRoute.For(RegistrationKind.Constraints) == RegistrationRoute.Origin.Client ? telemetry : null;
-        var outcome = RegistrationOutcome.Failed;
+        var outcome = KernelRegistrationOutcome.Failed;
         try
         {
             outcome = await RegisterDefinitions(definitions, clientTelemetry);
@@ -84,7 +84,7 @@ public class Constraints(IClusterClient clusterClient, IConstraintIndexes constr
         return changes;
     }
 
-    async Task<RegistrationOutcome> RegisterDefinitions(IEnumerable<IConstraintDefinition> definitions, IRegistrationTelemetry? clientTelemetry)
+    async Task<KernelRegistrationOutcome> RegisterDefinitions(IEnumerable<IConstraintDefinition> definitions, IRegistrationTelemetry? clientTelemetry)
     {
         var previous = State.Constraints.ToArray();
         IConstraintDefinition[] newDefinitions;
@@ -105,7 +105,7 @@ public class Constraints(IClusterClient clusterClient, IConstraintIndexes constr
 
         if (newDefinitions.Length == 0 && changed.Length == 0)
         {
-            return RegistrationOutcome.Unchanged;
+            return KernelRegistrationOutcome.Unchanged;
         }
 
         if (newDefinitions.Length > 0)
@@ -162,7 +162,7 @@ public class Constraints(IClusterClient clusterClient, IConstraintIndexes constr
             logger.FailedStartingRebuildOfStaleIndexes(eventStore, ex);
         }
 
-        return RegistrationOutcome.Applied;
+        return KernelRegistrationOutcome.Applied;
     }
 
     async Task ConstraintsChanged(IReadOnlyCollection<ConstraintDefinitionChange> changes)

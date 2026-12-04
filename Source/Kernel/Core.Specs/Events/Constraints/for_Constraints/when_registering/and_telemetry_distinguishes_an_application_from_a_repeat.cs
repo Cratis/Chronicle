@@ -39,6 +39,6 @@ public class and_telemetry_distinguishes_an_application_from_a_repeat : Specific
         await _grain.Register([new ClosedStreamConstraintDefinition()]);
     }
 
-    [Fact] void should_count_the_application() => _telemetry.Received(1).Outcome(RegistrationKind.Constraints, RegistrationOutcome.Applied);
-    [Fact] void should_count_the_repeat_as_unchanged() => _telemetry.Received(1).Outcome(RegistrationKind.Constraints, RegistrationOutcome.Unchanged);
+    [Fact] void should_count_the_application() => _telemetry.Received(1).Outcome(RegistrationKind.Constraints, KernelRegistrationOutcome.Applied);
+    [Fact] void should_count_the_repeat_as_unchanged() => _telemetry.Received(1).Outcome(RegistrationKind.Constraints, KernelRegistrationOutcome.Unchanged);
 }

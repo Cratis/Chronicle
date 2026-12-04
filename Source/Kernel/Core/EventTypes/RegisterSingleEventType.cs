@@ -35,7 +35,7 @@ public record RegisterSingleEventType(EventStoreName EventStore, Contracts.Event
     {
         using var duration = RegistrationTelemetry.StartDuration(telemetry, RegistrationKind.EventTypes);
         telemetry?.Received(RegistrationKind.EventTypes, 1);
-        var outcome = RegistrationOutcome.Failed;
+        var outcome = KernelRegistrationOutcome.Failed;
         try
         {
             EventType chronicleType;
@@ -61,7 +61,7 @@ public record RegisterSingleEventType(EventStoreName EventStore, Contracts.Event
 
             if (result.Conflict is { } conflict)
             {
-                outcome = RegistrationOutcome.Refused;
+                outcome = KernelRegistrationOutcome.Refused;
                 throw new EventTypeSchemaChanged(chronicleType.Id, conflict);
             }
 
@@ -71,7 +71,7 @@ public record RegisterSingleEventType(EventStoreName EventStore, Contracts.Event
                 await patternCapture.SubscribeAcrossNamespaces(EventStore);
             }
 
-            outcome = result.Changed ? RegistrationOutcome.Applied : RegistrationOutcome.Unchanged;
+            outcome = result.Changed ? KernelRegistrationOutcome.Applied : KernelRegistrationOutcome.Unchanged;
         }
         finally
         {

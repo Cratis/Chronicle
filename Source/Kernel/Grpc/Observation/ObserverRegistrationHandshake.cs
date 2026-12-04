@@ -26,12 +26,12 @@ internal readonly struct ObserverRegistrationHandshake<TRegistration>(IRegistrat
 
     /// <summary>Records a terminal outcome if the handshake is still underway.</summary>
     /// <param name="outcome">The registration outcome.</param>
-    internal void Complete(RegistrationOutcome outcome) => _metrics?.Complete(outcome);
+    internal void Complete(KernelRegistrationOutcome outcome) => _metrics?.Complete(outcome);
 
     /// <summary>Fails verification and records the outcome if this was the first decision.</summary>
     /// <param name="error">The original verification error.</param>
     /// <param name="outcome">The outcome to record.</param>
-    internal void FailVerification(Exception error, RegistrationOutcome outcome)
+    internal void FailVerification(Exception error, KernelRegistrationOutcome outcome)
     {
         if (Source.TrySetException(error))
         {
@@ -45,7 +45,7 @@ internal readonly struct ObserverRegistrationHandshake<TRegistration>(IRegistrat
     {
         if (Source.TrySetCanceled(cancellationToken))
         {
-            Complete(RegistrationOutcome.Cancelled);
+            Complete(KernelRegistrationOutcome.Cancelled);
         }
     }
 
@@ -55,16 +55,16 @@ internal readonly struct ObserverRegistrationHandshake<TRegistration>(IRegistrat
         if (Task.Exception?.InnerException is { } error)
         {
             Complete(error is RpcException { StatusCode: StatusCode.PermissionDenied }
-                ? RegistrationOutcome.Refused
-                : RegistrationOutcome.Failed);
+                ? KernelRegistrationOutcome.Refused
+                : KernelRegistrationOutcome.Failed);
         }
     }
 
     /// <summary>Records the stream's error only if it preceded handshake completion.</summary>
     /// <param name="error">The original stream error.</param>
     internal void RecordStreamFailure(Exception error) => Complete(error is RpcException { StatusCode: StatusCode.PermissionDenied or StatusCode.InvalidArgument }
-        ? RegistrationOutcome.Refused
-        : RegistrationOutcome.Failed);
+        ? KernelRegistrationOutcome.Refused
+        : KernelRegistrationOutcome.Failed);
 
     /// <summary>Measures the initial wait for a registration permit.</summary>
     /// <param name="gate">The registration admission gate.</param>

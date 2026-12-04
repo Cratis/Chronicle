@@ -46,7 +46,7 @@ public class ReadModelsManager(
     public async Task Register(IEnumerable<ReadModelDefinition> definitions)
     {
         var clientTelemetry = RegistrationRoute.For(RegistrationKind.ReadModels) == RegistrationRoute.Origin.Client ? telemetry : null;
-        var failure = RegistrationOutcome.Refused;
+        var failure = KernelRegistrationOutcome.Refused;
         bool changed;
         try
         {
@@ -57,7 +57,7 @@ public class ReadModelsManager(
                 EnsureUnchangedContainers(incoming);
             }
 
-            failure = RegistrationOutcome.Failed;
+            failure = KernelRegistrationOutcome.Failed;
             changed = await ApplyDefinitions(incoming, clientTelemetry);
         }
         catch
@@ -66,7 +66,7 @@ public class ReadModelsManager(
             throw;
         }
 
-        clientTelemetry?.Outcome(RegistrationKind.ReadModels, changed ? RegistrationOutcome.Applied : RegistrationOutcome.Unchanged);
+        clientTelemetry?.Outcome(RegistrationKind.ReadModels, changed ? KernelRegistrationOutcome.Applied : KernelRegistrationOutcome.Unchanged);
     }
 
     /// <inheritdoc/>

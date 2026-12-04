@@ -59,7 +59,7 @@ public class and_it_is_accepted_asynchronously : Specification
     }));
 
     [Fact] void should_count_one_request_with_one_definition() => _telemetry.Received(1).Received(RegistrationKind.Projections, 1);
-    [Fact] void should_count_one_answer() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, RegistrationOutcome.AcceptedPending);
+    [Fact] void should_count_one_answer() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.AcceptedPending);
     [Fact] void should_measure_admission() =>
         _telemetry.Received(1).Phase(RegistrationKind.Projections, RegistrationTelemetry.PhaseName.Admitting, Arg.Any<TimeSpan>());
 }

@@ -58,7 +58,7 @@ public class and_the_matching_revision_is_already_applied : Specification
         ]
     });
 
-    [Fact] void should_count_the_answer_as_unchanged() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, RegistrationOutcome.Unchanged);
-    [Fact] void should_not_count_the_revision_as_pending() => _telemetry.DidNotReceive().Outcome(RegistrationKind.Projections, RegistrationOutcome.AcceptedPending);
+    [Fact] void should_count_the_answer_as_unchanged() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Unchanged);
+    [Fact] void should_not_count_the_revision_as_pending() => _telemetry.DidNotReceive().Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.AcceptedPending);
     [Fact] void should_not_reapply_the_revision() => _projectionsManager.ReceivedCalls().ShouldBeEmpty();
 }

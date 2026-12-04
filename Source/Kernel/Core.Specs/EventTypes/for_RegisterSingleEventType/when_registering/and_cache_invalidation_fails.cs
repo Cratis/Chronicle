@@ -33,5 +33,5 @@ public class and_cache_invalidation_fails : Patterns.for_PatternCapture.given.a_
 
     [Fact] void should_return_the_original_error() => _error.ShouldEqual(_failure);
     [Fact] void should_count_a_failed_attempt_instead_of_an_application() =>
-        _telemetry.Received(1).Outcome(RegistrationKind.EventTypes, RegistrationOutcome.Failed);
+        _telemetry.Received(1).Outcome(RegistrationKind.EventTypes, KernelRegistrationOutcome.Failed);
 }

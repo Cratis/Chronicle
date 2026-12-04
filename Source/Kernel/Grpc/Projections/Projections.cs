@@ -478,11 +478,11 @@ internal sealed class Projections(
             errors => Task.FromResult(new SaveProjectionResult { Errors = errors.ToContract().Errors }));
     }
 
-    static RegistrationOutcome AdmissionOutcome(RegistrationIntentState state) => state switch
+    static KernelRegistrationOutcome AdmissionOutcome(RegistrationIntentState state) => state switch
     {
-        RegistrationIntentState.Applied => RegistrationOutcome.Unchanged,
-        RegistrationIntentState.Pending => RegistrationOutcome.AcceptedPending,
-        _ => RegistrationOutcome.Failed
+        RegistrationIntentState.Applied => KernelRegistrationOutcome.Unchanged,
+        RegistrationIntentState.Pending => KernelRegistrationOutcome.AcceptedPending,
+        _ => KernelRegistrationOutcome.Failed
     };
 
     static void EnsurePublicSequence(Concepts.Projections.Definitions.ProjectionDefinition definition)
@@ -817,7 +817,7 @@ internal sealed class Projections(
         }
         catch
         {
-            telemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Refused);
+            telemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Refused);
             throw;
         }
     }
@@ -830,7 +830,7 @@ internal sealed class Projections(
         }
         catch (RpcException)
         {
-            telemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Refused);
+            telemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Refused);
             throw;
         }
     }

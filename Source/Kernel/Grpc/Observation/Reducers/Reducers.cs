@@ -120,7 +120,7 @@ internal sealed class Reducers(
                     handshake.Receive();
                     if (SystemStoreGuard.RegistrationRefusal(new(register.EventStore, register.Namespace, register.Reducer.ReducerId, register.Reducer.EventSequenceId, register.Reducer.ReadModel, register.ConnectionId)) is { } refusal)
                     {
-                        handshake.FailVerification(refusal, RegistrationOutcome.Refused);
+                        handshake.FailVerification(refusal, KernelRegistrationOutcome.Refused);
 
                         break;
                     }
@@ -320,7 +320,7 @@ internal sealed class Reducers(
                         }
                     }
 
-                    handshake.Complete(RegistrationOutcome.Applied);
+                    handshake.Complete(KernelRegistrationOutcome.Applied);
                     var observerGrain = grainFactory.GetGrain<IObserver>(new ObserverKey(registration.Reducer.ReducerId, registration.EventStore, registration.Namespace, registration.Reducer.EventSequenceId));
                     await ClientSubscriptionKeeper.KeepWhileConnected(
                         () => reducerDefinition.IsActive
@@ -346,7 +346,7 @@ internal sealed class Reducers(
                 }
                 catch (OperationCanceledException)
                 {
-                    handshake.Complete(RegistrationOutcome.Cancelled);
+                    handshake.Complete(KernelRegistrationOutcome.Cancelled);
                     clientObserver = ObserverAfterCancellation(clientObserver, revoked, (observerId, connectionId));
                 }
                 catch (Exception ex)
@@ -370,7 +370,7 @@ internal sealed class Reducers(
 
         register = context.CancellationToken.Register(() =>
         {
-            handshake.Complete(RegistrationOutcome.Cancelled);
+            handshake.Complete(KernelRegistrationOutcome.Cancelled);
             logger.ObserverStreamDisconnected(observerId, connectionId);
             stateFingerprints.Clear();
             pendingDeliveries.Disconnect(new(ObserverSubscriberResult.Disconnected(), new ExpandoObject()));
@@ -393,14 +393,14 @@ internal sealed class Reducers(
                 if (access == ConnectionAccessOutcome.Unverifiable)
                 {
                     logger.ConnectionOwnershipUnverifiable(registration.ConnectionId);
-                    handshake.FailVerification(new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified.")), RegistrationOutcome.Failed);
+                    handshake.FailVerification(new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified.")), KernelRegistrationOutcome.Failed);
 
                     return;
                 }
                 if (access == ConnectionAccessOutcome.Denied)
                 {
                     logger.ConnectionNotAvailableToCaller(registration.ConnectionId);
-                    handshake.FailVerification(new RpcException(new Status(StatusCode.PermissionDenied, "The connection is not available to the caller.")), RegistrationOutcome.Refused);
+                    handshake.FailVerification(new RpcException(new Status(StatusCode.PermissionDenied, "The connection is not available to the caller.")), KernelRegistrationOutcome.Refused);
 
                     return;
                 }
@@ -416,7 +416,7 @@ internal sealed class Reducers(
             }
             catch (Exception exception)
             {
-                handshake.FailVerification(exception, RegistrationOutcome.Failed);
+                handshake.FailVerification(exception, KernelRegistrationOutcome.Failed);
             }
         }
     }

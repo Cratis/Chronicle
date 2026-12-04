@@ -203,7 +203,7 @@ public partial class ProjectionsManager(
         if (_registrationQueue.TryJoin(signature, caller, out var inFlight))
         {
             logger.JoiningRegistrationInFlight(_eventStoreName, registrant ?? string.Empty);
-            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Joined);
+            clientTelemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Joined);
             await inFlight;
             return;
         }
@@ -217,14 +217,14 @@ public partial class ProjectionsManager(
         }
         catch
         {
-            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Failed);
+            clientTelemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Failed);
             throw;
         }
 
         if (repeat)
         {
             logger.SkippingRepeatedRegistration(_eventStoreName, registrant ?? string.Empty, submitted.Count);
-            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Ignored);
+            clientTelemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Ignored);
             return;
         }
 
@@ -236,7 +236,7 @@ public partial class ProjectionsManager(
     {
         var route = RegistrationRoute.For(RegistrationKind.Projections);
         var clientTelemetry = ClientTelemetry(route);
-        RegistrationOutcome outcome;
+        KernelRegistrationOutcome outcome;
         try
         {
             var submitted = definitions as IReadOnlyList<ProjectionDefinition> ?? [.. definitions];
@@ -244,7 +244,7 @@ public partial class ProjectionsManager(
         }
         catch
         {
-            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Failed);
+            clientTelemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Failed);
             throw;
         }
 
@@ -340,7 +340,7 @@ public partial class ProjectionsManager(
         var completion = _registrationQueue.Run(signature, flight => LeadSharedRegistration(signature, submission, route, flight), caller, out var joined);
         if (joined)
         {
-            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Joined);
+            clientTelemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Joined);
         }
 
         try
@@ -349,25 +349,25 @@ public partial class ProjectionsManager(
         }
         catch (RegistrationBusyException) when (!joined)
         {
-            clientTelemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.Refused);
+            clientTelemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Refused);
             throw;
         }
     }
 
-    async Task<RegistrationOutcome> RegisterForRoute(ProjectionRegistrationSubmission submission, RegistrationRoute.Origin route)
+    async Task<KernelRegistrationOutcome> RegisterForRoute(ProjectionRegistrationSubmission submission, RegistrationRoute.Origin route)
     {
         var (submitted, fullSetOwner, registrant, version) = submission;
         var signature = TryComputeRegistrationSignature(submitted, fullSetOwner, registrant, version);
         if (signature is not null && _abandonedRegistrations.TryRemove(signature, out _))
         {
             logger.SkippingAbandonedRegistration(_eventStoreName, registrant ?? string.Empty, submitted.Count);
-            return RegistrationOutcome.Cancelled;
+            return KernelRegistrationOutcome.Cancelled;
         }
 
         if (signature is not null && await IsRepeatOfRecentRegistration(signature, submitted))
         {
             logger.SkippingRepeatedRegistration(_eventStoreName, registrant ?? string.Empty, submitted.Count);
-            return RegistrationOutcome.Ignored;
+            return KernelRegistrationOutcome.Ignored;
         }
 
         _lastRegistrationSignature = null;
@@ -376,7 +376,7 @@ public partial class ProjectionsManager(
             var changed = await RegisterDefinitions(submission, route);
             _lastRegistrationSignature = signature;
             _lastRegistrationCompletedAt = _clock.GetUtcNow();
-            return changed ? RegistrationOutcome.Applied : RegistrationOutcome.Unchanged;
+            return changed ? KernelRegistrationOutcome.Applied : KernelRegistrationOutcome.Unchanged;
         }
         finally
         {

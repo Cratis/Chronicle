@@ -4,7 +4,7 @@
 namespace Cratis.Chronicle.Registrations;
 
 /// <summary>The bounded answer to a registration request.</summary>
-public enum RegistrationOutcome
+public enum KernelRegistrationOutcome
 {
     /// <summary>The registration did work.</summary>
     Applied = 0,

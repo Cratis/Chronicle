@@ -14,7 +14,7 @@ public class when_the_meter_is_absent : Specification
     {
         var telemetry = new RegistrationTelemetry((Meter?)null);
         telemetry.Received(RegistrationKind.Projections, 0);
-        telemetry.Outcome(RegistrationKind.Projections, RegistrationOutcome.Unchanged);
+        telemetry.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Unchanged);
         telemetry.DeferredCompletion(RegistrationKind.Projections, true);
         telemetry.Duration(RegistrationKind.Projections, TimeSpan.Zero);
         telemetry.Phase(RegistrationKind.Projections, RegistrationTelemetry.PhaseName.Detecting, TimeSpan.Zero);

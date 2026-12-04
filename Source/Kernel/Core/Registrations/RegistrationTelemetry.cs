@@ -27,16 +27,16 @@ public sealed class RegistrationTelemetry : IRegistrationTelemetry
         [RegistrationKind.Reducers] = "reducers",
     }.ToFrozenDictionary();
 
-    static readonly FrozenDictionary<RegistrationOutcome, string> _outcomeValues = new Dictionary<RegistrationOutcome, string>
+    static readonly FrozenDictionary<KernelRegistrationOutcome, string> _outcomeValues = new Dictionary<KernelRegistrationOutcome, string>
     {
-        [RegistrationOutcome.Applied] = "applied",
-        [RegistrationOutcome.Unchanged] = "unchanged",
-        [RegistrationOutcome.Refused] = "refused",
-        [RegistrationOutcome.Failed] = "failed",
-        [RegistrationOutcome.AcceptedPending] = "accepted_pending",
-        [RegistrationOutcome.Joined] = "joined",
-        [RegistrationOutcome.Cancelled] = "cancelled",
-        [RegistrationOutcome.Ignored] = "ignored",
+        [KernelRegistrationOutcome.Applied] = "applied",
+        [KernelRegistrationOutcome.Unchanged] = "unchanged",
+        [KernelRegistrationOutcome.Refused] = "refused",
+        [KernelRegistrationOutcome.Failed] = "failed",
+        [KernelRegistrationOutcome.AcceptedPending] = "accepted_pending",
+        [KernelRegistrationOutcome.Joined] = "joined",
+        [KernelRegistrationOutcome.Cancelled] = "cancelled",
+        [KernelRegistrationOutcome.Ignored] = "ignored",
     }.ToFrozenDictionary();
 
     readonly MetricInstrument<long, CounterMetricRecorder<long>> _received;
@@ -111,7 +111,7 @@ public sealed class RegistrationTelemetry : IRegistrationTelemetry
     }
 
     /// <inheritdoc/>
-    public void Outcome(RegistrationKind kind, RegistrationOutcome outcome) =>
+    public void Outcome(RegistrationKind kind, KernelRegistrationOutcome outcome) =>
         RecordCount(_outcomes, 1, _kindValues.GetValueOrDefault(kind, string.Empty), _outcomeValues.GetValueOrDefault(outcome, string.Empty));
 
     /// <inheritdoc/>
@@ -232,7 +232,7 @@ public sealed class RegistrationTelemetry : IRegistrationTelemetry
 
         /// <summary>Records the first terminal result.</summary>
         /// <param name="outcome">The result of the handshake.</param>
-        internal void Complete(RegistrationOutcome outcome)
+        internal void Complete(KernelRegistrationOutcome outcome)
         {
             long started;
             lock (_gate)

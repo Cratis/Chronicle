@@ -29,7 +29,7 @@ internal sealed class Constraints(IGrainFactory grainFactory, IHttpContextAccess
         }
         catch
         {
-            telemetry?.Outcome(RegistrationKind.Constraints, RegistrationOutcome.Refused);
+            telemetry?.Outcome(RegistrationKind.Constraints, KernelRegistrationOutcome.Refused);
             throw;
         }
 

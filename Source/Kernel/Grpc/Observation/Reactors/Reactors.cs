@@ -85,7 +85,7 @@ internal sealed class Reactors(
                     handshake.Receive();
                     if (SystemStoreGuard.RegistrationRefusal(new(register.EventStore, register.Namespace, register.Reactor.ReactorId, register.Reactor.EventSequenceId, register.ConnectionId)) is { } refusal)
                     {
-                        handshake.FailVerification(refusal, RegistrationOutcome.Refused);
+                        handshake.FailVerification(refusal, KernelRegistrationOutcome.Refused);
 
                         break;
                     }
@@ -239,7 +239,7 @@ internal sealed class Reactors(
                     }
                 }
 
-                handshake.Complete(RegistrationOutcome.Applied);
+                handshake.Complete(KernelRegistrationOutcome.Applied);
                 var observerGrain = grainFactory.GetGrain<IObserver>(new ObserverKey(key.ObserverId, key.EventStore, key.Namespace, key.EventSequenceId));
                 await ClientSubscriptionKeeper.KeepWhileConnected(
                     () => ClientSubscriptionKeeper.KeepSubscription(
@@ -263,7 +263,7 @@ internal sealed class Reactors(
             }
             catch (OperationCanceledException)
             {
-                handshake.Complete(RegistrationOutcome.Cancelled);
+                handshake.Complete(KernelRegistrationOutcome.Cancelled);
                 logger.DisconnectedUngracefully(observerId, connectionId);
                 observer.OnCompleted();
             }
@@ -288,7 +288,7 @@ internal sealed class Reactors(
 
         register = context.CancellationToken.Register(() =>
         {
-            handshake.Complete(RegistrationOutcome.Cancelled);
+            handshake.Complete(KernelRegistrationOutcome.Cancelled);
             logger.ObserverStreamDisconnected(observerId, connectionId);
             pendingDeliveries.Disconnect(ObserverSubscriberResult.Disconnected());
             observableObserver?.OnCompleted();
@@ -310,14 +310,14 @@ internal sealed class Reactors(
                 if (access == ConnectionAccessOutcome.Unverifiable)
                 {
                     logger.ConnectionOwnershipUnverifiable(registration.ConnectionId);
-                    handshake.FailVerification(new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified.")), RegistrationOutcome.Failed);
+                    handshake.FailVerification(new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified.")), KernelRegistrationOutcome.Failed);
 
                     return;
                 }
                 if (access == ConnectionAccessOutcome.Denied)
                 {
                     logger.ConnectionNotAvailableToCaller(registration.ConnectionId);
-                    handshake.FailVerification(new RpcException(new Status(StatusCode.PermissionDenied, "The connection is not available to the caller.")), RegistrationOutcome.Refused);
+                    handshake.FailVerification(new RpcException(new Status(StatusCode.PermissionDenied, "The connection is not available to the caller.")), KernelRegistrationOutcome.Refused);
 
                     return;
                 }
@@ -332,7 +332,7 @@ internal sealed class Reactors(
             }
             catch (Exception exception)
             {
-                handshake.FailVerification(exception, RegistrationOutcome.Failed);
+                handshake.FailVerification(exception, KernelRegistrationOutcome.Failed);
             }
         }
     }

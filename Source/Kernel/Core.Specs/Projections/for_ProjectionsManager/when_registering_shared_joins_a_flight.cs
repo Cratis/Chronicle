@@ -38,6 +38,6 @@ public class when_registering_shared_joins_a_flight : given.a_projections_manage
         await Task.WhenAll(leader, follower);
     }
 
-    [Fact] void should_count_the_joiner_once() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, RegistrationOutcome.Joined);
+    [Fact] void should_count_the_joiner_once() => _telemetry.Received(1).Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Joined);
     [Fact] void should_only_send_one_registration_to_apply() => _self.ReceivedWithAnyArgs(1).Register(default!, default, default, default);
 }
