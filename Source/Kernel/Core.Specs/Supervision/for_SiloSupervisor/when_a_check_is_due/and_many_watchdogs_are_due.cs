@@ -18,14 +18,18 @@ public class and_many_watchdogs_are_due : given.a_silo_supervisor
         for (var index = 0; index < Registrations; index++)
         {
             var registration = index;
-            _supervisor.Register($"observer-{index}", _interval, () =>
-            {
-                _checked.Add(registration);
-                return _release.Task;
-            }, null);
+            _supervisor.Register(
+                $"observer-{index}",
+                _interval,
+                () =>
+                {
+                    _checked.Add(registration);
+                    return _release.Task;
+                },
+                null);
         }
 
-        _clock.Advance(_interval + SiloSupervisor.TickEvery * SiloSupervisor.WatchdogJitterSteps);
+        _clock.Advance(_interval + (SiloSupervisor.TickEvery * SiloSupervisor.WatchdogJitterSteps));
     }
 
     async Task Because()
