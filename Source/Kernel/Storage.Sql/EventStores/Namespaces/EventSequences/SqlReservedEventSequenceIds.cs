@@ -91,6 +91,7 @@ public class SqlReservedEventSequenceIds(IDatabase database) : IReservedEventSeq
             (EventSequenceId.Outbox.Value, 3, false),
             (EventSequenceId.Inbox.Value, 4, false)
         };
+
         // An identifier that only matches the inbox prefix under the database comparison (different case or accents) can never be a real inbox name.
         if (!eventSequenceId.Value.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal)) candidates.Add((EventSequenceId.InboxPrefix, 4, true));
         candidates.AddRange(inboxSources.Select(_ => ($"{EventSequenceId.InboxPrefix}{_}", 4, false)));
@@ -137,14 +138,7 @@ public class SqlReservedEventSequenceIds(IDatabase database) : IReservedEventSeq
         for (var i = 0; i < count; i++)
         {
             var name = $"@c{i}";
-            var predicate = codes[i].Prefix ? PrefixPredicate(provider, name) : provider switch
-            {
-                ReservedDestinationProvider.SqlServer =>
-                    $"(@id COLLATE CATALOG_DEFAULT = {name} COLLATE CATALOG_DEFAULT OR @id COLLATE DATABASE_DEFAULT = {name} COLLATE DATABASE_DEFAULT OR " +
-                    $"(OBJECT_ID(QUOTENAME(SCHEMA_NAME()) + N'.' + QUOTENAME(@id)) IS NOT NULL AND OBJECT_ID(QUOTENAME(SCHEMA_NAME()) + N'.' + QUOTENAME(@id)) = OBJECT_ID(QUOTENAME(SCHEMA_NAME()) + N'.' + QUOTENAME({name}))))",
-                ReservedDestinationProvider.PostgreSql => $"@id::name = {name}::name",
-                _ => $"@id = {name} COLLATE NOCASE"
-            };
+            var predicate = codes[i].Prefix ? PrefixPredicate(provider, name) : FullPredicate(provider, name);
             builder.Append("WHEN ").Append(predicate).Append(" THEN ").Append(codes[i].Code.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
         }
 
@@ -155,6 +149,15 @@ public class SqlReservedEventSequenceIds(IDatabase database) : IReservedEventSeq
         IsFixedKernelId(value) ||
         (value.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal) &&
             inboxSources.Contains(value[EventSequenceId.InboxPrefix.Length..], StringComparer.Ordinal));
+
+    static string FullPredicate(ReservedDestinationProvider provider, string name) => provider switch
+            {
+                ReservedDestinationProvider.SqlServer =>
+                    $"(@id COLLATE CATALOG_DEFAULT = {name} COLLATE CATALOG_DEFAULT OR @id COLLATE DATABASE_DEFAULT = {name} COLLATE DATABASE_DEFAULT OR " +
+                    $"(OBJECT_ID(QUOTENAME(SCHEMA_NAME()) + N'.' + QUOTENAME(@id)) IS NOT NULL AND OBJECT_ID(QUOTENAME(SCHEMA_NAME()) + N'.' + QUOTENAME(@id)) = OBJECT_ID(QUOTENAME(SCHEMA_NAME()) + N'.' + QUOTENAME({name}))))",
+                ReservedDestinationProvider.PostgreSql => $"@id::name = {name}::name",
+                _ => $"@id = {name} COLLATE NOCASE"
+            };
 
     static string PrefixPredicate(ReservedDestinationProvider provider, string name) => provider switch
     {
