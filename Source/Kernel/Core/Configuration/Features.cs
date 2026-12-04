@@ -49,4 +49,15 @@ public class Features
     /// Reserved. Nothing consults it yet, so partition replays behave as they always have whatever its value.
     /// </remarks>
     public bool IsolatedPartitionReplay { get; init; }
+
+    /// <summary>
+    /// Whether registering a projection definition that equals the stored one skips replacing it. Default false.
+    /// </summary>
+    /// <remarks>
+    /// When enabled, one read of the stored definition decides. Only when its content, version, last-updated time and legacy
+    /// storage flag all equal the incoming definition are the provenance inventory and the replacement skipped. Refusal and
+    /// history recording still run. A missing definition, a difference or a failed read takes the normal path. A definition
+    /// deleted after that read is not restored, which equals the ordering save then delete.
+    /// </remarks>
+    public bool SkipUnchangedProjectionDefinitionWrites { get; init; }
 }
