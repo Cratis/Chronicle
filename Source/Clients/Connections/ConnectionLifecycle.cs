@@ -144,21 +144,21 @@ public class ConnectionLifecycle(ILogger<ConnectionLifecycle> logger) : IConnect
             IsConnected = false;
         }
 
-        logger.Disconnected();
-        var tasks = _onDisconnected.GetInvocationList().Select(_ => ExecutionContextDetached.Start(() => Task.Run(async () =>
-        {
-            try
-            {
-                await ((Disconnected)_).Invoke();
-            }
-            catch (Exception ex)
-            {
-                logger.FailureDuringDisconnected(ex);
-            }
-        }))).ToArray();
-
         try
         {
+            logger.Disconnected();
+            var tasks = _onDisconnected.GetInvocationList().Select(_ => ExecutionContextDetached.Start(() => Task.Run(async () =>
+            {
+                try
+                {
+                    await ((Disconnected)_).Invoke();
+                }
+                catch (Exception ex)
+                {
+                    logger.FailureDuringDisconnected(ex);
+                }
+            }))).ToArray();
+
             await Task.WhenAll(tasks);
         }
         finally

@@ -649,12 +649,19 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
 
         // Only the caller that retired the generation gets here, so tear the old attempt down before a new one can start.
-        _logger.AbandonedStuckConnectAttempt(DescribeAttempt(), (int)elapsed.Value.TotalSeconds);
-        _attemptPhase = "idle";
-        _runningConnectedHandlers = false;
-        _lastConnectFailure = null;
-        DisposeCurrentAttempt();
-        Interlocked.CompareExchange(ref _connectGate, new ConnectGate(), stuck);
+        // The replacement is published in finally: a retired gate that is never replaced would refuse every later attempt.
+        try
+        {
+            _logger.AbandonedStuckConnectAttempt(DescribeAttempt(), (int)elapsed.Value.TotalSeconds);
+            _attemptPhase = "idle";
+            _runningConnectedHandlers = false;
+            _lastConnectFailure = null;
+            DisposeCurrentAttempt();
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _connectGate, new ConnectGate(), stuck);
+        }
     }
 
     /// <summary>
