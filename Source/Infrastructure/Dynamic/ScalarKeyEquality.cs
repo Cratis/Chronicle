@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json;
 using Cratis.Chronicle.Json;
 using Cratis.Concepts;
 
@@ -19,8 +20,8 @@ internal static class ScalarKeyEquality
     /// <returns>Whether the two keys represent the same scalar value.</returns>
     internal static bool AreEquivalent(object left, object right)
     {
-        var first = UnwrapConcept(left);
-        var second = UnwrapConcept(right);
+        var first = UnwrapKey(left);
+        var second = UnwrapKey(right);
         if (first is null || second is null) return false;
         if (Equals(first, second)) return true;
         if (first is Guid firstGuid) return RepresentsGuid(second, firstGuid);
@@ -28,7 +29,11 @@ internal static class ScalarKeyEquality
         return RoundTrips(first, second);
     }
 
-    static object? UnwrapConcept(object key) => key.IsConcept() ? key.GetConceptValue() : key;
+    static object? UnwrapKey(object key)
+    {
+        var value = key.IsConcept() ? key.GetConceptValue() : key;
+        return value is JsonElement { ValueKind: JsonValueKind.String } text ? text.GetString() : value;
+    }
 
     static bool RepresentsGuid(object value, Guid guid) => value is string text && Guid.TryParse(text, out var parsed) && guid == parsed;
 
