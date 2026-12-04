@@ -5,6 +5,8 @@ using Cratis.Arc.Commands.ModelBound;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Grpc;
 using Cratis.Chronicle.Patterns;
+using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Storage;
 
 namespace Cratis.Chronicle.EventTypes;
@@ -59,18 +61,40 @@ public record RegisterEventTypes
     /// <param name="registrar">The <see cref="EventTypeRegistrar"/> that decides what a registration means.</param>
     /// <param name="eventTypesCacheClient">Client for evicting the event type cache on every silo.</param>
     /// <param name="patternCapture">The <see cref="IPatternCapture"/> to keep observing every registered event type.</param>
+    /// <param name="telemetry">The optional registration metrics recorder.</param>
     /// <returns>Awaitable task.</returns>
-    public Task Handle(
+    public async Task Handle(
         IStorage storage,
         EventTypeRegistrar registrar,
         IEventTypesCacheClient eventTypesCacheClient,
-        IPatternCapture patternCapture)
+        IPatternCapture patternCapture,
+        IRegistrationTelemetry? telemetry = null)
     {
 #if DEVELOPMENT
         var skipValidation = DisableValidation;
 #else
         const bool skipValidation = false;
 #endif
-        return registrar.Register(EventStore, Types, skipValidation, storage, eventTypesCacheClient, patternCapture);
+        using var duration = RegistrationTelemetry.StartDuration(telemetry, RegistrationKind.EventTypes);
+        telemetry?.Received(RegistrationKind.EventTypes, Types.Count());
+        var outcome = RegistrationOutcome.Failed;
+        try
+        {
+            var changed = await registrar.Register(EventStore, Types, skipValidation, storage, eventTypesCacheClient, patternCapture, telemetry);
+            outcome = changed ? RegistrationOutcome.Applied : RegistrationOutcome.Unchanged;
+        }
+        catch (Exception exception) when (IsRegistrationRefusal(exception))
+        {
+            outcome = RegistrationOutcome.Refused;
+            throw;
+        }
+        finally
+        {
+            telemetry?.Outcome(RegistrationKind.EventTypes, outcome);
+        }
     }
+
+    static bool IsRegistrationRefusal(Exception exception) =>
+        exception is EventTypeSchemaChanged or InvalidMigrationPropertyForEventType ||
+            (exception is AggregateException aggregate && aggregate.InnerExceptions.All(error => error is EventTypeSchemaChanged));
 }

@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events.Constraints;
+using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Collections;
 using Microsoft.Extensions.Logging;
 using Orleans.BroadcastChannel;
@@ -15,8 +17,9 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// <param name="clusterClient">The <see cref="IClusterClient"/> to use.</param>
 /// <param name="constraintIndexes">The <see cref="IConstraintIndexes"/> for rebuilding indexes a change has made stale.</param>
 /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
+/// <param name="telemetry">The optional registration metrics recorder.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.Constraints)]
-public class Constraints(IClusterClient clusterClient, IConstraintIndexes constraintIndexes, ILogger<Constraints> logger) : Grain<ConstraintsState>, IConstraints
+public class Constraints(IClusterClient clusterClient, IConstraintIndexes constraintIndexes, ILogger<Constraints> logger, IRegistrationTelemetry? telemetry = null) : Grain<ConstraintsState>, IConstraints
 {
     readonly IBroadcastChannelProvider _constraintsChangedChannel = clusterClient.GetBroadcastChannelProvider(WellKnownBroadcastChannelNames.ConstraintsChanged);
     IReadOnlyCollection<IConstraintDefinition> _persisted = [];
@@ -44,72 +47,15 @@ public class Constraints(IClusterClient clusterClient, IConstraintIndexes constr
     /// </remarks>
     public async Task Register(IEnumerable<IConstraintDefinition> definitions)
     {
-        var previous = State.Constraints.ToArray();
-        var definitionsArray = definitions.ToArray();
-        var existing = State.Constraints.Where(current => definitionsArray.Any(d => d.Name == current.Name)).ToArray();
-        var newDefinitions = definitionsArray.Where(d => existing.All(current => d.Name != current.Name)).ToArray();
-        var changedPairs = existing.Join(definitionsArray, e => e.Name, d => d.Name, (e, d) => (Existing: e, New: d))
-            .Where(pair => !pair.Existing.Equals(pair.New))
-            .ToArray();
-        var changed = changedPairs.Select(pair => pair.New).ToArray();
-
-        var hasChanges = newDefinitions.Length > 0 || changed.Length > 0;
-        var changes = GetConstraintDefinitionChanges(newDefinitions, changedPairs);
-
-        if (newDefinitions.Length > 0)
+        var clientTelemetry = RegistrationRoute.For(RegistrationKind.Constraints) == RegistrationRoute.Origin.Client ? telemetry : null;
+        var outcome = RegistrationOutcome.Failed;
+        try
         {
-            newDefinitions.ForEach(State.Constraints.Add);
+            outcome = await RegisterDefinitions(definitions, clientTelemetry);
         }
-
-        if (changed.Length > 0)
+        finally
         {
-            var updatedConstraints = State.Constraints
-                .Where(existing => !changed.Any(c => c.Name == existing.Name))
-                .Concat(changed)
-                .ToList();
-
-            State.Constraints.Clear();
-            updatedConstraints.ForEach(State.Constraints.Add);
-        }
-
-        if (hasChanges)
-        {
-            try
-            {
-                await WriteStateAsync();
-            }
-            catch
-            {
-                // Nothing was persisted, so neither is anything rebuilt - a reindex reads the definitions from
-                // storage. The in-memory definitions go back to the persisted ones, or a retried registration would
-                // find nothing changed and never persist or rebuild at all.
-                State.Constraints.Clear();
-                previous.ForEach(State.Constraints.Add);
-                throw;
-            }
-
-            SnapshotPersisted();
-
-            // From here on the definitions are persisted, and a retried registration would find nothing changed. So
-            // nothing may prevent the rebuild from starting, and nothing may fail the registration.
-            var eventStore = ConstraintsKey.Parse(this.GetPrimaryKeyString()).EventStore;
-            try
-            {
-                await ConstraintsChanged(changes);
-            }
-            catch (Exception ex)
-            {
-                logger.FailedPublishingConstraintsChanged(eventStore, ex);
-            }
-
-            try
-            {
-                await constraintIndexes.RebuildStaleIndexes(eventStore, previous, _persisted);
-            }
-            catch (Exception ex)
-            {
-                logger.FailedStartingRebuildOfStaleIndexes(eventStore, ex);
-            }
+            clientTelemetry?.Outcome(RegistrationKind.Constraints, outcome);
         }
     }
 
@@ -136,6 +82,87 @@ public class Constraints(IClusterClient clusterClient, IConstraintIndexes constr
         }
 
         return changes;
+    }
+
+    async Task<RegistrationOutcome> RegisterDefinitions(IEnumerable<IConstraintDefinition> definitions, IRegistrationTelemetry? clientTelemetry)
+    {
+        var previous = State.Constraints.ToArray();
+        IConstraintDefinition[] newDefinitions;
+        IConstraintDefinition[] changed;
+        List<ConstraintDefinitionChange> changes;
+        using (RegistrationTelemetry.StartPhase(clientTelemetry, RegistrationKind.Constraints, RegistrationTelemetry.PhaseName.Detecting))
+        {
+            var definitionsArray = definitions.ToArray();
+            var existing = State.Constraints.Where(current => definitionsArray.Any(d => d.Name == current.Name)).ToArray();
+            newDefinitions = definitionsArray.Where(d => existing.All(current => d.Name != current.Name)).ToArray();
+            var changedPairs = existing.Join(definitionsArray, e => e.Name, d => d.Name, (e, d) => (Existing: e, New: d))
+                .Where(pair => !pair.Existing.Equals(pair.New))
+                .ToArray();
+            changed = changedPairs.Select(pair => pair.New).ToArray();
+
+            changes = GetConstraintDefinitionChanges(newDefinitions, changedPairs);
+        }
+
+        if (newDefinitions.Length == 0 && changed.Length == 0)
+        {
+            return RegistrationOutcome.Unchanged;
+        }
+
+        if (newDefinitions.Length > 0)
+        {
+            newDefinitions.ForEach(State.Constraints.Add);
+        }
+
+        if (changed.Length > 0)
+        {
+            var updatedConstraints = State.Constraints
+                .Where(existing => !changed.Any(c => c.Name == existing.Name))
+                .Concat(changed)
+                .ToList();
+
+            State.Constraints.Clear();
+            updatedConstraints.ForEach(State.Constraints.Add);
+        }
+
+        using var applying = RegistrationTelemetry.StartPhase(clientTelemetry, RegistrationKind.Constraints, RegistrationTelemetry.PhaseName.Applying);
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch
+        {
+            // Nothing was persisted, so neither is anything rebuilt - a reindex reads the definitions from
+            // storage. The in-memory definitions go back to the persisted ones, or a retried registration would
+            // find nothing changed and never persist or rebuild at all.
+            State.Constraints.Clear();
+            previous.ForEach(State.Constraints.Add);
+            throw;
+        }
+
+        SnapshotPersisted();
+
+        // From here on the definitions are persisted, and a retried registration would find nothing changed. So
+        // nothing may prevent the rebuild from starting, and nothing may fail the registration.
+        var eventStore = ConstraintsKey.Parse(this.GetPrimaryKeyString()).EventStore;
+        try
+        {
+            await ConstraintsChanged(changes);
+        }
+        catch (Exception ex)
+        {
+            logger.FailedPublishingConstraintsChanged(eventStore, ex);
+        }
+
+        try
+        {
+            await constraintIndexes.RebuildStaleIndexes(eventStore, previous, _persisted);
+        }
+        catch (Exception ex)
+        {
+            logger.FailedStartingRebuildOfStaleIndexes(eventStore, ex);
+        }
+
+        return RegistrationOutcome.Applied;
     }
 
     async Task ConstraintsChanged(IReadOnlyCollection<ConstraintDefinitionChange> changes)

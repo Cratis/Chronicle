@@ -548,6 +548,78 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="RegistrationOldestPendingAge"/>.</summary>
     public const string RegistrationOldestPendingAgeUnit = "s";
 
+    /// <summary>The cratis.chronicle.registration.received metric.</summary>
+    public const string RegistrationReceived = "cratis.chronicle.registration.received";
+
+    /// <summary>Unit of <see cref="RegistrationReceived"/>.</summary>
+    public const string RegistrationReceivedUnit = "{registration}";
+
+    /// <summary>The cratis.chronicle.registration.definitions_received metric.</summary>
+    public const string RegistrationDefinitionsReceived = "cratis.chronicle.registration.definitions_received";
+
+    /// <summary>Unit of <see cref="RegistrationDefinitionsReceived"/>.</summary>
+    public const string RegistrationDefinitionsReceivedUnit = "{definition}";
+
+    /// <summary>The cratis.chronicle.registration.outcomes metric.</summary>
+    public const string RegistrationOutcomes = "cratis.chronicle.registration.outcomes";
+
+    /// <summary>Unit of <see cref="RegistrationOutcomes"/>.</summary>
+    public const string RegistrationOutcomesUnit = "{registration}";
+
+    /// <summary>The cratis.chronicle.registration.deferred_completions metric.</summary>
+    public const string RegistrationDeferredCompletions = "cratis.chronicle.registration.deferred_completions";
+
+    /// <summary>Unit of <see cref="RegistrationDeferredCompletions"/>.</summary>
+    public const string RegistrationDeferredCompletionsUnit = "{registration}";
+
+    /// <summary>The cratis.chronicle.registration.duration metric.</summary>
+    public const string RegistrationDuration = "cratis.chronicle.registration.duration";
+
+    /// <summary>Unit of <see cref="RegistrationDuration"/>.</summary>
+    public const string RegistrationDurationUnit = "s";
+
+    /// <summary>The cratis.chronicle.registration.detecting.duration metric.</summary>
+    public const string RegistrationDetectingDuration = "cratis.chronicle.registration.detecting.duration";
+
+    /// <summary>Unit of <see cref="RegistrationDetectingDuration"/>.</summary>
+    public const string RegistrationDetectingDurationUnit = "s";
+
+    /// <summary>The cratis.chronicle.registration.engine.duration metric.</summary>
+    public const string RegistrationEngineDuration = "cratis.chronicle.registration.engine.duration";
+
+    /// <summary>Unit of <see cref="RegistrationEngineDuration"/>.</summary>
+    public const string RegistrationEngineDurationUnit = "s";
+
+    /// <summary>The cratis.chronicle.registration.subscribing.duration metric.</summary>
+    public const string RegistrationSubscribingDuration = "cratis.chronicle.registration.subscribing.duration";
+
+    /// <summary>Unit of <see cref="RegistrationSubscribingDuration"/>.</summary>
+    public const string RegistrationSubscribingDurationUnit = "s";
+
+    /// <summary>The cratis.chronicle.registration.retiring.duration metric.</summary>
+    public const string RegistrationRetiringDuration = "cratis.chronicle.registration.retiring.duration";
+
+    /// <summary>Unit of <see cref="RegistrationRetiringDuration"/>.</summary>
+    public const string RegistrationRetiringDurationUnit = "s";
+
+    /// <summary>The cratis.chronicle.registration.validating.duration metric.</summary>
+    public const string RegistrationValidatingDuration = "cratis.chronicle.registration.validating.duration";
+
+    /// <summary>Unit of <see cref="RegistrationValidatingDuration"/>.</summary>
+    public const string RegistrationValidatingDurationUnit = "s";
+
+    /// <summary>The cratis.chronicle.registration.applying.duration metric.</summary>
+    public const string RegistrationApplyingDuration = "cratis.chronicle.registration.applying.duration";
+
+    /// <summary>Unit of <see cref="RegistrationApplyingDuration"/>.</summary>
+    public const string RegistrationApplyingDurationUnit = "s";
+
+    /// <summary>The cratis.chronicle.registration.admitting.duration metric.</summary>
+    public const string RegistrationAdmittingDuration = "cratis.chronicle.registration.admitting.duration";
+
+    /// <summary>Unit of <see cref="RegistrationAdmittingDuration"/>.</summary>
+    public const string RegistrationAdmittingDurationUnit = "s";
+
     /// <summary>Number of jobs that ended with failures, or could not prepare their steps.</summary>
     public const string JobFailed = "cratis.chronicle.job.failed";
 
