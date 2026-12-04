@@ -34,6 +34,7 @@ public class ReadModelsManager(
     readonly ISinkConfigurations _sinkConfigurations = sinkConfigurations ?? DefaultSinkConfigurations.Instance;
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _completed = new();
     readonly HashSet<ReadModelIdentifier> _pendingEvictions = new();
+    HashSet<EventStoreNamespaceName> _completedNamespaces = [];
 
     /// <inheritdoc/>
     public Task Ensure() => Task.CompletedTask;
@@ -105,15 +106,17 @@ public class ReadModelsManager(
         }
     }
 
-    async Task ApplyDefinitions(IEnumerable<ReadModelDefinition> definitions)
+    async Task ApplyDefinitions(ReadModelDefinition[] definitions)
     {
-        await ReadModelDefinitionProvenance.Ensure(storage, provenance, this.GetPrimaryKeyString(), definitions);
+        if (definitions.Length == 0) return;
 
-        // Only successfully reconciled definitions qualify for the fast path. Persisted manager state alone
-        // cannot prove that SetDefinition and pipeline eviction completed during a previous attempt.
-        definitions = definitions.Where(definition => !_completed.TryGetValue(definition.Identifier, out var completed) ||
-            !ReadModelDefinitions.AreEqual(completed, definition)).ToArray();
-        if (!definitions.Any()) return;
+        var eventStore = (EventStoreName)this.GetPrimaryKeyString();
+        var store = storage.GetEventStore(eventStore);
+        var namespaces = await ReadModelDefinitionProvenance.GetNamespaces(store);
+        definitions = DefinitionsNeedingRegistration(definitions, namespaces);
+        if (definitions.Length == 0) return;
+
+        await ReadModelDefinitionProvenance.Ensure(storage, provenance, eventStore, definitions, namespaces, _sinkConfigurations);
 
         var readModels = State.ReadModels.ToList();
         var modified = new List<ReadModelDefinition>();
@@ -181,6 +184,21 @@ public class ReadModelsManager(
         {
             _completed[definition.Identifier] = definition;
         }
+    }
+
+    ReadModelDefinition[] DefinitionsNeedingRegistration(ReadModelDefinition[] definitions, EventStoreNamespaceName[] namespaces)
+    {
+        // A new namespace can introduce destinations that have never been validated for a completed definition.
+        if (!_completedNamespaces.SetEquals(namespaces))
+        {
+            _completed.Clear();
+            _completedNamespaces = namespaces.ToHashSet();
+            return definitions;
+        }
+
+        // Persisted manager state alone cannot prove that SetDefinition and pipeline eviction completed.
+        return definitions.Where(definition => !_completed.TryGetValue(definition.Identifier, out var completed) ||
+            !ReadModelDefinitions.AreEqual(completed, definition)).ToArray();
     }
 
     async Task Persist(List<ReadModelDefinition> readModels, IEnumerable<ReadModelDefinition> modified)
