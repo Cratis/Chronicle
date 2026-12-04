@@ -14,7 +14,6 @@ namespace Cratis.Chronicle.Connections.for_AuthenticationClientInterceptor.given
 /// </summary>
 public class a_channel : Specification
 {
-    protected static readonly TimeSpan _tokenTimeout = TimeSpan.FromMilliseconds(250);
     protected static readonly TimeSpan _bound = TimeSpan.FromSeconds(10);
     protected ITokenProvider _tokenProvider;
     protected RecordingLogger<AuthenticationClientInterceptor> _logger;
@@ -29,6 +28,8 @@ public class a_channel : Specification
         Marshallers.Create(_ => [], _ => new TestRequest()),
         Marshallers.Create(_ => [], _ => new TestResponse()));
 
+    protected virtual TimeSpan TokenTimeout => TimeSpan.FromSeconds(10);
+
     void Establish()
     {
         _tokenProvider = Substitute.For<ITokenProvider>();
@@ -36,10 +37,9 @@ public class a_channel : Specification
         _server = new Server();
         _channel = GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions
         {
-            HttpHandler = _server,
-            UnsafeUseInsecureChannelCallCredentials = true
+            HttpHandler = _server
         });
-        _callInvoker = _channel.Intercept(new AuthenticationClientInterceptor(_tokenProvider, _logger, _tokenTimeout));
+        _callInvoker = _channel.Intercept(new AuthenticationClientInterceptor(_tokenProvider, _logger, TokenTimeout));
     }
 
     void Destroy() => _channel.Dispose();
@@ -52,12 +52,12 @@ public class a_channel : Specification
     {
         public int Calls { get; private set; }
 
-        public AuthenticationHeaderValue? Authorization { get; private set; }
+        public IReadOnlyList<string> Authorization { get; private set; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
-            Authorization = request.Headers.Authorization;
+            Authorization = request.Headers.TryGetValues("authorization", out var values) ? [.. values] : [];
 
             // One length-prefixed, uncompressed, empty message.
             var response = new HttpResponseMessage(HttpStatusCode.OK)

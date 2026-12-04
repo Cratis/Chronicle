@@ -52,19 +52,13 @@ public class and_the_token_must_be_fetched_from_a_single_threaded_scheduler : gi
 
     AsyncUnaryCall<TestResponse> Continue(TestRequest request, ClientInterceptorContext<TestRequest, TestResponse> context)
     {
+        _sentHeaders = context.Options.Headers;
         return new(
-            Respond(context.Options),
+            Task.FromResult(new TestResponse()),
             Task.FromResult(new Metadata()),
             () => Status.DefaultSuccess,
             () => new Metadata(),
             () => { });
-    }
-
-    async Task<TestResponse> Respond(CallOptions options)
-    {
-        // Stands in for the channel, which reads the token while it starts the call - on the scheduler the call was made from.
-        _sentHeaders = await HeadersSentFor(options);
-        return new TestResponse();
     }
 
     static ClientInterceptorContext<TestRequest, TestResponse> CreateContext() =>

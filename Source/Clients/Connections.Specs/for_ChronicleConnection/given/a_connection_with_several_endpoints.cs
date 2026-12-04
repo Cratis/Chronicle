@@ -53,7 +53,6 @@ public class a_connection_with_several_endpoints : Specification
     protected virtual bool SkipCompatibilityCheck => true;
     protected virtual bool SkipKeepAlive => false;
     protected virtual ITokenProvider? TokenProvider => null;
-    protected virtual ICorrelationIdAccessor CorrelationIdAccessor => Substitute.For<ICorrelationIdAccessor>();
     protected virtual TimeSpan ConnectedHandlersTimeout => TimeSpan.FromMinutes(5);
 
     void Establish()
@@ -150,7 +149,7 @@ public class a_connection_with_several_endpoints : Specification
             null,
             _lifecycle,
             _tasks,
-            CorrelationIdAccessor,
+            Substitute.For<ICorrelationIdAccessor>(),
             NullLoggerFactory.Instance,
             _cancellation.Token,
             _logger,

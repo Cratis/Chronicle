@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Grpc.Core;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Connections.for_AuthenticationClientInterceptor.when_calling_through_a_channel;
@@ -9,7 +8,9 @@ namespace Cratis.Chronicle.Connections.for_AuthenticationClientInterceptor.when_
 public class and_the_token_provider_never_answers : given.a_channel
 {
     readonly TaskCompletionSource<string?> _never = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    Exception _error;
+    bool _received;
+
+    protected override TimeSpan TokenTimeout => TimeSpan.FromMilliseconds(250);
 
     void Establish()
     {
@@ -19,12 +20,12 @@ public class and_the_token_provider_never_answers : given.a_channel
 
     async Task Because()
     {
-        // Starting the call returns at all only because nothing waits for the token on this thread.
-        using var call = _callInvoker.AsyncServerStreamingCall(ServerStreaming, null, default, new TestRequest());
-        _error = await Catch.Exception(() => call.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(_bound));
+        // Bound call creation too, so a regression cannot wedge this spec before the first read.
+        using var call = await Task.Run(() => _callInvoker.AsyncServerStreamingCall(ServerStreaming, null, default, new TestRequest())).WaitAsync(_bound);
+        _received = await call.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(_bound);
     }
 
-    [Fact] void should_fail_the_call_as_out_of_time() => ((RpcException)_error).StatusCode.ShouldEqual(StatusCode.DeadlineExceeded);
-    [Fact] void should_not_reach_the_server() => _server.Calls.ShouldEqual(0);
+    [Fact] void should_receive_the_response() => _received.ShouldBeTrue();
+    [Fact] void should_send_no_authorization_header() => _server.Authorization.ShouldBeEmpty();
     [Fact] void should_warn_about_it() => _logger.AtLevel(LogLevel.Warning).ShouldNotBeEmpty();
 }
