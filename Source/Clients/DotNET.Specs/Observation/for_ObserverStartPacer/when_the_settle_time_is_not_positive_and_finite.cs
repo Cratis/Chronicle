@@ -10,7 +10,7 @@ public class when_the_settle_time_is_not_positive_and_finite : given.a_start_pac
     [InlineData(-1)]
     void should_refuse_zero_or_infinite_settle_time(int milliseconds)
     {
-        var error = Catch.Exception(() => new ObserverStartPacer(
+        var error = Catch.Exception(() => _ = new ObserverStartPacer(
             new() { StartSettleTime = TimeSpan.FromMilliseconds(milliseconds) }, _clock, () => 0));
 
         ((ArgumentOutOfRangeException)error).ParamName.ShouldEqual(nameof(ObserverStartPacingOptions.StartSettleTime));

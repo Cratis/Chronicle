@@ -39,11 +39,11 @@ public class and_opening_a_stream_fails_transiently : given.a_paced_reactor_regi
     {
         _reactors.Add("paced", builder => builder.On<Started>(_ => { }));
         await _reactors.Discover();
-        await _reactors.Register().WaitAsync(Deadline);
+        await _reactors.Register().WaitAsync(Deadline, TimeProvider.System);
         _subscriptionsAfterRegister = ReactorSubscriptions;
         if (_reconnect is { } reconnect)
         {
-            await reconnect().WaitAsync(Deadline);
+            await reconnect().WaitAsync(Deadline, TimeProvider.System);
         }
     }
 

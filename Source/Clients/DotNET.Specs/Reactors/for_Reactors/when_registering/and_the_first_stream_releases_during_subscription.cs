@@ -38,13 +38,14 @@ public class and_the_first_stream_releases_during_subscription : given.a_paced_r
     async Task should_free_a_slot_for_exactly_one_more_stream(bool deliver)
     {
         _deliver = deliver;
-        await _reactors.Register("first", builder => builder.On<Started>(_ => { })).WaitAsync(Deadline);
+        await _reactors.Register("first", builder => builder.On<Started>(_ => { })).WaitAsync(Deadline, TimeProvider.System);
+
         // Running the second registration without advancing the clock proves that the first released its slot.
-        await _reactors.Register("second", builder => builder.On<Started>(_ => { })).WaitAsync(Deadline);
+        await _reactors.Register("second", builder => builder.On<Started>(_ => { })).WaitAsync(Deadline, TimeProvider.System);
         var third = _reactors.Register("third", builder => builder.On<Started>(_ => { }));
         third.IsCompleted.ShouldBeFalse();
 
         _clock.Advance(SettleTime);
-        await third.WaitAsync(Deadline);
+        await third.WaitAsync(Deadline, TimeProvider.System);
     }
 }

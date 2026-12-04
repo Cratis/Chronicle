@@ -25,7 +25,7 @@ public class and_there_are_more_reactors_than_start_slots : given.a_paced_reacto
         _registerWaitedForQueuedStarts = !registration.IsCompleted;
         _secondRegisterWaitedForTheSameStarts = ReferenceEquals(registration, _reactors.Register());
         _clock.Advance(SettleTime);
-        await registration.WaitAsync(Deadline);
+        await registration.WaitAsync(Deadline, TimeProvider.System);
     }
 
     [Fact] void should_open_two_streams_first() => _subscriptionsBeforeSettle.ShouldEqual(2);

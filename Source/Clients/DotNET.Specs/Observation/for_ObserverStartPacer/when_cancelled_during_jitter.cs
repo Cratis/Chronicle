@@ -19,15 +19,15 @@ public class when_cancelled_during_jitter : given.a_start_pacer
         var next = pacer.Acquire(CancellationToken.None);
         first.Return();
         await _clock.WaitForTimer();
-        cancellation.Cancel();
-        _error = await Catch.Exception(() => cancelled.WaitAsync(Deadline));
+        await cancellation.CancelAsync();
+        _error = await Catch.Exception(() => cancelled.WaitAsync(Deadline, TimeProvider.System));
 
         await _clock.WaitForTimer();
         _clock.Advance(jitter);
-        var lease = await next.WaitAsync(Deadline);
+        var lease = await next.WaitAsync(Deadline, TimeProvider.System);
         _grantedNext = true;
         lease.Return();
-        (await pacer.Acquire(CancellationToken.None).WaitAsync(Deadline)).Return();
+        (await pacer.Acquire(CancellationToken.None).WaitAsync(Deadline, TimeProvider.System)).Return();
         _grantedAfterQueue = true;
     }
 

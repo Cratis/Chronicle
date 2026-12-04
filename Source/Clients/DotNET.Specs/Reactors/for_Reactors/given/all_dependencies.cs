@@ -15,6 +15,7 @@ using Cratis.Traces;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc;
 
+using ContractObservers = Cratis.Chronicle.Contracts.Observation.IObservers;
 using ContractReactors = Cratis.Chronicle.Contracts.Observation.Reactors.IReactors;
 
 namespace Cratis.Chronicle.Reactors.for_Reactors.given;
@@ -38,7 +39,7 @@ public class all_dependencies : Specification
     protected ILoggerFactory _loggerFactory;
     protected IChronicleServicesAccessor _servicesAccessor;
     protected IServices _services;
-    protected IObservers _observers;
+    protected ContractObservers _observers;
     protected IConnectionLifecycle _connectionLifecycle;
     protected IIdentityProvider _identityProvider;
     protected Reactors _reactors;
@@ -98,7 +99,7 @@ public class all_dependencies : Specification
 
         _connectionLifecycle = Substitute.For<IConnectionLifecycle>();
         _connectionLifecycle.ConnectionId.Returns((ConnectionId)"test-connection-id");
-        _observers = Substitute.For<IObservers>();
+        _observers = Substitute.For<ContractObservers>();
         _services = Substitute.For<IServices>();
         _services.Observers.Returns(_observers);
         var contractReactors = Substitute.For<ContractReactors>();

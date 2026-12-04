@@ -7,14 +7,14 @@ namespace Cratis.Chronicle.Observation;
 internal enum ObserverStartState
 {
     /// <summary>The registration is not running a start attempt.</summary>
-    Pending,
+    Pending = 0,
 
     /// <summary>A start is waiting for services, pacing or subscription.</summary>
-    Queued,
+    Queued = 1,
 
     /// <summary>The registration subscribed to its local observation stream.</summary>
-    Opened,
+    Opened = 2,
 
     /// <summary>The stream could not open and is supervised by the reconnect loop.</summary>
-    Supervised
+    Supervised = 3
 }

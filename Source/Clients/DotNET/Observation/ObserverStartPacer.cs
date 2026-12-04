@@ -37,6 +37,8 @@ internal sealed class ObserverStartPacer
         _jitter = jitter;
     }
 
+    bool CanAdmit => !_admitting && _active < _capacity;
+
     /// <summary>Gets the shared pacer for the connection.</summary>
     /// <param name="connection">The connection that carries the streams.</param>
     /// <param name="options">The start window settings.</param>
@@ -79,8 +81,6 @@ internal sealed class ObserverStartPacer
         return waiter.Value.Lease.Task;
     }
 
-    bool CanAdmit => !_admitting && _active < _capacity;
-
     ObserverStartLease AcquireImmediately(CancellationToken cancellationToken)
     {
         _active++;
@@ -98,7 +98,7 @@ internal sealed class ObserverStartPacer
     async Task WaitForTurn(LinkedListNode<Waiter> node, CancellationToken cancellationToken)
     {
         var waiter = node.Value;
-        using var cancellation = cancellationToken.Register(() => CancelWaiter(node));
+        await using var cancellation = cancellationToken.Register(() => CancelWaiter(node));
         if (!await waiter.Turn.Task.ConfigureAwait(false))
         {
             waiter.Lease.SetCanceled(cancellationToken);
@@ -181,7 +181,9 @@ internal sealed class ObserverStartPacer
         }
     }
 
-    // Also serialize the jitter of queued admissions: a later waiter must not bypass the current one.
+    /// <summary>
+    /// Serializes the jitter of queued admissions so a later waiter cannot bypass the current one.
+    /// </summary>
     void AdmitNext()
     {
         if (CanAdmit && _waiters.First is { } next)

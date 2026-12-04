@@ -22,11 +22,11 @@ public class and_services_are_delayed : given.a_paced_reactor_registry
     {
         var delayed = _reactors.Register<Delayed>();
         var second = _reactors.Register<NotDelayed>();
-        await second.WaitAsync(Deadline);
+        await second.WaitAsync(Deadline, TimeProvider.System);
         _otherStartTookTheSlot = ReactorSubscriptions == 1 && !delayed.IsCompleted;
         _delayedServices.SetResult(_services);
         _clock.Advance(SettleTime);
-        await delayed.WaitAsync(Deadline);
+        await delayed.WaitAsync(Deadline, TimeProvider.System);
     }
 
     [Fact] void should_let_another_start_take_the_slot() => _otherStartTookTheSlot.ShouldBeTrue();

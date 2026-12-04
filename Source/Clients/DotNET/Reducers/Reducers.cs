@@ -45,10 +45,10 @@ public partial class Reducers : IReducers
     readonly ILogger<Reducers> _logger;
     readonly IReducerObservers _reducerObservers;
     readonly ConditionalWeakTable<IReducerHandler, ObservationReconnectBackoff> _reconnectBackoffs = [];
+    readonly ConditionalWeakTable<IReducerHandler, ReducerStart> _starts = new();
     IReadOnlyDictionary<Type, IReducerHandler> _handlersByType = FrozenDictionary<Type, IReducerHandler>.Empty;
     IReadOnlyDictionary<Type, IReducerHandler> _handlersByModelType = FrozenDictionary<Type, IReducerHandler>.Empty;
 
-    readonly ConditionalWeakTable<IReducerHandler, ReducerStart> _starts = new();
     TaskCompletionSource? _registrationPass;
     bool _registered;
     bool _released;
@@ -194,6 +194,9 @@ public partial class Reducers : IReducers
     /// </summary>
     internal Func<Func<Task>, Task> ScheduleReconnectWork { get; init; } = Observation.ObserverDeliveryScope.RunDetached;
 
+    /// <summary>Gets the optional connection-wide start pacer.</summary>
+    internal ObserverStartPacer? StartPacer { get; init; }
+
     /// <inheritdoc/>
     public Task Discover()
     {
@@ -202,9 +205,6 @@ public partial class Reducers : IReducers
             return DiscoverCore();
         }
     }
-
-    /// <summary>Gets the optional connection-wide start pacer.</summary>
-    internal ObserverStartPacer? StartPacer { get; init; }
 
     /// <inheritdoc/>
     public Task Register()
@@ -250,98 +250,6 @@ public partial class Reducers : IReducers
     public Task<IReducerHandler> Register<TReducer, TReadModel>()
         where TReducer : IReducerFor<TReadModel>
         where TReadModel : class => RegisterRuntimeReducer(typeof(TReducer), typeof(TReadModel), isSelfReducing: false);
-
-    async Task<IReducerHandler> RegisterRuntimeReducer(Type reducerType, Type modelType, bool isSelfReducing)
-    {
-        ReducerStart start;
-        bool shouldStart;
-        lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
-        {
-            ReadModelBuilderOwnership.Validate(_eventStore, _clientArtifacts, Catalog, modelType, reducerType, isSelfReducing);
-            var handler = CreateHandlerFor(reducerType, modelType);
-            try
-            {
-                shouldStart = ValidateWhenDispatchable(handler);
-                start = StartFor(handler);
-                if (_released)
-                {
-                    handler.Disconnect();
-                    handler.Dispose();
-                    return handler;
-                }
-
-                var handlersByType = new Dictionary<Type, IReducerHandler>(_handlersByType) { { reducerType, handler } }.ToFrozenDictionary();
-                var handlersByModelType = new Dictionary<Type, IReducerHandler>(_handlersByModelType) { { modelType, handler } }.ToFrozenDictionary();
-                _handlersByType = handlersByType;
-                _handlersByModelType = handlersByModelType;
-                if (shouldStart)
-                {
-                    start.State = ObserverStartState.Queued;
-                }
-            }
-            catch
-            {
-                handler.Disconnect();
-                handler.Dispose();
-                throw;
-            }
-        }
-
-        try
-        {
-            if (shouldStart)
-            {
-                await StartPaced(start, initial: true);
-            }
-
-            return start.Handler;
-        }
-        catch
-        {
-            lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
-            {
-                if (IsCurrent(start.Handler))
-                {
-                    _handlersByType = _handlersByType.Where(_ => !ReferenceEquals(_.Value, start.Handler)).ToFrozenDictionary();
-                    _handlersByModelType = _handlersByModelType.Where(_ => !ReferenceEquals(_.Value, start.Handler)).ToFrozenDictionary();
-                    start.Handler.Disconnect();
-                    (start.Handler as IDisposable)?.Dispose();
-                }
-            }
-
-            throw;
-        }
-    }
-
-    async Task FinishRegistrationPass(TaskCompletionSource pass, ReducerStart[] starts)
-    {
-        try
-        {
-            await Task.WhenAll(starts.Select(_ => StartPaced(_, initial: true)));
-            lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
-            {
-                if (ReferenceEquals(_registrationPass, pass))
-                {
-                    _registered = true;
-                    _registrationPass = null;
-                }
-
-                pass.SetResult();
-            }
-        }
-        catch (Exception ex)
-        {
-            lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
-            {
-                if (ReferenceEquals(_registrationPass, pass))
-                {
-                    _registrationPass = null;
-                }
-
-                pass.SetException(ex);
-            }
-        }
-    }
 
     /// <inheritdoc/>
     public IEnumerable<IReducerHandler> GetAllHandlers() => _handlersByModelType.Values;
@@ -550,6 +458,98 @@ public partial class Reducers : IReducers
             snapshot.CorrelationId)).ToList();
     }
 
+    async Task<IReducerHandler> RegisterRuntimeReducer(Type reducerType, Type modelType, bool isSelfReducing)
+    {
+        ReducerStart start;
+        bool shouldStart;
+        lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
+        {
+            ReadModelBuilderOwnership.Validate(_eventStore, _clientArtifacts, Catalog, modelType, reducerType, isSelfReducing);
+            var handler = CreateHandlerFor(reducerType, modelType);
+            try
+            {
+                shouldStart = ValidateWhenDispatchable(handler);
+                start = StartFor(handler);
+                if (_released)
+                {
+                    handler.Disconnect();
+                    handler.Dispose();
+                    return handler;
+                }
+
+                var handlersByType = new Dictionary<Type, IReducerHandler>(_handlersByType) { { reducerType, handler } }.ToFrozenDictionary();
+                var handlersByModelType = new Dictionary<Type, IReducerHandler>(_handlersByModelType) { { modelType, handler } }.ToFrozenDictionary();
+                _handlersByType = handlersByType;
+                _handlersByModelType = handlersByModelType;
+                if (shouldStart)
+                {
+                    start.State = ObserverStartState.Queued;
+                }
+            }
+            catch
+            {
+                handler.Disconnect();
+                handler.Dispose();
+                throw;
+            }
+        }
+
+        try
+        {
+            if (shouldStart)
+            {
+                await StartPaced(start, initial: true);
+            }
+
+            return start.Handler;
+        }
+        catch
+        {
+            lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
+            {
+                if (IsCurrent(start.Handler))
+                {
+                    _handlersByType = _handlersByType.Where(_ => !ReferenceEquals(_.Value, start.Handler)).ToFrozenDictionary();
+                    _handlersByModelType = _handlersByModelType.Where(_ => !ReferenceEquals(_.Value, start.Handler)).ToFrozenDictionary();
+                    start.Handler.Disconnect();
+                    (start.Handler as IDisposable)?.Dispose();
+                }
+            }
+
+            throw;
+        }
+    }
+
+    async Task FinishRegistrationPass(TaskCompletionSource pass, ReducerStart[] starts)
+    {
+        try
+        {
+            await Task.WhenAll(starts.Select(_ => StartPaced(_, initial: true)));
+            lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
+            {
+                if (ReferenceEquals(_registrationPass, pass))
+                {
+                    _registered = true;
+                    _registrationPass = null;
+                }
+
+                pass.SetResult();
+            }
+        }
+        catch (Exception ex)
+        {
+            lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
+            {
+                if (ReferenceEquals(_registrationPass, pass))
+                {
+                    _registrationPass = null;
+                }
+
+                pass.SetException(ex);
+            }
+        }
+    }
+
     Task DiscoverCore()
     {
         DisconnectHandlers();
@@ -728,7 +728,7 @@ public partial class Reducers : IReducers
                     return ObserverStartState.Pending;
                 }
 
-                RegisterReducer(handler, services, cancellationToken, lease);
+                RegisterReducer(handler, services, lease, cancellationToken);
                 return start.State = ObserverStartState.Opened;
             }
         }
@@ -795,7 +795,7 @@ public partial class Reducers : IReducers
     ObservationReconnectBackoff BackoffFor(IReducerHandler handler) =>
         _reconnectBackoffs.GetValue(handler, _ => new(ReconnectDelay, MaxReconnectDelay, HealthyStreamDuration, TimeProvider.System, ReconnectJitter));
 
-    void RegisterReducer(IReducerHandler handler, IServices services, CancellationToken cancellationToken, ObserverStartLease? lease)
+    void RegisterReducer(IReducerHandler handler, IServices services, ObserverStartLease? lease, CancellationToken cancellationToken)
     {
         _logger.RegisterReducer(
             handler.Id,
@@ -1092,5 +1092,4 @@ public partial class Reducers : IReducers
 
         public ObserverStartState State { get; set; }
     }
-
 }

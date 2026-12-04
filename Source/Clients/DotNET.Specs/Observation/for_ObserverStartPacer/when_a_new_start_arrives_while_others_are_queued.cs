@@ -14,10 +14,10 @@ public class when_a_new_start_arrives_while_others_are_queued : given.a_start_pa
         var queued = pacer.Acquire(CancellationToken.None);
         first.Return();
         var newcomer = pacer.Acquire(CancellationToken.None);
-        var next = await queued.WaitAsync(Deadline);
+        var next = await queued.WaitAsync(Deadline, TimeProvider.System);
         _newcomerWaited = !newcomer.IsCompleted;
         next.Return();
-        (await newcomer.WaitAsync(Deadline)).Return();
+        (await newcomer.WaitAsync(Deadline, TimeProvider.System)).Return();
     }
 
     [Fact] void should_serve_the_queued_start_first() => _newcomerWaited.ShouldBeTrue();

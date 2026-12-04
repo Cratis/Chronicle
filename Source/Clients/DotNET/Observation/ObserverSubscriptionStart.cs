@@ -17,28 +17,21 @@ internal sealed class ObserverSubscriptionStart(ObserverStartLease? lease, IDisp
     Exception? _startError;
     bool _opened;
 
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (!_opened)
+        {
+            messages.Dispose();
+            _ = scheduler.DrainAndDispose();
+        }
+    }
+
     /// <summary>Checks whether a failed open can be handed to reconnect supervision.</summary>
     /// <param name="exception">The failure while obtaining services or subscribing.</param>
     /// <returns>Whether the open failure is transient.</returns>
     internal static bool IsTransient(Exception exception) =>
         exception is RpcException || exception.ClassifyStreamError() == KernelConnectionErrorKind.ConnectionLost;
-
-    /// <summary>Defers a failure that arrived during subscription to the start attempt.</summary>
-    /// <param name="exception">The stream error.</param>
-    /// <returns>Whether the start attempt will handle the error.</returns>
-    internal bool DeferError(Exception exception)
-    {
-        lock (_sync)
-        {
-            if (_opened || lease is null)
-            {
-                return false;
-            }
-
-            _startError ??= exception;
-            return true;
-        }
-    }
 
     /// <summary>Reports a connection-level failure delivered during subscription.</summary>
     /// <param name="connection">The connection that opened the stream.</param>
@@ -54,6 +47,23 @@ internal sealed class ObserverSubscriptionStart(ObserverStartLease? lease, IDisp
             case KernelConnectionErrorKind.ConnectionRefused:
                 connection.ReportRefusal(connectionId);
                 break;
+        }
+    }
+
+    /// <summary>Defers a failure that arrived during subscription to the start attempt.</summary>
+    /// <param name="exception">The stream error.</param>
+    /// <returns>Whether the start attempt will handle the error.</returns>
+    internal bool DeferError(Exception exception)
+    {
+        lock (_sync)
+        {
+            if (_opened || lease is null)
+            {
+                return false;
+            }
+
+            _startError ??= exception;
+            return true;
         }
     }
 
@@ -78,16 +88,6 @@ internal sealed class ObserverSubscriptionStart(ObserverStartLease? lease, IDisp
         {
             subscription.Dispose();
             throw;
-        }
-    }
-
-    /// <inheritdoc/>
-    public void Dispose()
-    {
-        if (!_opened)
-        {
-            messages.Dispose();
-            _ = scheduler.DrainAndDispose();
         }
     }
 }

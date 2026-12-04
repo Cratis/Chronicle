@@ -23,7 +23,7 @@ public class when_more_starts_than_slots_are_requested : given.a_start_pacer
         _clock.Advance(SettleTime / 2);
         _waitedDuringSettle = !third.IsCompleted;
         _clock.Advance(SettleTime / 2);
-        (await third.WaitAsync(Deadline)).Return();
+        (await third.WaitAsync(Deadline, TimeProvider.System)).Return();
         _acquired = true;
     }
 

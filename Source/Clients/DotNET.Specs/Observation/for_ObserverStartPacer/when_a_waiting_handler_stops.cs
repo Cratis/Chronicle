@@ -18,17 +18,17 @@ public class when_a_waiting_handler_stops : given.a_start_pacer
         opened.Opened();
         var cancelled = pacer.Acquire(waiting.Token);
         var next = pacer.Acquire(CancellationToken.None);
-        waiting.Cancel();
-        _error = await Catch.Exception(() => cancelled.WaitAsync(Deadline));
+        await waiting.CancelAsync();
+        _error = await Catch.Exception(() => cancelled.WaitAsync(Deadline, TimeProvider.System));
         _nextWaited = !next.IsCompleted;
 
-        running.Cancel();
-        var nextLease = await next.WaitAsync(Deadline);
+        await running.CancelAsync();
+        var nextLease = await next.WaitAsync(Deadline, TimeProvider.System);
         _clock.Advance(SettleTime);
         var later = pacer.Acquire(CancellationToken.None);
         _laterWaited = !later.IsCompleted;
         nextLease.Return();
-        (await later.WaitAsync(Deadline)).Return();
+        (await later.WaitAsync(Deadline, TimeProvider.System)).Return();
     }
 
     [Fact] void should_cancel_the_waiting_handler_without_freeing_a_slot()

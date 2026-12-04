@@ -6,21 +6,24 @@ namespace Cratis.Chronicle.Observation;
 /// <summary>Returns an observation start permit once, including when synchronous delivery or termination races subscription.</summary>
 internal sealed class ObserverStartLease
 {
+    /// <summary>
+    /// Gets the maximum delay supported by the system timer.
+    /// </summary>
     internal static readonly TimeSpan MaxTimerDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
+    /// <summary>
+    /// Gets the no-op lease used when start pacing is disabled.
+    /// </summary>
     internal static readonly ObserverStartLease Disabled = new();
 
     readonly Action? _returnPermit;
     readonly TimeProvider? _timeProvider;
     readonly TimeSpan _settle;
     readonly Lock _sync = new();
-    CancellationTokenRegistration _cancellation;
+    readonly CancellationTokenRegistration _cancellation;
     ITimer? _timer;
     long _openedAt;
     int _released;
-
-    ObserverStartLease()
-    {
-    }
 
     /// <summary>Initializes a lease that returns its slot if the handler stops.</summary>
     /// <param name="returnPermit">Returns the acquired slot to the pacer.</param>
@@ -32,6 +35,7 @@ internal sealed class ObserverStartLease
         _returnPermit = returnPermit;
         _timeProvider = timeProvider;
         _settle = settle;
+
         // Do not expose a partly initialized registration to a callback running during Register.
         lock (_sync)
         {
@@ -41,6 +45,10 @@ internal sealed class ObserverStartLease
                 _cancellation.Unregister();
             }
         }
+    }
+
+    ObserverStartLease()
+    {
     }
 
     /// <summary>Starts settling after the local subscription has been established.</summary>
@@ -56,8 +64,11 @@ internal sealed class ObserverStartLease
             if (_timer is null && Volatile.Read(ref _released) == 0)
             {
                 _openedAt = _timeProvider.GetTimestamp();
-                _timer = _timeProvider.CreateTimer(static state => ((ObserverStartLease)state!).Settle(), this,
-                    Slice(_settle), Timeout.InfiniteTimeSpan);
+                _timer = _timeProvider.CreateTimer(
+                    static state => ((ObserverStartLease)state!).Settle(),
+                    this,
+                    Slice(_settle),
+                    Timeout.InfiniteTimeSpan);
             }
         }
     }

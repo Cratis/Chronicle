@@ -3,7 +3,6 @@
 
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
-using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
 using Cratis.Chronicle.Reactors;
 using Cratis.Chronicle.Reactors.for_Reactors.given;
@@ -58,12 +57,12 @@ public class when_runtime_reactors_and_reducers_share_a_connection : a_paced_rea
         var secondReactor = _reactors.Register<SecondReactor>();
         var secondReducer = _reducers.Register<SecondReducer, SecondModel>();
         Task[] registrations = [firstReactor, firstReducer, secondReactor, secondReducer];
-        await Task.WhenAll((Task)firstReactor, firstReducer).WaitAsync(Deadline);
+        await Task.WhenAll((Task)firstReactor, firstReducer).WaitAsync(Deadline, TimeProvider.System);
         _openedBeforeSettle = registrations.Count(_ => _.IsCompletedSuccessfully);
         _reactorsBeforeSettle = ReactorSubscriptions;
         _reducersBeforeSettle = Volatile.Read(ref _reducerSubscriptions);
         _clock.Advance(SettleTime);
-        await Task.WhenAll(registrations).WaitAsync(Deadline);
+        await Task.WhenAll(registrations).WaitAsync(Deadline, TimeProvider.System);
     }
 
     void Destroy() => _reducers.Release();

@@ -201,6 +201,9 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     /// </summary>
     internal IEnumerable<IReactorHandler> Handlers => _handlers.Values.Select(_ => _.Handler);
 
+    /// <summary>Gets the optional connection-wide start pacer.</summary>
+    internal ObserverStartPacer? StartPacer { get; init; }
+
     /// <inheritdoc/>
     public Task Discover()
     {
@@ -241,9 +244,6 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
         return Task.CompletedTask;
     }
-
-    /// <summary>Gets the optional connection-wide start pacer.</summary>
-    internal ObserverStartPacer? StartPacer { get; init; }
 
     /// <inheritdoc/>
     public Task Register()
@@ -808,7 +808,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         catch (Exception ex)
         {
             lease?.Return();
-            if (RecordOpenFailure(registration, initial, cancellationToken, ex) is { } outcome)
+            if (RecordOpenFailure(registration, initial, ex, cancellationToken) is { } outcome)
             {
                 return outcome;
             }
@@ -832,7 +832,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         }
     }
 
-    ObserverStartState? RecordOpenFailure(ReactorRegistration registration, bool initial, CancellationToken cancellationToken, Exception exception)
+    ObserverStartState? RecordOpenFailure(ReactorRegistration registration, bool initial, Exception exception, CancellationToken cancellationToken)
     {
         var handler = registration.Handler;
         lock (_registerLock)
