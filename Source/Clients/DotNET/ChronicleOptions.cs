@@ -333,6 +333,11 @@ public class ChronicleOptions(
     }
 
     /// <summary>
+    /// Gets or sets how reactor and reducer stream starts are paced on each connection.
+    /// </summary>
+    public ObserverStartPacingOptions ObserverStartPacing { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets the TLS configuration.
     /// </summary>
     public Tls Tls { get; set; } = new Tls();
