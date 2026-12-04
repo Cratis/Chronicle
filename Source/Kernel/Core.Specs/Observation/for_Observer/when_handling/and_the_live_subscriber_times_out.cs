@@ -41,15 +41,14 @@ public class and_the_live_subscriber_times_out : given.an_observer_with_subscrip
         var type = _definitionStorage.State.Type;
         var key = _observerKey;
         foreach (var expected in new[] { key.ObserverId.Value, type.ToString(), key.EventStore.Value, key.Namespace.Value }) messages[1].ShouldContain(expected);
-        Assert.DoesNotContain(partition, messages[1]);
+        Assert.All(messages, message => Assert.DoesNotContain(partition, message));
         if (responseTimeout)
         {
             string.IsNullOrWhiteSpace(messages[0]).ShouldBeFalse();
-            Assert.All(messages, message => Assert.DoesNotContain(partition, message));
         }
         else
         {
-            messages[0].ShouldEqual(new SubscriberCallTimedOut(partition, TimeSpan.FromSeconds(1)).Message);
+            messages[0].ShouldEqual(new SubscriberCallTimedOut(TimeSpan.FromSeconds(1)).Message);
         }
     }
 }

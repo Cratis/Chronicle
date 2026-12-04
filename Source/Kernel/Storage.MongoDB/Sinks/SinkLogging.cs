@@ -11,11 +11,17 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// Log messages for <see cref="Sink"/>.
 /// </summary>
 /// <remarks>
-/// The exceptions and the error details documents are deliberately not logged: both can echo the document that was
+/// Write exceptions and their error details documents are deliberately not logged: both can echo the document that was
 /// being written, which can hold personal data. Error codes and the server's error messages are the diagnostic value.
 /// </remarks>
 internal static partial class SinkLogging
 {
+    [LoggerMessage(LogLevel.Information, "Dropped untranslated read-model index '{Name}' from collection '{Collection}'")]
+    internal static partial void LegacyIndexDropped(this ILogger<Sink> logger, string collection, string name);
+
+    [LoggerMessage(LogLevel.Warning, "Could not drop untranslated read-model index '{Name}' from collection '{Collection}'")]
+    internal static partial void LegacyIndexNotDropped(this ILogger<Sink> logger, string collection, string name, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "Bulk window '{PreviousWindow}' for read model '{ReadModel}' was replaced by {Mode} window '{Window}', discarding {QueuedOperationCount} queued operations and {InFlightBatchCount} in-flight write batches; a step that pinned it fails with BulkWindowLost and resumes from its last durable checkpoint")]
     internal static partial void OpenBulkWindowReplaced(this ILogger<Sink> logger, ReadModelIdentifier readModel, Guid previousWindow, Guid window, string mode, int queuedOperationCount, int inFlightBatchCount);
 
