@@ -46,7 +46,7 @@ public class and_only_some_parents_hold_it(MongoDBFixture fixture) : Specificati
             ReadModelObserverType.Projection,
             ReadModelObserverIdentifier.Unspecified,
             SinkDefinition.None,
-            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = JsonSchema.FromJson(Schema) },
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = await JsonSchema.FromJsonAsync(Schema) },
             []));
         _parents = _harness.Database.GetCollection<BsonDocument>(Container);
         await _parents.InsertManyAsync([Parent("first", "c1"), Parent("second", "c1"), Parent("unrelated", "c2")]);
