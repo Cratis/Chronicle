@@ -5,6 +5,8 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Sequences;
+using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.Imports;
 
 namespace Cratis.Chronicle.Imports;
@@ -38,6 +40,11 @@ public class ImportCommitWork(
     readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     readonly Func<int, TimeSpan> _retryDelay = retryDelay ?? (attempt => TimeSpan.FromMilliseconds(Math.Min(10_000, 500 * attempt)));
     readonly int _commitChunkSize = Math.Max(1, commitChunkSize);
+
+    /// <summary>
+    /// The target store's event type storage, required for imports into the system event sequence.
+    /// </summary>
+    internal IEventTypesStorage? EventTypes { get; init; }
 
     enum ValidationPass
     {
@@ -157,6 +164,14 @@ public class ImportCommitWork(
             foreach (var slice in await Slices(chunkIndex))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var refused = await GetRefusedTypes(record, slice);
+                if (refused.Count > 0)
+                {
+                    rejections.AddRange(slice.Where(_ => refused.Contains(_.Event.EventType.Id))
+                        .Select(_ => new ImportRejection(_.Index, _.Event.EventType, [SystemSequenceAppendRules.Refusal])));
+                    continue;
+                }
+
                 ImportChunkValidationResult result;
                 try
                 {
@@ -207,13 +222,16 @@ public class ImportCommitWork(
             var outcomes = new List<ImportEventOutcome>();
             foreach (var slice in await Slices(chunkIndex))
             {
-                var settled = (await CommitSlice(sequence, chunkIndex, searchFrom, resuming, slice, cancellationToken)).ToArray();
+                var allowed = await FilterCommitSlice(record, slice, outcomes);
+                var settled = allowed.Count == 0
+                    ? []
+                    : (await CommitSlice(sequence, chunkIndex, searchFrom, resuming, allowed, cancellationToken)).ToArray();
                 outcomes.AddRange(settled);
                 if (!resuming) searchFrom = After(searchFrom, settled);
             }
 
             resuming = false;
-            await import.ChunkCommitted(chunkIndex, outcomes);
+            await import.ChunkCommitted(chunkIndex, record.EventSequenceId == EventSequenceId.System ? outcomes.OrderBy(_ => _.Index) : outcomes);
             record = await import.Get() ?? throw new ImportNotFound(key.ImportId);
 
             // An operator failed the import, or its retention ran out; nothing more is committed.
@@ -252,6 +270,26 @@ public class ImportCommitWork(
 
         throw new ImportChunkNotCommitted(key.ImportId, chunkIndex, errors);
     }
+
+    async Task<IReadOnlyList<ImportEventToAppend>> FilterCommitSlice(ImportRecord record, IReadOnlyList<ImportEventToAppend> slice, List<ImportEventOutcome> outcomes)
+    {
+        var refused = await GetRefusedTypes(record, slice);
+        if (refused.Count == 0)
+        {
+            return slice;
+        }
+
+        outcomes.AddRange(slice.Where(_ => refused.Contains(_.Event.EventType.Id))
+            .Select(_ => new ImportEventOutcome(_.Index, _.Event.EventType, ImportEventOutcomeKind.Rejected, EventSequenceNumber.Unavailable, [SystemSequenceAppendRules.Refusal])));
+        return slice.Where(_ => !refused.Contains(_.Event.EventType.Id)).ToArray();
+    }
+
+    Task<HashSet<EventTypeId>> GetRefusedTypes(ImportRecord record, IReadOnlyList<ImportEventToAppend> slice) =>
+        record.EventSequenceId == EventSequenceId.System
+            ? SystemSequenceAppendRules.ServerOwnedTypes(
+                EventTypes ?? throw new InvalidOperationException("Event type storage is required to import into the system event sequence."),
+                slice.Select(_ => _.Event.EventType.Id))
+            : Task.FromResult<HashSet<EventTypeId>>([]);
 
     async Task<IReadOnlyList<IReadOnlyList<ImportEventToAppend>>> Slices(int chunkIndex)
     {

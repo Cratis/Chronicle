@@ -14,6 +14,7 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
+using SystemSequenceAppendRules = Cratis.Chronicle.Sequences.SystemSequenceAppendRules;
 
 namespace Cratis.Chronicle.EventSequences.Copy;
 
@@ -98,7 +99,7 @@ public class CopyEventSourceEventsStep(
                         return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
                     }
 
-                    batch.Add(await ToCopy(@event, currentState.TargetId, jobStepKey, content, cancellationToken));
+                    batch.Add(await ToCopy(@event, currentState, jobStepKey, content, cancellationToken));
                     if (batch.Count >= BatchSize)
                     {
                         await Append(sequence, batch, causation, currentState);
@@ -122,7 +123,7 @@ public class CopyEventSourceEventsStep(
 
     async Task<(EventToAppend Event, IdempotencyKey Key)> ToCopy(
         AppendedEvent @event,
-        EventSourceId targetId,
+        CopyEventSourceEventsStepState currentState,
         JobStepKey jobStepKey,
         StoredConstraintEventContent content,
         CancellationToken cancellationToken)
@@ -130,6 +131,12 @@ public class CopyEventSourceEventsStep(
         var context = @event.Context;
         var released = await content.Release(@event, cancellationToken);
         var schema = await storage.GetEventStore(jobStepKey.Scope).EventTypes.GetFor(context.EventType.Id, context.EventType.Generation);
+        if (SystemSequenceAppendRules.Refuses(currentState.EventSequenceId, schema.Owner))
+        {
+            throw new InvalidOperationException(SystemSequenceAppendRules.Refusal);
+        }
+
+        var targetId = currentState.TargetId;
         var json = converter.ToJsonObject(released, schema.Schema);
 
         // A subject that was only the source's identity follows the copy to the target; an explicit subject stays.

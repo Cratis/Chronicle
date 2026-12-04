@@ -60,13 +60,17 @@ public class ImportEventsStep(
             this.GetPrimaryKey(out var key);
             var jobStepKey = (JobStepKey)key!;
             var importKey = new ImportKey(jobStepKey.Scope, jobStepKey.Namespace, currentState.ImportId);
+            var eventStore = storage.GetEventStore(importKey.EventStore);
             var work = new ImportCommitWork(
                 importKey,
                 grainFactory.GetGrain<IImport>(importKey),
-                storage.GetEventStore(importKey.EventStore).GetNamespace(importKey.Namespace).Imports,
+                eventStore.GetNamespace(importKey.Namespace).Imports,
                 eventSequenceId => grainFactory.GetEventSequence(eventSequenceId, importKey.EventStore, importKey.Namespace),
                 options.Value.Imports.CommitChunkSize,
-                MaxAttempts);
+                MaxAttempts)
+            {
+                EventTypes = eventStore.EventTypes
+            };
             await work.Run(cancellationToken);
             return JobStepResult.Succeeded(null);
         }

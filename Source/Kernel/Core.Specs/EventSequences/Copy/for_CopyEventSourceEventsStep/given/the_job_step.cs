@@ -47,12 +47,14 @@ public class the_job_step : Specification
 
     protected virtual IEnumerable<EventTypeId> RequestedEventTypes => [];
 
+    protected virtual EventSequenceId Destination => EventSequenceId.Log;
+
     async Task Establish()
     {
         _sourceId = "source";
         _targetId = "target";
         _eventTypeId = new EventTypeId("copied-event");
-        _request = new CopyEventSourceEventsRequest(EventSequenceId.Log, _sourceId, _targetId, RequestedEventTypes.ToArray());
+        _request = new CopyEventSourceEventsRequest(Destination, _sourceId, _targetId, RequestedEventTypes.ToArray());
 
         var schema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"name":{"type":"string"}}}""");
         var eventTypes = Substitute.For<IEventTypesStorage>();
@@ -60,7 +62,7 @@ public class the_job_step : Specification
 
         _sequenceStorage = Substitute.For<IEventSequenceStorage>();
         var namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
-        namespaceStorage.GetEventSequence(EventSequenceId.Log).Returns(_sequenceStorage);
+        namespaceStorage.GetEventSequence(Destination).Returns(_sequenceStorage);
         var eventStoreStorage = Substitute.For<IEventStoreStorage>();
         eventStoreStorage.EventTypes.Returns(eventTypes);
         eventStoreStorage.GetNamespace(NamespaceName).Returns(namespaceStorage);

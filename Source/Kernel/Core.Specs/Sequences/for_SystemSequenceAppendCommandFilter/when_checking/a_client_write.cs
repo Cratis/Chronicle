@@ -1,0 +1,103 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Arc.Commands;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.EventTypes;
+using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage;
+
+namespace Cratis.Chronicle.Sequences.for_SystemSequenceAppendCommandFilter.when_checking;
+
+public class a_client_write : Specification
+{
+    static readonly EventType _server = new("server-event", 2, false);
+    static readonly EventType _client = new("client-event", 1, false);
+
+    readonly IStorage _storage = Substitute.For<IStorage>();
+    SystemSequenceAppendCommandFilter _filter;
+
+    public enum WriteForm
+    {
+        Append,
+        AppendWithNamedTags,
+        AppendOnce,
+        AppendOnceWithNamedTags,
+        AppendMany,
+        AppendManyWithNamedTags,
+        AppendManyForEventSources,
+        AppendManyForEventSourcesWithNamedTags,
+        AppendManyOnce,
+        AppendManyOnceWithNamedTags,
+        Compensate,
+        UnitOfWork
+    }
+
+    public static TheoryData<WriteForm> AppendForms() => [.. Enum.GetValues<WriteForm>()];
+
+    void Establish()
+    {
+        var store = Substitute.For<IEventStoreStorage>();
+        _storage.GetEventStore("store").Returns(store);
+        store.EventTypes.GetFor(Arg.Any<IEnumerable<EventTypeId>>()).Returns(call =>
+        {
+            var ids = call.Arg<IEnumerable<EventTypeId>>();
+            return ids.Select(id => new EventTypeSchema(new(id, 3), id.Value == _server.Id ? EventTypeOwner.Server : EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()));
+        });
+        _filter = new(_storage);
+    }
+
+    [Theory]
+    [MemberData(nameof(AppendForms))]
+    public async Task should_refuse_server_owned_events_to_system(WriteForm form)
+    {
+        var command = Command(form, EventSequenceId.System, _server);
+        var result = await _filter.OnExecution(ContextFor(command));
+        result.IsValid.ShouldBeFalse();
+        result.ValidationResults.Count().ShouldEqual(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(AppendForms))]
+    public async Task should_leave_client_owned_events_to_system_on_the_normal_path(WriteForm form) =>
+        (await _filter.OnExecution(ContextFor(Command(form, EventSequenceId.System, _client)))).ShouldBeNull();
+
+    [Theory]
+    [MemberData(nameof(AppendForms))]
+    public async Task should_leave_server_owned_events_to_the_log_on_the_normal_path(WriteForm form) =>
+        (await _filter.OnExecution(ContextFor(Command(form, EventSequenceId.Log, _server)))).ShouldBeNull();
+
+    static CommandContext ContextFor(object command) => new(CorrelationId.New(), command.GetType(), command, [], new CommandContextValues());
+
+    static object Command(WriteForm form, EventSequenceId sequence, EventType type) => form switch
+    {
+        WriteForm.Append => new Append("store", "Default", sequence, "source", "Default", "All", "Default", type, "{}"),
+        WriteForm.AppendWithNamedTags => new AppendWithNamedTags("store", "Default", sequence, "source", "Default", "All", "Default", type, "{}", []),
+        WriteForm.AppendOnce => new AppendOnce("store", "Default", sequence, "source", "Default", "All", "Default", type, "{}", "key"),
+        WriteForm.AppendOnceWithNamedTags => new AppendOnceWithNamedTags("store", "Default", sequence, "source", "Default", "All", "Default", type, "{}", "key", []),
+        WriteForm.Compensate => new Compensate("store", "Default", sequence, 0, type, "{}"),
+        _ => BatchCommand(form, sequence, type)
+    };
+
+    static object BatchCommand(WriteForm form, EventSequenceId sequence, EventType type) => form switch
+    {
+        WriteForm.AppendMany => new AppendMany("store", "Default", sequence, "source", [new(_client, "{}"), new(type, "{}")]),
+        WriteForm.AppendManyWithNamedTags => new AppendManyWithNamedTags("store", "Default", sequence, "source", [new(_client, "{}", []), new(type, "{}", [])]),
+        _ => MultiSourceCommand(form, sequence, type)
+    };
+
+    static object MultiSourceCommand(WriteForm form, EventSequenceId sequence, EventType type) => form switch
+    {
+        WriteForm.AppendManyForEventSources => new AppendManyForEventSources("store", "Default", sequence, [ForSource(_client), ForSource(type)]),
+        WriteForm.AppendManyForEventSourcesWithNamedTags => new AppendManyForEventSourcesWithNamedTags("store", "Default", sequence, [ForSourceWithNamedTags(_client), ForSourceWithNamedTags(type)]),
+        WriteForm.AppendManyOnce => new AppendManyOnce("store", "Default", sequence, [new(ForSource(type), "key")]),
+        WriteForm.AppendManyOnceWithNamedTags => new AppendManyOnceWithNamedTags("store", "Default", sequence, [new(ForSourceWithNamedTags(type), "key")]),
+        WriteForm.UnitOfWork => new AppendManyForEventSources("store", "Default", sequence, [ForSource(_client), ForSource(type)], ConcurrencyScopes: [new("source", new(0, true))]),
+        _ => throw new ArgumentOutOfRangeException(nameof(form))
+    };
+
+    static EventForEventSourceId ForSource(EventType type) => new("source", "Default", "All", "Default", type, "{}");
+
+    static EventForEventSourceIdWithNamedTags ForSourceWithNamedTags(EventType type) => new("source", "Default", "All", "Default", type, "{}", [], []);
+}

@@ -12,6 +12,8 @@ Use `Append` to record one event for an event source, such as an order or an acc
 
 ## How it works
 
+Clients may not append server-owned event types to a store’s `system` event sequence. The same rule applies to batches, imports, units of work, compensation, and copies.
+
 Before the event is sent, the .NET client adds any [cross-cutting properties](./cross-cutting-properties) to its content. The Chronicle kernel does not add them. When it receives the event, it:
 
 - Validates the event content against its registered JSON schema
