@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
@@ -24,6 +25,8 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
 {
     protected static readonly EventSequenceNumber _tail = 3;
 
+    protected readonly List<AppendedEvent> _log = [];
+    protected readonly Dictionary<ulong, object> _contents = [];
     protected IKernelEventProof _proof;
     protected IEventSerializer _serializer;
     protected PrincipalKey _caller;
@@ -37,12 +40,14 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
         _proof = new KernelEventProof(new EphemeralDataProtectionProvider());
         _serializer = Substitute.For<IEventSerializer>();
         _serializer.Serialize(Arg.Any<object>()).Returns(new JsonObject());
+        _serializer.Deserialize(Arg.Any<AppendedEvent>()).Returns(call => _contents.TryGetValue(((AppendedEvent)call[0]).Context.SequenceNumber.Value, out var content) ? content : new object());
+        _log.Add(Committed(_tail, typeof(EventStoreSubscriptionRemoved).GetEventType()));
 
         var storageSequence = Substitute.For<IEventSequenceStorage>();
-        storageSequence.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(_tail);
+        storageSequence.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(_ => Task.FromResult(_log.Max(_ => _.Context.SequenceNumber)));
         storageSequence
             .GetWindow(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(CursorAt(_tail)));
+            .Returns(call => Task.FromResult(CursorBefore((EventSequenceNumber)call[1])));
         var eventStore = Substitute.For<IEventStoreStorage>();
         var @namespace = Substitute.For<IEventStoreNamespaceStorage>();
         _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStore);
@@ -66,17 +71,36 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
     protected EventStoreSubscriptionAdded AppendedRegistration() =>
         (EventStoreSubscriptionAdded)_serializer.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IEventSerializer.Serialize)).GetArguments()[0]!;
 
-    protected static IEventCursor CursorAt(EventSequenceNumber slot)
+    protected static AppendedEvent Committed(EventSequenceNumber slot, EventType type) =>
+        new(EventContext.Empty with { SequenceNumber = slot, EventType = type, EventSourceId = "subscription" }, new ExpandoObject());
+
+    protected void CommitSigned(EventSequenceNumber slot, EventStoreSubscriptionAdded signed)
+    {
+        _log.Add(Committed(slot, typeof(EventStoreSubscriptionAdded).GetEventType()));
+        _contents[slot.Value] = signed;
+    }
+
+    protected EventStoreSubscriptionAdded SignedFor(EventSequenceNumber predecessor) =>
+        EventStoreSubscriptionProvenance.Sign(
+            _proof,
+            "target-event-store",
+            EventStoreNamespaceName.Default,
+            "subscription",
+            predecessor,
+            new EventStoreSubscriptionAdded("source-event-store", []) { Creator = _caller });
+
+    IEventCursor CursorBefore(EventSequenceNumber until)
     {
         var cursor = Substitute.For<IEventCursor>();
-        var more = true;
+        var found = _log.Where(_ => _.Context.SequenceNumber <= until).OrderByDescending(_ => _.Context.SequenceNumber).Take(1).ToArray();
+        var more = found.Length > 0;
         cursor.MoveNext().Returns(_ =>
         {
             var current = more;
             more = false;
             return Task.FromResult(current);
         });
-        cursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(slot)]);
+        cursor.Current.Returns(found);
         return cursor;
     }
 }

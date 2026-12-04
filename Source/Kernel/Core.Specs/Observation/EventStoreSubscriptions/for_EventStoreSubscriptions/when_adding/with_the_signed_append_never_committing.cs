@@ -38,5 +38,8 @@ public class with_the_signed_append_never_committing : given.a_service_with_an_e
     [Fact] void should_roll_the_reservation_back() =>
         _subscriptionsManager.Received(2).Remove(Arg.Any<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId>());
 
-    [Fact] void should_attempt_the_signed_append_again_on_an_identical_retry() => _retry.ShouldNotBeNull();
+    [Fact] void should_attempt_the_signed_append_again_on_an_identical_retry() =>
+        _eventSequence.Received(16).AppendMany(Arg.Any<IEnumerable<EventToAppend>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScopes>());
+
+    [Fact] void should_fail_the_retry() => _retry.ShouldNotBeNull();
 }
