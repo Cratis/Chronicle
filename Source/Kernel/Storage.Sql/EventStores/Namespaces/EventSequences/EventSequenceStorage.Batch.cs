@@ -130,7 +130,7 @@ public partial class EventSequenceStorage
             await scope.DbContext.SaveChangesAsync();
             return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
         }
-        catch (DbUpdateException error) when (persistIdentities && IsAppendUniqueViolation(error))
+        catch (DbUpdateException error) when (persistIdentities && error.IsUniqueViolation())
         {
             // SaveChanges has rolled back; fresh scopes must not read attempted tracked inserts.
             if (await ClassifyIdentityCollision(eventsArray) is { } collision)
@@ -139,9 +139,15 @@ public partial class EventSequenceStorage
             }
             throw;
         }
-        catch (DbUpdateException error) when (!persistIdentities && IsAppendUniqueViolation(error))
+        catch (DbUpdateException error) when (!persistIdentities && error.IsUniqueViolation())
         {
-            return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(new DuplicateEventSequenceNumber((await GetTailSequenceNumber()).Next()));
+            var collision = error.IsSequenceNumberUniqueViolation(eventSequenceId.Value);
+            if (collision == true || (collision is null && await HasOccupiedSequenceNumber(eventsArray)))
+            {
+                return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(new DuplicateEventSequenceNumber((await GetTailSequenceNumber()).Next()));
+            }
+            logger.FailedToAppendEvent(error, EventSequenceNumber.Unavailable, eventSequenceId);
+            throw new EventsNotCommitted(error);
         }
         catch (Exception error) when (persistIdentities && StorageWriteConflicts.IsTransactionConflict(error))
         {
@@ -153,5 +159,11 @@ public partial class EventSequenceStorage
             if (!writeIssued) throw new EventsNotCommitted(ex);
             throw;
         }
+    }
+
+    async Task<bool> HasOccupiedSequenceNumber(EventToAppendToStorage[] events)
+    {
+        await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
+        return await HasOccupiedSequenceNumber(scope.DbContext, events);
     }
 }

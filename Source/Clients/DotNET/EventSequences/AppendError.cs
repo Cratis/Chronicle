@@ -21,6 +21,12 @@ public record AppendError(string Value) : ConceptAs<string>(Value)
     public static readonly AppendError AppendOutcomeUnknown = nameof(AppendOutcomeUnknown);
 
     /// <summary>
+    /// Sequence numbers kept colliding after ten attempts. Nothing was written. Retry the append;
+    /// if collisions persist, check for another writer on the sequence, such as an import or duplicate grain activation.
+    /// </summary>
+    public static readonly AppendError SequenceNumberCollisionsPersisted = nameof(SequenceNumberCollisionsPersisted);
+
+    /// <summary>
     /// The event being compensated for does not exist in the event sequence.
     /// </summary>
     public static readonly AppendError CompensatedEventNotFound = nameof(CompensatedEventNotFound);
