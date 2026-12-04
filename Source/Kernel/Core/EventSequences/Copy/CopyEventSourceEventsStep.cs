@@ -12,6 +12,7 @@ using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 using SystemSequenceAppendRules = Cratis.Chronicle.Sequences.SystemSequenceAppendRules;
@@ -83,41 +84,81 @@ public class CopyEventSourceEventsStep(
                 })
             };
 
-            using var cursor = await sequenceStorage.GetFromSequenceNumber(
-                EventSequenceNumber.First,
-                eventSourceId: currentState.SourceId,
-                eventTypes: eventTypes,
-                cancellationToken: cancellationToken);
-
-            var batch = new List<(EventToAppend Event, IdempotencyKey Key)>();
-            while (await cursor.MoveNext())
-            {
-                foreach (var @event in cursor.Current)
-                {
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
-                    }
-
-                    batch.Add(await ToCopy(@event, currentState, jobStepKey, content, cancellationToken));
-                    if (batch.Count >= BatchSize)
-                    {
-                        await Append(sequence, batch, causation, currentState);
-                        batch.Clear();
-                    }
-                }
-            }
-
-            if (batch.Count > 0)
-            {
-                await Append(sequence, batch, causation, currentState);
-            }
-
+            using var cursor = await OpenCopyCursor(sequenceStorage, currentState, eventTypes, cancellationToken);
+            await Copy(cursor, new(sequence, currentState, jobStepKey, content, causation), cancellationToken);
             return JobStepResult.Succeeded(null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
         }
         catch (Exception exception)
         {
             return exception;
+        }
+    }
+
+    async Task Copy(IEventCursor? cursor, CopyWork work, CancellationToken cancellationToken)
+    {
+        if (cursor is null)
+        {
+            return;
+        }
+
+        var batch = new List<(EventToAppend Event, IdempotencyKey Key)>();
+        while (await cursor.MoveNext())
+        {
+            foreach (var @event in cursor.Current)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                batch.Add(await ToCopy(@event, work.State, work.Key, work.Content, cancellationToken));
+                if (batch.Count >= BatchSize)
+                {
+                    await Append(work.Sequence, batch, work.Causation, work.State);
+                    batch.Clear();
+                }
+            }
+        }
+
+        if (batch.Count > 0)
+        {
+            await Append(work.Sequence, batch, work.Causation, work.State);
+        }
+    }
+
+    static async Task<IEventCursor?> OpenCopyCursor(
+        IEventSequenceStorage source,
+        CopyEventSourceEventsStepState state,
+        EventType[]? types,
+        CancellationToken cancellationToken)
+    {
+        if (!SystemSequenceAppendRules.IsSystem(state.EventSequenceId))
+        {
+            return await source.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: state.SourceId, eventTypes: types, cancellationToken: cancellationToken);
+        }
+
+        // Both passes use the same bounded range, so events appended during the copy are not copied.
+        var tail = await source.GetTailSequenceNumber(eventTypes: types, eventSourceId: state.SourceId);
+        if (!tail.IsActualValue)
+        {
+            return null;
+        }
+
+        using var preflight = await source.GetRange(EventSequenceNumber.First, tail, state.SourceId, types, cancellationToken: cancellationToken);
+        await EnsureClientTypes(preflight, cancellationToken);
+        return await source.GetRange(EventSequenceNumber.First, tail, state.SourceId, types, cancellationToken: cancellationToken);
+    }
+
+    static async Task EnsureClientTypes(IEventCursor cursor, CancellationToken cancellationToken)
+    {
+        while (await cursor.MoveNext())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (cursor.Current.Any(_ => SystemSequenceAppendRules.IsServerOwned(_.Context.EventType.Id.Value)))
+            {
+                throw new InvalidOperationException(SystemSequenceAppendRules.Refusal);
+            }
         }
     }
 
@@ -129,13 +170,13 @@ public class CopyEventSourceEventsStep(
         CancellationToken cancellationToken)
     {
         var context = @event.Context;
-        var released = await content.Release(@event, cancellationToken);
-        var schema = await storage.GetEventStore(jobStepKey.Scope).EventTypes.GetFor(context.EventType.Id, context.EventType.Generation);
-        if (SystemSequenceAppendRules.Refuses(currentState.EventSequenceId, schema.Owner))
+        if (SystemSequenceAppendRules.Refuses(currentState.EventSequenceId, context.EventType.Id.Value))
         {
             throw new InvalidOperationException(SystemSequenceAppendRules.Refusal);
         }
 
+        var released = await content.Release(@event, cancellationToken);
+        var schema = await storage.GetEventStore(jobStepKey.Scope).EventTypes.GetFor(context.EventType.Id, context.EventType.Generation);
         var targetId = currentState.TargetId;
         var json = converter.ToJsonObject(released, schema.Schema);
 
@@ -178,4 +219,6 @@ public class CopyEventSourceEventsStep(
             throw new CopyEventSourceEventsFailed(currentState.SourceId, currentState.TargetId, result);
         }
     }
+
+    sealed record CopyWork(IEventSequence Sequence, CopyEventSourceEventsStepState State, JobStepKey Key, StoredConstraintEventContent Content, Causation[] Causation);
 }

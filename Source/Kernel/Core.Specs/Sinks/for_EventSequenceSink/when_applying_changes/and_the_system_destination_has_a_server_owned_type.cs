@@ -3,9 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Concepts.EventTypes;
-using Cratis.Chronicle.Schemas;
-using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Events.EventSequences;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Sinks.for_EventSequenceSink.when_applying_changes;
@@ -14,14 +12,9 @@ public class and_the_system_destination_has_a_server_owned_type : given.a_sink
 {
     IEnumerable<FailedPartition> _failures;
 
-    protected override EventSequenceId? Configured => EventSequenceId.System;
+    protected override EventSequenceId? Configured => " system";
 
-    void Establish()
-    {
-        var store = Substitute.For<IEventStoreStorage>();
-        store.EventTypes.GetFor(Arg.Any<IEnumerable<EventTypeId>>()).Returns([new EventTypeSchema(Target, EventTypeOwner.Server, EventTypeSource.Code, new JsonSchema())]);
-        _destinations.Storage.GetEventStore(Store).Returns(store);
-    }
+    protected override EventType PublicationType => typeof(EventRevised).GetEventType();
 
     async Task Because() => _failures = await _sink.ApplyChanges("customer-1", Fold(new(), 10, 1, 5), 5);
 

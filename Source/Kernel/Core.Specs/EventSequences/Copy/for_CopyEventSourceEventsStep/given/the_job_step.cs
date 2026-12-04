@@ -69,6 +69,10 @@ public class the_job_step : Specification
         var storage = Substitute.For<IStorage>();
         storage.GetEventStore(StoreName).Returns(eventStoreStorage);
 
+        _sequenceStorage.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(new EventSequenceNumber(150));
+        _sequenceStorage.GetRange(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<IEnumerable<EventType>?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(CursorOver(SourceEvents())));
+
         _sequenceStorage.GetFromSequenceNumber(
             Arg.Any<EventSequenceNumber>(),
             Arg.Any<EventSourceId?>(),
@@ -121,13 +125,13 @@ public class the_job_step : Specification
     protected virtual IEnumerable<AppendedEvent> SourceEvents() =>
         [SourceEvent(1, "first"), SourceEvent(2, "second")];
 
-    protected AppendedEvent SourceEvent(ulong sequenceNumber, string name)
+    protected AppendedEvent SourceEvent(ulong sequenceNumber, string name, EventTypeId? type = null)
     {
         dynamic content = new ExpandoObject();
         content.name = name;
         var context = EventContext.EmptyWithEventSourceId(_sourceId) with
         {
-            EventType = new EventType(_eventTypeId, 1),
+            EventType = new EventType(type ?? _eventTypeId, 1),
             SequenceNumber = sequenceNumber,
             Tags = [new Tag("a-tag")]
         };

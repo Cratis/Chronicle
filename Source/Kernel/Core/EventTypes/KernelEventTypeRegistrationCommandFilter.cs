@@ -1,0 +1,42 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Arc.Commands;
+using Cratis.Arc.Validation;
+using Cratis.Chronicle.Sequences;
+using Cratis.DependencyInjection;
+using Registration = Cratis.Chronicle.Contracts.Events.EventTypeRegistration;
+using Owner = Cratis.Chronicle.Contracts.Events.EventTypeOwner;
+
+namespace Cratis.Chronicle.EventTypes;
+
+/// <summary>
+/// Keeps kernel event type identifiers and server ownership out of client registration commands.
+/// </summary>
+[Singleton]
+public class KernelEventTypeRegistrationCommandFilter : ICommandFilter
+{
+    /// <inheritdoc/>
+    public Task<CommandResult> OnExecution(CommandContext context) => context.Command switch
+    {
+        RegisterSingleEventType command => Verdict(context, Refuses(command.Type), nameof(command.Type)),
+        RegisterEventTypes command => Verdict(context, command.Types?.Any(Refuses) == true, nameof(command.Types)),
+        CreateEventType command => Verdict(context, SystemSequenceAppendRules.IsServerOwned(command.Name?.Value), nameof(command.Name)),
+        _ => Task.FromResult<CommandResult>(null!)
+    };
+
+    static bool Refuses(Registration? registration) =>
+        registration?.Owner == Owner.Server || SystemSequenceAppendRules.IsServerOwned(registration?.Type?.Id);
+
+    static Task<CommandResult> Verdict(CommandContext context, bool refused, string member)
+    {
+        if (!refused)
+        {
+            return Task.FromResult<CommandResult>(null!);
+        }
+
+        var result = CommandResult.Success(context.CorrelationId);
+        result.ValidationResults = [ValidationResult.Error(SystemSequenceAppendRules.RegistrationRefusal, [member])];
+        return Task.FromResult(result);
+    }
+}

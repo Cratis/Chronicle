@@ -121,9 +121,9 @@ public partial class EventSequence
         if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
 
         var outcomes = new Dictionary<long, ImportEventOutcome>();
-        if (mayBeCommitted)
+        if (mayBeCommitted && committedFrom < State.SequenceNumber)
         {
-            var found = await FindCommittedImportEvents(importId, committedFrom, events.Select(_ => _.Index).ToHashSet());
+            var found = await FindCommittedImportEvents(EventSequenceStorage, importId, committedFrom, events.Select(_ => _.Index).ToHashSet());
             var recovered = new List<AppendedEvent>();
             foreach (var @event in events.Where(_ => found.ContainsKey(_.Index)))
             {
@@ -255,25 +255,23 @@ public partial class EventSequence
     /// <summary>
     /// Finds the events of a slice of an import that an interrupted call already stored.
     /// </summary>
+    /// <param name="storage">The sequence storage.</param>
     /// <param name="importId">The <see cref="ImportId"/>.</param>
     /// <param name="searchFrom">The sequence number below which none of the slice's events can be.</param>
     /// <param name="indexes">The indexes in the import of the slice's events.</param>
+    /// <param name="cancellationToken">Cancellation for the cursor.</param>
     /// <returns>The stored events, by their index in the import.</returns>
-    /// <remarks>
-    /// This runs within the grain's turn, holding every other appender to the sequence, so it reads no more than it must:
-    /// from where the commit says the slice can start, through a cursor that pages the log, and only until every event
-    /// of the slice is found. Only the slice's events are kept.
-    /// </remarks>
-    async Task<Dictionary<long, AppendedEvent>> FindCommittedImportEvents(ImportId importId, EventSequenceNumber searchFrom, HashSet<long> indexes)
+    internal static async Task<Dictionary<long, AppendedEvent>> FindCommittedImportEvents(
+        IEventSequenceStorage storage, ImportId importId, EventSequenceNumber searchFrom, HashSet<long> indexes, CancellationToken cancellationToken = default)
     {
         var found = new Dictionary<long, AppendedEvent>();
-        if (indexes.Count == 0 || !searchFrom.IsActualValue || searchFrom >= State.SequenceNumber) return found;
+        if (indexes.Count == 0 || !searchFrom.IsActualValue) return found;
 
-        var tail = await EventSequenceStorage.GetTailSequenceNumber();
+        var tail = await storage.GetTailSequenceNumber();
         if (tail == EventSequenceNumber.Unavailable || tail < searchFrom) return found;
 
         var import = importId.Value.ToString("D", CultureInfo.InvariantCulture);
-        using var cursor = await EventSequenceStorage.GetRange(searchFrom, tail);
+        using var cursor = await storage.GetRange(searchFrom, tail, cancellationToken: cancellationToken);
         while (found.Count < indexes.Count && await cursor.MoveNext())
         {
             foreach (var @event in cursor.Current)

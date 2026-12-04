@@ -3,88 +3,58 @@
 
 using Cratis.Arc.Commands;
 using Cratis.Arc.Validation;
-using Cratis.Chronicle.Concepts;
-using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Security;
-using Cratis.Chronicle.Storage;
 using Cratis.DependencyInjection;
 
 namespace Cratis.Chronicle.Sequences;
 
 /// <summary>
-/// Refuses server-owned types in client append commands targeting the system event sequence.
+/// Refuses client appends of kernel event types to the system sequence.
 /// </summary>
-/// <param name="storage">Storage for looking up registered ownership in the target event store.</param>
 [Singleton]
-public class SystemSequenceAppendCommandFilter(IStorage storage) : ICommandFilter
+public class SystemSequenceAppendCommandFilter : ICommandFilter
 {
-    readonly SystemStoreCommandFilter _routingValidation = new();
+    static readonly IReadOnlyDictionary<Type, Func<object, AppendTarget>> _targets = new Dictionary<Type, Func<object, AppendTarget>>
+    {
+        [typeof(Append)] = Bind<Append>(command => Single(command.EventSequenceId, command.EventType)),
+        [typeof(AppendWithNamedTags)] = Bind<AppendWithNamedTags>(command => Single(command.EventSequenceId, command.EventType)),
+        [typeof(AppendOnce)] = Bind<AppendOnce>(command => Single(command.EventSequenceId, command.EventType)),
+        [typeof(AppendOnceWithNamedTags)] = Bind<AppendOnceWithNamedTags>(command => Single(command.EventSequenceId, command.EventType)),
+        [typeof(Compensate)] = Bind<Compensate>(command => Single(command.EventSequenceId, command.EventType)),
+        [typeof(AppendMany)] = Bind<AppendMany>(command => Batch(command.EventSequenceId, command.Events, e => e?.EventType)),
+        [typeof(AppendManyWithNamedTags)] = Bind<AppendManyWithNamedTags>(command => Batch(command.EventSequenceId, command.Events, e => e?.EventType)),
+        [typeof(AppendManyForEventSources)] = Bind<AppendManyForEventSources>(command => Batch(command.EventSequenceId, command.Events, e => e?.EventType)),
+        [typeof(AppendManyForEventSourcesWithNamedTags)] = Bind<AppendManyForEventSourcesWithNamedTags>(command => Batch(command.EventSequenceId, command.Events, e => e?.EventType)),
+        [typeof(AppendManyOnce)] = Bind<AppendManyOnce>(command => Batch(command.EventSequenceId, command.Events, e => e?.Event?.EventType)),
+        [typeof(AppendManyOnceWithNamedTags)] = Bind<AppendManyOnceWithNamedTags>(command => Batch(command.EventSequenceId, command.Events, e => e?.Event?.EventType))
+    };
 
     /// <inheritdoc/>
-    public async Task<CommandResult> OnExecution(CommandContext context)
+    public Task<CommandResult> OnExecution(CommandContext context)
     {
-        var target = GetTarget(context.Command);
-        if (target is null || target.Sequence != EventSequenceId.System)
+        if (!_targets.TryGetValue(context.Type, out var extract))
         {
-            return null!;
+            return Task.FromResult<CommandResult>(null!);
         }
 
-        if (string.IsNullOrWhiteSpace(target.Store?.Value))
+        var target = extract(context.Command);
+        if (!SystemSequenceAppendRules.IsSystem(target.Sequence) || !target.Types.Any(type => SystemSequenceAppendRules.IsServerOwned(type?.Id)))
         {
-            return null!;
-        }
-
-        // Ordinary filter ordering is unspecified. Validate routing before reading from the target store.
-        var validation = await _routingValidation.OnExecution(context);
-        if (validation?.IsSuccess == false)
-        {
-            return validation;
-        }
-
-        var ids = target.Types.OfType<EventType>().Where(_ => !string.IsNullOrWhiteSpace(_.Id)).Select(_ => new EventTypeId(_.Id));
-        var refused = await SystemSequenceAppendRules.ServerOwnedTypes(storage.GetEventStore(target.Store).EventTypes, ids);
-        if (refused.Count == 0)
-        {
-            return null!;
+            return Task.FromResult<CommandResult>(null!);
         }
 
         var result = CommandResult.Success(context.CorrelationId);
         result.ValidationResults = [ValidationResult.Error(SystemSequenceAppendRules.Refusal, [target.Member])];
-        return result;
+        return Task.FromResult(result);
     }
 
-    static AppendTarget? GetTarget(object command) => command switch
-    {
-        Append value => Single(value.EventStore, value.EventSequenceId, value.EventType),
-        AppendWithNamedTags value => Single(value.EventStore, value.EventSequenceId, value.EventType),
-        AppendOnce value => Single(value.EventStore, value.EventSequenceId, value.EventType),
-        AppendOnceWithNamedTags value => Single(value.EventStore, value.EventSequenceId, value.EventType),
-        Compensate value => Single(value.EventStore, value.EventSequenceId, value.EventType),
-        _ => GetBatchTarget(command)
-    };
+    static Func<object, AppendTarget> Bind<T>(Func<T, AppendTarget> extract) => command => extract((T)command);
 
-    static AppendTarget? GetBatchTarget(object command) => command switch
-    {
-        AppendMany value => Batch(value.EventStore, value.EventSequenceId, value.Events, _ => _?.EventType),
-        AppendManyWithNamedTags value => Batch(value.EventStore, value.EventSequenceId, value.Events, _ => _?.EventType),
-        AppendManyForEventSources value => Batch(value.EventStore, value.EventSequenceId, value.Events, _ => _?.EventType),
-        AppendManyForEventSourcesWithNamedTags value => Batch(value.EventStore, value.EventSequenceId, value.Events, _ => _?.EventType),
-        _ => GetKeyedBatchTarget(command)
-    };
+    static AppendTarget Single(EventSequenceId sequence, EventType? type) =>
+        new(sequence, [type], nameof(Append.EventType));
 
-    static AppendTarget? GetKeyedBatchTarget(object command) => command switch
-    {
-        AppendManyOnce value => Batch(value.EventStore, value.EventSequenceId, value.Events, _ => _?.Event?.EventType),
-        AppendManyOnceWithNamedTags value => Batch(value.EventStore, value.EventSequenceId, value.Events, _ => _?.Event?.EventType),
-        _ => null
-    };
+    static AppendTarget Batch<T>(EventSequenceId sequence, IEnumerable<T>? events, Func<T, EventType?> type) =>
+        new(sequence, (events ?? []).Select(type), nameof(AppendMany.Events));
 
-    static AppendTarget Single(EventStoreName store, EventSequenceId sequence, EventType? type) =>
-        new(store, sequence, [type], nameof(Append.EventType));
-
-    static AppendTarget Batch<T>(EventStoreName store, EventSequenceId sequence, IEnumerable<T>? events, Func<T, EventType?> type) =>
-        new(store, sequence, (events ?? []).Select(type), nameof(AppendMany.Events));
-
-    sealed record AppendTarget(EventStoreName Store, EventSequenceId Sequence, IEnumerable<EventType?> Types, string Member);
+    sealed record AppendTarget(EventSequenceId Sequence, IEnumerable<EventType?> Types, string Member);
 }

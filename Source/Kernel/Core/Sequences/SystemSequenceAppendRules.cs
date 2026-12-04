@@ -1,45 +1,65 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Frozen;
+using System.Text;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Storage.EventTypes;
 
 namespace Cratis.Chronicle.Sequences;
 
 /// <summary>
-/// Checks client-directed writes against the event store's registered event type ownership.
+/// Defines client write restrictions independently of the event store's registered schemas.
 /// </summary>
 internal static class SystemSequenceAppendRules
 {
     /// <summary>
-    /// The message returned when a client-directed write is refused.
+    /// The message returned when a client-directed append is refused.
     /// </summary>
     public const string Refusal = "Clients may not append server-owned event types to the system event sequence.";
 
     /// <summary>
-    /// Checks a destination and the registered owner of one event type.
+    /// The message returned when a client attempts to revise a server-owned event on the system sequence.
     /// </summary>
-    /// <param name="sequence">The destination.</param>
-    /// <param name="owner">The registered owner.</param>
-    /// <returns>Whether the write must be refused.</returns>
-    public static bool Refuses(EventSequenceId sequence, EventTypeOwner owner) => sequence == EventSequenceId.System && owner == EventTypeOwner.Server;
+    public const string RevisionRefusal = "Clients may not revise server-owned events on the system event sequence.";
 
     /// <summary>
-    /// Reads ownership by identifier, which applies to every generation of the type.
+    /// The message returned when a client attempts to register a server-owned event type.
     /// </summary>
-    /// <param name="storage">The target event store's event type registry.</param>
-    /// <param name="ids">The event type identifiers to check.</param>
-    /// <returns>The server-owned identifiers among those requested.</returns>
-    public static async Task<HashSet<EventTypeId>> ServerOwnedTypes(IEventTypesStorage storage, IEnumerable<EventTypeId> ids)
-    {
-        var distinct = ids.Distinct().ToArray();
-        if (distinct.Length == 0)
-        {
-            return [];
-        }
+    public const string RegistrationRefusal = "Clients may not register server-owned event types.";
 
-        var schemas = await storage.GetFor(distinct);
-        return schemas.Where(_ => _.Owner == EventTypeOwner.Server).Select(_ => _.Type.Id).ToHashSet();
-    }
+    static readonly FrozenSet<string> _kernelIds = typeof(SystemSequenceAppendRules).Assembly.GetTypes()
+        .Where(IsKernelEventType)
+        .Select(type => type.GetEventType().Id.Value)
+        .ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Identifies the code-defined types eligible for kernel registration.
+    /// </summary>
+    /// <param name="type">The discovered type.</param>
+    /// <returns>Whether it is an event type defined by the kernel.</returns>
+    public static bool IsKernelEventType(Type type) => type.Assembly == typeof(SystemSequenceAppendRules).Assembly && type.IsEventType();
+
+    /// <summary>
+    /// Identifies the system sequence across supported storage identifier comparisons.
+    /// </summary>
+    /// <param name="sequence">The destination.</param>
+    /// <returns>Whether it denotes the system sequence.</returns>
+    public static bool IsSystem(EventSequenceId? sequence) =>
+        string.Equals(sequence?.Value?.Normalize(NormalizationForm.FormKC).Trim(), EventSequenceId.System.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Determines whether a client append to a destination must be refused.
+    /// </summary>
+    /// <param name="sequence">The destination.</param>
+    /// <param name="id">The event type identifier.</param>
+    /// <returns>Whether the write is reserved for the kernel.</returns>
+    public static bool Refuses(EventSequenceId? sequence, string? id) => IsSystem(sequence) && IsServerOwned(id);
+
+    /// <summary>
+    /// Identifies a server-owned type, regardless of generation or store registration.
+    /// </summary>
+    /// <param name="id">The event type identifier.</param>
+    /// <returns>Whether the kernel owns the identifier.</returns>
+    public static bool IsServerOwned(string? id) => id is not null && _kernelIds.Contains(id);
 }

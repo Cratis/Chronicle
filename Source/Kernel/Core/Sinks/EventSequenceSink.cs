@@ -19,7 +19,6 @@ using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
-using EventSequenceId = Cratis.Chronicle.Concepts.EventSequences.EventSequenceId;
 using ReservedEventSequenceRules = Cratis.Chronicle.Sequences.ReservedEventSequenceRules;
 using SystemSequenceAppendRules = Cratis.Chronicle.Sequences.SystemSequenceAppendRules;
 
@@ -276,11 +275,10 @@ public class EventSequenceSink(
             return ReservedEventSequenceRules.Message(configuration.Destination.Value);
         }
 
-        return await IsServerOwnedTypeForSystemSequence() ? SystemSequenceAppendRules.Refusal : null;
+        var refused = SystemSequenceAppendRules.IsSystem(configuration.Destination) &&
+            SystemSequenceAppendRules.IsServerOwned(configuration.EventType.Id.Value);
+        return refused ? SystemSequenceAppendRules.Refusal : null;
     }
-
-    async Task<bool> IsServerOwnedTypeForSystemSequence() => configuration.Destination == EventSequenceId.System &&
-        (await SystemSequenceAppendRules.ServerOwnedTypes(storage.GetEventStore(eventStore).EventTypes, [configuration.EventType.Id])).Count > 0;
 
     ValueTask<bool> DestinationMayBeWritten() => _destinationVerdict switch
     {

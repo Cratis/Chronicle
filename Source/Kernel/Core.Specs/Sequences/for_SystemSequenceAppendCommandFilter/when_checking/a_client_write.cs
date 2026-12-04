@@ -4,19 +4,16 @@
 using Cratis.Arc.Commands;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Concepts.EventTypes;
-using Cratis.Chronicle.Schemas;
-using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Events.EventSequences;
 
 namespace Cratis.Chronicle.Sequences.for_SystemSequenceAppendCommandFilter.when_checking;
 
 public class a_client_write : Specification
 {
-    static readonly EventType _server = new("server-event", 2, false);
+    static readonly EventType _server = new(typeof(EventRevised).GetEventType().Id.Value, 2, false);
     static readonly EventType _client = new("client-event", 1, false);
 
-    readonly IStorage _storage = Substitute.For<IStorage>();
-    SystemSequenceAppendCommandFilter _filter;
+    readonly SystemSequenceAppendCommandFilter _filter = new();
 
     public enum WriteForm
     {
@@ -35,18 +32,6 @@ public class a_client_write : Specification
     }
 
     public static TheoryData<WriteForm> AppendForms() => [.. Enum.GetValues<WriteForm>()];
-
-    void Establish()
-    {
-        var store = Substitute.For<IEventStoreStorage>();
-        _storage.GetEventStore("store").Returns(store);
-        store.EventTypes.GetFor(Arg.Any<IEnumerable<EventTypeId>>()).Returns(call =>
-        {
-            var ids = call.Arg<IEnumerable<EventTypeId>>();
-            return ids.Select(id => new EventTypeSchema(new(id, 3), id.Value == _server.Id ? EventTypeOwner.Server : EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()));
-        });
-        _filter = new(_storage);
-    }
 
     [Theory]
     [MemberData(nameof(AppendForms))]
@@ -67,6 +52,17 @@ public class a_client_write : Specification
     [MemberData(nameof(AppendForms))]
     public async Task should_leave_server_owned_events_to_the_log_on_the_normal_path(WriteForm form) =>
         (await _filter.OnExecution(ContextFor(Command(form, EventSequenceId.Log, _server)))).ShouldBeNull();
+
+    [Theory]
+    [InlineData("System")]
+    [InlineData(" system")]
+    [InlineData("system ")]
+    [InlineData("Ｓｙｓｔｅｍ")]
+    public async Task should_recognize_equivalent_system_destinations(string destination)
+    {
+        var command = Command(WriteForm.Append, destination, _server);
+        (await _filter.OnExecution(ContextFor(command))).IsValid.ShouldBeFalse();
+    }
 
     static CommandContext ContextFor(object command) => new(CorrelationId.New(), command.GetType(), command, [], new CommandContextValues());
 

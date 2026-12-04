@@ -72,6 +72,7 @@ public record Revise(
     {
         var eventStore = storage.GetEventStore(EventStore);
         var original = await eventStore.GetNamespace(Namespace).GetEventSequence(EventSequenceId).GetEventAt(SequenceNumber);
+        EnsureRevisionAllowed(original.Context.EventType.Id.Value);
         if (original.Context.EventType.Id != EventType.Id)
         {
             throw new InvalidRevisionEventType(SequenceNumber, original.Context.EventType.Id, EventType.Id);
@@ -92,5 +93,18 @@ public record Revise(
             correlationId: correlationId,
             causation: Causation?.ToChronicle() ?? causation.GetCurrentChain(),
             causedBy: principalAccessor.Current.ResolveCausedBy(CausedBy));
+    }
+
+    void EnsureRevisionAllowed(string originalType)
+    {
+        if (!SystemSequenceAppendRules.IsSystem(EventSequenceId))
+        {
+            return;
+        }
+
+        if (SystemSequenceAppendRules.IsServerOwned(originalType) || SystemSequenceAppendRules.IsServerOwned(EventType.Id))
+        {
+            throw new InvalidOperationException(SystemSequenceAppendRules.RevisionRefusal);
+        }
     }
 }
