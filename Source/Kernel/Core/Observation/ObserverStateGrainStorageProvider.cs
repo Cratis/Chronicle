@@ -106,11 +106,6 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         _metrics?.RecordSave();
     }
 
-    sealed class WriterClaim
-    {
-        public ObserverWriterToken Token { get; set; } = ObserverWriterToken.None;
-    }
-
     /// <summary>
     /// Gets whether the stored state is an actual record, rather than the empty state the storage reports
     /// when no record exists.
@@ -132,4 +127,9 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         || state.ReplayingPartitions.Count > 0
         || state.CatchingUpPartitions.Count > 0
         || state.InFlightPartitions.Count > 0;
+
+    sealed class WriterClaim
+    {
+        public ObserverWriterToken Token { get; set; } = ObserverWriterToken.None;
+    }
 }
