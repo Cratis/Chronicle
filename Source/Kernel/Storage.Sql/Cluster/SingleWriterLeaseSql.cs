@@ -112,19 +112,9 @@ internal sealed class SingleWriterLeaseSql
 
     async Task<string> ResolveSchema(ClusterDbContext context, CancellationToken cancellationToken)
     {
-        var options = context.GetService<IDbContextOptions>();
-        // An externally supplied connection or a connection interceptor can choose a principal at open time.
-        // For those, the configured string does not identify the default schema, so retain the lookup.
-        var connectionString = RelationalOptionsExtension.Extract(options).Connection is null &&
-            options.FindExtension<CoreOptionsExtension>()?.Interceptors?.OfType<IConnectionInterceptor>().Any() != true
-            ? context.Database.GetConnectionString()
-            : null;
+        var connectionString = GetCandidateConnectionString(context);
         var provider = context.Database.ProviderName;
-        var cached = _resolvedSchema;
-        if (connectionString is not null && cached is not null && cached.Matches(provider, connectionString))
-        {
-            return cached.Name;
-        }
+        if (_resolvedSchema is { } cached && cached.Matches(provider, connectionString)) return cached.Name;
 
         var schema = await context.Database.SqlQueryRaw<string>(
             context.Database.IsNpgsql() ? "SELECT current_schema() AS \"Value\"" : "SELECT SCHEMA_NAME() AS [Value]").SingleAsync(cancellationToken);
@@ -134,6 +124,16 @@ internal sealed class SingleWriterLeaseSql
         }
 
         return schema;
+    }
+
+    static string? GetCandidateConnectionString(ClusterDbContext context)
+    {
+        // An externally supplied connection or a connection interceptor can choose a principal at open time.
+        var options = context.GetService<IDbContextOptions>();
+        if (RelationalOptionsExtension.Extract(options).Connection is not null) return null;
+        if (options.FindExtension<CoreOptionsExtension>()?.Interceptors?.OfType<IDbConnectionInterceptor>().Any() == true) return null;
+
+        return context.Database.GetConnectionString();
     }
 
     static bool HasFixedDatabaseAndUser(ClusterDbContext context, string connectionString)
@@ -157,7 +157,7 @@ internal sealed class SingleWriterLeaseSql
     {
         public string Name { get; } = name;
 
-        public bool Matches(string? currentProvider, string currentConnectionString) =>
+        public bool Matches(string? currentProvider, string? currentConnectionString) =>
             provider == currentProvider && connectionString == currentConnectionString;
     }
 }
