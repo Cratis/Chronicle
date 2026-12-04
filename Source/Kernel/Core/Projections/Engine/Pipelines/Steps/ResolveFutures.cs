@@ -214,6 +214,9 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         return childKey;
     }
 
+    static ProjectionFuture WithClonedContent(ProjectionFuture future) =>
+        future with { Event = future.Event with { Content = future.Event.Content.Clone() } };
+
     static object? ChildKeyFor(ProjectionFuture future, ResolvedKey? retriedKey) =>
         retriedKey?.Key.ArrayIndexers.All.Last().Identifier ?? GetChildKey(future);
 
@@ -335,34 +338,58 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
 
     async Task<IEnumerable<ProjectionFuture>> ReadFutures()
     {
-        var known = _futuresTracker.Stamp;
         if (_metricsKey is { } key && _metrics is not null)
         {
             _metrics.ListRead(key);
         }
 
-        var snapshot = await _projectionFutures.GetFuturesIfChanged(known);
-        var transferred = snapshot.Futures;
-        if (transferred is not null)
+        var view = _futuresTracker.View;
+        IEnumerable<ProjectionFuture>? transferred;
+        if (_futuresTracker.StampUnsupported)
         {
-            _futuresTracker.Update(snapshot.Stamp, transferred);
+            transferred = await _projectionFutures.GetFutures();
+            _futuresTracker.Update(null, transferred);
+            view = _futuresTracker.View;
+        }
+        else
+        {
+            ProjectionFuturesSnapshot snapshot;
+            try
+            {
+                snapshot = await _projectionFutures.GetFuturesIfChanged(view.Stamp);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // An activation on an older silo does not have the change-stamped read; the full read always works.
+                _futuresTracker.StampUnsupported = true;
+                _logger.ChangeStampedReadUnsupported(ex);
+                return await ReadFutures();
+            }
+
+            transferred = snapshot.Futures;
+            if (transferred is not null)
+            {
+                _futuresTracker.Update(snapshot.Stamp, transferred);
+                view = _futuresTracker.View;
+            }
         }
 
         if (_metricsKey is { } observedKey && _metrics is not null)
         {
-            _metrics.ObservePending(observedKey, _futuresTracker.Futures, fromRead: true, transferred is null ? 0 : _futuresTracker.Futures.Count);
+            _metrics.ObservePending(observedKey, view.Futures, fromRead: true, transferred is null ? 0 : view.Futures.Count);
         }
 
-        return _futuresTracker.Futures;
+        return view.Futures;
     }
 
     async Task<bool> TryResolveFuture(IProjection projection, ProjectionEventContext context, ProjectionFuture future, HashSet<ProjectionFutureId> queuedFutures)
     {
         // A stored future holds the event as read back from storage, not as the projection received it.
-        if (!_futuresTracker.Converted.TryGetValue(future.Id, out var convertedEvent))
+        var converted = _futuresTracker.Converted;
+        if (!converted.TryGetValue(future.Id, out var convertedEvent))
         {
             convertedEvent = projection.ForProjection(future.Event);
-            _futuresTracker.Converted[future.Id] = convertedEvent;
+            converted[future.Id] = convertedEvent;
         }
 
         future = future with { Event = convertedEvent };
@@ -452,7 +479,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     {
         var (projection, childProjection, originalFuture) = target;
         var (parentIndexers, _, childKey) = resolvedParent;
-        var future = originalFuture with { Event = originalFuture.Event with { Content = originalFuture.Event.Content.Clone() } };
+        var future = WithClonedContent(originalFuture);
+        target = target with { Future = future };
 
         // Build the key using the full parent indexer chain plus the child indexer.
         // parentIndexers contains one entry per ancestor level (root → parent), giving
@@ -527,7 +555,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
             KeyResolverResult result;
             using (ParentKeyResolutionScope.ForStoredRetry())
             {
-                result = await resolver(_eventSequenceStorage, _sink, future.Event);
+                result = await resolver(_eventSequenceStorage, _sink, WithClonedContent(future).Event);
             }
 
             var resolved = MatchingRetriedKey(context, target, result);

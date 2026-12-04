@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections;
 
@@ -12,12 +13,13 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// </summary>
 /// <remarks>
 /// A single instance is shared between the <see cref="Steps.StoreFutures"/> and
-/// <see cref="Steps.ResolveFutures"/> steps of one pipeline. All access happens under the
-/// pipeline's handle lock, which serializes every event, so no additional synchronization is
-/// required.
+/// <see cref="Steps.ResolveFutures"/> steps of one pipeline. <see cref="HasPending"/>
+/// is only touched under the pipeline's handle lock; the futures cache is shared by concurrent striped handlers and is swapped as an immutable snapshot.
 /// </remarks>
 public sealed class ProjectionFuturesTracker
 {
+    ProjectionFuturesView _view = new(null, [], new());
+
     /// <summary>
     /// Gets or sets a value indicating whether futures may be pending resolution for the pipeline.
     /// </summary>
@@ -31,14 +33,23 @@ public sealed class ProjectionFuturesTracker
     public bool HasPending { get; set; } = true;
 
     /// <summary>
+    /// Gets the stamp, futures and converted events last received, published as one immutable snapshot.
+    /// </summary>
+    /// <remarks>
+    /// Striped handlers of one pipeline share this tracker and can refresh concurrently, so a refresh builds a new
+    /// <see cref="ProjectionFuturesView"/> and swaps it in atomically; readers never see a stamp paired with another list.
+    /// </remarks>
+    public ProjectionFuturesView View => Volatile.Read(ref _view);
+
+    /// <summary>
     /// Gets the <see cref="ProjectionFuturesStamp"/> of the futures last received, if any.
     /// </summary>
-    public ProjectionFuturesStamp? Stamp { get; private set; }
+    public ProjectionFuturesStamp? Stamp => View.Stamp;
 
     /// <summary>
     /// Gets the futures last received.
     /// </summary>
-    public IReadOnlyList<ProjectionFuture> Futures { get; private set; } = [];
+    public IReadOnlyList<ProjectionFuture> Futures => View.Futures;
 
     /// <summary>
     /// Gets the converted event of each cached future, keyed by the future's identifier.
@@ -46,21 +57,32 @@ public sealed class ProjectionFuturesTracker
     /// <remarks>
     /// The cached events are shared between passes and events, so they are read only; content is cloned before it is handed to projection code.
     /// </remarks>
-    public Dictionary<ProjectionFutureId, AppendedEvent> Converted { get; } = [];
+    public ConcurrentDictionary<ProjectionFutureId, AppendedEvent> Converted => View.Converted;
 
     /// <summary>
-    /// Replaces the cached futures with a newly received list and drops conversions of futures no longer in it.
+    /// Gets or sets a value indicating whether the futures grain cannot serve change-stamped reads, for example because
+    /// an older silo hosts the activation.
     /// </summary>
-    /// <param name="stamp">The <see cref="ProjectionFuturesStamp"/> the list belongs to.</param>
+    public bool StampUnsupported { get; set; }
+
+    /// <summary>
+    /// Replaces the cached futures with a newly received list and carries over conversions of futures still in it.
+    /// </summary>
+    /// <param name="stamp">The <see cref="ProjectionFuturesStamp"/> the list belongs to, or <see langword="null"/> when it cannot be reused.</param>
     /// <param name="futures">The futures received.</param>
-    public void Update(ProjectionFuturesStamp stamp, IEnumerable<ProjectionFuture> futures)
+    public void Update(ProjectionFuturesStamp? stamp, IEnumerable<ProjectionFuture> futures)
     {
-        Stamp = stamp;
-        Futures = [.. futures];
-        var current = Futures.Select(future => future.Id).ToHashSet();
-        foreach (var id in Converted.Keys.Where(id => !current.Contains(id)).ToArray())
+        var list = futures.ToArray();
+        var previous = View.Converted;
+        var converted = new ConcurrentDictionary<ProjectionFutureId, AppendedEvent>();
+        foreach (var future in list)
         {
-            Converted.Remove(id);
+            if (previous.TryGetValue(future.Id, out var @event))
+            {
+                converted[future.Id] = @event;
+            }
         }
+
+        Volatile.Write(ref _view, new ProjectionFuturesView(stamp, list, converted));
     }
 }

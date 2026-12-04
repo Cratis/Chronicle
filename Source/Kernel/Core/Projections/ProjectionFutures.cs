@@ -117,6 +117,23 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         return State.Futures.Count;
     }
 
+    static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key)
+        where TKey : notnull
+    {
+        if (!counts.TryGetValue(key, out var count))
+        {
+            return;
+        }
+
+        if (count <= 1)
+        {
+            counts.Remove(key);
+            return;
+        }
+
+        counts[key] = count - 1;
+    }
+
     void EnsureIndexes()
     {
         if (ReferenceEquals(_indexed, State.Futures) && _indexedCount == State.Futures.Count)
@@ -159,22 +176,6 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         _bySequenceAndType[pair] = _bySequenceAndType.GetValueOrDefault(pair) + 1;
     }
 
-    static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key)
-        where TKey : notnull
-    {
-        if (!counts.TryGetValue(key, out var count))
-        {
-            return;
-        }
-
-        if (count <= 1)
-        {
-            counts.Remove(key);
-            return;
-        }
-
-        counts[key] = count - 1;
-    }
 
     void Record(Action<ProjectionFuturesMetrics, ProjectionFuturesKey, IEnumerable<ProjectionFuture>> record)
     {

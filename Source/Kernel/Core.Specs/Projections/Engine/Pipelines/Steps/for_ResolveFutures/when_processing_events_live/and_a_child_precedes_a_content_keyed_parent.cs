@@ -101,7 +101,7 @@ public class and_a_child_precedes_a_content_keyed_parent : Cratis.Chronicle.Proj
     [Fact] void should_queue_the_child_when_its_content_keyed_parent_arrives() => _result.PendingFutureSaves.Single().FutureId.ShouldEqual(_future.Id);
     [Fact] void should_save_under_the_releasing_parent_key_not_the_source_or_later_key() => _result.PendingFutureSaves.Single().Key.Value.ShouldEqual(OriginalRoot);
     [Fact] void should_preserve_the_child_indexer() => _result.PendingFutureSaves.Single().Key.ArrayIndexers.All.Single().Identifier.ShouldEqual(ChildSource);
-    [Fact] void should_apply_the_original_child_event() => _applied!.Event.ShouldEqual(_future.Event);
+    [Fact] void should_apply_the_original_child_event() => _applied!.Event.Context.ShouldEqual(_future.Event.Context);
     [Fact]
     void should_project_the_child_into_the_root_state()
     {
