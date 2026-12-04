@@ -27,6 +27,7 @@ internal static class NamespaceLifecycleDocument
         { "stage", (int)state.Stage },
         { "stageAttempts", state.StageAttempts },
         { "totalAttempts", state.TotalAttempts },
+        { "budgetStartAttempts", state.BudgetStartAttempts },
         { "attemptInProgress", state.AttemptInProgress },
         { "destructiveAttemptOutstanding", state.DestructiveAttemptOutstanding },
         { "destructiveActionIssued", state.DestructiveActionIssued },
@@ -52,6 +53,9 @@ internal static class NamespaceLifecycleDocument
         Stage = (NamespaceRemovalStage)document["stage"].AsInt32,
         StageAttempts = document["stageAttempts"].AsInt32,
         TotalAttempts = document["totalAttempts"].AsInt32,
+
+        // Absent on records written before the budget boundary was stored; those have only had their first budget.
+        BudgetStartAttempts = document.GetValue("budgetStartAttempts", 0).AsInt32,
         AttemptInProgress = document["attemptInProgress"].AsBoolean,
         DestructiveAttemptOutstanding = document["destructiveAttemptOutstanding"].AsBoolean,
         DestructiveActionIssued = document["destructiveActionIssued"].AsBoolean,
