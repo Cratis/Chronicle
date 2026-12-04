@@ -290,8 +290,7 @@ public partial class ReindexConstraintsStep(
         var builtIn = value == EventSequenceId.Log.Value ||
             value == EventSequenceId.System.Value ||
             value == EventSequenceId.Outbox.Value ||
-            value == EventSequenceId.Inbox.Value ||
-            value.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal);
+            value == EventSequenceId.Inbox.Value;
         if (builtIn) return;
 
         // Any failure to resolve propagates and fails the step; nothing is written for an id that could not be verified.

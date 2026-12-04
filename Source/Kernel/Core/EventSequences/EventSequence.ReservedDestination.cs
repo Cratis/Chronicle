@@ -13,8 +13,7 @@ public partial class EventSequence
         string.Equals(eventSequenceId, EventSequenceId.Log.Value, StringComparison.Ordinal) ||
         string.Equals(eventSequenceId, EventSequenceId.System.Value, StringComparison.Ordinal) ||
         string.Equals(eventSequenceId, EventSequenceId.Outbox.Value, StringComparison.Ordinal) ||
-        string.Equals(eventSequenceId, EventSequenceId.Inbox.Value, StringComparison.Ordinal) ||
-        eventSequenceId.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal);
+        string.Equals(eventSequenceId, EventSequenceId.Inbox.Value, StringComparison.Ordinal);
 
     /// <summary>
     /// Checks that the event sequence may be written to, asking the storage provider whether the identifier shares storage with a built-in event sequence.

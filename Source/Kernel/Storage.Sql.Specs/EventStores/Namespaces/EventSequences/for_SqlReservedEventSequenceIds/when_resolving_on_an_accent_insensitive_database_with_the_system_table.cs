@@ -18,6 +18,8 @@ public class when_resolving_on_an_accent_insensitive_database_with_the_system_ta
     [InlineData("System\u00AD", "system")]
     [InlineData("Event-Lóg", "log")]
     [InlineData("ínbox-store", "inbox")]
+    [InlineData("INBOX-stóre", "inbox")]
+    [InlineData("inbox-other", null)]
     [InlineData("orders", null)]
     async Task should_resolve(string id, string? expected) => (await Resolve(id)).ShouldEqual(Expected(expected));
 }

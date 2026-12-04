@@ -27,6 +27,7 @@ public class when_resolving_on_postgresql(PostgreSqlFixture fixture) : given.a_r
     [InlineData("system", "system")]
     [InlineData("orders", null)]
     [InlineData("Inbox-store", null)]
-    [InlineData("inbox-store", null)]
+    [InlineData("inbox-store", "inbox")]
+    [InlineData("inbox-other", null)]
     async Task should_resolve(string id, string? expected) => (await Resolve(id)).ShouldEqual(Expected(expected));
 }

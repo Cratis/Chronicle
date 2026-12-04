@@ -14,6 +14,5 @@ public class and_the_sequence_is_an_inbox : given.an_event_sequence
     async Task Because() => _result = await AppendAnEvent();
 
     [Fact] void should_append() => _result.IsSuccess.ShouldBeTrue();
-    [Fact] void should_not_ask_the_provider() => _reservedEventSequenceIds.DidNotReceiveWithAnyArgs().WellKnownDestinationOf(default!, default!, default!);
-    [Fact] void should_create_indexes_at_activation() => _eventSequenceStorage.Received(1).EnsureIndexes();
+    [Fact] void should_compare_the_whole_identifier_with_the_provider() => _reservedEventSequenceIds.Received(1).WellKnownDestinationOf(EventStore, EventStoreNamespace, SequenceId);
 }

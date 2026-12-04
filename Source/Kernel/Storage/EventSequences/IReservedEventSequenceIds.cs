@@ -27,7 +27,9 @@ public interface IReservedEventSequenceIds
     /// <returns>The built-in <see cref="EventSequenceId"/> (event log, system, outbox or inbox) it shares storage with, or null when it does not share storage with one.</returns>
     /// <exception cref="UnexpectedReservedDestinationAnswer">The provider gave an answer that cannot be interpreted.</exception>
     /// <remarks>
-    /// Callers pass identifiers that are not exactly a built-in one. Any failure must surface as an exception, never as null.
+    /// An identifier that is exactly a canonical kernel one (event log, system, outbox, the virtual inbox, or the inbox prefix followed by the exact name of an event store) resolves to null: it is the built-in sequence itself.
+    /// Every other identifier is compared in full, with the provider's own comparison rules, against the canonical ones.
+    /// Any failure must surface as an exception, never as null.
     /// </remarks>
     Task<EventSequenceId?> WellKnownDestinationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId);
 }

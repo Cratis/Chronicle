@@ -25,6 +25,7 @@ public class when_resolving_on_sqlite : given.a_resolution
     [InlineData("systém", null)]
     [InlineData("orders", null)]
     [InlineData("INBOX-store", "inbox")]
-    [InlineData("inbox-store", null)]
+    [InlineData("inbox-store", "inbox")]
+    [InlineData("inbox-other", null)]
     async Task should_resolve(string id, string? expected) => (await Resolve(id)).ShouldEqual(Expected(expected));
 }

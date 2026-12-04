@@ -42,7 +42,7 @@ public abstract class a_resolution : Specification
     protected async Task<string?> Resolve(string id)
     {
         await using var connection = await OpenConnection();
-        return (await SqlReservedEventSequenceIds.Resolve(connection, ProviderOf(Dialect), new EventSequenceId(id)))?.Value;
+        return (await SqlReservedEventSequenceIds.Resolve(connection, ProviderOf(Dialect), new EventSequenceId(id), ["store"]))?.Value;
     }
 
     static ReservedDestinationProvider ProviderOf(string dialect) => dialect switch

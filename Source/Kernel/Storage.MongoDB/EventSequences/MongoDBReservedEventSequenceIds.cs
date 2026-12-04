@@ -47,16 +47,9 @@ public class MongoDBReservedEventSequenceIds : IReservedEventSequenceIds
     }
 
     /// <inheritdoc/>
-    public Task<EventSequenceId?> WellKnownDestinationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId)
-    {
-        var value = eventSequenceId.Value;
-        EventSequenceId? destination = null;
-        if (string.Equals(value, EventSequenceId.Log.Value, StringComparison.Ordinal)) destination = EventSequenceId.Log;
-        else if (string.Equals(value, EventSequenceId.System.Value, StringComparison.Ordinal)) destination = EventSequenceId.System;
-        else if (string.Equals(value, EventSequenceId.Outbox.Value, StringComparison.Ordinal)) destination = EventSequenceId.Outbox;
-        else if (value.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal)) destination = EventSequenceId.Inbox;
-        return Task.FromResult(destination);
-    }
+    /// <remarks>Names are compared ordinally here, so an identifier that is not exactly a built-in one can never share storage with it.</remarks>
+    public Task<EventSequenceId?> WellKnownDestinationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId) =>
+        Task.FromResult<EventSequenceId?>(null);
 
     static bool IsUniqueConstraintsV2Collection(string value) =>
         value.StartsWith(UniqueConstraintsV2Prefix, StringComparison.OrdinalIgnoreCase) &&
