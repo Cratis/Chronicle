@@ -743,6 +743,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
     {
         logger.FromParentHierarchyTryFindByFallbackStart(parentProjection.Path, parentKey.Value?.ToString() ?? "null");
 
+        // Prefer the root key. A hub ID from a separate child stream falls through to the child lookup on a miss.
+        if (!parentProjection.HasParent && !parentProjection.ChildrenPropertyPath.IsSet && await sink.FindOrDefault(parentKey) is not null)
+        {
+            var arrayIndexers = new ArrayIndexers([new ArrayIndexer(projection.ChildrenPropertyPath, identifiedByProperty, childKey.Value)]);
+            return new ParentEventResult(null, KeyResolverResult.Resolved(parentKey with { ArrayIndexers = arrayIndexers }));
+        }
+
         var parentIdentifiedByProperty = GetParentIdentifiedByProperty(parentProjection);
         if (parentIdentifiedByProperty is null)
         {
