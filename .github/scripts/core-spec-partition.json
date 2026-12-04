@@ -786,6 +786,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.ReadModels.for_ReadModelProducerWriteGuard.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.ReadModels.for_ReadModelReadBindings.",
             "weight": 0.0005174992447227868
         },
