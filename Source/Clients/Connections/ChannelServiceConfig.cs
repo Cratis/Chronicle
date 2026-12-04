@@ -17,7 +17,7 @@ namespace Cratis.Chronicle.Connections;
 /// </remarks>
 internal static class ChannelServiceConfig
 {
-    static readonly string _eventSequencesService = "Cratis.Chronicle.Contracts.Sequences.EventSequences";
+    const string EventSequencesService = "Cratis.Chronicle.Contracts.Sequences.EventSequences";
 
     /// <summary>
     /// Creates a service configuration without retries for unkeyed appends.
@@ -54,5 +54,5 @@ internal static class ChannelServiceConfig
         }
     };
 
-    static MethodName AppendMethod(string name) => new() { Service = _eventSequencesService, Method = name };
+    static MethodName AppendMethod(string name) => new() { Service = EventSequencesService, Method = name };
 }

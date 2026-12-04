@@ -131,7 +131,7 @@ public static class WellKnownTelemetryAttributes
     /// <summary>The method called on a grain.</summary>
     public const string GrainMethod = "cratis.chronicle.grain.method";
 
-    /// <summary>The calling grain type, or <c>service</c> for a call from outside a grain.</summary>
+    /// <summary>The calling grain type, or the value "service" for a call from outside a grain.</summary>
     public const string GrainCaller = "cratis.chronicle.grain.caller";
 
     /// <summary>The name of a completed startup phase.</summary>
