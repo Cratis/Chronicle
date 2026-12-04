@@ -116,9 +116,12 @@ public abstract class a_named_namespace(NamespaceFenceFixture fixture) : Cratis.
 
     async Task Establish()
     {
+        // A namespace comes into being with its first append, and lookup never ensures one. Bring it into being through
+        // its owner before anything activates its event sequence, so that activation captures the open lifetime.
+        _owners = Services.GetRequiredService<INamespaceIncarnations>();
+        await _owners.Ensure(_storeName, Tenant);
         _store = await Services.GetRequiredService<Client.IChronicleClient>().GetEventStore(_storeName, Tenant);
         await _store.RegisterAll();
-        _owners = Services.GetRequiredService<INamespaceIncarnations>();
         _capability = _owners.GetStorage(_storeName);
         _services = (IChronicleServicesAccessor)_store.Connection;
         var captured = await Capture();
