@@ -15,9 +15,13 @@ paths:
 
 # Shared review reports
 
-Use this report shape for code, security, performance, and repository-investigation
-reviews. Domain-specific risk labels refine findings, not the report or verdict
-vocabulary. Review the change within the declared scope, not unrelated existing debt.
+Disposable or advisory work (Tier C in the `criticality-tiers` rule, where installed)
+needs no review or review document. The following governs requested
+or required reviews.
+
+Use this report shape for code, security and performance reviews. Domain-specific risk
+labels refine findings, not the report or verdict vocabulary. Review the change within
+the declared scope, not unrelated existing debt.
 
 ## Report shape
 
@@ -83,14 +87,13 @@ Cap review at three total rounds per work item; retries, fallbacks and renaming 
 not reset it. Record failed attempts. Silence, failure, cancellation, missing checks
 and exhaustion never imply approval. Verify cancellation before replacement; escalate
 unresolved disputes instead of looping. Suggestions alone do not justify another round.
-See `cratis-engineering-review-rounds` for dispatch and writer-pause mechanics.
+Where **cratis-engineering-review-rounds** is installed, it covers dispatch and writer-pause mechanics.
 
 An uncited behavior change on a trust-boundary or wire/protocol surface is a blocker (`published-contracts.md`).
 
-Code Health (`code-health.md`) never earns a round of its own: flag a touched file below
-9.5 with no reported reason only together with the round's other findings. A file below 9.5
-with a reason and an uplift entry is closed; a second Code Health round is a finding that
-names its cause.
+Code Health (`code-health.md`) applies only within the tier's scope and never earns
+a round of its own. Flag an in-scope file below 9.5 without a reason alongside other
+findings; a reported reason closes it. A second Code Health round is a finding.
 
 ## Reviewer independence
 

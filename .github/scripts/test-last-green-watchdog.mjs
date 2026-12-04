@@ -87,6 +87,31 @@ test('foreign, PR, wrong-path and wrong-branch runs cannot establish green', asy
     assert.equal((await f.check()).verdict, 'stale');
 });
 
+test('main() surfaces the specific known error instead of collapsing it to the generic code', async () => {
+    const fetchImpl = async () => ({ ok: false, status: 403, json: async () => ({}), headers: new Headers() });
+    const output = [];
+    assert.equal(await main({ environment: { GITHUB_REPOSITORY: repo, GITHUB_TOKEN: 'fixture' }, fetchImpl, now, output: line => output.push(line) }), 1);
+    assert.equal(JSON.parse(output[0]).error, 'read-403');
+});
+
+test('main() still collapses a genuinely unanticipated error to the generic code', async () => {
+    const green = run(1, 2);
+    const matchingRun = url => (new URL(url).searchParams.get('event') === green.event ? [green] : []);
+    const fetchImpl = async url => {
+        let data;
+        if (url.includes('/runs?')) data = { total_count: matchingRun(url).length, workflow_runs: matchingRun(url) };
+        else if (url.includes('/comments?')) data = [];
+        else if (url.includes('/issues?')) data = [{ number: 5707, title: trackerTitle, user: bot, state: 'open' }];
+        else if (url.includes('/jobs?')) data = { total_count: 0, jobs: [] };
+        else return assert.fail(`Unexpected URL ${url}`);
+        return { ok: true, json: async () => data, headers: new Headers() };
+    };
+    const output = [];
+    const environment = { GITHUB_REPOSITORY: repo, GITHUB_TOKEN: 'fixture', RUNNER_TEMP: '/nonexistent-runner-temp' };
+    assert.equal(await main({ environment, fetchImpl, now, output: line => output.push(line) }), 1);
+    assert.equal(JSON.parse(output[0]).error, 'watchdog-reporting-failed');
+});
+
 test('--dry-run entry point issues zero non-GET calls through injectable fetch', async () => {
     const methods = [];
     const fetchImpl = async (url, init) => {

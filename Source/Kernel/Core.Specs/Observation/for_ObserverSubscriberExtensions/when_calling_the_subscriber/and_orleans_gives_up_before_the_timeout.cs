@@ -9,6 +9,7 @@ namespace Cratis.Chronicle.Observation.for_ObserverSubscriberExtensions.when_cal
 
 public class and_orleans_gives_up_before_the_timeout : Specification
 {
+    readonly subscriber_call_measurements _telemetry = new();
     IObserverSubscriber _subscriber;
     Exception _error;
 
@@ -23,9 +24,14 @@ public class and_orleans_gives_up_before_the_timeout : Specification
         TimeSpan.FromMinutes(10),
         "some-partition",
         [],
-        new ObserverSubscriberContext(null)));
+        new ObserverSubscriberContext(null),
+        _telemetry.Measurement,
+        CancellationToken.None));
+
+    void Destroy() => _telemetry.Dispose();
 
     [Fact] void should_report_that_orleans_gave_up() => _error.ShouldBeOfExactType<SubscriberResponseTimedOut>();
     [Fact] void should_keep_the_orleans_timeout() => _error.InnerException.ShouldBeOfExactType<TimeoutException>();
     [Fact] void should_classify_as_a_timeout() => _error.ToFailureKind().ShouldEqual(FailureKind.Timeout);
+    [Fact] void should_record_the_duration_as_response_timed_out() => _telemetry.Outcomes.Single().ShouldEqual("response_timed_out");
 }

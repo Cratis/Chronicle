@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
 using Cratis.Chronicle.Concepts.Keys;
 
 namespace Cratis.Chronicle.Observation;
@@ -24,6 +25,21 @@ public class SubscriberResponseTimedOut(Key partition, TimeSpan elapsed, TimeSpa
         $"before the subscriber timeout ({Describe(subscriberTimeout)}) elapsed. Subscriber calls are bounded by Orleans at {ObserverSubscriberResponseTimeout.Ceiling:g}",
         innerException)
 {
+    const string FallbackSummary = "The Orleans response timeout fired while waiting for the subscriber to answer";
+
+    string? Summary { get; } = $"The Orleans response timeout fired after {elapsed.ToString("g", CultureInfo.InvariantCulture)} while waiting for the subscriber to answer";
+
+    /// <summary>Finds a response timeout and describes it without exposing either exception's grain key.</summary>
+    /// <param name="exception">The exception chain to inspect.</param>
+    /// <returns>A key-free summary, or null if this was not a subscriber response timeout.</returns>
+    internal static string? SummaryFor(Exception? exception) => exception switch
+    {
+        null => null,
+        SubscriberResponseTimedOut timeout => timeout.Summary ?? FallbackSummary,
+        AggregateException aggregate => aggregate.InnerExceptions.Select(SummaryFor).FirstOrDefault(summary => summary is not null),
+        _ => SummaryFor(exception.InnerException)
+    };
+
     static string Describe(TimeSpan subscriberTimeout) =>
-        subscriberTimeout > TimeSpan.Zero ? subscriberTimeout.ToString("g", System.Globalization.CultureInfo.InvariantCulture) : "wait indefinitely";
+        subscriberTimeout > TimeSpan.Zero ? subscriberTimeout.ToString("g", CultureInfo.InvariantCulture) : "wait indefinitely";
 }

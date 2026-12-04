@@ -22,6 +22,13 @@ public class NamedSinkDatabases(ChronicleOptions options)
 {
     readonly ConcurrentDictionary<string, IMongoClient> _clients = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<(string Sink, EventStoreName EventStore, EventStoreNamespaceName Namespace), IMongoDatabase> _databases = new();
+    readonly MongoDBCommandTelemetry? _telemetry;
+
+    /// <summary>Initializes named sink databases with optional command telemetry.</summary>
+    /// <param name="options">The Chronicle options.</param>
+    /// <param name="telemetry">The optional subscriber.</param>
+    internal NamedSinkDatabases(ChronicleOptions options, MongoDBCommandTelemetry? telemetry)
+        : this(options) => _telemetry = telemetry;
 
     /// <summary>
     /// Get the read model database of an event store namespace in a named sink.
@@ -43,10 +50,17 @@ public class NamedSinkDatabases(ChronicleOptions options)
             (key.ToLowerInvariant(), eventStore, @namespace),
             static (target, state) =>
             {
-                var client = state.Clients.GetOrAdd(state.ConnectionDetails, static connectionString => new MongoClient(MongoClientSettings.FromUrl(new MongoUrl(connectionString))));
+                var client = state.Clients.GetOrAdd(
+                    state.ConnectionDetails,
+                    static (connectionString, telemetry) =>
+                    {
+                        var settings = MongoClientSettings.FromUrl(new MongoUrl(connectionString));
+                        return new MongoClient(MongoDBClientSettingsPreparation.Prepare(settings, MongoDBClientSettingsPreparation.NamedSink, telemetry));
+                    },
+                    state.Telemetry);
                 var databaseName = DatabaseNames.ForReadModels(target.EventStore, target.Namespace, state.Storage.DatabaseNamePrefix, state.Storage.SystemDatabaseName);
                 return client.GetDatabaseByExistingCasing(databaseName);
             },
-            (Clients: _clients, configuration.ConnectionDetails, options.Storage));
+            (Clients: _clients, configuration.ConnectionDetails, options.Storage, Telemetry: _telemetry));
     }
 }

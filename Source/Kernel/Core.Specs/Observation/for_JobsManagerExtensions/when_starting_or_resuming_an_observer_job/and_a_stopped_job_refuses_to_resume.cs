@@ -4,6 +4,7 @@
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Observation.Jobs;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.for_JobsManagerExtensions.when_starting_or_resuming_an_observer_job;
 
@@ -31,4 +32,10 @@ public class and_a_stopped_job_refuses_to_resume : given.a_jobs_manager
     [Fact] void should_tell_the_caller_the_resume_was_refused() => _onResumeRefusedWasCalled.ShouldBeTrue();
     [Fact] async Task should_remove_the_job_that_never_prepared_a_step() => await _jobsManager.Received(1).Delete(_stopped.Id);
     [Fact] async Task should_not_fall_back_to_starting_a_new_job() => await _jobsManager.DidNotReceive().Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>());
+
+    [Fact] void should_name_the_job_type_and_the_observer_on_the_resume_refusal_line() =>
+        _logs.AtLevel(LogLevel.Warning).First().ShouldHaveIdentity(_observerKey, _stopped.Type, _stopped.Id);
+
+    [Fact] void should_name_the_job_type_and_the_observer_on_the_removal_line() =>
+        _logs.AtLevel(LogLevel.Warning).Skip(1).Single().ShouldHaveIdentity(_observerKey, _stopped.Type, _stopped.Id);
 }

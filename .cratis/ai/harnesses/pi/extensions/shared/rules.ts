@@ -3,7 +3,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import type { AiConfiguration } from './AiConfiguration.ts';
 import { corpusRoot } from './corpusRoot.ts';
 import { frontmatter } from './frontmatter.ts';
@@ -11,8 +11,8 @@ import { globToRegExp, universalGlobs } from './globs.ts';
 import type { ManagedRule } from './ManagedRule.ts';
 import { selectedProfileIds } from './skillSelection.ts';
 
-function rulesRoot(cwd: string): string {
-    const managedRoot = join(cwd, '.cratis', 'ai', 'rules');
+export function rulesRoot(cwd: string): string {
+    const managedRoot = resolve(cwd, '.cratis', 'ai', 'rules');
     return existsSync(managedRoot) ? managedRoot : join(corpusRoot, 'rules');
 }
 
@@ -48,7 +48,7 @@ const hasLanguage = (language: string) => (selected: AiConfiguration) => (select
 
 const scopeKinds: ScopeKind[] = [
     { named: scope => scope.includes('.cs'), satisfied: hasLanguage('csharp') },
-    { named: (scope, name) => scope.includes('.ts') || name === 'rtk.md' || name.endsWith('/rtk.md'), satisfied: hasLanguage('typescript') },
+    { named: scope => scope.includes('.ts'), satisfied: hasLanguage('typescript') },
     { named: scope => scope.includes('.go') || scope.includes('go.mod') || scope.includes('go.sum'), satisfied: hasLanguage('go') },
     { named: scope => scope.includes('.kt'), satisfied: hasLanguage('kotlin') },
     { named: scope => scope.includes('.java'), satisfied: hasLanguage('java') },

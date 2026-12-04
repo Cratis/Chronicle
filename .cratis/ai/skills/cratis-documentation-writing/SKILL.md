@@ -1,9 +1,7 @@
 ---
 name: cratis-documentation-writing
-description: Use when planning a Cratis documentation reader journey, choosing a page's purpose or reviewing its structure. Not for example execution, release notes or publication; use the corresponding specialist.
+description: Use when planning a Cratis documentation reader journey, choosing a page's purpose or reviewing its structure. Not for verifying runnable examples (use cratis-technical-examples).
 license: MIT
-metadata:
-  cratis-hint-paths: "**/Documentation/**/*.{md,mdx}"
 ---
 <!-- cratis-ai-managed: skills/cratis-documentation-writing/SKILL.md -->
 
@@ -11,28 +9,29 @@ metadata:
 
 A developer arrives with a job to do, not with an interest in our repository
 structure. Start from that job: what did they try, what stopped them, and what
-would let them know they succeeded? Use [Diátaxis](https://diataxis.fr/)
-as a compass for each page's primary purpose, not a purity test. This skill
+would let them know they succeeded? Use [Diátaxis](https://diataxis.fr/) to choose the page's primary purpose. This skill
 governs content and reader journeys; the owning repository governs page
 placement, navigation, and rendering.
 
 ## Use the specialists at their boundary
 
+For release notes, use `cratis-release-notes`.
+
 Read this skill to plan the reader journey, then read
 **cratis-engineering-docs-authoring** to draft from product evidence,
-**cratis-technical-examples** to verify code, commands, configuration and output,
-and **cratis-llm-friendly-documentation** when discovery or exported representations
-are involved. Read **cratis-writing-voice-and-cadence** before revising existing
-prose. Skill availability is not evidence that its instructions were read.
+**cratis-technical-examples** to verify code, commands, configuration and output.
+If installed, also read `cratis-llm-friendly-documentation` for discovery or exported
+representations and `cratis-writing-voice-and-cadence` before revising prose (both in
+`cratis/documentation`). Skill availability is not evidence that its instructions were read.
 Before drafting or revising explanations beside examples, read and apply
 [Explaining code](../cratis-engineering-docs-authoring/references/explaining-code.md).
 Use its worked transformations to choose the detail that carries the explanation;
 use its multi-client guidance before choosing shared prose, tabs or separate
 procedures. Read the resulting paragraphs for connected reasoning, not just
 coverage of accuracy questions.
-The [documentation rule](../../rules/documentation.md) owns Platform naming and
-product-claim constraints; do not turn an umbrella label into a dependency on
-all components.
+Use Cratis Platform for the umbrella offering and name the component that owns
+the task. Do not imply a dependency on all components or claim support that
+has not been checked.
 
 ## Completion checklist
 
@@ -50,8 +49,8 @@ A page is done when:
   checkable result; longer examples come from compiling sample or spec source.
   Explanations of what happened match the backend the reader built.
 - Security, privacy and data-loss claims ("never logged", "encrypted", "safe to
-  retry") are verified against the code that implements them, not only against
-  other docs; narrow or drop one that cannot be shown.
+  retry") are checked in the implementation, not inferred from other docs;
+  narrow or drop one that cannot be shown.
 - A page that describes a UI was checked by exercising a seeded system and
   comparing what appears with the prose; recommended, not required.
 - The entry point, terminology, and next-step links fit the surrounding docs.

@@ -5,7 +5,7 @@ Use these rules for a page that will render on the Cratis Astro Starlight site.
 The owning repository remains authoritative when it defines a stricter format.
 
 For purposeful Astro components and text/AI export limitations, read the
-canonical [site presentation guide](../../cratis-documentation-writing/references/cratis-site.md).
+site presentation reference in `cratis-documentation-writing`.
 Ordinary product Markdown supports native aside directives; component imports
 require an eligible MDX pipeline. Choose aids for this task, not a uniform layout.
 
@@ -22,7 +22,7 @@ require an eligible MDX pipeline. Choose aids for this task, not a uniform layou
 - Tag every code fence with its language.
 - Dedent extracted snippets to their natural source indentation.
 - Use the **cratis-technical-examples** workflow: substantial examples come
-  from compiled sample or spec source; short illustrations are verified against
+  from compiled sample or spec source; check short illustrations against
   first-party product source. State any omitted setup rather than implying an
   excerpt is a standalone runnable program.
 - Use the client-owned multi-language snippet mechanism when shared product docs
@@ -31,11 +31,12 @@ require an eligible MDX pipeline. Choose aids for this task, not a uniform layou
 ## Links and navigation
 
 - Use descriptive link text, never "here" or "read more."
-- Use root-relative links between products (`/arc/backend/csharp/embedded-event-model/`), never
-  `https://cratis.io/...` or GitHub `blob/` URLs.
+- Use the published root-relative route between products, not an absolute site
+  URL or a GitHub source link. Confirm the route in the rendered site.
 - Do not use DocFX `xref:` symbol links; the site turns them into plain text. Name an API type in
   inline code and link to the page that documents it.
-- Named Markdown references such as `[Install the CLI][cli-installation]` work when the same page defines `[cli-installation]: /cli/getting-started/`. Labels do not cross repository or page boundaries; the verified product route does. Link another product's installation procedure before using its commands rather than duplicating its setup steps.
+- Define Markdown reference links on the same page. Link another product’s
+  installation procedure before using its commands instead of copying its setup.
 - Keep site-level links extensionless.
 - Preserve the owning product repository's source-link convention.
 - Do not edit generated synchronized pages; edit the owning source repository.

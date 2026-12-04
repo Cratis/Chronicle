@@ -85,6 +85,22 @@ public record ObserverSubscription(
     public bool DeliversPartitionPages => SubscriberType.IsAssignableTo(typeof(IObserverPartitionPageSubscriber));
 
     /// <summary>
+    /// Gets a value indicating whether the subscriber is served by a single activation for the whole observer.
+    /// </summary>
+    public bool IsUnpartitioned => SubscriberType.IsAssignableTo(typeof(IUnpartitionedObserverSubscriber));
+
+    /// <summary>
+    /// Gets a value indicating whether a catch up reads the whole event sequence in one walk instead of one step per partition.
+    /// </summary>
+    /// <remarks>
+    /// A subscriber that takes pages spanning partitions is caught up in one walk so its pages are filled. An unpartitioned
+    /// subscriber is caught up in one walk as well: every partition is delivered to the same single activation, so a step
+    /// per partition would only add a persisted step, a grain and a copy of the observer's event types for every
+    /// event source - memory and storage that grow with the number of event sources, not with the work to do.
+    /// </remarks>
+    public bool CatchesUpInOneSweep => DeliversPartitionPages || IsUnpartitioned;
+
+    /// <summary>
     /// Gets the <see cref="ObserverSubscriberKey"/> that resolves the subscriber a partition's events are
     /// delivered through.
     /// </summary>

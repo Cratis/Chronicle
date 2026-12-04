@@ -8,6 +8,7 @@ using System.Reactive.Threading.Tasks;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
@@ -593,10 +594,10 @@ public partial class Reducers : IReducers
         }
     }
 
-    void ReconnectIfCurrent(IReducerHandler handler, CancellationToken cancellationToken)
+    async Task ReconnectIfCurrent(IReducerHandler handler, CancellationToken cancellationToken)
     {
-        // Resolve outside the ownership lock: connecting can wait for lifecycle work that needs that lock.
-        var services = _servicesAccessor.Services;
+        // Await services outside the ownership lock: connecting can wait for lifecycle work that needs that lock.
+        var services = await _servicesAccessor.GetServices(cancellationToken);
         lock (ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync))
         {
             if (!CanReconnect(handler, cancellationToken))
@@ -629,6 +630,7 @@ public partial class Reducers : IReducers
             handler.EventSequenceId);
 
         var registration = CreateRegistration(handler);
+        ConnectionId connectionId = registration.ConnectionId;
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
         var messages = new SerializedMessages<ReducerMessage>(new(new(registration)));
@@ -678,7 +680,7 @@ public partial class Reducers : IReducers
 
                     if (!TryHandleCancelledStream(handler, scheduler, ex, cancellationToken))
                     {
-                        HandleStreamError(handler, scheduler, ex, ScheduleReconnect);
+                        HandleStreamError(handler, scheduler, connectionId, ex, ScheduleReconnect);
                     }
                 },
                 () =>
@@ -772,7 +774,7 @@ public partial class Reducers : IReducers
                 }
 
                 _logger.ReconnectingReducer(handler.Id);
-                ReconnectIfCurrent(handler, cancellationToken);
+                await ReconnectIfCurrent(handler, cancellationToken);
                 return;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -809,13 +811,15 @@ public partial class Reducers : IReducers
     void HandleStreamError(
         IReducerHandler handler,
         PartitionedDeliveryScheduler scheduler,
+        ConnectionId connectionId,
         Exception exception,
         Action scheduleReconnect)
     {
         // Any other error reconnects, whatever its kind: only the reducer's own cancellation stops it.
         // A lost kernel connection stays a Warning however long it lasts: a kernel that stays away is
         // reported at Error by the connection watchdog on every failed reconnect attempt.
-        switch (exception.ClassifyStreamError())
+        var errorKind = exception.ClassifyStreamError();
+        switch (errorKind)
         {
             case KernelConnectionErrorKind.Cancelled:
                 _logger.ReducerStreamCancelled(handler.Id, exception);
@@ -828,9 +832,14 @@ public partial class Reducers : IReducers
                 // re-registers every reducer with a fresh connection id.
                 _logger.ReducerStreamLostConnection(handler.Id, exception);
                 _ = scheduler.DrainAndDispose();
-                _eventStore.Connection.RequestReconnect();
+                _eventStore.Connection.ReportSessionLost(connectionId);
                 return;
             default:
+                if (errorKind == KernelConnectionErrorKind.ConnectionRefused)
+                {
+                    _eventStore.Connection.ReportRefusal(connectionId);
+                }
+
                 _logger.ReducerStreamFailed(handler.Id, exception);
                 break;
         }

@@ -36,11 +36,13 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 /// <param name="readModelsCompliance">The <see cref="IReadModelsCompliance"/> for encrypting and decrypting compliance and security fields.</param>
 /// <param name="options">The <see cref="ChronicleOptions"/> holding the read model write configuration.</param>
 /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
+/// <param name="provenance">The database provenance coordinator.</param>
 /// <param name="meter">The pipeline manager meter.</param>
-/// <param name="timeProvider">The <see cref="TimeProvider"/> used to judge idleness.</param>
+/// <param name="timeProvider">The <see cref="TimeProvider"/> used to schedule sweeps and judge idleness.</param>
 /// <param name="watchGates">The <see cref="IProjectionWatchGates"/> telling whether a projection is watched; without it no projection is considered watched.</param>
+/// <param name="futuresMetrics">The futures metrics recorder.</param>
 [Singleton]
-public class ProjectionPipelineManager(
+public partial class ProjectionPipelineManager(
     IStorage storage,
     IGrainFactory grainFactory,
     IObjectComparer objectComparer,
@@ -48,9 +50,11 @@ public class ProjectionPipelineManager(
     IReadModelsCompliance readModelsCompliance,
     IOptions<ChronicleOptions> options,
     ILoggerFactory loggerFactory,
+    IReadModelSinkProvenance provenance,
     [FromKeyedServices(WellKnown.MeterName)] IMeter<ProjectionPipelineManager>? meter = null,
     TimeProvider? timeProvider = null,
-    IProjectionWatchGates? watchGates = null) : IProjectionPipelineManager
+    IProjectionWatchGates? watchGates = null,
+    ProjectionFuturesMetrics? futuresMetrics = null) : IProjectionPipelineManager, ILifecycleParticipant<ISiloLifecycle>
 {
     /// <summary>How often, at most, idle pipelines are looked for.</summary>
     internal static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(5);
@@ -76,7 +80,8 @@ public class ProjectionPipelineManager(
     /// The registrations already warned about, so an ineligible global projection is reported once per silo and not once per namespace.
     /// </summary>
     readonly ConcurrentDictionary<string, byte> _warnedGlobalProjections = new();
-    readonly object _sweepGate = new();
+
+    /// <summary>Take before sampling binding idleness. Never acquire a pipeline handle lock under this gate.</summary>
     readonly object _registryGate = new();
 
     /// <summary>
@@ -93,7 +98,6 @@ public class ProjectionPipelineManager(
     /// so old and new pipelines of one projection share it while locks of unused projections are released.
     /// </remarks>
     readonly ProjectionHandleLocks _handleLocks = new();
-    DateTimeOffset _lastSweep = (timeProvider ?? TimeProvider.System).GetUtcNow();
 
     /// <summary>Gets the number of pipelines currently retained.</summary>
     internal int PipelineCount => _pipelines.Count;
@@ -132,6 +136,9 @@ public class ProjectionPipelineManager(
         EventStoreNamespaceName @namespace,
         EngineProjection projection)
     {
+        // Graph payload stays in the observing namespace, even for a Global projection.
+        var sinkNamespace = projection.Graph is null && projection.Scope == ProjectionScope.Global ? EventStoreNamespaceName.NotSet : @namespace;
+        await EnsureProvenance(eventStore, sinkNamespace, projection);
         var key = KeyHelper.Combine(eventStore, @namespace, projection.Identifier);
         if (_pipelines.TryGetValue(key, out var pipeline) && pipeline.Fingerprint == projection.DefinitionFingerprint)
         {
@@ -150,7 +157,10 @@ public class ProjectionPipelineManager(
                 graphSink,
                 _handleLocks.GetFor(key),
                 objectComparer,
-                loggerFactory.CreateLogger<GraphProjectionPipeline>());
+                loggerFactory.CreateLogger<GraphProjectionPipeline>())
+            {
+                VerifyProvenance = () => EnsureProvenance(eventStore, sinkNamespace, projection)
+            };
             Bind(key, projection, graphPipeline);
             return graphPipeline;
         }
@@ -173,7 +183,7 @@ public class ProjectionPipelineManager(
         }
 
         var projectionFutures = grainFactory.GetProjectionFutures(eventStore, @namespace, projection.Identifier);
-        var newPipeline = Build(eventStore, @namespace, projection, namespaceStorage, namespaceStorage.Changesets, sink, new ProjectionFuturesStore(projectionFutures), key, null);
+        var newPipeline = Build(eventStore, @namespace, sinkNamespace, projection, namespaceStorage, namespaceStorage.Changesets, sink, new ProjectionFuturesStore(projectionFutures), key, null);
         Bind(key, projection, newPipeline);
         return newPipeline;
     }
@@ -187,6 +197,7 @@ public class ProjectionPipelineManager(
     {
         if (projection.Graph is not null) throw new EventGenerationDeliveryNotSupported();
         MaterializationGenerationCapabilities.ThrowIfCannotBuild(projection, generation);
+        await EnsureProvenance(eventStore, @namespace, projection);
         var key = GenerationKey(eventStore, @namespace, generation);
         if (_pipelines.TryGetValue(key, out var pipeline) && pipeline.Fingerprint == projection.DefinitionFingerprint)
         {
@@ -203,7 +214,7 @@ public class ProjectionPipelineManager(
         // Futures, like observer state, belong to the generation's observer. Generation 1's observer is the projection
         // itself, so its futures stay where they always were.
         var projectionFutures = grainFactory.GetProjectionFutures(eventStore, @namespace, generation.ObserverId);
-        var newPipeline = Build(eventStore, @namespace, projection, namespaceStorage, namespaceStorage.Changesets, sink, new ProjectionFuturesStore(projectionFutures), key, generation);
+        var newPipeline = Build(eventStore, @namespace, @namespace, projection, namespaceStorage, namespaceStorage.Changesets, sink, new ProjectionFuturesStore(projectionFutures), key, generation);
         Bind(key, projection, newPipeline);
         return newPipeline;
     }
@@ -220,7 +231,7 @@ public class ProjectionPipelineManager(
         // Never cached and never keyed like the live pipeline, so the live pipeline, its handle lock and its cache entry stay as they are.
         // The pipeline holds its own lock, so the key is released again rather than accumulating one entry per rebuild.
         var isolatedKey = $"{KeyHelper.Combine(eventStore, @namespace, projection.Identifier)}/isolated/{Guid.NewGuid():N}";
-        var pipeline = Build(eventStore, @namespace, projection, namespaceStorage, new PartitionRebuildChangesets(), sink, new PartitionRebuildFutures(), isolatedKey, null);
+        var pipeline = Build(eventStore, @namespace, @namespace, projection, namespaceStorage, new PartitionRebuildChangesets(), sink, new PartitionRebuildFutures(), isolatedKey, null);
         _handleLocks.Remove(isolatedKey);
         return pipeline;
     }
@@ -329,10 +340,20 @@ public class ProjectionPipelineManager(
     void Bind(string key, EngineProjection projection, IProjectionPipeline pipeline)
     {
         var binding = new ProjectionPipelineBinding(projection, pipeline);
-        _pipelines[key] = binding;
         pipeline.ObserveSessions(() => Rebind(key, binding));
+        lock (_registryGate)
+        {
+            // A swept binding may have reopened a session while the replacement was resolving its sink.
+            if (_pipelines.TryGetValue(key, out var previous))
+            {
+                previous.Evicted = true;
+                KeepWhileDraining(key, previous);
+            }
+
+            _pipelines[key] = binding;
+        }
+
         _metrics.Pipelines(_pipelines.Count);
-        SweepWhenDue();
     }
 
     /// <summary>
@@ -350,30 +371,26 @@ public class ProjectionPipelineManager(
             {
                 KeepWhileDraining(key, binding);
             }
-            else if (binding.Swept && _pipelines.TryAdd(key, binding))
+            else if (binding.Swept)
             {
-                binding.Swept = false;
+                if (_pipelines.TryAdd(key, binding))
+                {
+                    binding.Swept = false;
+                }
+                else
+                {
+                    KeepWhileDraining(key, binding);
+                }
             }
         }
 
         _metrics.Pipelines(_pipelines.Count);
     }
 
-    void SweepWhenDue()
-    {
-        var now = _time.GetUtcNow();
-        lock (_sweepGate)
-        {
-            if (now - _lastSweep < SweepInterval) return;
-            _lastSweep = now;
-        }
-
-        SweepIdle();
-    }
-
     ProjectionPipeline Build(
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
+        EventStoreNamespaceName sinkNamespace,
         EngineProjection projection,
         IEventStoreNamespaceStorage namespaceStorage,
         IChangesetStorage changesetStorage,
@@ -385,7 +402,12 @@ public class ProjectionPipelineManager(
         var replayScopedStorage = new ReplayScopedEventSequenceStorage(namespaceStorage.GetEventSequence(projection.EventSequenceId));
         var futuresTracker = new ProjectionFuturesTracker();
         var encryptChangeset = new EncryptChangeset(readModelsCompliance, objectComparer, eventStore, @namespace);
-        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink);
+
+        // Match the persisted grain's identity, and do not overwrite its readings with an isolated rebuild's futures.
+        var futuresKey = projectionFutures is ProjectionFuturesStore
+            ? new ProjectionFuturesKey(generation?.ObserverId.Value ?? projection.Identifier.Value, eventStore, @namespace)
+            : null;
+        var resolveFuturesStep = new ResolveFutures(futuresTracker, projectionFutures, typeFormats, objectComparer, encryptChangeset, loggerFactory.CreateLogger<ResolveFutures>(), replayScopedStorage, sink, futuresMetrics, futuresKey);
 
         IEnumerable<ICanPerformProjectionPipelineStep> steps =
         [
@@ -414,6 +436,7 @@ public class ProjectionPipelineManager(
             handleLock,
             replayScopedStorage,
             loggerFactory.CreateLogger<ProjectionPipeline>(),
+            () => EnsureProvenance(eventStore, sinkNamespace, projection),
             generation,
 
             // The sink of a globally scoped projection is shared by every namespace's pipeline: no window of its own.

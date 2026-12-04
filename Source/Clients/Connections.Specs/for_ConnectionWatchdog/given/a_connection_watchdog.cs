@@ -20,6 +20,19 @@ public class a_connection_watchdog : Specification
     protected Func<Task> _sessionDropped;
     protected Func<Task> _reconnect;
     protected TaskCompletionSource _reconnected;
+    protected TaskCompletionSource _releaseDelay;
+    protected Task _gatedMonitor;
+    Func<CancellationToken, Task> _delay;
+
+    protected void HoldMonitorAtDelay(int delayNumber)
+    {
+        _releaseDelay = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _delay = token => _delays.Count >= delayNumber ? _releaseDelay.Task.WaitAsync(token) : Task.CompletedTask;
+
+        // Run to the gated delay before Start returns so the spec can act while it is pending.
+        _tasks.Run(Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => _gatedMonitor = callInfo.Arg<Func<Task>>()());
+    }
 
     void Establish()
     {
@@ -31,6 +44,7 @@ public class a_connection_watchdog : Specification
         _sessionDropped = () => Task.CompletedTask;
         _reconnect = () => Task.CompletedTask;
         _reconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _delay = token => Task.Delay(1, token);
 
         _tasks.Run(Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => Task.Run(callInfo.Arg<Func<Task>>()));
@@ -42,7 +56,7 @@ public class a_connection_watchdog : Specification
                     _delays.Add(callInfo.Arg<int>());
                 }
 
-                return Task.Delay(1, callInfo.Arg<CancellationToken>());
+                return _delay(callInfo.Arg<CancellationToken>());
             });
 
         _watchDog = new ConnectionWatchdog(
@@ -59,7 +73,10 @@ public class a_connection_watchdog : Specification
             },
             _logger,
             _cancellationTokenSource.Token,
-            _time);
+            _time)
+        {
+            Jitter = static () => 0.5
+        };
     }
 
     void Destroy() => _cancellationTokenSource.Cancel();

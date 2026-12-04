@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Microsoft.Extensions.Logging;
@@ -9,6 +10,14 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 
 internal static partial class ResolveFuturesLogging
 {
+    /// <summary>Starts a scope for the projection processing the futures.</summary>
+    /// <param name="logger">The step logger.</param>
+    /// <param name="context">The event context carrying the store and namespace.</param>
+    /// <param name="projectionId">The projection identifier.</param>
+    /// <returns>The active scope, if supported by the logger.</returns>
+    internal static IDisposable? BeginFuturesScope(this ILogger logger, EventContext context, ProjectionId projectionId) =>
+        logger.BeginScope(new { context.EventStore, context.Namespace, ProjectionId = projectionId });
+
     [LoggerMessage(LogLevel.Warning, "HandleEvent step not set for ResolveFutures step - cannot resolve pending futures")]
     internal static partial void HandleEventStepNotSet(this ILogger<ResolveFutures> logger);
 

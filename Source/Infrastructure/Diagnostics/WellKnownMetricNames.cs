@@ -20,6 +20,54 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="ProjectionPipelines"/>.</summary>
     public const string ProjectionPipelinesUnit = "{pipeline}";
 
+    /// <summary>Number of projection futures added to storage.</summary>
+    public const string ProjectionFuturesStored = "cratis.chronicle.projection.futures.stored";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesStored"/>.</summary>
+    public const string ProjectionFuturesStoredUnit = "{future}";
+
+    /// <summary>Number of resolved projection futures removed from storage.</summary>
+    public const string ProjectionFuturesResolved = "cratis.chronicle.projection.futures.resolved";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesResolved"/>.</summary>
+    public const string ProjectionFuturesResolvedUnit = "{future}";
+
+    /// <summary>Number of projection future key retries against storage.</summary>
+    public const string ProjectionFuturesStorageRetries = "cratis.chronicle.projection.futures.storage_retries";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesStorageRetries"/>.</summary>
+    public const string ProjectionFuturesStorageRetriesUnit = "{attempt}";
+
+    /// <summary>Number of reads of stored projection futures.</summary>
+    public const string ProjectionFuturesListReads = "cratis.chronicle.projection.futures.list_reads";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesListReads"/>.</summary>
+    public const string ProjectionFuturesListReadsUnit = "{read}";
+
+    /// <summary>Number of projection future entries returned by list reads.</summary>
+    public const string ProjectionFuturesEntriesReturned = "cratis.chronicle.projection.futures.entries_returned";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesEntriesReturned"/>.</summary>
+    public const string ProjectionFuturesEntriesReturnedUnit = "{future}";
+
+    /// <summary>Number of pending projection futures at last observation.</summary>
+    public const string ProjectionFuturesPending = "cratis.chronicle.projection.futures.pending";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesPending"/>.</summary>
+    public const string ProjectionFuturesPendingUnit = "{future}";
+
+    /// <summary>Age of the oldest pending projection future at last observation.</summary>
+    public const string ProjectionFuturesOldestPendingAge = "cratis.chronicle.projection.futures.oldest_pending_age";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesOldestPendingAge"/>.</summary>
+    public const string ProjectionFuturesOldestPendingAgeUnit = "s";
+
+    /// <summary>Number of later creation-event candidates rejected during parent key resolution.</summary>
+    public const string ProjectionFuturesRejectedCreationCandidates = "cratis.chronicle.projection.futures.rejected_creation_candidates";
+
+    /// <summary>Unit of <see cref="ProjectionFuturesRejectedCreationCandidates"/>.</summary>
+    public const string ProjectionFuturesRejectedCreationCandidatesUnit = "{candidate}";
+
     /// <summary>Number of successful observations.</summary>
     public const string ObserverSuccessfulObservations = "cratis.chronicle.observer.successful_observations";
 
@@ -31,6 +79,18 @@ public static class WellKnownMetricNames
 
     /// <summary>Unit of <see cref="ObserverPartitionFailures"/>.</summary>
     public const string ObserverPartitionFailuresUnit = "{failure}";
+
+    /// <summary>Number of successful observer state snapshot saves.</summary>
+    public const string ObserverStateWrites = "cratis.chronicle.observer.state_writes";
+
+    /// <summary>Unit of <see cref="ObserverStateWrites"/>.</summary>
+    public const string ObserverStateWritesUnit = "{write}";
+
+    /// <summary>Number of direct MongoDB updates to observer state that matched a document.</summary>
+    public const string ObserverStateDirectWrites = "cratis.chronicle.observer.state_direct_writes";
+
+    /// <summary>Unit of <see cref="ObserverStateDirectWrites"/>.</summary>
+    public const string ObserverStateDirectWritesUnit = "{write}";
 
     /// <summary>Number of partitions quarantined.</summary>
     public const string ObserverPartitionsQuarantined = "cratis.chronicle.observer.partitions_quarantined";
@@ -404,6 +464,18 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="ObserverResident"/>.</summary>
     public const string ObserverResidentUnit = "{observer}";
 
+    /// <summary>Event sequence slots between a resident observer's cursor and the end of the event sequence, as last sampled by the watchdog.</summary>
+    public const string ObserverLagDistance = "cratis.chronicle.observer.lag_distance";
+
+    /// <summary>Unit of <see cref="ObserverLagDistance"/>. The annotation is `{event}` but the count is event sequence slots, which include events of types the observer does not handle.</summary>
+    public const string ObserverLagDistanceUnit = "{event}";
+
+    /// <summary>1 while the watchdog's current sample says a resident observer is stalled, 0 while it says it is not.</summary>
+    public const string ObserverStalled = "cratis.chronicle.observer.stalled";
+
+    /// <summary>Unit of <see cref="ObserverStalled"/>.</summary>
+    public const string ObserverStalledUnit = "1";
+
     /// <summary>Number of observer jobs running in this process.</summary>
     public const string JobRunning = "cratis.chronicle.job.running";
 
@@ -421,6 +493,12 @@ public static class WellKnownMetricNames
 
     /// <summary>Unit of <see cref="ObserverJobTotalSteps"/>.</summary>
     public const string ObserverJobTotalStepsUnit = "{step}";
+
+    /// <summary>Time the kernel waits for an observer subscriber call after dispatch.</summary>
+    public const string ObserverSubscriberCallDuration = "cratis.chronicle.observer.subscriber_call.duration";
+
+    /// <summary>Unit of <see cref="ObserverSubscriberCallDuration"/>.</summary>
+    public const string ObserverSubscriberCallDurationUnit = "s";
 
     /// <summary>Number of calls to grains running on this silo, interleaved or not.</summary>
     public const string GrainCallsRunning = "cratis.chronicle.grain.calls.running";
@@ -475,4 +553,46 @@ public static class WellKnownMetricNames
 
     /// <summary>Unit of <see cref="EventSequenceAppendDuration"/>.</summary>
     public const string EventSequenceAppendDurationUnit = "s";
+
+    /// <summary>Duration of a completed startup phase.</summary>
+    public const string StartupPhaseDuration = "cratis.chronicle.startup.phase.duration";
+
+    /// <summary>Unit of <see cref="StartupPhaseDuration"/>.</summary>
+    public const string StartupPhaseDurationUnit = "s";
+
+    /// <summary>Total duration of the startup task.</summary>
+    public const string StartupDuration = "cratis.chronicle.startup.duration";
+
+    /// <summary>Unit of <see cref="StartupDuration"/>.</summary>
+    public const string StartupDurationUnit = "s";
+
+    /// <summary>Whether the startup task has completed.</summary>
+    public const string StartupCompleted = "cratis.chronicle.startup.completed";
+
+    /// <summary>Unit of <see cref="StartupCompleted"/>.</summary>
+    public const string StartupCompletedUnit = "1";
+
+    /// <summary>Duration of background startup work.</summary>
+    public const string StartupBackgroundDuration = "cratis.chronicle.startup.background.duration";
+
+    /// <summary>Unit of <see cref="StartupBackgroundDuration"/>.</summary>
+    public const string StartupBackgroundDurationUnit = "s";
+
+    /// <summary>Number of completed or failed background startup units.</summary>
+    public const string StartupBackgroundUnits = "cratis.chronicle.startup.background.units";
+
+    /// <summary>Unit of <see cref="StartupBackgroundUnits"/>.</summary>
+    public const string StartupBackgroundUnitsUnit = "{unit}";
+
+    /// <summary>Version and commit of the running kernel.</summary>
+    public const string BuildInfo = "cratis.chronicle.build.info";
+
+    /// <summary>Unit of <see cref="BuildInfo"/>.</summary>
+    public const string BuildInfoUnit = "1";
+
+    /// <summary>Number of distinct schema texts cached by the appended event codec on this silo.</summary>
+    public const string SerializationAppendedEventSchemas = "cratis.chronicle.serialization.appended_event_schemas";
+
+    /// <summary>Unit of <see cref="SerializationAppendedEventSchemas"/>.</summary>
+    public const string SerializationAppendedEventSchemasUnit = "{schema}";
 }

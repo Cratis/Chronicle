@@ -1,7 +1,7 @@
 <!-- cratis-ai-managed: skills/cratis-screenplay-authentication-and-onboarding/references/onboarding-directives.md -->
 # Onboarding directives
 
-A complete model: personas are declared before the blocks name them.
+This example declares the personas named by the invitation directives. List each directive at most once; the two invitation kinds are distinct.
 
 ```text
 policy IsOwner
@@ -59,21 +59,22 @@ onboarding
     images Emails/Images
 ```
 
-Syntax and meaning of each line of the `onboarding` block. All lines are optional and each may appear once.
+Syntax and meaning of each line of the `onboarding` block. Each top-level directive is optional and can appear at most once.
 
 | Directive | Form | Meaning |
 |---|---|---|
-| `signup` | `signup open creates tenant` or `signup open joins tenant` | Anyone may sign up; signing up creates a tenant or asks to join one. Absent: signup is off. |
-| `invite tenant` | `invite tenant as <Persona>` | An invitation that creates a tenant; the invitee becomes the persona in it. One line, no body. |
+| `signup` | `signup open creates tenant` or `signup open joins tenant` | Open signup models tenant creation or a request to join an existing tenant. Ante enables registration only for tenant creation; use member invitations to join an existing tenant with Ante. Absent: no self-signup. |
+| `invite tenant` | `invite tenant as <Persona>` | An operator-sent invitation to create a tenant. On Stage this also assigns the named persona to the first member when open signup creates the tenant. One line, no body. |
 | `invite member` | body with `by <Persona>, ...` and `grant <Persona>, ...` | An invitation into an existing tenant. `by` lists who may send it, `grant` what the invitee is given. Both are required. |
-| `legal terms` | body of `file <path>` lines | Documents a newcomer must accept. Present means acceptance is required. |
-| `offering` | `offering <Id>` | The Box Office offer a new tenant starts on. Absent means no licensing. |
-| `emails` | body of `<email> file <path>` lines and `images <folder>` | Templates for `invitation`, `welcome` and `signupDeclined`, and the folder they take images from. |
+| `legal terms` | body of `file <path>` lines | Documents a newcomer must accept. Paths are repository-relative. The host collects acceptance; listing files does not record it. |
+| `offering` | `offering <Id>` | The Box Office offer a new tenant starts on. Absent means this block selects no default offering. |
+| `emails` | body of `<email> file <path>` lines and `images <folder>` | Templates for `invitation`, `welcome` and `signupDeclined`, and the folder they take images from. Paths are repository-relative. The host sends `signupDeclined` when it declines a held signup. |
 
 ## What the block deliberately lacks
 
-No sender address, mail server, credentials or price. Those are environment values (see the key
-table in `SKILL.md`). Languages for the emails follow the cultures of the model's `.strings` files.
+Sender address, mail server and credentials come from the environment. Pricing belongs in the offering catalog.
+The host chooses the email language; Stage uses the default locale of the model's strings, or `en` if none is set.
+For Stage, list exactly two legal documents in order: terms first, then privacy.
 
 ## Diagnostics
 
@@ -87,4 +88,4 @@ table in `SKILL.md`). Languages for the emails follow the cultures of the model'
 | `PLAY0831` | An invitation names a persona nothing declares. | Declare it with `persona`. |
 | `PLAY0832` | `emails` names an email onboarding does not send. | Use `invitation`, `welcome` or `signupDeclined`. |
 
-A missing `file` target is reported like a missing handler file: an attachment warning when files are loaded.
+When compiling, treat an unknown directive as a defect, not an extension point. A missing `file` target is reported like a missing handler file: an attachment warning when files are loaded.

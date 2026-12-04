@@ -12,8 +12,13 @@ internal sealed class GrainCallLoadOutgoingFilter(IKernelLoad load) : IOutgoingG
     /// <inheritdoc/>
     public async Task Invoke(IOutgoingGrainCallContext context)
     {
-        var grainType = GrainTargets.GrainTypeOf(context.InterfaceMethod);
-        var call = load.BeginPending(grainType, GrainTargets.EventStoreOf(grainType, KeyOf(context.TargetId)));
+        var method = context.InterfaceMethod;
+        var target = context.TargetId;
+        var grainType = GrainTargets.GrainTypeOf(method);
+        var call = load is IPendingCallTracker tracker && PendingCallScope.SubjectFor(target, method) is { } subject
+            ? tracker.BeginPending(grainType, string.Empty, subject)
+            : load.BeginPending(grainType, GrainTargets.EventStoreOf(grainType, KeyOf(target)));
+        PendingCallScope.Register(() => load.EndPending(call));
         try
         {
             await context.Invoke();

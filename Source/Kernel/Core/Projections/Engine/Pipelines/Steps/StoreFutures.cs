@@ -42,10 +42,12 @@ public class StoreFutures : ICanPerformProjectionPipelineStep
     /// <inheritdoc/>
     public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context)
     {
-        if (context.IsUnresolvable)
+        if (context.IsUnresolvable || !context.DeferredFutures.Any())
         {
             return context;
         }
+
+        using var logScope = _logger.BeginFuturesScope(context.Event.Context, projection.Identifier);
 
         // Store any deferred futures that were created during processing
         foreach (var future in context.DeferredFutures)

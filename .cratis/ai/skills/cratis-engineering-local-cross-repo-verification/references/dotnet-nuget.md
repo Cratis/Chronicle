@@ -15,6 +15,8 @@
 - Non-CPM escape
 - Restoration and drift
 
+Before running the commands, set `scratch` to an absolute path under the repository’s ignored `.ai-work` directory. Create it first and confirm it is ignored; never run the commands with `scratch` unset.
+
 ## CPM overlay
 
 Execute the helper from the entry point. `pack-nuget PRODUCER STAMP TARGET...`
@@ -115,13 +117,13 @@ NuGet XML rewriter. An incomplete mapping or existing `cratis-local` key is refu
 
 ## Versions and cache
 
-Generate a fresh stamp with the helper, not `0.0.0-local`. The next-patch prerelease
+Generate a fresh stamp with the helper, not a hand-written low prerelease. The next-patch prerelease
 must sort above the versions required transitively or NuGet may report NU1605.
 A stale highest tag or dependency with a newer minimum needs investigation, not a
 warning suppression. The suffix is `-local.<12-digit-UTC-minute>.g<sha7>`; the `g` prefix makes an
 all-digit SHA unambiguously nonnumeric in SemVer. Dirty edits are not encoded.
 Wait for a distinct UTC minute or commit before repacking changed contents.
-On a major-version branch, use `bash "$local" stamp --base-version 5.0.0 "$producer"`
+On a release branch whose intended base differs from the inferred base, use `bash "$local" stamp --base-version "$base" "$producer"`
 (also with `--train`). It accepts only a SemVer core without leading zeros,
 prerelease or metadata and uses it verbatim; no patch increment is added.
 An explicit base still must meet the consumer's minimum.
@@ -182,30 +184,36 @@ targets; never rename old packages into a helper stamp or clear a whole shared c
 ## Mixed-version compositions (opt-in)
 
 Use a composition when products have independent local versions. It never packs
-or rebuilds producers. Write a tab-separated manifest under `.ai-work/`:
+or rebuilds producers. For example, Studio consumes `Cratis.Chronicle.AspNetCore`.
+Start a tab-separated `composition.tsv` in the ignored scratch folder with the
+local packages you intend it to exercise:
 
 ```text
 # Separate fields with literal tabs.
-producer	Chronicle	22.138.1-local.202610240544.gd1ad215	/absolute/worktree/Chronicle
-producer	Screenplay	0.2.2-local.202610240544.g91916a3	/absolute/worktree/Screenplay
-producer	Stage	0.1.18-local.202610240544.g524bdce	/absolute/worktree/Stage
-package	Chronicle	Cratis.Chronicle.InProcess
+producer	Chronicle	<chronicle-stamp>	/absolute/worktree/Chronicle
+producer	Screenplay	<screenplay-stamp>	/absolute/worktree/Screenplay
+producer	Stage	<stage-stamp>	/absolute/worktree/Stage
+package	Chronicle	Cratis.Chronicle.AspNetCore
 package	Screenplay	Cratis.Screenplay
 package	Stage	Cratis.Stage
 ```
 
 Each producer needs a valid local/train stamp, an existing absolute Git worktree
-root and at least one package. Paths declare provenance, not cryptographic artifact
-authenticity. Package IDs have one owner, case-insensitively.
-Declare the complete local dependency closure. Only blank lines and lines starting
-with `#` are ignored. No npm rows or implicit merging with an active overlay.
+root and at least one package. Paths identify where packages came from; they do not authenticate the artifacts. Package IDs have one owner, case-insensitively.
+Before applying the example, add a row for each additional package on a local
+edge, reading dependencies and ranges from the actual nuspecs. For example, if
+AspNetCore was packed against the stamped Chronicle client and Connections
+packages, add those IDs under `Chronicle`. Keep released edges released.
+Only blank lines and lines starting with `#` are ignored. No npm rows or implicit
+merging with an active overlay.
 
 ```bash
-bash "$local" verify-pack --composition .ai-work/composition.tsv --json
-bash "$local" use-nuget "$consumer" --composition .ai-work/composition.tsv --pin-transitive
+composition="$scratch/composition.tsv"  # scratch is the path to the ignored scratch folder
+bash "$local" verify-pack --composition "$composition" --json
+bash "$local" use-nuget "$consumer" --composition "$composition" --pin-transitive
 # Source the printed env; use the printed --configfile for consumer restore.
 # Run the consumer's own restore/build/specs, then:
-bash "$local" verify-assets "$consumer" --composition .ai-work/composition.tsv --json
+bash "$local" verify-assets "$consumer" --composition "$composition" --json
 bash "$local" restore "$consumer"
 ```
 
@@ -228,8 +236,7 @@ loads its `NuGet.Versioning.dll`: `NuGetVersion.TryParse`, `VersionRange.TryPars
 and `VersionRange.Satisfies` supply native semantics, never a range approximation.
 Its `NuGet.Frameworks.dll` supplies `NuGetFramework.Parse` and
 `FrameworkReducer.GetNearest` for selecting the applicable dependency group.
-Nuspec XML is parsed structurally, across dependency groups. For example,
-`[22.136.4,23.0.0)` admits the selected Chronicle prerelease above. Missing/corrupt
+Nuspec XML is parsed structurally, across dependency groups. The selected prerelease must satisfy the actual range recorded by the producer. Missing/corrupt
 packages, mismatched metadata, malformed/incompatible ranges and undeclared local
 dependencies fail. Nothing is rebuilt to make a range pass.
 

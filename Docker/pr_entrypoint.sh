@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -e
 
-/usr/bin/mongod --replSet "rs0" --bind_ip 0.0.0.0 > /dev/null &
+if nofile_limit=$(ulimit -n) && [[ "$nofile_limit" =~ ^[0-9]+$ ]] && (( nofile_limit < 64000 )); then
+  printf 'Warning: embedded MongoDB soft nofile limit is %s; minimum is 64000. Set --ulimit nofile=65536:65536 or use ulimits in Docker Compose.\n' "$nofile_limit" >&2
+fi
+/usr/bin/mongod --replSet "rs0" --bind_ip 0.0.0.0 &
 mongod_pid=$!
 
 # Wait for MongoDB to start

@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
@@ -19,8 +20,15 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// Represents an implementation of <see cref="IKeyResolvers"/>.
 /// </summary>
 /// <param name="logger">The logger.</param>
-public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
+/// <param name="futuresMetrics">The futures metrics recorder.</param>
+public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuturesMetrics? futuresMetrics) : IKeyResolvers
 {
+    /// <summary>Initializes a new instance of the <see cref="KeyResolvers"/> class without kernel metrics.</summary>
+    /// <param name="logger">The logger.</param>
+    public KeyResolvers(ILogger<KeyResolvers> logger) : this(logger, null)
+    {
+    }
+
     /// <summary>
     /// Create a <see cref="KeyResolver"/> that provides the event source id from an event.
     /// </summary>
@@ -186,7 +194,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
         {
             var viaOwnCreationEvent = await TryResolveViaCreationEventSource(
                 @event,
-                key.Value!.ToString()!,
+                CreationEventSourceOf(key),
                 projection.EventTypes.Where(et => et.Id != @event.Context.EventType.Id),
                 projection,
                 eventSequenceStorage,
@@ -290,6 +298,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
         return null;
     }
+
+    /// <summary>
+    /// Gets the event source a key could name. A key built from several values has none of its own, so looking its text up as one can only miss.
+    /// </summary>
+    /// <param name="key">The key to get the event source for.</param>
+    /// <returns>The event source text, or null when the key cannot name an event source.</returns>
+    static string? CreationEventSourceOf(Key key) => key.Value is null or ExpandoObject ? null : key.Value.ToString();
 
     static bool CanResolveExistingChildBySink(IProjection parentProjection, [NotNullWhen(true)] object? childKeyValue, AppendedEvent @event) =>
         !parentProjection.HasParent &&
@@ -446,12 +461,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
             // under the wrong child.
             var viaChildCreation = await TryResolveViaCreationEventSource(
                 @event,
-                childKey.Value?.ToString()!,
+                CreationEventSourceOf(childKey),
                 projection.OwnEventTypes.Where(et => et.Id != @event.Context.EventType.Id),
                 parentProjection,
                 eventSequenceStorage,
                 sink,
-                returnParentEvent: false);
+                returnParentEvent: false,
+                requestingProjection: projection);
 
             return viaChildCreation ?? new ParentEventResult(@event, null);
         }
@@ -512,12 +528,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
     {
         var childCreationResult = await TryResolveViaCreationEventSource(
             @event,
-            childKey.Value?.ToString()!,
+            CreationEventSourceOf(childKey),
             projection.OwnEventTypes.Where(et => et.Id != @event.Context.EventType.Id),
             parentProjection,
             eventSequenceStorage,
             sink,
-            returnParentEvent: false);
+            returnParentEvent: false,
+            requestingProjection: projection);
 
         if (childCreationResult?.KeyResolverResult is ResolvedKey resolvedCreationKey)
         {
@@ -541,8 +558,9 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
         var parentCreationEvent = await TryGetCreationEventSource(
             @event,
-            parentKey.Value?.ToString()!,
+            CreationEventSourceOf(parentKey),
             projection.OwnEventTypes,
+            projection,
             eventSequenceStorage);
         if (parentCreationEvent is null)
         {
@@ -579,14 +597,16 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
     async Task<ParentEventResult?> TryResolveViaCreationEventSource(
         AppendedEvent @event,
-        string eventSourceId,
+        string? eventSourceId,
         IEnumerable<EventType> candidateEventTypes,
         IProjection resolverProjection,
         Storage.EventSequences.IEventSequenceStorage eventSequenceStorage,
         Storage.Sinks.ISink sink,
-        bool returnParentEvent)
+        bool returnParentEvent,
+        IProjection? requestingProjection = null)
     {
-        var creationEvent = await TryGetCreationEventSource(@event, eventSourceId, candidateEventTypes, eventSequenceStorage);
+        var projection = requestingProjection ?? resolverProjection;
+        var creationEvent = await TryGetCreationEventSource(@event, eventSourceId, candidateEventTypes, projection, eventSequenceStorage);
         if (creationEvent is null)
         {
             return null;
@@ -602,7 +622,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
         if (creationEvent.Context.SequenceNumber > @event.Context.SequenceNumber)
         {
-            logger.FromParentHierarchyChildCreationEventLaterThanCurrent(creationEvent.Context.SequenceNumber.Value, @event.Context.SequenceNumber.Value);
+            RecordRejectedCreationCandidate(projection, @event, creationEvent.Context.SequenceNumber);
             return null;
         }
 
@@ -640,10 +660,16 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
     async Task<AppendedEvent?> TryGetCreationEventSource(
         AppendedEvent @event,
-        string eventSourceId,
+        string? eventSourceId,
         IEnumerable<EventType> candidateEventTypes,
+        IProjection projection,
         Storage.EventSequences.IEventSequenceStorage eventSequenceStorage)
     {
+        if (string.IsNullOrEmpty(eventSourceId))
+        {
+            return null;
+        }
+
         var creationEventTypes = candidateEventTypes
             .Select(et => new EventType(et.Id, EventTypeGeneration.First))
             .Distinct()
@@ -672,11 +698,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
 
         if (headSequenceNumber > @event.Context.SequenceNumber)
         {
-            logger.FromParentHierarchyChildCreationEventLaterThanCurrent(headSequenceNumber.Value, @event.Context.SequenceNumber.Value);
+            RecordRejectedCreationCandidate(projection, @event, headSequenceNumber);
             return null;
         }
 
-        var cursor = await eventSequenceStorage.GetRange(headSequenceNumber, @event.Context.SequenceNumber - 1, eventSourceId, creationEventTypes);
+        // The head is the earliest matching event of this source, so it is the creation event itself. Read exactly
+        // that position rather than scanning (and converting) a window of the source's history for its first entry.
+        var cursor = await eventSequenceStorage.GetRange(headSequenceNumber, headSequenceNumber, eventSourceId, creationEventTypes);
         while (await cursor.MoveNext())
         {
             var creationEvent = cursor.Current.FirstOrDefault();
@@ -689,6 +717,21 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
         return null;
     }
 
+    void RecordRejectedCreationCandidate(IProjection projection, AppendedEvent @event, EventSequenceNumber creationSequenceNumber)
+    {
+        var context = @event.Context;
+        var attempt = ParentKeyResolutionScope.AttemptKind;
+        logger.FromParentHierarchyChildCreationEventLaterThanCurrent(
+            creationSequenceNumber.Value,
+            context.SequenceNumber.Value,
+            context.EventStore.Value,
+            context.Namespace.Value,
+            projection.Path?.Value,
+            context.EventType.Id.Value,
+            attempt);
+        futuresMetrics?.RejectedCandidate(new ProjectionFuturesKey(projection.Identifier, context.EventStore, context.Namespace), attempt);
+    }
+
     async Task<ParentEventResult> TryFindParentByFallback(
         IProjection parentProjection,
         Storage.Sinks.ISink sink,
@@ -699,6 +742,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger) : IKeyResolvers
         Key childKey)
     {
         logger.FromParentHierarchyTryFindByFallbackStart(parentProjection.Path, parentKey.Value?.ToString() ?? "null");
+
+        // Prefer the root key. A hub ID from a separate child stream falls through to the child lookup on a miss.
+        if (!parentProjection.HasParent && !parentProjection.ChildrenPropertyPath.IsSet && await sink.FindOrDefault(parentKey) is not null)
+        {
+            var arrayIndexers = new ArrayIndexers([new ArrayIndexer(projection.ChildrenPropertyPath, identifiedByProperty, childKey.Value)]);
+            return new ParentEventResult(null, KeyResolverResult.Resolved(parentKey with { ArrayIndexers = arrayIndexers }));
+        }
 
         var parentIdentifiedByProperty = GetParentIdentifiedByProperty(parentProjection);
         if (parentIdentifiedByProperty is null)

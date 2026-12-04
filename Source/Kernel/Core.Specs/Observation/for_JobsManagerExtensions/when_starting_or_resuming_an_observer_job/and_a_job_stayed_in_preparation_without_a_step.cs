@@ -5,6 +5,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Monads;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.for_JobsManagerExtensions.when_starting_or_resuming_an_observer_job;
 
@@ -29,4 +30,7 @@ public class and_a_job_stayed_in_preparation_without_a_step : given.a_jobs_manag
     [Fact] async Task should_delete_the_abandoned_job() => await _jobsManager.Received(1).Delete(_abandoned.Id);
     [Fact] void should_not_treat_it_as_running() => _onAlreadyRunningJobWasCalled.ShouldBeFalse();
     [Fact] void should_start_a_new_job() => _result.ShouldEqual(_started);
+
+    [Fact] void should_name_the_job_type_and_the_observer_on_the_deletion_line() =>
+        _logs.AtLevel(LogLevel.Warning).Single().ShouldHaveIdentity(_observerKey, _abandoned.Type, _abandoned.Id);
 }

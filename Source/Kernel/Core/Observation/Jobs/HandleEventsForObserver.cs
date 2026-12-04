@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Observation.Webhooks;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
@@ -62,11 +63,14 @@ public partial class HandleEventsForObserver(
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly SemaphoreSlim _flushGate = new(1, 1);
     TimeSpan _abandonedDeliveryHold;
+    ISubscriberCallTelemetry? _subscriberCallTelemetry;
+    SubscriberCallMeasurement _subscriberCallMeasurement;
     DeliveryFenceContext? _deliveryFence;
     bool _stepClosed;
     bool _partitionFailedInSweep;
     ObservationOrigin _origin = ObservationOrigin.CatchUp;
     IEventSequenceStorage? _eventSequenceStorage;
+    bool _subscriberSubjectResolved;
     IObserver _observer = null!;
     ObserverSubscription _subscription = ObserverSubscription.Unsubscribed;
     Dictionary<EventType, EventTypeSchema> _eventTypeSchemas = [];
@@ -106,10 +110,23 @@ public partial class HandleEventsForObserver(
     /// <inheritdoc/>
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
+        _subscriberCallTelemetry = SubscriberCallTelemetry.Resolve(ServiceProvider);
         if (State.IsPrepared && State.ObserverKey != ObserverKey.NotSet)
         {
             _observer = GrainFactory.GetGrain<IObserver>(State.ObserverKey);
             _subscription = await _observer.GetSubscription();
+            if (_subscriberCallTelemetry is not null && _subscription.IsSubscribed)
+            {
+                if (typeof(IWebhookObserverSubscriber).IsAssignableFrom(_subscription.SubscriberType))
+                {
+                    var observerType = await SubscriberCallTelemetry.ReadObserverType(storage, State.ObserverKey);
+                    _subscriberCallMeasurement = new(_subscriberCallTelemetry, State.ObserverKey.EventStore, observerType);
+                }
+                else
+                {
+                    await ResolveSubscriberSubject(State.ObserverKey, restoreMeasurement: true);
+                }
+            }
         }
         await base.OnActivateAsync(cancellationToken);
         var jobs = ServiceProvider.GetService<IOptions<JobsOptions>>()?.Value;
@@ -169,6 +186,15 @@ public partial class HandleEventsForObserver(
     /// <inheritdoc/>
     protected override ValueTask InitializeState(HandleEventsForObserverArguments request)
     {
+        if (State.ObserverKey != request.ObserverKey)
+        {
+            _subscriberSubjectResolved = false;
+        }
+
+        _subscriberCallMeasurement = new(_subscriberCallTelemetry, request.ObserverKey.EventStore, request.ObserverType)
+        {
+            Subject = _subscriberSubjectResolved ? _subscriberCallMeasurement.Subject : null
+        };
         State.ObserverKey = request.ObserverKey;
         State.EventObservationState = request.EventObservationState;
         State.EventTypes = request.EventTypes.ToArray();
@@ -288,6 +314,20 @@ public partial class HandleEventsForObserver(
 
     static HandleEventsForPartitionResult CreateResult(EventSequenceNumber lastSuccessfullyHandled) => new(lastSuccessfullyHandled);
 
+    async Task ResolveSubscriberSubject(ObserverKey key, bool restoreMeasurement = false)
+    {
+        if (_subscriberSubjectResolved) return;
+
+        var subject = await SubscriberCallMeasurement.ReadSubject(_observer, key);
+        if (restoreMeasurement)
+        {
+            _subscriberCallMeasurement = new(_subscriberCallTelemetry, key.EventStore, subject?.ObserverType ?? ObserverType.Unknown);
+        }
+
+        _subscriberCallMeasurement = _subscriberCallMeasurement with { Subject = subject };
+        _subscriberSubjectResolved = true;
+    }
+
     async Task<Catch<JobStepResult>> PerformPreparedStep(HandleEventsForObserverState currentState, CancellationToken cancellationToken)
     {
         var lastSuccessfullyHandledEventSequenceNumber = EventSequenceNumber.Unavailable;
@@ -311,6 +351,7 @@ public partial class HandleEventsForObserver(
                 logger.CancelledBeforeHandlingAnyEvents();
                 return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
             }
+            if (!typeof(IWebhookObserverSubscriber).IsAssignableFrom(_subscription.SubscriberType)) await ResolveSubscriberSubject(currentState.ObserverKey);
             var eventSequenceStorage = GetEventSequenceStorage(
                 currentState.ObserverKey.EventStore,
                 currentState.ObserverKey.Namespace,
@@ -474,6 +515,7 @@ public partial class HandleEventsForObserver(
                                 // the step again before it reports the partition.
                                 var shortMessage = TransientTimeouts.ShortMessageFor(handleEventsException);
                                 logger.StepTimedOut(shortMessage);
+                                var messages = SubscriberTimeoutIdentity.IncludeIn(handleEventsException, [shortMessage]);
                                 if (!await FlushReplayReports()) return ClosedResult();
                                 if (!Advanced(await FlushFromWork()))
                                 {
@@ -483,9 +525,9 @@ public partial class HandleEventsForObserver(
                                 return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
                                     CreateResult(_lastDurableCheckpoint) with
                                     {
-                                        TransientFailure = new(partition, lastEventSequenceNumberAttempted, [shortMessage]) { DeliveryFence = _deliveryFence }
+                                        TransientFailure = new(partition, lastEventSequenceNumberAttempted, messages) { DeliveryFence = _deliveryFence }
                                     },
-                                    [shortMessage],
+                                    messages,
                                     string.Empty));
                             }
 
@@ -578,7 +620,7 @@ public partial class HandleEventsForObserver(
             logger.StepTimedOut(message);
             return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
                 CreateResult(_lastDurableCheckpoint),
-                [message],
+                SubscriberTimeoutIdentity.IncludeIn(e, [message]),
                 string.Empty));
         }
         catch (Exception e)
@@ -1010,7 +1052,7 @@ public partial class HandleEventsForObserver(
     async Task<JobStepResult> HandlePageDispatchException(AppendedEvent firstEvent, Exception exception)
     {
         var messages = TransientTimeouts.IsTimeout(exception)
-            ? [TransientTimeouts.ShortMessageFor(exception)]
+            ? SubscriberTimeoutIdentity.IncludeIn(exception, [TransientTimeouts.ShortMessageFor(exception)])
             : TransientTimeouts.ShortenForStep(exception.GetAllMessages().ToArray());
         if (TransientTimeouts.IsTimeout(exception)) logger.StepTimedOut(messages[0]);
         if (!await FlushReplayReports()) return ClosedResult();
@@ -1073,8 +1115,8 @@ public partial class HandleEventsForObserver(
             _deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, subscriberContext);
             if (page) onPageDispatch?.Invoke();
             var result = page
-                ? await ((IObserverPageSubscriber)subscriber!).OnNextPageWithin(subscriberTimeout, decryptedEvents, subscriberContext)
-                : await subscriber!.OnNextWithin(subscriberTimeout, partition, decryptedEvents, subscriberContext);
+                ? await ((IObserverPageSubscriber)subscriber!).OnNextPageWithin(subscriberTimeout, decryptedEvents, subscriberContext, _subscriberCallMeasurement, CancellationToken.None)
+                : await subscriber!.OnNextWithin(subscriberTimeout, partition, decryptedEvents, subscriberContext, _subscriberCallMeasurement, CancellationToken.None);
             return (result, decryptedEvents);
         }
         catch (Exception ex)

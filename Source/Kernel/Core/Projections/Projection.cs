@@ -88,24 +88,7 @@ public class Projection(
         await WriteStateAsync();
 
         // Cache the identifier property name from the read model schema
-        var allReadModels = await storage.GetEventStore(key.EventStore).ReadModels.GetAll();
-        var readModelDefinition = allReadModels.FirstOrDefault(r => r.Identifier == State.ReadModel);
-        _identifierPropertyName = "id"; // Default
-
-        if (readModelDefinition is not null)
-        {
-            var schema = readModelDefinition.GetSchemaForLatestGeneration();
-
-            // Check for 'Id' first (PascalCase), then 'id' (camelCase)
-            if (schema.Properties.ContainsKey("Id"))
-            {
-                _identifierPropertyName = "Id";
-            }
-            else if (schema.Properties.ContainsKey("id"))
-            {
-                _identifierPropertyName = "id";
-            }
-        }
+        _identifierPropertyName = await IdentifierPropertyNameFor(storage.GetEventStore(key.EventStore), State.ReadModel);
 
         var storageUpgraded = previousDefinition.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
 
@@ -416,7 +399,8 @@ public class Projection(
 
         foreach (var @event in events)
         {
-            var keyResult = await projection.GetKeyResolverFor(@event.Context.EventType)(eventSequenceStorage, NullSink.Instance, @event);
+            var keySink = new FoldParentHistorySink(eventSequenceStorage);
+            var keyResult = await projection.GetKeyResolverFor(@event.Context.EventType)(eventSequenceStorage, keySink, @event);
             if (keyResult is not ResolvedKey resolved)
             {
                 continue;
@@ -428,7 +412,7 @@ public class Projection(
             var changeset = new Changeset<AppendedEvent, ExpandoObject>(objectComparer, @event, result.Model);
             var context = new ProjectionEventContext(key, @event, changeset, projection.GetOperationTypeFor(@event.Context.EventType), false);
             context = await initialize.Perform(projection, context);
-            await HandleEventFor(projection, context, NullSink.Instance, eventSequenceStorage);
+            await HandleEventFor(projection, context, keySink, eventSequenceStorage);
             SeedAtCreation(projection, context);
             VerifyFlatCompositeKey(context);
             result = ApplySingleReadModelChanges(projection, context, result);
@@ -727,7 +711,7 @@ public class Projection(
             }
 
             logger.ObserverNeverResubscribed(key.ProjectionId, @namespace);
-            await AddReplayRecommendation(key, @namespace, State);
+            await AddReplayRecommendationAfterSubscriptionTimeout(key, @namespace, State);
             return;
         }
 
@@ -749,6 +733,54 @@ public class Projection(
         return expected.SetEquals(subscribed);
     }
 
+    async Task AddReplayRecommendationAfterSubscriptionTimeout(
+        ProjectionKey key,
+        EventStoreNamespaceName @namespace,
+        ProjectionDefinition currentDefinition)
+    {
+        try
+        {
+            var readModelDefinition = await GetReadModelForReplayRecommendation(key, @namespace, currentDefinition.ReadModel);
+            await AddReplayRecommendation(key, @namespace, currentDefinition, readModelDefinition, refusal: null);
+        }
+        catch (Exception exception)
+        {
+            logger.FailedToCompleteReplayRecommendation(key.ProjectionId, key.EventStore, @namespace, exception);
+            throw;
+        }
+    }
+
+    async Task<string> IdentifierPropertyNameFor(IEventStoreStorage eventStore, ReadModelIdentifier readModel)
+    {
+        var readModelDefinition = await eventStore.ReadModels.FindOrDefault(readModel);
+
+        // Storage may match identifiers with its collation; only an exact identifier match counts.
+        if (readModelDefinition is null || readModelDefinition.Identifier != readModel)
+        {
+            return "id";
+        }
+
+        // Check for 'Id' first (PascalCase), then 'id' (camelCase)
+        return readModelDefinition.GetSchemaForLatestGeneration().Properties.ContainsKey("Id") ? "Id" : "id";
+    }
+
+    async Task<ReadModelDefinition> GetReadModelForReplayRecommendation(
+        ProjectionKey key,
+        EventStoreNamespaceName @namespace,
+        ReadModelIdentifier readModel)
+    {
+        var readModelDefinitions = storage.GetEventStore(key.EventStore).ReadModels;
+        try
+        {
+            return await readModelDefinitions.Get(readModel);
+        }
+        catch (TimeoutException exception)
+        {
+            logger.RetryingReplayRecommendationReadModelLookup(key.ProjectionId, key.EventStore, @namespace, exception);
+            return await readModelDefinitions.Get(readModel);
+        }
+    }
+
     async Task AddReplayRecommendation(
         ProjectionKey key,
         EventStoreNamespaceName @namespace,
@@ -757,6 +789,16 @@ public class Projection(
     {
         var readModelDefinitions = storage.GetEventStore(key.EventStore).ReadModels;
         var readModelDefinition = await readModelDefinitions.Get(currentDefinition.ReadModel);
+        await AddReplayRecommendation(key, @namespace, currentDefinition, readModelDefinition, refusal);
+    }
+
+    async Task AddReplayRecommendation(
+        ProjectionKey key,
+        EventStoreNamespaceName @namespace,
+        ProjectionDefinition currentDefinition,
+        ReadModelDefinition readModelDefinition,
+        string? refusal)
+    {
         var readModelMigrationRecommendation = ProjectionReplayRecommendationEvaluator.GetReadModelMigrationRecommendation(readModelDefinition);
 
         (string Description, ReplayCandidateReason Reason) replayRecommendation = readModelMigrationRecommendation switch

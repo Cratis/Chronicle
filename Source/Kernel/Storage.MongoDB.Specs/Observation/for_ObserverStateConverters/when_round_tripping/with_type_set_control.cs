@@ -14,7 +14,6 @@ public class with_type_set_control : Specification
 {
     static readonly EventTypeId _type = new("event-a");
     KernelObserverState _ordinary;
-    KernelObserverState _joined;
 
     void Because()
     {
@@ -29,7 +28,6 @@ public class with_type_set_control : Specification
         var state = new KernelObserverState { Identifier = "observer", TypeSetControl = control };
         var bson = state.ToMongoDB().ToBson();
         _ordinary = BsonSerializer.Deserialize<ObserverState>(bson).ToKernel();
-        _joined = BsonSerializer.Deserialize<ObserverStateWithFailedPartitions>(bson).ToKernel();
     }
 
     [Fact] void should_keep_one_member_for_both_generations() => _ordinary.TypeSetControl.Members.Count.ShouldEqual(1);
@@ -42,7 +40,4 @@ public class with_type_set_control : Specification
     [Fact] void should_keep_the_subscriber_type() => _ordinary.TypeSetControl.Contract.SubscriberType.ShouldEqual("reactor-subscriber");
     [Fact] void should_keep_connection_identities() => _ordinary.TypeSetControl.Registrations.Select(registration => registration.ConnectionId.Value).ShouldEqual(["connection-one", "connection-two"]);
     [Fact] void should_keep_registration_ids() => _ordinary.TypeSetControl.Registrations[0].RegistrationId.ShouldEqual(Guid.Parse("11111111-1111-1111-1111-111111111111"));
-    [Fact] void should_keep_control_on_the_joined_read() => _joined.TypeSetControl.Revision.Value.ShouldEqual(7);
-    [Fact] void should_keep_the_joined_member_fence() => _joined.TypeSetControl.Members[_type].JoinFence.Value.ShouldEqual(42UL);
-    [Fact] void should_keep_the_joined_generation_pins() => _joined.TypeSetControl.Registrations.SelectMany(registration => registration.DeclaredTypes).Select(type => type.Generation.Value).ShouldEqual([1U, 2U]);
 }

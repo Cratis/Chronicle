@@ -41,7 +41,6 @@ using Cratis.Chronicle.Transactions;
 using Cratis.Chronicle.Webhooks;
 using Cratis.Serialization;
 using Cratis.Traces;
-using Cratis.Types;
 using Grpc.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -184,6 +183,7 @@ public partial class EventStore : IEventStore
     /// <param name="options">The <see cref="IOptions{ChronicleOptions}"/> for Chronicle configuration.</param>
     /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
     /// <param name="registrationMode">Registration mode captured for the lifetime of this handle.</param>
+    /// <param name="startupTracker">Startup observation for the client cache entry, when owned by a client.</param>
     internal EventStore(
         EventStoreName eventStoreName,
         EventStoreNamespaceName @namespace,
@@ -204,8 +204,10 @@ public partial class EventStore : IEventStore
         bool enableEventTypeGenerationValidation,
         IOptions<ChronicleOptions> options,
         ILoggerFactory loggerFactory,
-        RegistrationMode registrationMode)
+        RegistrationMode registrationMode,
+        EventStoreStartupTracker? startupTracker = null)
     {
+        StartupTracker = startupTracker;
         _telemetry = options.Value.Telemetry;
         _logger = loggerFactory.CreateLogger<EventStore>();
         _registrationRetry = options.Value.RegistrationRetry;
@@ -251,7 +253,7 @@ public partial class EventStore : IEventStore
         eventTypes.UseMigrationServices(serviceProvider);
         EventTypes = eventTypes;
         EventSources = new EventSources.EventSources(this, clientArtifactsProvider);
-        _tagResolver = new EventTagResolver(new InstancesOf<IEventTagEnricher>(types, serviceProvider));
+        _tagResolver = new EventTagResolver(new DiscoveredInstancesOf<IEventTagEnricher>(types, serviceProvider));
         UnitOfWorkManager = new UnitOfWorkManager(
             this,
             serviceProvider.GetKeyedService<IActivitySource<UnitOfWork>>(ClientActivity.SourceName),
@@ -311,7 +313,7 @@ public partial class EventStore : IEventStore
             identityProvider,
             serviceProvider.GetRequiredKeyedService<IActivitySource<Reactors.Reactors>>(ClientActivity.SourceName),
             reactorSideEffectHandlers,
-            new ReactorContextValuesBuilder(new InstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
+            new ReactorContextValuesBuilder(new DiscoveredInstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
             new ReactorMethodArgumentsResolver(),
             loggerFactory.CreateLogger<Reactors.Reactors>(),
             loggerFactory,
@@ -407,7 +409,7 @@ public partial class EventStore : IEventStore
 
         var readModelReactorInvoker = new ReadModels.ReadModelReactorInvoker(
             reactorSideEffectHandlers,
-            new ReactorContextValuesBuilder(new InstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
+            new ReactorContextValuesBuilder(new DiscoveredInstancesOf<IReactorContextValuesProvider>(types, serviceProvider)),
             loggerFactory.CreateLogger<ReadModels.ReadModelReactorInvoker>());
 
         ReadModelReactors = new ReadModels.ReadModelReactors(
@@ -440,6 +442,11 @@ public partial class EventStore : IEventStore
         {
             Connection.Lifecycle.OnConnected += RegisterAfterConnect;
             Connection.Lifecycle.OnDisconnected += MarkRegistrationAfterDisconnect;
+        }
+        else if (StartupTracker is not null)
+        {
+            Connection.Lifecycle.OnConnected += AwaitManualStartupRegistration;
+            Connection.Lifecycle.OnDisconnected += MarkManualStartupDisconnected;
         }
     }
 
@@ -548,6 +555,9 @@ public partial class EventStore : IEventStore
     /// <summary>Gets the schema generator used for decision reads.</summary>
     internal IJsonSchemaGenerator DecisionReadSchemas { get; }
 
+    /// <summary>Gets the startup tracker when this store is owned by a client cache entry.</summary>
+    internal EventStoreStartupTracker? StartupTracker { get; }
+
     /// <summary>Gets the JSON serializer options used for decision reads.</summary>
     internal JsonSerializerOptions DecisionReadJsonOptions { get; }
 
@@ -558,7 +568,12 @@ public partial class EventStore : IEventStore
     internal Task? PendingBackgroundRegistrationRetry => _backgroundRegistrationRetryTask;
 
     /// <inheritdoc/>
-    public Task DiscoverAll() => Preparation.Discover(DiscoverAllLocal);
+    public Task DiscoverAll()
+    {
+        if (StartupTracker is not { } tracker) return Preparation.Discover(DiscoverAllLocal);
+
+        return tracker.TrackRegistrationPreparation(tracker.ConnectionEpoch, () => Preparation.Discover(DiscoverAllLocal));
+    }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -575,7 +590,15 @@ public partial class EventStore : IEventStore
         lock (RegistrationSync)
         {
             Registration = Registration with { IsRegistering = true };
-            return _registrationTask ??= CompleteRegistration();
+            if (_registrationTask is not null) return _registrationTask;
+
+            _startupRegistrationResult = null;
+            if (StartupTracker is { } tracker)
+            {
+                _startupAdmissionEpoch = tracker.ConnectionEpoch;
+                BeginStartupAttempt(_startupAdmissionEpoch);
+            }
+            return _registrationTask = CompleteRegistration();
         }
     }
 
@@ -621,7 +644,7 @@ public partial class EventStore : IEventStore
         _logger.RegisterAllArtifacts();
         while (true)
         {
-            var epoch = DisconnectEpoch;
+            var (epoch, startupEpoch) = BeginRegistrationPass();
             var isBackgroundRetry = _backgroundRegistrationRetryContext?.Value == true && epoch == _identityDriftEpoch;
             var drift = isBackgroundRetry ? Registration.IdentityDrift : ImmutableList<ArtifactIdentityDrift>.Empty;
             var effectsStarted = false;
@@ -629,46 +652,61 @@ public partial class EventStore : IEventStore
 
             try
             {
-                await Preparation.Register(_autoDiscoverAndRegister ? DiscoverAllLocal : ValidateManualPreparation, async () =>
+                Task PrepareAndRegister() => Preparation.Register(_autoDiscoverAndRegister ? DiscoverAllLocal : ValidateManualPreparation, async () =>
                 {
                     var (registerEventTypes, registerReadModels) = await PrepareArtifactRegistration();
-                    if (!isBackgroundRetry)
-                    {
-                        drift = await DetectIdentityDrift();
-                        _identityDriftEpoch = epoch;
-                    }
+                    drift = await GetRegistrationIdentityDrift(epoch, isBackgroundRetry, drift);
 
                     // Background retries reuse findings only on the same connection epoch. A restarted kernel
                     // needs a fresh snapshot, including when a reconnect joined an unfinished background attempt.
                     ThrowIfIdentityDriftMustFail(drift);
                     effectsStarted = true;
-                    await RegisterAllArtifactsWithRetries(registerEventTypes, registerReadModels);
+                    await RegisterAllArtifactsWithRetries(registerEventTypes, registerReadModels, startupEpoch);
                 });
+
+                if (StartupTracker is { } tracker)
+                {
+                    await tracker.TrackRegistrationPreparation(startupEpoch, PrepareAndRegister);
+                }
+                else
+                {
+                    await PrepareAndRegister();
+                }
             }
             catch (Exception exception)
             {
                 runFailure = exception;
             }
 
-            if (!PublishRegistration(epoch, drift, runFailure))
+            if (!PublishRegistration(epoch, startupEpoch, drift, runFailure))
             {
                 // A reconnect joined this flight. Its kernel needs a complete registration of its own.
                 continue;
             }
 
-            HandleRegistrationFailure(runFailure, effectsStarted);
+            ThrowIfRegistrationFailed(runFailure, effectsStarted);
             return;
         }
     }
 
-    void HandleRegistrationFailure(Exception? failure, bool effectsStarted)
+    async Task<IImmutableList<ArtifactIdentityDrift>> GetRegistrationIdentityDrift(long epoch, bool isBackgroundRetry, IImmutableList<ArtifactIdentityDrift> drift)
     {
-        if (failure is null) return;
-        if (effectsStarted && RegistrationBackoff.IsRetryable(failure))
+        if (isBackgroundRetry) return drift;
+
+        var detected = await DetectIdentityDrift();
+        _identityDriftEpoch = epoch;
+        return detected;
+    }
+
+    void ThrowIfRegistrationFailed(Exception? runFailure, bool effectsStarted)
+    {
+        if (runFailure is null) return;
+
+        if (effectsStarted && RegistrationBackoff.IsRetryable(runFailure))
         {
             StartBackgroundRegistrationRetry();
         }
-        ExceptionDispatchInfo.Capture(failure).Throw();
+        ExceptionDispatchInfo.Capture(runFailure).Throw();
     }
 
     async Task<(Func<Task> EventTypes, Func<Task> ReadModels)> PrepareArtifactRegistration()
@@ -861,6 +899,7 @@ public partial class EventStore : IEventStore
     /// </summary>
     /// <param name="registerEventTypes">The effect operation for the prepared event payload.</param>
     /// <param name="registerReadModels">The effect operation for the prepared read-model payload.</param>
+    /// <param name="startupEpoch">Connection epoch that owns this startup registration pass.</param>
     /// <returns>The task representing the operation.</returns>
     /// <remarks>
     /// Registration runs on the way up, so its failure is the host's failure. A kernel that is busy - catching up a
@@ -870,14 +909,15 @@ public partial class EventStore : IEventStore
     /// partial one, and the outcome is only published once the attempts are spent - a waiter never sees the failure
     /// of an attempt that a later one went on to succeed at.
     /// </remarks>
-    async Task RegisterAllArtifactsWithRetries(Func<Task> registerEventTypes, Func<Task> registerReadModels)
+    async Task RegisterAllArtifactsWithRetries(Func<Task> registerEventTypes, Func<Task> registerReadModels, long startupEpoch)
     {
         var attempt = 1;
         while (true)
         {
             try
             {
-                await RegisterAllArtifacts(registerEventTypes, registerReadModels);
+                var startupAttempt = BeginStartupAttempt(startupEpoch);
+                await RegisterAllArtifacts(registerEventTypes, registerReadModels, (startupEpoch, startupAttempt));
                 return;
             }
             catch (Exception exception) when (attempt < _registrationRetry.MaxAttempts && RegistrationBackoff.IsRetryable(exception))
@@ -890,7 +930,7 @@ public partial class EventStore : IEventStore
         }
     }
 
-    async Task RegisterAllArtifacts(Func<Task> registerEventTypes, Func<Task> registerReadModels)
+    async Task RegisterAllArtifacts(Func<Task> registerEventTypes, Func<Task> registerReadModels, (long Epoch, long? Id) attempt)
     {
         Preparation.VerifyRegistrationLease();
 
@@ -905,7 +945,7 @@ public partial class EventStore : IEventStore
 
         if (_registrationMode == RegistrationMode.EventTypesOnly)
         {
-            await registerEventTypes();
+            await CompleteStartupArtifact(registerEventTypes(), attempt, RegistrationArtifactKind.EventType);
             return;
         }
 
@@ -913,26 +953,28 @@ public partial class EventStore : IEventStore
         LogSkippedClientObservers(hostsClientObservers);
 
         // Read-model registration must not start until the event types it depends on are accepted.
-        await Task.WhenAll(registerEventTypes(), EventSources.Register());
-        await registerReadModels();
+        await Task.WhenAll(
+            CompleteStartupArtifact(registerEventTypes(), attempt, RegistrationArtifactKind.EventType),
+            CompleteStartupArtifact(EventSources.Register(), attempt, RegistrationArtifactKind.EventSource));
+        await CompleteStartupArtifact(registerReadModels(), attempt, RegistrationArtifactKind.ReadModel);
 
         // Register all observers before seeding to prevent race conditions where
         // seeded events arrive at the kernel before observers are registered
         await Task.WhenAll(
-            Constraints.Register(),
-            RegisterClientHostedObservers(hostsClientObservers),
-            Projections.Register());
+            CompleteStartupArtifact(Constraints.Register(), attempt, RegistrationArtifactKind.Constraint),
+            RegisterClientHostedObservers(hostsClientObservers, attempt),
+            CompleteStartupArtifact(Projections.Register(), attempt, RegistrationArtifactKind.Projection));
 
-        await RegisterExternalSubscriptions(hostsClientObservers);
+        await RegisterExternalSubscriptions(hostsClientObservers, attempt);
 
         // Seed events only after all observers are registered
         if (Seeding is EventSeeding nativeSeeding)
         {
-            await nativeSeeding.RegisterDiscovered();
+            await CompleteStartupArtifact(nativeSeeding.RegisterDiscovered(), attempt, RegistrationArtifactKind.SeedData);
         }
         else
         {
-            await Seeding.Register();
+            await CompleteStartupArtifact(Seeding.Register(), attempt, RegistrationArtifactKind.SeedData);
         }
     }
 
@@ -950,7 +992,7 @@ public partial class EventStore : IEventStore
         }
     }
 
-    Task RegisterClientHostedObservers(bool hostsClientObservers)
+    Task RegisterClientHostedObservers(bool hostsClientObservers, (long Epoch, long? Id) attempt)
     {
         if (!hostsClientObservers)
         {
@@ -958,22 +1000,22 @@ public partial class EventStore : IEventStore
         }
 
         return Task.WhenAll(
-            Reactors.Register(),
-            Reducers.Register(),
-            Occurrences is Occurrences.Occurrences occurrences ? occurrences.Register() : Task.CompletedTask);
+            CompleteStartupArtifact(Reactors.Register(), attempt, RegistrationArtifactKind.Reactor),
+            CompleteStartupArtifact(Reducers.Register(), attempt, RegistrationArtifactKind.Reducer),
+            CompleteStartupArtifact(Occurrences is Occurrences.Occurrences occurrences ? occurrences.Register() : Task.CompletedTask, attempt, RegistrationArtifactKind.Occurrence));
     }
 
-    async Task RegisterExternalSubscriptions(bool hostsClientObservers)
+    async Task RegisterExternalSubscriptions(bool hostsClientObservers, (long Epoch, long? Id) attempt)
     {
         // Auto-subscribe to any external event stores referenced by observers. Server-hosted projections need their
         // subscriptions even when this client hosts no observers of its own.
         if (!hostsClientObservers)
         {
-            await RegisterProjectionExternalEventStoreSubscriptionsAsync();
+            await CompleteStartupArtifact(RegisterProjectionExternalEventStoreSubscriptionsAsync(), attempt, RegistrationArtifactKind.ExternalSubscription);
             return;
         }
 
-        await RegisterExternalEventStoreSubscriptionsAsync();
+        await CompleteStartupArtifact(RegisterExternalEventStoreSubscriptionsAsync(), attempt, RegistrationArtifactKind.ExternalSubscription);
 
         // Start watching read models for any registered read model reactors
         ReadModelReactors.Start();

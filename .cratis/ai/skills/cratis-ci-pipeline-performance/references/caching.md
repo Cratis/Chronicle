@@ -93,8 +93,8 @@ in that package, not merely that a cached restore succeeds.
 ## Docker layer cache
 
 ```yaml
-- uses: docker/setup-buildx-action@v4 # pin by full commit SHA
-- uses: docker/build-push-action@v7 # pin by full commit SHA
+- uses: docker/setup-buildx-action@<commit-sha>
+- uses: docker/build-push-action@<commit-sha>
   with:
     context: .
     push: false

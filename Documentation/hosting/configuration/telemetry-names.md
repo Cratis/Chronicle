@@ -38,6 +38,8 @@ Every convention suffix in this table has the prefix `cratis.chronicle.`. Legacy
 | `observer.zero_work_catch_ups` | `{catch_up}` | `chronicle-observer-zero-work-catch-ups` |
 | `observer.catch_up_deferrals` | `{catch_up}` | `chronicle-observer-catch-up-deferrals` |
 | `observer.claim_divergences` | `{divergence}` | `chronicle-observer-claim-divergences` |
+| `observer.state_writes` | `{write}` | `chronicle-observer-state-writes` |
+| `observer.state_direct_writes` | `{write}` | `chronicle-observer-state-direct-writes` |
 | `observer.dormant_releases` | `{observer}` | `chronicle-observer-dormant-releases` |
 | `observer.dormant_wakes` | `{wake}` | `chronicle-observer-dormant-wakes` |
 | `observer.dormant_wakes_delayed` | `{wake}` | `chronicle-observer-dormant-wakes-delayed` |
@@ -88,6 +90,21 @@ Every convention suffix in this table has the prefix `cratis.chronicle.`. Legacy
 
 The meter is `Cratis.Chronicle`, except for the two composite-key instruments, which use `Cratis.Chronicle.Storage.Sql.CompositeKeyShadow`. Scope names do not change.
 
+### Observer state writes
+
+`cratis.chronicle.observer.state_writes` counts successful snapshot saves, tagged by what triggered the save (`cratis.chronicle.observer.state_write_cause`):
+
+| Cause | Trigger |
+| --- | --- |
+| `debounced_progress` | A skipped-event advance reached the batch threshold or was flushed by the watchdog or deactivation. |
+| `in_flight_marker` | A live delivery wrote its in-flight marker. A page writes one marker before dispatch, then can write another per partition before settling the prefetched result. |
+| `after_handling` | A live delivery wrote its outcome. This count is an upper bound on cursor advances in this path: deferrals and disconnects can save without advancing. |
+| `other` | Transitions and any other untagged save. |
+
+The cause does not describe every change in the snapshot. Any successful save can also carry a pending skipped-event advance.
+
+`cratis.chronicle.observer.state_direct_writes` counts direct MongoDB updates separately, tagged by `cratis.chronicle.observer.state_write_kind`: `running_state_changed_at`, `last_seen` (including first-seen backfill), `ownership_claim`, and `legacy_field_removal`. It counts one per acknowledged update that matched at least one document, not one per document or per database command attempted.
+
 ### Metrics without a legacy name
 
 These instruments were added after the convention. They have no legacy name and are published under their convention name and shared attribute keys in every `Telemetry:MetricNames` mode, `Legacy` included. [OpenTelemetry](open-telemetry.md#observer-state-jobs-and-append-latency) describes what they report.
@@ -98,6 +115,8 @@ These instruments were added after the convention. They have no legacy name and 
 | `observer.quarantined_partitions` | `{partition}` |
 | `observer.running_state` | `1` |
 | `observer.resident` | `{observer}` |
+| `observer.lag_distance` | `{event}` |
+| `observer.stalled` | `1` |
 | `observer.dormant` | `{observer}` |
 | `job.running` | `{job}` |
 | `grain.calls.running` | `{call}` |
@@ -110,15 +129,53 @@ These instruments were added after the convention. They have no legacy name and 
 | `job.failed` | `{job}` |
 | `observer.job.handled_steps` | `{step}` |
 | `observer.job.total_steps` | `{step}` |
+| `observer.subscriber_call.duration` | `s` |
 | `event_sequence.append.duration` | `s` |
 | `projection.cached_graphs` | `{graph}` |
 | `projection.pipelines` | `{pipeline}` |
+| `startup.phase.duration` | `s` |
+| `startup.duration` | `s` |
+| `startup.completed` | `1` |
+| `startup.background.duration` | `s` |
+| `startup.background.units` | `{unit}` |
+| `build.info` | `1` |
+| `serialization.appended_event_schemas` | `{schema}` |
+| `mongodb.command.duration` | `ms` |
+| `mongodb.command.failures` | `{command}` |
+| `mongodb.command.in_flight` | `{command}` |
+| `mongodb.command.oldest_in_flight_age` | `ms` |
+| `mongodb.command.tracking_overflow` | `{command}` |
+| `mongodb.pool.checkout_duration` | `ms` |
+| `mongodb.pool.checkout_failures` | `{checkout}` |
+
+See [MongoDB commands and connection pools](open-telemetry.md#mongodb-commands-and-connection-pools) for the bounded attributes and how to enable these instruments.
 
 `cratis.chronicle.projection.cached_graphs` reports the number of compiled root projection graphs retained in the engine cache on each silo, without per-namespace attributes. The cache retains at most 256 graphs across all event stores and namespaces. Evicted graphs are rebuilt when needed; graphs still held by active pipelines are not included in this count.
 
 `cratis.chronicle.projection.pipelines` reports the number of projection pipelines the kernel retains on each silo. A pipeline that shows no activity for 30 minutes is released together with its handle lock and rebuilt on demand, so the count follows the namespaces that are actually active rather than every namespace that has ever been.
 
+`cratis.chronicle.serialization.appended_event_schemas` is a gauge of the number of distinct schema texts retained by the Orleans appended event codec on each silo. It has no metric attributes and does not expose schema text.
+
 `observer.successful_observations` now also counts catch-up, replay and retry deliveries, in every mode. Its convention series carry `cratis.replay`. Its legacy series keep their original tags. [OpenTelemetry](open-telemetry.md#successful-observations-include-recovery-work) describes the change.
+
+See [Startup metrics](open-telemetry.md#startup-metrics) and [Kernel build information](open-telemetry.md#kernel-build-information) for these gauges and their attributes.
+
+### Projection futures
+
+These instruments use the `Cratis.Chronicle` meter and are available in every metric naming mode.
+
+| Convention suffix | Type | Unit |
+| --- | --- | --- |
+| `projection.futures.stored` | Counter | `{future}` |
+| `projection.futures.resolved` | Counter | `{future}` |
+| `projection.futures.storage_retries` | Counter | `{attempt}` |
+| `projection.futures.list_reads` | Counter | `{read}` |
+| `projection.futures.entries_returned` | Counter | `{future}` |
+| `projection.futures.pending` | Gauge | `{future}` |
+| `projection.futures.oldest_pending_age` | Gauge | `s` |
+| `projection.futures.rejected_creation_candidates` | Counter | `{candidate}` |
+
+Use the pending count and oldest age together to spot a backlog that is not draining. They report the last observed state, not a live query: an empty sample resets both to zero, and an idle projection's samples may be stale. Compare list reads with entries returned to see how much pending data the kernel reads. Storage retries add `cratis.chronicle.projection.futures.outcome` (`resolved`, `still-pending`, or `failed`); `resolved` here means a retry found a usable key, not that the future was removed. Rejected candidates add `cratis.chronicle.projection.futures.attempt` (`first`, `retry`, or `in-memory-release`). All eight instruments carry `cratis.event_store.name`, `cratis.event_store.namespace`, and `cratis.chronicle.projection.id`. The last key identifies the persisted futures store where applicable: materialization generations that use different stores have separate series.
 
 ## Metric attributes
 
@@ -135,6 +192,8 @@ The convention series use only the shared keys below, not both sets of keys on e
 | `Reason` | `cratis.chronicle.observer.spill_reason` |
 | `Disagreement` | `cratis.chronicle.observer.durable_subscription_disagreement` |
 | `divergence` | `cratis.chronicle.observer.claim_divergence` |
+| `StateWriteCause` | `cratis.chronicle.observer.state_write_cause` |
+| `StateWriteKind` | `cratis.chronicle.observer.state_write_kind` |
 | `WakeCause` | `cratis.chronicle.observer.wake_cause` |
 | `ResumeOutcome` | `cratis.chronicle.observer.resume_outcome` |
 | `SafetyNetOutcome` | `cratis.chronicle.observer.safety_net_outcome` |
@@ -149,7 +208,7 @@ The convention series use only the shared keys below, not both sets of keys on e
 | `operation` | `cratis.chronicle.sql.upsert.operation` |
 | `grain_type` | `cratis.chronicle.grain.type` |
 
-The keys `cratis.replay`, `cratis.observer.type`, `cratis.chronicle.observer.state`, `cratis.chronicle.job.type` and `cratis.chronicle.grain.type` have no legacy key. Instruments with a legacy name never carry them on their legacy series.
+The keys `cratis.replay`, `cratis.observer.type`, `cratis.chronicle.observer.subscriber_call.outcome`, `cratis.chronicle.observer.state`, `cratis.chronicle.job.type` and `cratis.chronicle.grain.type` have no legacy key. Instruments with a legacy name never carry them on their legacy series.
 
 ## Span names and attributes
 

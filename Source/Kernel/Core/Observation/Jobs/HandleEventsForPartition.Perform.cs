@@ -34,7 +34,7 @@ public partial class HandleEventsForPartition
     {
         var failure = new BatchFailure(exception.GetAllMessages().ToArray(), exception.StackTrace ?? string.Empty, exception.ToFailureKind());
         return failure.Kind == FailureKind.Timeout
-            ? failure with { Messages = [TransientTimeouts.ShortMessageFor(exception)], StackTrace = string.Empty }
+            ? failure with { Messages = SubscriberTimeoutIdentity.IncludeIn(exception, [TransientTimeouts.ShortMessageFor(exception)]), StackTrace = string.Empty }
             : failure;
     }
 
@@ -67,6 +67,7 @@ public partial class HandleEventsForPartition
                 return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
             }
 
+            if (_subscriber is not IWebhookObserverSubscriber) await ResolveSubscriberSubject(currentState.ObserverKey);
             var eventTypesToRead = await ResolveEventTypesToRead(currentState, subscription);
             using var events = await OpenEventCursor(currentState, subscription, eventTypesToRead, cancellationToken);
             var plan = await CreateDeliveryPlan(currentState, subscription, events, cancellationToken);
@@ -361,12 +362,13 @@ public partial class HandleEventsForPartition
         // is the grain that was too busy to answer.
         var message = TransientTimeouts.ShortMessageFor(timeout);
         logger.StepTimedOut(message);
+        var messages = SubscriberTimeoutIdentity.IncludeIn(timeout, [message]);
         return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
             CreateResult(lastHandled) with
             {
-                TransientFailure = new(currentState.Partition, NextFailedAt(currentState, lastHandled), [message])
+                TransientFailure = new(currentState.Partition, NextFailedAt(currentState, lastHandled), messages)
             },
-            [message],
+            messages,
             string.Empty));
     }
 
@@ -449,7 +451,7 @@ public partial class HandleEventsForPartition
                     .WithDeadlines(plan.Timeout, _abandonedDeliveryHold, _clock);
                 _deliveryFence = AbandonedDeliveryDrain.Capture(_deliverySubscription, plan.State.Partition, _deliveryTarget, subscriberContext);
                 var deliveryCancellation = _subscriber is IWebhookObserverSubscriber ? cancellationToken : CancellationToken.None;
-                var result = await _subscriber!.OnNextWithin(plan.Timeout, plan.State.Partition, decryptedEvents, subscriberContext, deliveryCancellation);
+                var result = await _subscriber!.OnNextWithin(plan.Timeout, plan.State.Partition, decryptedEvents, subscriberContext, _subscriberCallMeasurement, deliveryCancellation);
                 return (result, decryptedEvents);
             }
 

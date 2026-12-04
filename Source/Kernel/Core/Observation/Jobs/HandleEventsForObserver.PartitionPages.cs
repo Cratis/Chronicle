@@ -117,7 +117,7 @@ public partial class HandleEventsForObserver
                 .WithDeadlines(subscriberTimeout, _abandonedDeliveryHold, _clock);
             _deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, ObserverSubscriberKey.AllPartitions, target, subscriberContext);
             onDispatch();
-            var result = await subscriber.OnNextPartitionsWithin(subscriberTimeout, decrypted, subscriberContext);
+            var result = await subscriber.OnNextPartitionsWithin(subscriberTimeout, decrypted, subscriberContext, _subscriberCallMeasurement);
             return (result, decrypted.ToArray());
         }
         catch (Exception ex)

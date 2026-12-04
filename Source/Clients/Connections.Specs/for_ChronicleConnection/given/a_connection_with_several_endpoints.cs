@@ -28,6 +28,7 @@ public class a_connection_with_several_endpoints : Specification
     protected IConnectionLifecycle _lifecycle;
     protected IChronicleServerAddressResolver _resolver;
     protected readonly List<CallInvoker> _callInvokers = [];
+    protected readonly List<a_tracking_http_handler> _handlers = [];
     protected ILoadBalancerStrategy _loadBalancer;
     protected ITaskFactory _tasks;
     protected CancellationTokenSource _cancellation;
@@ -39,15 +40,19 @@ public class a_connection_with_several_endpoints : Specification
     protected Dictionary<ChronicleServerAddress, Func<Task<CompatibilityResponse>>> _compatibility;
     protected int _disconnectedCalls;
     protected int _keepAlivesAnswered;
+    protected Action _onChannelCreated = static () => { };
     readonly Channel<TaskCompletionSource> _watchdogDelays = Channel.CreateUnbounded<TaskCompletionSource>();
     readonly object _changeGate = new();
+    readonly object _handlersGate = new();
     TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    protected virtual int ConnectTimeout => ConnectTimeoutSeconds;
     protected virtual ChronicleConnectionString ConnectionString => ChronicleConnectionString.Default;
     protected virtual IReadOnlyList<ChronicleServerAddress> Servers => [_a, _b];
     protected virtual bool WatchdogTicksQuickly => false;
     protected virtual bool SkipCompatibilityCheck => true;
     protected virtual bool SkipKeepAlive => false;
+    protected virtual TimeSpan ConnectedHandlersTimeout => TimeSpan.FromMinutes(5);
 
     void Establish()
     {
@@ -122,7 +127,7 @@ public class a_connection_with_several_endpoints : Specification
         _tasks.Delay(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                // A delay never elapses by itself; it ends when the spec ticks the watchdog (or the connection is cancelled).
+                // Poll, initial reconnect, and retry delays end only when the spec releases them or cancels the connection.
                 var tick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 call.Arg<CancellationToken>().Register(() => tick.TrySetCanceled());
                 if (WatchdogTicksQuickly)
@@ -138,7 +143,7 @@ public class a_connection_with_several_endpoints : Specification
     {
         _connection = new ChronicleConnection(
             ConnectionString,
-            ConnectTimeoutSeconds,
+            ConnectTimeout,
             null,
             null,
             _lifecycle,
@@ -154,6 +159,18 @@ public class a_connection_with_several_endpoints : Specification
             loadBalancerStrategy: _loadBalancer,
             timeProvider: _time)
         {
+            ConnectedHandlersTimeout = ConnectedHandlersTimeout,
+            HttpHandlerWrapper = inner =>
+            {
+                _onChannelCreated();
+                var handler = new a_tracking_http_handler(inner);
+                lock (_handlersGate)
+                {
+                    _handlers.Add(handler);
+                }
+
+                return handler;
+            },
             ConnectionServiceFactory = (address, callInvoker) =>
             {
                 _callInvokers.Add(callInvoker);
@@ -189,6 +206,14 @@ public class a_connection_with_several_endpoints : Specification
     }
 
     /// <summary>
+    /// Changes the servers the resolver reports from now on.
+    /// </summary>
+    /// <param name="servers">The servers to report.</param>
+    protected void ResolveTo(params ChronicleServerAddress[] servers) =>
+        _resolver.Resolve(Arg.Any<ChronicleConnectionString>())
+            .Returns(_ => Task.FromResult<IReadOnlyList<ChronicleServerAddress>>(servers));
+
+    /// <summary>
     /// Starts connecting.
     /// </summary>
     /// <returns>The connect task.</returns>
@@ -206,14 +231,33 @@ public class a_connection_with_several_endpoints : Specification
         Observable.Return(new ConnectionKeepAlive { ConnectionId = "connection" }).Concat(Observable.Never<ConnectionKeepAlive>());
 
     /// <summary>
-    /// Ends the watchdog's current monitor delay and returns once the watchdog has acted on that tick and is waiting again.
+    /// Releases the poll and initial jittered wait after a loss, then waits for the first reconnect attempt to finish.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    protected async Task AdvanceWatchdogThroughFirstReconnectAttempt()
+    {
+        await ReleaseWatchdogDelay();
+        await TickWatchdog();
+    }
+
+    /// <summary>
+    /// Ends the watchdog's current delay and waits for it to reach its next delay.
     /// </summary>
     /// <returns>Awaitable task.</returns>
     protected async Task TickWatchdog()
     {
+        await ReleaseWatchdogDelay();
+        await _watchdogDelays.Reader.WaitToReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
+    }
+
+    /// <summary>
+    /// Ends the watchdog's current delay without waiting for it to reach the next delay.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    protected async Task ReleaseWatchdogDelay()
+    {
         var tick = await _watchdogDelays.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
         tick.TrySetResult();
-        await _watchdogDelays.Reader.WaitToReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
     }
 
     /// <summary>

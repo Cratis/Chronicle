@@ -49,15 +49,18 @@ export function validateTimings(data, projects) {
     }
     return weights;
 }
+export function corePartTimings(parts, { fixedSeconds, variableSeconds }) {
+    const total = parts.reduce((sum, part) => sum + part.weight, 0);
+    return parts.map(({ part, weight }) => ({ part, seconds: fixedSeconds + variableSeconds * weight / total }));
+}
 export function expandCore(projects, timings, parts) {
     const weights = validateTimings(timings, projects);
     const expanded = projects.flatMap(project => project === CORE_PROJECT ? parts.map(part => coreUnitId(part.part)) : [project]);
     const defaults = new Set(projects.filter(project => project !== CORE_PROJECT && !weights.has(project)));
     if (projects.includes(CORE_PROJECT)) {
         if (!positive(timings.core?.fixedSeconds) || !positive(timings.core?.variableSeconds)) fail('Missing/invalid Core wall-time model');
-        const total = parts.reduce((sum, part) => sum + part.weight, 0);
-        for (const part of parts) {
-            weights.set(coreUnitId(part.part), timings.core.fixedSeconds + timings.core.variableSeconds * part.weight / total);
+        for (const { part, seconds } of corePartTimings(parts, timings.core)) {
+            weights.set(coreUnitId(part), seconds);
         }
     }
     return { projects: expanded, weights, defaults };

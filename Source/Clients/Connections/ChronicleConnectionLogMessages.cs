@@ -55,6 +55,27 @@ internal static partial class ChronicleConnectionLogMessages
     [LoggerMessage(LogLevel.Debug, "Using client certificate from {Path}")]
     internal static partial void UsingClientCertificate(this ILogger<ChronicleConnection> logger, string path);
 
+    [LoggerMessage(LogLevel.Information, "Attempting Chronicle server {Server}")]
+    internal static partial void AttemptingEndpoint(this ILogger<ChronicleConnection> logger, string server);
+
+    [LoggerMessage(LogLevel.Warning, "Gave up waiting {TimeoutSeconds} seconds for the connect attempt already in progress ({Attempt}); no new endpoint was attempted by this caller")]
+    internal static partial void WaitingForConnectAttemptTimedOut(this ILogger<ChronicleConnection> logger, string attempt, int timeoutSeconds);
+
+    [LoggerMessage(LogLevel.Warning, "The connected handlers have not finished after {TimeoutSeconds} seconds ({Attempt}); the connect lock is released and they keep running in the background")]
+    internal static partial void ConnectedHandlersStillRunning(this ILogger<ChronicleConnection> logger, string attempt, int timeoutSeconds);
+
+    [LoggerMessage(LogLevel.Error, "The connect attempt in progress ({Attempt}) has held the connect lock for {ElapsedSeconds} seconds and is abandoned: the channel is torn down and the next attempt starts from a fresh connect lock")]
+    internal static partial void AbandonedStuckConnectAttempt(this ILogger<ChronicleConnection> logger, string attempt, int elapsedSeconds);
+
     [LoggerMessage(LogLevel.Debug, "Grpc channel created for address {Address}")]
     internal static partial void ChannelCreated(this ILogger<ChronicleConnection> logger, string address);
+
+    [LoggerMessage(LogLevel.Warning, "Lasting connection refusal on Chronicle connection {ConnectionId}: {ReportCount} reports")]
+    internal static partial void LastingConnectionRefusal(this ILogger<ChronicleConnection> logger, ConnectionId connectionId, long reportCount);
+
+    [LoggerMessage("Chronicle session reset requested for connection {ConnectionId}: {Reason}; next observer-reported reset allowed after {Interval}")]
+    internal static partial void SessionResetRequested(this ILogger<ChronicleConnection> logger, LogLevel level, ConnectionId connectionId, string reason, TimeSpan interval);
+
+    [LoggerMessage(LogLevel.Information, "Chronicle session reset held back for connection {ConnectionId}: {Reason}; waiting {Remaining}")]
+    internal static partial void SessionResetHeldBack(this ILogger<ChronicleConnection> logger, ConnectionId connectionId, string reason, TimeSpan remaining);
 }

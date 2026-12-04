@@ -14,6 +14,28 @@ The development image's entrypoint defaults `Cratis__Chronicle__Storage__Type` t
 
 Development-only security behavior depends on how the server was built, not only on `DOTNET_ENVIRONMENT`. Setting a production image's environment to `Development` does not make it a development build.
 
+## File descriptor limit for embedded MongoDB
+
+When a Chronicle container starts embedded MongoDB, set its soft open-file limit (`nofile`) to at least 64000. A lower limit can cause MongoDB to run out of file descriptors during index creation and abort. The entrypoint warns at startup but does not raise the limit. MongoDB output, including fatal errors, is available in `docker logs`.
+
+Set both the soft and hard limits to 65536 with Docker:
+
+```bash
+docker run --ulimit nofile=65536:65536 -p 35000:35000 cratis/chronicle:latest-development
+```
+
+Or set `ulimits` on the Chronicle service in Docker Compose:
+
+```yaml
+services:
+  chronicle:
+    image: cratis/chronicle:latest-development
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+```
+
 ## Example configuration
 
 ```json

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -186,8 +187,8 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Existing catch up job found - resuming")]
     internal static partial void ResumingCatchUpJob(this ILogger<Observer> logger);
 
-    [LoggerMessage(LogLevel.Information, "Start new catch up job from event sequence number {EventSequenceNumber}")]
-    internal static partial void StartCatchUpJob(this ILogger<Observer> logger, EventSequenceNumber eventSequenceNumber);
+    [LoggerMessage(LogLevel.Information, "Start new catch up job from event sequence number {EventSequenceNumber} for observer {ObserverKey}")]
+    internal static partial void StartCatchUpJob(this ILogger<Observer> logger, EventSequenceNumber eventSequenceNumber, ObserverKey observerKey);
 
     [LoggerMessage(LogLevel.Warning, "No catch-up job took ownership of the preparation - clearing it rather than waiting for a job that will never report")]
     internal static partial void NoCatchUpJobTookOwnership(this ILogger logger);
@@ -335,26 +336,78 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Observer '{ObserverId}' was activated on event sequence '{KeyEventSequenceId}', but it observes event sequence '{DefinitionEventSequenceId}'. The activation stays inert and persists nothing")]
     internal static partial void ActivatedOnAnotherEventSequence(this ILogger<Observer> logger, ObserverId observerId, EventSequenceId keyEventSequenceId, EventSequenceId definitionEventSequenceId);
 
-    [LoggerMessage(LogLevel.Information, "Resuming stalled observer job {JobId}")]
-    internal static partial void ResumingStalledObserverJob(this ILogger<Observer> logger, JobId jobId);
+    [LoggerMessage(LogLevel.Information, "Resuming stalled observer job {JobId} of type '{JobType}' for observer '{ObserverId}' in event store '{EventStore}', namespace '{Namespace}', event sequence '{EventSequenceId}' ({ConcludedSteps} of {TotalSteps} steps concluded)")]
+    internal static partial void ResumingStalledObserverJob(
+        this ILogger<Observer> logger,
+        JobId jobId,
+        JobType jobType,
+        ObserverId observerId,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        int? concludedSteps,
+        int? totalSteps);
 
-    [LoggerMessage(LogLevel.Warning, "Stalled observer job {JobId} can never be resumed (its steps were stopped and the job still reads as running); stopping it so the observer can start a new one")]
-    internal static partial void StoppingObserverJobThatCannotBeResumed(this ILogger<Observer> logger, JobId jobId);
+    [LoggerMessage(LogLevel.Warning, "Stalled observer job {JobId} can never be resumed (its steps were stopped and the job still reads as running); stopping it so the observer can start a new one. Job type '{JobType}' for observer '{ObserverId}' in event store '{EventStore}', namespace '{Namespace}', event sequence '{EventSequenceId}'")]
+    internal static partial void StoppingObserverJobThatCannotBeResumed(
+        this ILogger<Observer> logger,
+        JobId jobId,
+        JobType jobType,
+        ObserverId observerId,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId);
 
-    [LoggerMessage(LogLevel.Debug, "Stalled observer job {JobId} was not resumed: {Reason}")]
-    internal static partial void StalledObserverJobNotResumed(this ILogger<Observer> logger, JobId jobId, string reason);
+    [LoggerMessage(LogLevel.Debug, "Stalled observer job {JobId} was not resumed: {Reason}. Job type '{JobType}' for observer '{ObserverId}' in event store '{EventStore}', namespace '{Namespace}', event sequence '{EventSequenceId}'")]
+    internal static partial void StalledObserverJobNotResumed(
+        this ILogger<Observer> logger,
+        JobId jobId,
+        JobType jobType,
+        ObserverId observerId,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        string reason);
 
-    [LoggerMessage(LogLevel.Debug, "Stalled observer job {JobId} is no longer running")]
-    internal static partial void StalledObserverJobNoLongerRunning(this ILogger<Observer> logger, JobId jobId);
+    [LoggerMessage(LogLevel.Debug, "Stalled observer job {JobId} is no longer running. Job type '{JobType}' for observer '{ObserverId}' in event store '{EventStore}', namespace '{Namespace}', event sequence '{EventSequenceId}'")]
+    internal static partial void StalledObserverJobNoLongerRunning(
+        this ILogger<Observer> logger,
+        JobId jobId,
+        JobType jobType,
+        ObserverId observerId,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId);
 
-    [LoggerMessage(LogLevel.Warning, "Resuming stalled observer job {JobId} failed; retrying on the next watchdog tick")]
-    internal static partial void ResumingStalledObserverJobWillRetry(this ILogger<Observer> logger, JobId jobId);
+    [LoggerMessage(LogLevel.Warning, "Resuming stalled observer job {JobId} failed; retrying on the next watchdog tick. Job type '{JobType}' for observer '{ObserverId}' in event store '{EventStore}', namespace '{Namespace}', event sequence '{EventSequenceId}'")]
+    internal static partial void ResumingStalledObserverJobWillRetry(
+        this ILogger<Observer> logger,
+        JobId jobId,
+        JobType jobType,
+        ObserverId observerId,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId);
 
-    [LoggerMessage(LogLevel.Warning, "Resuming stalled observer job {JobId} failed")]
-    internal static partial void ResumingStalledObserverJobFailed(this ILogger<Observer> logger, JobId jobId, Exception exception);
+    [LoggerMessage(LogLevel.Warning, "Resuming stalled observer job {JobId} failed. Job type '{JobType}' for observer '{ObserverId}' in event store '{EventStore}', namespace '{Namespace}', event sequence '{EventSequenceId}'")]
+    internal static partial void ResumingStalledObserverJobFailed(
+        this ILogger<Observer> logger,
+        JobId jobId,
+        JobType jobType,
+        ObserverId observerId,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        Exception exception);
 
-    [LoggerMessage(LogLevel.Warning, "Looking for stalled observer jobs failed")]
-    internal static partial void FindingStalledObserverJobsFailed(this ILogger<Observer> logger, Exception exception);
+    [LoggerMessage(LogLevel.Warning, "Looking for stalled observer jobs failed for observer '{ObserverId}' in event store '{EventStore}', namespace '{Namespace}', event sequence '{EventSequenceId}'")]
+    internal static partial void FindingStalledObserverJobsFailed(
+        this ILogger<Observer> logger,
+        ObserverId observerId,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        Exception exception);
 }
 
 internal static class ObserverScopes

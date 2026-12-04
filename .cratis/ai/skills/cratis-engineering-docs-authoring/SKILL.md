@@ -1,9 +1,9 @@
 ---
 name: cratis-engineering-docs-authoring
-description: Use when drafting a Cratis tutorial, how-to, explanation or reference after its reader, owning page and product evidence are known. Not for locating pages, wiring navigation or visual QA.
+description: Use when drafting a Cratis tutorial, how-to, explanation or reference after its reader, owning page and product evidence are known. Not for planning a reader journey (use cratis-documentation-writing).
 license: LICENSE
 metadata:
-  cratis-hint-paths: "**/Documentation/**/*.{md,mdx}"
+  cratis-hint-paths: "**/{Documentation}/**/*.{md,mdx}"
 ---
 <!-- cratis-ai-managed: skills/cratis-engineering-docs-authoring/SKILL.md -->
 
@@ -14,14 +14,10 @@ by its document type. This skill owns **content**. It does not decide which
 repository owns a page, wire site navigation, locate an existing source page, or
 perform visual QA.
 
-Read **cratis-documentation-writing** for the reader journey and the
-[documentation rule](../../rules/documentation.md) for Platform naming and
-product-claim constraints. Use those shared contracts rather than inventing
-a second review procedure here. Before drafting, read and use
-[Explaining code](references/explaining-code.md), including both worked
-transformations. Choose the detail in your example that will carry its
-explanation; apply the multi-client section before choosing shared prose,
-tabs or separate guides.
+Follow `cratis-documentation-writing` for the reader journey and the
+`documentation` rule from `cratis/documentation` for Platform naming. Read
+[explaining code](references/explaining-code.md) when teaching a code example
+or deciding whether clients should share a section.
 
 ## Required inputs
 
@@ -30,7 +26,7 @@ Before drafting, establish:
 - the owning repository and destination page;
 - document type: tutorial, how-to, explanation, or reference;
 - target reader and the outcome they need;
-- authoritative product source for every API, command, version, and capability;
+- authoritative released product source for every API, command, and capability;
 - explicit scope and important exclusions.
 
 Use repository evidence to resolve routine details. Ask only when materially
@@ -44,7 +40,7 @@ different document types, audiences, or product choices remain plausible.
   editing; never patch a synchronized copy.
 - Rendering or visual layout is requested: use the owning site's preview and
   screenshot workflow, checking both light and dark presentation when relevant.
-- A product/API claim lacks first-party source evidence: stop and identify the
+- A product/API claim cannot be confirmed in first-party product sources: stop and identify the
   missing authority instead of drafting the claim.
 - The subject is not Cratis product or engineering documentation: do not apply
   this skill.
@@ -102,8 +98,7 @@ for the owning maintainer.
 A successful build proves rendering, not technical correctness. The owning
 repository still runs its documentation, snippet, link, and product gates.
 For a new or materially changed journey, use the
-[fresh-context reader review](../cratis-documentation-writing/references/reader-review.md)
-owned by **cratis-documentation-writing**. Report unavailable independent review;
+fresh-context reader review in `cratis-documentation-writing`. Report unavailable independent review;
 source checks and a successful build do not prove comprehension.
 
 ## Output

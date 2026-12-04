@@ -30,6 +30,6 @@ public class and_reconnect_keeps_failing : given.a_connection_watchdog
     }
 
     [Fact] void should_keep_retrying_until_reconnected() => _reconnectCalls.ShouldEqual(8);
-    [Fact] void should_cap_backoff_at_thirty_seconds() => _delays[6].ShouldEqual(30000);
-    [Fact] void should_stay_at_capped_backoff_for_further_failures() => _delays[7].ShouldEqual(30000);
+    [Fact] void should_apply_jitter_to_the_capped_backoff() => _delays[7].ShouldEqual(22500);
+    [Fact] void should_stay_at_the_jittered_cap_for_further_failures() => _delays[8].ShouldEqual(22500);
 }

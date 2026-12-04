@@ -120,14 +120,8 @@ module Billing
   the consumer keys on.
 - Both sides run in the reference evaluator: the producer's publication
   specification, and the consumer's capture over events, which a specification
-  drives by presenting the consumed public event (`when append <Event>`;
-  Requires Screenplay 4.171.0).
-- Syntax, publication semantics and the full rules: read
-  `cratis-screenplay-automations-and-translations`
-  `references/public-events-and-direction.md`.
-
-Requires Screenplay 4.117.0 or later (`screenplay --version`) for public events,
-origins and direction (ESM v9).
+  drives by presenting the consumed public event (`when append <Event>`).
+- Use [cratis-screenplay-model-translation](../../cratis-screenplay-model-translation/SKILL.md) to declare the contract crossing with an explicit direction.
 
 ## Diagnostics at the service boundary
 
@@ -144,13 +138,10 @@ origins and direction (ESM v9).
 One capture reads one origin: split a capture whose `from` events come from several
 origins into one capture per origin (`PLAY0687`). Chronicle realizes one capture as one inbox observer and refuses a mixed capture at runtime.
 
-Requires Screenplay 4.155.0 or later for `PLAY0687`; older compilers accept a mixed capture silently, so check origins by review there.
 
 ## Tooling: one workspace and one verdict set per service
 
-- Compile, test and record verdicts V1–V5 per model folder
-  (`cratis-screenplay-toolchain` owns the commands). A system-level verdict does
-  not exist; the contract agreement below is a review step.
+- Record compile, executable diagnostics, binding, reference specifications and delivery checks separately per model folder. There is no system-level verdict; review the contract agreement below.
 - The `screenplay` MCP server works on one workspace at a time; switching clears
   outstanding proposals. When `cratis screenplay mcp` locates the project's model
   itself (`--project-root`, or `.cratis/ai.json` without
@@ -171,17 +162,14 @@ Requires Screenplay 4.155.0 or later for `PLAY0687`; older compilers accept a mi
   then the same for `Billing`. `--name` is the application identity and becomes the
   Chronicle event-store name and the MongoDB database name, so it must equal every
   consumer's `from "…"` origin.
-- Stage now renders bounded inbound source-event captures and outbound
+- Stage renders bounded inbound source-event captures and outbound
   public-event projections; unsupported foreign/public/Translate uses retain
-  STAGE-ESM-032/033/024. Check [Stage target boundaries](../../cratis-stage-rendering-and-sandbox/references/current-boundaries.md).
-  Render admitted modules with `--scope`; gap-fill refused integration scope by
-  hand against the model, using `cratis-multi-service-architecture` for the
-  runtime shape (`cratis-screenplay-render-and-gap-fill` owns the workflow).
+  STAGE-ESM-032/033/024. Use the `cratis-stage-render-slice` skill (in `cratis/stage`) to render admitted modules with `--scope` and identify refused scope. For a refused integration, gap-fill against the model using the `cratis-chronicle-publish-contract` skill (in `cratis/chronicle`).
   A semantic Host's seeded foreign facts/local public appends are not proof of
   real cross-service delivery.
 - Each rendered scaffold carries its own single-kernel compose file with fixed host
   ports. Run one kernel for all services instead
-  (`cratis-multi-service-local-orchestration`).
+  (`cratis-multi-service-local-orchestration` in `cratis/chronicle/core`).
 
 ## What nothing checks
 

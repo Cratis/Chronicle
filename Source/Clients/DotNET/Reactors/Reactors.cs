@@ -7,6 +7,7 @@ using System.Reactive.Threading.Tasks;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Auditing;
+using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reactors;
@@ -674,13 +675,12 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     bool IsStaleReconnect(ReactorHandler handler, CancellationToken cancellationToken) =>
         cancellationToken.IsCancellationRequested || _released || !IsCurrentHandler(handler);
 
-    void ReconnectIfCurrent(ReactorRegistration registration, CancellationToken cancellationToken)
+    async Task ReconnectIfCurrent(ReactorRegistration registration, CancellationToken cancellationToken)
     {
         var handler = registration.Handler;
 
-        // Resolving the services connects synchronously when disconnected, so do it
-        // outside the static lock that other event stores' connection callbacks need.
-        var services = _servicesAccessor.Services;
+        // Await services outside the static lock that other event stores' connection callbacks need.
+        var services = await _servicesAccessor.GetServices(cancellationToken);
         lock (_registerLock)
         {
             if (IsStaleReconnect(handler, cancellationToken))
@@ -710,7 +710,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             try
             {
                 await WaitBeforeReconnect(backoff.NextDelay(), cancellationToken);
-                ReconnectIfCurrent(registration, cancellationToken);
+                await ReconnectIfCurrent(registration, cancellationToken);
                 return;
             }
             catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -770,6 +770,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
         _logger.RegisteringReactor(handler.Id);
         var request = BuildRegisterRequest(registration);
+        ConnectionId connectionId = request.ConnectionId;
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
         var messages = new SerializedMessages<ReactorMessage>(new(new(request)));
@@ -880,8 +881,13 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                         _logger.ReactorStreamLostConnection(handler.Id, ex);
                         messages.Dispose();
                         _ = scheduler.DrainAndDispose();
-                        _eventStore.Connection.RequestReconnect();
+                        _eventStore.Connection.ReportSessionLost(connectionId);
                         return;
+                    }
+
+                    if (errorKind == KernelConnectionErrorKind.ConnectionRefused)
+                    {
+                        _eventStore.Connection.ReportRefusal(connectionId);
                     }
 
                     var streamFailed = new ReactorObservationStreamFailed(handler.Id, ex);

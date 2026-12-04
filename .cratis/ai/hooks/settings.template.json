@@ -46,21 +46,22 @@
     ],
     "PostToolUse": [
       {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 3,
+            "command": "bash \u0022$CLAUDE_PROJECT_DIR\u0022/.cratis/ai/hooks/scripts/cratis-pattern-scan.sh"
+          }
+        ]
+      },
+      {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
             "command": "bash \u0022$CLAUDE_PROJECT_DIR\u0022/.cratis/ai/hooks/scripts/cratis-cleanup-worktrees.sh --hook",
             "timeout": 90
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \u0022$CLAUDE_PROJECT_DIR\u0022/.cratis/ai/hooks/scripts/cratis-pattern-scan.sh"
           }
         ]
       }

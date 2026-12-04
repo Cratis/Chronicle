@@ -10,6 +10,14 @@ import { trackerTitle, workflowPath } from './nightly-build-health-policy.mjs';
 
 export const marker = '<!-- last-green-watchdog:v1 -->';
 const STALE_HOURS = 36;
+// Every code this module (and the transport/pagination it reuses from nightly-build-health.mjs) throws
+// deliberately. Anything else is a genuinely unanticipated failure, so it alone collapses to the
+// generic code below rather than hiding which known condition actually happened.
+const knownErrors = new Set(['invalid-repository', 'tracker-missing', 'tracker-ambiguous', 'ambiguous-watchdog-comments',
+    'unknown-argument', 'token-required', 'invalid-gh-response', 'missing-token', 'response-shape',
+    'read-network', 'write-network', 'pagination-shape', 'pagination-count', 'pagination-link',
+    'pagination-cap', 'history-cap', 'incomplete-history']);
+const isKnownError = error => knownErrors.has(error.message) || /^(?:read|write)-(?:\d{3}|unknown)$/.test(error.message);
 export const isBot = value => value?.user?.login === 'github-actions[bot]' && value.user.type === 'Bot';
 export const safeText = value => String(value).replace(/[^a-zA-Z0-9_. /():-]/g, '').slice(0, 240);
 
@@ -170,7 +178,7 @@ export async function main({ environment = process.env, argv = process.argv.slic
         output(JSON.stringify(result));
         return 0;
     } catch (error) {
-        output(JSON.stringify({ status: 'failed', error: error.message === 'tracker-missing' ? 'tracker-missing' : 'watchdog-reporting-failed' }));
+        output(JSON.stringify({ status: 'failed', error: isKnownError(error) ? error.message : 'watchdog-reporting-failed' }));
         return 1;
     }
 }

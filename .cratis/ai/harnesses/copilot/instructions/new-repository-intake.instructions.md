@@ -1,5 +1,7 @@
 ---
-applyTo: "**/*"
+applyTo: "**/.cratis/ai/rules/new-repository-intake.*"
+paths:
+  - "**/.cratis/ai/rules/new-repository-intake.*"
 profile: framework
 ---
 <!-- cratis-ai-managed: harnesses/copilot/instructions/new-repository-intake.instructions.md -->

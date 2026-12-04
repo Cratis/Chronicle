@@ -133,7 +133,7 @@ public partial class Observer
         // so a silo that dies in between drives catch-up on the next activation.
         State = State with { InFlightPartitions = new HashSet<Key>(State.InFlightPartitions.Concat(candidates.Select(_ => _.Partition))) };
         RecordedHandlingState();
-        await WriteStateAsync();
+        await WriteStateAsync(ObserverStateWriteCause.InFlightMarker);
         if (!_observerExists)
         {
             return;
@@ -157,7 +157,7 @@ public partial class Observer
                 var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }
                     .WithDeadlines(subscriberTimeout, hold, _clock);
                 fence = AbandonedDeliveryDrain.Capture(_subscription, ObserverSubscriberKey.AllPartitions, target, context);
-                var pageResult = await subscriber.OnNextPartitionsWithin(subscriberTimeout, decrypted, context);
+                var pageResult = await subscriber.OnNextPartitionsWithin(subscriberTimeout, decrypted, context, SubscriberCallMeasurement);
                 foreach (var candidate in candidates)
                 {
                     _prefetchedPartitions[candidate.Partition] = pageResult.Results.TryGetValue(candidate.Partition, out var result)

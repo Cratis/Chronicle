@@ -24,7 +24,6 @@ using Cratis.Chronicle.Seeding;
 using Cratis.Chronicle.Serverless;
 using Cratis.Json;
 using Cratis.Serialization;
-using Cratis.Types;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc;
@@ -74,7 +73,8 @@ public class ChronicleClient : IChronicleClient, IDisposable
     /// artifact and connects, so the plain check-then-add this replaced let two callers do all of that twice and
     /// then handed the loser a store that was no longer the cached one.
     /// </remarks>
-    readonly ConcurrentDictionary<EventStoreKey, Lazy<Task<IEventStore>>> _eventStores = new();
+    readonly ConcurrentDictionary<EventStoreKey, EventStoreEntry> _eventStores = new();
+    readonly TimeProvider _startupTimeProvider = TimeProvider.System;
     CancellationTokenSource? _deploymentCheckCancellation;
     int _isDisposed;
     int _serverlessReported;
@@ -190,7 +190,9 @@ public class ChronicleClient : IChronicleClient, IDisposable
             serverAddressResolver: null,
             loadBalancerStrategy: options.LoadBalancerStrategy,
             timeProvider: null,
-            certificateAuthorities: certificateAuthorities)
+            certificateAuthorities: certificateAuthorities,
+            sessionResetOptions: options.SessionReset,
+            maximumRefusalGap: 2 * ObservationReconnectBackoff.DefaultMaxDelay)
         {
             MultiplexObservation = options.MultiplexObservation
         };
@@ -221,6 +223,35 @@ public class ChronicleClient : IChronicleClient, IDisposable
         IEventStoreNamespaceResolver? namespaceResolver = null,
         ILoggerFactory? loggerFactory = null,
         INamingPolicy? namingPolicy = null)
+        : this(TimeProvider.System, connection, options, artifactsProvider, serviceProvider, identityProvider, correlationIdAccessor, namespaceResolver, loggerFactory, namingPolicy)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ChronicleClient"/> class.
+    /// </summary>
+    /// <param name="startupTimeProvider">Clock used to read and write projection observations.</param>
+    /// <param name="connection"><see cref="IChronicleConnection"/> to use.</param>
+    /// <param name="options">Optional <see cref="ChronicleOptions"/>.</param>
+    /// <param name="artifactsProvider">Optional <see cref="IClientArtifactsProvider"/>. Defaults to <see cref="DefaultClientArtifactsProvider.Default"/> if not provided.</param>
+    /// <param name="serviceProvider">Optional <see cref="IServiceProvider"/>. Defaults to <see cref="DefaultServiceProvider"/> if not provided.</param>
+    /// <param name="identityProvider">Optional <see cref="IIdentityProvider"/>. Defaults to <see cref="BaseIdentityProvider"/> if not provided.</param>
+    /// <param name="correlationIdAccessor">Optional <see cref="ICorrelationIdAccessor"/>. Defaults to <see cref="CorrelationIdAccessor"/> if not provided.</param>
+    /// <param name="namespaceResolver">Optional <see cref="IEventStoreNamespaceResolver"/>. Defaults to <see cref="DefaultEventStoreNamespaceResolver"/> if not provided.</param>
+    /// <param name="loggerFactory">Optional <see cref="ILoggerFactory"/>. Defaults to a no-op factory if not provided.</param>
+    /// <param name="namingPolicy">Optional <see cref="INamingPolicy"/>. Defaults to <see cref="DefaultNamingPolicy"/> if not provided.</param>
+    /// <exception cref="InvalidServerlessConfiguration">Thrown when serverless mode is on and the configuration is not valid.</exception>
+    internal ChronicleClient(
+        TimeProvider startupTimeProvider,
+        IChronicleConnection connection,
+        ChronicleOptions options,
+        IClientArtifactsProvider? artifactsProvider = null,
+        IServiceProvider? serviceProvider = null,
+        IIdentityProvider? identityProvider = null,
+        ICorrelationIdAccessor? correlationIdAccessor = null,
+        IEventStoreNamespaceResolver? namespaceResolver = null,
+        ILoggerFactory? loggerFactory = null,
+        INamingPolicy? namingPolicy = null)
     {
         Options = options;
         _artifactsProvider = artifactsProvider ?? DefaultClientArtifactsProvider.Default;
@@ -238,6 +269,7 @@ public class ChronicleClient : IChronicleClient, IDisposable
         _artifactActivator = result.ArtifactActivator;
         _eventTypeMigrators = new EventTypeMigrators(_artifactsProvider, _serviceProvider);
         _connection = connection;
+        _startupTimeProvider = startupTimeProvider;
         if (ServerlessActivation.IsOn(options))
         {
             ServerlessActivation.RequireSkippedKeepAlive(connection);
@@ -277,6 +309,7 @@ public class ChronicleClient : IChronicleClient, IDisposable
         {
             // Disposing the connection raises no disconnect, so the background registration retry must be stopped here.
             (eventStore as EventStore)?.StopBackgroundRegistrationRetry();
+            (eventStore as EventStore)?.DetachManualStartupNotifications();
             eventStore.ReadModelReactors.Dispose();
             if (eventStore.Occurrences is IDisposable occurrences) occurrences.Dispose();
         }
@@ -307,36 +340,38 @@ public class ChronicleClient : IChronicleClient, IDisposable
         @namespace ??= ObserverDeliveryContext.NamespaceFor(name) ?? _namespaceResolver.Resolve();
         var key = new EventStoreKey(name, @namespace, registrationMode);
 
-        var lazyEventStore = _eventStores.GetOrAdd(
-            key,
-            static (eventStoreKey, client) => new Lazy<Task<IEventStore>>(
-                () => client.CreateEventStore(eventStoreKey),
-                LazyThreadSafetyMode.ExecutionAndPublication),
-            this);
-
+        var entry = GetOrCreateStoreEntry(key);
         try
         {
-            var eventStore = await lazyEventStore.Value;
+            var eventStore = await entry.Open!.Value;
             if (eventStore is EventStore { IsRetired: true })
             {
                 // Its namespace was removed while this client was disconnected. Start over with a new one, which
                 // registers - and so creates the namespace - only because it is being used again.
-                _eventStores.TryRemove(new KeyValuePair<EventStoreKey, Lazy<Task<IEventStore>>>(key, lazyEventStore));
+                _eventStores.TryRemove(new KeyValuePair<EventStoreKey, EventStoreEntry>(key, entry));
                 return await GetEventStore(name, @namespace, registrationMode);
+            }
+
+            if (eventStore is EventStore store && !IsCurrentStoreEntry(key, entry))
+            {
+                store.DetachManualStartupNotifications();
             }
 
             return eventStore;
         }
         catch
         {
-            // A faulted task is memoized as readily as a completed one, so leaving it in place would make a single
-            // failure to reach the kernel permanent for this event store: every later call replays the same
-            // exception for the lifetime of the client. Removing only this instance leaves a concurrent call that
-            // already succeeded alone.
-            _eventStores.TryRemove(new KeyValuePair<EventStoreKey, Lazy<Task<IEventStore>>>(key, lazyEventStore));
+            // Keep the verdict, not the abandoned store or the faulted task. A late waiter must not replace a retry.
+            _eventStores.TryUpdate(key, EventStoreEntry.Failed, entry);
             throw;
         }
     }
+
+    /// <inheritdoc/>
+    public EventStoreStartupStatus GetStartupStatus(EventStoreName name, EventStoreNamespaceName @namespace, RegistrationMode registrationMode) =>
+        Volatile.Read(ref _isDisposed) == 0 && _eventStores.TryGetValue(new(name, @namespace, registrationMode), out var entry)
+            ? entry.Tracker?.Read() ?? EventStoreStartupTracker.FailedOpen
+            : EventStoreStartupTracker.NotStarted;
 
     /// <inheritdoc/>
     public async Task<IEnumerable<EventStoreName>> GetEventStores(CancellationToken cancellationToken = default)
@@ -390,11 +425,11 @@ public class ChronicleClient : IChronicleClient, IDisposable
 
         var types = TypeUniverse.For(_serviceProvider);
         var complianceMetadataResolver = new ComplianceMetadataResolver(
-            new InstancesOf<ICanProvideComplianceMetadataForType>(types, _serviceProvider),
-            new InstancesOf<ICanProvideComplianceMetadataForProperty>(types, _serviceProvider));
+            new DiscoveredInstancesOf<ICanProvideComplianceMetadataForType>(types, _serviceProvider),
+            new DiscoveredInstancesOf<ICanProvideComplianceMetadataForProperty>(types, _serviceProvider));
         var securityMetadataResolver = new SecurityMetadataResolver(
-            new InstancesOf<ICanProvideSecurityMetadataForType>(types, _serviceProvider),
-            new InstancesOf<ICanProvideSecurityMetadataForProperty>(types, _serviceProvider));
+            new DiscoveredInstancesOf<ICanProvideSecurityMetadataForType>(types, _serviceProvider),
+            new DiscoveredInstancesOf<ICanProvideSecurityMetadataForProperty>(types, _serviceProvider));
         var jsonSchemaGenerator = new JsonSchemaGenerator(complianceMetadataResolver, securityMetadataResolver, _namingPolicy);
         var concurrencyScopeStrategies = new ConcurrencyScopeStrategies(Options.ConcurrencyOptions, _serviceProvider, _loggerFactory);
         var artifactActivator = new ClientArtifactsActivator(_serviceProvider, _loggerFactory);
@@ -505,7 +540,28 @@ public class ChronicleClient : IChronicleClient, IDisposable
         }
     }
 
-    async Task<IEventStore> CreateEventStore(EventStoreKey key)
+    EventStoreEntry GetOrCreateStoreEntry(EventStoreKey key)
+    {
+        while (true)
+        {
+            var entry = _eventStores.GetOrAdd(key, static (storeKey, client) => client.CreateStoreEntry(storeKey), this);
+            if (entry.Open is not null) return entry;
+
+            var replacement = CreateStoreEntry(key);
+            if (_eventStores.TryUpdate(key, replacement, entry)) return replacement;
+        }
+    }
+
+    bool IsCurrentStoreEntry(EventStoreKey key, EventStoreEntry expected) =>
+        Volatile.Read(ref _isDisposed) == 0 && _eventStores.TryGetValue(key, out var actual) && ReferenceEquals(actual, expected);
+
+    EventStoreEntry CreateStoreEntry(EventStoreKey key)
+    {
+        var tracker = new EventStoreStartupTracker(_startupTimeProvider);
+        return new(tracker, new(() => CreateEventStore(key, tracker), LazyThreadSafetyMode.ExecutionAndPublication));
+    }
+
+    async Task<IEventStore> CreateEventStore(EventStoreKey key, EventStoreStartupTracker tracker)
     {
         var reactorSideEffectHandlers = new ReactorSideEffectHandlers(
             new EventStoreReactorSideEffectHandlerInstances(_serviceProvider, _loggerFactory.CreateLogger<EventStoreReactorSideEffectHandlerInstances>()));
@@ -530,32 +586,42 @@ public class ChronicleClient : IChronicleClient, IDisposable
             Options.EnableEventTypeGenerationValidation,
             Microsoft.Extensions.Options.Options.Create(Options),
             _loggerFactory,
-            key.RegistrationMode);
+            key.RegistrationMode,
+            tracker);
         eventStore.UseGlobalSeedRegistration(_globalSeedRegistration);
 
         try
         {
-            if (Options.AutoDiscoverAndRegister)
-            {
-                await eventStore.DiscoverAll();
-            }
-
-            ReportServerlessStartup(eventStore);
-            await _connection.Connect();
-            if (Options.AutoDiscoverAndRegister && _connection.Lifecycle.IsConnected && !eventStore.Registration.HasRun)
-            {
-                // Only a connected transport can register; the first connect may still be waiting on its watchdog.
-                // Connect may have reused an already-connected transport without firing the new store's callback.
-                await eventStore.RegisterAll();
-            }
-
+            await DiscoverConnectAndRegister(eventStore);
             ScheduleDeploymentFingerprintCheck(eventStore);
             return eventStore;
         }
         catch
         {
+            tracker.FailOpen();
             eventStore.ReleaseAfterFailedCreation();
             throw;
+        }
+    }
+
+    async Task DiscoverConnectAndRegister(EventStore eventStore)
+    {
+        if (Options.AutoDiscoverAndRegister)
+        {
+            await eventStore.DiscoverAll();
+        }
+
+        ReportServerlessStartup(eventStore);
+        await _connection.Connect();
+        if (Options.AutoDiscoverAndRegister && _connection.Lifecycle.IsConnected && !eventStore.Registration.HasRun)
+        {
+            // Only a connected transport can register; the first connect may still be waiting on its watchdog.
+            // Connect may have reused an already-connected transport without firing the new store's callback.
+            await eventStore.RegisterAll();
+        }
+        else if (!Options.AutoDiscoverAndRegister)
+        {
+            await eventStore.AwaitManualStartupRegistration();
         }
     }
 
@@ -571,8 +637,18 @@ public class ChronicleClient : IChronicleClient, IDisposable
     /// </remarks>
     IEnumerable<IEventStore> CreatedEventStores() =>
         _eventStores.Values
-            .Where(_ => _.IsValueCreated && _.Value.IsCompletedSuccessfully)
-            .Select(_ => _.Value.Result);
+            .Select(_ => _.Open)
+            .Where(_ => _ is { IsValueCreated: true } && _.Value.IsCompletedSuccessfully)
+            .Select(_ => _!.Value.Result);
+
+    sealed class EventStoreEntry(EventStoreStartupTracker? tracker, Lazy<Task<IEventStore>>? open)
+    {
+        internal static EventStoreEntry Failed { get; } = new(null, null);
+
+        internal EventStoreStartupTracker? Tracker { get; } = tracker;
+
+        internal Lazy<Task<IEventStore>>? Open { get; } = open;
+    }
 
     record EventStoreKey(EventStoreName Name, EventStoreNamespaceName Namespace, RegistrationMode RegistrationMode);
 }

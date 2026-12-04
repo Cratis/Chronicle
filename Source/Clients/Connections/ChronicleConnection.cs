@@ -48,6 +48,10 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// </summary>
     internal const int ResolutionFailuresBeforeError = 10;
 
+    const long NoAttempt = -1;
+
+    static readonly TimeSpan _startGracePeriod = TimeSpan.FromMilliseconds(100);
+
     readonly ChronicleConnectionString _connectionString;
     readonly int _connectTimeout;
     readonly int? _maxReceiveMessageSize;
@@ -65,9 +69,10 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     readonly bool _skipKeepAlive;
     readonly IChronicleServerAddressResolver _serverAddressResolver;
     readonly ILoadBalancerStrategy _loadBalancerStrategy;
-    readonly SemaphoreSlim _connectLock = new(1, 1);
     readonly ConnectionWatchdog _watchDog;
+    readonly SessionResetPolicy _sessionResetPolicy;
     readonly TimeProvider _timeProvider;
+    SemaphoreSlim _connectLock = new(1, 1);
     ChronicleServerAddress? _currentServerAddress;
     GrpcChannel? _channel;
     IConnectionService? _connectionService;
@@ -80,6 +85,10 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     int _consecutiveResolutionFailures;
     int _kernelStatus;
     bool _hasEverConnected;
+    volatile string _attemptPhase = "idle";
+    volatile string? _attemptEndpoint;
+    volatile bool _runningConnectedHandlers;
+    long _attemptStarted = NoAttempt;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ChronicleConnection"/> class.
@@ -176,6 +185,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <param name="loadBalancerStrategy">Optional <see cref="ILoadBalancerStrategy"/> for selecting among multiple servers.</param>
     /// <param name="timeProvider">Optional <see cref="TimeProvider"/> used to time the back-off after a failed connect.</param>
     /// <param name="certificateAuthorities">Certificate authorities the server certificate must chain to when validation is enabled; <see langword="null"/> uses the system trust store.</param>
+    /// <param name="sessionResetOptions">Options for observer-reported session resets.</param>
+    /// <param name="maximumRefusalGap">Maximum gap between reports that count toward the same lasting refusal.</param>
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
     internal ChronicleConnection(
         ChronicleConnectionString connectionString,
@@ -197,7 +208,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         IChronicleServerAddressResolver? serverAddressResolver,
         ILoadBalancerStrategy? loadBalancerStrategy,
         TimeProvider? timeProvider,
-        X509Certificate2Collection? certificateAuthorities)
+        X509Certificate2Collection? certificateAuthorities,
+        SessionResetOptions? sessionResetOptions = null,
+        TimeSpan? maximumRefusalGap = null)
     {
         EnsureClientCredentialsUseTls(connectionString);
 
@@ -233,7 +246,21 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             Reconnect,
             loggerFactory.CreateLogger<ConnectionWatchdog>(),
             cancellationToken,
-            _timeProvider);
+            _timeProvider)
+        {
+            DiagnosticContext = DescribeAttempt
+        };
+
+        _sessionResetPolicy = new(
+            sessionResetOptions ?? new(),
+            maximumRefusalGap ?? SessionResetPolicy.DefaultMaximumRefusalGap,
+            _timeProvider,
+            Random.Shared.NextDouble,
+            tasks,
+            () => Lifecycle.ConnectionId,
+            RequestReconnect,
+            _logger,
+            _cancellationToken);
 
         _cancellationToken.Register(() =>
         {
@@ -288,15 +315,39 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     internal TimeSpan EndpointHandshakeTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Gets the longest a connect attempt holds the connect lock while the connected handlers run. Registration of the
+    /// artifacts is a connected handler and can legitimately take long against a busy kernel, but it must not pin the
+    /// lock for as long as it takes: past this the lock is released and the handlers carry on in the background.
+    /// </summary>
+    internal TimeSpan ConnectedHandlersTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// Gets how the connection service for a server is created. Specs replace this to fake the keep-alive stream per server.
     /// </summary>
     internal Func<ChronicleServerAddress, CallInvoker, IConnectionService>? ConnectionServiceFactory { get; init; }
+
+    /// <summary>
+    /// Gets how the HTTP handler of each new channel is wrapped. Specs replace this to observe which transport a channel owns and when it is disposed.
+    /// </summary>
+    internal Func<SocketsHttpHandler, HttpMessageHandler>? HttpHandlerWrapper { get; init; }
+
+    /// <summary>
+    /// Gets whether there is a connection to use: the lifecycle is connected, or this attempt has the services of
+    /// its channel and is running the connected handlers.
+    /// </summary>
+    /// <remarks>
+    /// The handlers register artifacts and so need the services. The lifecycle is flagged connected before they run for
+    /// that reason, but a dropped session flags it disconnected again while they are still running, and a handler
+    /// that then asked for the services waited for the connect lock held by the very attempt that is waiting for the
+    /// handler. The attempt's own services are usable meanwhile, so they are handed out instead of waiting.
+    /// </remarks>
+    bool IsEstablished => Lifecycle.IsConnected || (_runningConnectedHandlers && _servicesMatchCurrentChannel);
 
     /// <inheritdoc/>
     public async ValueTask<IServices> GetServices(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!Lifecycle.IsConnected)
+        if (!IsEstablished)
         {
             await Connect().WaitAsync(cancellationToken);
             EnsureServicesMatchCurrentChannel();
@@ -334,6 +385,12 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     /// <inheritdoc/>
     public void RequestReconnect() => _watchDog.RequestReconnect();
+
+    /// <inheritdoc/>
+    public void ReportRefusal(ConnectionId connectionId) => _sessionResetPolicy.ReportRefusal(connectionId);
+
+    /// <inheritdoc/>
+    public void ReportSessionLost(ConnectionId connectionId) => _sessionResetPolicy.ReportSessionLost(connectionId);
 
     /// <summary>
     /// Decides how reactors and reducers observe: over one multiplexed stream when it is enabled and the kernel advertises it,
@@ -452,6 +509,26 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         _logger.CompatibilityCheckPassed(ChronicleClientIdentity.Version, ChronicleClientIdentity.ProtocolVersion, response.ServerVersion, response.ServerProtocolVersion);
     }
 
+    /// <summary>
+    /// Gives work that was just moved off this thread a moment, in real time, to get going before the attempt's own clock is watched.
+    /// </summary>
+    /// <param name="started">The work that was started.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The attempt budget is measured by the time provider, but moving work to the thread pool takes real time that must not count against it.
+    /// </remarks>
+    static async Task AllowToStart(Task started)
+    {
+        if (started.IsCompleted)
+        {
+            return;
+        }
+
+        using var grace = new CancellationTokenSource();
+        await Task.WhenAny(started, Task.Delay(_startGracePeriod, TimeProvider.System, grace.Token));
+        await grace.CancelAsync();
+    }
+
     static void EnsureClientCredentialsUseTls(ChronicleConnectionString connectionString)
     {
         if (connectionString.DisableTls && connectionString.AuthenticationMode == AuthenticationMode.ClientCredentials)
@@ -462,7 +539,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     async Task Connect(bool respectFailureBackoff)
     {
-        if (Lifecycle.IsConnected)
+        if (IsEstablished)
         {
             return;
         }
@@ -473,15 +550,18 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
 
         var connectTimeout = TimeSpan.FromSeconds(_connectTimeout);
-        if (!await _connectLock.WaitAsync(connectTimeout, _cancellationToken))
+        var gate = _connectLock;
+        if (!await gate.WaitAsync(connectTimeout, _cancellationToken))
         {
             RecordConnectFailure();
-            throw new ConnectionTimedOut();
+            _logger.WaitingForConnectAttemptTimedOut(DescribeAttempt(), _connectTimeout);
+            AbandonConnectAttemptIfStuck();
+            throw new ConnectionTimedOut(DescribeCurrentEndpoint(), _connectTimeout);
         }
 
         try
         {
-            if (Lifecycle.IsConnected)
+            if (IsEstablished)
             {
                 return;
             }
@@ -493,6 +573,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 ThrowIfWithinConnectFailureBackoff();
             }
 
+            Interlocked.Exchange(ref _attemptStarted, _timeProvider.GetTimestamp());
             await ConnectInternal();
             _lastConnectFailure = null;
         }
@@ -503,7 +584,83 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
         finally
         {
-            _connectLock.Release();
+            // An abandoned attempt belongs to a lock nobody waits on any more; it must not clear the new attempt's clock.
+            if (ReferenceEquals(_connectLock, gate))
+            {
+                Interlocked.Exchange(ref _attemptStarted, NoAttempt);
+            }
+
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Abandons the connect attempt in progress when it has held the connect lock for longer than any step of it is allowed to take.
+    /// </summary>
+    /// <remarks>
+    /// Every step of an attempt is bounded, so an attempt past that bound is hung on something that will not come back.
+    /// Left alone it starves every later attempt, including the watchdog's, for as long as the process lives. The lock
+    /// is replaced rather than waited for, so the next attempt starts clean; the hung attempt keeps its old lock and
+    /// whatever it was waiting on, and its channel is torn down so it fails if it ever wakes up.
+    /// </remarks>
+    void AbandonConnectAttemptIfStuck()
+    {
+        var started = Interlocked.Read(ref _attemptStarted);
+        if (started == NoAttempt)
+        {
+            return;
+        }
+
+        var elapsed = _timeProvider.GetElapsedTime(started);
+        if (elapsed < TimeSpan.FromSeconds(_connectTimeout * 2) + ConnectedHandlersTimeout)
+        {
+            return;
+        }
+
+        var stuck = _connectLock;
+        if (!ReferenceEquals(Interlocked.CompareExchange(ref _connectLock, new SemaphoreSlim(1, 1), stuck), stuck))
+        {
+            return;
+        }
+
+        _logger.AbandonedStuckConnectAttempt(DescribeAttempt(), (int)elapsed.TotalSeconds);
+        Interlocked.Exchange(ref _attemptStarted, NoAttempt);
+        _runningConnectedHandlers = false;
+        _lastConnectFailure = null;
+        DisposeCurrentAttempt();
+    }
+
+    /// <summary>
+    /// Runs the connected handlers without letting them hold the connect lock for longer than <see cref="ConnectedHandlersTimeout"/>.
+    /// </summary>
+    /// <returns>Awaitable task. It faults when a handler failed within the time allowed.</returns>
+    async Task RunConnectedHandlers()
+    {
+        _attemptPhase = "running connected handlers";
+        _runningConnectedHandlers = true;
+        try
+        {
+            var handlers = ExecutionContextDetached.Start(() => Task.Run(Lifecycle.Connected));
+
+            // Measured by the system clock, like the start grace period: it is a guard against a hang, not part of the
+            // connect budget, and a handler is free to fail with a timeout of its own, which must reach the caller as it is.
+            using var patience = new CancellationTokenSource();
+            var finished = await Task.WhenAny(handlers, Task.Delay(ConnectedHandlersTimeout, TimeProvider.System, patience.Token));
+            await patience.CancelAsync();
+            if (ReferenceEquals(finished, handlers))
+            {
+                await handlers;
+                return;
+            }
+
+            _logger.ConnectedHandlersStillRunning(DescribeAttempt(), (int)ConnectedHandlersTimeout.TotalSeconds);
+
+            // They keep running and the lifecycle logs each handler's failure, so a late one is only observed here.
+            _ = handlers.ContinueWith(static task => task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+        finally
+        {
+            _runningConnectedHandlers = false;
         }
     }
 
@@ -557,6 +714,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     async Task ConnectInternal()
     {
         _logger.Connecting(_connectionString.Redacted);
+        _attemptEndpoint = null;
+        _attemptPhase = "resolving servers";
         DisposeCurrentAttempt();
 
         var untried = await ResolveCandidates();
@@ -610,11 +769,11 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     {
         try
         {
-            List<ChronicleServerAddress> candidates = [.. await _serverAddressResolver.Resolve(_connectionString)];
+            List<ChronicleServerAddress> candidates = [.. await BoundByConnectTimeout(() => _serverAddressResolver.Resolve(_connectionString))];
             Interlocked.Exchange(ref _consecutiveResolutionFailures, 0);
             return candidates;
         }
-        catch (Exception ex) when (!_skipKeepAlive && ex is NoSrvRecordsFound or DnsResponseException or SocketException)
+        catch (Exception ex) when (!_skipKeepAlive && ex is NoSrvRecordsFound or DnsResponseException or SocketException or ConnectionTimedOut)
         {
             var failures = Interlocked.Increment(ref _consecutiveResolutionFailures);
             if (failures == ResolutionFailuresBeforeError)
@@ -703,7 +862,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
         }
 
-        var next = await _loadBalancerStrategy.Next(pool);
+        _attemptPhase = "selecting a server";
+        var next = await BoundByConnectTimeout(() => _loadBalancerStrategy.Next(pool));
         if (!untried.Remove(next))
         {
             untried.Clear();
@@ -722,6 +882,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     {
         var attemptStarted = _timeProvider.GetTimestamp();
         _currentServerAddress = address;
+        _attemptEndpoint = DescribeEndpoint(address);
+        _attemptPhase = "creating the channel";
+        _logger.AttemptingEndpoint(_attemptEndpoint);
         _channel = CreateGrpcChannel(address);
         var clientFactory = new InProcessAwareGrpcClientProxiesClientFactory();
         var callInvoker = _channel
@@ -733,9 +896,14 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         {
             try
             {
+                _attemptPhase = "checking compatibility";
                 var compatibilityBudget = budget - _timeProvider.GetElapsedTime(attemptStarted);
-                await CheckCompatibility(CreateConnectionService(address, callInvoker, clientFactory))
-                    .WaitAsync(compatibilityBudget > TimeSpan.Zero ? compatibilityBudget : TimeSpan.Zero, _timeProvider);
+
+                // Run off this thread: a token provider that blocks while the call starts would otherwise block before
+                // the wait below ever got a task to bound, and the connect lock would never be released.
+                var check = Task.Run(() => CheckCompatibility(CreateConnectionService(address, callInvoker, clientFactory)));
+                await AllowToStart(check);
+                await check.WaitAsync(compatibilityBudget > TimeSpan.Zero ? compatibilityBudget : TimeSpan.Zero, _timeProvider);
             }
             catch (TimeoutException)
             {
@@ -751,7 +919,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         {
             _logger.Connected();
             _hasEverConnected = true;
-            await ExecutionContextDetached.Start(() => Task.Run(Lifecycle.Connected));
+            await RunConnectedHandlers();
             return true;
         }
 
@@ -804,6 +972,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             callInvoker.CreateGrpcService<IEventSources>(clientFactory))
         {
             Administrators = callInvoker.CreateGrpcService<Contracts.Security.IAdministrators>(clientFactory),
+            ConstraintIndexes = callInvoker.CreateGrpcService<Contracts.Events.Constraints.Operator.IConstraintIndexes>(clientFactory),
             Occurrences = callInvoker.CreateGrpcService<Contracts.Occurrences.IOccurrences>(clientFactory),
             Imports = callInvoker.CreateGrpcService<Contracts.Imports.IImports>(clientFactory),
             Federation = callInvoker.CreateGrpcService<Contracts.Federation.IFederation>(clientFactory)
@@ -812,12 +981,13 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     async Task<bool> AwaitHandshake(ChronicleServerAddress address, CallInvoker callInvoker, InProcessAwareGrpcClientProxiesClientFactory clientFactory, TimeSpan budget)
     {
+        _attemptPhase = "awaiting the handshake";
         _connectionService = CreateConnectionService(address, callInvoker, clientFactory);
         _watchDog.NotifyKeepAlive();
         var handshake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _connectTcs = handshake;
 
-        await ExecutionContextDetached.Start(() => Task.Run(() => _keepAliveSubscription = _connectionService.Connect(
+        var subscribing = ExecutionContextDetached.Start(() => Task.Run(() => SubscribeToKeepAlive(handshake, address, _connectionService.Connect(
             new()
             {
                 ConnectionId = Lifecycle.ConnectionId,
@@ -827,14 +997,13 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 ProcessPath = ClientProcess.Path,
                 MachineName = ClientProcess.MachineName,
                 ClientType = ChronicleClientIdentity.Type,
-            }).Subscribe(
-                keepAlive => HandleConnection(handshake, keepAlive),
-                error => HandleStreamEnded(handshake, address, error),
-                () => HandleStreamEnded(handshake, address, null))));
+            }))));
 
         try
         {
-            await handshake.Task.WaitAsync(budget, _timeProvider);
+            // Starting the call can block in the token provider, so it is bounded by the same budget as the handshake.
+            await AllowToStart(subscribing);
+            await Task.WhenAll(subscribing, handshake.Task).WaitAsync(budget, _timeProvider);
         }
         catch (Exception ex) when (ex is TimeoutException or ConnectionUnavailable or RpcException)
         {
@@ -846,7 +1015,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         _hasEverConnected = true;
         try
         {
-            await ExecutionContextDetached.Start(() => Task.Run(Lifecycle.Connected));
+            await RunConnectedHandlers();
         }
         catch
         {
@@ -920,7 +1089,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     void ConnectIfNotConnected()
     {
-        if (!Lifecycle.IsConnected)
+        if (!IsEstablished)
         {
             Connect().GetAwaiter().GetResult();
             EnsureServicesMatchCurrentChannel();
@@ -973,7 +1142,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 address,
                 new GrpcChannelOptions
                 {
-                    HttpHandler = httpHandler,
+                    HttpHandler = HttpHandlerWrapper?.Invoke(httpHandler) ?? httpHandler,
+                    DisposeHttpClient = true,
                     MaxReceiveMessageSize = _maxReceiveMessageSize,
                     MaxSendMessageSize = _maxSendMessageSize,
                     ServiceConfig = new ServiceConfig
@@ -996,7 +1166,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                     }
                 });
 
-            _logger.ChannelCreated(_connectionString.Redacted);
+            _logger.ChannelCreated(DescribeEndpoint(serverAddress));
             return channel;
         }
         catch
@@ -1026,6 +1196,64 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         {
             _logger.KernelIsBusy(status);
         }
+    }
+
+    /// <summary>
+    /// Describes what the current connect attempt is doing, for diagnostics. Never drives behavior.
+    /// </summary>
+    /// <returns>The safe description: the endpoint being attempted, if any, and the phase.</returns>
+    string DescribeAttempt() =>
+        _attemptEndpoint is null
+            ? $"no endpoint attempted yet, phase: {_attemptPhase}"
+            : $"endpoint: {_attemptEndpoint}, phase: {_attemptPhase}";
+
+    /// <summary>
+    /// Runs an operation of the connect attempt that has no deadline of its own under the connect timeout.
+    /// </summary>
+    /// <typeparam name="T">The type of result.</typeparam>
+    /// <param name="operation">The operation to run.</param>
+    /// <returns>The result.</returns>
+    /// <exception cref="ConnectionTimedOut">Thrown when it did not complete within the connect timeout.</exception>
+    /// <remarks>
+    /// An attempt holds the connect lock for as long as it runs, so a resolver or load balancer that never completes
+    /// would starve every later attempt. An operation that has already completed costs no timer. It is abandoned, not cancelled, when it runs out of time.
+    /// </remarks>
+    async Task<T> BoundByConnectTimeout<T>(Func<Task<T>> operation)
+    {
+        try
+        {
+            var running = operation();
+            if (running.IsCompleted)
+            {
+                return await running;
+            }
+
+            return await running.WaitAsync(TimeSpan.FromSeconds(_connectTimeout), _timeProvider, _cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            throw new ConnectionTimedOut(_connectionString.Redacted, _connectTimeout);
+        }
+    }
+
+    IDisposable SubscribeToKeepAlive(TaskCompletionSource handshake, ChronicleServerAddress address, IObservable<ConnectionKeepAlive> stream)
+    {
+        var subscription = stream.Subscribe(
+            keepAlive => HandleConnection(handshake, keepAlive),
+            error => HandleStreamEnded(handshake, address, error),
+            () => HandleStreamEnded(handshake, address, null));
+
+        // Starting the call can outlive the attempt that began it; a replaced attempt must not keep its stream.
+        if (ReferenceEquals(_connectTcs, handshake))
+        {
+            _keepAliveSubscription = subscription;
+        }
+        else
+        {
+            subscription.Dispose();
+        }
+
+        return subscription;
     }
 
     void HandleConnection(TaskCompletionSource handshake, ConnectionKeepAlive keepAlive)
@@ -1077,13 +1305,21 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     async Task OnSessionDropped()
     {
-        if (_connectTcs?.Task.IsCompletedSuccessfully == true)
+        var droppedId = Lifecycle.ConnectionId;
+        try
         {
-            // The session went silent rather than ending, so the stream never reports it: remember the node here
-            // so the next connect tries the others first.
-            _lastDroppedAddress = _currentServerAddress;
-            _logger.Disconnected();
-            await Lifecycle.Disconnected();
+            if (_connectTcs?.Task.IsCompletedSuccessfully == true)
+            {
+                // The session went silent rather than ending, so the stream never reports it: remember the node here
+                // so the next connect tries the others first.
+                _lastDroppedAddress = _currentServerAddress;
+                _logger.Disconnected();
+                await Lifecycle.Disconnected();
+            }
+        }
+        finally
+        {
+            _sessionResetPolicy.SessionDropped(droppedId);
         }
     }
 }

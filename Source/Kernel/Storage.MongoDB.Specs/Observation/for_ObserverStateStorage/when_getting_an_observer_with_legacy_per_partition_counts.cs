@@ -49,6 +49,8 @@ public class when_getting_an_observer_with_legacy_per_partition_counts(MongoDBFi
             .Returns(_database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers));
         _namespaceDatabase.GetCollection<ObserverPartitionCounts>(WellKnownCollectionNames.ObserverHandledCounts)
             .Returns(_database.GetCollection<ObserverPartitionCounts>(WellKnownCollectionNames.ObserverHandledCounts));
+        _namespaceDatabase.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions)
+            .Returns(_database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions));
 
         _storage = new ObserverStateStorage(_namespaceDatabase);
         _handledCounts = new ObserverHandledCountsStorage(_namespaceDatabase);

@@ -388,19 +388,22 @@ public partial class Observer
 
     async Task<bool> CheckNextSequenceNumber()
     {
-        if (IsQuarantined || !_subscription.IsSubscribed || State.RunningState != ObserverRunningState.Active)
+        if (FindLagIneligibility() is { } ineligible)
         {
+            RecordLagIneligibility(ineligible);
             return false;
         }
 
         if (!State.NextEventSequenceNumber.IsActualValue)
         {
+            RecordLagIneligibility(ObserverLagCause.UnknownState);
             return false;
         }
 
         var tailSequenceNumber = await GetTailForWatchdog();
         if (!tailSequenceNumber.IsActualValue)
         {
+            RecordLagTailUnavailable();
             return false;
         }
 
@@ -415,10 +418,14 @@ public partial class Observer
                 State = State with { TailEventSequenceNumber = tailSequenceNumber };
                 await WriteStateAsync();
             }
+
+            RecordLagReading(tailSequenceNumber, ObserverLagRelevance.None);
             return false;
         }
 
-        if (!await CheckForRelevantEvents(tailSequenceNumber))
+        var relevance = await CheckForRelevantEvents(tailSequenceNumber);
+        RecordLagReading(tailSequenceNumber, relevance);
+        if (relevance.Kind != ObserverLagRelevanceKind.Pending)
         {
             return false;
         }
@@ -432,31 +439,41 @@ public partial class Observer
         return true;
     }
 
-    async Task<bool> CheckForRelevantEvents(EventSequenceNumber tailSequenceNumber)
+    async Task<ObserverLagRelevance> CheckForRelevantEvents(EventSequenceNumber tailSequenceNumber)
     {
-        var nextEventResult = await _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(
-            State.NextEventSequenceNumber,
-            _subscription.EventTypes.ToList());
+        var cursor = State.NextEventSequenceNumber;
+        var subscription = _subscription;
+        var nextEventResult = await _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(cursor, subscription.EventTypes.ToList());
+
+        // An interleaving catch-up can move the cursor or replace the subscription while the probe is in flight.
+        if (ProbeContextChanged(cursor, subscription))
+        {
+            return ObserverLagRelevance.Unknown;
+        }
 
         if (nextEventResult.TryGetError(out var error) && error != GetSequenceNumberError.NotFound)
         {
             logger.WatchdogNextEventLookupFailed(State.NextEventSequenceNumber, error);
-            return false;
+            return ObserverLagRelevance.Unknown;
         }
 
-        var hasRelevantEvent = nextEventResult.Match(num => num.IsActualValue, _ => false);
-        if (!hasRelevantEvent)
+        var relevantPosition = nextEventResult.Match(num => num, _ => EventSequenceNumber.Unavailable);
+        if (!relevantPosition.IsActualValue)
         {
-            logger.WatchdogFastForwardingNextEventSequenceNumber(State.NextEventSequenceNumber, tailSequenceNumber);
-            State = State with
-            {
-                NextEventSequenceNumber = tailSequenceNumber.Next(),
-                TailEventSequenceNumber = tailSequenceNumber
-            };
-            await WriteStateAsync();
-            return false;
+            await FastForwardWatchdogCursor(tailSequenceNumber);
+            return ObserverLagRelevance.None;
         }
 
-        return true;
+        return ObserverLagRelevance.Pending(relevantPosition);
+    }
+
+    bool ProbeContextChanged(EventSequenceNumber cursor, ObserverSubscription subscription) =>
+        State.NextEventSequenceNumber != cursor || !ReferenceEquals(_subscription, subscription);
+
+    Task FastForwardWatchdogCursor(EventSequenceNumber tail)
+    {
+        logger.WatchdogFastForwardingNextEventSequenceNumber(State.NextEventSequenceNumber, tail);
+        State = State with { NextEventSequenceNumber = tail.Next(), TailEventSequenceNumber = tail };
+        return WriteStateAsync();
     }
 }

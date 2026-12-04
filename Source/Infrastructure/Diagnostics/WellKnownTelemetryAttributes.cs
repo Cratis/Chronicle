@@ -47,6 +47,9 @@ public static class WellKnownTelemetryAttributes
     /// <summary>The type of the observer.</summary>
     public const string ObserverType = "cratis.observer.type";
 
+    /// <summary>The outcome of a call to an observer subscriber.</summary>
+    public const string ObserverSubscriberCallOutcome = "cratis.chronicle.observer.subscriber_call.outcome";
+
     /// <summary>Whether the operation is part of a replay.</summary>
     public const string Replay = "cratis.replay";
 
@@ -79,6 +82,12 @@ public static class WellKnownTelemetryAttributes
 
     /// <summary>Why a catch-up was deferred: the observer has no connected client, or too many catch-up jobs are running.</summary>
     public const string ObserverCatchUpDeferralReason = "cratis.chronicle.observer.catch_up_deferral_reason";
+
+    /// <summary>The trigger for an observer state snapshot save.</summary>
+    public const string ObserverStateWriteCause = "cratis.chronicle.observer.state_write_cause";
+
+    /// <summary>The kind of direct update to MongoDB observer state.</summary>
+    public const string ObserverStateWriteKind = "cratis.chronicle.observer.state_write_kind";
 
     /// <summary>The kind of claim divergence.</summary>
     public const string ObserverClaimDivergence = "cratis.chronicle.observer.claim_divergence";
@@ -118,4 +127,16 @@ public static class WellKnownTelemetryAttributes
 
     /// <summary>The name of the grain interface calls are made to.</summary>
     public const string GrainType = "cratis.chronicle.grain.type";
+
+    /// <summary>The name of a completed startup phase.</summary>
+    public const string StartupPhase = "cratis.chronicle.startup.phase";
+
+    /// <summary>The outcome of a background startup unit.</summary>
+    public const string StartupBackgroundOutcome = "cratis.chronicle.startup.background.outcome";
+
+    /// <summary>The kernel build version, without build metadata.</summary>
+    public const string BuildVersion = "cratis.chronicle.build.version";
+
+    /// <summary>The commit stamped on the kernel build.</summary>
+    public const string BuildCommit = "cratis.chronicle.build.commit";
 }

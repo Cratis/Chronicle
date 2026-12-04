@@ -10,42 +10,11 @@ paths:
 <!-- Copyright (c) Cratis. All rights reserved. -->
 <!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
 
-# Elixir Conventions
+# Elixir conventions
 
-Use Elixir and OTP idioms, not translated C# or JVM shapes. These conventions
-are grounded in `Cratis/Chronicle.Elixir v3.13.0` (`Source/chronicle/mix.exs`,
-`.formatter.exs`, and `lib/chronicle/`). Client-specific APIs belong in the
-**cratis-chronicle-client-elixir** skill.
+Use the project's `mix.exs` and `.formatter.exs`. Run `mix compile --warnings-as-errors`, `mix test` and `mix format --check-formatted` for affected projects. Do not assume the Chronicle dependency exports no-paren formatter rules.
 
-## Build and format
-
-- For Chronicle 3.13.x use Elixir 1.18 or later (`~> 1.18`).
-- Run `mix compile --warnings-as-errors`, `mix test`, and
-  `mix format --check-formatted` with the project's formatter inputs.
-- Use two-space indentation and let `mix format` own layout.
-- Chronicle exports no `locals_without_parens` formatter configuration. Accept
-  parentheses around its DSL calls; do not assume `import_deps` supplies them.
-
-## Code shape
-
-- PascalCase module names; snake_case functions, variables and struct fields.
-- Use structs for event/read-model data and pattern-matching clauses for
-  dispatch. Schema-bearing structs need typed defaults; `nil` is not a type
-  declaration and registers as string in this client.
-- Preserve tagged results such as `:ok`, `{:ok, value}`, and `{:error, reason}`.
-  Handle expected remote failures explicitly rather than using a success-only
-  match in a long-lived process.
-- Put long-lived processes under the application's supervision tree. Wait for
-  actual client readiness, not merely a successful supervisor start.
-- Process-local context is not inherited by `Task` processes; pass required
-  context explicitly at that boundary.
-- Document public APIs with `@moduledoc`, `@doc`, and `@spec`; use `Logger` for
-  operational logging and keep credentials out of messages and crash reports.
-- Use American English in identifiers, comments and documentation.
-
-Every `.ex` and `.exs` source file starts with:
-
-```elixir
-# Copyright (c) Cratis. All rights reserved.
-# Licensed under the MIT license. See LICENSE file in the project root for full license information.
-```
+- Use OTP supervision for long-lived processes and consequential async work; await actual readiness. Pass process-local context explicitly to tasks.
+- Keep domain values in structs and use named tagged results for expected outcomes. Do not hide missing required input with defaults or broadly rescue failures. Map untrusted strings to a bounded set; never create atoms from input.
+- Keep slices cohesive, use American English, and apply repository copyright and public API documentation conventions. See `specs.elixir` for spec shape.
+- Choose client APIs through **cratis-chronicle-select-client** or **cratis-arc-select-backend-sdk**. Keep secrets out of persistent facts. Deliver external effects after append; execute an authorized follow-up command through the pipeline rather than deriving authority from the triggering event.

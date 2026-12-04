@@ -82,6 +82,7 @@ public partial class Observer(
 {
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly HashSet<JobId> _concludedCatchUpJobs = [];
+    ISubscriberCallTelemetry? _subscriberCallTelemetry;
 
     /// <summary>
     /// The catch-up job acquisition currently in flight, if any.
@@ -194,6 +195,15 @@ public partial class Observer(
 
     ObserverDefinition Definition => observerDefinition.State;
 
+    SubscriberCallMeasurement SubscriberCallMeasurement
+    {
+        get
+        {
+            var type = Definition.Type;
+            return new(_subscriberCallTelemetry, _observerKey.EventStore, type) { Subject = new(_observerKey, type) };
+        }
+    }
+
     /// <summary>
     /// Gets the <see cref="ObserverReaderScope"/> every job request and key index lookup of this observer carries.
     /// </summary>
@@ -211,6 +221,7 @@ public partial class Observer(
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
+        _subscriberCallTelemetry = SubscriberCallTelemetry.Resolve(ServiceProvider);
         try
         {
             await base.OnActivateAsync(cancellationToken);
@@ -262,6 +273,7 @@ public partial class Observer(
         _statePersistenceBatchInterval = config.StatePersistenceBatchInterval < 1 ? 1 : config.StatePersistenceBatchInterval;
         _writeCoalescingInterval = TimeSpan.FromSeconds(Math.Max(config.WriteCoalescingInterval, 0));
         _watchdogIntervalSeconds = config.WatchdogInterval;
+        ConfigureLagSampling(config);
         RegisterWithSupervisor(config.WatchdogInterval);
         ConfigureIdleDeactivation(config.IdleDeactivationAfter);
         ConfigureDurableSubscriptions(config.DurableSubscriptions);
@@ -338,7 +350,7 @@ public partial class Observer(
 
     /// <inheritdoc/>
     public Task<ObserverInformationSnapshot> GetInformation() =>
-        Task.FromResult(new ObserverInformationSnapshot(observerDefinition.State, State, _subscription.IsSubscribed, _runningStateChangedAt));
+        Task.FromResult(new ObserverInformationSnapshot(observerDefinition.State, State, _subscription.IsSubscribed, _runningStateChangedAt) { LagSample = CurrentLagSample() });
 
     /// <inheritdoc/>
     public Task<ObserverSubscription> GetSubscription() => Task.FromResult(_subscription);
@@ -523,7 +535,10 @@ public partial class Observer(
         PublishFailedPartitionsGauge();
         await ApplyPendingStartAtTail(storageWasReset);
         await BeginAlertLifecycle();
-        await LeaveQuarantineForSubscription();
+        if (!await LeaveEntryStrandedByFailedSetup())
+        {
+            await LeaveQuarantineForSubscription();
+        }
 
         _subscriptionSetupFailed = true;
         try
@@ -593,6 +608,7 @@ public partial class Observer(
         SupersedeRecoveryAfterQuarantine();
         var wasHeldByClient = IsHeldByClient;
         _subscription = ObserverSubscription.Unsubscribed;
+        InvalidateLagGauge();
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
         await PauseJobs();
@@ -786,6 +802,7 @@ public partial class Observer(
     {
         ResetRecoveryFlagsForEntering(state);
         _isQuarantined = state is QuarantinedObserver;
+        if (state is BaseObserverState { RunningState: not ObserverRunningState.Active }) InvalidateLagGauge();
         await _alertMutationLock.WaitAsync();
         try
         {
@@ -810,6 +827,7 @@ public partial class Observer(
         _stateTransitionInProgress = false;
         KeepWhatWasRecordedDuringTransitionHook();
         PublishRunningStateGauge();
+        await RecoverSubscriptionAfterLeaving();
         if (state is States.Replay { StartRefusal: { } refusal })
         {
             // Nothing drives this replay forward, so it settles no owed recovery; routing decides that afresh.
@@ -885,6 +903,7 @@ public partial class Observer(
     {
         try
         {
+            WithdrawLagGauge();
             if (_removed || !_observerExists)
             {
                 await base.OnDeactivateAsync(reason, cancellationToken);
@@ -1095,7 +1114,7 @@ public partial class Observer(
                 _subscriptionSetupFailed = true;
                 await TransitionTo<Disconnected>();
             }
-            else if (!automatic)
+            else if (!await LeaveEntryStrandedByFailedSetup() && !automatic)
             {
                 await LeaveQuarantineForSubscription();
             }
@@ -1134,6 +1153,7 @@ public partial class Observer(
         NotePreparationEnded();
         _catchupRecoveryAttempts = 0;
         _subscription = ObserverSubscription.Unsubscribed;
+        InvalidateLagGauge();
         ForgetDurableSubscription();
         ForgetSupersededRegistrations();
     }
@@ -1365,6 +1385,15 @@ public partial class Observer(
             return;
         }
 
+        // A subscription can finish while the preceding transition is still unsubscribing its queue.
+        // Choreography only admits nested transitions during entry, so recover after the leave completes.
+        if (_leavingState)
+        {
+            _recoverSubscriptionAfterLeaving = true;
+            return;
+        }
+
+        _recoverSubscriptionAfterLeaving = false;
         await RecoverSubscribedObserver();
     }
 

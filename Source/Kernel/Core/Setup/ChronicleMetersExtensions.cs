@@ -3,8 +3,14 @@
 
 using System.Diagnostics;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Observation;
+using Cratis.Metrics;
 using Cratis.Traces;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Orleans.Hosting;
 
@@ -21,6 +27,15 @@ public static class ChronicleMetersExtensions
     public static IServiceCollection AddChronicleMeters(this IServiceCollection services)
     {
         services.AddNamedMeter(WellKnown.MeterName);
+
+        // Self-binding can register MetricSet by type, but DI cannot call its internal constructor.
+        services.RemoveAll<MetricSet>();
+        services.AddSingleton(serviceProvider => new MetricSet(
+            serviceProvider.GetRequiredKeyedService<IMeter<ObserverStateGrainStorageProvider>>(WellKnown.MeterName).ActualMeter,
+            serviceProvider.GetRequiredService<IOptions<ChronicleOptions>>().Value.Telemetry.MetricNames));
+        services.TryAddSingleton<ISubscriberCallTelemetry>(serviceProvider => new SubscriberCallTelemetry(
+            serviceProvider.GetRequiredKeyedService<IMeter<Observer>>(WellKnown.MeterName).ActualMeter));
+        services.TryAddSingleton<StartupMetrics>();
         services.AddNamedActivitySource(WellKnown.MeterName);
 
         for (var index = services.Count - 1; index >= 0; index--)

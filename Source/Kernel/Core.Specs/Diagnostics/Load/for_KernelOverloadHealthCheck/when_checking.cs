@@ -45,7 +45,7 @@ public class when_checking : Specification
     [Fact] void should_be_healthy_when_accepting() => _accepting.Status.ShouldEqual(HealthStatus.Healthy);
     [Fact] void should_be_degraded_when_saturated() => _degraded.Status.ShouldEqual(HealthStatus.Degraded);
     [Fact] void should_say_why_when_saturated() => _degraded.Description.ShouldContain("IProjectionsManager");
-    [Fact] void should_name_the_event_store_when_saturated() => _degraded.Description.ShouldContain("the-store");
+    [Fact] void should_not_name_the_event_store_when_saturated() => Assert.DoesNotContain("the-store", _degraded.Description);
     [Fact] void should_stay_degraded_while_recovering() => _recovering.Status.ShouldEqual(HealthStatus.Degraded);
     [Fact] void should_say_that_it_is_recovering() => _recovering.Description.ShouldContain("recovering");
     [Fact] void should_be_healthy_again_once_drained() => _drained.Status.ShouldEqual(HealthStatus.Healthy);

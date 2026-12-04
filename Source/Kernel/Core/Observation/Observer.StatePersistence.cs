@@ -10,7 +10,9 @@ public partial class Observer
     readonly ObserverContinuationLifetime _continuationLifetime = new();
 
     /// <inheritdoc/>
-    protected override async Task WriteStateAsync()
+    protected override Task WriteStateAsync() => WriteStateAsync(ObserverStateWriteCause.Other);
+
+    async Task WriteStateAsync(ObserverStateWriteCause cause)
     {
         var checkpoint = _continuationLifetime.Capture();
         if (!checkpoint.IsCurrent || CannotWriteState()) return;
@@ -22,7 +24,7 @@ public partial class Observer
             if (!CanContinueStateWrite()) return;
             PrepareStateWrite();
             var revision = _alertRevision;
-            if (!await PersistStateWithOwnershipRecovery(checkpoint)) return;
+            if (!await PersistStateWithOwnershipRecovery(checkpoint, cause)) return;
             if (_runningStateChangedAtPending) await PersistRunningStateChangedAt(checkpoint);
             checkpoint.ThrowIfInvalidated();
             if (!CanContinueStateWrite()) return;
@@ -67,11 +69,11 @@ public partial class Observer
         };
     }
 
-    async Task<bool> PersistStateWithOwnershipRecovery(ObserverContinuationCheckpoint checkpoint)
+    async Task<bool> PersistStateWithOwnershipRecovery(ObserverContinuationCheckpoint checkpoint, ObserverStateWriteCause cause)
     {
         try
         {
-            await checkpoint.Await(base.WriteStateAsync);
+            await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, base.WriteStateAsync));
         }
         catch (ObserverKeyDoesNotMatchDefinition) when (checkpoint.IsCurrent)
         {
@@ -79,16 +81,16 @@ public partial class Observer
             if (!CanContinueStateWrite()) return false;
             await checkpoint.Await(() => ObserverStateStorage.ClaimOwnership(_observerId, _observerKey.EventSequenceId));
             if (!CanContinueStateWrite()) return false;
-            return await RetryStateWrite(checkpoint);
+            return await RetryStateWrite(checkpoint, cause);
         }
         return CanContinueStateWrite();
     }
 
-    async Task<bool> RetryStateWrite(ObserverContinuationCheckpoint checkpoint)
+    async Task<bool> RetryStateWrite(ObserverContinuationCheckpoint checkpoint, ObserverStateWriteCause cause)
     {
         try
         {
-            await checkpoint.Await(base.WriteStateAsync);
+            await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, base.WriteStateAsync));
         }
         catch (ObserverKeyDoesNotMatchDefinition) when (checkpoint.IsCurrent)
         {

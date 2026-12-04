@@ -51,6 +51,7 @@ namespace Orleans.Hosting;
 /// <param name="federationRegistry">Optional federation registry whose configured bindings and grants are bootstrapped at startup.</param>
 /// <param name="applicationLifetime">Optional host lifetime whose stopping signal also stops the deferred background work.</param>
 /// <param name="jobRecoveryBudget">Optional budget for resuming persisted jobs before the node reports ready; defaults to 30 seconds.</param>
+/// <param name="startupMetrics">Optional observable startup metrics for this silo.</param>
 /// <remarks>
 /// Every step in <see cref="Execute"/> is a grain call that can land on a sibling silo, and every
 /// silo runs this task as it starts. A sibling that has not stabilized yet answers none of them, and
@@ -90,7 +91,8 @@ internal sealed partial class ChronicleServerStartupTask(
     Cratis.Chronicle.Security.IStoreEntitlementsCache? storeEntitlementsCache = null,
     Cratis.Chronicle.Federation.IFederationRegistry? federationRegistry = null,
     IHostApplicationLifetime? applicationLifetime = null,
-    TimeSpan? jobRecoveryBudget = null) : ILifecycleParticipant<ISiloLifecycle>
+    TimeSpan? jobRecoveryBudget = null,
+    StartupMetrics? startupMetrics = null) : ILifecycleParticipant<ISiloLifecycle>
 {
     /// <summary>
     /// How many times a step is attempted before its failure is believed.
@@ -178,9 +180,11 @@ internal sealed partial class ChronicleServerStartupTask(
         var started = _timeProvider.GetTimestamp();
         var phaseStarted = started;
 
-        void CompletePhase(string phase)
+        void CompletePhase(StartupMetrics.Phase phase)
         {
-            logger.StartupPhaseCompleted(phase, _timeProvider.GetElapsedTime(phaseStarted));
+            var phaseDuration = _timeProvider.GetElapsedTime(phaseStarted);
+            logger.StartupPhaseCompleted(StartupMetrics.GetPhaseName(phase), phaseDuration);
+            startupMetrics?.RecordPhase(phase, phaseDuration);
             phaseStarted = _timeProvider.GetTimestamp();
         }
 
@@ -192,7 +196,7 @@ internal sealed partial class ChronicleServerStartupTask(
         await RefuseMisplacedSystemData();
         await WarnAboutRetainedLegacySystemData();
         await (generationFloorAdmission ?? new GenerationFloorAdmission(storage)).Admit(cancellationToken);
-        CompletePhase("Admission");
+        CompletePhase(StartupMetrics.Phase.Admission);
 
         Task Step(string step, Func<Task> action) => RunStep(step, action, cancellationToken);
 
@@ -205,7 +209,7 @@ internal sealed partial class ChronicleServerStartupTask(
 
         // Register reactors for the system event store first, so ReactorsReactor can process EventStoreAdded/NamespaceAdded events
         await Step("DiscoverAndRegisterSystemReactors", () => reactors.DiscoverAndRegister(EventStoreName.System, EventStoreNamespaceName.Default, cancellationToken));
-        CompletePhase("SystemEventStore");
+        CompletePhase(StartupMetrics.Phase.SystemEventStore);
 
         var allEventStores = await storage.GetEventStores().WaitAsync(cancellationToken);
         var eventStoresToServe = new List<EventStoreName>();
@@ -236,10 +240,10 @@ internal sealed partial class ChronicleServerStartupTask(
             await RegisterKernelProjections(eventStore, kernelProjectionBudget.Token, cancellationToken);
         }
 
-        CompletePhase("EventStores");
+        CompletePhase(StartupMetrics.Phase.EventStores);
 
         await RecoverPersistedJobs(eventStoresToServe, cancellationToken);
-        CompletePhase("JobRecovery");
+        CompletePhase(StartupMetrics.Phase.JobRecovery);
 
         await EnsureAdministrator(cancellationToken);
         if (federationRegistry is not null)
@@ -251,9 +255,11 @@ internal sealed partial class ChronicleServerStartupTask(
 #if DEVELOPMENT
         await Step(nameof(IAuthenticationService.EnsureDefaultClientCredentials), authenticationService.EnsureDefaultClientCredentials);
 #endif
-        CompletePhase("Authentication");
+        CompletePhase(StartupMetrics.Phase.Authentication);
 
-        logger.StartupCompleted(_timeProvider.GetElapsedTime(started));
+        var duration = _timeProvider.GetElapsedTime(started);
+        logger.StartupCompleted(duration);
+        startupMetrics?.RecordCompletion(duration);
         StartDeferredWork(eventStoresToServe);
     }
 

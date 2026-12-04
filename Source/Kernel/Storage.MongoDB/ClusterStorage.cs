@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventStores;
 using Cratis.Chronicle.Storage.EventSequences.Mutations;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Reactive;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -26,6 +27,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// <param name="options">The <see cref="IOptions{ChronicleOptions}"/> instance.</param>
 /// <param name="loggerFactory">The <see cref="ILoggerFactory"/> instance.</param>
 /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
+/// <param name="createObserverStateStorage">The factory for observer state storage with telemetry, if configured.</param>
 public class ClusterStorage(
     IDatabase database,
     Json.IExpandoObjectConverter expandoObjectConverter,
@@ -33,7 +35,8 @@ public class ClusterStorage(
     Cratis.Choreography.Storage.IJobsStorage jobsStorage,
     IOptions<ChronicleOptions> options,
     ILoggerFactory loggerFactory,
-    IEventSequenceMutationDigestKeys? mutationDigestKeys = null) : IClusterStorage
+    IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
+    Func<IEventStoreNamespaceDatabase, IObserverStateStorage>? createObserverStateStorage = null) : IClusterStorage
 {
     readonly ConcurrentDictionary<string, bool> _skippedNames = new();
 
@@ -80,7 +83,8 @@ public class ClusterStorage(
         jobsStorage,
         options,
         loggerFactory,
-        mutationDigestKeys);
+        mutationDigestKeys,
+        createObserverStateStorage);
 
     /// <inheritdoc/>
     public async Task SaveEventStore(EventStoreName eventStore)

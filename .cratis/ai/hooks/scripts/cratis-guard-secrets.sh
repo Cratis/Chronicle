@@ -2,8 +2,8 @@
 # cratis-ai-managed: hooks/scripts/cratis-guard-secrets.sh
 # PreToolUse hook (Bash) — hard block on shell commands that print credentials into the transcript.
 #
-# secrets.md says a credential must never enter an agent transcript, and lists the command classes that
-# print one: full Kubernetes specs and secrets, the process environment, container inspection, secret-manager
+# The general rule (rules/general.md) says a credential must never enter an agent transcript. The command
+# classes that print one are full Kubernetes specs and secrets, the process environment, container inspection, secret-manager
 # reads and credential files. This guard is what enforces it: every simple command in the shell command is
 # found (quotes, $( ), backticks, subshells, pipelines, here-documents, `bash -c`, `eval`, `kubectl exec ... --`
 # and `docker exec`, and the wrappers sudo/env/timeout/xargs/rtk are looked through) and classified. A command
@@ -16,7 +16,10 @@
 # aliases, functions, script files and recursive searches without named files remain outside its text analysis.
 # Allowlisted safe shapes (each commented where it is implemented, each with specs): source-file names classified by
 # real secret patterns, a leading plain NAME=VALUE, quoted commit and pull request text, literal here-document
-# text, and link-target checks. Anything else naming a protected file is refused.
+# text for plain consumers, and link-target checks. Inline interpreter programs and executable heredocs share
+# boundary-aware protected file vocabulary. This text filter is not a sandbox: encoded paths, external scripts
+# and arbitrarily assembled names need OS-level protection. See ../README.md#inline-interpreter-policy.
+# Anything else naming a protected file is refused.
 #
 # Escape hatch for a human who authorized the read — set in the environment the agent harness was started
 # from, never inside the command (an assignment in the command is ignored):
@@ -88,6 +91,43 @@ shift
 for link_word in "$@"; do linked_targets_word "$link_word"; done
 LINKS
 
+# The simple-copy exception reads names only. Match a superset of ordinary shell globbing
+# (include hidden names and fold ASCII case), without evaluating a word as shell code.
+IFS= read -r -d '' copy_glob_program <<'COPY_GLOB' || true
+const { accessSync, constants, opendirSync } = require('node:fs');
+
+function matches(name, pattern) {
+    let n = 0, p = 0, star = -1, retry = 0;
+    while (n < name.length) {
+        if (pattern[p] === '*') { star = p++; retry = n; }
+        else if (pattern[p] === '?' || pattern[p] === name[n]) { p++; n++; }
+        else if (star !== -1) { p = star + 1; n = ++retry; }
+        else return false;
+    }
+    while (pattern[p] === '*') p++;
+    return p === pattern.length;
+}
+
+try {
+    const [cwd, ...patterns] = process.argv.slice(1);
+    accessSync(cwd, constants.R_OK | constants.X_OK);
+    const directory = opendirSync(cwd, { encoding: 'latin1' });
+    const folded = patterns.map(pattern => pattern.toLowerCase());
+    let entries = 0, count = 0;
+    for (let entry; (entry = directory.readSync()) !== null;) {
+        if (++entries > 5000 || /[^\x20-\x7e]/.test(entry.name)) process.exit(3);
+        for (const pattern of folded) {
+            if (!matches(entry.name.toLowerCase(), pattern)) continue;
+            if (++count > 200 || !/^[a-zA-Z0-9._@+=,:%-]+$/.test(entry.name) || entry.name.startsWith('-')) process.exit(3);
+        }
+    }
+    directory.closeSync();
+    console.log(`OK:${count}`);
+} catch {
+    process.exitCode = 3;
+}
+COPY_GLOB
+
 # Without a supplied working directory there are no literal links to resolve. Keep the cheap textual
 # pre-filter, but always parse bulk-reader families: even a root operand can cover mounted secrets.
 command_cwd="$(jq -r '.cwd // empty' <<<"$input")" || parser_failed
@@ -129,8 +169,8 @@ function addw(text, kind,    k) {
     for (k = 1; k <= length(text); k++) { wmask = wmask (quote_boundary ? toupper(kind) : kind); quote_boundary = 0 }
 }
 function flush_word() {
-    if (inword) { W[++nw] = word; WP[nw] = wplain; WM[nw] = wmask; WU[nw] = wunquoted }
-    word = ""; wmask = ""; inword = 0; wquoted = 0; wplain = 0; quote_boundary = 0; wunquoted = 0
+    if (inword) { W[++nw] = word; WP[nw] = wplain; WM[nw] = wmask; WU[nw] = wunquoted; WT[nw] = wtranslated }
+    word = ""; wmask = ""; inword = 0; wquoted = 0; wplain = 0; quote_boundary = 0; wunquoted = 0; wtranslated = 0
 }
 # Decodes the body of an ANSI-C string $'...' (i is just after the opening quote) into the word and returns the
 # position after the closing quote. The same decoder is in cratis-guard-store-mutations.sh (`ansi_c`).
@@ -753,11 +793,11 @@ function end_cmd(    k, m, w, j, hit, exempt, path_git, paths_only, test_filter)
             if (RLENGTH == length(w)) k++
             continue
         }
-        V[++m] = w; VM[m] = WM[k]
+        V[++m] = w; VM[m] = WM[k]; VT[m] = WT[k]
     }
     if (m > 0) { check_inputs(V, 1, m); analyze(V, 1, m) }
     nwrap = 0
-    delete W; delete WP; delete WM; delete WU; delete V; delete VM; nw = 0
+    delete W; delete WP; delete WM; delete WU; delete WT; delete V; delete VM; delete VT; nw = 0
 }
 function cmdsub(s, i, n,    start, depth, c, j) {
     complex = 1
@@ -807,15 +847,42 @@ function interpreter_hit(body,    t, k, stem, from, p, before, after, kind) {
             before = (p > 1) ? substr(t, p - 1, 1) : ""
             after = substr(t, p + length(stem), 1)
             kind = INTERP_KIND[k]
+            # Template filenames and bare properties are not protected file vocabulary. Existing argv
+            # taint checks remain independent; process.env.NAME and data.key in heredocs are not reads.
+            if (stem == ".env" && substr(t, p + length(stem)) ~ /^\.(example|sample|template|dist|defaults)([^a-z0-9_]|$)/) { from = p + 1; continue }
             if (kind == "env" && before !~ /[]a-z0-9_)]/ && after !~ /[a-z0-9_]/) return stem
             if (kind == "ext" && (after == "\"" || after == "\047" || after == "`")) return stem
-            if (kind == "name" && after !~ /[a-z0-9_]/) return stem
+            if (kind == "word" && before !~ /[a-z0-9_]/ && after !~ /[a-z0-9_]/) return stem
+            if (kind == "path" || kind ~ /^(name|suffix)$/ && after !~ /[a-z0-9_]/) return stem
             from = p + 1
         }
     }
     return ""
 }
-function read_heredocs(s, i, n,    h, e, line, cmp, body, hit) {
+function interpreter_name(b) {
+    return b ~ /^(node(js)?|deno|bun|python[0-9.]*|ruby|perl|php|lua|osascript|pwsh|powershell|dotnet|java|jshell|rscript|tclsh|julia|groovy|tsx|ts-node|bash|sh|zsh|dash|ksh)$/
+}
+# Inspect only the executable selected after shell wrappers; later script operands are data, not flags.
+# Unknown startup switches fail closed when vocabulary is present rather than guessing their arity.
+function interpreter_invocation(A, s, n, b,    k, option) {
+    if (nheredoc > 0) { hd_interp = 1; INLINE = 1 }
+    if (b ~ /^(bash|sh|zsh|dash|ksh)$/) return
+    for (k = s + 1; k <= n; k++) {
+        option = tolower(A[k])
+        if (option == "--" || b ~ /^python/ && option ~ /^-m/) return
+        if (b ~ /^node(js)?$/ && option == "--test") continue
+        if (b == "deno" && option == "eval") { INLINE = 1; return }
+        if (b ~ /^(pwsh|powershell)$/ && option ~ /^-(c|command)$/) { INLINE = 1; return }
+        if (b ~ /^python/ && option ~ /^-c/ || b == "php" && option ~ /^-r/ ||
+            b ~ /^(node(js)?|bun|ruby|perl|lua|osascript|tsx|ts-node)$/ && option ~ /^-[ep]/ ||
+            b ~ /^(node(js)?|bun|tsx|ts-node)$/ && option ~ /^--(eval|print)(=|$)/) { INLINE = 1; return }
+        if (option !~ /^-/ || option == "-") return
+        if (option ~ /^--(input-type|require|loader|import)$/ || b ~ /^(node(js)?|bun|tsx|ts-node)$/ && option == "-r") { k++; continue }
+        if (option ~ /^--(input-type|require|loader|import)=/ || option ~ /^--(no-config|no-warnings|quiet)$/) continue
+        INLINE = 1; return
+    }
+}
+function read_heredocs(s, i, n,    h, e, line, cmp, body) {
     for (h = 1; h <= nheredoc; h++) {
         body = ""
         while (i <= n) {
@@ -826,11 +893,9 @@ function read_heredocs(s, i, n,    h, e, line, cmp, body, hit) {
             if (cmp == HD[h]) break
             body = body line "\n"
         }
+        if (hd_interp && interpreter_hit(body) != "") INLINE_HIT = 1
         if (hd_shell) enqueue(body)
-        else {
-            if (!HDQ[h]) heredoc_substitutions(body)
-            if (hd_interp && (hit = interpreter_hit(body)) != "") { complex = 1; if (TAINT == "") TAINT = hit }
-        }
+        else if (!HDQ[h]) heredoc_substitutions(body)
     }
     nheredoc = 0; hd_shell = 0; hd_interp = 0
     return i
@@ -840,7 +905,7 @@ function tokenize(s,    i, n, c, c2, j, dash, delim) {
     for (i = 1; i <= ncd; i++) CWD[i] = QUEUE_DIR[qi, i]
     effective_dir = CWD[1]; cwd_depth = 0; cwd_conditional = 0; nwrap = 0
     clear_pipeline(); pipe_input = 0; filter_compound = 0
-    n = length(s); i = 1; nw = 0; word = ""; wmask = ""; inword = 0; wquoted = 0; wplain = 0; wunquoted = 0; nheredoc = 0; hd_shell = 0; hd_interp = 0; quote_boundary = 0
+    n = length(s); i = 1; nw = 0; word = ""; wmask = ""; inword = 0; wquoted = 0; wplain = 0; wunquoted = 0; wtranslated = 0; nheredoc = 0; hd_shell = 0; hd_interp = 0; quote_boundary = 0
     delete W; delete WP; delete WM
     while (i <= n) {
         c = substr(s, i, 1)
@@ -856,12 +921,16 @@ function tokenize(s,    i, n, c, c2, j, dash, delim) {
             addw(substr(s, i + 1, j - 1), "l"); quote_boundary = 1; i += j + 1; continue
         }
         if (c == "$" && substr(s, i + 1, 1) == "\047") { wquoted = 1; inword = 1; quote_boundary = 1; i = ansi_c(s, i + 2, n); quote_boundary = 1; continue }
-        if (c == "$" && substr(s, i + 1, 1) == "\"") { i++; c = "\"" }
+        if (c == "$" && substr(s, i + 1, 1) == "\"") { wtranslated = 1; i++; c = "\"" }
         if (c == "\"") {
             wquoted = 1; inword = 1; quote_boundary = 1; i++; dq_closed = 0
             while (i <= n) {
                 c = substr(s, i, 1)
-                if (c == "\\") { addw(substr(s, i + 1, 1), "l"); i += 2; continue }
+                if (c == "\\") {
+                    c2 = substr(s, i + 1, 1)
+                    if (c2 != "\n") addw(c2, "l")
+                    i += 2; continue
+                }
                 if (c == "\"") { quote_boundary = 1; dq_closed = 1; i++; break }
                 if (c == "$" && substr(s, i + 1, 1) == "(") { i = cmdsub(s, i + 2, n); addw("x", "c"); continue }
                 if (c == "`") {
@@ -1610,7 +1679,7 @@ function shell_invocation(A, s, n,    k, j, flags, c, script) {
             if (j != length(flags) || expands(A[k + 1], mask_of(A, k + 1)) || !allowed_option(A[k + 1])) config_report()
             k++; break
         }
-        if (script) { enqueue(A[k + 1]); return }
+        if (script) { INLINE = 1; enqueue(A[k + 1]); return }
     }
     if (nheredoc > 0) hd_shell = 1
 }
@@ -2067,6 +2136,84 @@ function drop_redirects(A, s, n,    k, m, w) {
     }
     return m
 }
+# A static path pattern keeps its prefix through brace expansion and globbing. No part can
+# split into an independent word. For `#` repetition, require a literal directory and a
+# literal suffix atom before the first `#`, so the repetition cannot consume the prefix.
+function anchored_copy_pattern(w, m, translated) {
+    if (translated || m !~ /^[uUdDlL]+$/ || w !~ /^[a-zA-Z0-9_.\/][][a-zA-Z0-9_.*?,\/{}#-]*$/) return 0
+    return !index(w, "#") || w ~ /^\/?([a-zA-Z0-9_.][a-zA-Z0-9_.-]*\/)+[a-zA-Z0-9_.-]+#/
+}
+# Inspect decoded words with their quote/escape masks. A glob must retain a literal first
+# character other than `-`; an empty quote or an option terminator contributes no character.
+function copy_glob_risky(w, m, translated,    k, c, mk, glob, unstable, first) {
+    first = substr(w, 1, 1)
+    unstable = translated || first == "-" || tolower(substr(m, 1, 1)) == "u" && first == "~"
+    for (k = 1; k <= length(w); k++) {
+        c = substr(w, k, 1); mk = tolower(substr(m, k, 1))
+        if (mk == "c" || c == "$" && mk != "l") unstable = 1
+        if (mk != "u") continue
+        if (c ~ /[{#]/) unstable = 1
+        # Do not dismiss an active `[` from the decoded spelling: an escaped member can
+        # look like a class opener even when the shell sees an ordinary bracket expression.
+        if (c ~ /[*?^(]/ || c == "[" || glob_negation(w, k)) {
+            glob = 1
+            if (k == 1 || c == "(" && k == 2 && tolower(substr(m, 1, 1)) == "u" && first ~ /[+!@]/) unstable = 1
+        }
+    }
+    return glob && unstable && !anchored_copy_pattern(w, m, translated)
+}
+function simple_copy_pattern(w, m) { return length(w) <= 128 && w ~ /^[*?][a-zA-Z0-9._*?-]*$/ && m ~ /^u+$/ }
+function copy_word_expands(w, m,    k) {
+    if (expands(w, m)) return 1
+    for (k = 1; k <= length(w); k++) if (tolower(substr(m, k, 1)) == "u" && substr(w, k, 1) ~ /[#^]/) return 1
+    return 0
+}
+# Keep value-free flags aligned with the copy schemas in the shell-write guard. This
+# only establishes operand roles for the metadata exception, not permission to copy.
+function copy_value_free_flag(w, b) {
+    if (b == "cp") return w ~ /^-[rRaTpfvniuLPHdl]+$/ || w ~ /^--(archive|recursive|no-target-directory|force|verbose|no-clobber|update)$/
+    return w ~ /^-[rapvniuLPHdzctgoDlq]+$/ || w ~ /^--(archive|recursive|force|verbose|update|compress|times|perms|ignore-existing|existing|dry-run|delete|delete-before|delete-during|delete-delay|delete-after|delete-excluded)$/
+}
+# Establish source roles only for a plain invocation with known option arity and a fixed destination.
+function copy_source_start(A, s, n, b,    k, w) {
+    if (s != 1 || n != nw || W[1] != b || WM[1] !~ /^u+$/ || qi != 1 || commands != 1 ||
+        filter_compound || complex || nwrap || ENVIRON["GS_GLOB_SAFE"] != "1" || ENVIRON["GS_CWD"] !~ /^\//) return 0
+    for (k = s + 1; k < n; k++) {
+        w = A[k]
+        if (expands(w, mask_of(A, k)) || VT[k]) break
+        if (w == "--") { k++; break }
+        if (!copy_value_free_flag(w, b)) break
+    }
+    return k < n ? k : 0
+}
+function copy_glob_probe(patterns,    cmd, line, result, complete, status) {
+    cmd = "NODE_OPTIONS= NODE_PATH= node -e " shell_quote(ENVIRON["GS_COPY_GLOB_PROGRAM"]) " -- " \
+        shell_quote(ENVIRON["GS_CWD"]) patterns " 2>/dev/null"
+    result = cmd | getline line
+    if (result == 1 && line ~ /^OK:[0-9][0-9]?[0-9]?$/ && substr(line, 4) + 0 <= 200) complete = (cmd | getline line) == 0
+    status = close(cmd)
+    return complete && status == 0
+}
+function copy_globs_safe(A, s, n, b,    k, w, m, start, patterns, count) {
+    for (k = s + 1; k <= n; k++) {
+        w = A[k]; m = mask_of(A, k)
+        # The tokenizer separates input operators and their targets; quoted lookalikes are arguments.
+        if (w ~ /^[0-9]*[<>]+&?-?$/ && m ~ /^u+$/) { k++; continue }
+        if (!copy_glob_risky(w, m, VT[k])) continue
+        if (!simple_copy_pattern(w, m) || VT[k]) return 0
+        if (!start) start = copy_source_start(A, s, n, b)
+        if (!start || k < start || k == n || ++count > 16) return 0
+        patterns = patterns " " shell_quote(w)
+    }
+    if (!count) return 1
+    for (k = start; k <= n; k++) {
+        w = A[k]; m = mask_of(A, k)
+        if (w ~ /^[-~]/ || w == "" || VT[k]) return 0
+        if (!copy_word_expands(w, m)) continue
+        if (k == n || !(simple_copy_pattern(w, m) || anchored_copy_pattern(w, m, VT[k]))) return 0
+    }
+    return copy_glob_probe(patterns)
+}
 function transfer_files(A, s, n, b,    k, last, options, kind, w, eq, off, ended) {
     for (k = s + 1; k <= n; k++) if (A[k] ~ /^-./) options = 1
     last = n
@@ -2103,6 +2250,8 @@ function git_content(A, s, n,    subcommand, k, w, kind, ended, pathspec) {
     }
 }
 function analyze(A, s, n,    w, b, k, names, p, config, get, show, first) {
+    # Preserve decoded evidence before search-pattern, Git-path and source/template exemptions.
+    for (k = s; k <= n; k++) if (interpreter_hit(A[k]) != "") INLINE_HIT = 1
     nrt = 0; nwrap = 0; delete REDIRECT_TOKENS; delete ROFF; first = s
     while (s <= n) {
         w = A[s]; b = base(w)
@@ -2140,7 +2289,7 @@ function analyze(A, s, n,    w, b, k, names, p, config, get, show, first) {
     }
     if (expands(A[s], mask_of(A, s))) return dyn_command(A, s, n)
     b = base(A[s])
-    if (nheredoc > 0 && b ~ /^(node|nodejs|deno|bun|python[0-9.]*|ruby|perl|php|lua|osascript|pwsh|powershell|dotnet|java|jshell|rscript|tclsh|julia|groovy|tsx|ts-node)$/) hd_interp = 1
+    if (interpreter_name(b)) interpreter_invocation(A, s, n, b)
     if (b == "cd" || b == "pushd" || b == "popd") { change_directory(A, s, n, b); return }
     check_bulk_roots(A, s, n, b)
     if (A[s] == "git") git_content(A, s, n)
@@ -2152,6 +2301,8 @@ function analyze(A, s, n,    w, b, k, names, p, config, get, show, first) {
         for (k = s + 1; k <= n; k++) if (A[k] ~ /^if=/ && (config = operand_kind(A, k, 3)) != "") report("dd reads " config, "name only a non-credential input file")
         return
     }
+    if (b ~ /^(cp|rsync)$/ && !copy_globs_safe(A, s, n, b))
+        report(b " glob can supply an option", "use literal paths or prefix the glob with ./ to retain a non-option first character")
     if (b ~ /^(cp|mv|ln|rsync|scp|tar|zip)$/) { transfer_files(A, s, n, b); return }
     if (b ~ /^(export|declare|typeset|local|readonly)$/) for (k = s + 1; k <= n; k++) if (is_assign(A[k])) set_var(A[k], mask_of(A, k))
     if (b == "bash" || b == "sh" || b == "zsh" || b == "dash" || b == "ksh") { if (pipe_input || (cwd_depth > 0 && PIPE_SCOPE[cwd_depth])) read_pending_find(); shell_invocation(A, s, n); return }
@@ -2234,18 +2385,20 @@ BEGIN {
     }
     nextension = split("pem key p12 pfx jks keystore kdbx kubeconfig env", EXT, " ")
     ndispatch = split("cat tac nl less more head tail bat batcat strings xxd od hexdump cut sort uniq base64 wc dd cp mv ln rsync scp tar zip shopt set setopt unsetopt emulate grep egrep fgrep rg ag sed awk gawk mawk nawk busybox jq yq gojq jaq kubectl oc docker podman docker-compose gh vault aws az gcloud pulumi cratis printenv export declare typeset env bash sh zsh dash ksh eval", DN, " ")
-    ninterp = split(".env|env .env.local|name .env.production|name .envrc|name id_rsa|name id_ed25519|name id_ecdsa|name id_dsa|name .netrc|name .npmrc|name .pgpass|name .pypirc|name .git-credentials|name kubeconfig|name .kube/|name .aws/|name .docker/config.json|name credentials.json|name secrets.yaml|name secrets.yml|name .pem|ext .key|ext .p12|ext .pfx|ext .jks|ext .keystore|ext .kdbx|ext", INTERP_SPEC, " ")
+    ninterp = split(".env|env .env.local|name .env.production|name .envrc|name id_rsa|name id_ed25519|name id_ecdsa|name id_dsa|name .netrc|name .npmrc|name .pgpass|name .pypirc|name .git-credentials|name kubeconfig|name .kube/|path .aws/|path .docker/|path credentials|word credential|word secrets.yaml|name secrets.yml|name /environ|name run/secrets|path .pem|suffix .key|ext .p12|ext .pfx|ext .jks|ext .keystore|ext .kdbx|ext", INTERP_SPEC, " ")
     for (i = 1; i <= ninterp; i++) { split(INTERP_SPEC[i], L, "|"); INTERP[i] = L[1]; INTERP_KIND[i] = L[2] }
     nstem = split(".env .pem .key .p12 .pfx .jks .keystore .kdbx id_rsa id_ed25519 id_ecdsa id_dsa .netrc .npmrc .pgpass .pypirc .git-credentials .kube/ kubeconfig credentials credential secrets.yaml secrets.yml .docker/ /environ run/secrets", STEM, " ")
     CMD = ENVIRON["GS_COMMAND"]
     for (pass = 1; pass <= 2; pass++) {
         delete queue; delete QUEUE_DIR; delete QUEUE_COUNT; queued = 0; qi = 0; delete seen; reports = ""
         delete CWD; ncd = 1; nwrap = 0; CWD[1] = ENVIRON["GS_CWD_FALLBACK"]; effective_dir = CWD[1]
-        nheredoc = 0; hd_shell = 0; hd_interp = 0; commands = 0; complex = 0; simple_ok = 1; TAINT = ""
+        nheredoc = 0; hd_shell = 0; hd_interp = 0; INLINE = 0; INLINE_HIT = interpreter_hit(CMD) != ""; commands = 0; complex = 0; simple_ok = 1; TAINT = ""
         enqueue(CMD)
         while (qi < queued) { qi++; tokenize(queue[qi]) }
         if (pass == 1 && bindings > 0) continue
-        if (TAINT != "" && (complex || queued != 1 || commands != 1 || !simple_ok)) {
+        if (INLINE && INLINE_HIT) {
+            report("inline interpreter programs with protected file vocabulary cannot be checked safely", "the read (Claude: Read) tool for an exact non-credential file; use find/ls to locate files first. Never read credential files or disguise the same read in a variable, encoded string or script file")
+        } else if (TAINT != "" && (complex || queued != 1 || commands != 1 || !simple_ok)) {
             other_reports = reports; reports = ""
             report("the command names a protected file (" TAINT ") and is not a single literal read", "run the read on its own with literal paths, e.g. cat .env.example; split compound commands into separate calls; do not build the name with variables, globs, loops, pipes, redirections or nested shells; for a commit message or PR body that mentions the name, write the text to a file with the file tool and pass the file")
             reports = reports other_reports
@@ -2259,7 +2412,7 @@ AWK
 # Never infer a missing hook cwd for filesystem-dependent glob decisions.
 glob_shell_safe=1
 if [[ -n "${BASH_ENV+x}" || -n "${ENV+x}" || -n "${GLOBIGNORE+x}" ]] || shopt -q dotglob || shopt -q nocaseglob; then glob_shell_safe=0; fi
-findings="$(GS_LINK_PROGRAM="$link_program" GS_COMMAND="$command_text" GS_CWD="$command_cwd" GS_CWD_FALLBACK="${command_cwd:-$PWD}" GS_GLOB_SAFE="$glob_shell_safe" LC_ALL=C awk "$awk_program" </dev/null)" || parser_failed
+findings="$(GS_LINK_PROGRAM="$link_program" GS_COPY_GLOB_PROGRAM="$copy_glob_program" GS_COMMAND="$command_text" GS_CWD="$command_cwd" GS_CWD_FALLBACK="${command_cwd:-$PWD}" GS_GLOB_SAFE="$glob_shell_safe" LC_ALL=C awk "$awk_program" </dev/null)" || parser_failed
 [ -n "$findings" ] || exit 0
 
 {
@@ -2271,7 +2424,7 @@ $findings
 EOF
     cat <<'EOF'
 
-secrets.md: a credential must never enter an agent transcript, and a transcript is saved, summarized and
+rules/general.md: a credential must never enter an agent transcript, and a transcript is saved, summarized and
 shared. Ask for the field you need (a jsonpath, custom-columns, -o name, a status field) and say which one;
 refer to a secret by name (secret/key, environment variable) in notes, briefs and messages, never by value.
 

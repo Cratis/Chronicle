@@ -30,6 +30,8 @@ public class when_checking_the_downgrade_floor(ReplicaSetMongoDBFixture fixture)
         _database.GetCollection<BsonDocument>(Arg.Any<string>()).Returns(call => database.GetCollection<BsonDocument>(call.Arg<string>()));
         _namespaceDatabase = Substitute.For<IEventStoreNamespaceDatabase>();
         _namespaceDatabase.GetObserverStateCollection().Returns(database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers));
+        _namespaceDatabase.GetCollection<Concepts.Observation.FailedPartition>(WellKnownCollectionNames.FailedPartitions)
+            .Returns(database.GetCollection<Concepts.Observation.FailedPartition>(WellKnownCollectionNames.FailedPartitions));
     }
 
     protected override IEventStoreStorage OpenStore() => new EventStoreStorage(

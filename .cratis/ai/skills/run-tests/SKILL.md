@@ -13,7 +13,7 @@ metadata:
 
 # Run .NET Tests
 
-Cratis rules in `.cratis/ai/rules/` (including `csharp.md`, `specs.csharp.md`, and `orleans.md`) and the `cratis-*` skills win where they differ. Specification authoring belongs to **cratis-specifications-csharp**; Cratis spec projects on Specifications 5 and xUnit v3 run as the built executable, not `dotnet test`; see its `references/running-specs.md` for the loop and filter flags. Projects still on xUnit v2 run on VSTest.
+Cratis rules in `.cratis/ai/rules/` (including `csharp.md`, `specs.csharp.md`, and `orleans.md`) and the `cratis-*` skills win where they differ. Specification conventions belong to the `specs.csharp` rule; Cratis spec projects on Specifications 5 and xUnit v3 run as the built executable, not `dotnet test`; see the `specs.csharp` rule. Projects still on xUnit v2 run on VSTest. For Cratis phase diagnostics, use “Diagnose slow specs” in `cratis-specifications-isolate-behavior` when that skill is installed.
 
 Return or execute the command or command sequence that matches the repository's
 project system, test platform, framework, and SDK mode.
@@ -92,7 +92,7 @@ resolved. Route identification-only requests to `platform-detection`.
 For supported Cratis xUnit v3, TUnit and native-runner suites, restore/build once
 and run each project's built executable directly, or `dotnet <TargetPath.dll>`
 when there is no apphost. Use the matching configuration/TFM and runner-specific
-filter/report flags; see [running-specs](../cratis-specifications-csharp/references/running-specs.md).
+filter/report flags; see the `specs.csharp` rule.
 Only identified VSTest projects default to `dotnet test <project> --no-build`.
 Mixed suites run per project, never solution-wide `dotnet test`. The command-mode
 forms below remain valid when the user explicitly requires dotnet-test syntax;
@@ -255,6 +255,19 @@ speculative alternative grammars.
 | Crash dump | `--blame-crash --blame-crash-dump-type mini` | `--crashdump --crashdump-type Mini` |
 | Hang timeout | `--blame-hang --blame-hang-timeout 5min --blame-hang-dump-type mini` | `--hangdump --hangdump-timeout 5min --hangdump-type Mini` |
 | Code coverage | `--collect "Code Coverage"` | `--coverage` |
+
+Always set the dump type explicitly, to `mini` or `none`. These switches turn on
+dump collection even when used alone, and the default dump type is **full**, a
+whole-process memory dump of several GB per hung run: `--blame-hang`,
+`--blame-hang-timeout`, `--blame-crash`, `--hangdump`, `--hangdump-timeout`,
+`--crashdump`. For example `--blame-hang-timeout 90s` without
+`--blame-hang-dump-type` writes a full dump. This applies to ad-hoc helper
+scripts too, not only to commands you recommend.
+
+When a script or command can produce dumps, send results to a temporary
+directory (`--results-directory "$(mktemp -d)"`) or delete `TestResults/**/*.dmp`
+after reading the stack, so dumps never accumulate in the repository tree or in
+worktrees.
 
 MTP report, dump, and coverage flags require their corresponding registered
 extensions (`TrxReport`, `CrashDump`, `HangDump`, or `CodeCoverage`). Some

@@ -1,7 +1,7 @@
 <!-- cratis-ai-managed: skills/cratis-ux-review/references/report-template.md -->
 # Report template
 
-Write the report under `.ai-work/<task>/` unless the user names a location. Keep it short enough to act on.
+Write the report under the task’s ignored scratch directory unless the user names a location. Keep it short enough to act on.
 
 ## Header
 
@@ -20,13 +20,14 @@ Write the report under `.ai-work/<task>/` unless the user names a location. Keep
 - **Impact on the task**: how this slows, misleads or blocks the user's goal.
 - **Basis**: Nielsen heuristic 5 (error prevention), or the project rule by file and heading.
 - **Recommendation**: the smallest change that uses an existing component, template or token.
-- **Acceptance**: an observable outcome in a named capture, for example "the delete dialog opens with Cancel focused and the confirm button uses the destructive variant at both viewports".
+- **Acceptance**: an observable outcome in a named capture, for example "the delete dialog shows the affected record and a visually distinct destructive action at both viewports".
 - **Confidence**: high | medium | low, with the reason when not high.
 ```
 
 Rules for findings:
 
 - One issue per finding; merge repeats across screens and list each capture.
+- If a checklist preference conflicts with a project rule, record it as severity 0 or a question for the owner, with evidence; do not file it as a defect.
 - The recommendation never introduces a new component when a prop, template or token fixes it, and never contradicts a project rule.
 - An acceptance outcome that nobody could observe in a capture is rewritten until someone could.
 
@@ -43,7 +44,7 @@ List strengths separately from findings. Do not add strengths to balance the fin
 ## UNVERIFIED
 
 ```markdown
-- **U-01**: Focus order in the create dialog. Not visible in a screenshot. Verify by tabbing through the dialog; see cratis-components-accessibility.
+- **U-01**: Focus order in the create dialog. Not visible in a screenshot. Verify by tabbing through the dialog; see `cratis-components-accessibility` in `cratis/components`.
 ```
 
 Each item names the claim and the check that would settle it. These are never defects until verified.

@@ -4,6 +4,12 @@
 
 # Docker images
 
+## Contents
+
+- Chronicle kernel
+- Consumer selection
+- Stop, restore, clean
+
 ## Chronicle kernel
 
 Use the producer's current Dockerfile as the source for build inputs. For
@@ -13,9 +19,9 @@ assets must exist before `docker build`. From the Chronicle root:
 ```bash
 # Native arm64 daemon; use linux-x64 and out/x64 for an amd64 daemon.
 dotnet publish Source/Kernel/Server/Server.csproj -c Release -r linux-arm64 \
-  -p:PublishReadyToRun=true -p:DefineConstants=DEVELOPMENT \
+  -p:PublishReadyToRun=true -p:DisableProxyGenerator=true -p:DefineConstants=DEVELOPMENT \
   -o Source/Kernel/Server/out/arm64 \
-  "-p:Version=$stamp" "-p:PackageVersion=$stamp"
+  "-p:Version=$stamp"
 cd Source/Workbench
 yarn install --immutable
 yarn build
@@ -57,10 +63,26 @@ tag without a registry push. Inspect its logs to confirm that tag was started;
 a custom pull policy may override local reuse. The image must be in the daemon
 the test process actually uses, not merely another Docker context.
 
-Chronicle Aspire hosting follows the package version for kernel image selection:
-consume the stamped Aspire package too, and ensure its selected image suffix
-exists locally. Inspect the generated resource/image configuration rather than
-assuming Studio's environment override applies to Aspire.
+For an Aspire AppHost, the default tag is `latest-development` in run mode
+and `latest` in publish mode. Installing a stamped Aspire package changes
+neither. For a local-only run, build the bundled development image, export
+`CHRONICLE_LOCAL_IMAGE_TAG="$stamp-development"`, and chain the explicit
+override onto the existing Chronicle registration in an isolated worktree:
+
+```csharp
+var localTag = Environment.GetEnvironmentVariable("CHRONICLE_LOCAL_IMAGE_TAG")
+    ?? throw new InvalidOperationException("Set CHRONICLE_LOCAL_IMAGE_TAG for this run.");
+
+builder.AddCratisChronicle().WithImageTag(localTag);
+```
+
+Keep any existing resource name and configuration. Use `-development-slim`
+only when the AppHost already supplies an external MongoDB replica set. In the
+test daemon, check `docker inspect --type container --format '{{.Config.Image}} {{.Image}}' "$container"`,
+where `container` identifies the running Chronicle container. Require the
+stamped tag and the expected local image ID (from `docker image inspect`)
+before counting the run as proof. Restore the scratch-only AppHost change and
+unset `CHRONICLE_LOCAL_IMAGE_TAG` after verification.
 
 Kotlin consumers with the kernel-image Gradle option can pass the full local tag:
 

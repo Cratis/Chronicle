@@ -22,6 +22,7 @@ using Cratis.Chronicle.Observation.Placement;
 using Cratis.Chronicle.Observation.Reactors.Clients;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Patching;
+using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
@@ -58,77 +59,14 @@ public static class ChronicleServerSiloBuilderExtensions
     /// <returns><see cref="ISiloBuilder"/> for continuation.</returns>
     public static ISiloBuilder AddChronicleToSilo(this ISiloBuilder builder, Action<IChronicleBuilder>? configure = default)
     {
-        builder.AddActivityPropagation();
-
-        // Silos of two releases share the cluster during a rolling upgrade. A grain interface that gained methods
-        // raises its [Version], and these strategies make Orleans route a call needing the newer version to a silo
-        // that has it - deactivating an older activation instead of letting it fail to decode the call - while
-        // older callers keep being served by newer activations, which still have every method they know.
-        // They are the Orleans defaults, set here because rolling upgrades depend on them: see
-        // Documentation/contributing/kernel/grain-interfaces.mdx.
-        builder.Configure<GrainVersioningOptions>(options =>
-        {
-            options.DefaultCompatibilityStrategy = nameof(BackwardCompatible);
-            options.DefaultVersionSelectorStrategy = nameof(AllCompatibleVersions);
-        });
-
-        // Off by default; enabling requires a whole-cluster restart because silos
-        // with different directory implementations cannot share a cluster.
-        builder.AddConfiguredGrainDirectory().AddIncomingGrainCallFilter<CorrelationIdIncomingCallFilter>();
-        builder.AddIncomingGrainCallFilter<SerializableFailureIncomingCallFilter>();
-        builder.AddOutgoingGrainCallFilter<CorrelationIdOutgoingCallFilter>();
-        builder.AddIncomingGrainCallFilter<UserIdentityIncomingCallFilter>();
-        builder.AddOutgoingGrainCallFilter<UserIdentityOutgoingCallFilter>();
-        builder.AddOutgoingGrainCallFilter<MixedReleaseCallDiagnostics>();
-        builder.Services.TryAddSingleton<Cratis.Chronicle.Diagnostics.Load.IKernelLoad, Cratis.Chronicle.Diagnostics.Load.KernelLoad>();
-        builder.AddIncomingGrainCallFilter<Cratis.Chronicle.Diagnostics.Load.GrainCallLoadIncomingFilter>();
-        builder.AddOutgoingGrainCallFilter<Cratis.Chronicle.Diagnostics.Load.GrainCallLoadOutgoingFilter>();
-        builder.Services.TryAddSingleton<Cratis.Execution.CorrelationIdAccessor>();
-        builder.Services.TryAddSingleton<ICorrelationIdAccessor, Cratis.Chronicle.Setup.Execution.CorrelationIdAccessor>();
-
-        builder.Services.TryAddSingleton<IEventTypes, EventTypes>();
-        builder.Services.TryAddSingleton<IJobTypes, JobTypes>();
-        builder.Services.TryAddSingleton<IJobStepThrottle, JobStepThrottle>();
-        builder.Services.TryAddSingleton<IObserverRegistrationGate, ObserverRegistrationGate>();
-        builder.Services.TryAddSingleton<ISiloDepartures, SiloDepartures>();
-        AddObserverJobAdmission(builder);
-
-        // The package's JobsManager/Job/JobStep grains and JobStepThrottle resolve Cratis.Choreography.Jobs.JobsOptions,
-        // not ChronicleOptions - this host never calls AddCratisChoreography (it wires the pieces individually), so
-        // nothing maps one to the other unless it happens here. MaxParallelSteps preserves the pre-rip-out cap:
-        // the old JobStepThrottle capped at min(Jobs.GetEffectiveMaxParallelSteps(), Observers.MaxConcurrentPartitions);
-        // the package's throttle only applies GetEffectiveMaxParallelSteps() to whatever MaxParallelSteps carries,
-        // so the cap has to be folded in here to keep the effective limit unchanged.
-        builder.Services.TryAddSingleton(sp =>
-        {
-            var chronicleOptions = sp.GetRequiredService<IOptions<ChronicleOptions>>().Value;
-            return Options.Create(new OrleansJobsOptions
-            {
-                MaxParallelSteps = Math.Min(chronicleOptions.Jobs.GetEffectiveMaxParallelSteps(), chronicleOptions.Observers.MaxConcurrentPartitions),
-                MaxActiveStepsPerJob = chronicleOptions.Jobs.GetEffectiveMaxActiveStepsPerJob(),
-                DeadJobThreshold = chronicleOptions.Jobs.DeadJobThreshold,
-                CleanupCadence = chronicleOptions.Jobs.CleanupCadence,
-                StepCheckpointBatchInterval = chronicleOptions.Jobs.StepCheckpointBatchInterval,
-                StepCheckpointFlushInterval = chronicleOptions.Jobs.StepCheckpointFlushInterval
-            });
-        });
-        builder.AddChroniclePatching();
-        AddClusterReleaseSupport(builder.Services);
-        builder.Services.TryAddSingleton<ITypeFormats, TypeFormats>();
-        builder.Services.TryAddSingleton<Cratis.Chronicle.Services.Clients.OpenConnections>();
-        builder.Services.TryAddSingleton<IExpandoObjectConverter, ExpandoObjectConverter>();
-        builder.Services.TryAddSingleton<Cratis.Chronicle.Memory.IMemoryBudget>(sp =>
-        {
-            var memory = sp.GetRequiredService<IOptions<ChronicleOptions>>().Value.Memory;
-            var meter = sp.GetRequiredKeyedService<Cratis.Metrics.IMeter<Cratis.Chronicle.Memory.MemoryBudget>>(Cratis.Chronicle.Concepts.WellKnown.MeterName).ActualMeter;
-            Cratis.Chronicle.Memory.ProcessMemoryMetrics.Register(meter);
-            return new Cratis.Chronicle.Memory.MemoryBudget(
-                Cratis.Chronicle.Memory.MemoryBudgetCapacity.OfAvailableMemory(memory.BudgetPercentOfAvailableMemory, memory.BudgetPercentUnderPressure),
-                memory.MaximumWaitSeconds > 0 ? TimeSpan.FromSeconds(memory.MaximumWaitSeconds) : null,
-                meter);
-        });
+        ConfigureKernelInfrastructure(builder);
         builder.Services.TryAddSingleton<IEventCompliance, EventCompliance>();
         builder.Services.TryAddSingleton<IReadModelsCompliance, ReadModelsCompliance>();
+#if DEVELOPMENT
+        builder.Services.TryAddSingleton<Cratis.Chronicle.Storage.Sinks.ISinkProvenanceCache, Cratis.Chronicle.Storage.Sinks.DevelopmentSinkProvenanceCache>();
+#else
+        builder.Services.TryAddSingleton<Cratis.Chronicle.Storage.Sinks.ISinkProvenanceCache, Cratis.Chronicle.Storage.Sinks.SinkProvenanceCache>();
+#endif
         builder.Services.TryAddSingleton<IReadModelReadBindings, ReadModelReadBindings>();
         builder.Services.TryAddSingleton<IMaterializedReadModelStore, MaterializedReadModelStore>();
         builder.Services.TryAddSingleton<Cratis.Chronicle.Storage.Sinks.ISinkConfigurations, Cratis.Chronicle.Sinks.SinkConfigurations>();
@@ -161,6 +99,7 @@ public static class ChronicleServerSiloBuilderExtensions
         builder.Services.AddSingleton(sp => sp.GetRequiredService<IStorage>().System.Applications);
         builder.Services.TryAddSingleton<IBusySilos, BusySilos>();
         builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>, ChronicleServerStartupTask>();
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, ProcessMemoryMetricsStartup>());
         builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>, Cratis.Chronicle.Configuration.ShutdownStageTimings>();
         builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>, Cratis.Chronicle.Compliance.EncryptionKeyFenceProtocol>();
         builder.Services.AddSingleton(sp => new Cratis.Chronicle.Storage.Compliance.EncryptionKeyErasureOptions
@@ -177,6 +116,10 @@ public static class ChronicleServerSiloBuilderExtensions
         builder.Services.Replace(ServiceDescriptor.Singleton<Cratis.Chronicle.Supervision.ISiloSupervisor>(sp => sp.GetRequiredService<Cratis.Chronicle.Supervision.SiloSupervisor>()));
         builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(sp => sp.GetRequiredService<Cratis.Chronicle.Supervision.SiloSupervisor>());
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, Cratis.Chronicle.Observation.UnseenObserverRemoval>());
+
+        builder.Services.Replace(ServiceDescriptor.Singleton<ProjectionPipelineManager, ProjectionPipelineManager>());
+        builder.Services.Replace(ServiceDescriptor.Singleton<IProjectionPipelineManager>(sp => sp.GetRequiredService<ProjectionPipelineManager>()));
+        builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(sp => sp.GetRequiredService<ProjectionPipelineManager>());
 
         builder.Services.AddChronicleAdministratorAuthorization();
         builder.Services.AddChronicleDataProtection();
@@ -252,13 +195,13 @@ public static class ChronicleServerSiloBuilderExtensions
                     sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(),
                     sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(),
                     sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>()),
-                new Cratis.Chronicle.Services.Observation.Reducers.Reducers(grainFactory, sp.GetRequiredService<IClientReducerSubscriptions>(), sp.GetRequiredService<IReducerMediator>(), expandoObjectConverter, jsonSerializerOptions, sp.GetRequiredKeyedService<Cratis.Traces.IActivitySource<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(Cratis.Chronicle.Concepts.WellKnown.MeterName), sp.GetRequiredService<IOptions<ChronicleOptions>>(), sp.GetRequiredService<IConnectionOwnership>(), sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(), sp.GetRequiredService<IObserverRegistrationGate>(), sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(), sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(), sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>()),
+                new Cratis.Chronicle.Services.Observation.Reducers.Reducers(grainFactory, sp.GetRequiredService<IClientReducerSubscriptions>(), sp.GetRequiredService<IReducerMediator>(), expandoObjectConverter, jsonSerializerOptions, sp.GetRequiredKeyedService<Cratis.Traces.IActivitySource<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(Cratis.Chronicle.Concepts.WellKnown.MeterName), sp.GetRequiredService<IOptions<ChronicleOptions>>(), sp.GetRequiredService<IConnectionOwnership>(), sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(), sp.GetRequiredService<IObserverRegistrationGate>(), sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(), sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(), sp.GetRequiredService<IReadModelSinkProvenance>(), sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>()),
                 projections,
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Observation.Webhooks.Webhooks>(sp),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.ExternalServices.ExternalServices>(sp),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Captures.Captures>(sp),
                 new Cratis.Chronicle.Services.Observation.EventStoreSubscriptions.EventStoreSubscriptions(grainFactory, storage, sp.GetRequiredService<IOptions<ChronicleOptions>>()),
-                new Cratis.Chronicle.Services.ReadModels.ReadModels(grainFactory, storage, sp.GetRequiredService<IReadModelReadBindings>(), expandoObjectConverter, sp.GetRequiredService<IReducerMediator>(), sp.GetRequiredService<Cratis.Chronicle.Projections.IProjectionChangesetMediator>(), sp.GetRequiredService<ILocalSiloDetails>(), sp.GetRequiredService<IReadModelsCompliance>(), sp.GetRequiredService<IMaterializedReadModelStore>(), jsonSerializerOptions, sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>()),
+                new Cratis.Chronicle.Services.ReadModels.ReadModels(grainFactory, storage, sp.GetRequiredService<IReadModelReadBindings>(), expandoObjectConverter, sp.GetRequiredService<IReducerMediator>(), sp.GetRequiredService<Cratis.Chronicle.Projections.IProjectionChangesetMediator>(), sp.GetRequiredService<ILocalSiloDetails>(), sp.GetRequiredService<IReadModelsCompliance>(), sp.GetRequiredService<IMaterializedReadModelStore>(), jsonSerializerOptions, sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(), sp.GetRequiredService<IReadModelSinkProvenance>()),
                 new Cratis.Chronicle.Services.ReadModels.MaterializedReadModels(grainFactory, sp.GetRequiredService<IReadModelReadBindings>(), sp.GetRequiredService<IReadModelsCompliance>(), sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.ReadModels.MaterializedReadModels>>(), sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>()),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.ReadModelExplorer.ReadModelExplorer>(sp),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Jobs.Jobs>(sp),
@@ -278,7 +221,8 @@ public static class ChronicleServerSiloBuilderExtensions
                     sp.GetRequiredService<IOptions<ChronicleOptions>>()),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.EventSources.EventSources>(sp))
             {
-                Imports = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Imports.Imports>(sp)
+                Imports = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Imports.Imports>(sp),
+                ConstraintIndexes = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Events.Constraints.Operator.ConstraintIndexes>(sp)
             };
 
             // Served by the very reactors and reducers above, so a multiplexed stream and a per-observer call behave the same.
@@ -292,6 +236,78 @@ public static class ChronicleServerSiloBuilderExtensions
         });
 
         return builder;
+    }
+
+    static void ConfigureKernelInfrastructure(ISiloBuilder builder)
+    {
+        builder.AddActivityPropagation();
+
+        // Silos of two releases share the cluster during a rolling upgrade. A grain interface that gained methods
+        // raises its [Version], and these strategies make Orleans route a call needing the newer version to a silo
+        // that has it - deactivating an older activation instead of letting it fail to decode the call - while
+        // older callers keep being served by newer activations, which still have every method they know.
+        // They are the Orleans defaults, set here because rolling upgrades depend on them: see
+        // Documentation/contributing/kernel/grain-interfaces.mdx.
+        builder.Configure<GrainVersioningOptions>(options =>
+        {
+            options.DefaultCompatibilityStrategy = nameof(BackwardCompatible);
+            options.DefaultVersionSelectorStrategy = nameof(AllCompatibleVersions);
+        });
+
+        // Off by default; enabling requires a whole-cluster restart because silos
+        // with different directory implementations cannot share a cluster.
+        builder.AddConfiguredGrainDirectory().AddIncomingGrainCallFilter<CorrelationIdIncomingCallFilter>();
+        builder.AddIncomingGrainCallFilter<SerializableFailureIncomingCallFilter>();
+        builder.AddOutgoingGrainCallFilter<CorrelationIdOutgoingCallFilter>();
+        builder.AddIncomingGrainCallFilter<UserIdentityIncomingCallFilter>();
+        builder.AddOutgoingGrainCallFilter<UserIdentityOutgoingCallFilter>();
+        builder.AddOutgoingGrainCallFilter<MixedReleaseCallDiagnostics>();
+        builder.Services.TryAddSingleton<Cratis.Chronicle.Diagnostics.Load.IKernelLoad, Cratis.Chronicle.Diagnostics.Load.KernelLoad>();
+        builder.AddIncomingGrainCallFilter<Cratis.Chronicle.Diagnostics.Load.GrainCallLoadIncomingFilter>();
+        builder.AddOutgoingGrainCallFilter<Cratis.Chronicle.Diagnostics.Load.GrainCallLoadOutgoingFilter>();
+        builder.Services.TryAddSingleton<Cratis.Execution.CorrelationIdAccessor>();
+        builder.Services.TryAddSingleton<ICorrelationIdAccessor, Cratis.Chronicle.Setup.Execution.CorrelationIdAccessor>();
+
+        builder.Services.TryAddSingleton<IEventTypes, EventTypes>();
+        builder.Services.TryAddSingleton<IJobTypes, JobTypes>();
+        builder.Services.TryAddSingleton<IJobStepThrottle, JobStepThrottle>();
+        builder.Services.TryAddSingleton<IObserverRegistrationGate, ObserverRegistrationGate>();
+        builder.Services.TryAddSingleton<ISiloDepartures, SiloDepartures>();
+        AddObserverJobAdmission(builder);
+
+        // The package's JobsManager/Job/JobStep grains and JobStepThrottle resolve Cratis.Choreography.Jobs.JobsOptions,
+        // not ChronicleOptions - this host never calls AddCratisChoreography (it wires the pieces individually), so
+        // nothing maps one to the other unless it happens here. MaxParallelSteps preserves the pre-rip-out cap:
+        // the old JobStepThrottle capped at min(Jobs.GetEffectiveMaxParallelSteps(), Observers.MaxConcurrentPartitions);
+        // the package's throttle only applies GetEffectiveMaxParallelSteps() to whatever MaxParallelSteps carries,
+        // so the cap has to be folded in here to keep the effective limit unchanged.
+        builder.Services.TryAddSingleton(sp =>
+        {
+            var chronicleOptions = sp.GetRequiredService<IOptions<ChronicleOptions>>().Value;
+            return Options.Create(new OrleansJobsOptions
+            {
+                MaxParallelSteps = Math.Min(chronicleOptions.Jobs.GetEffectiveMaxParallelSteps(), chronicleOptions.Observers.MaxConcurrentPartitions),
+                MaxActiveStepsPerJob = chronicleOptions.Jobs.GetEffectiveMaxActiveStepsPerJob(),
+                DeadJobThreshold = chronicleOptions.Jobs.DeadJobThreshold,
+                CleanupCadence = chronicleOptions.Jobs.CleanupCadence,
+                StepCheckpointBatchInterval = chronicleOptions.Jobs.StepCheckpointBatchInterval,
+                StepCheckpointFlushInterval = chronicleOptions.Jobs.StepCheckpointFlushInterval
+            });
+        });
+        builder.AddChroniclePatching();
+        AddClusterReleaseSupport(builder.Services);
+        builder.Services.TryAddSingleton<ITypeFormats, TypeFormats>();
+        builder.Services.TryAddSingleton<Cratis.Chronicle.Services.Clients.OpenConnections>();
+        builder.Services.TryAddSingleton<IExpandoObjectConverter, ExpandoObjectConverter>();
+        builder.Services.TryAddSingleton<Cratis.Chronicle.Memory.IMemoryBudget>(sp =>
+        {
+            var memory = sp.GetRequiredService<IOptions<ChronicleOptions>>().Value.Memory;
+            var meter = sp.GetRequiredKeyedService<Cratis.Metrics.IMeter<Cratis.Chronicle.Memory.MemoryBudget>>(Cratis.Chronicle.Concepts.WellKnown.MeterName).ActualMeter;
+            return new Cratis.Chronicle.Memory.MemoryBudget(
+                Cratis.Chronicle.Memory.MemoryBudgetCapacity.OfAvailableMemory(memory.BudgetPercentOfAvailableMemory, memory.BudgetPercentUnderPressure),
+                memory.MaximumWaitSeconds > 0 ? TimeSpan.FromSeconds(memory.MaximumWaitSeconds) : null,
+                meter);
+        });
     }
 
     static void AddClusterReleaseSupport(IServiceCollection services)

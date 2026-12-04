@@ -58,6 +58,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// <param name="options"><see cref="ChronicleOptions"/>.</param>
 /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
 /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
+/// <param name="createObserverStateStorage">The factory for observer state storage with telemetry, if configured.</param>
 public class EventStoreStorage(
     EventStoreName eventStore,
     IEventStoreDatabase eventStoreDatabase,
@@ -67,7 +68,8 @@ public class EventStoreStorage(
     Cratis.Choreography.Storage.IJobsStorage jobsStorage,
     IOptions<ChronicleOptions> options,
     ILoggerFactory loggerFactory,
-    IEventSequenceMutationDigestKeys? mutationDigestKeys = null) : IEventStoreStorage, IHaveNamespaceIncarnations
+    IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
+    Func<IEventStoreNamespaceDatabase, IObserverStateStorage>? createObserverStateStorage = null) : IEventStoreStorage, IHaveNamespaceIncarnations
 {
     readonly ConcurrentDictionary<EventStoreNamespaceName, IEventStoreNamespaceStorage> _namespaces = new();
     readonly Occurrences.OccurrencesStorage _occurrences = new(eventStoreDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences).Database);
@@ -170,6 +172,14 @@ public class EventStoreStorage(
         .UpdateOneAsync(new BsonDocument("_id", 2), new BsonDocument("$setOnInsert", new BsonDocument("_id", 2)), new UpdateOptions { IsUpsert = true }));
 
     /// <inheritdoc/>
+    public async Task<bool> IsSinkProvenanceInventoryComplete() => await eventStoreDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Initialization)
+        .CountDocumentsAsync(new BsonDocument("_id", 3)) > 0;
+
+    /// <inheritdoc/>
+    public Task MarkSinkProvenanceInventoryComplete() => DuplicateKeyConvergence.UpsertWithRetry(() => eventStoreDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Initialization)
+        .UpdateOneAsync(new BsonDocument("_id", 3), new BsonDocument("$setOnInsert", new BsonDocument("_id", 3)), new UpdateOptions { IsUpsert = true }));
+
+    /// <inheritdoc/>
     public IEventStoreNamespaceStorage GetNamespace(EventStoreNamespaceName @namespace)
     {
         if (_namespaces.TryGetValue(@namespace, out var instance))
@@ -188,7 +198,8 @@ public class EventStoreStorage(
             jobsStorage,
             options,
             loggerFactory,
-            mutationDigestKeys);
+            mutationDigestKeys,
+            createObserverStateStorage);
 
         return _namespaces.GetOrAdd(@namespace, created);
     }

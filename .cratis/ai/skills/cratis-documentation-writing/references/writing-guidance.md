@@ -70,15 +70,15 @@ structural changes. A style pass cannot establish technical correctness.
 Do not rewrite an entire corpus into one repeated template.
 
 An AI-drafted narrative is a first draft, not a finished page. Give the model
-the reader, the scenario, the terminology and the source evidence up front;
-then revise the result against that evidence and the
-**cratis-writing-voice-and-cadence** constructions before it ships. Tell the
+the reader, the scenario, the terminology and the evidence from the product up front;
+then revise the result against that evidence. If installed, use
+`cratis-writing-voice-and-cadence` (in `cratis/documentation`) for the prose pass. Tell the
 reviewer the narrative was AI-drafted (in the review request, a PR comment or
 the commit message, never in the PR description, which is published as the
 release note) so they read it as prose, not only as a diff.
 
 For machine-readable delivery and retrieval checks, use
-**cratis-llm-friendly-documentation**; publishing `llms-full.txt` alone does
+`cratis-llm-friendly-documentation` (in `cratis/documentation`, if installed); publishing `llms-full.txt` alone does
 not prove that an assistant can find the right page or cite it accurately.
 
 ## Maintenance

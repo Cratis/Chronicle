@@ -66,16 +66,13 @@
     "Example .cratis/ai/quality-gates.project.json, for a repository whose frontend is not at the root:",
     "  { \u0022gates\u0022: [ { \u0022id\u0022: \u0022frontend-lint\u0022, \u0022workingDirectory\u0022: \u0022Source/App\u0022 } ] }",
     "",
-    "Commands are pinned to .cratis/ai/rules/general.md \u0027Quality Gates\u0027 and .cratis/ai/hooks/agent-stop.md.",
-    "Note the Release build passes -p:CratisProxiesSkip=true per general.md so the proxy",
-    "generator does not re-run and touch already-correct generated files. From Arc 22.185.1 that",
-    "is the off switch: the target skips when CratisProxiesSkip is true even if the output path is",
-    "set. Older Arc ignores it silently, so the command also clears CratisProxiesOutputPath, which",
-    "older Arc honors (the target requires it to be non-empty).",
+    "Note the Release build passes -p:CratisProxiesSkip=true so the proxy",
+    "generator does not re-run and touch already-correct generated files: the target skips when",
+    "CratisProxiesSkip is true even if the output path is set.",
     "The Debug/Release split is for these client-side local hooks only: the committing client\u0027s",
-    "Debug gate omits the override because general.md makes Debug the canonical proxy-regeneration",
+    "Debug gate omits the override because the Debug build is the canonical proxy-regeneration",
     "trigger, and the client commits the result. CI never copies that Debug proxy step: it passes",
-    "-p:CratisProxiesSkip=true -p:CratisProxiesOutputPath= (Skip needs Arc 22.185.1 or later) in every configuration."
+    "-p:CratisProxiesSkip=true in every configuration."
   ],
   "enabled": true,
   "failFast": true,
@@ -154,7 +151,7 @@
     },
     {
       "id": "backend-build-release",
-      "description": "dotnet build (Release) \u2014 build-only check, proxy generation skipped (general.md)",
+      "description": "dotnet build (Release) \u2014 build-only check, proxy generation skipped",
       "changed": [
         "**/*.cs",
         "**/*.csproj",

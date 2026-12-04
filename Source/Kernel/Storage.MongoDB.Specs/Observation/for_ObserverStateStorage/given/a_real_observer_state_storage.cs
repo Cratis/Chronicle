@@ -1,0 +1,27 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Storage.MongoDB.EventSequences;
+using MongoDB.Driver;
+
+namespace Cratis.Chronicle.Storage.MongoDB.Observation.for_ObserverStateStorage.given;
+
+public class a_real_observer_state_storage(ReplicaSetMongoDBFixture fixture) : Specification
+{
+    IMongoClient _client;
+    string _databaseName;
+
+    protected ObserverStateStorage _storage;
+
+    void Establish()
+    {
+        _client = new MongoClient(fixture.ConnectionString);
+        _databaseName = MongoDBSpecDatabaseNames.New();
+        var database = _client.GetDatabase(_databaseName);
+        var namespaceDatabase = Substitute.For<IEventStoreNamespaceDatabase>();
+        namespaceDatabase.GetObserverStateCollection().Returns(database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers));
+        _storage = new(namespaceDatabase);
+    }
+
+    Task Destroy() => _client.DropDatabaseAsync(_databaseName);
+}

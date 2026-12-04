@@ -4,6 +4,8 @@
 
 # Other developer machines and agent hosts
 
+Before running the commands, set `scratch` to an absolute path under the repository’s ignored `.ai-work` directory. Create it first and confirm it is ignored; never run the commands with `scratch` unset.
+
 The corpus has no dependency on a particular home directory, queue runner or
 Docker desktop application. Execute the same helper from the installed skill.
 Use macOS or Linux with bash/git; Windows requires WSL. Add the toolchains selected
@@ -14,7 +16,7 @@ by the recipe and check disk capacity before packing or building images.
 On an ephemeral agent host, use an absolute ignored workspace directory:
 
 ```bash
-export CRATIS_LOCAL_FEED=/absolute/workspace/.ai-work/local-feed
+export CRATIS_LOCAL_FEED="$scratch/local-feed"  # scratch is an absolute path to ignored storage
 # No CRATIS_LOCAL_RUN is needed when this host has no queue wrapper.
 stamp=$(bash "$local" stamp "$producer")
 ```

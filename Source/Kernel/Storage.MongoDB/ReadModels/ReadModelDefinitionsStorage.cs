@@ -44,6 +44,13 @@ public class ReadModelDefinitionsStorage(
     }
 
     /// <inheritdoc/>
+    public async Task<ReadModelDefinition?> FindOrDefault(ReadModelIdentifier identifier)
+    {
+        var readModel = await Collection.Find(rm => rm.Id == identifier.Value).SingleOrDefaultAsync();
+        return readModel is null ? null : await CreateDefinitionFrom(readModel);
+    }
+
+    /// <inheritdoc/>
     public Task<bool> Has(ReadModelIdentifier identifier) =>
         Collection.Find(rm => rm.Id == identifier.Value).AnyAsync();
 

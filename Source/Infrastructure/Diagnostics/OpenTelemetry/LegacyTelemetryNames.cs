@@ -43,6 +43,8 @@ internal static class LegacyTelemetryNames
         [WellKnownMetricNames.ObserverZeroWorkCatchUps] = [new("chronicle-observer-zero-work-catch-ups", null, "Number of catch-up jobs per observer that concluded without moving the observer forward: no events handled and nothing read past its position")],
         [WellKnownMetricNames.ObserverCatchUpDeferrals] = [new("chronicle-observer-catch-up-deferrals", null, "Number of catch-ups per observer that were deferred instead of starting a catch-up job, by reason: no connected client, or too many catch-up jobs running")],
         [WellKnownMetricNames.ObserverClaimDivergences] = [new("chronicle-observer-claim-divergences", null, "Shadow partition-claim divergences from replaying/catching-up sets")],
+        [WellKnownMetricNames.ObserverStateWrites] = [new("chronicle-observer-state-writes", null, "Number of successful observer state snapshot saves")],
+        [WellKnownMetricNames.ObserverStateDirectWrites] = [new("chronicle-observer-state-direct-writes", null, "Number of direct MongoDB updates to observer state that matched a document")],
         [WellKnownMetricNames.ObserverDormantReleases] = [new("chronicle-observer-dormant-releases", null, "Number of observers released while dormant")],
         [WellKnownMetricNames.ObserverDormantWakes] = [new("chronicle-observer-dormant-wakes", null, "Number of dormant observers woken, by what woke them")],
         [WellKnownMetricNames.ObserverDormantWakesDelayed] = [new("chronicle-observer-dormant-wakes-delayed", null, "Number of dormant observer wakes that waited for a place under the wake admission of the silo")],
@@ -112,6 +114,8 @@ internal static class LegacyTelemetryNames
         WellKnownMetricNames.ObserverQuarantinedPartitions,
         WellKnownMetricNames.ObserverRunningState,
         WellKnownMetricNames.ObserverResident,
+        WellKnownMetricNames.ObserverLagDistance,
+        WellKnownMetricNames.ObserverStalled,
         WellKnownMetricNames.ObserverDormant,
         WellKnownMetricNames.JobRunning,
         WellKnownMetricNames.GrainCallsRunning,
@@ -124,9 +128,25 @@ internal static class LegacyTelemetryNames
         WellKnownMetricNames.JobFailed,
         WellKnownMetricNames.ObserverJobHandledSteps,
         WellKnownMetricNames.ObserverJobTotalSteps,
+        WellKnownMetricNames.ObserverSubscriberCallDuration,
         WellKnownMetricNames.EventSequenceAppendDuration,
         WellKnownMetricNames.ProjectionCachedGraphs,
-        WellKnownMetricNames.ProjectionPipelines
+        WellKnownMetricNames.ProjectionPipelines,
+        WellKnownMetricNames.ProjectionFuturesStored,
+        WellKnownMetricNames.ProjectionFuturesResolved,
+        WellKnownMetricNames.ProjectionFuturesStorageRetries,
+        WellKnownMetricNames.ProjectionFuturesListReads,
+        WellKnownMetricNames.ProjectionFuturesEntriesReturned,
+        WellKnownMetricNames.ProjectionFuturesPending,
+        WellKnownMetricNames.ProjectionFuturesOldestPendingAge,
+        WellKnownMetricNames.ProjectionFuturesRejectedCreationCandidates,
+        WellKnownMetricNames.StartupPhaseDuration,
+        WellKnownMetricNames.StartupDuration,
+        WellKnownMetricNames.StartupCompleted,
+        WellKnownMetricNames.StartupBackgroundDuration,
+        WellKnownMetricNames.StartupBackgroundUnits,
+        WellKnownMetricNames.BuildInfo,
+        WellKnownMetricNames.SerializationAppendedEventSchemas
     };
 
     /// <summary>
@@ -150,6 +170,8 @@ internal static class LegacyTelemetryNames
         [WellKnownTelemetryAttributes.ObserverWakeCause] = "WakeCause",
         [WellKnownTelemetryAttributes.ObserverResumeOutcome] = "ResumeOutcome",
         [WellKnownTelemetryAttributes.ObserverCatchUpDeferralReason] = "CatchUpDeferralReason",
+        [WellKnownTelemetryAttributes.ObserverStateWriteCause] = "StateWriteCause",
+        [WellKnownTelemetryAttributes.ObserverStateWriteKind] = "StateWriteKind",
         [WellKnownTelemetryAttributes.ObserverSafetyNetOutcome] = "SafetyNetOutcome",
         [WellKnownTelemetryAttributes.WebhookAuthority] = "authority",
         [WellKnownTelemetryAttributes.SqlProvider] = "provider",
@@ -165,7 +187,8 @@ internal static class LegacyTelemetryNames
     /// </summary>
     internal static readonly IReadOnlySet<string> ConventionOnlyMetricAttributeKeys = new HashSet<string>
     {
-        WellKnownTelemetryAttributes.Replay
+        WellKnownTelemetryAttributes.Replay,
+        WellKnownTelemetryAttributes.ObserverSubscriberCallOutcome
     };
 
     /// <summary>

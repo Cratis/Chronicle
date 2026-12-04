@@ -60,9 +60,12 @@ public partial class HandleEventsForPartition(
 
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     TimeSpan _abandonedDeliveryHold;
+    ISubscriberCallTelemetry? _subscriberCallTelemetry;
+    SubscriberCallMeasurement _subscriberCallMeasurement;
     DeliveryFenceContext? _deliveryFence;
 
     IEventSequenceStorage? _eventSequenceStorage;
+    bool _subscriberSubjectResolved;
     IObserver _observer = null!;
     EventSourceId _eventSourceId = EventSourceId.Unspecified;
     IObserverSubscriber? _subscriber;
@@ -100,6 +103,7 @@ public partial class HandleEventsForPartition(
     /// <inheritdoc/>
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
+        _subscriberCallTelemetry = SubscriberCallTelemetry.Resolve(ServiceProvider);
         _grainFactory = GrainFactory;
 
         // Steps are read one by one from storage, each with its own copy of the event types its observer reads.
@@ -118,6 +122,18 @@ public partial class HandleEventsForPartition(
             if (subscription.IsSubscribed)
             {
                 BindSubscriber(subscription, State.Partition);
+                if (_subscriberCallTelemetry is not null)
+                {
+                    if (_subscriber is IWebhookObserverSubscriber)
+                    {
+                        var observerType = await SubscriberCallTelemetry.ReadObserverType(storage, State.ObserverKey);
+                        _subscriberCallMeasurement = new(_subscriberCallTelemetry, State.ObserverKey.EventStore, observerType);
+                    }
+                    else
+                    {
+                        await ResolveSubscriberSubject(State.ObserverKey, restoreMeasurement: true);
+                    }
+                }
             }
         }
         await base.OnActivateAsync(cancellationToken);
@@ -143,6 +159,15 @@ public partial class HandleEventsForPartition(
     /// <inheritdoc/>
     protected override ValueTask InitializeState(HandleEventsForPartitionArguments request)
     {
+        if (State.ObserverKey != request.ObserverKey)
+        {
+            _subscriberSubjectResolved = false;
+        }
+
+        _subscriberCallMeasurement = new(_subscriberCallTelemetry, request.ObserverKey.EventStore, request.ObserverType)
+        {
+            Subject = _subscriberSubjectResolved ? _subscriberCallMeasurement.Subject : null
+        };
         State.EpisodeId = request.EpisodeId;
         State.DeferralId = request.DeferralId;
         State.ReplayEpoch = request.ReplayEpoch;
@@ -226,6 +251,20 @@ public partial class HandleEventsForPartition(
 
     IEventSequenceStorage GetEventSequenceStorage(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId) =>
         _eventSequenceStorage ??= storage.GetEventStore(eventStore).GetNamespace(@namespace).GetEventSequence(eventSequenceId);
+
+    async Task ResolveSubscriberSubject(ObserverKey key, bool restoreMeasurement = false)
+    {
+        if (_subscriberSubjectResolved) return;
+
+        var subject = await SubscriberCallMeasurement.ReadSubject(_observer, key);
+        if (restoreMeasurement)
+        {
+            _subscriberCallMeasurement = new(_subscriberCallTelemetry, key.EventStore, subject?.ObserverType ?? ObserverType.Unknown);
+        }
+
+        _subscriberCallMeasurement = _subscriberCallMeasurement with { Subject = subject };
+        _subscriberSubjectResolved = true;
+    }
 
     async Task<AppendedEvent[]> DecryptEvents(IEnumerable<AppendedEvent> events)
     {

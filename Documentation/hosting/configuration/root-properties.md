@@ -17,6 +17,9 @@ These properties live at the root of `chronicle.json`.
   },
   "shutdown": {
     "drainTimeout": "00:00:08"
+  },
+  "crashDumps": {
+    "retain": 0
   }
 }
 ```
@@ -32,6 +35,7 @@ These properties live at the root of `chronicle.json`.
 | maxSendMessageSize | number | unlimited | The largest gRPC message in bytes the kernel sends to a client |
 | startup.busySiloWaitLimit | time span | 02:00:00 | How long a startup step waits for a silo that is up but not answering before the server stops |
 | shutdown.drainTimeout | time span | 00:00:08 | Shared budget for joining local observer work and draining appended-event queues at shutdown |
+| crashDumps.retain | integer | 0 | Number of newest matching crash dump files to keep at startup; `0` disables pruning |
 
 ## Additive event type schema evolution
 
@@ -86,6 +90,14 @@ The default host shutdown timeout is thirteen seconds. A stop that takes all of 
 | `70` | The server failed to start, the stop timed out, a service failed while stopping, or releasing services failed after the stop. | Critical, naming the reason; a timeout also logs how long the stop took |
 
 A code the server requested takes precedence over `70`: a server that lost its single-writer lease exits with code `1` even when its stop then times out or fails. The Critical entry still names the failure.
+
+## Crash dump retention
+
+`crashDumps.retain` defaults to `0` (off). A negative value is invalid. To keep the newest two matching files, set `Cratis__Chronicle__CrashDumps__Retain=2`. Opt in only for a dedicated dump directory with one kernel writer. With `DOTNET_DbgEnableMiniDump=1` and `DOTNET_DbgMiniDumpName` set, the Linux kernel server deletes the oldest matching files by last-write time at startup, including the first start with retention on. It does not prune on hosts where it cannot safely verify file types and links.
+
+Use a name with a fixed part, such as `/dumps/core.%h.%t`. The file name supports `%h` for host-name characters, `%t` and `%p` for runs of ASCII digits, and `%%` for a literal percent sign. The directory path must not contain placeholders or linked components. The kernel skips `.partial` files, links, subdirectories and other non-regular entries. If it cannot finish scanning within five seconds or 1,000 entries, it deletes nothing and continues startup. A slow delete does not hold startup past the same deadline, and no further delete begins after it.
+
+Allow room for `N + 1` dumps of the kernel's memory limit for `N` retained files and the next write. This is sizing guidance for equal-sized dumps, not a byte limit. Matching a final file name does not prove that the dump is complete. See [Crash dumps](../production.md#crash-dumps) for how to enable and handle dumps.
 
 ## Connected clients and server diagnostics
 

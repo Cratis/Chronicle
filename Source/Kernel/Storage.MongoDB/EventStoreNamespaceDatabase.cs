@@ -121,18 +121,10 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
     public IMongoCollection<T> GetCollection<T>(string? name = null) => name == null ? _database.GetCollection<T>() : _database.GetCollection<T>(name);
 
     /// <inheritdoc/>
-    public IMongoCollection<Event> GetEventSequenceCollectionFor(EventSequenceId eventSequenceId)
-    {
-        var collectionName = GetCollectionNameFor(eventSequenceId);
-        return _database.GetCollection<Event>(collectionName);
-    }
+    public IMongoCollection<Event> GetEventSequenceCollectionFor(EventSequenceId eventSequenceId) => GetEventSequenceCollection<Event>(eventSequenceId);
 
     /// <inheritdoc/>
-    public IMongoCollection<BsonDocument> GetEventSequenceCollectionAsBsonFor(EventSequenceId eventSequenceId)
-    {
-        var collectionName = GetCollectionNameFor(eventSequenceId);
-        return _database.GetCollection<BsonDocument>(collectionName);
-    }
+    public IMongoCollection<BsonDocument> GetEventSequenceCollectionAsBsonFor(EventSequenceId eventSequenceId) => GetEventSequenceCollection<BsonDocument>(eventSequenceId);
 
     /// <inheritdoc/>
     public IMongoCollection<ObserverState> GetObserverStateCollection() => GetCollection<ObserverState>(WellKnownCollectionNames.Observers);
@@ -145,7 +137,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
             return;
         }
 
-        var collection = _database.GetCollection<Event>(GetCollectionNameFor(eventSequenceId));
+        var collection = GetEventSequenceCollectionFor(eventSequenceId);
         var existing = await collection.GetIndexNamesAsync().ConfigureAwait(false);
 
         foreach (var obsolete in ObsoleteEventIndexNames.Where(existing.Contains))
@@ -315,5 +307,10 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
         name != WellKnownCollectionNames.CapabilityProbe &&
         !name.StartsWith(WellKnownCollectionNames.CapabilityProbePrefix, StringComparison.Ordinal);
 
-    string GetCollectionNameFor(EventSequenceId eventSequenceId) => eventSequenceId.Value;
+    IMongoCollection<T> GetEventSequenceCollection<T>(EventSequenceId eventSequenceId)
+    {
+        var collection = eventSequenceId.Value;
+        MongoDBCollectionClassification.Register(_database, collection, MongoDBCollectionClassification.EventSequence);
+        return _database.GetCollection<T>(collection);
+    }
 }

@@ -4,6 +4,7 @@
 using Cratis.Choreography.Jobs;
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Observation.Jobs;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.for_JobsManagerExtensions.when_starting_or_resuming_an_observer_job;
 
@@ -27,4 +28,7 @@ public class and_a_stopped_job_was_never_prepared : given.a_jobs_manager
     [Fact] async Task should_not_try_to_resume_it() => await _jobsManager.DidNotReceive().Resume(Arg.Any<JobId>());
     [Fact] async Task should_not_start_a_new_job() => await _jobsManager.DidNotReceive().Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>());
     [Fact] void should_not_report_a_job() => _result.ShouldEqual(JobId.NotSet);
+
+    [Fact] void should_name_the_job_type_and_the_observer_on_the_drop_line() =>
+        _logs.AtLevel(LogLevel.Warning).Single().ShouldHaveIdentity(_observerKey, _stopped.Type, _stopped.Id);
 }

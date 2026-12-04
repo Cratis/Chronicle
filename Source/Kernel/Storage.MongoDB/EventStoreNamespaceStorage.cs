@@ -73,6 +73,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
     /// <param name="options"><see cref="ChronicleOptions"/>.</param>
     /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
     /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
+    /// <param name="createObserverStateStorage">The factory for observer state storage with telemetry, if configured.</param>
     public EventStoreNamespaceStorage(
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
@@ -84,7 +85,8 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
         Choreography.Storage.IJobsStorage jobsStorage,
         IOptions<ChronicleOptions> options,
         ILoggerFactory loggerFactory,
-        IEventSequenceMutationDigestKeys? mutationDigestKeys = null)
+        IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
+        Func<IEventStoreNamespaceDatabase, IObserverStateStorage>? createObserverStateStorage = null)
     {
         _occurrences = new(eventStoreNamespaceDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences).Database);
         _eventStore = eventStore;
@@ -101,7 +103,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
         Identities = new IdentityStorage(eventStoreNamespaceDatabase, loggerFactory.CreateLogger<IdentityStorage>());
         Jobs = jobsStorage.GetFor(eventStore, @namespace).Jobs;
         JobSteps = jobsStorage.GetFor(eventStore, @namespace).JobSteps;
-        Observers = new ObserverStateStorage(eventStoreNamespaceDatabase);
+        Observers = createObserverStateStorage?.Invoke(eventStoreNamespaceDatabase) ?? new ObserverStateStorage(eventStoreNamespaceDatabase);
         ObserverDefinitionChanges = new(
             new ObserverDefinitionChangeRows<ObserverProgressRecord>(eventStoreNamespaceDatabase),
             new ObserverDefinitionChangeRows<ObserverContinuation>(eventStoreNamespaceDatabase),

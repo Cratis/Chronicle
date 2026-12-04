@@ -26,6 +26,8 @@ public class a_persisted_observer(MongoDBFixture fixture) : Specification
         var collection = database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers);
         var namespaceDatabase = Substitute.For<IEventStoreNamespaceDatabase>();
         namespaceDatabase.GetObserverStateCollection().Returns(collection);
+        namespaceDatabase.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions)
+            .Returns(database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions));
         _storage = new(namespaceDatabase);
         _control = new(
             new(7),

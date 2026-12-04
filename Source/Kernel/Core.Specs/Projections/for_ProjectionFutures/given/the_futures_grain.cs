@@ -12,15 +12,21 @@ namespace Cratis.Chronicle.Projections.for_ProjectionFutures.given;
 
 public class the_futures_grain : Specification
 {
+    protected static readonly ProjectionFuturesKey _key = new("test-projection", "store", "namespace");
     protected TestKitSilo _silo = new();
+    protected FuturesTelemetry _telemetry;
     protected ProjectionFutures _grain;
     protected IStorage<ProjectionFuturesState> _stateStorage;
 
     async Task Establish()
     {
+        _telemetry = new();
+        _silo.AddService(_telemetry.Metrics);
         _stateStorage = _silo.StorageManager.GetStorage<ProjectionFuturesState>(typeof(ProjectionFutures).FullName!);
-        _grain = await _silo.CreateGrainAsync<ProjectionFutures>("test-projection");
+        _grain = await _silo.CreateGrainAsync<ProjectionFutures>(_key.ToString());
     }
+
+    void Destroy() => _telemetry.Dispose();
 
     protected static ProjectionFuture CreateFuture(EventSequenceNumber sequenceNumber) => new(
         new ProjectionFutureId(Guid.NewGuid()),

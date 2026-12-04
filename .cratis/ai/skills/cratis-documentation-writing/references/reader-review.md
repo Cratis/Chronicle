@@ -76,7 +76,7 @@ A site build checks rendering; a static routing check checks the corpus's
 structure. Neither proves comprehension. Reading expected output is not
 observing runtime output. For commands and snippets, use
 **cratis-technical-examples**; for bounded exports and source citations, use
-**cratis-llm-friendly-documentation**.
+`cratis-llm-friendly-documentation` (in `cratis/documentation`, if installed).
 
 ## Report only what happened
 

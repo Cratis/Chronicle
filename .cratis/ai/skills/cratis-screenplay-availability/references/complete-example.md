@@ -2,78 +2,54 @@
 <!-- Copyright (c) Cratis. All rights reserved. -->
 <!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
 
-# Complete example: gates, an availability, a persona audience and a provided value
+# Combine an availability with a provided value
 
-Gates sit at module, feature, slice, command and screen level and AND down the path. The persona
-`audience` line is authoring metadata. The `provide` at application level is read by the
-availability's `when` and by the command's gate; the slice-level query reads
-`$context.arguments`, which only a query has.
+This feature is offered on Plus in the configured region. The module's literal provider supplies a value to both kinds of request without needing a command input or query argument. A persona's `audience` line helps readers understand the intended audience; it does not grant membership.
 
 ```screenplay
 audience Plus
-  description "Customers on the Plus commercial package"
-
-audience Preview
-  description "Tenants taking part in the preview"
+  description "Customers on the Plus package"
 
 availability DataQuality
-  description "Sold with the Plus package, once the vessel has reported"
+  description "Vessel reporting on Plus in the Nordics"
   for Plus
-  when $context.vessel.hasReported == true
-
-availability Everything
-  description "Anything sold or being previewed"
-  for Plus or Preview
+  when $context.region == "Nordics"
 
 persona FleetManager
   audience Plus
 
-provide vessel Vessel optional from query VesselByKey by $context.arguments.vesselId
-
 module Fleet
-  available with Everything
+  provide region String from "Nordics"
 
-  feature DataQuality
+  feature Vessels
     available with DataQuality
 
-    slice StateChange ReportVessel
-      available for Plus and (Preview or Plus)
-
-      event VesselReported
-        note String
-
-      command ReportVessel
-        available when $context.vessel.hasReported == true
+    slice StateChange RegisterVessel
+      command RegisterVessel
         vesselId Uuid identifier
-        note String
-        produces VesselReported
+        name String
+        produces VesselRegistered
           for vesselId
-          note = note
+          name = name
 
-      screen ReportScreen
-        available for Plus
-        action ReportVessel for screen
+      event VesselRegistered
+        name String
+
+      screen RegisterScreen
+        action RegisterVessel for screen
 
     slice StateView Vessels
       query VesselByKey => Vessel optional
-        available for Plus
         by vesselId Uuid
 
       readmodel Vessel
-        vesselId Uuid
-        hasReported Bool
-
-      event VesselRegistered
-        vesselId Uuid
+        vesselId Uuid key
+        name String
 
       projection Vessels => Vessel
-        from VesselRegistered key vesselId
-          vesselId = vesselId
-
-      screen VesselScreen
-        available for Preview
+        from VesselRegistered
+          vesselId = $eventSourceId
+          name = name
 ```
 
-The application-level `provide` has to resolve per request for the command as well as the query;
-`$context.arguments.vesselId` does not exist for a command, so state a slice-level override with
-`$context.command.<key>` when a command needs the value.
+When a condition needs a per-record value instead of a literal, source it from an independent keyed snapshot query at the consuming slice. Do not use the gated query itself to resolve the context it needs to evaluate its own gate. Use `$context.command.<key>` for a command and `$context.arguments.<key>` for a query.

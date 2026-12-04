@@ -30,6 +30,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     readonly ILogger<ResolveFutures> _logger;
     readonly IEventSequenceStorage _eventSequenceStorage;
     readonly ISink _sink;
+    readonly ProjectionFuturesMetrics? _metrics;
+    readonly ProjectionFuturesKey? _metricsKey;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ResolveFutures"/> class.
@@ -66,6 +68,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
     /// <param name="logger"><see cref="ILogger"/> for logging.</param>
     /// <param name="eventSequenceStorage"><see cref="IEventSequenceStorage"/> for retrying deferred keys.</param>
     /// <param name="sink"><see cref="ISink"/> for retrying deferred keys.</param>
+    /// <param name="metrics">The futures metrics recorder for persisted futures.</param>
+    /// <param name="metricsKey">The identity of the persisted futures store.</param>
     internal ResolveFutures(
         ProjectionFuturesTracker futuresTracker,
         IProjectionFuturesStore futuresStore,
@@ -74,7 +78,9 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         ICanProtectFutureChangesets futureChangesetProtection,
         ILogger<ResolveFutures> logger,
         IEventSequenceStorage eventSequenceStorage,
-        ISink sink)
+        ISink sink,
+        ProjectionFuturesMetrics? metrics = null,
+        ProjectionFuturesKey? metricsKey = null)
     {
         _projectionFutures = futuresStore;
         _futuresTracker = futuresTracker;
@@ -84,6 +90,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         _logger = logger;
         _eventSequenceStorage = eventSequenceStorage;
         _sink = sink;
+        _metrics = metrics;
+        _metricsKey = metricsKey;
     }
 
     /// <inheritdoc/>
@@ -107,7 +115,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
 
         // Attempt to resolve any pending futures now that we've processed a new event
-        var futures = await _projectionFutures.GetFutures();
+        using var logScope = _logger.BeginFuturesScope(context.Event.Context, projection.Identifier);
+        var futures = await ReadFutures();
 
         _failedFutures.IntersectWith(futures.Select(future => future.Id));
         if (!futures.Any())
@@ -122,7 +131,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
 
         _logger.FoundPendingFutures(futures.Count(), projection.Identifier);
-        using var resolutionScope = ParentKeyResolutionScope.ForDeferredRelease(context.Event.Context.SequenceNumber);
+        using var resolutionScope = ParentKeyResolutionScope.ForStoredFuturesPass(context.Event.Context.SequenceNumber);
 
         var (remaining, latestResolvedEvent) = await ResolveUntilStable(projection, context);
 
@@ -161,7 +170,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         var parent = projection.Parent;
         while (parent is not null)
         {
-            if (parent.EventTypes.Any(type => type.Id == eventType))
+            // A parent's EventTypes include those of all its children; only its own event types can create it.
+            if (parent.OwnEventTypes.Any(type => type.Id == eventType))
             {
                 return true;
             }
@@ -232,6 +242,17 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         return fresh;
     }
 
+    static ResolvedKey? MatchingRetriedKey(ProjectionEventContext context, FutureTarget target, KeyResolverResult result)
+    {
+        if (result is not ResolvedKey resolved || !KeyValueEquality.AreEqual(resolved.Key.Value, context.Key.Value))
+        {
+            return null;
+        }
+
+        var indexers = resolved.Key.ArrayIndexers.All.ToArray();
+        return IsLeafOfFuture(indexers, target.Future) && MatchesParentChain(context, target, resolved, indexers) ? resolved : null;
+    }
+
     static bool IsLeafOfFuture(ArrayIndexer[] indexers, ProjectionFuture future)
     {
         if (indexers.Length == 0)
@@ -285,7 +306,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         while (resolvedAny)
         {
             resolvedAny = false;
-            futures = await _projectionFutures.GetFutures();
+            futures = await ReadFutures();
 
             foreach (var future in futures.Where(future => !queuedFutures.Contains(future.Id)).OrderBy(future => future.Event.Context.SequenceNumber))
             {
@@ -310,6 +331,19 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
 
         return (futures, latestResolvedEvent);
+    }
+
+    async Task<IEnumerable<ProjectionFuture>> ReadFutures()
+    {
+        if (_metricsKey is not { } key || _metrics is null)
+        {
+            return await _projectionFutures.GetFutures();
+        }
+
+        _metrics.ListRead(key);
+        var futures = await _projectionFutures.GetFutures();
+        _metrics.ObservePending(key, futures, fromRead: true);
+        return futures;
     }
 
     async Task<bool> TryResolveFuture(IProjection projection, ProjectionEventContext context, ProjectionFuture future, HashSet<ProjectionFutureId> queuedFutures)
@@ -469,14 +503,27 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
 
         var resolver = childProjection.GetKeyResolverFor(future.Event.Context.EventType);
-        if (await resolver(_eventSequenceStorage, _sink, future.Event) is not ResolvedKey resolved ||
-            !KeyValueEquality.AreEqual(resolved.Key.Value, context.Key.Value))
+        var outcome = "failed";
+        try
         {
-            return null;
-        }
+            // Only the actual resolver invocation is marked as a retry, not the entire futures pass.
+            KeyResolverResult result;
+            using (ParentKeyResolutionScope.ForStoredRetry())
+            {
+                result = await resolver(_eventSequenceStorage, _sink, future.Event);
+            }
 
-        var indexers = resolved.Key.ArrayIndexers.All.ToArray();
-        return IsLeafOfFuture(indexers, future) && MatchesParentChain(context, target, resolved, indexers) ? resolved : null;
+            var resolved = MatchingRetriedKey(context, target, result);
+            outcome = resolved is null ? "still-pending" : "resolved";
+            return resolved;
+        }
+        finally
+        {
+            if (_metricsKey is { } key)
+            {
+                _metrics?.Retried(key, outcome);
+            }
+        }
     }
 
     void LogFailure(Exception exception, ProjectionFuture future)

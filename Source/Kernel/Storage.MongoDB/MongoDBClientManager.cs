@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Cratis.Arc.MongoDB;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB;
@@ -17,6 +18,13 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoDBClientManager
 {
     readonly ConcurrentDictionary<(string Servers, MongoCredential? Credential), Lazy<IMongoClient>> _clients = new();
+    readonly MongoDBCommandTelemetry? _telemetry;
+
+    /// <summary>Initializes a manager with optional command telemetry.</summary>
+    /// <param name="clientFactory">The client factory.</param>
+    /// <param name="telemetry">The optional subscriber.</param>
+    internal MongoDBClientManager(IMongoDBClientFactory clientFactory, MongoDBCommandTelemetry? telemetry)
+        : this(clientFactory) => _telemetry = telemetry;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -28,7 +36,15 @@ public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoD
         var identifier = (string.Join('#', settings.Servers.Select(_ => _.ToString()).Order()), settings.Credential);
         return _clients.GetOrAdd(
             identifier,
-            static (_, state) => new Lazy<IMongoClient>(() => state.Factory.Create(state.Settings), LazyThreadSafetyMode.ExecutionAndPublication),
-            (Factory: clientFactory, Settings: settings)).Value;
+            static (_, state) => new Lazy<IMongoClient>(
+                () => state.Factory.Create(MongoDBClientSettingsPreparation.Prepare(state.Settings, MongoDBClientSettingsPreparation.KernelStorage, state.Telemetry)),
+                LazyThreadSafetyMode.ExecutionAndPublication),
+            (Factory: clientFactory, Settings: settings, Telemetry: _telemetry)).Value;
     }
+
+    /// <summary>Creates a client manager with the host's optional telemetry.</summary>
+    /// <param name="services">The host services.</param>
+    /// <returns>The manager.</returns>
+    internal static IMongoDBClientManager Create(IServiceProvider services) => new MongoDBClientManager(
+        services.GetRequiredService<IMongoDBClientFactory>(), MongoDBClientSettingsPreparation.GetTelemetry(services));
 }
