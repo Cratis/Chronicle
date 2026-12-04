@@ -26,7 +26,7 @@ public class and_recording_storage_results : Specification
         var state = new ObserverState { Identifier = key.ObserverId };
         var observers = storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).Observers;
         observers.Get(key.ObserverId).Returns(state);
-        observers.Save(state, key.EventSequenceId).Returns(throws
+        observers.Save(state, key.EventSequenceId, ObserverWriterToken.None).Returns(throws
             ? Task.FromException<bool>(new TimeoutException())
             : Task.FromResult(false));
         using var measurements = new given.observer_state_write_measurements(MetricNames.Legacy);

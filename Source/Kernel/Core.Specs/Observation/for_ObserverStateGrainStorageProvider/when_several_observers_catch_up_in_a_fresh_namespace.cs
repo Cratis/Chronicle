@@ -33,7 +33,8 @@ public class when_several_observers_catch_up_in_a_fresh_namespace : given.the_pr
             {
                 CatchingUpPartitions = new HashSet<Key>(state.CatchingUpPartitions)
             })),
-            Arg.Any<Concepts.EventSequences.EventSequenceId>());
+            Arg.Any<Concepts.EventSequences.EventSequenceId>(),
+            Arg.Any<ObserverWriterToken?>());
 
         _reactorState = new GrainState<ObserverState> { State = new() };
         _reducerState = new GrainState<ObserverState> { State = new() };
