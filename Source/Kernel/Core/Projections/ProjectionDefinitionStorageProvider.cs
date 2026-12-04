@@ -136,7 +136,7 @@ public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider 
         {
             // The caller's wait is bounded here, whatever the driver does with cancellation. An abandoned lookup is observed.
             var lookup = eventStore.Projections.FindOrDefault(definition.Identifier);
-            _ = lookup.ContinueWith(_ => _.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            _ = lookup.ContinueWith(_ => _.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             var stored = await lookup.WaitAsync(LookupBudget);
             return stored is not null && ProjectionDefinitionEquality.AreIdentical(stored, definition);
         }
