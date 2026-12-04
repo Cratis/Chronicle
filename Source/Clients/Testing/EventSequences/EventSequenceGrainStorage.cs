@@ -22,7 +22,7 @@ internal sealed class EventSequenceGrainStorage(
     KernelConcepts::Cratis.Chronicle.Concepts.EventSequences.EventSequenceKey key,
     KernelNamespaces::INamespaceIncarnations namespaceIncarnations) : IStorage<EventSequenceState>
 {
-    readonly KernelSequences::EventSequencesStorageProvider _provider = new(storage, new global::Cratis.Chronicle.Storage.InMemory.InMemoryReservedEventSequenceIds(), namespaceIncarnations);
+    readonly KernelSequences::EventSequencesStorageProvider _provider = new(storage, new global::Cratis.Chronicle.Storage.InMemory.InMemoryReservedEventSequenceIds(), namespaceIncarnations, NullLogger<KernelSequences::EventSequencesStorageProvider>.Instance);
     readonly GrainState<EventSequenceState> _state = new(new EventSequenceState());
     readonly GrainId _grainId = GrainId.Create("eventsequence", key.ToString());
 
