@@ -392,12 +392,8 @@ public partial class EventSequenceStorage(
         catch (MongoWriteException writeException) when (writeException.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
             // Get the highest sequence number in the collection and add 1 to get the next available
-            var highest = await _collection.Find(FilterDefinition<Event>.Empty)
-                                          .SortByDescendingSequenceNumber()
-                                          .Limit(1)
-                                          .SingleOrDefaultAsync()
-                                          .ConfigureAwait(false);
-            var nextAvailableSequenceNumber = highest?.SequenceNumber.Next() ?? EventSequenceNumber.First;
+            var highest = await ReadTailSequenceNumber(FilterDefinition<Event>.Empty).ConfigureAwait(false);
+            var nextAvailableSequenceNumber = highest?.Next() ?? EventSequenceNumber.First;
             return new DuplicateEventSequenceNumber(nextAvailableSequenceNumber);
         }
         catch (Exception error)
@@ -624,7 +620,6 @@ public partial class EventSequenceStorage(
     {
         logger.GettingTailSequenceNumber(eventSequenceId);
 
-        var collection = _collection;
         var filters = new List<FilterDefinition<Event>>();
 
         if (eventTypes?.Any() == true)
@@ -658,12 +653,7 @@ public partial class EventSequenceStorage(
         }
 
         var filter = Builders<Event>.Filter.And([.. filters]);
-        var highest = await collection.Find(filter)
-                                      .SortByDescendingSequenceNumber()
-                                      .Limit(1)
-                                      .SingleOrDefaultAsync()
-                                      .ConfigureAwait(false);
-        return highest?.SequenceNumber ?? EventSequenceNumber.Unavailable;
+        return await ReadTailSequenceNumber(filter).ConfigureAwait(false) ?? EventSequenceNumber.Unavailable;
     }
 
     /// <inheritdoc/>
@@ -1239,12 +1229,16 @@ public partial class EventSequenceStorage(
     async Task<DuplicateEventSequenceNumber> AbortAndResolveNextAvailableSequenceNumber(IClientSessionHandle session)
     {
         await AbortReceiptTransaction(session).ConfigureAwait(false);
-        var highest = await _collection.Find(FilterDefinition<Event>.Empty)
-                                      .SortByDescendingSequenceNumber()
-                                      .Limit(1)
-                                      .SingleOrDefaultAsync()
-                                      .ConfigureAwait(false);
-        var nextAvailableSequenceNumber = highest?.SequenceNumber.Next() ?? EventSequenceNumber.First;
+        var highest = await ReadTailSequenceNumber(FilterDefinition<Event>.Empty).ConfigureAwait(false);
+        var nextAvailableSequenceNumber = highest?.Next() ?? EventSequenceNumber.First;
         return new DuplicateEventSequenceNumber(nextAvailableSequenceNumber);
     }
+
+    async Task<EventSequenceNumber?> ReadTailSequenceNumber(FilterDefinition<Event> filter) =>
+        await _collection.Find(filter)
+            .SortByDescendingSequenceNumber()
+            .Limit(1)
+            .Project(_ => _.SequenceNumber)
+            .SingleOrDefaultAsync()
+            .ConfigureAwait(false);
 }
