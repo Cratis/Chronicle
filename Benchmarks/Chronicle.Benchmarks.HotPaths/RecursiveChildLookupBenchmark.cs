@@ -23,15 +23,7 @@ public class RecursiveChildLookupBenchmark
     [GlobalSetup]
     public void Setup()
     {
-        const string schema = """
-            {
-                "title": "Feature", "type": "object",
-                "properties": {
-                    "id": { "type": "string", "format": "uuid" },
-                    "children": { "type": "array", "items": { "title": "Feature", "type": "object" } }
-                }
-            }
-            """;
+        const string schema = """{"title":"Feature","type":"object","properties":{"id":{"type":"string","format":"uuid"},"children":{"type":"array","items":{"title":"Feature","type":"object"}}}}""";
         var parentSchema = JsonSchema.FromJson(schema);
         var childSchema = JsonSchema.FromJson(schema);
         EventType[] childEvents = [_childEvent];
