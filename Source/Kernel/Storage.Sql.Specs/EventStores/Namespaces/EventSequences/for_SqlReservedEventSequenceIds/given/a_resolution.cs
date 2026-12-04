@@ -11,8 +11,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for
 /// </summary>
 public abstract class a_resolution : Specification
 {
-    /// <summary>Gets the dialect the database speaks.</summary>
-    protected abstract ReservedDestinationProvider Provider { get; }
+    /// <summary>Gets the name of the dialect the database speaks: sqlserver, postgresql or sqlite.</summary>
+    protected abstract string Dialect { get; }
 
     /// <summary>
     /// Maps the name used in a spec to the built-in identifier it stands for.
@@ -42,6 +42,13 @@ public abstract class a_resolution : Specification
     protected async Task<string?> Resolve(string id)
     {
         await using var connection = await OpenConnection();
-        return (await SqlReservedEventSequenceIds.Resolve(connection, Provider, new EventSequenceId(id)))?.Value;
+        return (await SqlReservedEventSequenceIds.Resolve(connection, ProviderOf(Dialect), new EventSequenceId(id)))?.Value;
     }
+
+    static ReservedDestinationProvider ProviderOf(string dialect) => dialect switch
+    {
+        "sqlserver" => ReservedDestinationProvider.SqlServer,
+        "postgresql" => ReservedDestinationProvider.PostgreSql,
+        _ => ReservedDestinationProvider.Sqlite
+    };
 }

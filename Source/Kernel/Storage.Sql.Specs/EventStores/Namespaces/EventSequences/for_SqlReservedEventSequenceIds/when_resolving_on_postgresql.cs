@@ -13,7 +13,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for
 [Collection(PostgreSqlCollection.Name)]
 public class when_resolving_on_postgresql(PostgreSqlFixture fixture) : given.a_resolution
 {
-    protected override ReservedDestinationProvider Provider => ReservedDestinationProvider.PostgreSql;
+    protected override string Dialect => "postgresql";
 
     protected override async Task<System.Data.Common.DbConnection> OpenConnection()
     {

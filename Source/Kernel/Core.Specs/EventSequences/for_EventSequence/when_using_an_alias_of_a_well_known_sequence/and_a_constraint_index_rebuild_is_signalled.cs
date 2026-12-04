@@ -17,7 +17,7 @@ public class and_a_constraint_index_rebuild_is_signalled : given.an_event_sequen
         [
             () => _eventSequence.ConstraintIndexRebuildStarting(_runId, [new ConstraintName("unique")]),
             () => _eventSequence.ConstraintIndexRebuilt(_runId, [new ConstraintName("unique")], ConstraintIndexRebuildOutcome.NothingWritten),
-            () => _eventSequence.RefreshConstraints()
+            _eventSequence.RefreshConstraints
         ];
         foreach (var hook in hooks) _errors.Add(await Catch.Exception(hook));
     }

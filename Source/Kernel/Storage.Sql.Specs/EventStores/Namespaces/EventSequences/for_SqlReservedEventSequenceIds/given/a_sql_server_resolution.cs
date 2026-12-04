@@ -22,7 +22,7 @@ public abstract class a_sql_server_resolution(SqlServerFixture fixture, string? 
     string? _connectionString;
 
     /// <inheritdoc/>
-    protected override ReservedDestinationProvider Provider => ReservedDestinationProvider.SqlServer;
+    protected override string Dialect => "sqlserver";
 
     /// <inheritdoc/>
     protected override async Task<DbConnection> OpenConnection()

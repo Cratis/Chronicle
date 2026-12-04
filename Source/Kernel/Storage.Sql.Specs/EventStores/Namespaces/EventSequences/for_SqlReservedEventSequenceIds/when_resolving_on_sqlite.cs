@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for
 /// </summary>
 public class when_resolving_on_sqlite : given.a_resolution
 {
-    protected override ReservedDestinationProvider Provider => ReservedDestinationProvider.Sqlite;
+    protected override string Dialect => "sqlite";
 
     protected override async Task<DbConnection> OpenConnection()
     {
