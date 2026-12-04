@@ -50,6 +50,7 @@ public interface IProjectionDefinitionsStorage
     /// when the definition is returned exactly as it round-trips through UTF-8 serialization, as the built-in Mongo and SQL providers do;
     /// a provider that persists strings in another lossless form (raw UTF-16, for example) must not implement it.
     /// </remarks>
+    /// <exception cref="NotSupportedException">The storage cannot report its stored definition.</exception>
     Task<ProjectionDefinition?> FindOrDefault(ProjectionId id) => throw new NotSupportedException();
 
     /// <summary>
