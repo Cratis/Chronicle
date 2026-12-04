@@ -37,7 +37,6 @@ internal static class EventSourceResolution
     /// <param name="eventSourceType">The requested <see cref="EventSourceType"/>.</param>
     /// <param name="eventStreamType">The requested <see cref="EventStreamType"/>.</param>
     /// <param name="correlationId">The <see cref="CorrelationId"/> of the append, used when reporting failure.</param>
-    /// <param name="definitionsByName">Optional definition cache owned by the current append batch.</param>
     /// <returns>The event source type to write, or a failed <see cref="AppendResult"/>.</returns>
     /// <remarks>
     /// An append that does not name an event source is accepted exactly as before, even when its event source type
@@ -48,20 +47,30 @@ internal static class EventSourceResolution
         EventSourceName? eventSource,
         EventSourceType eventSourceType,
         EventStreamType eventStreamType,
-        CorrelationId correlationId,
-        Dictionary<EventSourceName, EventSourceDefinition?>? definitionsByName = null)
+        CorrelationId correlationId)
     {
         if (eventSource?.IsSet != true)
         {
             return eventSourceType;
         }
 
-        if (definitionsByName is null || !definitionsByName.TryGetValue(eventSource, out var definition))
-        {
-            definition = await eventSources.Find(eventSource);
-            definitionsByName?.Add(eventSource, definition);
-        }
+        var definition = await eventSources.Find(eventSource);
+        return ResolveDefinition((eventSource, eventSourceType, eventStreamType), definition, correlationId);
+    }
 
+    /// <summary>
+    /// Validates the requested route against a named event source's looked-up definition.
+    /// </summary>
+    /// <param name="route">The requested event source name, source type and stream type.</param>
+    /// <param name="definition">The registered definition, or null if the name was not found.</param>
+    /// <param name="correlationId">The correlation ID used when reporting failure.</param>
+    /// <returns>The event source type to write, or a failed <see cref="AppendResult"/>.</returns>
+    internal static Result<EventSourceType, AppendResult> ResolveDefinition(
+        (EventSourceName Name, EventSourceType SourceType, EventStreamType StreamType) route,
+        EventSourceDefinition? definition,
+        CorrelationId correlationId)
+    {
+        var (eventSource, eventSourceType, eventStreamType) = route;
         if (definition is null)
         {
             return Failed(correlationId, UnknownEventSource, $"The event source '{eventSource}' is not registered.");

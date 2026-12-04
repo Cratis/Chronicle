@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.EventSources;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Cratis.Chronicle.Events.Constraints;
@@ -159,18 +160,7 @@ public partial class EventSequence
         Dictionary<EventSourceName, EventSourceDefinition?>? definitionsByName = null;
         foreach (var (eventToAppend, index) in events.Select((@event, index) => (@event, index)))
         {
-            if (eventToAppend.EventSource?.IsSet == true)
-            {
-                definitionsByName ??= [];
-            }
-
-            var resolvedEventSourceType = await EventSourceResolution.Resolve(
-                EventSourcesStorage,
-                eventToAppend.EventSource,
-                eventToAppend.EventSourceType,
-                eventToAppend.eventStreamType,
-                correlationId,
-                definitionsByName);
+            var resolvedEventSourceType = await ResolveBatchEventSource(eventToAppend);
             if (resolvedEventSourceType.TryGetError(out var eventSourceError))
             {
                 validated.Add((eventToAppend, eventSourceError));
@@ -192,5 +182,23 @@ public partial class EventSequence
         }
 
         return validated;
+
+        async Task<Result<EventSourceType, AppendResult>> ResolveBatchEventSource(EventToAppend eventToAppend)
+        {
+            var name = eventToAppend.EventSource;
+            if (name?.IsSet != true)
+            {
+                return eventToAppend.EventSourceType;
+            }
+
+            definitionsByName ??= [];
+            if (!definitionsByName.TryGetValue(name, out var definition))
+            {
+                definition = await EventSourcesStorage.Find(name);
+                definitionsByName.Add(name, definition);
+            }
+
+            return EventSourceResolution.ResolveDefinition((name, eventToAppend.EventSourceType, eventToAppend.eventStreamType), definition, correlationId);
+        }
     }
 }
