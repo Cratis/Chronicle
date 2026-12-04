@@ -76,6 +76,11 @@ public class EventSequenceThatCannotPersistState(
         schemaCache,
         constraintIndexReplayLogger)
 {
+    /// <summary>
+    /// Gets or sets the failure every state write ends in.
+    /// </summary>
+    public Exception StateWriteError { get; set; } = new SimulatedStateWriteError();
+
     /// <inheritdoc/>
-    protected override Task WriteStateAsync() => throw new SimulatedStateWriteError();
+    protected override Task WriteStateAsync() => throw StateWriteError;
 }

@@ -19,6 +19,15 @@ namespace Cratis.Chronicle.Storage.EventSequences;
 public interface INamespaceFencedEventSequenceStorage
 {
     /// <summary>
+    /// Saves the warm-start state of the sequence only when the activation's namespace incarnation is still open.
+    /// </summary>
+    /// <param name="context">The commit context naming the incarnation the state was derived in.</param>
+    /// <param name="state">The <see cref="EventSequenceState"/> to save.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="NamespaceCommitRejected">The incarnation is no longer open, so the state belongs to a retired activation.</exception>
+    Task SaveState(NamespaceCommitContext context, EventSequenceState state);
+
+    /// <summary>
     /// Atomically appends a single event after validating the supplied namespace and activation identities.
     /// </summary>
     /// <param name="context">The expected namespace identity and captured activation state/lifetime.</param>

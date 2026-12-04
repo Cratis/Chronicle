@@ -12,6 +12,17 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 public partial class EventSequenceStorage : INamespaceFencedEventSequenceStorage
 {
     /// <inheritdoc/>
+    public Task SaveState(NamespaceCommitContext context, Chronicle.Storage.EventSequences.EventSequenceState state)
+    {
+        var entry = EventSequenceStateConverter.ToEventSequenceStateEntry(state, eventSequenceId);
+        return new NamespaceEventTransaction<NamespaceDbContext>(() => database.Namespace(eventStore, @namespace)).Execute(context, async (destination, cancellationToken) =>
+        {
+            await destination.EventSequences.Upsert(entry, cancellationToken);
+            return true;
+        });
+    }
+
+    /// <inheritdoc/>
     public async Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> Append(NamespaceCommitContext context, EventToAppendToStorage @event)
     {
         var result = await AppendNamespaceBatch(context, [@event], false);

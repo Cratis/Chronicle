@@ -32,6 +32,7 @@ using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventSources;
 using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.Identities;
+using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Supervision;
 using Cratis.Metrics;
@@ -215,7 +216,17 @@ public partial class EventSequence(
         _catchUpExcluded.Clear();
         if (_appendsSinceStateWrite > 0)
         {
-            await WriteStateAsync();
+            try
+            {
+                await WriteStateAsync();
+            }
+            catch (NamespaceCommitRejected)
+            {
+                // The namespace was removed or created again since this activation loaded. Its snapshot describes
+                // the retired incarnation and is dropped; the next activation rebuilds its state from the event tail.
+                logger.DroppedSnapshotOfRetiredNamespaceActivation(_eventSequenceKey);
+            }
+
             _appendsSinceStateWrite = 0;
         }
 

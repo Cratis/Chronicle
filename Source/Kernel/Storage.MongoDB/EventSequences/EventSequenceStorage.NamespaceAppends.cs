@@ -13,6 +13,14 @@ namespace Cratis.Chronicle.Storage.MongoDB.EventSequences;
 public partial class EventSequenceStorage : INamespaceFencedEventSequenceStorage
 {
     /// <inheritdoc/>
+    public Task SaveState(NamespaceCommitContext context, Chronicle.Storage.EventSequences.EventSequenceState state) =>
+        new NamespaceEventTransaction(database).Execute(context, async (session, cancellationToken) =>
+        {
+            await SaveState(state, session, cancellationToken);
+            return true;
+        });
+
+    /// <inheritdoc/>
     public async Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> Append(NamespaceCommitContext context, EventToAppendToStorage @event)
     {
         var prepared = await PrepareNamespaceBatch([@event], false);

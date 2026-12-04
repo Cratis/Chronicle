@@ -57,11 +57,35 @@ public class EventSequencesStorageProvider(IStorage storage, IReservedEventSeque
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The state an activation holds was derived in the namespace incarnation it activated in. Once that namespace has
+    /// been removed and created again, a write from the retired activation would put the old incarnation's sequence
+    /// number, tails and mutation epoch into the new one. The write is therefore fenced on the namespace marker in the
+    /// same transaction, and a refusal is a <see cref="NamespaceCommitRejected"/> the caller decides about.
+    /// </remarks>
+    /// <exception cref="NamespaceCommitRejected">The namespace is no longer the incarnation the activation was loaded in.</exception>
     public async Task WriteStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState)
     {
         var key = EventSequenceKey.Parse(grainId.Key.ToString()!);
         var eventSequenceState = (grainState.State as EventSequenceState)!;
         var eventSequenceStorage = storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).GetEventSequence(key.EventSequenceId);
+        if (!namespaceIncarnations.Enabled || eventSequenceStorage is not INamespaceFencedEventSequenceStorage fenced)
+        {
+            await eventSequenceStorage.SaveState(eventSequenceState);
+            return;
+        }
+
+        if (eventSequenceState.ActivationIncarnation is { } incarnation)
+        {
+            await fenced.SaveState(new(incarnation, CancellationToken.None) { ActivationIncarnation = incarnation }, eventSequenceState);
+            return;
+        }
+
+        // An activation loaded before its namespace had a lifecycle has no incarnation to fence on. While the namespace
+        // still has no marker there is nothing to protect. Once one exists, the namespace was created after this
+        // activation loaded its state, so the activation is treated as retired.
+        var marker = await namespaceIncarnations.GetStorage(key.EventStore).GetNamespaceMarker(key.Namespace).Get();
+        if (marker is not null) throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.IncarnationMismatch);
         await eventSequenceStorage.SaveState(eventSequenceState);
     }
 

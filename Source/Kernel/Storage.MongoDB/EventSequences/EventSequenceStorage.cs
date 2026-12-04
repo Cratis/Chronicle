@@ -97,22 +97,7 @@ public partial class EventSequenceStorage(
     }
 
     /// <inheritdoc/>
-    public async Task SaveState(Chronicle.Storage.EventSequences.EventSequenceState state)
-    {
-        var collection = database.GetCollection<EventSequenceState>(WellKnownCollectionNames.EventSequences);
-        var filter = Builders<EventSequenceState>.Filter.Eq(new StringFieldDefinition<EventSequenceState, string>("_id"), eventSequenceId);
-
-        var stateForStorage = state.ToMongoDB();
-        var update = Builders<EventSequenceState>.Update
-            .Set(_ => _.SequenceNumber, stateForStorage.SequenceNumber)
-            .Set(_ => _.TailSequenceNumberPerEventType, stateForStorage.TailSequenceNumberPerEventType)
-            .Set(_ => _.ConstraintIndexWatermark, stateForStorage.ConstraintIndexWatermark)
-            .Set(_ => _.ConstraintIndexCatchUpBelow, stateForStorage.ConstraintIndexCatchUpBelow)
-            .Set(_ => _.ConstraintIndexCatchUpRefusing, stateForStorage.ConstraintIndexCatchUpRefusing)
-            .Set(_ => _.MutationEpoch, stateForStorage.MutationEpoch);
-
-        await collection.UpdateOneAsync(filter, update, new UpdateOptions { IsUpsert = true }).ConfigureAwait(false);
-    }
+    public Task SaveState(Chronicle.Storage.EventSequences.EventSequenceState state) => SaveState(state, null, CancellationToken.None);
 
     /// <inheritdoc/>
     public async Task<EventCount> GetCount(
@@ -1246,5 +1231,29 @@ public partial class EventSequenceStorage(
                                       .ConfigureAwait(false);
         var nextAvailableSequenceNumber = highest?.SequenceNumber.Next() ?? EventSequenceNumber.First;
         return new DuplicateEventSequenceNumber(nextAvailableSequenceNumber);
+    }
+
+    async Task SaveState(Chronicle.Storage.EventSequences.EventSequenceState state, IClientSessionHandle? session, CancellationToken cancellationToken)
+    {
+        var collection = database.GetCollection<EventSequenceState>(WellKnownCollectionNames.EventSequences);
+        var filter = Builders<EventSequenceState>.Filter.Eq(new StringFieldDefinition<EventSequenceState, string>("_id"), eventSequenceId);
+
+        var stateForStorage = state.ToMongoDB();
+        var update = Builders<EventSequenceState>.Update
+            .Set(_ => _.SequenceNumber, stateForStorage.SequenceNumber)
+            .Set(_ => _.TailSequenceNumberPerEventType, stateForStorage.TailSequenceNumberPerEventType)
+            .Set(_ => _.ConstraintIndexWatermark, stateForStorage.ConstraintIndexWatermark)
+            .Set(_ => _.ConstraintIndexCatchUpBelow, stateForStorage.ConstraintIndexCatchUpBelow)
+            .Set(_ => _.ConstraintIndexCatchUpRefusing, stateForStorage.ConstraintIndexCatchUpRefusing)
+            .Set(_ => _.MutationEpoch, stateForStorage.MutationEpoch);
+
+        var options = new UpdateOptions { IsUpsert = true };
+        if (session is null)
+        {
+            await collection.UpdateOneAsync(filter, update, options, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await collection.UpdateOneAsync(session, filter, update, options, cancellationToken).ConfigureAwait(false);
     }
 }
