@@ -47,8 +47,9 @@ public class when_reading_stored_replay_candidate_reasons : Specification
         };
         if (reasonType == typeof(EventTypesChangedReplayCandidateReason))
         {
-            reason.Add("currentEventTypes", new BsonArray());
-            reason.Add("newEventTypes", new BsonArray());
+            reason
+                .Add("currentEventTypes", new BsonArray())
+                .Add("newEventTypes", new BsonArray());
         }
         return reason;
     }
