@@ -9,8 +9,6 @@ public class a_root_in_the_sink : a_direct_child
 {
     protected const string OtherRootKey = "root-other";
     protected static readonly SinkQuery ExistingChildQuery = new("hubs.hubId", ChildKey, ParentKey);
-    protected static readonly SinkQuery ParentQueryInEventRoot = new("hubs.id", ParentKey, ParentKey);
-    protected static readonly SinkQuery ParentQueryAcrossRoots = new("hubs.id", ParentKey);
 
     void Establish() => AddRoot(ParentKey, "unrelated-hub");
 }
