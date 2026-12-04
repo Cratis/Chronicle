@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Projections;
 
 namespace Cratis.Chronicle.Storage.InMemory.Projections;
@@ -27,6 +28,14 @@ public sealed class ProjectionFuturesStorage : IProjectionFuturesStorage
         Task.FromResult<IEnumerable<ProjectionFuture>>(
             _futures.TryGetValue(projectionId, out var futures)
                 ? futures.Values.ToArray()
+                : []);
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<ProjectionFuture>> GetAwaiting(ProjectionId projectionId, PropertyPath parentPath, string canonicalKey) =>
+        Task.FromResult<IEnumerable<ProjectionFuture>>(
+            _futures.TryGetValue(projectionId, out var futures)
+                ? futures.Values.Where(future => future.ParentPath.Path == parentPath.Path &&
+                    (future.CanonicalParentKey is null || future.CanonicalParentKey == canonicalKey)).ToArray()
                 : []);
 
     /// <inheritdoc/>

@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Projections.for_Pr
 public class when_upgrading_a_legacy_future : given.a_futures_storage
 {
     ProjectionFuture _read;
+    ProjectionFuture _awaiting;
 
     async Task Establish()
     {
@@ -40,8 +41,10 @@ public class when_upgrading_a_legacy_future : given.a_futures_storage
             await context.Database.MigrateAsync();
         }
         _read = (await _storage.GetForProjection(_future.ProjectionId)).Single();
+        _awaiting = (await _storage.GetAwaiting(_future.ProjectionId, _future.ParentPath, "parent")).Single();
     }
 
+    [Fact] void should_find_the_legacy_future_when_looking_up_its_parent() => _awaiting.Id.ShouldEqual(_future.Id);
     [Fact] void should_leave_a_legacy_future_on_the_fallback_path() => _read.CanonicalParentKey.ShouldBeNull();
     [Fact] void should_restore_the_legacy_context() => _read.Event.Context.ShouldEqual(EventContext.Empty with
     {

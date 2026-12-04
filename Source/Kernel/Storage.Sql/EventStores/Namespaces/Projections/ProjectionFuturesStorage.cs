@@ -4,6 +4,8 @@
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Storage.Projections;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Microsoft.EntityFrameworkCore;
@@ -64,6 +66,27 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             .ToListAsync();
 
         return entities.Select(entity => ProjectionFuturesConverters.ToProjectionFuture(entity, jsonSerializerOptions)).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<ProjectionFuture>> GetAwaiting(ProjectionId projectionId, PropertyPath parentPath, string canonicalKey)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        var path = parentPath.Path;
+        var hash = ProjectionFutureParentKeyHash.Compute(path, canonicalKey);
+        var forProjection = scope.DbContext.ProjectionFutures
+            .AsNoTracking()
+            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value);
+        var indexed = forProjection.Where(f => f.ParentKeyHash == hash && f.CanonicalParentKey != null);
+        var legacy = forProjection.Where(f => f.ParentPath == path && f.CanonicalParentKey == null);
+        var candidates = await indexed.Concat(legacy).ToListAsync();
+
+        // Recheck the strings after the hash lookup; SQL collation may also differ from ordinal equality.
+        return candidates
+            .Where(f => f.ParentPath == path && (f.CanonicalParentKey is null || f.CanonicalParentKey == canonicalKey))
+            .Select(f => ProjectionFuturesConverters.ToProjectionFuture(f, jsonSerializerOptions))
+            .ToArray();
     }
 
     /// <inheritdoc/>
