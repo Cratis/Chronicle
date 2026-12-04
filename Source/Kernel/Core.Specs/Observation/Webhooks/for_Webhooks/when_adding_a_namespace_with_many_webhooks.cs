@@ -44,7 +44,10 @@ public class when_adding_a_namespace_with_many_webhooks : Specification
         _silo.StorageManager.GetStorage<WebhooksState>(typeof(Webhooks).FullName).State = new()
         {
             Webhooks = Enumerable.Range(0, WebhookCount).Select(index => new WebhookDefinition(
-                $"hook-{index}", WebhookOwner.Kernel, EventSequenceId.Log, ["event"],
+                $"hook-{index}",
+                WebhookOwner.Kernel,
+                EventSequenceId.Log,
+                ["event"],
                 new("https://receiver.example/hook", WebhookAuthorization.None, new Dictionary<string, string>()))).ToArray()
         };
         var manager = await _silo.CreateGrainAsync<Webhooks>("orders");
