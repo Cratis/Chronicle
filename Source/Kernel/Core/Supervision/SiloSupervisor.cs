@@ -113,7 +113,7 @@ public sealed class SiloSupervisor(
 
         // Assign phases in tick-sized steps: a sub-tick offset would still make these checks due on the same tick.
         var due = effectiveInterval is { } period && check is not null
-            ? _time.GetUtcNow() + period + TickEvery * ((uint)Interlocked.Increment(ref _nextWatchdogPhase) % WatchdogJitterSteps)
+            ? _time.GetUtcNow() + period + (TickEvery * ((uint)Interlocked.Increment(ref _nextWatchdogPhase) % WatchdogJitterSteps))
             : DateTimeOffset.MaxValue;
         _registrations[key] = new Registration(check, afterDeparture, effectiveInterval, due);
     }
