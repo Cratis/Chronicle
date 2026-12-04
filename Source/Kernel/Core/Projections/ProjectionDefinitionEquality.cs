@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
@@ -32,16 +33,27 @@ internal static class ProjectionDefinitionEquality
         try
         {
             // Member, dictionary and array order are kept: property mappers run in declaration order, so a reorder can change the output.
-            return string.Equals(
-                JsonSerializer.Serialize(first, _options),
-                JsonSerializer.Serialize(second, _options),
-                StringComparison.Ordinal);
+            var firstNode = JsonSerializer.SerializeToNode(first, _options);
+            var secondNode = JsonSerializer.SerializeToNode(second, _options);
+
+            // JSON text replaces a lone surrogate with U+FFFD, so distinct malformed strings would compare equal.
+            return IsWellFormed(firstNode)
+                && IsWellFormed(secondNode)
+                && string.Equals(firstNode?.ToJsonString(), secondNode?.ToJsonString(), StringComparison.Ordinal);
         }
         catch (Exception)
         {
             return false;
         }
     }
+
+    static bool IsWellFormed(JsonNode? node) => node switch
+    {
+        JsonObject obj => obj.All(_ => string.IsNullOrEmpty(_.Key) || _.Key.IsWellFormedUnicode()) && obj.All(_ => IsWellFormed(_.Value)),
+        JsonArray array => array.All(IsWellFormed),
+        JsonValue value => !value.TryGetValue<string>(out var text) || text.IsWellFormedUnicode(),
+        _ => true
+    };
 
     static JsonSerializerOptions CreateOptions()
     {

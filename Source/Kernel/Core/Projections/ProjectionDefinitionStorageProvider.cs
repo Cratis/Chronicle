@@ -27,6 +27,11 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for accessing Chronicle configuration.</param>
 public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider timeProvider, IReadModelSinkProvenance provenance, IOptions<ChronicleOptions> options) : IGrainStorage
 {
+    /// <summary>
+    /// The longest a registration waits for the stored definition before taking the normal write.
+    /// </summary>
+    internal static readonly TimeSpan LookupBudget = TimeSpan.FromSeconds(2);
+
     readonly ConcurrentDictionary<(EventStoreName EventStore, ProjectionId Projection), ProjectionDefinitionDigest> _lastRecordedDigests = new();
 
     /// <summary>
@@ -129,7 +134,10 @@ public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider 
     {
         try
         {
-            var stored = await eventStore.Projections.FindOrDefault(definition.Identifier);
+            // The caller's wait is bounded here, whatever the driver does with cancellation. An abandoned lookup is observed.
+            var lookup = eventStore.Projections.FindOrDefault(definition.Identifier);
+            _ = lookup.ContinueWith(_ => _.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            var stored = await lookup.WaitAsync(LookupBudget);
             return stored is not null && ProjectionDefinitionEquality.AreIdentical(stored, definition);
         }
         catch (Exception)

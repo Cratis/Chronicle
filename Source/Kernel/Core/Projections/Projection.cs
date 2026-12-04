@@ -64,7 +64,6 @@ public class Projection(
     readonly ObserverManager<INotifyProjectionDefinitionsChanged> _definitionObservers = new(TimeSpan.FromDays(365 * 4), logger);
     readonly Dictionary<EventStoreNamespaceName, EngineProjection> _projectionsByNamespace = new();
     string _identifierPropertyName = "id";
-    bool _fullPathPending;
 
     /// <inheritdoc/>
     public async Task SetDefinition(ProjectionDefinition definition)
@@ -86,14 +85,15 @@ public class Projection(
         var compareResult = await projectionDefinitionComparer.Compare(key, previousDefinition, definition);
 
         State = definition;
-        var forceFullPath = _fullPathPending;
-        await WriteDefinitionState(previousDefinition);
+        await WriteStateAsync();
 
         // Cache the identifier property name from the read model schema
         _identifierPropertyName = await IdentifierPropertyNameFor(storage.GetEventStore(key.EventStore), State.ReadModel);
 
+        var storageUpgraded = previousDefinition.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
+
         // First writes, including re-writes after removal, must also reach subscribers that activated early.
-        if (MustNotify(compareResult, previousDefinition, definition, forceFullPath))
+        if (compareResult != ProjectionDefinitionCompareResult.Same || storageUpgraded)
         {
             _projectionsByNamespace.Clear();
             await _definitionObservers.Notify(notifier => notifier.OnProjectionDefinitionsChanged(definition));
@@ -830,28 +830,5 @@ public class Projection(
                 ChangeId = DefinitionChangeIdentity.For(currentDefinition),
                 Reasons = [replayRecommendation.Reason]
             });
-    }
-
-    static bool MustNotify(ProjectionDefinitionCompareResult compareResult, ProjectionDefinition previous, ProjectionDefinition definition, bool forceFullPath)
-    {
-        var storageUpgraded = previous.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
-        return compareResult != ProjectionDefinitionCompareResult.Same || storageUpgraded || forceFullPath;
-    }
-
-    async Task WriteDefinitionState(ProjectionDefinition previousDefinition)
-    {
-        try
-        {
-            await WriteStateAsync();
-            _fullPathPending = false;
-        }
-        catch when (options.Value.Features.SkipUnchangedProjectionDefinitionWrites)
-        {
-            // A failed write may or may not have reached storage. Runtime state stays with the engines built from the previous
-            // definition, and the next registration takes the full path, so evolution and notification run exactly once on success.
-            State = previousDefinition;
-            _fullPathPending = true;
-            throw;
-        }
     }
 }
