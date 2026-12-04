@@ -68,18 +68,6 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
             .ToArray();
     }
 
-    static ProjectionFuture WithKeyContext(ProjectionFuture future, ProjectionFuturesKey key) => future with
-    {
-        Event = future.Event with
-        {
-            Context = future.Event.Context with
-            {
-                EventStore = key.EventStore,
-                Namespace = key.Namespace
-            }
-        }
-    };
-
     /// <inheritdoc/>
     public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known)
     {
@@ -130,6 +118,18 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
             Record(static (recorder, key, futures) => recorder.Resolved(key, futures));
         }
     }
+
+    static ProjectionFuture WithKeyContext(ProjectionFuture future, ProjectionFuturesKey key) => future with
+    {
+        Event = future.Event with
+        {
+            Context = future.Event.Context with
+            {
+                EventStore = key.EventStore,
+                Namespace = key.Namespace
+            }
+        }
+    };
 
     static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key)
         where TKey : notnull
