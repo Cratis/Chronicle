@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Reactive.Subjects;
+using System.Threading.Channels;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Concepts.Security;
 using Cratis.Chronicle.Storage.Identities;
@@ -32,7 +33,7 @@ public class IdentityStorage(
     static readonly TimeSpan _missRefreshInterval = TimeSpan.FromSeconds(5);
 
     readonly Lock _populationLock = new();
-    readonly SemaphoreSlim _snapshotWrites = new(1, 1);
+    readonly Channel<bool> _snapshotWrites = CreateSnapshotWriteGate();
     readonly TimeProvider _timeProvider = TimeProvider.System;
     volatile Snapshot _snapshot = new(ImmutableDictionary<IdentityId, Identity>.Empty, ImmutableDictionary<string, IdentityId>.Empty, ImmutableDictionary<string, IdentityId>.Empty, null);
     Task? _population;
@@ -101,7 +102,7 @@ public class IdentityStorage(
 
         // Before creating, check the store for registrations by other silos even if ID misses are throttled.
         await Populate().ConfigureAwait(false);
-        await _snapshotWrites.WaitAsync().ConfigureAwait(false);
+        await _snapshotWrites.Reader.ReadAsync().ConfigureAwait(false);
         try
         {
             var snapshot = _snapshot;
@@ -126,7 +127,7 @@ public class IdentityStorage(
         }
         finally
         {
-            _snapshotWrites.Release();
+            _snapshotWrites.Writer.TryWrite(true);
         }
     }
 
@@ -157,7 +158,7 @@ public class IdentityStorage(
     /// <inheritdoc/>
     public async Task Rename(string subject, string name)
     {
-        await _snapshotWrites.WaitAsync().ConfigureAwait(false);
+        await _snapshotWrites.Reader.ReadAsync().ConfigureAwait(false);
         try
         {
             var update = Builders<MongoDBIdentity>.Update.Set(_ => _.Name, name);
@@ -171,7 +172,7 @@ public class IdentityStorage(
         }
         finally
         {
-            _snapshotWrites.Release();
+            _snapshotWrites.Writer.TryWrite(true);
         }
     }
 
@@ -188,6 +189,14 @@ public class IdentityStorage(
         new TransformingSubject<IEnumerable<MongoDBIdentity>, IEnumerable<Identity>>(
             GetCollection().Observe(),
             _ => _.Select(_ => new Identity(_.Subject, _.Name, _.UserName)));
+
+    static Channel<bool> CreateSnapshotWriteGate()
+    {
+        // A single permit serializes writes without adding a disposable resource to the namespace cache.
+        var gate = Channel.CreateBounded<bool>(1);
+        gate.Writer.TryWrite(true);
+        return gate;
+    }
 
     async Task<Identity?> FindCached(IdentityId identityId)
     {
@@ -211,7 +220,7 @@ public class IdentityStorage(
     async Task PopulateSnapshot()
     {
         // Serialize the database read with local writes so a refresh cannot overwrite a newly published entry.
-        await _snapshotWrites.WaitAsync().ConfigureAwait(false);
+        await _snapshotWrites.Reader.ReadAsync().ConfigureAwait(false);
         try
         {
             logger.Populating();
@@ -233,7 +242,7 @@ public class IdentityStorage(
         }
         finally
         {
-            _snapshotWrites.Release();
+            _snapshotWrites.Writer.TryWrite(true);
         }
     }
 

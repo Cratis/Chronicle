@@ -25,10 +25,10 @@ public class and_it_is_registered_after_a_miss : given.an_identity_cache
     async Task Because()
     {
         var registration = _store.GetSingleFor(_identity);
-        var id = await _pendingInsert.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var id = await _pendingInsert.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
         try
         {
-            _beforeInsert = await _store.GetSingleFor(id).WaitAsync(TimeSpan.FromSeconds(10));
+            _beforeInsert = await _store.GetSingleFor(id).WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
         }
         finally
         {
