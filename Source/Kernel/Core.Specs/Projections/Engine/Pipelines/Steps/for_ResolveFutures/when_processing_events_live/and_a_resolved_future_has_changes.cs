@@ -18,6 +18,6 @@ public class and_a_resolved_future_has_changes : given.a_first_level_child_futur
 
     [Fact] async Task should_protect_the_future_changeset_once() => await _futureProtection.Received(1).ProtectFutureChangeset(Arg.Any<IProjection>(), Arg.Any<ProjectionEventContext>());
     [Fact] void should_protect_the_changeset_it_queues() => ReferenceEquals(_protectedContext?.Changeset, _result!.PendingFutureSaves.Single().Changeset).ShouldBeTrue();
-    [Fact] void should_protect_the_future_event() => _protectedContext!.Event.Context.ShouldEqual(_future.Event.Context);
+    [Fact] void should_protect_the_future_event() => _protectedContext!.Event.Context.ShouldEqual(_future.Event.Context with { Causation = _protectedContext.Event.Context.Causation, Tags = _protectedContext.Event.Context.Tags });
     [Fact] async Task should_protect_with_the_root_projection() => await _futureProtection.Received(1).ProtectFutureChangeset(_projection, Arg.Any<ProjectionEventContext>());
 }

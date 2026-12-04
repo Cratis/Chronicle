@@ -82,6 +82,23 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         }
     }
 
+    static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key)
+        where TKey : notnull
+    {
+        if (!counts.TryGetValue(key, out var count))
+        {
+            return;
+        }
+
+        if (count <= 1)
+        {
+            counts.Remove(key);
+            return;
+        }
+
+        counts[key] = count - 1;
+    }
+
     async Task<int> AddFuture(ProjectionFuture future, bool pinned)
     {
         EnsureIndexes();
@@ -115,23 +132,6 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
 
         Record(static (recorder, key, futures) => recorder.Stored(key, futures));
         return State.Futures.Count;
-    }
-
-    static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key)
-        where TKey : notnull
-    {
-        if (!counts.TryGetValue(key, out var count))
-        {
-            return;
-        }
-
-        if (count <= 1)
-        {
-            counts.Remove(key);
-            return;
-        }
-
-        counts[key] = count - 1;
     }
 
     void EnsureIndexes()
@@ -175,7 +175,6 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         var pair = (context.SequenceNumber, context.EventType);
         _bySequenceAndType[pair] = _bySequenceAndType.GetValueOrDefault(pair) + 1;
     }
-
 
     void Record(Action<ProjectionFuturesMetrics, ProjectionFuturesKey, IEnumerable<ProjectionFuture>> record)
     {

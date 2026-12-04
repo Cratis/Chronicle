@@ -70,7 +70,8 @@ public sealed class ProjectionFuturesTracker
     /// </summary>
     /// <param name="stamp">The <see cref="ProjectionFuturesStamp"/> the list belongs to, or <see langword="null"/> when it cannot be reused.</param>
     /// <param name="futures">The futures received.</param>
-    public void Update(ProjectionFuturesStamp? stamp, IEnumerable<ProjectionFuture> futures)
+    /// <returns>The <see cref="ProjectionFuturesView"/> built from exactly these futures, which the caller uses for its whole pass.</returns>
+    public ProjectionFuturesView Update(ProjectionFuturesStamp? stamp, IEnumerable<ProjectionFuture> futures)
     {
         var list = futures.ToArray();
         var previous = View.Converted;
@@ -83,6 +84,8 @@ public sealed class ProjectionFuturesTracker
             }
         }
 
-        Volatile.Write(ref _view, new ProjectionFuturesView(stamp, list, converted));
+        var view = new ProjectionFuturesView(stamp, list, converted);
+        Volatile.Write(ref _view, view);
+        return view;
     }
 }

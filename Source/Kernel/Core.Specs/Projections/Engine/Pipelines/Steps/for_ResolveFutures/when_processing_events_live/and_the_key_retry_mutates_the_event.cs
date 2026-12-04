@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using Cratis.Chronicle.Changes;
+using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
@@ -30,14 +31,26 @@ public class and_the_key_retry_mutates_the_event : Cratis.Chronicle.Projections.
         _parent.TargetReadModelSchema.Returns(new JsonSchema());
         var deferred = (DeferredKey)await _resolveChild(_storage, _sink, await AppendChild());
         _future = deferred.Future;
+        _future = _future with
+        {
+            Event = _future.Event with
+            {
+                Context = _future.Event.Context with
+                {
+                    Causation = [new Causation(DateTimeOffset.UtcNow, "Test", new Dictionary<string, string> { ["origin"] = "original" })]
+                }
+            }
+        };
         _child.GetKeyResolverFor(_childEventType).Returns(async (storage, sink, @event) =>
         {
             ((IDictionary<string, object?>)@event.Content)[Mutation] = true;
+            @event.Context.Causation.First().Properties["origin"] = Mutation;
             return await _resolveChild(storage, sink, @event);
         });
         _child.OnNext(Arg.Do<ProjectionEventContext>(context =>
         {
             _applied = context;
+            context.Event.Context.Causation.First().Properties["applied"] = Mutation;
             context.Changeset.AddChild<ExpandoObject>(
                 new PropertyPath("children"),
                 new PropertyPath("id"),
@@ -76,4 +89,5 @@ public class and_the_key_retry_mutates_the_event : Cratis.Chronicle.Projections.
     [Fact] void should_release_the_child() => _result.PendingFutureSaves.Single().FutureId.ShouldEqual(_future.Id);
     [Fact] void should_not_hand_the_resolvers_changes_to_projection_code() => ((IDictionary<string, object?>)_applied!.Event.Content).ContainsKey(Mutation).ShouldBeFalse();
     [Fact] void should_keep_the_cached_event_unchanged() => ((IDictionary<string, object?>)_tracker.Futures.Single().Event.Content).ContainsKey(Mutation).ShouldBeFalse();
+    [Fact] void should_keep_the_cached_causation_unchanged() => _tracker.Futures.Single().Event.Context.Causation.First().Properties.ShouldEqual(new Dictionary<string, string> { ["origin"] = "original" });
 }
