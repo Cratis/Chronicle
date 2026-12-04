@@ -48,8 +48,16 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
         }
         catch
         {
-            // A cluster that never becomes ready says why only in its node logs.
-            await DumpLogs();
+            // A cluster that never becomes ready says why only in its node logs; reading them must not replace the failure.
+            try
+            {
+                await DumpLogs();
+            }
+            catch (Exception dumpFailure)
+            {
+                Console.WriteLine($"Node logs unavailable: {dumpFailure.Message}");
+            }
+
             throw;
         }
     }
