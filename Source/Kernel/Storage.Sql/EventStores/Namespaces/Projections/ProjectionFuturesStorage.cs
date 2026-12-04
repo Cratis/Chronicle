@@ -73,20 +73,15 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
     {
         await using var scope = await database.Namespace(eventStore, @namespace);
 
-        // Update only: a future that is gone is left gone, never recreated.
-        var entity = await scope.DbContext.ProjectionFutures
+        // Update only, in one statement: a future that is gone (or removed concurrently) matches no row and stays gone.
+        var id = futureId.Value.ToString();
+        await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
-            .FirstOrDefaultAsync(f => f.Id == futureId.Value.ToString());
-
-        if (entity is null)
-        {
-            return;
-        }
-
-        entity.State = ProjectionFutureEntity.ParkedState;
-        entity.ParkedAt = at;
-        entity.ParkReason = reason.Value;
-        await scope.DbContext.SaveChangesAsync();
+            .Where(f => f.Id == id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(f => f.State, ProjectionFutureEntity.ParkedState)
+                .SetProperty(f => f.ParkedAt, at)
+                .SetProperty(f => f.ParkReason, reason.Value));
     }
 
     /// <inheritdoc/>
@@ -100,25 +95,15 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
 
         await using var scope = await database.Namespace(eventStore, @namespace);
 
-        var entities = await scope.DbContext.ProjectionFutures
+        // One statement, only rows still parked: rows removed concurrently simply match nothing.
+        await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
             .Where(f => f.State == ProjectionFutureEntity.ParkedState && ids.Contains(f.Id))
-            .ToListAsync();
-
-        if (entities.Count == 0)
-        {
-            return;
-        }
-
-        foreach (var entity in entities)
-        {
-            entity.State = null;
-            entity.ParkedAt = null;
-            entity.ParkReason = null;
-            entity.Created = at;
-        }
-
-        await scope.DbContext.SaveChangesAsync();
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(f => f.State, (int?)null)
+                .SetProperty(f => f.ParkedAt, (DateTimeOffset?)null)
+                .SetProperty(f => f.ParkReason, (string?)null)
+                .SetProperty(f => f.Created, at));
     }
 
     /// <inheritdoc/>

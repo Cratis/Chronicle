@@ -51,7 +51,7 @@ public sealed class ProjectionFuturesStorage : IProjectionFuturesStorage
             {
                 if (parked.TryRemove(futureId, out _) && futures.TryGetValue(futureId, out var future))
                 {
-                    futures[futureId] = future with { Created = at };
+                    futures.TryUpdate(futureId, future with { Created = at }, future);
                 }
             }
         }
@@ -109,8 +109,8 @@ public sealed class ProjectionFuturesStorage : IProjectionFuturesStorage
     ParkedProjectionFuture[] ParkedFutures(ProjectionId projectionId) =>
         _futures.TryGetValue(projectionId, out var futures) && _parked.TryGetValue(projectionId, out var parked)
             ? parked
-                .Where(entry => futures.ContainsKey(entry.Key))
-                .Select(entry => new ParkedProjectionFuture(futures[entry.Key], entry.Value.Reason, entry.Value.At))
+                .Select(entry => futures.TryGetValue(entry.Key, out var future) ? new ParkedProjectionFuture(future, entry.Value.Reason, entry.Value.At) : null)
+                .OfType<ParkedProjectionFuture>()
                 .ToArray()
             : [];
 }

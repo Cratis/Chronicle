@@ -118,6 +118,12 @@ public class ProjectionFuturesStorage(IEventStoreNamespaceDatabase database, Jso
     /// <inheritdoc/>
     public async Task<IEnumerable<ParkedProjectionFuture>> GetParked(ProjectionId projectionId, int skip, int take)
     {
+        // MongoDB treats a limit of zero as no limit.
+        if (take <= 0)
+        {
+            return [];
+        }
+
         await EnsureIndexes();
         var filter = Builders<ProjectionFutureMongo>.Filter.And(
             Builders<ProjectionFutureMongo>.Filter.Eq(f => f.ProjectionId, projectionId),
