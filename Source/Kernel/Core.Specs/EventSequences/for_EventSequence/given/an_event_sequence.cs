@@ -92,6 +92,7 @@ public class an_event_sequence : Specification
     /// </summary>
     protected virtual TimeSpan ConstraintsVersionCheckInterval => TimeSpan.Zero;
     protected virtual Configuration.ConstraintIndexRepairOptions ConstraintIndexRepairConfiguration => new();
+    protected virtual Configuration.Features FeaturesConfiguration => new();
 
     static IEventTypesStorage EventTypesWithCachedDefinitions()
     {
@@ -236,7 +237,8 @@ public class an_event_sequence : Specification
                 ConstraintsVersionCheckInterval = ConstraintsVersionCheckInterval,
                 CausationPropertyRetention = CausationPropertyRetention
             },
-            ConstraintIndexRepair = ConstraintIndexRepairConfiguration
+            ConstraintIndexRepair = ConstraintIndexRepairConfiguration,
+            Features = FeaturesConfiguration
         }));
         _silo.AddService(_eventSequenceLogger);
         _silo.AddService(NullLogger<ConstraintIndexReplay>.Instance);

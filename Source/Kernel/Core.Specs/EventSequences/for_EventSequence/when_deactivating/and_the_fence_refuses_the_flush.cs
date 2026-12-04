@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.EventSequences.for_EventSequence.when_deactivating;
 /// </summary>
 public class and_the_fence_refuses_the_flush : given.a_log_whose_state_writes_are_refused_by_the_fence
 {
-    protected int _snapshotsBefore;
+    int _snapshotsBefore;
     Exception? _error;
 
     async Task Establish()
