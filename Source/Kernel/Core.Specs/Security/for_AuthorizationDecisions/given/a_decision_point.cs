@@ -11,6 +11,7 @@ namespace Cratis.Chronicle.Security.for_AuthorizationDecisions.given;
 public class a_decision_point : Specification
 {
     protected const string Secret = "[REDACTED:connection-string]";
+    protected static readonly ExternalApplicationClaim AppOnly = new() { Type = "idtyp", Value = "app" };
     protected IAdministratorAuthorization _administrators;
     protected ClaimsPrincipal _principal;
     protected RecordingLogger _logger;
@@ -18,6 +19,7 @@ public class a_decision_point : Specification
     protected string[] _enrollingApplications = [];
     protected string[] _managingApplications = [];
     protected bool _internalAuthority = true;
+    protected ExternalApplicationClaim? _applicationClaim;
     protected AuthorizationDecision _decision;
 
     public static TheoryData<string> EnrolledCapabilities() => new()
@@ -32,7 +34,12 @@ public class a_decision_point : Specification
     protected AuthorizationDecisions CreateDecisions() => new(
         Options.Create(new ChronicleOptions
         {
-            Authentication = new Authentication { Enabled = _authenticationEnabled, Authority = _internalAuthority ? null : "https://idp.example" },
+            Authentication = new Authentication
+            {
+                Enabled = _authenticationEnabled,
+                Authority = _internalAuthority ? null : "https://idp.example",
+                ExternalApplicationClaim = _applicationClaim
+            },
             Federation = new Configuration.Federation
             {
                 Enrollment = new FederationEnrollmentOptions { Applications = _enrollingApplications },
@@ -55,6 +62,8 @@ public class a_decision_point : Specification
 
     protected static ClaimsPrincipal ApplicationToken(string clientId) => new(new ClaimsIdentity(
         [new Claim("sub", Guid.NewGuid().ToString()), new Claim("name", clientId)], "Bearer"));
+
+    protected static ClaimsIdentity ExternalIdentity(params Claim[] claims) => new(claims, ExternalAuthority.AuthenticationType);
 
     protected void LookupShouldNotHaveBeenCalled() => _administrators.DidNotReceiveWithAnyArgs().IsAuthorized(default!);
 
