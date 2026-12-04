@@ -44,7 +44,7 @@ public class when_looking_up_futures_for_a_parent : Specification
         var staleCanonicalKey = ForParent(5, 43, "42");
         var storedInMemoryCopy = _inMemory with { Created = _inMemory.Created.AddSeconds(1) };
         ProjectionFuture[] indexed = [_persistedOnly, _legacyMatch, legacyNonMatch, staleCanonicalKey, storedInMemoryCopy];
-        _fallbackMatch = ForParent(6, "042", "042");
+        _fallbackMatch = ForParent(6, 42, "042");
         persisted.GetAwaiting(key.ProjectionId, _parentPath, "42").Returns(indexed);
         persisted.GetForProjection(key.ProjectionId).Returns([
             ..indexed,
