@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Webhooks;
 using Cratis.Chronicle.Namespaces;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans.BroadcastChannel;
 using Orleans.Providers;
@@ -191,11 +192,8 @@ public class Webhooks(
         static Task OnError(Exception exception) => Task.CompletedTask;
     }
 
-    async Task OnNamespaceAdded(NamespaceAdded added)
-    {
-        var tasks = State.Webhooks.ToList().Select(definition => SubscribeIfNotSubscribed(definition, added.Namespace));
-        await Task.WhenAll(tasks);
-    }
+    Task OnNamespaceAdded(NamespaceAdded added) =>
+        NamespaceSubscriptionSetup.Run(State.Webhooks, ServiceProvider.GetService<ISubscriptionAdmission>(), definition => SubscribeIfNotSubscribed(definition, added.Namespace));
 
     async Task<bool> SetDefinitionAndSubscribe(IEnumerable<EventStoreNamespaceName> namespaces, WebhookDefinition definition, bool automatic = false, TimeSpan? retryDelay = null)
     {

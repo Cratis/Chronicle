@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Schemas;
@@ -14,6 +15,9 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// </summary>
 internal static class RecursiveChildProjections
 {
+    // Each projection instance owns a fixed child structure and target schemas. Rebuilds create new instances.
+    static readonly ConditionalWeakTable<IProjection, IProjection[]> _recursiveChildren = new();
+
     /// <summary>
     /// Gets the child projections of <paramref name="projection"/> that target the same read model type.
     /// </summary>
@@ -25,7 +29,8 @@ internal static class RecursiveChildProjections
     /// including array item titles. Without an identity, structurally identical schemas cannot be distinguished.
     /// </remarks>
     internal static IEnumerable<IProjection> Of(IProjection projection) =>
-        projection.ChildProjections.Where(child => IsSameType(child.TargetReadModelSchema, projection.TargetReadModelSchema));
+        _recursiveChildren.GetValue(projection, static parent => parent.ChildProjections
+            .Where(child => IsSameType(child.TargetReadModelSchema, parent.TargetReadModelSchema)).ToArray());
 
     /// <summary>
     /// Gets the projection that owns an event type: <paramref name="projection"/> itself, or one of its recursive children.

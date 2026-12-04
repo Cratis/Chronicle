@@ -19,7 +19,8 @@ namespace Cratis.Chronicle.Supervision;
 /// Every resident grain with a duty registers on activation and unregisters on deactivation. A tick of
 /// <see cref="TickEvery"/> finds the registrations whose check is due and runs each one, through the grain, so it does
 /// not interleave with the grain's other calls, exactly as the grain timer it replaces. A check that is still running is
-/// skipped, and the next is due an interval after the last finished, so a slow grain never piles up turns.
+/// skipped, and the next is due an interval after the last finished, so a slow grain never piles up turns. Initial
+/// checks are staggered, and when the silo is busy the oldest due checks take the available slots first.
 /// </para>
 /// <para>
 /// An activation that is alive no longer notices anything by itself. The supervisor makes up for it with the signal that
@@ -49,6 +50,16 @@ public sealed class SiloSupervisor(
     internal const int DepartureBatchSize = 32;
 
     /// <summary>
+    /// The maximum number of watchdog checks in flight on the silo.
+    /// </summary>
+    internal const int WatchdogConcurrency = 32;
+
+    /// <summary>
+    /// How many ticks take a share of a batch of registrations' first checks.
+    /// </summary>
+    internal const int WatchdogJitterSteps = 5;
+
+    /// <summary>
     /// How often the registry is looked at for observers whose watchdog is due.
     /// </summary>
     internal static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(1);
@@ -66,6 +77,9 @@ public sealed class SiloSupervisor(
     readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     readonly ConcurrentDictionary<string, Registration> _registrations = new();
     readonly ISiloDepartures _departures = siloDepartures ?? NoSiloDepartures.Instance;
+    readonly Lock _watchdogDispatch = new();
+    int _runningWatchdogs;
+    int _nextWatchdogPhase = -1;
     CancellationTokenSource? _cancellation;
     Task _tickLoop = Task.CompletedTask;
     Task _departureLoop = Task.CompletedTask;
@@ -97,7 +111,10 @@ public sealed class SiloSupervisor(
             effectiveInterval = MinimumInterval;
         }
 
-        var due = effectiveInterval is { } period ? _time.GetUtcNow() + period : DateTimeOffset.MaxValue;
+        // Assign phases in tick-sized steps: a sub-tick offset would still make these checks due on the same tick.
+        var due = effectiveInterval is { } period && check is not null
+            ? _time.GetUtcNow() + period + TickEvery * ((uint)Interlocked.Increment(ref _nextWatchdogPhase) % WatchdogJitterSteps)
+            : DateTimeOffset.MaxValue;
         _registrations[key] = new Registration(check, afterDeparture, effectiveInterval, due);
     }
 
@@ -126,7 +143,7 @@ public sealed class SiloSupervisor(
     }
 
     /// <summary>
-    /// Starts the watchdog of every observer that is due and returns when they have all finished.
+    /// Starts due watchdog checks up to the available capacity and returns when those checks have finished.
     /// </summary>
     /// <returns>Awaitable task.</returns>
     internal Task RunDueWatchdogs() => Task.WhenAll(StartDueWatchdogs());
@@ -167,20 +184,26 @@ public sealed class SiloSupervisor(
 
     Task[] StartDueWatchdogs()
     {
-        var now = _time.GetUtcNow();
-        List<Task>? started = null;
-        foreach (var (key, registration) in _registrations)
+        lock (_watchdogDispatch)
         {
-            if (registration.Check is null || registration.IsRunning || registration.Due > now)
+            var available = WatchdogConcurrency - _runningWatchdogs;
+            if (available == 0) return [];
+
+            var now = _time.GetUtcNow();
+            var due = _registrations
+                .Where(entry => entry.Value.Check is not null && !entry.Value.IsRunning && entry.Value.Due <= now)
+                .OrderBy(entry => entry.Value.Due)
+                .Take(available);
+            List<Task>? started = null;
+            foreach (var (key, registration) in due)
             {
-                continue;
+                registration.IsRunning = true;
+                _runningWatchdogs++;
+                (started ??= []).Add(DetachedExecution.Run(() => Check(key, registration)));
             }
 
-            registration.IsRunning = true;
-            (started ??= []).Add(DetachedExecution.Run(() => Check(key, registration)));
+            return started?.ToArray() ?? [];
         }
-
-        return started?.ToArray() ?? [];
     }
 
     async Task Check(string key, Registration registration)
@@ -197,8 +220,12 @@ public sealed class SiloSupervisor(
         finally
         {
             var wait = next ?? registration.Interval ?? TimeSpan.FromDays(1);
-            registration.Due = _time.GetUtcNow() + (wait < MinimumInterval ? MinimumInterval : wait);
-            registration.IsRunning = false;
+            lock (_watchdogDispatch)
+            {
+                registration.Due = _time.GetUtcNow() + (wait < MinimumInterval ? MinimumInterval : wait);
+                registration.IsRunning = false;
+                _runningWatchdogs--;
+            }
         }
     }
 
@@ -335,7 +362,7 @@ public sealed class SiloSupervisor(
 
     sealed class Registration(Func<Task<TimeSpan?>>? check, Func<Task>? afterDeparture, TimeSpan? interval, DateTimeOffset due)
     {
-        public volatile bool IsRunning;
+        public bool IsRunning { get; set; }
 
         public Func<Task<TimeSpan?>>? Check { get; } = check;
 
