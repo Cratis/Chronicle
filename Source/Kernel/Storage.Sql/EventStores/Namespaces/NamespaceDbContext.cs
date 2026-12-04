@@ -144,6 +144,12 @@ public class NamespaceDbContext(DbContextOptions<NamespaceDbContext> options) : 
 
         EventStores.Occurrences.OccurrenceModel.ConfigureReceipts(modelBuilder);
         modelBuilder
+            .Entity<Projections.ProjectionFutureEntity>(entity =>
+            {
+                entity.Property(row => row.ProjectionId).HasMaxLength(200);
+                entity.Property(row => row.ParentKeyHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
+                entity.HasIndex(row => new { row.ProjectionId, row.ParentKeyHash });
+            })
             .Entity<Observers.ObserverDefinitionChangeEntry>(entity =>
             {
                 entity.ToTable(WellKnownTableNames.ObserverDefinitionChangeRows);

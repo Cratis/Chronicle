@@ -1711,6 +1711,7 @@ orleans [Alias("IndexedProperty")] Cratis.Chronicle.Concepts.ReadModels.IndexedP
   [Id(0)] Path: Cratis.Chronicle.Properties.PropertyPath
   [Id(1)] Descending: bool
 orleans [Alias("ProjectionFuture")] Cratis.Chronicle.Concepts.Projections.ProjectionFuture
+  [Id(9)] CanonicalParentKey: string
   [Id(0,Level=0,Constructor=true)] Id: Cratis.Chronicle.Concepts.Projections.ProjectionFutureId
   [Id(1,Level=0,Constructor=true)] ProjectionId: Cratis.Chronicle.Concepts.Projections.ProjectionId
   [Id(2,Level=0,Constructor=true)] Event: Cratis.Chronicle.Concepts.Events.AppendedEvent
@@ -1720,6 +1721,13 @@ orleans [Alias("ProjectionFuture")] Cratis.Chronicle.Concepts.Projections.Projec
   [Id(6,Level=0,Constructor=true)] ParentIdentifiedByProperty: Cratis.Chronicle.Properties.PropertyPath
   [Id(7,Level=0,Constructor=true)] ParentKey: Cratis.Chronicle.Concepts.Keys.Key
   [Id(8,Level=0,Constructor=true)] Created: System.DateTimeOffset
+orleans [Alias("ProjectionFuturesSnapshot")] Cratis.Chronicle.Concepts.Projections.ProjectionFuturesSnapshot
+  [Id(0)] Stamp: Cratis.Chronicle.Concepts.Projections.ProjectionFuturesStamp
+  [Id(1)] Futures: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Projections.ProjectionFuture>
+  [Id(2)] Count: int
+orleans [Alias("ProjectionFuturesStamp")] Cratis.Chronicle.Concepts.Projections.ProjectionFuturesStamp
+  [Id(0)] Activation: System.Guid
+  [Id(1)] Version: long
 orleans [Alias("ReadModelChangeContext")] Cratis.Chronicle.Concepts.ReadModels.ReadModelChangeContext
   [Id(4)] Subject: string
   [Id(5)] Subjects: System.Collections.Generic.IReadOnlyDictionary<string,string>

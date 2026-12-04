@@ -46,13 +46,15 @@ public class and_all_values_are_configured : Specification
                 ["Cratis:Chronicle:Events:CausationPropertyRetention"] = "Omit",
                 ["Cratis:Chronicle:Health:Port"] = "8080",
                 ["Cratis:Chronicle:Health:Tls"] = "false",
-                ["Cratis:Chronicle:Health:Exclusive"] = "true"
+                ["Cratis:Chronicle:Health:Exclusive"] = "true",
+                ["Cratis:Chronicle:Features:SkipUnchangedProjectionDefinitionWrites"] = "true"
             })
             .Build()
             .GetSection(ChronicleOptions.SectionPath)
             .Bind(_options);
     }
 
+    [Fact] void should_skip_unchanged_projection_definition_writes() => _options.Features.SkipUnchangedProjectionDefinitionWrites.ShouldBeTrue();
     [Fact] void should_bind_the_revise_interval() => _options.ConnectedClients.ReviseIntervalSeconds.ShouldEqual(11);
     [Fact] void should_bind_the_subscription_check_interval() => _options.ConnectedClients.SubscriptionCheckIntervalSeconds.ShouldEqual(120);
     [Fact] void should_bind_the_subscription_settle_window() => _options.ConnectedClients.SubscriptionSettleSeconds.ShouldEqual(45);

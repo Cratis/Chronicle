@@ -24,6 +24,9 @@ internal static partial class ResolveFuturesLogging
     [LoggerMessage(LogLevel.Debug, "Found {Count} pending futures for projection {ProjectionId}")]
     internal static partial void FoundPendingFutures(this ILogger<ResolveFutures> logger, int count, ProjectionId projectionId);
 
+    [LoggerMessage(LogLevel.Warning, "Change-stamped futures read is not available; reading the full futures list instead")]
+    internal static partial void ChangeStampedReadUnsupported(this ILogger<ResolveFutures> logger, Exception exception);
+
     [LoggerMessage(LogLevel.Debug, "Resolved future {FutureId} for projection {ProjectionId}")]
     internal static partial void ResolvedFuture(this ILogger<ResolveFutures> logger, ProjectionFutureId futureId, ProjectionId projectionId);
 

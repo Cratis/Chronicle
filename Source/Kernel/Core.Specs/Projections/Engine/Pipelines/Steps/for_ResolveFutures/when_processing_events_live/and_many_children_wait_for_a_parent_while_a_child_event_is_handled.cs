@@ -67,6 +67,7 @@ public class and_many_children_wait_for_a_parent_while_a_child_event_is_handled 
 
         var store = Substitute.For<IProjectionFutures>();
         store.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>(futures));
+        store.ServeFuturesFromTheFullList();
         _tracker = new ProjectionFuturesTracker { HasPending = true };
         _step = new ResolveFutures(
             _tracker,

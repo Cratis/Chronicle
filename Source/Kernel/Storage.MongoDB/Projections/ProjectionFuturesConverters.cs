@@ -40,6 +40,7 @@ public static class ProjectionFuturesConverters
             future.ParentKey.Value,
             future.Created)
         {
+            CanonicalParentKey = future.CanonicalParentKey,
             Context = EventContentBson.FromJson(JsonSerializer.Serialize(future.Event.Context, jsonSerializerOptions))
         };
     }
@@ -74,6 +75,9 @@ public static class ProjectionFuturesConverters
             document.IdentifiedByProperty,
             document.ParentIdentifiedByProperty,
             new Key(document.ParentKey, ArrayIndexers.NoIndexers),
-            document.Created);
+            document.Created)
+        {
+            CanonicalParentKey = document.CanonicalParentKey
+        };
     }
 }
