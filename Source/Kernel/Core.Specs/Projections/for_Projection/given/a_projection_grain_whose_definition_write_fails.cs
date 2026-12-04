@@ -14,16 +14,19 @@ public class a_projection_grain_whose_definition_write_fails : a_projection_grai
 {
     protected ProjectionDefinition _incoming;
     protected Exception _failure;
+    protected INotifyProjectionDefinitionsChanged _subscriber;
     protected virtual bool Skipping => true;
     protected IProjectionDefinitionsStorage Stored => _storage.GetEventStore(Arg.Any<EventStoreName>()).Projections;
 
-    void Establish()
+    async Task Establish()
     {
         _options.Value.Returns(new ChronicleOptions { Features = new Features { SkipUnchangedProjectionDefinitionWrites = Skipping } });
         _incoming = _stored with { LastUpdated = DateTimeOffset.UtcNow };
         _stateStorage.WriteStateAsync().Returns(Task.FromException(new TimeoutException("write failed")));
         _comparer.Compare(Arg.Any<ProjectionKey>(), Arg.Any<ProjectionDefinition>(), Arg.Any<ProjectionDefinition>())
             .Returns(ProjectionDefinitionCompareResult.Same);
+        _subscriber = Substitute.For<INotifyProjectionDefinitionsChanged>();
+        await _grain.SubscribeDefinitionsChanged(_subscriber);
     }
 
     protected async Task SetIncoming() => _failure = await Catch.Exception(() => _grain.SetDefinition(_incoming));

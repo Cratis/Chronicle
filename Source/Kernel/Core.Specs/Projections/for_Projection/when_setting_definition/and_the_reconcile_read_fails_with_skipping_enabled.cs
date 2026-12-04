@@ -19,4 +19,5 @@ public class and_the_reconcile_read_fails_with_skipping_enabled : given.a_projec
 
     [Fact] void should_rethrow_the_write_failure() => _failure.ShouldBeOfExactType<TimeoutException>();
     [Fact] void should_keep_the_previous_definition_in_state() => _reported.ShouldEqual(_stored);
+    [Fact] Task should_not_notify_subscribers() => _subscriber.DidNotReceive().OnProjectionDefinitionsChanged(Arg.Any<ProjectionDefinition>());
 }

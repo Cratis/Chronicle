@@ -30,6 +30,11 @@ public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider 
     readonly ConcurrentDictionary<(EventStoreName EventStore, ProjectionId Projection), ProjectionDefinitionDigest> _lastRecordedDigests = new();
 
     /// <summary>
+    /// Projections whose last write attempt failed. The outcome is unknown until a guarded write completes, so the skip stays off for them.
+    /// </summary>
+    readonly ConcurrentDictionary<(EventStoreName EventStore, ProjectionId Projection), byte> _unverified = new();
+
+    /// <summary>
     /// Initializes a provider using the system clock.
     /// </summary>
     /// <param name="storage">The storage.</param>
@@ -81,24 +86,42 @@ public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider 
         var definition = actualGrainState.State!;
         var restricted = definition.UsesUnsupportedEventSequence();
 
-        // One read of the stored document is the only proof of equality; the grain state is never trusted.
-        // A missing document, a difference or a failed read all take the normal path. Only the replacement is skipped.
-        var unchanged = options.Value.Features.SkipUnchangedProjectionDefinitionWrites
-            && await StoredEquals(eventStore, definition);
-        if (unchanged)
-        {
-            ReadModelProducerWriteGuard.Refuse(restricted);
-        }
-        else
+        if (!options.Value.Features.SkipUnchangedProjectionDefinitionWrites)
         {
             await ReadModelProducerWriteGuard.Ensure(provenance, projectionKey.EventStore, restricted);
+            await RecordHistory(eventStore, projectionKey, definition);
+            await eventStore.Projections.Save(definition);
+            return;
         }
 
-        await RecordHistory(eventStore, projectionKey, definition);
-
-        if (!unchanged)
+        var key = (projectionKey.EventStore, projectionKey.ProjectionId);
+        try
         {
-            await eventStore.Projections.Save(definition);
+            // One read per attempt of the stored document is the only proof of equality; the grain state is never trusted.
+            // A missing document, a difference or a failed read all take the normal path. Only the replacement is skipped.
+            var unchanged = !_unverified.ContainsKey(key) && await StoredEquals(eventStore, definition);
+            if (unchanged)
+            {
+                ReadModelProducerWriteGuard.Refuse(restricted);
+            }
+            else
+            {
+                await ReadModelProducerWriteGuard.Ensure(provenance, projectionKey.EventStore, restricted);
+            }
+
+            await RecordHistory(eventStore, projectionKey, definition);
+
+            if (!unchanged)
+            {
+                await eventStore.Projections.Save(definition);
+            }
+
+            _unverified.TryRemove(key, out _);
+        }
+        catch (Exception)
+        {
+            _unverified[key] = 0;
+            throw;
         }
     }
 
@@ -107,11 +130,7 @@ public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider 
         try
         {
             var stored = await eventStore.Projections.FindOrDefault(definition.Identifier);
-            return stored is not null
-                && ProjectionFactory.DefinitionDigestFor(stored) == ProjectionFactory.DefinitionDigestFor(definition)
-                && stored.Version == definition.Version
-                && stored.LastUpdated == definition.LastUpdated
-                && stored.HasLegacyStorageFields == definition.HasLegacyStorageFields;
+            return stored is not null && ProjectionDefinitionEquality.AreIdentical(stored, definition);
         }
         catch (Exception)
         {

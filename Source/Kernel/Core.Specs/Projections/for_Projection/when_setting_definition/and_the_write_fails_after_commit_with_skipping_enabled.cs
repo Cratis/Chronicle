@@ -19,4 +19,5 @@ public class and_the_write_fails_after_commit_with_skipping_enabled : given.a_pr
 
     [Fact] void should_rethrow_the_write_failure() => _failure.ShouldBeOfExactType<TimeoutException>();
     [Fact] void should_reconcile_state_to_the_committed_definition() => _reported.ShouldEqual(_incoming);
+    [Fact] Task should_tell_subscribers_about_the_committed_definition() => _subscriber.Received(1).OnProjectionDefinitionsChanged(_incoming);
 }

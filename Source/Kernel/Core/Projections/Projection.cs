@@ -842,8 +842,28 @@ public class Projection(
         {
             // A failed write does not prove the stored document was not replaced, so State follows storage
             // before the failure propagates. When storage cannot be read State returns to the previous definition.
-            State = await ReadStoredDefinitionOrDefault(key) ?? previousDefinition;
+            var reconciled = await ReadStoredDefinitionOrDefault(key) ?? previousDefinition;
+            State = reconciled;
+            if (!ReferenceEquals(reconciled, previousDefinition) && !ProjectionDefinitionEquality.AreIdentical(reconciled, previousDefinition))
+            {
+                // The incoming definition was committed. Engines built from the previous one are stale and subscribers have not heard of it.
+                _projectionsByNamespace.Clear();
+                await NotifyReconciled(reconciled);
+            }
+
             throw;
+        }
+    }
+
+    async Task NotifyReconciled(ProjectionDefinition reconciled)
+    {
+        try
+        {
+            await _definitionObservers.Notify(notifier => notifier.OnProjectionDefinitionsChanged(reconciled));
+        }
+        catch (Exception ex)
+        {
+            logger.FailedToNotifyReconciledDefinition(reconciled.Identifier, ex);
         }
     }
 

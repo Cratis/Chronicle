@@ -18,6 +18,9 @@ internal static partial class ProjectionLogging
     [LoggerMessage(LogLevel.Warning, "Ignoring projection '{Identifier}' definition from version {IncomingVersion} because version {StoredVersion} is already stored")]
     internal static partial void IgnoringOlderDefinition(this ILogger<Projection> logger, ProjectionId identifier, string incomingVersion, string storedVersion);
 
+    [LoggerMessage(LogLevel.Warning, "Could not notify subscribers of projection '{Identifier}' about its reconciled definition")]
+    internal static partial void FailedToNotifyReconciledDefinition(this ILogger<Projection> logger, ProjectionId identifier, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "Could not read stored definition of projection '{Identifier}' after a failed write; keeping the previous definition")]
     internal static partial void FailedToReconcileDefinition(this ILogger<Projection> logger, ProjectionId identifier, Exception exception);
 

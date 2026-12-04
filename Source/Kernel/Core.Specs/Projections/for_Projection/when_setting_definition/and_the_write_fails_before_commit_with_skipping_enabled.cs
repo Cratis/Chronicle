@@ -19,4 +19,5 @@ public class and_the_write_fails_before_commit_with_skipping_enabled : given.a_p
 
     [Fact] void should_rethrow_the_write_failure() => _failure.ShouldBeOfExactType<TimeoutException>();
     [Fact] void should_report_the_stored_definition() => _reported.ShouldEqual(_stored);
+    [Fact] Task should_not_notify_subscribers() => _subscriber.DidNotReceive().OnProjectionDefinitionsChanged(Arg.Any<ProjectionDefinition>());
 }

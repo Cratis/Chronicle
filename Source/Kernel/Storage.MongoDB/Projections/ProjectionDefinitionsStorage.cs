@@ -17,6 +17,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.Projections;
 public class ProjectionDefinitionsStorage(
     IEventStoreDatabase eventStoreDatabase) : IProjectionDefinitionsStorage
 {
+    static readonly TimeSpan _linearizableReadTimeout = TimeSpan.FromSeconds(5);
+
     IMongoCollection<Projection> Collection => eventStoreDatabase.GetCollection<Projection>(WellKnownCollectionNames.ProjectionDefinitions);
 
     /// <inheritdoc/>
@@ -54,7 +56,11 @@ public class ProjectionDefinitionsStorage(
     /// <inheritdoc/>
     public async Task<ProjectionDefinition?> FindOrDefault(ProjectionId id)
     {
-        using var result = await Collection.FindAsync(_ => _.Id == id);
+        // A skip decision must never rest on a lagging secondary or an uncommitted view: read the primary linearizably, bounded.
+        var linearizable = Collection
+            .WithReadPreference(ReadPreference.Primary)
+            .WithReadConcern(ReadConcern.Linearizable);
+        using var result = await linearizable.FindAsync(_ => _.Id == id, new FindOptions<Projection> { MaxTime = _linearizableReadTimeout });
         var projection = await result.SingleOrDefaultAsync();
         return projection?.Definitions.Last().Value.ToKernel();
     }
