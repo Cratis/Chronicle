@@ -3,15 +3,14 @@
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionsReactor.when_recording;
 
-public class with_a_redacted_predecessor : given.a_reactor_with_a_signed_event
+public class with_a_predecessor_redacted_after_signing : given.a_reactor_with_a_signed_event
 {
     async Task Because()
     {
-        // A later event reusing a proof signed against an earlier predecessor, after that predecessor was redacted.
-        _storedPredecessor = _slot - 2;
+        // Redaction keeps the position, so the marker sits where the signed predecessor was.
         _predecessorRedacted = true;
         await _reactor.Added(_signed, _context);
     }
 
-    [Fact] void should_record_no_creator() => CreatorRecorded().ShouldBeNull();
+    [Fact] void should_still_record_the_creator() => CreatorRecorded().ShouldEqual(new(_holder.Issuer, _holder.Subject, _holder.IsClient));
 }

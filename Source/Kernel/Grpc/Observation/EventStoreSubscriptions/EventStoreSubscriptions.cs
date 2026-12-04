@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -41,6 +42,11 @@ internal sealed class EventStoreSubscriptions(
     IKernelEventProof? proof = null,
     IEventSerializer? serializer = null) : ContractIEventStoreSubscriptions
 {
+    static readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
+
+    static SemaphoreSlim GateFor(string eventStore, string subscription) =>
+        _gates.GetOrAdd($"{eventStore}/{subscription}", _ => new SemaphoreSlim(1, 1));
+
     /// <inheritdoc/>
     public async Task Add(AddEventStoreSubscriptions request, CallContext context = default)
     {
@@ -81,50 +87,33 @@ internal sealed class EventStoreSubscriptions(
                 Creator = creator is { } holder ? new EventStoreSubscriptionCreator(holder.Issuer, holder.Subject, holder.IsClient) : null
             };
 
-            var existingSubscriptions = await subscriptionsManager.GetSubscriptionDefinitions();
-            var existing = existingSubscriptions.FirstOrDefault(s => s.Identifier == definition.Identifier);
-
-            // An identical re-add from a different caller, or one without a recorded creator, rebinds the creator
-            // when ownership is enforced; with enforcement off the creator is never set and nothing changes.
-            if (existing is null || !HasSameDefinition(existing, definition) || (creator is not null && existing.Creator != definition.Creator))
+            // Overlapping identical adds of one subscription take turns, so the later one judges committed state rather than a pending reservation.
+            var gate = creator is null ? null : GateFor(request.TargetEventStore, subscription.Identifier);
+            if (gate is not null)
             {
-                // Reserve the definition in the manager before appending the event so a second
-                // immediate Subscribe() call observes the pending subscription instead of
-                // appending a duplicate EventStoreSubscriptionAdded event.
-                await subscriptionsManager.Add(definition);
-                var added = new EventStoreSubscriptionAdded(
-                    definition.SourceEventStore,
-                    definition.EventTypes)
-                {
-                    GenerationDelivery = definition.GenerationDelivery,
-                    NamedTags = definition.NamedTags.Select(_ => new EventStoreSubscriptionTag(_.Name.Value, _.Value)).ToArray()
-                };
+                await gate.WaitAsync();
+            }
 
-                if (creator is { } provenCreator)
-                {
-                    try
-                    {
-                        await AppendProven(request.TargetEventStore, subscription.Identifier, added with { Creator = provenCreator });
-                    }
-                    catch
-                    {
-                        // The proof was not committed, so the reservation must not keep the creator: restore what was there before.
-                        if (existing is null)
-                        {
-                            await subscriptionsManager.Remove(definition.Identifier);
-                        }
-                        else
-                        {
-                            await subscriptionsManager.Add(existing);
-                        }
+            try
+            {
+                var existingSubscriptions = await subscriptionsManager.GetSubscriptionDefinitions();
+                var existing = existingSubscriptions.FirstOrDefault(s => s.Identifier == definition.Identifier);
 
-                        throw;
-                    }
-                }
-                else
+                var needsRegistration = existing is null || !HasSameDefinition(existing, definition);
+                if (!needsRegistration && creator is not null)
                 {
-                    await eventSequence.Append(subscription.Identifier, added);
+                    // A reservation is not proof: an identical re-add is only a no-op when the committed registration proves this caller.
+                    needsRegistration = await CommittedCreator(request.TargetEventStore, subscription.Identifier) != definition.Creator;
                 }
+
+                if (needsRegistration)
+                {
+                    await Register(request.TargetEventStore, definition, existing, creator, eventSequence, subscriptionsManager);
+                }
+            }
+            finally
+            {
+                gate?.Release();
             }
 
             // Existing matching definitions still need to be reactivated after reconnects and server restarts.
@@ -218,6 +207,61 @@ internal sealed class EventStoreSubscriptions(
         if (!options.Value.Authentication.EnforceStoreEntitlements || proof is null || serializer is null) return null;
         var holder = PrincipalKey.From(SystemStoreGuard.HttpContextFor(context)?.User ?? httpContextAccessor?.HttpContext?.User, options.Value.Authentication);
         return holder.IsUnidentified || string.IsNullOrWhiteSpace(holder.Subject) ? null : holder;
+    }
+
+    async Task Register(
+        string targetEventStore,
+        ConceptsEventStoreSubscriptionDefinition definition,
+        ConceptsEventStoreSubscriptionDefinition? existing,
+        PrincipalKey? creator,
+        IEventSequence eventSequence,
+        IEventStoreSubscriptionsManager subscriptionsManager)
+    {
+        // Reserve the definition in the manager before appending the event so a second
+        // immediate Subscribe() call observes the pending subscription instead of
+        // appending a duplicate EventStoreSubscriptionAdded event.
+        var reserved = creator is null ? definition : definition with { Reservation = Guid.NewGuid() };
+        await subscriptionsManager.Add(reserved);
+        var added = new EventStoreSubscriptionAdded(definition.SourceEventStore, definition.EventTypes)
+        {
+            GenerationDelivery = definition.GenerationDelivery,
+            NamedTags = definition.NamedTags.Select(_ => new EventStoreSubscriptionTag(_.Name.Value, _.Value)).ToArray()
+        };
+
+        if (creator is not { } provenCreator)
+        {
+            await eventSequence.Append(definition.Identifier.Value, added);
+            return;
+        }
+
+        try
+        {
+            await AppendProven(targetEventStore, definition.Identifier.Value, added with { Creator = provenCreator });
+        }
+        catch
+        {
+            // The proof was not committed. Undo only the reservation this call made; a newer one belongs to someone else.
+            var current = (await subscriptionsManager.GetSubscriptionDefinitions()).FirstOrDefault(_ => _.Identifier == definition.Identifier);
+            if (current?.Reservation == reserved.Reservation)
+            {
+                if (existing is null)
+                {
+                    await subscriptionsManager.Remove(definition.Identifier);
+                }
+                else
+                {
+                    await subscriptionsManager.Add(existing);
+                }
+            }
+
+            throw;
+        }
+    }
+
+    Task<EventStoreSubscriptionCreator?> CommittedCreator(string targetEventStore, string subscription)
+    {
+        var sequence = storage.GetEventStore(targetEventStore).GetNamespace(EventStoreNamespaceName.Default).GetEventSequence(EventSequenceId.System);
+        return EventStoreSubscriptionProvenance.CommittedCreator(proof!, serializer!, sequence, targetEventStore, EventStoreNamespaceName.Default, subscription);
     }
 
     async Task AppendProven(string targetEventStore, string subscription, EventStoreSubscriptionAdded added)

@@ -48,4 +48,10 @@ public record EventStoreSubscriptionDefinition(
     /// </summary>
     [Id(6)]
     public EventStoreSubscriptionCreator? Creator { get; init; }
+
+    /// <summary>
+    /// Gets the token of the registration that reserved this definition, so a failed registration only rolls back its own reservation.
+    /// </summary>
+    [Id(7)]
+    public Guid? Reservation { get; init; }
 }

@@ -5,6 +5,7 @@ using System.Text.Json;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage.EventSequences;
 
@@ -93,43 +94,89 @@ internal static class EventStoreSubscriptionProvenance
     }
 
     /// <summary>
-    /// Finds the previous registration or removal of a subscription, and whether the chain to it is intact.
-    /// A redaction marker of the subscription's history counts as a broken chain, because redaction removes an
-    /// event from type-filtered history and would otherwise let an older proof resolve to a later slot.
+    /// Finds the last registration, removal or redaction marker of a subscription at or before a sequence number. Signing and
+    /// verification both use this one lookup. Redaction keeps an event's position and changes only its type, and the marker type
+    /// is part of the lookup, so the position a proof binds to stays the same after the event it names is redacted.
     /// </summary>
     /// <param name="sequence">The system event sequence storage.</param>
     /// <param name="subscription">The subscription identifier.</param>
-    /// <param name="current">The sequence number of the event being read.</param>
-    /// <returns>The predecessor, or <see cref="EventSequenceNumber.BeforeFirst"/> when there is none, and whether it is intact.</returns>
-    internal static async Task<(EventSequenceNumber Predecessor, bool Intact)> PredecessorOf(IEventSequenceStorage sequence, EventSourceId subscription, EventSequenceNumber current)
+    /// <param name="until">The last sequence number to consider, or <see cref="EventSequenceNumber.BeforeFirst"/> for none.</param>
+    /// <returns>The event, or null when there is none.</returns>
+    internal static async Task<AppendedEvent?> LastBefore(IEventSequenceStorage sequence, EventSourceId subscription, EventSequenceNumber until)
     {
-        if (!current.IsActualValue || current == EventSequenceNumber.First)
+        if (!until.IsActualValue)
         {
-            return (EventSequenceNumber.BeforeFirst, true);
+            return null;
         }
 
-        using var cursor = await sequence.GetWindow(EventSequenceNumber.First, current.Value - 1, 1, true, subscription, eventTypes: ScopeTypes);
+        using var cursor = await sequence.GetWindow(EventSequenceNumber.First, until, 1, true, subscription, eventTypes: ScopeTypes);
         while (await cursor.MoveNext())
         {
             var found = cursor.Current.FirstOrDefault();
             if (found is not null)
             {
-                return (found.Context.SequenceNumber, found.Context.EventType.Id != GlobalEventTypes.Redaction);
+                return found;
             }
         }
 
-        return (EventSequenceNumber.BeforeFirst, true);
+        return null;
     }
 
     /// <summary>
-    /// Gets the committed tail of a subscription's registrations and removals.
+    /// Gets the sequence number a registration read at <paramref name="current"/> was signed against.
+    /// </summary>
+    /// <param name="sequence">The system event sequence storage.</param>
+    /// <param name="subscription">The subscription identifier.</param>
+    /// <param name="current">The sequence number of the event being read.</param>
+    /// <returns>The predecessor, or <see cref="EventSequenceNumber.BeforeFirst"/> when there is none.</returns>
+    internal static async Task<EventSequenceNumber> PredecessorOf(IEventSequenceStorage sequence, EventSourceId subscription, EventSequenceNumber current)
+    {
+        if (!current.IsActualValue || current == EventSequenceNumber.First)
+        {
+            return EventSequenceNumber.BeforeFirst;
+        }
+
+        var found = await LastBefore(sequence, subscription, current - 1);
+        return found?.Context.SequenceNumber ?? EventSequenceNumber.BeforeFirst;
+    }
+
+    /// <summary>
+    /// Gets the committed tail of a subscription's registrations, removals and redaction markers, which a new registration is signed against.
     /// </summary>
     /// <param name="sequence">The system event sequence storage.</param>
     /// <param name="subscription">The subscription identifier.</param>
     /// <returns>The tail, or <see cref="EventSequenceNumber.BeforeFirst"/> when there is none.</returns>
     internal static async Task<EventSequenceNumber> TailOf(IEventSequenceStorage sequence, EventSourceId subscription)
     {
-        var tail = await sequence.GetTailSequenceNumber(ScopeTypes, subscription);
-        return tail.IsActualValue ? tail : EventSequenceNumber.BeforeFirst;
+        var found = await LastBefore(sequence, subscription, await sequence.GetTailSequenceNumber());
+        return found?.Context.SequenceNumber ?? EventSequenceNumber.BeforeFirst;
+    }
+
+    /// <summary>
+    /// Gets the creator proven by the latest committed registration of a subscription.
+    /// </summary>
+    /// <param name="proof">The proof service.</param>
+    /// <param name="serializer">The event serializer.</param>
+    /// <param name="sequence">The system event sequence storage.</param>
+    /// <param name="eventStore">The event store that holds the registration.</param>
+    /// <param name="namespace">The namespace of the system event sequence.</param>
+    /// <param name="subscription">The subscription identifier.</param>
+    /// <returns>The proven creator, or null when the latest committed state carries none.</returns>
+    internal static async Task<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionCreator?> CommittedCreator(
+        IKernelEventProof proof,
+        IEventSerializer serializer,
+        IEventSequenceStorage sequence,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSourceId subscription)
+    {
+        var last = await LastBefore(sequence, subscription, await sequence.GetTailSequenceNumber());
+        if (last is null || last.Context.EventType.Id != _addedType.Id || serializer.Deserialize(last) is not EventStoreSubscriptionAdded added)
+        {
+            return null;
+        }
+
+        var predecessor = await PredecessorOf(sequence, subscription, last.Context.SequenceNumber);
+        return VerifiedCreator(proof, last.Context with { EventStore = eventStore, Namespace = @namespace }, predecessor, added);
     }
 }

@@ -40,6 +40,9 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
 
         var storageSequence = Substitute.For<IEventSequenceStorage>();
         storageSequence.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(_tail);
+        storageSequence
+            .GetWindow(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(CursorAt(_tail)));
         var eventStore = Substitute.For<IEventStoreStorage>();
         var @namespace = Substitute.For<IEventStoreNamespaceStorage>();
         _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStore);
@@ -62,4 +65,18 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
 
     protected EventStoreSubscriptionAdded AppendedRegistration() =>
         (EventStoreSubscriptionAdded)_serializer.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IEventSerializer.Serialize)).GetArguments()[0]!;
+
+    protected static IEventCursor CursorAt(EventSequenceNumber slot)
+    {
+        var cursor = Substitute.For<IEventCursor>();
+        var more = true;
+        cursor.MoveNext().Returns(_ =>
+        {
+            var current = more;
+            more = false;
+            return Task.FromResult(current);
+        });
+        cursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(slot)]);
+        return cursor;
+    }
 }
