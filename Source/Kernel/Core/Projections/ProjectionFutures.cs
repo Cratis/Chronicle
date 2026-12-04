@@ -46,12 +46,39 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
             ? await futures.GetForProjection(key.ProjectionId)
             : await futures.GetAwaiting(key.ProjectionId, parentPath, canonicalParentKey);
 
-        return State.Futures.Concat(persisted)
-            .Where(future => future.ParentPath.Path == parentPath.Path)
-            .DistinctBy(future => future.Id)
-            .Where(future => KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value))
+        EnsureIndexes();
+        var adopted = false;
+        foreach (var future in persisted.Where(future => !_byId.ContainsKey(future.Id)))
+        {
+            // Persisted by another activation: hold it so ResolveFuture can remove it.
+            var withContext = WithKeyContext(future, key);
+            State.Futures.Add(withContext);
+            Index(withContext);
+            adopted = true;
+        }
+
+        if (adopted)
+        {
+            _version++;
+        }
+
+        return State.Futures
+            .Where(future => future.ParentPath.Path == parentPath.Path &&
+                KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value))
             .ToArray();
     }
+
+    static ProjectionFuture WithKeyContext(ProjectionFuture future, ProjectionFuturesKey key) => future with
+    {
+        Event = future.Event with
+        {
+            Context = future.Event.Context with
+            {
+                EventStore = key.EventStore,
+                Namespace = key.Namespace
+            }
+        }
+    };
 
     /// <inheritdoc/>
     public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known)

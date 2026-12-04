@@ -79,7 +79,9 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
             .AsNoTracking()
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value);
         var indexed = forProjection.Where(f => f.ParentKeyHash == hash && f.CanonicalParentKey != null);
-        var legacy = forProjection.Where(f => f.ParentPath == path && f.CanonicalParentKey == null);
+
+        // A null hash means no canonical key; filtering on it lets the (ProjectionId, ParentKeyHash) index seek.
+        var legacy = forProjection.Where(f => f.ParentKeyHash == null && f.CanonicalParentKey == null && f.ParentPath == path);
         var candidates = await indexed.Concat(legacy).ToListAsync();
 
         // Recheck the strings after the hash lookup; SQL collation may also differ from ordinal equality.
