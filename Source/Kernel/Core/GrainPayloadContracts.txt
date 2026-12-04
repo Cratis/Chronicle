@@ -1720,6 +1720,13 @@ orleans [Alias("ProjectionFuture")] Cratis.Chronicle.Concepts.Projections.Projec
   [Id(6,Level=0,Constructor=true)] ParentIdentifiedByProperty: Cratis.Chronicle.Properties.PropertyPath
   [Id(7,Level=0,Constructor=true)] ParentKey: Cratis.Chronicle.Concepts.Keys.Key
   [Id(8,Level=0,Constructor=true)] Created: System.DateTimeOffset
+orleans [Alias("ProjectionFuturesSnapshot")] Cratis.Chronicle.Concepts.Projections.ProjectionFuturesSnapshot
+  [Id(0)] Stamp: Cratis.Chronicle.Concepts.Projections.ProjectionFuturesStamp
+  [Id(1)] Futures: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Projections.ProjectionFuture>
+  [Id(2)] Count: int
+orleans [Alias("ProjectionFuturesStamp")] Cratis.Chronicle.Concepts.Projections.ProjectionFuturesStamp
+  [Id(0)] Activation: System.Guid
+  [Id(1)] Version: long
 orleans [Alias("ReadModelChangeContext")] Cratis.Chronicle.Concepts.ReadModels.ReadModelChangeContext
   [Id(4)] Subject: string
   [Id(5)] Subjects: System.Collections.Generic.IReadOnlyDictionary<string,string>

@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
@@ -47,6 +48,7 @@ public class when_flat_identity_is_violated_in_a_pipeline : given.a_runtime_lang
         _history = Substitute.For<IChangesetStorage>();
         _futures = Substitute.For<IProjectionFutures>();
         _futures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
+        _futures.ServeFuturesFromTheFullList();
         _compliance = Substitute.For<IReadModelsCompliance>();
     }
 
