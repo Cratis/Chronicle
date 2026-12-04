@@ -84,19 +84,21 @@ public class SqlReservedEventSequenceIds(IDatabase database) : IReservedEventSeq
     /// <remarks>Every name, including the one used in OBJECT_ID, is a parameter; the statement text only holds literals and parameter positions.</remarks>
     internal static async Task<EventSequenceId?> Resolve(DbConnection connection, ReservedDestinationProvider provider, EventSequenceId eventSequenceId, IEnumerable<string> inboxSources)
     {
-        var candidates = new List<(string Name, int Code)>
+        var candidates = new List<(string Name, int Code, bool Prefix)>
         {
-            (EventSequenceId.Log.Value, 1),
-            (EventSequenceId.System.Value, 2),
-            (EventSequenceId.Outbox.Value, 3),
-            (EventSequenceId.Inbox.Value, 4)
+            (EventSequenceId.Log.Value, 1, false),
+            (EventSequenceId.System.Value, 2, false),
+            (EventSequenceId.Outbox.Value, 3, false),
+            (EventSequenceId.Inbox.Value, 4, false)
         };
-        candidates.AddRange(inboxSources.Select(_ => ($"{EventSequenceId.InboxPrefix}{_}", 4)));
+        // An identifier that only matches the inbox prefix under the database comparison (different case or accents) can never be a real inbox name.
+        if (!eventSequenceId.Value.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal)) candidates.Add((EventSequenceId.InboxPrefix, 4, true));
+        candidates.AddRange(inboxSources.Select(_ => ($"{EventSequenceId.InboxPrefix}{_}", 4, false)));
         foreach (var chunk in candidates.Chunk(CandidatesPerStatement))
         {
             await using var command = connection.CreateCommand();
 #pragma warning disable CA2100 // The statement text holds only literals and parameter positions; every name is a parameter.
-            command.CommandText = BuildQuery(provider, chunk.Length, chunk.Select(_ => _.Code).ToArray());
+            command.CommandText = BuildQuery(provider, chunk.Length, chunk.Select(_ => (_.Code, _.Prefix)).ToArray());
 #pragma warning restore CA2100
             AddParameter(command, "id", eventSequenceId.Value);
             for (var i = 0; i < chunk.Length; i++) AddParameter(command, $"c{i}", chunk[i].Name);
@@ -127,15 +129,15 @@ public class SqlReservedEventSequenceIds(IDatabase database) : IReservedEventSeq
     /// <summary>Table names resolve by the catalog collation; shared state and closed stream rows compare by the database collation; the object lookup is a second signal once the table exists. A contained database keeps these apart.</summary>
     /// <param name="provider">The provider.</param>
     /// <param name="count">The number of candidates.</param>
-    /// <param name="codes">The answer code per candidate.</param>
+    /// <param name="codes">The answer code per candidate, and whether it compares the leading characters only.</param>
     /// <returns>The statement text.</returns>
-    static string BuildQuery(ReservedDestinationProvider provider, int count, int[] codes)
+    static string BuildQuery(ReservedDestinationProvider provider, int count, (int Code, bool Prefix)[] codes)
     {
         var builder = new System.Text.StringBuilder("SELECT CASE ");
         for (var i = 0; i < count; i++)
         {
             var name = $"@c{i}";
-            var predicate = provider switch
+            var predicate = codes[i].Prefix ? PrefixPredicate(provider, name) : provider switch
             {
                 ReservedDestinationProvider.SqlServer =>
                     $"(@id COLLATE CATALOG_DEFAULT = {name} COLLATE CATALOG_DEFAULT OR @id COLLATE DATABASE_DEFAULT = {name} COLLATE DATABASE_DEFAULT OR " +
@@ -143,7 +145,7 @@ public class SqlReservedEventSequenceIds(IDatabase database) : IReservedEventSeq
                 ReservedDestinationProvider.PostgreSql => $"@id::name = {name}::name",
                 _ => $"@id = {name} COLLATE NOCASE"
             };
-            builder.Append("WHEN ").Append(predicate).Append(" THEN ").Append(codes[i].ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+            builder.Append("WHEN ").Append(predicate).Append(" THEN ").Append(codes[i].Code.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
         }
 
         return builder.Append("ELSE 0 END").ToString();
@@ -153,6 +155,14 @@ public class SqlReservedEventSequenceIds(IDatabase database) : IReservedEventSeq
         IsFixedKernelId(value) ||
         (value.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal) &&
             inboxSources.Contains(value[EventSequenceId.InboxPrefix.Length..], StringComparer.Ordinal));
+
+    static string PrefixPredicate(ReservedDestinationProvider provider, string name) => provider switch
+    {
+        ReservedDestinationProvider.SqlServer =>
+            $"(LEFT(@id, LEN({name})) COLLATE CATALOG_DEFAULT = {name} COLLATE CATALOG_DEFAULT OR LEFT(@id, LEN({name})) COLLATE DATABASE_DEFAULT = {name} COLLATE DATABASE_DEFAULT)",
+        ReservedDestinationProvider.PostgreSql => $"LEFT(@id, LENGTH({name}))::name = {name}::name",
+        _ => $"SUBSTR(@id, 1, LENGTH({name})) = {name} COLLATE NOCASE"
+    };
 
     static EventSequenceId? Interpret(int code) => code switch
     {

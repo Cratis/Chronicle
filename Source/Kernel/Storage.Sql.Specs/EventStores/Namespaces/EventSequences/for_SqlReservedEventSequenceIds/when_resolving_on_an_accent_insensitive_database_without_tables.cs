@@ -19,7 +19,9 @@ public class when_resolving_on_an_accent_insensitive_database_without_tables(Sql
     [InlineData("Event-Lóg", "log")]
     [InlineData("ínbox-store", "inbox")]
     [InlineData("INBOX-stóre", "inbox")]
-    [InlineData("inbox-other", null)]
+    [InlineData("INBOX-unregistered", "inbox")]
+    [InlineData("ÍNBOX-unregistered", "inbox")]
+    [InlineData("inbox-unregistered", null)]
     [InlineData("orders", null)]
     async Task should_resolve(string id, string? expected) => (await Resolve(id)).ShouldEqual(Expected(expected));
 }
