@@ -291,6 +291,8 @@ public partial class Observer(
 
         if (_observerExists)
         {
+            await DetectCursorAheadOfTail();
+            ActivationCheckpoint("check cursor against tail", cancellationToken);
             await RestoreFromDurableSubscription();
         }
 
@@ -382,6 +384,7 @@ public partial class Observer(
         ThrowIfSealed();
         await ThrowIfKeyDoesNotOwnDefinition();
         await CancelWebhookProbe();
+        await AcknowledgeCursorAheadOfTail();
         if (IsQuarantined)
         {
             await ReviveFromQuarantine();
@@ -536,7 +539,7 @@ public partial class Observer(
         PublishFailedPartitionsGauge();
         await ApplyPendingStartAtTail(storageWasReset);
         await BeginAlertLifecycle();
-        if (!await LeaveEntryStrandedByFailedSetup())
+        if (!HoldsCursorAheadOfTail && !await LeaveEntryStrandedByFailedSetup())
         {
             await LeaveQuarantineForSubscription();
         }
@@ -545,7 +548,7 @@ public partial class Observer(
         try
         {
             await SetUpAllEventsSubscription<TObserverSubscriber>(type, siloAddress, subscriberArgs, isReplayable);
-            await RecoverAfterSubscribing(leavesQuarantine: true);
+            await RecoverAfterSubscribing(leavesQuarantine: !HoldsCursorAheadOfTail);
             _subscriptionSetupFailed = await GetCurrentState() is CatchingUpInFlight;
         }
         catch
@@ -794,6 +797,12 @@ public partial class Observer(
     /// <returns>The type of the state to enter.</returns>
     protected override Type ResolveActivationState()
     {
+        if (HoldsCursorAheadOfTail)
+        {
+            _resumingQuarantine = State.RunningState == ObserverRunningState.Quarantined;
+            return typeof(QuarantinedObserver);
+        }
+
         if (State.RunningState != ObserverRunningState.Quarantined)
         {
             return !_observerExists || IsRetired ? typeof(Disconnected) : base.ResolveActivationState();
@@ -1050,7 +1059,7 @@ public partial class Observer(
         if (recovering && !await NeedsSubscriptionRecovery(EventTypeSet.From(eventTypes))) return;
 
         // Only a subscription that may end quarantine supersedes recovery owed by an earlier clearance.
-        var leavesQuarantine = !automatic && !recovering;
+        var leavesQuarantine = !automatic && !recovering && !HoldsCursorAheadOfTail;
         if (leavesQuarantine)
         {
             await CancelWebhookProbe();
@@ -1120,7 +1129,7 @@ public partial class Observer(
                 _subscriptionSetupFailed = true;
                 await TransitionTo<Disconnected>();
             }
-            else if (!await LeaveEntryStrandedByFailedSetup() && !automatic)
+            else if (!await LeaveEntryStrandedByFailedSetup() && !automatic && !HoldsCursorAheadOfTail)
             {
                 await LeaveQuarantineForSubscription();
             }

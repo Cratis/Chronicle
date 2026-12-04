@@ -503,6 +503,16 @@ required partition continuation work without ending the observer's quarantine.
 Clearing observer quarantine does not clear failed partitions or their separate quarantine status. Failed
 partitions stay recorded until they recover or are cleared.
 
+### Position ahead of the event log
+
+When an observer activates and its stored position is ahead of the confirmed tail of its event sequence, for example
+because the event log was restored or truncated but the observer's position was not, Chronicle logs a warning and holds
+the observer in quarantine. Without the hold, the events that now reuse those positions would be skipped. An unknown
+tail, for example when storage cannot be read, changes nothing.
+
+A reconnecting client does not lift this quarantine. Clearing it continues from the position after the end of the log.
+A projection or reducer needs a replay afterwards if its sink holds effects of events that are no longer in the log.
+
 ## Scaled-out clients
 
 When multiple instances of the same client application connect, its reactors and reducers all
