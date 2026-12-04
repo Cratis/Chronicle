@@ -68,6 +68,7 @@ internal static class MongoDBIndexCatalogue
         {
             MongoDBIndexDefinition.For(database.GetCollection<AlertIncidentDocument>(WellKnownCollectionNames.AlertIncidents), AlertIncidentsStorage.Indexes),
             MongoDBIndexDefinition.For(database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions), FailedPartitionStorage.Indexes),
+            MongoDBIndexDefinition.For(database.GetCollection<ObserverPartitionCounts>(WellKnownCollectionNames.ObserverHandledCounts), ObserverHandledCountsStorage.Indexes),
             MongoDBIndexDefinition.For(database.GetCollection<ProjectionFuture>(WellKnownCollectionNames.ProjectionFutures), ProjectionFuturesStorage.Indexes),
             MongoDBIndexDefinition.For(database.GetCollection<InFlightEvent>(WellKnownCollectionNames.InFlightEvents), InFlightEventsStorage.Indexes),
             MongoDBIndexDefinition.For(database.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences), OccurrencesStorage.Indexes)
