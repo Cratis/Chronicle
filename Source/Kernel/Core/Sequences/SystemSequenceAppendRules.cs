@@ -6,6 +6,7 @@ using System.Text;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Observation.Reactors.Kernel;
 using Cratis.Chronicle.Security;
 
 namespace Cratis.Chronicle.Sequences;
@@ -14,7 +15,7 @@ namespace Cratis.Chronicle.Sequences;
 /// Defines client write restrictions independently of the event store's registered schemas.
 /// </summary>
 /// <remarks>
-/// SQL Server requires an accent-sensitive collation for event type and event sequence identifiers.
+/// SQL Server requires an accent-sensitive collation for event sequence identifiers.
 /// </remarks>
 internal static class SystemSequenceAppendRules
 {
@@ -72,14 +73,18 @@ internal static class SystemSequenceAppendRules
 
     static (FrozenSet<string> System, FrozenSet<string> Ordinary) LoadProtectedIds()
     {
-        var kernelTypes = typeof(SystemSequenceAppendRules).Assembly.GetTypes().Where(IsKernelEventType).ToArray();
+        var types = typeof(SystemSequenceAppendRules).Assembly.GetTypes();
+        var kernelTypes = types.Where(IsKernelEventType).ToArray();
+        var registeredInOrdinaryStores = kernelTypes.Where(type => type.IsForAllEventStores()).Select(type => type.GetEventType());
+        var handledInOrdinaryStores = types
+            .Where(type => !type.IsAbstract && type.IsClass && typeof(IReactor).IsAssignableFrom(type) && !type.IsSystemEventStoreOnly())
+            .SelectMany(type => type.GetEventTypes());
 
-        // Use the same attribute helper as DiscoverAndRegister. The System guard reserves both groups.
-        return (FreezeIds(kernelTypes), FreezeIds(kernelTypes.Where(type => type.IsForAllEventStores())));
+        return (FreezeIds(kernelTypes.Select(type => type.GetEventType())), FreezeIds(registeredInOrdinaryStores.Concat(handledInOrdinaryStores)));
     }
 
-    static FrozenSet<string> FreezeIds(IEnumerable<Type> types) => types
-        .Select(type => IdentifierKey(type.GetEventType().Id.Value))
+    static FrozenSet<string> FreezeIds(IEnumerable<Concepts.Events.EventType> types) => types
+        .Select(type => IdentifierKey(type.Id.Value))
         .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     static string IdentifierKey(string value) => value.Normalize(NormalizationForm.FormKC).Trim();

@@ -70,6 +70,7 @@ public class a_client_write : Specification
     [InlineData("store", "eventrevised", true)]
     [InlineData("store", "EventRevised ", true)]
     [InlineData("store", "ＥｖｅｎｔＲｅｖｉｓｅｄ", true)]
+    [InlineData("store", nameof(EventStoreAdded), true)]
     [InlineData("store", nameof(UserRemoved), false)]
     [InlineData("System", nameof(UserRemoved), true)]
     [InlineData("System", nameof(EventRevised), true)]
@@ -78,6 +79,19 @@ public class a_client_write : Specification
         var command = new Append(store, "Default", EventSequenceId.System, "source", "Default", "All", "Default", new(id, 1, false), "{}");
         var result = await _filter.OnExecution(ContextFor(command));
         (result?.IsValid == false).ShouldEqual(refused);
+    }
+
+    [Theory]
+    [InlineData("EventRevised\u00AD")]
+    [InlineData("EventRevised\u200B")]
+    [InlineData("EventRevised\uFE0F")]
+    [InlineData("client-event\u0007")]
+    public async Task should_refuse_invisible_characters_in_any_sequence_with_the_invalid_identifier_error(string id)
+    {
+        var command = new Append("store", "Default", EventSequenceId.Log, "source", "Default", "All", "Default", new(id, 1, false), "{}");
+        var result = await _filter.OnExecution(ContextFor(command));
+        result.IsValid.ShouldBeFalse();
+        result.ValidationResults.Single().Message.ShouldEqual("Event type identifier is required.");
     }
 
     static CommandContext ContextFor(object command) => new(CorrelationId.New(), command.GetType(), command, [], new CommandContextValues());

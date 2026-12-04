@@ -5,6 +5,7 @@ using Cratis.Arc.Commands;
 using Cratis.Arc.Validation;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.EventTypes;
 using Cratis.DependencyInjection;
 
 namespace Cratis.Chronicle.Sequences;
@@ -26,8 +27,8 @@ public class SystemSequenceAppendCommandFilter : ICommandFilter
         [typeof(AppendManyWithNamedTags)] = Bind<AppendManyWithNamedTags>(command => Batch(command.EventStore, command.EventSequenceId, command.Events, e => e?.EventType)),
         [typeof(AppendManyForEventSources)] = Bind<AppendManyForEventSources>(command => Batch(command.EventStore, command.EventSequenceId, command.Events, e => e?.EventType)),
         [typeof(AppendManyForEventSourcesWithNamedTags)] = Bind<AppendManyForEventSourcesWithNamedTags>(command => Batch(command.EventStore, command.EventSequenceId, command.Events, e => e?.EventType)),
-        [typeof(AppendManyOnce)] = Bind<AppendManyOnce>(command => Batch(command.EventStore, command.EventSequenceId, command.Events, e => e?.Event?.EventType)),
-        [typeof(AppendManyOnceWithNamedTags)] = Bind<AppendManyOnceWithNamedTags>(command => Batch(command.EventStore, command.EventSequenceId, command.Events, e => e?.Event?.EventType))
+        [typeof(AppendManyOnce)] = Bind<AppendManyOnce>(command => Batch(command.EventStore, command.EventSequenceId, command.Events, e => e?.Event?.EventType, "Event.EventType.Id")),
+        [typeof(AppendManyOnceWithNamedTags)] = Bind<AppendManyOnceWithNamedTags>(command => Batch(command.EventStore, command.EventSequenceId, command.Events, e => e?.Event?.EventType, "Event.EventType.Id"))
     };
 
     /// <inheritdoc/>
@@ -39,23 +40,44 @@ public class SystemSequenceAppendCommandFilter : ICommandFilter
         }
 
         var target = extract(context.Command);
-        if (!SystemSequenceAppendRules.IsSystem(target.Sequence) || !target.Types.Any(type => SystemSequenceAppendRules.IsServerOwned(target.Store, type?.Id)))
+        var refusal = FindRefusal(target);
+        if (refusal is null)
         {
             return Task.FromResult<CommandResult>(null!);
         }
 
         var result = CommandResult.Success(context.CorrelationId);
-        result.ValidationResults = [ValidationResult.Error(SystemSequenceAppendRules.Refusal, [target.Member])];
+        result.ValidationResults = [refusal];
         return Task.FromResult(result);
+    }
+
+    static ValidationResult? FindRefusal(AppendTarget target)
+    {
+        var systemSequence = SystemSequenceAppendRules.IsSystem(target.Sequence);
+        var protectedType = false;
+        var index = 0;
+        foreach (var type in target.Types)
+        {
+            if (type is not null && !EventTypeIdCharacters.IsValid(type.Id))
+            {
+                var member = target.IdentifierPath is null ? target.Member : $"{target.Member}[{index}].{target.IdentifierPath}";
+                return ValidationResult.Error(EventTypeIdCharacters.Required, [member]);
+            }
+
+            protectedType |= systemSequence && SystemSequenceAppendRules.IsServerOwned(target.Store, type?.Id);
+            index++;
+        }
+
+        return protectedType ? ValidationResult.Error(SystemSequenceAppendRules.Refusal, [target.Member]) : null;
     }
 
     static Func<object, AppendTarget> Bind<T>(Func<T, AppendTarget> extract) => command => extract((T)command);
 
     static AppendTarget Single(EventStoreName store, EventSequenceId sequence, EventType? type) =>
-        new(store, sequence, [type], nameof(Append.EventType));
+        new(store, sequence, [type], nameof(Append.EventType), null);
 
-    static AppendTarget Batch<T>(EventStoreName store, EventSequenceId sequence, IEnumerable<T>? events, Func<T, EventType?> type) =>
-        new(store, sequence, (events ?? []).Select(type), nameof(AppendMany.Events));
+    static AppendTarget Batch<T>(EventStoreName store, EventSequenceId sequence, IEnumerable<T>? events, Func<T, EventType?> type, string identifierPath = "EventType.Id") =>
+        new(store, sequence, (events ?? []).Select(type), nameof(AppendMany.Events), identifierPath);
 
-    sealed record AppendTarget(EventStoreName Store, EventSequenceId Sequence, IEnumerable<EventType?> Types, string Member);
+    sealed record AppendTarget(EventStoreName Store, EventSequenceId Sequence, IEnumerable<EventType?> Types, string Member, string? IdentifierPath);
 }

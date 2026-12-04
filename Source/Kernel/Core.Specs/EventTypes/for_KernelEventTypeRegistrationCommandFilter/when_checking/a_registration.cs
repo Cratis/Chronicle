@@ -18,6 +18,7 @@ public class a_registration : Specification
     [InlineData("store", "eventrevised", true)]
     [InlineData("store", "EventRevised ", true)]
     [InlineData("store", "ＥｖｅｎｔＲｅｖｉｓｅｄ", true)]
+    [InlineData("store", nameof(EventStoreAdded), true)]
     [InlineData("store", nameof(UserRemoved), false)]
     [InlineData("store", "client-event", false)]
     [InlineData("System", nameof(UserRemoved), true)]
@@ -38,6 +39,28 @@ public class a_registration : Specification
         var registration = new Registration { Type = new() { Id = "client-event" }, Owner = Owner.Server };
         await ShouldRefuse(new RegisterSingleEventType(store, registration), true);
         await ShouldRefuse(new RegisterEventTypes(store, [registration], false), true);
+    }
+
+    [Theory]
+    [InlineData("EventRevised\u00AD")]
+    [InlineData("EventRevised\u200B")]
+    [InlineData("EventRevised\uFE0F")]
+    [InlineData("Event\u0007Revised")]
+    [InlineData("client-event\u0000")]
+    public async Task should_refuse_invisible_characters_with_the_invalid_identifier_error(string id)
+    {
+        var registration = new Registration { Type = new() { Id = id }, Owner = Owner.Client };
+        await ShouldRefuseAsInvalid(new RegisterSingleEventType("store", registration));
+        await ShouldRefuseAsInvalid(new RegisterEventTypes("store", [registration], false));
+        await ShouldRefuseAsInvalid(new CreateEventType("store", id), "Event type name is required.");
+    }
+
+    async Task ShouldRefuseAsInvalid(object command, string message = "Event type identifier is required.")
+    {
+        var context = new CommandContext(CorrelationId.New(), command.GetType(), command, [], new CommandContextValues());
+        var result = await _filter.OnExecution(context);
+        result.IsValid.ShouldBeFalse();
+        result.ValidationResults.Single().Message.ShouldEqual(message);
     }
 
     async Task ShouldRefuse(object command, bool refused)

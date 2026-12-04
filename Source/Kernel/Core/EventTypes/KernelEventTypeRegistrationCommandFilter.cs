@@ -18,26 +18,67 @@ namespace Cratis.Chronicle.EventTypes;
 public class KernelEventTypeRegistrationCommandFilter : ICommandFilter
 {
     /// <inheritdoc/>
-    public Task<CommandResult> OnExecution(CommandContext context) => context.Command switch
+    public Task<CommandResult> OnExecution(CommandContext context)
     {
-        RegisterSingleEventType command => Verdict(context, Refuses(command.EventStore, command.Type), nameof(command.Type)),
-        RegisterEventTypes command => Verdict(context, command.Types?.Any(type => Refuses(command.EventStore, type)) == true, nameof(command.Types)),
-        CreateEventType command => Verdict(context, SystemSequenceAppendRules.IsServerOwned(command.EventStore, command.Name?.Value), nameof(command.Name)),
-        _ => Task.FromResult<CommandResult>(null!)
-    };
+        var refusal = context.Command switch
+        {
+            RegisterSingleEventType command => CheckSingle(command),
+            RegisterEventTypes command => CheckBatch(command),
+            CreateEventType command => CheckName(command),
+            _ => null
+        };
 
-    static bool Refuses(EventStoreName store, Registration? registration) =>
-        registration?.Owner == Owner.Server || SystemSequenceAppendRules.IsServerOwned(store, registration?.Type?.Id);
-
-    static Task<CommandResult> Verdict(CommandContext context, bool refused, string member)
-    {
-        if (!refused)
+        if (refusal is null)
         {
             return Task.FromResult<CommandResult>(null!);
         }
 
         var result = CommandResult.Success(context.CorrelationId);
-        result.ValidationResults = [ValidationResult.Error(SystemSequenceAppendRules.RegistrationRefusal, [member])];
+        result.ValidationResults = [refusal];
         return Task.FromResult(result);
     }
+
+    static ValidationResult? CheckSingle(RegisterSingleEventType command) =>
+        command.Type is not null && !EventTypeIdCharacters.IsValid(command.Type.Type?.Id)
+            ? ValidationResult.Error(EventTypeIdCharacters.Required, [nameof(command.Type)])
+            : CheckOwnership(command.EventStore, command.Type, nameof(command.Type));
+
+    static ValidationResult? CheckBatch(RegisterEventTypes command)
+    {
+        var index = 0;
+        foreach (var registration in command.Types ?? [])
+        {
+            if (registration?.Type is { } type && !EventTypeIdCharacters.IsValid(type.Id))
+            {
+                return ValidationResult.Error(EventTypeIdCharacters.Required, [$"{nameof(command.Types)}[{index}].Type.Id"]);
+            }
+
+            var refusal = CheckOwnership(command.EventStore, registration, nameof(command.Types));
+            if (refusal is not null)
+            {
+                return refusal;
+            }
+
+            index++;
+        }
+
+        return null;
+    }
+
+    static ValidationResult? CheckName(CreateEventType command)
+    {
+        if (!EventTypeIdCharacters.IsValid(command.Name?.Value))
+        {
+            return ValidationResult.Error(EventTypeIdCharacters.NameRequired, [nameof(command.Name)]);
+        }
+
+        return SystemSequenceAppendRules.IsServerOwned(command.EventStore, command.Name?.Value)
+            ? ValidationResult.Error(SystemSequenceAppendRules.RegistrationRefusal, [nameof(command.Name)])
+            : null;
+    }
+
+    static ValidationResult? CheckOwnership(EventStoreName store, Registration? registration, string member) =>
+        registration?.Owner == Owner.Server || SystemSequenceAppendRules.IsServerOwned(store, registration?.Type?.Id)
+            ? ValidationResult.Error(SystemSequenceAppendRules.RegistrationRefusal, [member])
+            : null;
 }
