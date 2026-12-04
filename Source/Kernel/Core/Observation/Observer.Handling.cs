@@ -306,6 +306,7 @@ public partial class Observer
                 }
 
                 await WriteStateAsync();
+                await ReleaseFailedPartitionWakeup();
             }
             catch
             {

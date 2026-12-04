@@ -136,6 +136,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Debug, "Finished replay for partition {Partition}")]
     internal static partial void FinishedReplayForPartition(this ILogger<Observer> logger, Key partition);
 
+    [LoggerMessage(LogLevel.Warning, "Restored the retry reminders of {Count} failed partitions whose follow-up write was lost")]
+    internal static partial void FailedPartitionRetryWakeupsRestored(this ILogger<Observer> logger, int count);
+
     [LoggerMessage(LogLevel.Debug, "Failing partition {Partition} has successfully recovered")]
     internal static partial void FailingPartitionRecovered(this ILogger<Observer> logger, Key partition);
 

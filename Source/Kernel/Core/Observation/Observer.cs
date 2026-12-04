@@ -689,6 +689,11 @@ public partial class Observer(
             await ReceiveWebhookProbeReminder();
             return;
         }
+        if (reminderName == FailedPartitionWakeupReminderName)
+        {
+            await ReceiveFailedPartitionWakeup();
+            return;
+        }
         if (reminderName == AlertReminderName)
         {
             // The reminder is the heal path for a report lost with a previous activation, which a healthy-looking
@@ -1520,7 +1525,7 @@ public partial class Observer(
     async Task RemoveReminder(FailedPartition partition)
     {
         await UnregisterReminderNamed(PartitionReminderName(partition.Id));
-        if (partition.Partition.ToString() != AlertReminderName)
+        if (partition.Partition.ToString() != AlertReminderName && partition.Partition.ToString() != FailedPartitionWakeupReminderName)
         {
             await UnregisterReminderNamed(partition.Partition.ToString());
         }
