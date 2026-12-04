@@ -37,6 +37,7 @@ using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
 using ContractProjectionDefinitionParsingErrors = Cratis.Chronicle.Contracts.Projections.ProjectionDeclarationParsingErrors;
 using ContractProjectionPreview = Cratis.Chronicle.Contracts.Projections.ProjectionPreview;
+using RegistrationIntentState = Cratis.Chronicle.Storage.Registrations.RegistrationIntentState;
 using WellKnownSinkTypes = Cratis.Chronicle.Concepts.Sinks.WellKnownSinkTypes;
 
 namespace Cratis.Chronicle.Services.Projections;
@@ -477,6 +478,13 @@ internal sealed class Projections(
             errors => Task.FromResult(new SaveProjectionResult { Errors = errors.ToContract().Errors }));
     }
 
+    static RegistrationOutcome AdmissionOutcome(RegistrationIntentState state) => state switch
+    {
+        RegistrationIntentState.Applied => RegistrationOutcome.Unchanged,
+        RegistrationIntentState.Pending => RegistrationOutcome.AcceptedPending,
+        _ => RegistrationOutcome.Failed
+    };
+
     static void EnsurePublicSequence(Concepts.Projections.Definitions.ProjectionDefinition definition)
     {
         if (definition.EventSequenceId.IsSystemSequence()) throw SystemStoreGuard.RefusedException();
@@ -834,31 +842,31 @@ internal sealed class Projections(
             return false;
         }
 
-        bool accepted;
+        RegistrationIntentState? state;
         using (RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.Projections, RegistrationTelemetry.PhaseName.Admitting))
         {
-            accepted = await TryAccept(eventStore, signature, submission);
+            state = await TryAccept(eventStore, signature, submission);
         }
 
-        if (accepted)
+        if (state is { } accepted)
         {
-            telemetry?.Outcome(RegistrationKind.Projections, RegistrationOutcome.AcceptedPending);
+            telemetry?.Outcome(RegistrationKind.Projections, AdmissionOutcome(accepted));
         }
 
-        return accepted;
+        return state.HasValue;
     }
 
-    async Task<bool> TryAccept(string eventStore, string signature, ProjectionRegistrationSubmission submission)
+    async Task<RegistrationIntentState?> TryAccept(string eventStore, string signature, ProjectionRegistrationSubmission submission)
     {
         try
         {
-            await grainFactory.GetGrain<IRegistrationInbox>(eventStore).AcceptProjections(signature, submission.Definitions, submission.FullSetOwner, submission.Registrant, submission.Version);
-            return true;
+            var acceptance = await grainFactory.GetGrain<IRegistrationInbox>(eventStore).AcceptProjections(signature, submission.Definitions, submission.FullSetOwner, submission.Registrant, submission.Version);
+            return acceptance.State;
         }
         catch (Exception exception) when (IncompatibleSiloRelease.IsLikely(exception))
         {
             // A silo of the previous release has no inbox; the registration is applied before it is answered.
-            return false;
+            return null;
         }
     }
 
