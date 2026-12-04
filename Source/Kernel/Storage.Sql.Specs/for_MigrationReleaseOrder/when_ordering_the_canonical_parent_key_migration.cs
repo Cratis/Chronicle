@@ -11,8 +11,8 @@ public class when_ordering_the_canonical_parent_key_migration : Specification
     [Fact]
     public void should_run_after_the_previous_release()
     {
-        var identifier = typeof(v19_208_2).GetCustomAttributes(typeof(MigrationAttribute), false).Cast<MigrationAttribute>().Single().Id;
-        var ordered = new[] { identifier, "NS-ProjectionFutures-v19_37_8", "NS-Any-v19_208_1" }.Order(MigrationReleaseOrder.Instance).ToArray();
-        ordered.ShouldEqual(["NS-ProjectionFutures-v19_37_8", "NS-Any-v19_208_1", "NS-ProjectionFutures-v19_208_2"]);
+        var identifier = typeof(v19_208_3).GetCustomAttributes(typeof(MigrationAttribute), false).Cast<MigrationAttribute>().Single().Id;
+        var ordered = new[] { identifier, "NS-ProjectionFutures-v19_37_8", "NS-Any-v19_208_2" }.Order(MigrationReleaseOrder.Instance).ToArray();
+        ordered.ShouldEqual(["NS-ProjectionFutures-v19_37_8", "NS-Any-v19_208_2", "NS-ProjectionFutures-v19_208_3"]);
     }
 }

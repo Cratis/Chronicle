@@ -10,8 +10,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Projections.Migrat
 #pragma warning disable SA1600, SA1402, MA0048
 
 [DbContext(typeof(NamespaceDbContext))]
-[Migration($"NS-{WellKnownTableNames.ProjectionFutures}-{nameof(v19_208_2)}")]
-public class v19_208_2 : Migration
+[Migration($"NS-{WellKnownTableNames.ProjectionFutures}-{nameof(v19_208_3)}")]
+public class v19_208_3 : Migration
 {
     const string IndexName = $"IX_{WellKnownTableNames.ProjectionFutures}_ProjectionId_ParentKeyHash";
 

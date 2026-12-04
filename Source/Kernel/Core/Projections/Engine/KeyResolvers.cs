@@ -813,7 +813,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             parentKey) with
         {
             CanonicalParentKey = ProjectionFutureParentKey.Canonical(
-                parentKey, parentProjection.ChildrenPropertyPath, childPropertyPath, projection.TargetReadModelSchema, _typeFormats)
+                parentKey, parentProjection.ChildrenPropertyPath, childPropertyPath, projection.ReadModel, _typeFormats)
         };
 
         return new ParentEventResult(null, KeyResolverResult.Deferred(future));

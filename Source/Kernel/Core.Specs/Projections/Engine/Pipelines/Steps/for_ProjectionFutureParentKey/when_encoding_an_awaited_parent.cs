@@ -3,6 +3,8 @@
 
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 
@@ -26,6 +28,17 @@ public class when_encoding_an_awaited_parent : Specification
           }
         }
         """);
+    static readonly ReadModelDefinition _readModel = new(
+        "model",
+        "model",
+        "Model",
+        ReadModelOwner.None,
+        ReadModelSource.Code,
+        ReadModelObserverType.Projection,
+        ReadModelObserverIdentifier.Unspecified,
+        SinkDefinition.None,
+        new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = _schema },
+        []);
     static readonly TypeFormats _formats = new();
 
     [Theory]
@@ -59,7 +72,14 @@ public class when_encoding_an_awaited_parent : Specification
     [Fact] public void should_reject_a_rounded_decimal() => Canonical("0.00000000000000000000000000001", "decimal").ShouldBeNull();
     [Fact] public void should_fall_back_when_the_type_is_unknown() => Canonical("parent", "missing").ShouldBeNull();
     [Fact] public void should_fall_back_when_an_intermediate_property_is_missing() => Canonical(42, "missing.integer").ShouldBeNull();
-    [Fact] public void should_fall_back_at_the_root() => ProjectionFutureParentKey.Canonical(KeyFor(42), PropertyPath.Root, "parents.integer", _schema, _formats).ShouldBeNull();
+    [Fact]
+    public void should_fall_back_if_the_read_model_has_no_schema()
+    {
+        var modelWithoutSchemas = _readModel with { Schemas = new Dictionary<ReadModelGeneration, JsonSchema>() };
+        ProjectionFutureParentKey.Canonical(KeyFor(42), "parents", "parents.integer", modelWithoutSchemas, _formats).ShouldBeNull();
+    }
+
+    [Fact] public void should_fall_back_at_the_root() => ProjectionFutureParentKey.Canonical(KeyFor(42), PropertyPath.Root, "parents.integer", _readModel, _formats).ShouldBeNull();
 
     [Fact]
     public void should_order_composite_members_and_use_their_schema_types()
@@ -72,7 +92,7 @@ public class when_encoding_an_awaited_parent : Specification
         different.ShouldNotEqual(first);
     }
 
-    static string? Canonical(object value, string identifier) => ProjectionFutureParentKey.Canonical(KeyFor(value), "parents", $"parents.{identifier}", _schema, _formats);
+    static string? Canonical(object value, string identifier) => ProjectionFutureParentKey.Canonical(KeyFor(value), "parents", $"parents.{identifier}", _readModel, _formats);
 
     static Key KeyFor(object value) => new(value, ArrayIndexers.NoIndexers);
 }

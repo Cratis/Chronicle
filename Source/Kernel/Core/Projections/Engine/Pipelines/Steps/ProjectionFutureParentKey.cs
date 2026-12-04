@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 
@@ -19,23 +20,23 @@ internal static class ProjectionFutureParentKey
     /// <param name="key">The original parent key.</param>
     /// <param name="parentPath">The persisted parent collection path.</param>
     /// <param name="identifierPath">The full schema path to the awaited parent's identifier.</param>
-    /// <param name="schema">The target read model schema.</param>
+    /// <param name="readModel">The root read model whose schema contains the full identifier path.</param>
     /// <param name="typeFormats">The projection's schema type formats.</param>
     /// <returns>The canonical key, or null when it cannot be typed without loss.</returns>
     /// <remarks>
     /// String equality is used only for typed-equal keys. Root paths, unknown types and unsupported or lossy conversions
     /// fall back to the original key and existing matching rules. This encoding does not replace <see cref="Dynamic.KeyValueEquality"/>.
     /// </remarks>
-    internal static string? Canonical(Key key, PropertyPath parentPath, PropertyPath identifierPath, JsonSchema? schema, ITypeFormats typeFormats)
+    internal static string? Canonical(Key key, PropertyPath parentPath, PropertyPath identifierPath, ReadModelDefinition? readModel, ITypeFormats typeFormats)
     {
-        if (parentPath.IsRoot || !parentPath.IsSet || !identifierPath.IsSet || schema is null || key.Value is null)
+        if (parentPath.IsRoot || !parentPath.IsSet || !identifierPath.IsSet || readModel is null || key.Value is null)
         {
             return null;
         }
 
         try
         {
-            var property = FindProperty(schema, identifierPath);
+            var property = FindProperty(readModel.GetSchemaForLatestGeneration(), identifierPath);
             if (property is null) return null;
 
             var value = key.Value.IsConcept() ? key.Value.GetConceptValue() : key.Value;
@@ -49,8 +50,9 @@ internal static class ProjectionFutureParentKey
                 : JsonSerializer.SerializeToElement(value);
             return Render(element, property, typeFormats);
         }
-        catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException or ArgumentException or OverflowException)
+        catch (Exception)
         {
+            // Canonicalization is optional; schema and conversion failures must not prevent deferral.
             return null;
         }
     }
