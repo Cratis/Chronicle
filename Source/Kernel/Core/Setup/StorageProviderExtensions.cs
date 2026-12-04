@@ -43,6 +43,7 @@ public static class StorageProviderExtensions
             options.Retry.ShouldHandle = new PredicateBuilder().Handle<Exception>(exception =>
                 exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition and not StaleObserverStateWriter);
             builder.AddRetry(options.Retry);
+
             // Admission is per attempt and does not consume its timeout.
             builder.AddStrategy(_ => new StorageConcurrencyStrategy(context.ServiceProvider.GetRequiredService<StorageConcurrencyGate>()));
             builder.AddTimeout(options.Timeout);
