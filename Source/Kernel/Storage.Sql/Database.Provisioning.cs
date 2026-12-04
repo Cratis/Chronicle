@@ -64,9 +64,10 @@ public partial class Database
     /// <param name="context">The <see cref="DbContext"/> to migrate.</param>
     /// <param name="target">The <see cref="SqlTarget"/> the context connects to.</param>
     /// <param name="key">The migration cache key for this context.</param>
+    /// <param name="cancellationToken">Cancels waiting for the local semaphore or opening the schema lock connection.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="DatabaseMigrationIncomplete">A duplicate object left migrations pending.</exception>
-    async Task MigrateWithLock(DbContext context, SqlTarget target, string key)
+    async Task MigrateWithLock(DbContext context, SqlTarget target, string key, CancellationToken cancellationToken = default)
     {
         // For SQLite the file is created automatically when EF Core opens a connection
         // to a non-existent path. PostgreSQL and SQL Server require the database to
@@ -96,7 +97,7 @@ public partial class Database
             return;
         }
 
-        await migrationLock.Semaphore.WaitAsync();
+        await migrationLock.Semaphore.WaitAsync(cancellationToken);
         try
         {
             RefreshMigrationCaches(migrationLock);
@@ -109,7 +110,7 @@ public partial class Database
             {
                 // EF Core takes its own migrations lock in the database as well; this one also covers the history
                 // table it creates before taking that lock, and keeps all of Chronicle's schema changes in one queue.
-                await DatabaseSchemaLock.Run(context, () => context.Database.MigrateAsync(), Telemetry);
+                await DatabaseSchemaLock.Run(context, () => context.Database.MigrateAsync(), Telemetry, cancellationToken);
             }
             catch (Exception ex) when (IsAlreadyExistsException(ex))
             {
