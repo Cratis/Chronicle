@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -71,9 +72,6 @@ public class CopyEventSourceEventsStep(
             var sequenceStorage = eventStoreStorage.GetNamespace(jobStepKey.Namespace).GetEventSequence(currentState.EventSequenceId);
             var sequence = grainFactory.GetEventSequence(currentState.EventSequenceId, jobStepKey.Scope, jobStepKey.Namespace);
             var content = new StoredConstraintEventContent(jobStepKey.Scope, jobStepKey.Namespace, eventStoreStorage.EventTypes, metadataManager, converter, schemaCache);
-            var eventTypes = currentState.EventTypes.Count == 0
-                ? null
-                : currentState.EventTypes.Select(_ => new EventType(_, EventTypeGeneration.First)).ToArray();
             var causation = new[]
             {
                 new Causation(DateTimeOffset.UtcNow, _causationType, new Dictionary<string, string>
@@ -84,7 +82,7 @@ public class CopyEventSourceEventsStep(
                 })
             };
 
-            using var cursor = await OpenCopyCursor(sequenceStorage, currentState, eventTypes, cancellationToken);
+            using var cursor = await OpenCopyCursor(sequenceStorage, jobStepKey.Scope, currentState, cancellationToken);
             await Copy(cursor, new(sequence, currentState, jobStepKey, content, causation), cancellationToken);
             return JobStepResult.Succeeded(null);
         }
@@ -100,10 +98,13 @@ public class CopyEventSourceEventsStep(
 
     static async Task<IEventCursor?> OpenCopyCursor(
         IEventSequenceStorage source,
+        EventStoreName store,
         CopyEventSourceEventsStepState state,
-        EventType[]? types,
         CancellationToken cancellationToken)
     {
+        var types = state.EventTypes.Count == 0
+            ? null
+            : state.EventTypes.Select(_ => new EventType(_, EventTypeGeneration.First)).ToArray();
         if (!SystemSequenceAppendRules.IsSystem(state.EventSequenceId))
         {
             return await source.GetFromSequenceNumber(EventSequenceNumber.First, eventSourceId: state.SourceId, eventTypes: types, cancellationToken: cancellationToken);
@@ -117,16 +118,16 @@ public class CopyEventSourceEventsStep(
         }
 
         using var preflight = await source.GetRange(EventSequenceNumber.First, tail, state.SourceId, types, cancellationToken: cancellationToken);
-        await EnsureClientTypes(preflight, cancellationToken);
+        await EnsureClientTypes(preflight, store, cancellationToken);
         return await source.GetRange(EventSequenceNumber.First, tail, state.SourceId, types, cancellationToken: cancellationToken);
     }
 
-    static async Task EnsureClientTypes(IEventCursor cursor, CancellationToken cancellationToken)
+    static async Task EnsureClientTypes(IEventCursor cursor, EventStoreName store, CancellationToken cancellationToken)
     {
         while (await cursor.MoveNext())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (cursor.Current.Any(_ => SystemSequenceAppendRules.IsServerOwned(_.Context.EventType.Id.Value)))
+            if (cursor.Current.Any(_ => SystemSequenceAppendRules.IsServerOwned(store, _.Context.EventType.Id.Value)))
             {
                 throw new InvalidOperationException(SystemSequenceAppendRules.Refusal);
             }
@@ -170,7 +171,7 @@ public class CopyEventSourceEventsStep(
         CancellationToken cancellationToken)
     {
         var context = @event.Context;
-        if (SystemSequenceAppendRules.Refuses(currentState.EventSequenceId, context.EventType.Id.Value))
+        if (SystemSequenceAppendRules.Refuses(jobStepKey.Scope, currentState.EventSequenceId, context.EventType.Id.Value))
         {
             throw new InvalidOperationException(SystemSequenceAppendRules.Refusal);
         }

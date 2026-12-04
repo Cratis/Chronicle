@@ -3,6 +3,7 @@
 
 using Cratis.Arc.Commands;
 using Cratis.Arc.Validation;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Sequences;
 using Cratis.DependencyInjection;
 using Owner = Cratis.Chronicle.Contracts.Events.EventTypeOwner;
@@ -19,14 +20,14 @@ public class KernelEventTypeRegistrationCommandFilter : ICommandFilter
     /// <inheritdoc/>
     public Task<CommandResult> OnExecution(CommandContext context) => context.Command switch
     {
-        RegisterSingleEventType command => Verdict(context, Refuses(command.Type), nameof(command.Type)),
-        RegisterEventTypes command => Verdict(context, command.Types?.Any(Refuses) == true, nameof(command.Types)),
-        CreateEventType command => Verdict(context, SystemSequenceAppendRules.IsServerOwned(command.Name?.Value), nameof(command.Name)),
+        RegisterSingleEventType command => Verdict(context, Refuses(command.EventStore, command.Type), nameof(command.Type)),
+        RegisterEventTypes command => Verdict(context, command.Types?.Any(type => Refuses(command.EventStore, type)) == true, nameof(command.Types)),
+        CreateEventType command => Verdict(context, SystemSequenceAppendRules.IsServerOwned(command.EventStore, command.Name?.Value), nameof(command.Name)),
         _ => Task.FromResult<CommandResult>(null!)
     };
 
-    static bool Refuses(Registration? registration) =>
-        registration?.Owner == Owner.Server || SystemSequenceAppendRules.IsServerOwned(registration?.Type?.Id);
+    static bool Refuses(EventStoreName store, Registration? registration) =>
+        registration?.Owner == Owner.Server || SystemSequenceAppendRules.IsServerOwned(store, registration?.Type?.Id);
 
     static Task<CommandResult> Verdict(CommandContext context, bool refused, string member)
     {

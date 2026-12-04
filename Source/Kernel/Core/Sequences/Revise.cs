@@ -102,7 +102,7 @@ public record Revise(
             return;
         }
 
-        if (SystemSequenceAppendRules.IsServerOwned(originalType) || SystemSequenceAppendRules.IsServerOwned(EventType.Id))
+        if (SystemSequenceAppendRules.IsServerOwned(EventStore, originalType) || SystemSequenceAppendRules.IsServerOwned(EventStore, EventType.Id))
         {
             throw new InvalidOperationException(SystemSequenceAppendRules.RevisionRefusal);
         }

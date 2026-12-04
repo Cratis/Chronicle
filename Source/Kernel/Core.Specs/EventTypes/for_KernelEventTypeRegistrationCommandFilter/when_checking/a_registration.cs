@@ -1,0 +1,49 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Arc.Commands;
+using Cratis.Chronicle.Events.EventSequences;
+using Cratis.Chronicle.Security;
+using Owner = Cratis.Chronicle.Contracts.Events.EventTypeOwner;
+using Registration = Cratis.Chronicle.Contracts.Events.EventTypeRegistration;
+
+namespace Cratis.Chronicle.EventTypes.for_KernelEventTypeRegistrationCommandFilter.when_checking;
+
+public class a_registration : Specification
+{
+    readonly KernelEventTypeRegistrationCommandFilter _filter = new();
+
+    [Theory]
+    [InlineData("store", nameof(EventRevised), true)]
+    [InlineData("store", "eventrevised", true)]
+    [InlineData("store", "EventRevised ", true)]
+    [InlineData("store", "ＥｖｅｎｔＲｅｖｉｓｅｄ", true)]
+    [InlineData("store", nameof(UserRemoved), false)]
+    [InlineData("store", "client-event", false)]
+    [InlineData("System", nameof(UserRemoved), true)]
+    [InlineData("System", nameof(EventRevised), true)]
+    public async Task should_reserve_event_type_ids_for_the_target_store(string store, string id, bool refused)
+    {
+        var registration = new Registration { Type = new() { Id = id }, Owner = Owner.Client };
+        await ShouldRefuse(new RegisterSingleEventType(store, registration), refused);
+        await ShouldRefuse(new RegisterEventTypes(store, [registration], false), refused);
+        await ShouldRefuse(new CreateEventType(store, id), refused);
+    }
+
+    [Theory]
+    [InlineData("store")]
+    [InlineData("System")]
+    public async Task should_refuse_a_client_request_for_server_ownership(string store)
+    {
+        var registration = new Registration { Type = new() { Id = "client-event" }, Owner = Owner.Server };
+        await ShouldRefuse(new RegisterSingleEventType(store, registration), true);
+        await ShouldRefuse(new RegisterEventTypes(store, [registration], false), true);
+    }
+
+    async Task ShouldRefuse(object command, bool refused)
+    {
+        var context = new CommandContext(CorrelationId.New(), command.GetType(), command, [], new CommandContextValues());
+        var result = await _filter.OnExecution(context);
+        (result?.IsValid == false).ShouldEqual(refused);
+    }
+}

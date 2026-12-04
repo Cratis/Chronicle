@@ -275,8 +275,7 @@ public class EventSequenceSink(
             return ReservedEventSequenceRules.Message(configuration.Destination.Value);
         }
 
-        var refused = SystemSequenceAppendRules.IsSystem(configuration.Destination) &&
-            SystemSequenceAppendRules.IsServerOwned(configuration.EventType.Id.Value);
+        var refused = SystemSequenceAppendRules.Refuses(eventStore, configuration.Destination, configuration.EventType.Id.Value);
         return refused ? SystemSequenceAppendRules.Refusal : null;
     }
 

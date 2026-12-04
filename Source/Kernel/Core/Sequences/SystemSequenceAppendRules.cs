@@ -3,14 +3,19 @@
 
 using System.Collections.Frozen;
 using System.Text;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Security;
 
 namespace Cratis.Chronicle.Sequences;
 
 /// <summary>
 /// Defines client write restrictions independently of the event store's registered schemas.
 /// </summary>
+/// <remarks>
+/// SQL Server requires an accent-sensitive collation for event type and event sequence identifiers.
+/// </remarks>
 internal static class SystemSequenceAppendRules
 {
     /// <summary>
@@ -28,10 +33,7 @@ internal static class SystemSequenceAppendRules
     /// </summary>
     public const string RegistrationRefusal = "Clients may not register server-owned event types.";
 
-    static readonly FrozenSet<string> _kernelIds = typeof(SystemSequenceAppendRules).Assembly.GetTypes()
-        .Where(IsKernelEventType)
-        .Select(type => type.GetEventType().Id.Value)
-        .ToFrozenSet(StringComparer.Ordinal);
+    static readonly (FrozenSet<string> System, FrozenSet<string> Ordinary) _protectedIds = LoadProtectedIds();
 
     /// <summary>
     /// Identifies the code-defined types eligible for kernel registration.
@@ -46,20 +48,39 @@ internal static class SystemSequenceAppendRules
     /// <param name="sequence">The destination.</param>
     /// <returns>Whether it denotes the system sequence.</returns>
     public static bool IsSystem(EventSequenceId? sequence) =>
-        string.Equals(sequence?.Value?.Normalize(NormalizationForm.FormKC).Trim(), EventSequenceId.System.Value, StringComparison.OrdinalIgnoreCase);
+        sequence?.Value is { } id && StringComparer.OrdinalIgnoreCase.Equals(IdentifierKey(id), EventSequenceId.System.Value);
 
     /// <summary>
     /// Determines whether a client append to a destination must be refused.
     /// </summary>
+    /// <param name="store">The target event store.</param>
     /// <param name="sequence">The destination.</param>
     /// <param name="id">The event type identifier.</param>
     /// <returns>Whether the write is reserved for the kernel.</returns>
-    public static bool Refuses(EventSequenceId? sequence, string? id) => IsSystem(sequence) && IsServerOwned(id);
+    public static bool Refuses(EventStoreName? store, EventSequenceId? sequence, string? id) => IsSystem(sequence) && IsServerOwned(store, id);
 
     /// <summary>
-    /// Identifies a server-owned type, regardless of generation or store registration.
+    /// Determines whether the event type identifier is reserved for the kernel in the target store.
     /// </summary>
+    /// <param name="store">The target event store.</param>
     /// <param name="id">The event type identifier.</param>
-    /// <returns>Whether the kernel owns the identifier.</returns>
-    public static bool IsServerOwned(string? id) => id is not null && _kernelIds.Contains(id);
+    /// <returns>Whether the kernel owns the identifier in that store.</returns>
+    public static bool IsServerOwned(EventStoreName? store, string? id) => id is not null && ProtectedIds(store).Contains(IdentifierKey(id));
+
+    static FrozenSet<string> ProtectedIds(EventStoreName? store) =>
+        SystemStoreAccess.IsSystem(store?.Value is { } name ? IdentifierKey(name) : null) ? _protectedIds.System : _protectedIds.Ordinary;
+
+    static (FrozenSet<string> System, FrozenSet<string> Ordinary) LoadProtectedIds()
+    {
+        var kernelTypes = typeof(SystemSequenceAppendRules).Assembly.GetTypes().Where(IsKernelEventType).ToArray();
+
+        // Use the same attribute helper as DiscoverAndRegister. The System guard reserves both groups.
+        return (FreezeIds(kernelTypes), FreezeIds(kernelTypes.Where(type => type.IsForAllEventStores())));
+    }
+
+    static FrozenSet<string> FreezeIds(IEnumerable<Type> types) => types
+        .Select(type => IdentifierKey(type.GetEventType().Id.Value))
+        .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    static string IdentifierKey(string value) => value.Normalize(NormalizationForm.FormKC).Trim();
 }
