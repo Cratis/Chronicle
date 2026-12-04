@@ -33,6 +33,9 @@ static class TokenRequests
             if (allowToStart is not null)
             {
                 await allowToStart(request).ConfigureAwait(false);
+
+                // The grace is not cancellable; a caller cancelled meanwhile must not get a result.
+                cancellationToken.ThrowIfCancellationRequested();
             }
 
             return request.IsCompleted

@@ -942,6 +942,12 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <returns>True if the provider answered successfully within the budget.</returns>
     async Task<bool> TokenProviderAnswers(ChronicleServerAddress address, TimeSpan budget)
     {
+        if (_tokenProvider is NoOpTokenProvider)
+        {
+            // Nothing to fetch, and nothing that could block.
+            return true;
+        }
+
         try
         {
             // A provider may block synchronously before it returns its task. Ask it from the thread pool so the endpoint
