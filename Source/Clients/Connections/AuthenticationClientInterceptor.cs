@@ -12,12 +12,33 @@ namespace Cratis.Chronicle.Connections;
 /// </summary>
 /// <param name="tokenProvider">The token provider for obtaining access tokens.</param>
 /// <param name="logger">Logger for logging.</param>
-public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogger<AuthenticationClientInterceptor> logger) : Interceptor
+/// <param name="tokenTimeout">How long a call waits for the token provider before it fails.</param>
+/// <remarks>
+/// The token is attached through gRPC call credentials, which the channel reads asynchronously while it starts the
+/// call. No thread waits for the token provider. A channel without TLS only reads call credentials when it is created
+/// with the UnsafeUseInsecureChannelCallCredentials channel option.
+/// </remarks>
+public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogger<AuthenticationClientInterceptor> logger, TimeSpan tokenTimeout) : Interceptor
 {
     /// <summary>
     /// The metadata key for the authorization header.
     /// </summary>
     public const string AuthorizationMetadataKey = "authorization";
+
+    /// <summary>
+    /// How long a call waits for the token provider when no timeout is given.
+    /// </summary>
+    public static readonly TimeSpan DefaultTokenTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AuthenticationClientInterceptor"/> class.
+    /// </summary>
+    /// <param name="tokenProvider">The token provider for obtaining access tokens.</param>
+    /// <param name="logger">Logger for logging.</param>
+    public AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogger<AuthenticationClientInterceptor> logger)
+        : this(tokenProvider, logger, DefaultTokenTimeout)
+    {
+    }
 
     /// <inheritdoc/>
     public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(
@@ -80,10 +101,10 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
 
             try
             {
-                await tokenProvider.Refresh();
+                await BoundByTokenTimeout(tokenProvider.Refresh, context.Method.FullName, context.Options.CancellationToken);
 
-                var contextWithRefreshedAuth = AddAuthorization(context);
-                var retryCall = continuation(request, contextWithRefreshedAuth);
+                // The call credentials already on the context read the refreshed token when the retry starts.
+                var retryCall = continuation(request, context);
 
                 logger.RetryingCallAfterTokenRefresh(context.Method.FullName);
                 return await retryCall.ResponseAsync;
@@ -97,56 +118,81 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
     }
 
     /// <summary>
-    /// Reads the access token blocking, as gRPC interceptors are synchronous. A caller on its own scheduler - an Orleans
-    /// grain turn, or anything with a synchronization context - would have the fetch's continuations scheduled back onto
-    /// the thread that is blocked waiting for them, and never complete. Such a caller reads the token from the thread pool.
+    /// Attaches call credentials that read the access token while the call starts, without blocking a thread.
     /// </summary>
-    /// <returns>The access token, or null when none is available.</returns>
-    string? ReadAccessToken()
-    {
-        if (SynchronizationContext.Current is null && TaskScheduler.Current == TaskScheduler.Default)
-        {
-            return tokenProvider.GetAccessToken().GetAwaiter().GetResult();
-        }
-
-        return Task.Run(() => tokenProvider.GetAccessToken()).GetAwaiter().GetResult();
-    }
-
+    /// <typeparam name="TRequest">The type of request.</typeparam>
+    /// <typeparam name="TResponse">The type of response.</typeparam>
+    /// <param name="context">The context of the call.</param>
+    /// <returns>The context carrying the call credentials.</returns>
     ClientInterceptorContext<TRequest, TResponse> AddAuthorization<TRequest, TResponse>(ClientInterceptorContext<TRequest, TResponse> context)
         where TRequest : class
         where TResponse : class
     {
+        var method = context.Method.FullName;
+        var authorization = CallCredentials.FromInterceptor((authContext, metadata) => AddAuthorizationHeader(method, metadata, authContext.CancellationToken));
+        var credentials = context.Options.Credentials is { } existing ? CallCredentials.Compose(existing, authorization) : authorization;
+
+        return new ClientInterceptorContext<TRequest, TResponse>(
+            context.Method,
+            context.Host,
+            context.Options.WithCredentials(credentials));
+    }
+
+    async Task AddAuthorizationHeader(string method, Metadata metadata, CancellationToken cancellationToken)
+    {
+        string? token;
         try
         {
-            var token = ReadAccessToken();
-            if (string.IsNullOrEmpty(token))
-            {
-                logger.NoTokenAvailable(context.Method.FullName);
-                return context;
-            }
-
-            logger.AddingAuthenticationHeader(context.Method.FullName);
-
-            var headers = new Metadata();
-            if (context.Options.Headers is not null)
-            {
-                foreach (var entry in context.Options.Headers)
-                {
-                    headers.Add(entry);
-                }
-            }
-
-            headers.Add(AuthorizationMetadataKey, $"Bearer {token}");
-
-            return new ClientInterceptorContext<TRequest, TResponse>(
-                context.Method,
-                context.Host,
-                context.Options.WithHeaders(headers));
+            token = await BoundByTokenTimeout(tokenProvider.GetAccessToken, method, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not RpcException && !cancellationToken.IsCancellationRequested)
         {
-            logger.FailedToObtainToken(context.Method.FullName, TokenDiagnostics.Label(TokenDiagnostics.Categorize(ex)));
-            return context;
+            logger.FailedToObtainToken(method, TokenDiagnostics.Label(TokenDiagnostics.Categorize(ex)));
+            return;
+        }
+
+        if (string.IsNullOrEmpty(token))
+        {
+            logger.NoTokenAvailable(method);
+            return;
+        }
+
+        logger.AddingAuthenticationHeader(method);
+        metadata.Add(AuthorizationMetadataKey, $"Bearer {token}");
+    }
+
+    /// <summary>
+    /// Waits for the token provider for no longer than the token timeout.
+    /// </summary>
+    /// <param name="operation">The operation on the token provider.</param>
+    /// <param name="method">The gRPC method the token is for.</param>
+    /// <param name="cancellationToken">Cancellation token of the call.</param>
+    /// <returns>The token.</returns>
+    /// <exception cref="RpcException">Thrown with <see cref="StatusCode.DeadlineExceeded"/> when the token provider did not answer in time.</exception>
+    /// <remarks>
+    /// The token provider is asked to stop when the time is up, and is abandoned if it does not. A token that is
+    /// already there costs no timer.
+    /// </remarks>
+    async Task<string?> BoundByTokenTimeout(Func<CancellationToken, Task<string?>> operation, string method, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var fetching = operation(timeout.Token);
+        if (fetching.IsCompleted)
+        {
+            return await fetching;
+        }
+
+        timeout.CancelAfter(tokenTimeout);
+        try
+        {
+            return await fetching.WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // Abandoned, not awaited: whatever it ends with later is observed here so it never surfaces as unobserved.
+            _ = fetching.ContinueWith(static abandoned => _ = abandoned.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            logger.TokenProviderTimedOut(method, tokenTimeout.TotalSeconds);
+            throw new RpcException(new Status(StatusCode.DeadlineExceeded, $"The token provider did not answer within {tokenTimeout.TotalSeconds} seconds"));
         }
     }
 }

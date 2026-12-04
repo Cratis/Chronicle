@@ -888,7 +888,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         _channel = CreateGrpcChannel(address);
         var clientFactory = new InProcessAwareGrpcClientProxiesClientFactory();
         var callInvoker = _channel
-            .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _loggerFactory.CreateLogger<AuthenticationClientInterceptor>()))
+            .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _loggerFactory.CreateLogger<AuthenticationClientInterceptor>(), TimeSpan.FromSeconds(_connectTimeout)))
             .Intercept(new CorrelationIdClientInterceptor(_correlationIdAccessor));
 
         // Perform compatibility check before establishing connection
@@ -1144,6 +1144,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 {
                     HttpHandler = HttpHandlerWrapper?.Invoke(httpHandler) ?? httpHandler,
                     DisposeHttpClient = true,
+
+                    // The access token travels as call credentials, which a channel without TLS only reads when told to.
+                    UnsafeUseInsecureChannelCallCredentials = _connectionString.DisableTls,
                     MaxReceiveMessageSize = _maxReceiveMessageSize,
                     MaxSendMessageSize = _maxSendMessageSize,
                     ServiceConfig = new ServiceConfig
