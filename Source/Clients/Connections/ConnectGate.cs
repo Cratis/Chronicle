@@ -26,6 +26,20 @@ internal sealed class ConnectGate : IDisposable
     public SemaphoreSlim Semaphore { get; } = new(1, 1);
 
     /// <summary>
+    /// Gets whether the generation has been retired.
+    /// </summary>
+    public bool IsRetired
+    {
+        get
+        {
+            lock (_state)
+            {
+                return _retired;
+            }
+        }
+    }
+
+    /// <summary>
     /// Records that the holder starts its attempt now, unless the generation was retired while it waited to run.
     /// </summary>
     /// <param name="timeProvider">The <see cref="TimeProvider"/> the attempt is timed by.</param>
@@ -54,20 +68,6 @@ internal sealed class ConnectGate : IDisposable
         {
             _attemptStarted = NotSeen;
             _heldWithoutAttemptSince = NotSeen;
-        }
-    }
-
-    /// <summary>
-    /// Gets whether the generation has been retired.
-    /// </summary>
-    public bool IsRetired
-    {
-        get
-        {
-            lock (_state)
-            {
-                return _retired;
-            }
         }
     }
 

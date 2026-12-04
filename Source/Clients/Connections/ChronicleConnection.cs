@@ -70,8 +70,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     readonly ConnectionWatchdog _watchDog;
     readonly SessionResetPolicy _sessionResetPolicy;
     readonly TimeProvider _timeProvider;
-    ConnectGate _connectGate = new();
     readonly Lock _tokenRefreshGate = new();
+    ConnectGate _connectGate = new();
     Task _tokenRefresh = Task.CompletedTask;
     ChronicleServerAddress? _currentServerAddress;
     GrpcChannel? _channel;

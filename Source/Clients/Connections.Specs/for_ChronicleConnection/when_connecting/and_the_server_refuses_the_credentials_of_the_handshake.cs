@@ -14,12 +14,11 @@ namespace Cratis.Chronicle.Connections.for_ChronicleConnection.when_connecting;
 public class and_the_server_refuses_the_credentials_of_the_handshake : given.a_connection_with_several_endpoints
 {
     protected override IReadOnlyList<ChronicleServerAddress> Servers => [_a];
-    protected override ITokenProvider? TokenProvider => _tokenProvider;
+    protected override ITokenProvider TokenProvider { get; } = Substitute.For<ITokenProvider>();
 
-    readonly ITokenProvider _tokenProvider = Substitute.For<ITokenProvider>();
     readonly TaskCompletionSource _refreshed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    void Establish() => _tokenProvider.Refresh(Arg.Any<CancellationToken>()).Returns(_ =>
+    void Establish() => TokenProvider.Refresh(Arg.Any<CancellationToken>()).Returns(_ =>
     {
         _refreshed.TrySetResult();
         return Task.FromResult<string?>(null);
@@ -34,6 +33,6 @@ public class and_the_server_refuses_the_credentials_of_the_handshake : given.a_c
         await Catch.Exception(() => _refreshed.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System));
     }
 
-    [Fact] void should_refresh_the_access_token() => _tokenProvider.Received(1).Refresh(Arg.Any<CancellationToken>());
+    [Fact] void should_refresh_the_access_token() => TokenProvider.Received(1).Refresh(Arg.Any<CancellationToken>());
     [Fact] void should_renew_the_connection_identifier() => _lifecycle.Received(1).RenewConnectionId();
 }
