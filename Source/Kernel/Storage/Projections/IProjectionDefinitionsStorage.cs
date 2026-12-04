@@ -45,7 +45,10 @@ public interface IProjectionDefinitionsStorage
     /// </summary>
     /// <param name="id"><see cref="ProjectionId"/> to get for.</param>
     /// <returns>The <see cref="ProjectionDefinition"/>, or null only when it is confirmed absent. Any other failure throws.</returns>
-    Task<ProjectionDefinition?> FindOrDefault(ProjectionId id);
+    /// <remarks>
+    /// Storages that do not override this cannot prove what is stored, so callers must take their normal path.
+    /// </remarks>
+    Task<ProjectionDefinition?> FindOrDefault(ProjectionId id) => throw new NotSupportedException();
 
     /// <summary>
     /// Delete a <see cref="ProjectionDefinition"/> by its <see cref="ProjectionId"/>.

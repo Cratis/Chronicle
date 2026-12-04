@@ -21,11 +21,12 @@ public class when_the_stored_lookup_never_completes : given.a_skipping_provider
     async Task Because()
     {
         var started = DateTimeOffset.UtcNow;
-        await Write();
+        await Write().WaitAsync(ProjectionDefinitionStorageProvider.LookupBudget + TimeSpan.FromSeconds(30));
         _elapsed = DateTimeOffset.UtcNow - started;
         _never.SetException(new TimeoutException());
     }
 
+    [Fact] Task should_have_asked_storage() => _eventStoreStorage.Projections.Received(1).FindOrDefault(Arg.Any<ProjectionId>());
     [Fact] void should_write_within_the_budget() => (_elapsed < ProjectionDefinitionStorageProvider.LookupBudget + TimeSpan.FromSeconds(3)).ShouldBeTrue();
     [Fact] Task should_preserve_and_save_on_the_normal_path() => _eventStoreStorage.Projections.Received(1).Save(_firstDefinition);
     [Fact] Task should_preserve_provenance() => _provenance.Received(1).Preserve(Arg.Any<EventStoreName>());

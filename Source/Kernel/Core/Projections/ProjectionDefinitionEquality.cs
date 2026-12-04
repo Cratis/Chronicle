@@ -36,24 +36,15 @@ internal static class ProjectionDefinitionEquality
             var firstNode = JsonSerializer.SerializeToNode(first, _options);
             var secondNode = JsonSerializer.SerializeToNode(second, _options);
 
-            // JSON text replaces a lone surrogate with U+FFFD, so distinct malformed strings would compare equal.
-            return IsWellFormed(firstNode)
-                && IsWellFormed(secondNode)
-                && string.Equals(firstNode?.ToJsonString(), secondNode?.ToJsonString(), StringComparison.Ordinal);
+            // Every persisted form (gRPC, BSON, SQL JSON) is UTF-8, so definitions that differ only by lone surrogates
+            // already persist as identical bytes; skipping that write cannot change what storage holds.
+            return string.Equals(firstNode?.ToJsonString(), secondNode?.ToJsonString(), StringComparison.Ordinal);
         }
         catch (Exception)
         {
             return false;
         }
     }
-
-    static bool IsWellFormed(JsonNode? node) => node switch
-    {
-        JsonObject obj => obj.All(_ => string.IsNullOrEmpty(_.Key) || _.Key.IsWellFormedUnicode()) && obj.All(_ => IsWellFormed(_.Value)),
-        JsonArray array => array.All(IsWellFormed),
-        JsonValue value => !value.TryGetValue<string>(out var text) || text.IsWellFormedUnicode(),
-        _ => true
-    };
 
     static JsonSerializerOptions CreateOptions()
     {

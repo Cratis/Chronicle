@@ -56,10 +56,12 @@ public class ProjectionDefinitionsStorage(EventStoreName eventStore, IDatabase d
     /// <inheritdoc/>
     public async Task<ProjectionDefinition?> FindOrDefault(ProjectionId id)
     {
+        // The caller gives up after its own budget; cancelling here keeps the query from outliving that wait.
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         await using var scope = await database.EventStore(eventStore);
         var entity = await scope.DbContext.Projections
             .Where(p => p.Id == id)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(budget.Token);
 
         return entity?.ToKernel();
     }
