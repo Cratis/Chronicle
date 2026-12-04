@@ -987,12 +987,6 @@ public partial class EventSequenceStorage(
             : EventSequenceNumber.First;
     }
 
-    async Task<bool> HasEventAt(EventSequenceNumber sequenceNumber)
-    {
-        await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
-        return await scope.DbContext.Events.AnyAsync(row => row.SequenceNumber == sequenceNumber.Value);
-    }
-
     static bool ClearLeftoverHistory(EventEntry eventEntry)
     {
         if (eventEntry.OriginalContent is null && eventEntry.Revisions is null)
@@ -1003,6 +997,12 @@ public partial class EventSequenceStorage(
         eventEntry.OriginalContent = null;
         eventEntry.Revisions = null;
         return true;
+    }
+
+    async Task<bool> HasEventAt(EventSequenceNumber sequenceNumber)
+    {
+        await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
+        return await scope.DbContext.Events.AnyAsync(row => row.SequenceNumber == sequenceNumber.Value);
     }
 
     async Task<IEventCursor> ReadFromSequenceNumber(EventSequenceNumber sequenceNumber, EventSourceId? eventSourceId, EventSourceType? eventSourceType, EventStreamType? eventStreamType, EventStreamId? eventStreamId, IEnumerable<EventType>? eventTypes, IEnumerable<Tag>? tags, bool includeHistory, CancellationToken cancellationToken)

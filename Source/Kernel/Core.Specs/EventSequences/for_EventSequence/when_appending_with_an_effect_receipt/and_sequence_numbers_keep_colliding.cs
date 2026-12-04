@@ -5,6 +5,8 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Occurrences;
 
+using StoredEffectReceipt = Cratis.Chronicle.Storage.Occurrences.EffectReceipt;
+
 namespace Cratis.Chronicle.EventSequences.for_EventSequence.when_appending_with_an_effect_receipt;
 
 public class and_sequence_numbers_keep_colliding : given.an_event_sequence_with_effect_receipts

@@ -15,6 +15,6 @@ public class and_postgres_reports_the_collided_constraint : Specification
     void should_classify_only_the_event_sequence_primary_key(string constraint, string table, bool isCollision)
     {
         var exception = new DbUpdateException("The write failed.", new PostgresException("duplicate key value", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, tableName: table, constraintName: constraint));
-        exception.IsSequenceNumberUniqueViolation("event-log").ShouldEqual((bool?)isCollision);
+        exception.IsSequenceNumberUniqueViolation("event-log").ShouldEqual(isCollision);
     }
 }

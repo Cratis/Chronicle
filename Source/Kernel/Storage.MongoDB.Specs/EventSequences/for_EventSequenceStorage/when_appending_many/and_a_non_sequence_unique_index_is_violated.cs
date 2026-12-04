@@ -24,6 +24,7 @@ public class and_a_non_sequence_unique_index_is_violated(ReplicaSetMongoDBFixtur
         _error = await Catch.Exception(() => _storage.AppendMany([EventAt(1), EventAt(2) with { EventSourceId = _source }]));
     }
 
-    [Fact] void should_surface_the_unique_violation_as_not_committed() => _error.ShouldBeOfExactType<EventsNotCommitted>().InnerException.ShouldBeOfExactType<MongoBulkWriteException<Event>>();
+    [Fact] void should_surface_the_unique_violation_as_not_committed() => _error.ShouldBeOfExactType<EventsNotCommitted>();
+    [Fact] void should_carry_the_driver_error() => _error.InnerException.ShouldBeOfExactType<MongoBulkWriteException<Event>>();
     [Fact] async Task should_not_commit_any_attempted_event() => (await _storage.GetTailSequenceNumber()).ShouldEqual(EventSequenceNumber.First);
 }
