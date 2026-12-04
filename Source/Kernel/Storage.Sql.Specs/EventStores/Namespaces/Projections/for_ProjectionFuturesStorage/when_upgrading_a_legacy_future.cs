@@ -12,6 +12,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Projections.for_Pr
 public class when_upgrading_a_legacy_future : given.a_futures_storage
 {
     ProjectionFuture _read;
+    int _pending;
+    int _parked;
 
     async Task Establish()
     {
@@ -24,6 +26,7 @@ public class when_upgrading_a_legacy_future : given.a_futures_storage
         }
         await context.Database.ExecuteSqlRawAsync(context.GetService<IHistoryRepository>().GetDeleteScript("NS-ProjectionFutures-v19_37_8"));
         await context.Database.ExecuteSqlRawAsync(context.GetService<IHistoryRepository>().GetDeleteScript("NS-ProjectionFutures-v19_208_4"));
+        await context.Database.ExecuteSqlRawAsync(context.GetService<IHistoryRepository>().GetDeleteScript("NS-ProjectionFutures-v19_209_1"));
         await context.Database.ExecuteSqlAsync($$"""
             INSERT INTO "ProjectionFutures"
                 ("Id", "ProjectionId", "EventSequenceNumber", "EventTypeId", "EventTypeGeneration", "EventSourceId",
@@ -39,9 +42,14 @@ public class when_upgrading_a_legacy_future : given.a_futures_storage
         {
             await context.Database.MigrateAsync();
         }
-        _read = (await _storage.GetForProjection(_future.ProjectionId)).Single();
+        var pending = (await _storage.GetForProjection(_future.ProjectionId)).ToArray();
+        _read = pending.Single();
+        _pending = pending.Length;
+        _parked = await _storage.CountParked(_future.ProjectionId);
     }
 
+    [Fact] void should_read_a_legacy_future_as_pending() => _pending.ShouldEqual(1);
+    [Fact] void should_not_read_a_legacy_future_as_parked() => _parked.ShouldEqual(0);
     [Fact] void should_leave_a_legacy_future_on_the_fallback_path() => _read.CanonicalParentKey.ShouldBeNull();
     [Fact] void should_restore_the_legacy_context() => _read.Event.Context.ShouldEqual(EventContext.Empty with
     {
