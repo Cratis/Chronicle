@@ -237,7 +237,7 @@ class [GrainType("generationinitializer")] Cratis.Chronicle.Generations.Enableme
 interface [GrainInterfaceType("Cratis.Chronicle.Generations.Enablement.IGenerationInitializer")] Cratis.Chronicle.Generations.Enablement.IGenerationInitializer [Version(0)]
   821C1699: Initialize(Cratis.Chronicle.Concepts.EventStoreName) -> Task<GenerationInitializationResult>
 
-interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chronicle.Imports.IImport [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chronicle.Imports.IImport [Version(1)]
   66C19E1C: Abandon(string) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   CA401AC6: AbandonIfExpired() -> Task<bool>
   D92C09C3: Begin(Cratis.Chronicle.Concepts.EventSequences.EventSequenceId, Cratis.Chronicle.Concepts.Imports.OnInvalidEvent) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
@@ -246,6 +246,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chroni
   B2CFA14F: CommitCompleted() -> Task
   8D19E69C: CommitStarted(Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
   D4A6B7DC: Complete(int, long) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
+  4BCAAC91: Complete(int, long, Cratis.Chronicle.Security.PrincipalKey?) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   EA567765: EnsureAcceptsChunks() -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   326570E4: Fail(string) -> Task
   53C69EC7: FailIfStalled() -> Task<bool>

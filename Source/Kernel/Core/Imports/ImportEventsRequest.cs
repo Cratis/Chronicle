@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Imports;
+using Cratis.Chronicle.Security;
 
 namespace Cratis.Chronicle.Imports;
 
@@ -12,4 +13,9 @@ namespace Cratis.Chronicle.Imports;
 /// <param name="ImportId">The import to commit; the event store and namespace are the job's own.</param>
 [GenerateSerializer]
 [Alias("Cratis.Chronicle.Imports.ImportEventsRequest")]
-public record ImportEventsRequest([Id(0)] ImportId ImportId) : IJobRequest;
+public record ImportEventsRequest([Id(0)] ImportId ImportId) : IJobRequest
+{
+    /// <summary>Gets the kernel-proven caller of the closing command, if recorded.</summary>
+    [Id(1)]
+    public PrincipalKey? Caller { get; init; }
+}

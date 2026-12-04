@@ -5,6 +5,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
@@ -21,6 +22,7 @@ namespace Cratis.Chronicle.Imports;
 /// <param name="grainFactory">The thread-safe grain factory for the off-activation job worker.</param>
 /// <param name="options">The <see cref="ChronicleOptions"/>.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="entitlements">The local grant snapshot, if available.</param>
 /// <remarks>
 /// Validation holds no lock: it runs chunk by chunk on the event sequence, which keeps the import's claims between
 /// calls. The commit appends a chunk at a time and records each settled chunk on the import before the next, which is
@@ -34,7 +36,8 @@ public class ImportEventsStep(
     IStorage storage,
     IGrainFactory grainFactory,
     IOptions<ChronicleOptions> options,
-    ILogger<ImportEventsStep> logger) : JobStep<ImportEventsRequest, object, ImportEventsStepState>(state, throttle, logger), IImportEventsStep
+    ILogger<ImportEventsStep> logger,
+    IStoreEntitlementsCache? entitlements = null) : JobStep<ImportEventsRequest, object, ImportEventsStepState>(state, throttle, logger), IImportEventsStep
 {
     const int MaxAttempts = 10;
 
@@ -46,6 +49,7 @@ public class ImportEventsStep(
     protected override ValueTask InitializeState(ImportEventsRequest request)
     {
         State.ImportId = request.ImportId;
+        State.Caller = request.Caller;
         return ValueTask.CompletedTask;
     }
 
@@ -66,7 +70,10 @@ public class ImportEventsStep(
                 storage.GetEventStore(importKey.EventStore).GetNamespace(importKey.Namespace).Imports,
                 eventSequenceId => grainFactory.GetEventSequence(eventSequenceId, importKey.EventStore, importKey.Namespace),
                 options.Value.Imports.CommitChunkSize,
-                MaxAttempts);
+                MaxAttempts)
+            {
+                MayAppend = () => MayAppend(importKey, currentState.Caller)
+            };
             await work.Run(cancellationToken);
             return JobStepResult.Succeeded(null);
         }
@@ -80,4 +87,8 @@ public class ImportEventsStep(
             return ex;
         }
     }
+
+    bool MayAppend(ImportKey key, PrincipalKey? caller) => !options.Value.Authentication.EnforceStoreEntitlements ||
+        (caller is { IsUnidentified: false } holder && !string.IsNullOrEmpty(holder.Subject) &&
+            entitlements is { IsFresh: true } && entitlements.Snapshot.Allows(holder, key.EventStore, key.Namespace, StoreAccess.Append));
 }

@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
+using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Imports;
 using Microsoft.Extensions.Logging;
@@ -96,7 +97,10 @@ public class Import(
     }
 
     /// <inheritdoc/>
-    public async Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents)
+    public Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents) => Complete(expectedChunks, expectedEvents, null);
+
+    /// <inheritdoc/>
+    public async Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents, PrincipalKey? caller)
     {
         if (Record is null) return ImportOperationResult.Refused(null, $"Import '{_key.ImportId}' does not exist.");
         if (Record.State is ImportState.Validating or ImportState.Committing or ImportState.Completed &&
@@ -151,7 +155,7 @@ public class Import(
         await state.WriteStateAsync();
 
         var started = await grainFactory.GetJobsManager(_key.EventStore, _key.Namespace)
-            .Start<IImportEvents, ImportEventsRequest>(new(_key.ImportId));
+            .Start<IImportEvents, ImportEventsRequest>(new(_key.ImportId) { Caller = caller });
         if (started.TryGetError(out var error))
         {
             await Fail($"The commit job could not be started: {error}");

@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage.Imports;
 
 namespace Cratis.Chronicle.Imports;
@@ -45,6 +46,9 @@ public class ImportCommitWork(
         Restart = 1,
         WaitForRoom = 2
     }
+
+    /// <summary>Gets the live authorization check for the original caller, if one was supplied.</summary>
+    internal Func<bool>? MayAppend { get; init; }
 
     /// <summary>
     /// Runs the work from wherever the import stands.
@@ -235,6 +239,9 @@ public class ImportCommitWork(
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // Refusal is not a transient append failure. Do not retry, checkpoint, or report a successful append.
+            if (MayAppend?.Invoke() is false) throw new UnauthorizedAccessException(StoreEntitlementCommandFilter.Refused);
             try
             {
                 var result = await sequence.AppendImportChunk(key.ImportId, chunkIndex, committedFrom, mayBeCommitted || attempt > 1, slice);

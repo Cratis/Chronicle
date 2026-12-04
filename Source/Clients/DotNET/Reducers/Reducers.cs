@@ -834,6 +834,9 @@ public partial class Reducers : IReducers
                 _ = scheduler.DrainAndDispose();
                 _eventStore.Connection.ReportSessionLost(connectionId);
                 return;
+            case KernelConnectionErrorKind.StoreAccessRefused:
+                LogStoreAccessRefusal(handler);
+                break;
             default:
                 if (errorKind == KernelConnectionErrorKind.ConnectionRefused)
                 {
@@ -845,6 +848,14 @@ public partial class Reducers : IReducers
         }
 
         scheduleReconnect();
+    }
+
+    void LogStoreAccessRefusal(IReducerHandler handler)
+    {
+        if (_reconnectBackoffs.TryGetValue(handler, out var backoff) && backoff.FirstStoreAccessRefusal())
+        {
+            _logger.ReducerStoreAccessRefused(handler.Id, _eventStore.Name);
+        }
     }
 
     string GetFingerprint(Type reducerType) => ReducerCatalog.IsSelfReducer(reducerType)
