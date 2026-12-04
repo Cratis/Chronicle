@@ -37,7 +37,7 @@ internal static class SinkParentIndexers
     static CollectionLevel[] GetLevels(IProjection parent, PropertyPath leafPath)
     {
         var projections = new Stack<IProjection>();
-        for (IProjection? current = parent; current is { HasParent: true }; current = current.Parent)
+        for (var current = parent; current is { HasParent: true }; current = current.Parent)
         {
             projections.Push(current);
         }

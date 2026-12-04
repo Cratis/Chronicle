@@ -373,6 +373,11 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         return scoped?.TryGetValue(out _) == true ? scoped : await sink.TryFindRootKeyByChildValue(childIdentifierPath, childKey);
     }
 
+    static ArrayIndexer[] DirectParentIndexers(IProjection parent, object parentKeyValue) =>
+        parent.ChildrenPropertyPath.IsSet && parent.IdentifiedByProperty.IsSet
+            ? [new ArrayIndexer(parent.ChildrenPropertyPath, parent.IdentifiedByProperty, parentKeyValue)]
+            : [];
+
     async Task<KeyResolverResult> ResolveParentKey(
         KeyResolver parentKeyResolver,
         Storage.EventSequences.IEventSequenceStorage eventSequenceStorage,
@@ -851,11 +856,6 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         logger.ResolveParentHierarchyFromSinkResult(arrayIndexers.Count, rootKey.Value);
         return rootKey with { ArrayIndexers = arrayIndexers };
     }
-
-    static ArrayIndexer[] DirectParentIndexers(IProjection parent, object parentKeyValue) =>
-        parent.ChildrenPropertyPath.IsSet && parent.IdentifiedByProperty.IsSet
-            ? [new ArrayIndexer(parent.ChildrenPropertyPath, parent.IdentifiedByProperty, parentKeyValue)]
-            : [];
 
     KeyResolver CreateKeyResolver(string keyResolverName, KeyResolver keyResolver) => async (eventSequenceStorage, sink, @event) =>
     {
