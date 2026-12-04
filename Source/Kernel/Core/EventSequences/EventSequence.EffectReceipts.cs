@@ -128,6 +128,7 @@ public partial class EventSequence
         EffectReceipt effectReceipt,
         CorrelationId correlationId)
     {
+        var collisions = 0;
         while (true)
         {
             var result = await WriteEffectReceiptForSettlement(events, PrepareEffectReceipt(effectReceipt, events));
@@ -153,6 +154,10 @@ public partial class EventSequence
 
             var next = (await EventSequenceStorage.GetTailSequenceNumber()).Next();
             await RenumberAppendMany(events, new(next));
+            if (SequenceNumberCollisionsExhausted(++collisions))
+            {
+                return AppendManyResult.Failed(correlationId, [AppendError.EffectReceiptUnsettled]);
+            }
             if (await ValidateAppendManyRetry(correlationId) is { } failure) return failure;
         }
 

@@ -1255,7 +1255,7 @@ public class ProjectionFactory(
 
             result.AddRange(nestedDefinition.RemovedWith.Select(r => (
                 GetEventTypeWithKeyResolver(projection, r.Key, r.Value.Key, actualIdentifiedByProperty, hasParent, r.Value.ParentKey),
-                ProjectionOperationType.From)));
+                ProjectionOperationType.Remove)));
 
             result.AddRange(CollectNestedEventTypes(projection, nestedDefinition.Nested, actualIdentifiedByProperty, hasParent, nestedPath));
         }

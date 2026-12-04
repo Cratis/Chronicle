@@ -52,6 +52,7 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
         }
 
         using var session = await database.Client.StartSessionAsync();
+        var insertingEvents = false;
         try
         {
             session.StartTransaction();
@@ -60,7 +61,9 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
             await ReceiptCollection.InsertOneAsync(session, new BsonDocument { { "_id", receipt.Id }, { "occurrenceId", receipt.Lease.OccurrenceId.Value }, { "data", JsonSerializer.Serialize(receipt) } });
             if (documents.Count > 0)
             {
+                insertingEvents = true;
                 await _collection.InsertManyAsync(session, documents);
+                insertingEvents = false;
             }
 
             await session.CommitTransactionAsync();
@@ -76,7 +79,7 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
             await AbortReceiptTransaction(session);
             return EffectReceiptWriteResult.TransactionConflicted;
         }
-        catch (MongoException error) when (IsReceiptUniqueViolation(error))
+        catch (MongoException error) when (SequenceNumberCollisions.IsDefinitiveDuplicateKey(error))
         {
             await AbortReceiptTransaction(session);
             if (await GetEffectReceipt(receipt.Id) is not null)
@@ -84,8 +87,7 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
                 return EffectReceiptWriteResult.AlreadyRecorded;
             }
 
-            var numbers = batch.Select(item => item.SequenceNumber).ToArray();
-            if (numbers.Distinct().Count() != numbers.Length || await _collection.Find(Builders<Event>.Filter.In(item => item.SequenceNumber, numbers)).AnyAsync())
+            if (insertingEvents && SequenceNumberCollisions.IsSequenceNumberCollision(error))
             {
                 return EffectReceiptWriteResult.DuplicateEventSequenceNumber;
             }
@@ -98,13 +100,6 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
             throw;
         }
     }
-
-    static bool IsReceiptUniqueViolation(MongoException error) => error switch
-    {
-        MongoWriteException write => write.WriteError.Category == ServerErrorCategory.DuplicateKey,
-        MongoBulkWriteException<Event> bulk => bulk.WriteErrors.Any(item => item.Category == ServerErrorCategory.DuplicateKey),
-        _ => false
-    };
 
     static async Task AbortReceiptTransaction(IClientSessionHandle session)
     {

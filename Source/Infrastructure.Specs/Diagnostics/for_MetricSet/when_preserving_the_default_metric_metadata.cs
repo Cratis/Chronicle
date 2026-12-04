@@ -40,6 +40,7 @@ public class when_preserving_the_default_metric_metadata : Specification
         new("chronicle-webhook-circuit-rejected", null, "Number of webhook deliveries deferred because the target circuit is open"),
         new("chronicle-event-sequences-appended-events", null, "Number of events appended to the event sequence"),
         new("chronicle-event-sequences-duplicate-event-sequence-numbers", null, "Number of duplicate event sequence numbers"),
+        new("chronicle-event-sequences-sequence-number-collisions-exhausted", null, "Number of appends that reached the sequence number collision limit"),
         new("chronicle-event-sequences-failed-appended-events", null, "Number of events that failed to be appended to the event sequence"),
         new("chronicle-event-sequences-constraint-violations", null, "Number of constraint violations"),
         new("chronicle-event-sequences-append-outcomes-unknown", null, "Number of appends whose storage outcome could not be settled"),

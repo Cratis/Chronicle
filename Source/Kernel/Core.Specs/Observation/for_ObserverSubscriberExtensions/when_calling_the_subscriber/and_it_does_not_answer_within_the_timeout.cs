@@ -47,7 +47,7 @@ public class and_it_does_not_answer_within_the_timeout : Specification
 
     [Fact] void should_give_up_on_the_subscriber() => _thrown.ShouldBeOfExactType<SubscriberCallTimedOut>();
     [Fact] void should_carry_the_observer_identity() => ((SubscriberCallTimedOut)_thrown).Subject.ShouldEqual(_subject);
-    [Fact] void should_keep_the_message_unchanged() => _thrown.Message.ShouldEqual(new SubscriberCallTimedOut("some-partition", _timeout).Message);
+    [Fact] void should_keep_the_message_unchanged() => _thrown.Message.ShouldEqual(new SubscriberCallTimedOut(_timeout).Message);
     [Fact] void should_classify_as_a_timeout() => _thrown.ToFailureKind().ShouldEqual(FailureKind.Timeout);
     [Fact] void should_record_the_duration_as_timed_out() => _telemetry.Outcomes.Single().ShouldEqual("timed_out");
 }
