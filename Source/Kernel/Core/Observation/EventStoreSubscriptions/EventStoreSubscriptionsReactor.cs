@@ -94,7 +94,12 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
     {
         if (proof is null || string.IsNullOrEmpty(@event.Proof)) return null;
         var sequence = storage.GetEventStore(eventContext.EventStore).GetNamespace(eventContext.Namespace).GetEventSequence(EventSequenceId.System);
-        var predecessor = await EventStoreSubscriptionProvenance.PredecessorOf(sequence, eventContext.EventSourceId, eventContext.SequenceNumber);
+        var (predecessor, intact) = await EventStoreSubscriptionProvenance.PredecessorOf(sequence, eventContext.EventSourceId, eventContext.SequenceNumber);
+        if (!intact)
+        {
+            return null;
+        }
+
         return EventStoreSubscriptionProvenance.VerifiedCreator(proof, eventContext, predecessor, @event);
     }
 

@@ -20,7 +20,12 @@ internal static class EventStoreSubscriptionProvenance
     /// <summary>
     /// Gets the event types that open or close a subscription's slots.
     /// </summary>
-    internal static readonly EventType[] ScopeTypes = [_addedType, typeof(EventStoreSubscriptionRemoved).GetEventType()];
+    internal static readonly EventType[] ScopeTypes =
+    [
+        _addedType,
+        typeof(EventStoreSubscriptionRemoved).GetEventType(),
+        new(GlobalEventTypes.Redaction, EventTypeGeneration.First)
+    ];
 
     /// <summary>
     /// Builds the canonical body the proof covers. The proof field itself is excluded.
@@ -88,17 +93,19 @@ internal static class EventStoreSubscriptionProvenance
     }
 
     /// <summary>
-    /// Finds the sequence number of the previous registration or removal of a subscription.
+    /// Finds the previous registration or removal of a subscription, and whether the chain to it is intact.
+    /// A redaction marker of the subscription's history counts as a broken chain, because redaction removes an
+    /// event from type-filtered history and would otherwise let an older proof resolve to a later slot.
     /// </summary>
     /// <param name="sequence">The system event sequence storage.</param>
     /// <param name="subscription">The subscription identifier.</param>
     /// <param name="current">The sequence number of the event being read.</param>
-    /// <returns>The predecessor, or <see cref="EventSequenceNumber.BeforeFirst"/> when there is none.</returns>
-    internal static async Task<EventSequenceNumber> PredecessorOf(IEventSequenceStorage sequence, EventSourceId subscription, EventSequenceNumber current)
+    /// <returns>The predecessor, or <see cref="EventSequenceNumber.BeforeFirst"/> when there is none, and whether it is intact.</returns>
+    internal static async Task<(EventSequenceNumber Predecessor, bool Intact)> PredecessorOf(IEventSequenceStorage sequence, EventSourceId subscription, EventSequenceNumber current)
     {
         if (!current.IsActualValue || current == EventSequenceNumber.First)
         {
-            return EventSequenceNumber.BeforeFirst;
+            return (EventSequenceNumber.BeforeFirst, true);
         }
 
         using var cursor = await sequence.GetWindow(EventSequenceNumber.First, current.Value - 1, 1, true, subscription, eventTypes: ScopeTypes);
@@ -107,11 +114,11 @@ internal static class EventStoreSubscriptionProvenance
             var found = cursor.Current.FirstOrDefault();
             if (found is not null)
             {
-                return found.Context.SequenceNumber;
+                return (found.Context.SequenceNumber, found.Context.EventType.Id != GlobalEventTypes.Redaction);
             }
         }
 
-        return EventSequenceNumber.BeforeFirst;
+        return (EventSequenceNumber.BeforeFirst, true);
     }
 
     /// <summary>

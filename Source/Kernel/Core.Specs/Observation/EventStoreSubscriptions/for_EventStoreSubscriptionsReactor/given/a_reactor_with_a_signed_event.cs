@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -26,6 +27,7 @@ public class a_reactor_with_a_signed_event : Specification
     protected EventStoreSubscriptionAdded _signed;
     protected EventContext _context;
     protected EventSequenceNumber _storedPredecessor = _predecessorSlot;
+    protected bool _predecessorRedacted;
 
     void Establish()
     {
@@ -34,7 +36,7 @@ public class a_reactor_with_a_signed_event : Specification
         _sequence = Substitute.For<IEventSequenceStorage>();
         _sequence
             .GetWindow(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(CursorAt(_storedPredecessor)));
+            .Returns(_ => Task.FromResult(CursorAt(_storedPredecessor, _predecessorRedacted)));
 
         var storage = Substitute.For<IStorage>();
         var eventStore = Substitute.For<IEventStoreStorage>();
@@ -65,7 +67,7 @@ public class a_reactor_with_a_signed_event : Specification
     protected EventStoreSubscriptionCreator? CreatorRecorded() =>
         _manager.ReceivedCalls().Select(call => (EventStoreSubscriptionDefinition)call.GetArguments()[0]!).Single().Creator;
 
-    static IEventCursor CursorAt(EventSequenceNumber predecessor)
+    static IEventCursor CursorAt(EventSequenceNumber predecessor, bool redacted)
     {
         var cursor = Substitute.For<IEventCursor>();
         var more = true;
@@ -75,7 +77,10 @@ public class a_reactor_with_a_signed_event : Specification
             more = false;
             return Task.FromResult(current);
         });
-        cursor.Current.Returns([AppendedEvent.EmptyWithEventSequenceNumber(predecessor)]);
+        var found = redacted
+            ? new AppendedEvent(EventContext.Empty with { SequenceNumber = predecessor, EventType = new(GlobalEventTypes.Redaction, EventTypeGeneration.First) }, new ExpandoObject())
+            : AppendedEvent.EmptyWithEventSequenceNumber(predecessor);
+        cursor.Current.Returns([found]);
         return cursor;
     }
 }

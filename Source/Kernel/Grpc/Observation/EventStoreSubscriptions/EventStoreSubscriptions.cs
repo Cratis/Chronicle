@@ -102,7 +102,24 @@ internal sealed class EventStoreSubscriptions(
 
                 if (creator is { } provenCreator)
                 {
-                    await AppendProven(request.TargetEventStore, subscription.Identifier, added with { Creator = provenCreator });
+                    try
+                    {
+                        await AppendProven(request.TargetEventStore, subscription.Identifier, added with { Creator = provenCreator });
+                    }
+                    catch
+                    {
+                        // The proof was not committed, so the reservation must not keep the creator: restore what was there before.
+                        if (existing is null)
+                        {
+                            await subscriptionsManager.Remove(definition.Identifier);
+                        }
+                        else
+                        {
+                            await subscriptionsManager.Add(existing);
+                        }
+
+                        throw;
+                    }
                 }
                 else
                 {
