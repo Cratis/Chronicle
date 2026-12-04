@@ -27,7 +27,8 @@ public class when_deferring_a_child_for_a_missing_nested_parent : Specification
             "features": { "type": "array", "items": { "type": "object", "properties": {
               "id": { "type": "integer", "format": "int64" },
               "slices": { "type": "array", "items": { "type": "object", "properties": {
-                "id": { "type": "string", "format": "guid" },
+                "id": { "type": "string" },
+                "sliceKey": { "type": "string", "format": "guid" },
                 "steps": { "type": "array", "items": { "type": "object", "properties": {
                   "id": { "type": "string" }
                 } } }
@@ -53,10 +54,10 @@ public class when_deferring_a_child_for_a_missing_nested_parent : Specification
     [InlineData(4, "{28E431C0-2909-49FA-9894-3350929E741F}", "28e431c0-2909-49fa-9894-3350929e741f")]
     public async Task should_render_the_deferred_parent_key_using_its_type_in_the_root_schema(int levels, string parentId, string canonicalKey)
     {
-        var root = CreateProjection(PropertyPath.Root, _rootSchema);
-        var feature = CreateProjection("features", ItemSchema(_rootSchema, "features"), root);
-        var slice = CreateProjection("slices", ItemSchema(feature.TargetReadModelSchema, "slices"), feature);
-        var child = levels == 3 ? slice : CreateProjection("steps", ItemSchema(slice.TargetReadModelSchema, "steps"), slice);
+        var root = CreateProjection(PropertyPath.Root, _rootSchema, "id");
+        var feature = CreateProjection(root.ChildrenPropertyPath.AddArrayIndex("features"), ItemSchema(_rootSchema, "features"), "id", root);
+        var slice = CreateProjection(feature.ChildrenPropertyPath.AddArrayIndex("slices"), ItemSchema(feature.TargetReadModelSchema, "slices"), "sliceKey", feature);
+        var child = levels == 3 ? slice : CreateProjection(slice.ChildrenPropertyPath.AddArrayIndex("steps"), ItemSchema(slice.TargetReadModelSchema, "steps"), "id", slice);
         child.OwnEventTypes.Returns([_childCreated]);
 
         var storage = Substitute.For<IEventSequenceStorage>();
@@ -64,7 +65,7 @@ public class when_deferring_a_child_for_a_missing_nested_parent : Specification
         var sink = Substitute.For<ISink>();
         sink.TryFindRootKeyByChildValue(Arg.Any<PropertyPath>(), Arg.Any<object>()).Returns(Option<Key>.None());
         var resolvers = new KeyResolvers(NullLogger<KeyResolvers>.Instance);
-        var resolve = resolvers.FromParentHierarchy(child, resolvers.FromEventSourceId, resolvers.FromEventValueProvider(EventValueProviders.EventContent("parentId")), "id");
+        var resolve = resolvers.FromParentHierarchy(child, resolvers.FromEventSourceId, resolvers.FromEventValueProvider(EventValueProviders.EventContent("parentId")), child.IdentifiedByProperty);
         var @event = AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(_childCreated, 5) with { Content = new { parentId }.AsExpandoObject() };
 
         var deferred = (DeferredKey)await resolve(storage, sink, @event);
@@ -73,7 +74,7 @@ public class when_deferring_a_child_for_a_missing_nested_parent : Specification
         deferred.Future.ParentKey.Value.ShouldEqual(parentId);
     }
 
-    static IProjection CreateProjection(PropertyPath collection, JsonSchema schema, IProjection? parent = null)
+    static IProjection CreateProjection(PropertyPath collection, JsonSchema schema, PropertyPath identifiedBy, IProjection? parent = null)
     {
         var projection = Substitute.For<IProjection>();
         projection.Identifier.Returns((ProjectionId)"projection");
@@ -81,7 +82,7 @@ public class when_deferring_a_child_for_a_missing_nested_parent : Specification
         projection.Parent.Returns(parent);
         projection.HasParent.Returns(parent is not null);
         projection.ChildrenPropertyPath.Returns(collection);
-        projection.IdentifiedByProperty.Returns((PropertyPath)"id");
+        projection.IdentifiedByProperty.Returns(identifiedBy);
         projection.OwnEventTypes.Returns([_parentCreated]);
         projection.ReadModel.Returns(_readModel);
         projection.TargetReadModelSchema.Returns(schema);
