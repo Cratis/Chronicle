@@ -10,7 +10,7 @@ namespace Cratis.Chronicle.Kernel.Integration.NamespaceFencing;
 public class when_a_staged_unit_commits_after_recreation(context context) : Given<context>(context)
 {
     [Fact] void should_refuse_the_original_commit() => Context.FirstCommitWasRefused.ShouldBeTrue();
-    [Fact] void should_keep_the_old_identity_on_commit_retry() => Context.SecondCommitWasRefused.ShouldBeTrue();
+    [Fact] void should_refuse_a_second_commit_of_the_completed_unit() => Context.SecondCommitWasRefused.ShouldBeTrue();
     [Fact] void should_not_write_the_staged_decision_into_the_new_lifetime() => Context.CountAfterRefusals.ShouldEqual(0UL);
     [Fact] void should_allow_only_the_new_decision() => Context.CountAfterFreshWrite.ShouldEqual(1UL);
 
@@ -34,7 +34,9 @@ public class when_a_staged_unit_commits_after_recreation(context context) : Give
             var first = await Catch.Exception(_oldUnit.Commit);
             var second = await Catch.Exception(_oldUnit.Commit);
             FirstCommitWasRefused = IsFenceRefusal(first!);
-            SecondCommitWasRefused = IsFenceRefusal(second!);
+
+            // The refused commit completes the unit, so the client refuses the retry before it reaches the kernel.
+            SecondCommitWasRefused = second is Client.Transactions.UnitOfWorkIsAlreadyCommitted;
             CountAfterRefusals = await StoredCount();
             var fresh = await CurrentWriter();
             (await fresh.Append("new-source", new NamespaceFenceValue("new-decision"))).ShouldBeTrue();
