@@ -271,7 +271,8 @@ internal sealed partial class ChronicleServerStartupTask(
         // timeout - fails the namespace and is retried by the next pass with a backoff, rather than waiting
         // in place. Nothing here can hold up readiness or stop the host.
         var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(namespaceName);
-        var hasData = await namespaceStorage.HasPersistedState().WaitAsync(token);
+        var hasData = _namespacesWithPersistedState.ContainsKey((eventStore, namespaceName)) ||
+            await namespaceStorage.HasPersistedState().WaitAsync(token);
         var needsJobRecovery = !_recoveredJobs.ContainsKey((eventStore, namespaceName));
         if (needsJobRecovery)
         {
