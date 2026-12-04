@@ -43,6 +43,8 @@ public static class StorageProviderExtensions
             options.Retry.ShouldHandle = new PredicateBuilder().Handle<Exception>(exception =>
                 exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition and not StaleObserverStateWriter);
             builder.AddRetry(options.Retry);
+            // Admission is per attempt and does not consume its timeout.
+            builder.AddStrategy(_ => new StorageConcurrencyStrategy(context.ServiceProvider.GetRequiredService<StorageConcurrencyGate>()));
             builder.AddTimeout(options.Timeout);
 
             var telemetryOptions = new TelemetryOptions(context.GetOptions<TelemetryOptions>())
@@ -101,5 +103,5 @@ public static class StorageProviderExtensions
     static IGrainStorage CreateResilientStorageFor<TStorage>(IServiceProvider serviceProvider, object? context)
 #pragma warning restore CA1859
         where TStorage : class, IGrainStorage
-        => new ResilientGrainStorage(serviceProvider.GetRequiredService<TStorage>(), serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>(), serviceProvider.GetRequiredService<StorageConcurrencyGate>());
+        => new ResilientGrainStorage(serviceProvider.GetRequiredService<TStorage>(), serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>());
 }
