@@ -10,6 +10,7 @@ using InMemoryImportStorage = Cratis.Chronicle.Storage.InMemory.Imports.ImportSt
 
 namespace Cratis.Chronicle.Imports.for_ImportCommitWork.when_running;
 
+[PerFactSpecificationLifecycle]
 public class and_the_system_sequence_receives_a_server_owned_type : given.an_import_being_committed
 {
     static readonly EventType _kernelType = typeof(EventRevised).GetEventType();
@@ -66,7 +67,7 @@ public class and_the_system_sequence_receives_a_server_owned_type : given.an_imp
         await _work.Run(CancellationToken.None);
 
         _outcomes.Count.ShouldEqual(4);
-        _outcomes.All(_ => _.Kind == ImportEventOutcomeKind.Rejected).ShouldBeTrue();
+        _outcomes.TrueForAll(_ => _.Kind == ImportEventOutcomeKind.Rejected).ShouldBeTrue();
         await _sequence.DidNotReceiveWithAnyArgs().AppendImportChunk(default!, default, default!, default, default!);
     }
 

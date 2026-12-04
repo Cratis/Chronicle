@@ -18,18 +18,18 @@ public class a_client_write : Specification
 
     public enum WriteForm
     {
-        Append,
-        AppendWithNamedTags,
-        AppendOnce,
-        AppendOnceWithNamedTags,
-        AppendMany,
-        AppendManyWithNamedTags,
-        AppendManyForEventSources,
-        AppendManyForEventSourcesWithNamedTags,
-        AppendManyOnce,
-        AppendManyOnceWithNamedTags,
-        Compensate,
-        UnitOfWork
+        Append = 0,
+        AppendWithNamedTags = 1,
+        AppendOnce = 2,
+        AppendOnceWithNamedTags = 3,
+        AppendMany = 4,
+        AppendManyWithNamedTags = 5,
+        AppendManyForEventSources = 6,
+        AppendManyForEventSourcesWithNamedTags = 7,
+        AppendManyOnce = 8,
+        AppendManyOnceWithNamedTags = 9,
+        Compensate = 10,
+        UnitOfWork = 11
     }
 
     public static TheoryData<WriteForm> AppendForms() => [.. Enum.GetValues<WriteForm>()];
