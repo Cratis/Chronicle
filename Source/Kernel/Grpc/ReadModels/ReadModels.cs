@@ -88,6 +88,10 @@ internal sealed class ReadModels(
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
         }
+        catch (ReadModelContainerReservedForReplay exception)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
+        }
     }
 
     /// <inheritdoc/>
@@ -102,6 +106,10 @@ internal sealed class ReadModels(
             await readModelsManager.RegisterSingle(readModelDefinition);
         }
         catch (ReadModelContainerChangeRequiresExplicitUpdate exception)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
+        }
+        catch (ReadModelContainerReservedForReplay exception)
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
         }

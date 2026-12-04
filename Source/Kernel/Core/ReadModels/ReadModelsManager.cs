@@ -11,6 +11,8 @@ using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Sinks;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.Providers;
 
 namespace Cratis.Chronicle.ReadModels;
@@ -23,17 +25,27 @@ namespace Cratis.Chronicle.ReadModels;
 /// <param name="provenance">The database provenance coordinator.</param>
 /// <param name="sinkConfigurations">The <see cref="ISinkConfigurations"/> a named sink must be known to; none configured when omitted.</param>
 /// <param name="sinkChangeReplays">The <see cref="ISinkChangeReplays"/> rebuilding a read model moved to another sink; no rebuild when omitted.</param>
+/// <param name="logger">Optional logger for existing replay container collisions.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ReadModelsManager)]
 public class ReadModelsManager(
     IProjectionPipelineManager projectionPipelines,
     IStorage storage,
     IReadModelSinkProvenance provenance,
     ISinkConfigurations? sinkConfigurations = null,
-    ISinkChangeReplays? sinkChangeReplays = null) : Grain<ReadModelsManagerState>, IReadModelsManager
+    ISinkChangeReplays? sinkChangeReplays = null,
+    ILogger<ReadModelsManager>? logger = null) : Grain<ReadModelsManagerState>, IReadModelsManager
 {
+    readonly ILogger<ReadModelsManager> _logger = logger ?? NullLogger<ReadModelsManager>.Instance;
     readonly ISinkConfigurations _sinkConfigurations = sinkConfigurations ?? DefaultSinkConfigurations.Instance;
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _completed = new();
     readonly HashSet<ReadModelIdentifier> _pendingEvictions = new();
+
+    /// <inheritdoc/>
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        if (_logger.IsEnabled(LogLevel.Warning)) ReportExisting(ReplayContainerCollisions.FindExisting(State.ReadModels));
+        return base.OnActivateAsync(cancellationToken);
+    }
 
     /// <inheritdoc/>
     public Task Ensure() => Task.CompletedTask;
@@ -42,7 +54,7 @@ public class ReadModelsManager(
     public async Task Register(IEnumerable<ReadModelDefinition> definitions)
     {
         var incoming = PrepareDefinitions(definitions);
-        EnsureUnchangedContainers(incoming);
+        ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced(incoming, State.ReadModels, allowContainerChange: false));
         await ApplyDefinitions(incoming);
     }
 
@@ -57,6 +69,7 @@ public class ReadModelsManager(
         EnsureSinglePublisher([definition]);
         if (!State.ReadModels.Any(_ => _.Identifier == definition.Identifier)) throw new ReadModelNotFound(definition.Identifier);
         definition.ContainerName.EnsureValid(definition.Identifier);
+        ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced([definition], State.ReadModels, allowContainerChange: true));
         await ApplyDefinitions([definition]);
     }
 
@@ -90,18 +103,12 @@ public class ReadModelsManager(
         return definitions.ToArray();
     }
 
-    void EnsureUnchangedContainers(IEnumerable<ReadModelDefinition> definitions)
+    void ReportExisting(IEnumerable<(ReadModelDefinition ReadModel, ReadModelDefinition Other, string Collection)> pairs)
     {
-        var containers = State.ReadModels.ToDictionary(_ => _.Identifier, _ => _.ContainerName);
-        foreach (var definition in definitions)
+        var eventStore = this.GetPrimaryKeyString();
+        foreach (var (readModel, other, collection) in pairs)
         {
-            if (containers.TryGetValue(definition.Identifier, out var container) &&
-                !string.Equals(container.Value, definition.ContainerName.Value, StringComparison.Ordinal))
-            {
-                throw new ReadModelContainerChangeRequiresExplicitUpdate(definition.Identifier, container, definition.ContainerName);
-            }
-
-            containers[definition.Identifier] = definition.ContainerName;
+            _logger.ReplayCollisionAlreadyRegistered(eventStore, readModel.Identifier, readModel.ContainerName, other.Identifier, other.ContainerName, collection);
         }
     }
 

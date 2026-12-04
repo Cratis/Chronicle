@@ -24,6 +24,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// <param name="writes">Optional sink write executor.</param>
 /// <param name="generationClaims">Optional generation ownership lookup.</param>
 /// <param name="provenance">Optional sink provenance storage.</param>
+/// <param name="registeredReadModels">Optional authoritative lookup of registered definitions.</param>
 /// <remarks>
 /// Every destructive operation - clearing, dropping and renaming - is guarded by <see cref="SinkCollectionGuards"/>, so it only
 /// ever touches the collection this sink owns in its current lifecycle phase, and fails loudly otherwise.
@@ -34,7 +35,8 @@ public class SinkCollections(
     ILogger<SinkCollections>? logger,
     ISinkWrites? writes,
     IGenerationContainerClaims? generationClaims = null,
-    ISinkProvenanceStorage? provenance = null) : ISinkCollections
+    ISinkProvenanceStorage? provenance = null,
+    IRegisteredReadModels? registeredReadModels = null) : ISinkCollections
 {
     const int NamespaceNotFound = 26;
     const int NamespaceExists = 48;
@@ -50,8 +52,14 @@ public class SinkCollections(
     /// <param name="database">The destination database.</param>
     /// <param name="logger">The optional diagnostic logger.</param>
     /// <param name="generationClaims">Optional generation ownership lookup.</param>
-    public SinkCollections(ReadModelDefinition readModel, IMongoDatabase database, ILogger<SinkCollections>? logger = null, IGenerationContainerClaims? generationClaims = null)
-        : this(readModel, database, logger, UnfencedSinkWrites.Instance, generationClaims)
+    /// <param name="registeredReadModels">Optional authoritative lookup of registered definitions.</param>
+    public SinkCollections(
+        ReadModelDefinition readModel,
+        IMongoDatabase database,
+        ILogger<SinkCollections>? logger = null,
+        IGenerationContainerClaims? generationClaims = null,
+        IRegisteredReadModels? registeredReadModels = null)
+        : this(readModel, database, logger, UnfencedSinkWrites.Instance, generationClaims, registeredReadModels: registeredReadModels)
     {
     }
 
@@ -66,6 +74,7 @@ public class SinkCollections(
     /// <inheritdoc/>
     public async Task BeginReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
+        await EnsureReplayNamesAreOwned();
         _isReplaying = true;
 
         // A promotion that was cut short between claiming the replay collection and renaming it into
@@ -79,23 +88,23 @@ public class SinkCollections(
     }
 
     /// <inheritdoc/>
-    public Task ResumeReplay(Chronicle.Storage.ReadModels.ReplayContext context)
+    public async Task ResumeReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
+        await EnsureReplayNamesAreOwned();
         _isReplaying = true;
-        return Task.CompletedTask;
     }
 
     /// <inheritdoc/>
     public async Task EndReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
-        SinkProvenanceNames.EnsureNotReserved(context.RevertContainerName.Value);
-
         // Ending a replay is sent to every silo, and every silo holds its own sink for the read model.
         // Whatever happens to the swap, this sink must stop writing to the replay collection: a sink left
         // in replay mode keeps sending every live change to a collection nothing reads, with no error to
         // show for it (#4296).
         try
         {
+            await EnsureReplayNamesAreOwned();
+            SinkProvenanceNames.EnsureNotReserved(context.RevertContainerName.Value);
             await PromoteReplayCollection(context);
         }
         finally
@@ -217,6 +226,23 @@ public class SinkCollections(
         await GuardGenerations(SinkCollectionOperation.Rename, source);
         await GuardGenerations(SinkCollectionOperation.Rename, target);
         await database.RenameCollectionAsync(source, target);
+    }
+
+    async Task EnsureReplayNamesAreOwned()
+    {
+        if (registeredReadModels is null) return;
+
+        try
+        {
+            // Exactly one definitions read per transition, never on the write path.
+            var registered = await registeredReadModels.GetAll();
+            Guard(SinkCollectionOperation.Replay, _names.Replay, () => SinkCollectionGuards.ThrowIfReplayNamesBelongToAnotherReadModel(_names, readModel.Identifier, registered));
+        }
+        catch
+        {
+            _isReplaying = false;
+            throw;
+        }
     }
 
     async Task GuardGenerations(SinkCollectionOperation operation, string collection)
