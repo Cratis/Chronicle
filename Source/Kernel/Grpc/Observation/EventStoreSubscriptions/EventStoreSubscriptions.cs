@@ -3,6 +3,9 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
+using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Configuration;
@@ -28,11 +31,15 @@ namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
 /// <param name="storage"><see cref="IStorage"/> for accessing subscription definitions.</param>
 /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
 /// <param name="httpContextAccessor">The current request accessor.</param>
+/// <param name="proof">The kernel proof service that binds a subscription's creator to its registration.</param>
+/// <param name="serializer">The serializer for the registration event.</param>
 internal sealed class EventStoreSubscriptions(
     IGrainFactory grainFactory,
     IStorage storage,
     IOptions<ChronicleOptions> options,
-    IHttpContextAccessor? httpContextAccessor = null) : ContractIEventStoreSubscriptions
+    IHttpContextAccessor? httpContextAccessor = null,
+    IKernelEventProof? proof = null,
+    IEventSerializer? serializer = null) : ContractIEventStoreSubscriptions
 {
     /// <inheritdoc/>
     public async Task Add(AddEventStoreSubscriptions request, CallContext context = default)
@@ -60,6 +67,7 @@ internal sealed class EventStoreSubscriptions(
 
         var eventSequence = grainFactory.GetSystemEventSequence(request.TargetEventStore);
         var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(request.TargetEventStore);
+        var creator = ProvenCreator(context);
 
         foreach (var subscription in request.Subscriptions)
         {
@@ -69,25 +77,37 @@ internal sealed class EventStoreSubscriptions(
                 subscription.EventTypes.Select(et => new EventType(et.Id, et.Generation)).ToArray())
             {
                 GenerationDelivery = (EventGenerationDelivery)subscription.GenerationDelivery,
-                NamedTags = (subscription.NamedTags ?? []).Select(_ => new NamedTag(new TagName(_.Name), _.Value)).ToArray()
+                NamedTags = (subscription.NamedTags ?? []).Select(_ => new NamedTag(new TagName(_.Name), _.Value)).ToArray(),
+                Creator = creator is { } holder ? new EventStoreSubscriptionCreator(holder.Issuer, holder.Subject, holder.IsClient) : null
             };
 
             var existingSubscriptions = await subscriptionsManager.GetSubscriptionDefinitions();
             var existing = existingSubscriptions.FirstOrDefault(s => s.Identifier == definition.Identifier);
 
-            if (existing is null || !HasSameDefinition(existing, definition))
+            // An identical re-add from a different caller, or one without a recorded creator, rebinds the creator
+            // when ownership is enforced; with enforcement off the creator is never set and nothing changes.
+            if (existing is null || !HasSameDefinition(existing, definition) || (creator is not null && existing.Creator != definition.Creator))
             {
                 // Reserve the definition in the manager before appending the event so a second
                 // immediate Subscribe() call observes the pending subscription instead of
                 // appending a duplicate EventStoreSubscriptionAdded event.
                 await subscriptionsManager.Add(definition);
-                await eventSequence.Append(subscription.Identifier, new EventStoreSubscriptionAdded(
+                var added = new EventStoreSubscriptionAdded(
                     definition.SourceEventStore,
                     definition.EventTypes)
                 {
                     GenerationDelivery = definition.GenerationDelivery,
                     NamedTags = definition.NamedTags.Select(_ => new EventStoreSubscriptionTag(_.Name.Value, _.Value)).ToArray()
-                });
+                };
+
+                if (creator is { } provenCreator)
+                {
+                    await AppendProven(request.TargetEventStore, subscription.Identifier, added with { Creator = provenCreator });
+                }
+                else
+                {
+                    await eventSequence.Append(subscription.Identifier, added);
+                }
             }
 
             // Existing matching definitions still need to be reactivated after reconnects and server restarts.
@@ -140,6 +160,18 @@ internal sealed class EventStoreSubscriptions(
         });
     }
 
+    static Identity CausedBy()
+    {
+        if (RequestContext.Get(WellKnownKeys.UserIdentity) is string subject && !string.IsNullOrWhiteSpace(subject))
+        {
+            var name = RequestContext.Get(WellKnownKeys.UserName) as string;
+            var userName = RequestContext.Get(WellKnownKeys.UserPreferredUserName) as string;
+            return new Identity(subject, string.IsNullOrWhiteSpace(name) ? subject : name, string.IsNullOrWhiteSpace(userName) ? subject : userName);
+        }
+
+        return Identity.System;
+    }
+
     static void EnsureNotReserved(string eventStore)
     {
         if (string.Equals(eventStore, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase)
@@ -159,5 +191,40 @@ internal sealed class EventStoreSubscriptions(
         var existingEventTypes = existing.EventTypes.ToHashSet();
         var incomingEventTypes = incoming.EventTypes.ToHashSet();
         return existingEventTypes.SetEquals(incomingEventTypes) && existing.NamedTags.ToHashSet().SetEquals(incoming.NamedTags);
+    }
+
+    /// <summary>
+    /// Gets the authenticated caller as the creator, only while ownership is enforced and the caller can be identified.
+    /// </summary>
+    PrincipalKey? ProvenCreator(CallContext context)
+    {
+        if (!options.Value.Authentication.EnforceStoreEntitlements || proof is null || serializer is null) return null;
+        var holder = PrincipalKey.From(SystemStoreGuard.HttpContextFor(context)?.User ?? httpContextAccessor?.HttpContext?.User, options.Value.Authentication);
+        return holder.IsUnidentified || string.IsNullOrWhiteSpace(holder.Subject) ? null : holder;
+    }
+
+    async Task AppendProven(string targetEventStore, string subscription, EventStoreSubscriptionAdded added)
+    {
+        var @namespace = EventStoreNamespaceName.Default;
+        var storageSequence = storage.GetEventStore(targetEventStore).GetNamespace(@namespace).GetEventSequence(EventSequenceId.System);
+        var eventSequence = grainFactory.GetSystemEventSequence(targetEventStore);
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            // The scope binds the append to the committed predecessor, so a competing change forces a re-read and a fresh signature.
+            var predecessor = await EventStoreSubscriptionProvenance.TailOf(storageSequence, subscription);
+            var signed = EventStoreSubscriptionProvenance.Sign(proof!, targetEventStore, @namespace, subscription, predecessor, added);
+            var type = typeof(EventStoreSubscriptionAdded).GetEventType();
+            var @event = new EventToAppend(EventSourceType.Default, subscription, EventStreamType.All, EventStreamId.Default, type, [], serializer!.Serialize(signed));
+            var scopes = new ConcurrencyScopes(new Dictionary<EventSourceId, ConcurrencyScope>
+            {
+                [subscription] = new(predecessor, EventSourceId: true, EventStreamType: null, EventStreamId: null, EventSourceType: null, EventTypes: EventStoreSubscriptionProvenance.ScopeTypes)
+            });
+            var result = await eventSequence.AppendMany([@event], CorrelationId.New(), [], CausedBy(), scopes);
+            if (result.HasConcurrencyViolations) continue;
+            if (!result.IsSuccess || !result.ConcurrencyCheckPerformed) throw new InvalidOperationException("The proven event store subscription could not be appended.");
+            return;
+        }
+
+        throw new InvalidOperationException("The event store subscription changed repeatedly; retry the operation.");
     }
 }

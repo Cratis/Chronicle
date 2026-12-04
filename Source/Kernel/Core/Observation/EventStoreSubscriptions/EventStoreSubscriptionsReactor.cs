@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Observation.Reactors.Kernel;
+using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.Logging;
 
@@ -18,8 +19,9 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// <param name="grainFactory">The <see cref="IGrainFactory"/> for creating grains.</param>
 /// <param name="storage"><see cref="IStorage"/> for getting all event stores.</param>
 /// <param name="logger">The <see cref="ILogger{EventStoreSubscriptionsReactor}"/> for logging.</param>
+/// <param name="proof">Optional <see cref="IKernelEventProof"/> that verifies who created a subscription.</param>
 [Reactor(eventSequence: WellKnownEventSequences.System, systemEventStoreOnly: false, defaultNamespaceOnly: false)]
-public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage storage, ILogger<EventStoreSubscriptionsReactor> logger) : Reactor
+public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage storage, ILogger<EventStoreSubscriptionsReactor> logger, IKernelEventProof? proof = null) : Reactor
 {
     /// <summary>
     /// Handles the addition of an event store subscription.
@@ -38,7 +40,10 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
             @event.EventTypes)
         {
             GenerationDelivery = @event.GenerationDelivery,
-            NamedTags = (@event.NamedTags ?? []).Select(_ => new NamedTag(new TagName(_.Name), _.Value)).ToArray()
+            NamedTags = (@event.NamedTags ?? []).Select(_ => new NamedTag(new TagName(_.Name), _.Value)).ToArray(),
+
+            // The reactor is the authority on the creator: only a verified proof for this exact slot yields one.
+            Creator = await ProvenCreator(@event, eventContext)
         };
 
         var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(eventContext.EventStore.Value);
@@ -83,6 +88,14 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
         var tasks = targetEventStores.Select(targetEventStore =>
             NotifySubscriptionsManagerOfSourceEventStore(targetEventStore, @event.EventStore));
         await Task.WhenAll(tasks);
+    }
+
+    async Task<EventStoreSubscriptionCreator?> ProvenCreator(EventStoreSubscriptionAdded @event, EventContext eventContext)
+    {
+        if (proof is null || string.IsNullOrEmpty(@event.Proof)) return null;
+        var sequence = storage.GetEventStore(eventContext.EventStore).GetNamespace(eventContext.Namespace).GetEventSequence(EventSequenceId.System);
+        var predecessor = await EventStoreSubscriptionProvenance.PredecessorOf(sequence, eventContext.EventSourceId, eventContext.SequenceNumber);
+        return EventStoreSubscriptionProvenance.VerifiedCreator(proof, eventContext, predecessor, @event);
     }
 
     async Task NotifySubscriptionsManagerOfSourceEventStore(Concepts.EventStoreName targetEventStore, Concepts.EventStoreName sourceEventStore)

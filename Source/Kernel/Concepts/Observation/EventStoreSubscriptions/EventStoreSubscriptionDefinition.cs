@@ -42,4 +42,10 @@ public record EventStoreSubscriptionDefinition(
     [Id(5)]
     [Obsolete("Retired. A subscription observes every namespace its source event store has. Kept only for wire compatibility within the major release.")]
     public IEnumerable<EventStoreNamespaceName> SourceNamespaces { get; init; } = [];
+
+    /// <summary>
+    /// Gets the authenticated principal that created the subscription, when it is known and proven.
+    /// </summary>
+    [Id(6)]
+    public EventStoreSubscriptionCreator? Creator { get; init; }
 }

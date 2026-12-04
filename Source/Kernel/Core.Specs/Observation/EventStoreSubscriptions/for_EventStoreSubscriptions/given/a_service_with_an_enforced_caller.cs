@@ -1,0 +1,65 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using System.Security.Claims;
+using System.Text.Json.Nodes;
+using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
+using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Security;
+using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.EventSequences;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
+using ContractEventStoreSubscriptionDefinition = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
+
+namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptions.given;
+
+public class a_service_with_an_enforced_caller : a_service_that_can_add
+{
+    protected static readonly EventSequenceNumber _tail = 3;
+
+    protected IKernelEventProof _proof;
+    protected IEventSerializer _serializer;
+    protected PrincipalKey _caller;
+    protected AddEventStoreSubscriptions _request;
+
+    void Establish()
+    {
+        var options = Options.Create(new ChronicleOptions { Authentication = new Authentication { EnforceStoreEntitlements = true } });
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "caller", ClaimValueTypes.String, "https://authority.example")], "test"));
+        _caller = PrincipalKey.From(principal, options.Value.Authentication);
+        _proof = new KernelEventProof(new EphemeralDataProtectionProvider());
+        _serializer = Substitute.For<IEventSerializer>();
+        _serializer.Serialize(Arg.Any<object>()).Returns(new JsonObject());
+
+        var storageSequence = Substitute.For<IEventSequenceStorage>();
+        storageSequence.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(_tail);
+        var eventStore = Substitute.For<IEventStoreStorage>();
+        var @namespace = Substitute.For<IEventStoreNamespaceStorage>();
+        _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStore);
+        eventStore.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(@namespace);
+        @namespace.GetEventSequence(Arg.Any<EventSequenceId>()).Returns(storageSequence);
+
+        _eventSequence
+            .AppendMany(Arg.Any<IEnumerable<EventToAppend>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Concepts.Auditing.Causation>>(), Arg.Any<Concepts.Identities.Identity>(), Arg.Any<ConcurrencyScopes>())
+            .Returns(new AppendManyResult { ConcurrencyCheckPerformed = true });
+
+        var accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = principal } };
+        _service = new(_grainFactory, _storage, options, accessor, _proof, _serializer);
+
+        _request = new AddEventStoreSubscriptions
+        {
+            TargetEventStore = "target-event-store",
+            Subscriptions = [new ContractEventStoreSubscriptionDefinition { Identifier = "subscription", SourceEventStore = "source-event-store", EventTypes = [] }]
+        };
+    }
+
+    protected EventStoreSubscriptionAdded AppendedRegistration() =>
+        (EventStoreSubscriptionAdded)_serializer.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IEventSerializer.Serialize)).GetArguments()[0]!;
+}
