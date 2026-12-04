@@ -60,6 +60,9 @@ public class HeldListingStorage(SharedProjectionDefinitionsStorage shared) : IPr
     public Task<ProjectionDefinition> Get(ProjectionId id) => shared.Get(id);
 
     /// <inheritdoc/>
+    public Task<ProjectionDefinition?> FindOrDefault(ProjectionId id) => shared.FindOrDefault(id);
+
+    /// <inheritdoc/>
     public Task Delete(ProjectionId id) => shared.Delete(id);
 
     /// <inheritdoc/>
