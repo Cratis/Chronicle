@@ -116,10 +116,10 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
 
         // Attempt to resolve any pending futures now that we've processed a new event
         using var logScope = _logger.BeginFuturesScope(context.Event.Context, projection.Identifier);
-        var futures = await ReadFutures();
+        var futures = (await ReadFutures()).Futures;
 
         _failedFutures.IntersectWith(futures.Select(future => future.Id));
-        if (!futures.Any())
+        if (futures.Count == 0)
         {
             _futuresTracker.HasPending = false;
             return context;
@@ -130,7 +130,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
             throw new FencedWriteNotSupportedException($"projection '{projection.Identifier}' has persisted futures; clear them before it can be written with revision checks");
         }
 
-        _logger.FoundPendingFutures(futures.Count(), projection.Identifier);
+        _logger.FoundPendingFutures(futures.Count, projection.Identifier);
         using var resolutionScope = ParentKeyResolutionScope.ForStoredFuturesPass(context.Event.Context.SequenceNumber);
 
         var (remaining, latestResolvedEvent) = await ResolveUntilStable(projection, context);
@@ -213,6 +213,19 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         }
         return childKey;
     }
+
+    static ProjectionFuture WithClonedContent(ProjectionFuture future) =>
+        future with { Event = Detached(future.Event) };
+
+    static AppendedEvent Detached(AppendedEvent @event) => @event with
+    {
+        Content = @event.Content.Clone(),
+        Context = @event.Context with
+        {
+            Causation = [.. @event.Context.Causation.Select(causation => causation with { Properties = new Dictionary<string, string>(causation.Properties) })],
+            Tags = [.. @event.Context.Tags]
+        }
+    };
 
     static object? ChildKeyFor(ProjectionFuture future, ResolvedKey? retriedKey) =>
         retriedKey?.Key.ArrayIndexers.All.Last().Identifier ?? GetChildKey(future);
@@ -306,11 +319,12 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         while (resolvedAny)
         {
             resolvedAny = false;
-            futures = await ReadFutures();
+            var view = await ReadFutures();
+            futures = view.Futures;
 
             foreach (var future in futures.Where(future => !queuedFutures.Contains(future.Id)).OrderBy(future => future.Event.Context.SequenceNumber))
             {
-                if (!await TryResolveFuture(projection, resolutionContext, future, queuedFutures))
+                if (!await TryResolveFuture(projection, view, resolutionContext, future, queuedFutures))
                 {
                     continue;
                 }
@@ -325,7 +339,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
                 resolvedAny = true;
                 if (future.Event.Context.SequenceNumber > latestResolvedEvent.Context.SequenceNumber)
                 {
-                    latestResolvedEvent = future.Event;
+                    latestResolvedEvent = Detached(future.Event);
                 }
             }
         }
@@ -333,23 +347,61 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
         return (futures, latestResolvedEvent);
     }
 
-    async Task<IEnumerable<ProjectionFuture>> ReadFutures()
+    async Task<ProjectionFuturesView> ReadFutures()
     {
-        if (_metricsKey is not { } key || _metrics is null)
+        if (_metricsKey is { } key && _metrics is not null)
         {
-            return await _projectionFutures.GetFutures();
+            _metrics.ListRead(key);
         }
 
-        _metrics.ListRead(key);
-        var futures = await _projectionFutures.GetFutures();
-        _metrics.ObservePending(key, futures, fromRead: true);
-        return futures;
+        var view = _futuresTracker.View;
+        IEnumerable<ProjectionFuture>? transferred;
+        if (_futuresTracker.StampUnsupported)
+        {
+            transferred = await _projectionFutures.GetFutures();
+            view = _futuresTracker.Update(null, transferred);
+        }
+        else
+        {
+            ProjectionFuturesSnapshot snapshot;
+            try
+            {
+                snapshot = await _projectionFutures.GetFuturesIfChanged(view.Stamp);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // An activation on an older silo does not have the change-stamped read; the full read always works.
+                _futuresTracker.StampUnsupported = true;
+                _logger.ChangeStampedReadUnsupported(ex);
+                return await ReadFutures();
+            }
+
+            transferred = snapshot.Futures;
+            if (transferred is not null)
+            {
+                view = _futuresTracker.Update(snapshot.Stamp, transferred);
+            }
+        }
+
+        if (_metricsKey is { } observedKey && _metrics is not null)
+        {
+            _metrics.ObservePending(observedKey, view.Futures, fromRead: true, transferred is null ? 0 : view.Futures.Count);
+        }
+
+        return view;
     }
 
-    async Task<bool> TryResolveFuture(IProjection projection, ProjectionEventContext context, ProjectionFuture future, HashSet<ProjectionFutureId> queuedFutures)
+    async Task<bool> TryResolveFuture(IProjection projection, ProjectionFuturesView view, ProjectionEventContext context, ProjectionFuture future, HashSet<ProjectionFutureId> queuedFutures)
     {
         // A stored future holds the event as read back from storage, not as the projection received it.
-        future = future with { Event = projection.ForProjection(future.Event) };
+        var converted = view.Converted;
+        if (!converted.TryGetValue(future.Id, out var convertedEvent))
+        {
+            convertedEvent = projection.ForProjection(future.Event);
+            converted[future.Id] = convertedEvent;
+        }
+
+        future = future with { Event = convertedEvent };
         try
         {
             var parentKey = ConvertParentKey(projection, future);
@@ -434,8 +486,10 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
 
     async Task ApplyResolvedFuture(ProjectionEventContext context, FutureTarget target, ResolvedParent resolvedParent, HashSet<ProjectionFutureId> queuedFutures)
     {
-        var (projection, childProjection, future) = target;
+        var (projection, childProjection, originalFuture) = target;
         var (parentIndexers, _, childKey) = resolvedParent;
+        var future = WithClonedContent(originalFuture);
+        target = target with { Future = future };
 
         // Build the key using the full parent indexer chain plus the child indexer.
         // parentIndexers contains one entry per ancestor level (root → parent), giving
@@ -510,7 +564,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
             KeyResolverResult result;
             using (ParentKeyResolutionScope.ForStoredRetry())
             {
-                result = await resolver(_eventSequenceStorage, _sink, future.Event);
+                result = await resolver(_eventSequenceStorage, _sink, WithClonedContent(future).Event);
             }
 
             var resolved = MatchingRetriedKey(context, target, result);

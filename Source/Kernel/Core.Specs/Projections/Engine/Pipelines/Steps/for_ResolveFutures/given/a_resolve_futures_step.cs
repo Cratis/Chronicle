@@ -33,6 +33,7 @@ public class a_resolve_futures_step : Specification
     {
         _projectionFutures = Substitute.For<IProjectionFutures>();
         _projectionFutures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
+        _projectionFutures.ServeFuturesFromTheFullList();
         _tracker = new ProjectionFuturesTracker();
         _typeFormats = Substitute.For<ITypeFormats>();
         _objectComparer = Substitute.For<IObjectComparer>();

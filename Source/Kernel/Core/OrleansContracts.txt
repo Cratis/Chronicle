@@ -615,10 +615,11 @@ interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionChangeset
   14CDE012: Subscribe(Cratis.Chronicle.Projections.IReadModelChangesetSubscriber) -> Task
   BA47903A: Unsubscribe(Cratis.Chronicle.Projections.IReadModelChangesetSubscriber) -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionFutures")] Cratis.Chronicle.Projections.IProjectionFutures [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionFutures")] Cratis.Chronicle.Projections.IProjectionFutures [Version(1)]
   2A32EA4F: AddFuture(ProjectionFuture) -> Task<int>
   BD10B303: AddPinnedFuture(ProjectionFuture) -> Task<int>
   FD8C8E35: GetFutures() -> Task<System.Collections.Generic.IEnumerable<ProjectionFuture>>
+  50FB19DB: GetFuturesIfChanged(ProjectionFuturesStamp) -> Task<ProjectionFuturesSnapshot>
   74D908B1: ResolveFuture(Cratis.Chronicle.Concepts.Projections.ProjectionFutureId) -> Task
 
 interface [GrainInterfaceType("Cratis.Chronicle.Projections.IProjectionObserverSubscriber")] Cratis.Chronicle.Projections.IProjectionObserverSubscriber [Version(1)]

@@ -94,7 +94,10 @@ internal sealed partial class ChronicleServerStartupTask
                     new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentDeferredNamespaces * 2, CancellationToken = budget.Token },
                     async (namespaceName, token) =>
                     {
-                        if (await storage.GetEventStore(eventStore).GetNamespace(namespaceName).HasPersistedState().WaitAsync(token))
+                        var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(namespaceName);
+                        var hasPersistedState = await namespaceStorage.HasPersistedState().WaitAsync(token);
+                        await namespaceStorage.PrepareJobsStorage().WaitAsync(token);
+                        if (hasPersistedState)
                         {
                             await grainFactory.GetJobsManager(eventStore, namespaceName).Rehydrate().WaitAsync(token);
                         }

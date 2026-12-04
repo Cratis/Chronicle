@@ -15,6 +15,9 @@ internal sealed class ProjectionFuturesStore(IProjectionFutures futures) : IProj
     public Task<IEnumerable<ProjectionFuture>> GetFutures() => futures.GetFutures();
 
     /// <inheritdoc/>
+    public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known) => futures.GetFuturesIfChanged(known);
+
+    /// <inheritdoc/>
     public Task<int> AddFuture(ProjectionFuture future) => futures.AddFuture(future);
 
     /// <inheritdoc/>
