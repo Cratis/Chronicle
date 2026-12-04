@@ -30,6 +30,9 @@ public sealed class CachingProjectionDefinitionsStorage(IProjectionDefinitionsSt
     public Task<ProjectionDefinition> Get(ProjectionId id) => inner.Get(id);
 
     /// <inheritdoc/>
+    public Task<ProjectionDefinition?> FindOrDefault(ProjectionId id) => inner.FindOrDefault(id);
+
+    /// <inheritdoc/>
     public Task Delete(ProjectionId id) => inner.Delete(id);
 
     /// <inheritdoc/>
