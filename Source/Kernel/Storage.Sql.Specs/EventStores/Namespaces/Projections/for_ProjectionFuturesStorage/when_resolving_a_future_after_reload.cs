@@ -37,6 +37,11 @@ public class when_resolving_a_future_after_reload : given.a_futures_storage
         var reloadedStorage = new ProjectionFuturesStorage(_eventStore, _namespace, _database, _options);
         _futures = Substitute.For<Chronicle.Projections.IProjectionFutures>();
         _futures.GetFutures().Returns(_ => reloadedStorage.GetForProjection(_future.ProjectionId));
+        _futures.GetFuturesIfChanged(Arg.Any<ProjectionFuturesStamp?>()).Returns(async _ =>
+        {
+            var stored = (await reloadedStorage.GetForProjection(_future.ProjectionId)).ToArray();
+            return new ProjectionFuturesSnapshot(new ProjectionFuturesStamp(Guid.NewGuid(), 0), stored, stored.Length);
+        });
         _futures.ResolveFuture(Arg.Any<ProjectionFutureId>()).Returns(call => reloadedStorage.Remove(_future.ProjectionId, call.Arg<ProjectionFutureId>()));
 
         _projection = Substitute.For<IProjection>();

@@ -325,7 +325,7 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
                 resolvedAny = true;
                 if (future.Event.Context.SequenceNumber > latestResolvedEvent.Context.SequenceNumber)
                 {
-                    latestResolvedEvent = future.Event;
+                    latestResolvedEvent = future.Event with { Content = future.Event.Content.Clone() };
                 }
             }
         }
@@ -335,21 +335,37 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
 
     async Task<IEnumerable<ProjectionFuture>> ReadFutures()
     {
-        if (_metricsKey is not { } key || _metrics is null)
+        var known = _futuresTracker.Stamp;
+        if (_metricsKey is { } key && _metrics is not null)
         {
-            return await _projectionFutures.GetFutures();
+            _metrics.ListRead(key);
         }
 
-        _metrics.ListRead(key);
-        var futures = await _projectionFutures.GetFutures();
-        _metrics.ObservePending(key, futures, fromRead: true);
-        return futures;
+        var snapshot = await _projectionFutures.GetFuturesIfChanged(known);
+        var transferred = snapshot.Futures;
+        if (transferred is not null)
+        {
+            _futuresTracker.Update(snapshot.Stamp, transferred);
+        }
+
+        if (_metricsKey is { } observedKey && _metrics is not null)
+        {
+            _metrics.ObservePending(observedKey, _futuresTracker.Futures, fromRead: true, transferred is null ? 0 : _futuresTracker.Futures.Count);
+        }
+
+        return _futuresTracker.Futures;
     }
 
     async Task<bool> TryResolveFuture(IProjection projection, ProjectionEventContext context, ProjectionFuture future, HashSet<ProjectionFutureId> queuedFutures)
     {
         // A stored future holds the event as read back from storage, not as the projection received it.
-        future = future with { Event = projection.ForProjection(future.Event) };
+        if (!_futuresTracker.Converted.TryGetValue(future.Id, out var convertedEvent))
+        {
+            convertedEvent = projection.ForProjection(future.Event);
+            _futuresTracker.Converted[future.Id] = convertedEvent;
+        }
+
+        future = future with { Event = convertedEvent };
         try
         {
             var parentKey = ConvertParentKey(projection, future);
@@ -434,8 +450,9 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
 
     async Task ApplyResolvedFuture(ProjectionEventContext context, FutureTarget target, ResolvedParent resolvedParent, HashSet<ProjectionFutureId> queuedFutures)
     {
-        var (projection, childProjection, future) = target;
+        var (projection, childProjection, originalFuture) = target;
         var (parentIndexers, _, childKey) = resolvedParent;
+        var future = originalFuture with { Event = originalFuture.Event with { Content = originalFuture.Event.Content.Clone() } };
 
         // Build the key using the full parent indexer chain plus the child indexer.
         // parentIndexers contains one entry per ancestor level (root → parent), giving

@@ -11,6 +11,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Generations;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Projections.Engine.for_ProjectionFactory.when_generation_is_pinned.given;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_ResolveFutures;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
@@ -53,6 +54,7 @@ public class a_materializing_pipeline_manager : a_projection_with_generations
         _namespaceStorage.Changesets.Returns(_sharedChangesets);
         _sharedFutures = Substitute.For<IProjectionFutures>();
         _sharedFutures.GetFutures().Returns(Task.FromResult<IEnumerable<ProjectionFuture>>([]));
+        _sharedFutures.ServeFuturesFromTheFullList();
         _grainFactory = Substitute.For<IGrainFactory>();
         _grainFactory.GetGrain<IProjectionFutures>(Arg.Any<string>(), Arg.Any<string?>()).Returns(_sharedFutures);
         _liveSink = Substitute.For<ISink>();

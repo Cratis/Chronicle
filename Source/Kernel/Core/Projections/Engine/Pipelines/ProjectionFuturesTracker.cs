@@ -1,6 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Projections;
+
 namespace Cratis.Chronicle.Projections.Engine.Pipelines;
 
 /// <summary>
@@ -26,4 +29,38 @@ public sealed class ProjectionFuturesTracker
     /// futures store, so it can never report "none pending" while a future is actually stored.
     /// </remarks>
     public bool HasPending { get; set; } = true;
+
+    /// <summary>
+    /// Gets the <see cref="ProjectionFuturesStamp"/> of the futures last received, if any.
+    /// </summary>
+    public ProjectionFuturesStamp? Stamp { get; private set; }
+
+    /// <summary>
+    /// Gets the futures last received.
+    /// </summary>
+    public IReadOnlyList<ProjectionFuture> Futures { get; private set; } = [];
+
+    /// <summary>
+    /// Gets the converted event of each cached future, keyed by the future's identifier.
+    /// </summary>
+    /// <remarks>
+    /// The cached events are shared between passes and events, so they are read only; content is cloned before it is handed to projection code.
+    /// </remarks>
+    public Dictionary<ProjectionFutureId, AppendedEvent> Converted { get; } = [];
+
+    /// <summary>
+    /// Replaces the cached futures with a newly received list and drops conversions of futures no longer in it.
+    /// </summary>
+    /// <param name="stamp">The <see cref="ProjectionFuturesStamp"/> the list belongs to.</param>
+    /// <param name="futures">The futures received.</param>
+    public void Update(ProjectionFuturesStamp stamp, IEnumerable<ProjectionFuture> futures)
+    {
+        Stamp = stamp;
+        Futures = [.. futures];
+        var current = Futures.Select(future => future.Id).ToHashSet();
+        foreach (var id in Converted.Keys.Where(id => !current.Contains(id)).ToArray())
+        {
+            Converted.Remove(id);
+        }
+    }
 }

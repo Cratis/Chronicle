@@ -11,11 +11,21 @@ namespace Cratis.Chronicle.Observation;
 /// </summary>
 internal sealed class PartitionRebuildFutures : IProjectionFuturesStore
 {
+    readonly Guid _activation = Guid.NewGuid();
     readonly List<ProjectionFuture> _futures = [];
+    long _version;
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionFuture>> GetFutures() =>
         Task.FromResult<IEnumerable<ProjectionFuture>>(_futures.ToArray());
+
+    /// <inheritdoc/>
+    public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known)
+    {
+        var stamp = new ProjectionFuturesStamp(_activation, _version);
+        var futures = stamp == known ? null : (IEnumerable<ProjectionFuture>)_futures.ToArray();
+        return Task.FromResult(new ProjectionFuturesSnapshot(stamp, futures, _futures.Count));
+    }
 
     /// <inheritdoc/>
     public Task<int> AddFuture(ProjectionFuture future) => AddFuture(future, pinned: false);
@@ -30,6 +40,7 @@ internal sealed class PartitionRebuildFutures : IProjectionFuturesStore
         if (future is not null)
         {
             _futures.Remove(future);
+            _version++;
         }
         return Task.CompletedTask;
     }
@@ -52,6 +63,7 @@ internal sealed class PartitionRebuildFutures : IProjectionFuturesStore
         if (!_futures.Exists(_ => IsDuplicate(_, future, pinned)))
         {
             _futures.Add(future);
+            _version++;
         }
         return Task.FromResult(_futures.Count);
     }

@@ -70,7 +70,8 @@ public sealed class ProjectionFuturesMetrics([FromKeyedServices(WellKnown.MeterN
     /// <param name="key">The persisted futures store identity.</param>
     /// <param name="futures">The pending futures.</param>
     /// <param name="fromRead">Whether the sample came from a list read.</param>
-    internal void ObservePending(ProjectionFuturesKey key, IEnumerable<ProjectionFuture> futures, bool fromRead)
+    /// <param name="entriesReturned">The entries a list read transferred, when fewer than <paramref name="futures"/>.</param>
+    internal void ObservePending(ProjectionFuturesKey key, IEnumerable<ProjectionFuture> futures, bool fromRead, int? entriesReturned = null)
     {
         if (!ShouldSample(fromRead))
         {
@@ -83,7 +84,7 @@ public sealed class ProjectionFuturesMetrics([FromKeyedServices(WellKnown.MeterN
             var tags = Tags(key);
             if (fromRead)
             {
-                Add(_entriesReturned, count, tags);
+                Add(_entriesReturned, entriesReturned ?? count, tags);
             }
 
             _pending?.Record(count, tags);

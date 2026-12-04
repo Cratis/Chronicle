@@ -3,12 +3,14 @@
 
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Observation;
+using Orleans.CodeGeneration;
 
 namespace Cratis.Chronicle.Projections;
 
 /// <summary>
 /// Defines projection futures management.
 /// </summary>
+[Version(1)]
 public interface IProjectionFutures : IGrainWithStringKey
 {
     /// <summary>
@@ -16,6 +18,13 @@ public interface IProjectionFutures : IGrainWithStringKey
     /// </summary>
     /// <returns>Collection of <see cref="ProjectionFuture"/> instances.</returns>
     Task<IEnumerable<ProjectionFuture>> GetFutures();
+
+    /// <summary>
+    /// Get the pending futures only when they changed since the caller last saw them.
+    /// </summary>
+    /// <param name="known">The <see cref="ProjectionFuturesStamp"/> the caller last received, if any.</param>
+    /// <returns>A <see cref="ProjectionFuturesSnapshot"/> carrying the futures only when <paramref name="known"/> is not the current stamp.</returns>
+    Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known);
 
     /// <summary>
     /// Add a future that needs resolution.
