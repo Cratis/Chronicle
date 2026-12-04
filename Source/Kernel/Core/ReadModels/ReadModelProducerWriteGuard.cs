@@ -23,6 +23,16 @@ internal static class ReadModelProducerWriteGuard
     internal static async Task Ensure(IReadModelSinkProvenance provenance, EventStoreName eventStore, bool restricted)
     {
         await provenance.Preserve(eventStore);
+        Refuse(restricted);
+    }
+
+    /// <summary>
+    /// Refuses a producer that uses an unsupported source, without touching provenance.
+    /// </summary>
+    /// <param name="restricted">Whether the incoming producer uses an unsupported source.</param>
+    /// <exception cref="RpcException">The producer uses a restricted event sequence.</exception>
+    internal static void Refuse(bool restricted)
+    {
         if (restricted)
         {
             throw new RpcException(new Status(StatusCode.PermissionDenied, SystemStoreAccess.Refused));

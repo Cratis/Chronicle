@@ -46,6 +46,7 @@ the same way (`compliance.encryption.migrateFromDefaultStorage` becomes
 | Cratis__Chronicle__Features__ChangesetStorage | Enable changeset storage |
 | Cratis__Chronicle__Features__OAuthAuthority | Enable internal OAuth authority |
 | Cratis__Chronicle__Features__IsolatedPartitionReplay | Reserved: rebuild a replayed partition in isolation (default `false`, no effect yet) |
+| Cratis__Chronicle__Features__SkipUnchangedProjectionDefinitionWrites | Skip re-persisting a projection definition that equals the stored one, including version and last-updated (default `false`); see [Feature toggles](features.md) |
 | Cratis__Chronicle__Storage__Type | Storage provider type |
 | Cratis__Chronicle__Storage__ConnectionDetails | Storage connection string |
 | Cratis__Chronicle__Storage__ConnectionDetailsFile | Path of a file holding the storage connection string, such as a mounted Kubernetes Secret; set either this or `ConnectionDetails` |
