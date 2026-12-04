@@ -223,30 +223,9 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     {
         var identity = new DatabaseIdentity(DatabaseKind.Namespace, eventStore, @namespace);
 
-        // Called synchronously by the jobs storage. The resolution is cached, so this only waits when it is not.
-        var resolved = _resolution.Resolve(identity, ConnectionPurpose.Runtime).GetAwaiter().GetResult();
-        string connectionString;
-        if (SqlConnectionStrings.OwnsPlacement(resolved))
-        {
-            connectionString = SqlConnectionStrings.WithPlacement(options.Value.Storage.ConnectionDetails, resolved);
-        }
-        else if (UsesBindings)
-        {
-            connectionString = VerifySchema
-                ? KnownConnectionString(identity)
-                : _databaseNames.Known(identity, () => new ClusterDbContext(BuildOptions<ClusterDbContext>(ClusterTarget(ConnectionPurpose.Runtime))));
-        }
-        else
-        {
-            connectionString = ConnectionStringFor($"+es+{eventStore}+{@namespace}");
-        }
-
-        var schema = _resolution.SchemaFor(resolved);
-        var target = new SqlTarget(
-            SqlConnectionStrings.WithPooling(SqlConnectionStrings.WithSchema(connectionString, schema), options.Value.Storage.PostgreSqlPooling),
-            schema,
-            _resolution.IsConfigured ? _resolution.RequestFor(identity, ConnectionPurpose.Runtime) : null);
-        return OptionsFor(_jobsOptions, $"jobs:{eventStore}:{@namespace}", target);
+        // Called synchronously by the jobs storage. Only a cold connection resolution has to be awaited.
+        var target = JobsTarget(identity, KnownJobsConnectionString).GetAwaiter().GetResult();
+        return JobsOptions(identity, target);
     }
 
     /// <inheritdoc/>
