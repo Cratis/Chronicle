@@ -18,6 +18,7 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
     readonly ConcurrentDictionary<ObserverId, ObserverState> _states = new();
     readonly ConcurrentDictionary<ObserverId, DateTimeOffset> _runningStatesChangedAt = new();
     readonly ConcurrentDictionary<ObserverId, DateTimeOffset> _lastSeenAt = new();
+    readonly ConcurrentDictionary<ObserverId, ObserverWriterToken> _writers = new();
     readonly ReplaySubject<IEnumerable<ObserverState>> _allSubject = new(1);
 
     /// <summary>Serializes every mutation, so a timestamp write cannot interleave with a delete, rename or ownership change.</summary>
@@ -45,10 +46,19 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
             .ToArray());
 
     /// <inheritdoc/>
-    public Task<bool> Save(ObserverState state, EventSequenceId owner)
+    public Task<bool> Save(ObserverState state, EventSequenceId owner, ObserverWriterToken? writer = null)
     {
         lock (_mutationLock)
         {
+            var fenced = writer is not null && writer != ObserverWriterToken.None;
+            if (fenced)
+            {
+                // A fenced save never creates the record, and a different owner keeps today's owner mismatch.
+                if (!_states.TryGetValue(state.Identifier, out var current)) throw new StaleObserverStateWriter(state.Identifier, owner);
+                if (current.Owner is not null && current.Owner != owner) return Task.FromResult(false);
+                if (!_writers.TryGetValue(state.Identifier, out var claimed) || claimed != writer) throw new StaleObserverStateWriter(state.Identifier, owner);
+            }
+
             if (!_states.TryGetValue(state.Identifier, out var existing))
             {
                 _states[state.Identifier] = state with { Owner = owner };
@@ -70,6 +80,22 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
 
         _allSubject.OnNext(Snapshot());
         return Task.FromResult(true);
+    }
+
+    /// <inheritdoc/>
+    public Task<ObserverWriterToken> ClaimWriter(ObserverId observerId, EventSequenceId eventSequenceId)
+    {
+        lock (_mutationLock)
+        {
+            if (!_states.TryGetValue(observerId, out var existing) || (existing.Owner is not null && existing.Owner != eventSequenceId))
+            {
+                return Task.FromResult(ObserverWriterToken.None);
+            }
+
+            var token = ObserverWriterToken.New();
+            _writers[observerId] = token;
+            return Task.FromResult(token);
+        }
     }
 
     /// <inheritdoc/>
@@ -174,6 +200,7 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
             if (!_states.TryRemove(observerId, out _)) return Task.CompletedTask;
             _runningStatesChangedAt.TryRemove(observerId, out _);
             _lastSeenAt.TryRemove(observerId, out _);
+            _writers.TryRemove(observerId, out _);
         }
 
         _allSubject.OnNext(Snapshot());
@@ -195,6 +222,11 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
             if (_lastSeenAt.TryRemove(currentId, out var lastSeenAt))
             {
                 _lastSeenAt[newId] = lastSeenAt;
+            }
+
+            if (_writers.TryRemove(currentId, out var writer))
+            {
+                _writers[newId] = writer;
             }
         }
 

@@ -148,6 +148,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Quarantine cleared: moved the position of the observer from {Cursor} back to {ExpectedNext} after the event log")]
     internal static partial void CursorAheadOfTailAcknowledged(this ILogger<Observer> logger, EventSequenceNumber cursor, EventSequenceNumber expectedNext);
 
+    [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} checkpoint write was refused because a newer activation owns it; sealing and deactivating this activation")]
+    internal static partial void StaleCheckpointWriterSealed(this ILogger<Observer> logger, ObserverId observerId);
+
     [LoggerMessage(LogLevel.Debug, "Failing partition {Partition} has successfully recovered")]
     internal static partial void FailingPartitionRecovered(this ILogger<Observer> logger, Key partition);
 

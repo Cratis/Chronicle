@@ -41,7 +41,7 @@ public static class StorageProviderExtensions
 
             // The downgrade floor and observer-key ownership are deterministic refusals; retrying cannot change them.
             options.Retry.ShouldHandle = new PredicateBuilder().Handle<Exception>(exception =>
-                exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition);
+                exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition and not StaleObserverStateWriter);
             builder.AddRetry(options.Retry);
             builder.AddTimeout(options.Timeout);
 

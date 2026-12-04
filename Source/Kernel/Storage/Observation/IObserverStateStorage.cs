@@ -44,12 +44,25 @@ public interface IObserverStateStorage
     /// </summary>
     /// <param name="state"><see cref="ObserverState"/> to save.</param>
     /// <param name="owner">The event sequence addressed by the writing activation.</param>
+    /// <param name="writer">The token claimed with <see cref="ClaimWriter"/>; null or <see cref="ObserverWriterToken.None"/> leaves the write unfenced.</param>
     /// <returns>Whether the state was saved. False means another sequence owns the record.</returns>
+    /// <exception cref="StaleObserverStateWriter">A fenced write was refused because a newer activation claimed the record, or the record is gone.</exception>
     /// <remarks>
-    /// A missing owner on legacy state counts as unowned; the next successful save stamps it.
+    /// A fenced write never creates a record and only updates when the stored token equals the given one, so a valid rewind still persists. A missing owner on legacy state counts as unowned; the next successful save stamps it.
     /// During a rolling upgrade older kernels preserve but ignore Owner, so their writes bypass the owner guard until the next newer write.
     /// </remarks>
-    Task<bool> Save(ObserverState state, EventSequenceId owner);
+    Task<bool> Save(ObserverState state, EventSequenceId owner, ObserverWriterToken? writer = null);
+
+    /// <summary>
+    /// Claims a fresh writer token for an existing record, superseding the token of any earlier activation.
+    /// </summary>
+    /// <param name="observerId">The observer to claim the record of.</param>
+    /// <param name="eventSequenceId">The event sequence addressed by the claiming activation.</param>
+    /// <returns>The new token, or <see cref="ObserverWriterToken.None"/> when there is no record or another sequence owns it.</returns>
+    /// <remarks>
+    /// The record is claimed when its owner matches or is unset. The token is storage-only and not part of <see cref="ObserverState"/>.
+    /// </remarks>
+    Task<ObserverWriterToken> ClaimWriter(ObserverId observerId, EventSequenceId eventSequenceId);
 
     /// <summary>
     /// Stamps ownership on an existing state record without creating one.
