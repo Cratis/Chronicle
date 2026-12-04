@@ -15,7 +15,9 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// </summary>
 internal static class RecursiveChildProjections
 {
-    // Each projection instance owns a fixed child structure and target schemas. Rebuilds create new instances.
+    /// <summary>
+    /// Caches recursive children for each projection instance, whose child structure and target schemas are fixed.
+    /// </summary>
     static readonly ConditionalWeakTable<IProjection, IProjection[]> _recursiveChildren = new();
 
     /// <summary>
