@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.EventTypes;
@@ -13,8 +14,7 @@ public partial class EventTypesStorage
     public async Task<bool> TryReplaceSchema(EventTypeId eventTypeId, EventTypeGeneration generation, JsonSchema expected, JsonSchema schema)
     {
         await using var scope = await database.EventStore(eventStore);
-        var id = eventTypeId.Value;
-        var existing = await scope.DbContext.EventTypes.AsNoTracking().FirstOrDefaultAsync(_ => _.Id == id);
+        var existing = await scope.DbContext.EventTypes.AsNoTracking().WhereExact(scope.DbContext, _ => _.Id, eventTypeId).FirstOrDefaultAsync();
         if (existing is null || !existing.Schemas.TryGetValue(generation, out var stored))
         {
             return false;
@@ -29,7 +29,9 @@ public partial class EventTypesStorage
         var replacement = new Dictionary<uint, string>(observed) { [generation] = schema.ToJson() };
 
         // Compare the entire serialized map so a concurrent update of another generation is preserved too.
-        var changed = await scope.DbContext.EventTypes.Where(_ => _.Id == id && _.Schemas == observed)
+        var changed = await scope.DbContext.EventTypes
+            .WhereExact(scope.DbContext, _ => _.Id, eventTypeId)
+            .Where(_ => _.Schemas == observed)
             .ExecuteUpdateAsync(_ => _.SetProperty(item => item.Schemas, replacement));
         return changed > 0;
     }
