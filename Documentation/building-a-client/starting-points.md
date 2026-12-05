@@ -51,13 +51,13 @@ The existing contracts packages use these distribution paths:
 | TypeScript | `@cratis/chronicle.contracts` | npm |
 | Kotlin/Java | `io.cratis:chronicle-contracts` | Maven Central |
 | Elixir | `cratis_chronicle_contracts` | Hex |
-| Python | `cratis-chronicle-contracts` | Wheel attached to a Chronicle GitHub release; not on PyPI |
+| Python | `cratis-chronicle-contracts` | Installed from GitHub with pip (`Source/Clients/Python` in this repository); not on PyPI |
 
-The `Chronicle.Python` repository provides the `cratis-chronicle` package structure for an
-idiomatic client. Its `pyproject.toml` depends directly on a SHA-256-pinned contracts wheel
-attached to a Chronicle GitHub release. Neither Python package is published to PyPI.
-Chronicle's `publish-python-client` job is disabled until PyPI trusted publishing and the
-protected GitHub environment are configured. [Layering an idiomatic client](./layering-an-idiomatic-client)
+The `Chronicle.Python` repository holds `cratis-chronicle`, the experimental idiomatic Python
+client. Its `pyproject.toml` depends on the contracts straight from this repository's
+`Source/Clients/Python`, which generates the gRPC stubs as pip builds it. Neither Python package
+is published to PyPI; applications install the client from GitHub with pip:
+`pip install "cratis-chronicle @ git+https://github.com/Cratis/Chronicle.Python@main"`. [Layering an idiomatic client](./layering-an-idiomatic-client)
 remains a separate task from generating and distributing its contracts.
 
 The TypeScript, Kotlin, and Elixir client repos do not generate or own their own contracts —

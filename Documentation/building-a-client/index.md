@@ -56,10 +56,9 @@ flowchart TB
 Before generating anything yourself, get in touch with the Cratis team. Chronicle's release
 pipeline generates TypeScript, Elixir, and Kotlin contracts from the kernel's `.proto` files and
 publishes them to npm, Hex, and Maven Central, version-locked to the kernel release. The
-`Chronicle.Python` repository also exists: its `cratis-chronicle` package depends on a generated
-contracts wheel attached to a Chronicle GitHub release, not a PyPI package. Python publishing
-in Chronicle's release pipeline is disabled until PyPI trusted publishing and the protected
-GitHub environment are configured. See [Two ways to start](./starting-points.md) for the
+`Chronicle.Python` repository holds the experimental Python client, `cratis-chronicle`. It is
+not on PyPI: applications install it from GitHub with pip, and it installs its generated
+contracts from `Source/Clients/Python` in this repository the same way. See [Two ways to start](./starting-points.md) for the
 available distribution paths and how to discuss a contracts package for another language.
 
 :::note
