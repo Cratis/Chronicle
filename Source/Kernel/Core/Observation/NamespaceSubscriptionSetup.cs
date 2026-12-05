@@ -19,8 +19,8 @@ internal static class NamespaceSubscriptionSetup
     internal static async Task Run<T>(IEnumerable<T> definitions, ISubscriptionAdmission? admission, Func<T, Task> subscribe)
     {
         var snapshot = definitions.ToArray();
-        var limit = admission?.Limit ?? SubscriptionAdmission.ResolveLimit(0, Environment.ProcessorCount);
-        using var gate = new SemaphoreSlim(limit);
+        var limit = SubscriptionAdmission.ResolveLimit(admission?.Limit ?? 0, Environment.ProcessorCount);
+        using var gate = new SemaphoreSlim(limit, limit);
         await Task.WhenAll(snapshot.Select(async definition =>
         {
             await gate.WaitAsync();
