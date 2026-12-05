@@ -5072,13 +5072,13 @@ window.COVERAGE_DATA = {
   "schemaVersion": 2,
   "latestAttempt": {
     "state": "measured",
-    "attemptedAt": 1796503506630,
+    "attemptedAt": 1796506848941,
     "observer": {
       "releaseContext": "unverified",
-      "runId": 47567139514,
+      "runId": 47572336721,
       "runAttempt": 1,
-      "executionSha": "c8df8874644255a3cfee89e0771d60767315b1c2",
-      "requestedVersion": "19.212.1"
+      "executionSha": "8292eba89635ba8038d174eea837fd1812aec2a5",
+      "requestedVersion": "19.212.2"
     }
   },
   "measurement": {
