@@ -94,7 +94,11 @@ internal sealed class SqlConnectionResolution(Configuration.Storage storage, ISt
     internal Task<ResolvedConnection> Resolve(DatabaseIdentity identity, ConnectionPurpose purpose)
     {
         var (kind, eventStore, @namespace) = Scope(identity);
-        return resolution.Resolve(purpose, kind, eventStore, @namespace);
+        return IsConfigured
+            ? InFlightConnectionResolution.For(Resolver).ResolveTarget(
+                resolution.RequestFor(purpose, kind, eventStore, @namespace),
+                () => resolution.Resolve(purpose, kind, eventStore, @namespace))
+            : resolution.Resolve(purpose, kind, eventStore, @namespace);
     }
 
     /// <summary>
