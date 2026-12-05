@@ -10,8 +10,8 @@ namespace Cratis.Chronicle.Storage.Sql.for_SqlConnectionOpenRetry.when_opening;
 public class and_the_budget_expires : Specification
 {
     readonly a_manual_time_provider _time = new();
-    readonly Exception _firstFailure = a_sql_server_error.WithNumber(-2);
-    readonly Exception _lastFailure = a_sql_server_error.WithNumber(258);
+    readonly Exception _firstFailure = a_sql_server_error.WithNumbers(-2);
+    readonly Exception _lastFailure = a_sql_server_error.WithNumbers(258);
     readonly TaskCompletionSource _lastAttemptStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Exception? _error;
     int _attempts;

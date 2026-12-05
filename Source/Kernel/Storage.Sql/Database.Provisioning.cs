@@ -85,13 +85,13 @@ public partial class Database
             }
 
             // The release-ordered migrator verifies instead of migrating; only a passing check is cached.
-            await EnsureDatabaseExists(context, target);
+            await EnsureDatabaseExists(context, target, cancellationToken);
             await context.Database.MigrateAsync();
             _migratedKeys[cacheKey] = migrationLock.Generation;
             return;
         }
 
-        await EnsureDatabaseExists(context, target);
+        await EnsureDatabaseExists(context, target, cancellationToken);
         if (_migratedKeys.TryGetValue(cacheKey, out var generation) && generation == migrationLock.Generation)
         {
             return;
@@ -137,10 +137,12 @@ public partial class Database
     /// </summary>
     /// <param name="context">The <see cref="DbContext"/>.</param>
     /// <param name="target">The <see cref="SqlTarget"/> it connects to.</param>
+    /// <param name="cancellationToken">Cancels waiting to provision a database or opening its provisioning connections.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="DatabaseDoesNotExist">The database is missing and storage may not create it.</exception>
-    async Task EnsureDatabaseExists(DbContext context, SqlTarget target)
+    async Task EnsureDatabaseExists(DbContext context, SqlTarget target, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (VerifySchema)
         {
             await VerifyDatabase(context, target);
@@ -161,17 +163,17 @@ public partial class Database
         // ResetKernelState window on integration test boundaries.
         if (!_ensuredDatabaseKeys.ContainsKey(connectionString))
         {
-            await CreateDatabaseIfMissing(context, target, databaseType);
+            await CreateDatabaseIfMissing(context, target, databaseType, cancellationToken);
         }
 
         await EnsureSchema(context, target, databaseType);
     }
 
-    async Task CreateDatabaseIfMissing(DbContext context, SqlTarget target, DatabaseType databaseType)
+    async Task CreateDatabaseIfMissing(DbContext context, SqlTarget target, DatabaseType databaseType, CancellationToken cancellationToken = default)
     {
         var connectionString = target.ConnectionString;
         var migrationLock = DatabaseMigrationLock.For(connectionString).Semaphore;
-        await migrationLock.WaitAsync();
+        await migrationLock.WaitAsync(cancellationToken);
         try
         {
             if (_ensuredDatabaseKeys.ContainsKey(connectionString))
@@ -186,11 +188,12 @@ public partial class Database
                 await SqlServerDatabaseCreation.RunWithLock(
                     connectionString,
                     _resolution.PrepareRawConnection,
-                    holdsLock => CreateDatabase(context, target, databaseType, holdsLock));
+                    holdsLock => CreateDatabase(context, target, databaseType, holdsLock, cancellationToken),
+                    cancellationToken);
             }
             else
             {
-                await CreateDatabase(context, target, databaseType, false);
+                await CreateDatabase(context, target, databaseType, false, cancellationToken);
             }
 
             _ensuredDatabaseKeys.TryAdd(connectionString, true);
@@ -201,15 +204,15 @@ public partial class Database
         }
     }
 
-    async Task CreateDatabase(DbContext context, SqlTarget target, DatabaseType databaseType, bool holdsLock)
+    async Task CreateDatabase(DbContext context, SqlTarget target, DatabaseType databaseType, bool holdsLock, CancellationToken cancellationToken)
     {
         var creator = context.Database.GetInfrastructure().GetRequiredService<IRelationalDatabaseCreator>();
-        if (await creator.ExistsAsync())
+        if (await creator.ExistsAsync(cancellationToken))
         {
             if (databaseType == DatabaseType.SqlServer && holdsLock)
             {
                 // Never evict sessions from an existing database, even if a prior start left it apparently empty.
-                await SqlServerReadCommittedSnapshot.WarnIfOff(target.ConnectionString, _resolution.PrepareRawConnection, _readCommittedSnapshotLogger.Value);
+                await SqlServerReadCommittedSnapshot.WarnIfOff(target.ConnectionString, _resolution.PrepareRawConnection, _readCommittedSnapshotLogger.Value, cancellationToken);
             }
         }
         else
@@ -221,12 +224,12 @@ public partial class Database
 
             if (databaseType == DatabaseType.SqlServer)
             {
-                if (await UsesHandWrittenCreation(target, context.Database.GetDbConnection().Database))
+                if (await UsesHandWrittenCreation(target, context.Database.GetDbConnection().Database, cancellationToken))
                 {
                     // Used for long names, where SQL Server's default logical log filename (name + _log) would exceed the
                     // sysname limit, and wherever EF would enable read-committed snapshot without bounding the wait for
                     // sessions holding the new database. Azure SQL Database has the setting on, so EF keeps its readiness retry there.
-                    await SqlServerDatabaseCreation.Create(target.ConnectionString, _readCommittedSnapshotLogger.Value, _resolution.PrepareRawConnection);
+                    await SqlServerDatabaseCreation.Create(target.ConnectionString, _readCommittedSnapshotLogger.Value, _resolution.PrepareRawConnection, cancellationToken);
                 }
                 else
                 {
@@ -257,7 +260,7 @@ public partial class Database
         }
     }
 
-    async Task<bool> UsesHandWrittenCreation(SqlTarget target, string database)
+    async Task<bool> UsesHandWrittenCreation(SqlTarget target, string database, CancellationToken cancellationToken)
     {
         if (database.Length > 124)
         {
@@ -269,10 +272,10 @@ public partial class Database
         try
         {
             await _resolution.PrepareRawConnection(connection);
-            await connection.OpenAsync();
+            await SqlConnectionOpenRetry.Open(connection, cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT CONVERT(int, SERVERPROPERTY('EngineEdition'))";
-            return Convert.ToInt32(await command.ExecuteScalarAsync()) != SqlServerReadCommittedSnapshot.AzureSqlDatabaseEdition;
+            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != SqlServerReadCommittedSnapshot.AzureSqlDatabaseEdition;
         }
         catch (SqlException)
         {

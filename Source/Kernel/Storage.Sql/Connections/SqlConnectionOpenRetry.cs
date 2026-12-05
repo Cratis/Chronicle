@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Data.Common;
 using System.Runtime.ExceptionServices;
 using Microsoft.Data.SqlClient;
 using Npgsql;
@@ -17,12 +18,24 @@ internal static class SqlConnectionOpenRetry
     static readonly TimeSpan _maxDelay = TimeSpan.FromSeconds(8);
 
     /// <summary>
+    /// Opens a prepared connection, retrying only for networked SQL providers.
+    /// </summary>
+    /// <param name="connection">The prepared connection.</param>
+    /// <param name="cancellationToken">Cancels opening or waiting to retry.</param>
+    /// <returns>Awaitable task.</returns>
+    internal static Task Open(DbConnection connection, CancellationToken cancellationToken = default) =>
+        connection is SqlConnection or NpgsqlConnection
+            ? Open(connection.OpenAsync, cancellationToken: cancellationToken)
+            : connection.OpenAsync(cancellationToken);
+
+    /// <summary>
     /// Opens a prepared connection within one deadline shared by all attempts and backoff delays.
     /// </summary>
     /// <param name="open">The provider's asynchronous connection open.</param>
     /// <param name="timeProvider">The clock for the deadline and delays.</param>
     /// <param name="cancellationToken">Cancels opening or waiting to retry.</param>
     /// <returns>Awaitable task.</returns>
+    /// <exception cref="TimeoutException">The deadline elapsed without a provider failure to report.</exception>
     internal static async Task Open(Func<CancellationToken, Task> open, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
     {
         timeProvider ??= TimeProvider.System;
@@ -51,10 +64,15 @@ internal static class SqlConnectionOpenRetry
                 delay = delay < _maxDelay ? delay * 2 : _maxDelay;
             }
         }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested && lastFailure is not null)
+        catch (OperationCanceledException error) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            // Report the provider failure, not the internal deadline that stopped further attempts.
-            ExceptionDispatchInfo.Throw(lastFailure);
+            if (lastFailure is not null)
+            {
+                // Report the provider failure, not the internal deadline that stopped further attempts.
+                ExceptionDispatchInfo.Throw(lastFailure);
+            }
+
+            throw new TimeoutException("The SQL connection did not open within the retry budget.", error);
         }
     }
 

@@ -11,15 +11,16 @@ namespace Cratis.Chronicle.Storage.Sql.for_SqlConnectionOpenRetry.when_opening;
 public class and_access_is_denied : Specification
 {
     [Theory]
-    [InlineData(18456, null)]
-    [InlineData(229, null)]
-    [InlineData(4060, null)]
-    [InlineData(null, PostgresErrorCodes.InvalidPassword)]
-    [InlineData(null, PostgresErrorCodes.InsufficientPrivilege)]
-    async Task should_surface_the_failure_without_retrying(int? sqlServerNumber, string? postgresCode)
+    [InlineData(18456, null, false)]
+    [InlineData(229, null, false)]
+    [InlineData(4060, null, false)]
+    [InlineData(4060, null, true)]
+    [InlineData(null, PostgresErrorCodes.InvalidPassword, false)]
+    [InlineData(null, PostgresErrorCodes.InsufficientPrivilege, false)]
+    async Task should_surface_the_failure_without_retrying(int? sqlServerNumber, string? postgresCode, bool includesTransientError)
     {
         Exception failure = sqlServerNumber is { } number
-            ? a_sql_server_error.WithNumber(number)
+            ? a_sql_server_error.WithNumbers(includesTransientError ? [-2, number] : [number])
             : new PostgresException("denied", "ERROR", "ERROR", postgresCode!);
         var time = new a_manual_time_provider();
         var attempts = 0;

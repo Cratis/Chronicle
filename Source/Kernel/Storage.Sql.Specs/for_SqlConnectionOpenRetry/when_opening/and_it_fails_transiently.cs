@@ -11,16 +11,20 @@ namespace Cratis.Chronicle.Storage.Sql.for_SqlConnectionOpenRetry.when_opening;
 public class and_it_fails_transiently : Specification
 {
     [Theory]
-    [InlineData(-2)]
-    [InlineData(258)]
-    [InlineData(10054)]
-    [InlineData(40613)]
-    [InlineData(null)]
-    async Task should_open_after_the_transient_failure(int? sqlServerNumber)
+    [InlineData(-2, false)]
+    [InlineData(258, false)]
+    [InlineData(10054, false)]
+    [InlineData(40613, false)]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    async Task should_open_after_the_transient_failure(int? sqlServerNumber, bool isBareTimeout)
     {
-        Exception failure = sqlServerNumber is { } number
-            ? a_sql_server_error.WithNumber(number)
-            : new PostgresException("not ready", "ERROR", "ERROR", PostgresErrorCodes.CannotConnectNow);
+        Exception failure = sqlServerNumber switch
+        {
+            { } number => a_sql_server_error.WithNumbers(number),
+            _ when isBareTimeout => new TimeoutException(),
+            _ => new PostgresException("not ready", "ERROR", "ERROR", PostgresErrorCodes.CannotConnectNow)
+        };
         var time = new a_manual_time_provider();
         var attempts = 0;
 

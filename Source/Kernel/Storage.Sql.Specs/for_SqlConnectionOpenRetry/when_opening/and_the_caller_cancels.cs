@@ -24,7 +24,7 @@ public class and_the_caller_cancels : Specification
         Task Open(CancellationToken cancellationToken)
         {
             _attempts++;
-            return Task.FromException(a_sql_server_error.WithNumber(-2));
+            return Task.FromException(a_sql_server_error.WithNumbers(-2));
         }
     }
 
