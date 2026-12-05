@@ -303,6 +303,8 @@ public partial class EventStore : IEventStore
 
         Jobs = new Jobs.Jobs(this);
 
+        var startPacer = ObserverStartPacer.For(connection, options.Value.ObserverStartPacing);
+
         var reactors = new Reactors.Reactors(
             this,
             EventTypes,
@@ -323,6 +325,7 @@ public partial class EventStore : IEventStore
         {
             GenerationDelivery = options.Value.EventGenerationDelivery,
             Deliveries = Deliveries,
+            StartPacer = startPacer,
             MaxConcurrentPartitions = options.Value.Reactors.MaxConcurrentPartitions
         };
         Reactors = reactors;
@@ -349,6 +352,7 @@ public partial class EventStore : IEventStore
         {
             GenerationDelivery = options.Value.EventGenerationDelivery,
             Deliveries = Deliveries,
+            StartPacer = startPacer,
             MaxConcurrentPartitions = options.Value.Reducers.MaxConcurrentPartitions
         };
 

@@ -4,17 +4,25 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Storage.SingleWriter;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.Cluster;
 
 /// <summary>
 /// Executes database-clock lease comparisons and updates.
 /// </summary>
-internal static class SingleWriterLeaseSql
+internal sealed class SingleWriterLeaseSql
 {
+    /// <summary>
+    /// Caches only the most recent target, so a reconfiguration resolves its own default schema.
+    /// </summary>
+    volatile ResolvedSchema? _resolvedSchema;
+
     /// <summary>
     /// Acquires or extends a lease atomically.
     /// </summary>
@@ -22,7 +30,7 @@ internal static class SingleWriterLeaseSql
     /// <param name="claim">The claim.</param>
     /// <param name="cancellationToken">The cancellationToken.</param>
     /// <returns>The affected row count.</returns>
-    internal static async Task<int> Acquire(ClusterDbContext context, SingleWriterLeaseClaim claim, CancellationToken cancellationToken)
+    internal async Task<int> Acquire(ClusterDbContext context, SingleWriterLeaseClaim claim, CancellationToken cancellationToken)
     {
         var table = await Table(context, cancellationToken);
         var helper = context.GetService<ISqlGenerationHelper>();
@@ -53,7 +61,7 @@ internal static class SingleWriterLeaseSql
     /// <param name="ttl">The ttl.</param>
     /// <param name="cancellationToken">The cancellationToken.</param>
     /// <returns>The affected row count.</returns>
-    internal static async Task<int> Renew(ClusterDbContext context, string owner, TimeSpan ttl, CancellationToken cancellationToken)
+    internal async Task<int> Renew(ClusterDbContext context, string owner, TimeSpan ttl, CancellationToken cancellationToken)
     {
         var table = await Table(context, cancellationToken);
         var helper = context.GetService<ISqlGenerationHelper>();
@@ -71,7 +79,7 @@ internal static class SingleWriterLeaseSql
     /// <param name="owner">The owner.</param>
     /// <param name="cancellationToken">The cancellationToken.</param>
     /// <returns>The completion task.</returns>
-    internal static async Task Release(ClusterDbContext context, string owner, CancellationToken cancellationToken)
+    internal async Task Release(ClusterDbContext context, string owner, CancellationToken cancellationToken)
     {
         var table = await Table(context, cancellationToken);
         var helper = context.GetService<ISqlGenerationHelper>();
@@ -92,16 +100,66 @@ internal static class SingleWriterLeaseSql
         _ => ("strftime('%Y-%m-%d %H:%M:%f', 'now')", "strftime('%Y-%m-%d %H:%M:%f', 'now', {6})")
     };
 
-    static async Task<string> Table(ClusterDbContext context, CancellationToken cancellationToken)
+    static string? GetCandidateConnectionString(ClusterDbContext context)
+    {
+        // An externally supplied connection or a connection interceptor can choose a principal at open time.
+        var options = context.GetService<IDbContextOptions>();
+        if (RelationalOptionsExtension.Extract(options).Connection is not null) return null;
+        if (options.FindExtension<CoreOptionsExtension>()?.Interceptors?.OfType<IDbConnectionInterceptor>().Any() == true) return null;
+
+        return context.Database.GetConnectionString();
+    }
+
+    static bool HasFixedDatabaseAndUser(ClusterDbContext context, string connectionString)
+    {
+        if (context.Database.IsNpgsql())
+        {
+            var target = new NpgsqlConnectionStringBuilder(connectionString);
+            return !string.IsNullOrEmpty(target.Database) && !string.IsNullOrEmpty(target.Username);
+        }
+
+        if (context.Database.IsSqlServer())
+        {
+            var target = new SqlConnectionStringBuilder(connectionString);
+            return !target.IntegratedSecurity && !string.IsNullOrEmpty(target.InitialCatalog) && !string.IsNullOrEmpty(target.UserID);
+        }
+
+        return false;
+    }
+
+    async Task<string> Table(ClusterDbContext context, CancellationToken cancellationToken)
     {
         var entity = context.Model.FindEntityType(typeof(SingleWriterLeaseRow))!;
         var schema = entity.GetSchema();
         if (schema is null && !context.Database.IsSqlite())
         {
-            schema = await context.Database.SqlQueryRaw<string>(
-                context.Database.IsNpgsql() ? "SELECT current_schema() AS \"Value\"" : "SELECT SCHEMA_NAME() AS [Value]").SingleAsync(cancellationToken);
+            schema = await ResolveSchema(context, cancellationToken);
         }
 
         return context.GetService<ISqlGenerationHelper>().DelimitIdentifier(entity.GetTableName()!, schema);
+    }
+
+    async Task<string> ResolveSchema(ClusterDbContext context, CancellationToken cancellationToken)
+    {
+        var connectionString = GetCandidateConnectionString(context);
+        var provider = context.Database.ProviderName;
+        if (_resolvedSchema is { } cached && cached.Matches(provider, connectionString)) return cached.Name;
+
+        var schema = await context.Database.SqlQueryRaw<string>(
+            context.Database.IsNpgsql() ? "SELECT current_schema() AS \"Value\"" : "SELECT SCHEMA_NAME() AS [Value]").SingleAsync(cancellationToken);
+        if (connectionString is not null && HasFixedDatabaseAndUser(context, connectionString))
+        {
+            _resolvedSchema = new(provider, connectionString, schema);
+        }
+
+        return schema;
+    }
+
+    sealed class ResolvedSchema(string? provider, string connectionString, string name)
+    {
+        public string Name { get; } = name;
+
+        public bool Matches(string? currentProvider, string? currentConnectionString) =>
+            provider == currentProvider && connectionString == currentConnectionString;
     }
 }

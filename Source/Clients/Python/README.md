@@ -24,7 +24,14 @@ python build_package.py
 
 ## Distribution
 
-This package is not published to PyPI. While publication is unconfigured, a wheel and sdist built from an exact
+This package is not published to PyPI. It can be installed straight from this repository; its build hook
+(`hatch_build.py`) generates the messages and stubs from the committed `.proto` files while pip builds it:
+
+```shell
+python -m pip install "cratis-chronicle-contracts @ git+https://github.com/Cratis/Chronicle@main#subdirectory=Source/Clients/Python"
+```
+
+The idiomatic client depends on it this way. In addition, a wheel and sdist built from an exact
 release tag are attached to that tag's GitHub release by the *Attach Python Contract Release Assets* workflow, with
 `SHA256SUMS` and `provenance.json`. Pin the wheel by URL and hash. See
 `Documentation/contributing/clients/python-contract-assets.md`.

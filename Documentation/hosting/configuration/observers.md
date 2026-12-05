@@ -89,7 +89,7 @@ The example shows the defaults of a production build. The `-development` image s
 | fanOutStrategy | string | round-robin | Strategy for distributing events across multiple connected instances of the same client. `round-robin` distributes deterministically by partition key, keeping every partition sticky to one instance and preserving per-partition ordering. `random` picks a random instance per delivery |
 | subscriptionReadyTimeout | number | 5 | Seconds the Kernel waits for an event store subscription to become ready before it returns to the client. The wait keeps events from being missed when the client starts appending right away. When it elapses the subscription can still activate afterwards and the client is not blocked further. Raise it only when clients report subscriptions that are not ready on a slow or busy cluster |
 | statePersistenceBatchInterval | number | 100 | Number of batches that contain nothing the observer subscribes to after which its position (`NextEventSequenceNumber`) is made durable. The watchdog tick and deactivation also flush it. After a crash, catch-up re-scans events the observer already skipped, so nothing is lost or handled twice. A larger value means fewer writes and a longer re-scan after a crash |
-| writeCoalescingInterval | number | 5 | Most seconds the observer holds back reported handled-event counts and the follow-up writes of partition failures before it makes them durable. The sums stay exact; only their freshness is bounded. `0` writes everything through, which can make the observer's call queue grow past the grain call timeout during a large replay |
+| writeCoalescingInterval | number | 5 | Most seconds the observer holds back reported handled-event counts and the follow-up writes of partition failures before it makes them durable. The sums stay exact; only their freshness is bounded. `0` writes everything through, which can make the observer's call queue grow past the grain call timeout during a large replay. A failed partition is never left without a retry by a crash inside that window: the observer arms one wake-up before it saves the first failure of a burst |
 | generationPromotion | string | OnCatchUp | How a new projection generation is promoted. `OnCatchUp` promotes automatically once catch-up and readiness are proven, `Operator` waits for an explicit operator request, `Deployment` waits until the connected declaring clients meet the required version, and `Gated` holds promotion until the gate is released. Applies only when `features.projectionGenerations` is enabled. See [Read models](read-models.md) |
 | deploymentConditionGracePeriod | timespan | `00:01:00` | How long the `Deployment` condition must hold before the generation is promoted. Applies only when `features.projectionGenerations` is enabled |
 | pendingGenerationAlertAfter | timespan | `1.00:00:00` | How long a generation can stay pending before Chronicle raises an alert. Applies only when `features.projectionGenerations` is enabled |
@@ -502,6 +502,16 @@ required partition continuation work without ending the observer's quarantine.
 
 Clearing observer quarantine does not clear failed partitions or their separate quarantine status. Failed
 partitions stay recorded until they recover or are cleared.
+
+### Position ahead of the event log
+
+When an observer activates and its stored position is ahead of the confirmed tail of its event sequence, for example
+because the event log was restored or truncated but the observer's position was not, Chronicle logs a warning and holds
+the observer in quarantine. Without the hold, the events that now reuse those positions would be skipped. An unknown
+tail, for example when storage cannot be read, changes nothing.
+
+A reconnecting client does not lift this quarantine. Clearing it continues from the position after the end of the log.
+A projection or reducer needs a replay afterwards if its sink holds effects of events that are no longer in the log.
 
 ## Scaled-out clients
 

@@ -81,4 +81,10 @@ internal static partial class ChronicleConnectionLogMessages
 
     [LoggerMessage(LogLevel.Information, "Chronicle session reset held back for connection {ConnectionId}: {Reason}; waiting {Remaining}")]
     internal static partial void SessionResetHeldBack(this ILogger<ChronicleConnection> logger, ConnectionId connectionId, string reason, TimeSpan remaining);
+
+    [LoggerMessage(LogLevel.Information, "Chronicle server {Server} refused the handshake ({Status}); refreshing the access token before the next attempt")]
+    internal static partial void RefreshingTokenAfterRefusedHandshake(this ILogger<ChronicleConnection> logger, string server, string status);
+
+    [LoggerMessage(LogLevel.Warning, "Could not refresh the access token after a refused handshake: {Reason}")]
+    internal static partial void TokenRefreshAfterRefusedHandshakeFailed(this ILogger<ChronicleConnection> logger, string reason);
 }

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Data.Common;
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 
@@ -28,6 +29,7 @@ internal static class SqlServerReadCommittedSnapshot
     /// <param name="logger">The logger a blocked attempt is reported to.</param>
     /// <param name="diagnosticsAfter">How long to wait before reporting what blocks the change; defaults to two seconds.</param>
     /// <param name="rollbackAfterSeconds">The grace, in seconds, before remaining sessions are rolled back.</param>
+    /// <param name="cancellationToken">Cancels opening the setup connection.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="ReadCommittedSnapshotNotEnabled">The change failed; the exception names what held the database.</exception>
     internal static async Task Enable(
@@ -35,11 +37,12 @@ internal static class SqlServerReadCommittedSnapshot
         Func<DbConnection, Task>? prepareConnection,
         ILogger logger,
         TimeSpan? diagnosticsAfter = null,
-        int rollbackAfterSeconds = 5)
+        int rollbackAfterSeconds = 5,
+        CancellationToken cancellationToken = default)
     {
         var builder = new SqlConnectionStringBuilder(connectionString);
         var database = builder.InitialCatalog;
-        await using var connection = await OpenMaster(connectionString, prepareConnection);
+        await using var connection = await OpenMaster(connectionString, prepareConnection, retry: true, cancellationToken);
 
         int spid;
         await using (var state = connection.CreateCommand())
@@ -99,6 +102,7 @@ internal static class SqlServerReadCommittedSnapshot
     /// <param name="connectionString">The target connection string.</param>
     /// <param name="prepareConnection">Prepares a connection with its resolved identity.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels opening the inspection connection.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// Even an apparently empty database may contain metadata hidden from this identity or acquire tables concurrently.
@@ -107,11 +111,12 @@ internal static class SqlServerReadCommittedSnapshot
     internal static async Task WarnIfOff(
         string connectionString,
         Func<DbConnection, Task>? prepareConnection,
-        ILogger logger)
+        ILogger logger,
+        CancellationToken cancellationToken = default)
     {
         var database = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
         bool off;
-        await using (var connection = await OpenMaster(connectionString, prepareConnection))
+        await using (var connection = await OpenMaster(connectionString, prepareConnection, retry: true, cancellationToken))
         {
             await using var command = connection.CreateCommand();
             command.CommandText =
@@ -169,7 +174,7 @@ internal static class SqlServerReadCommittedSnapshot
         }
     }
 
-    static async Task<SqlConnection> OpenMaster(string connectionString, Func<DbConnection, Task>? prepareConnection, CancellationToken cancellationToken = default)
+    static async Task<SqlConnection> OpenMaster(string connectionString, Func<DbConnection, Task>? prepareConnection, bool retry, CancellationToken cancellationToken)
     {
         var builder = new SqlConnectionStringBuilder(connectionString) { Pooling = false, InitialCatalog = "master" };
         var connection = new SqlConnection(builder.ConnectionString);
@@ -181,7 +186,9 @@ internal static class SqlServerReadCommittedSnapshot
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            await connection.OpenAsync(cancellationToken);
+
+            // The best-effort blocker snapshot retains its short, single-attempt deadline.
+            await (retry ? SqlConnectionOpenRetry.Open(connection, cancellationToken) : connection.OpenAsync(cancellationToken));
             return connection;
         }
         catch
@@ -212,7 +219,7 @@ internal static class SqlServerReadCommittedSnapshot
 
     static async Task<ReadCommittedSnapshotDiagnostics> CaptureSnapshot(string connectionString, Func<DbConnection, Task>? prepareConnection, string database, int waiter, CancellationToken cancellationToken)
     {
-        await using var connection = await OpenMaster(connectionString, prepareConnection, cancellationToken);
+        await using var connection = await OpenMaster(connectionString, prepareConnection, retry: false, cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 5;
         command.CommandText =

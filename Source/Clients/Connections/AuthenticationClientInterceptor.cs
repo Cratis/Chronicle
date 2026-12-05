@@ -12,12 +12,28 @@ namespace Cratis.Chronicle.Connections;
 /// </summary>
 /// <param name="tokenProvider">The token provider for obtaining access tokens.</param>
 /// <param name="logger">Logger for logging.</param>
-public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogger<AuthenticationClientInterceptor> logger) : Interceptor
+/// <param name="tokenTimeout">How long a call waits for the token provider before it goes without a token.</param>
+public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogger<AuthenticationClientInterceptor> logger, TimeSpan tokenTimeout) : Interceptor
 {
     /// <summary>
     /// The metadata key for the authorization header.
     /// </summary>
     public const string AuthorizationMetadataKey = "authorization";
+
+    /// <summary>
+    /// How long a call waits for the token provider when no timeout is given.
+    /// </summary>
+    public static readonly TimeSpan DefaultTokenTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AuthenticationClientInterceptor"/> class.
+    /// </summary>
+    /// <param name="tokenProvider">The token provider for obtaining access tokens.</param>
+    /// <param name="logger">Logger for logging.</param>
+    public AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogger<AuthenticationClientInterceptor> logger)
+        : this(tokenProvider, logger, DefaultTokenTimeout)
+    {
+    }
 
     /// <inheritdoc/>
     public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(
@@ -25,11 +41,10 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
         ClientInterceptorContext<TRequest, TResponse> context,
         AsyncUnaryCallContinuation<TRequest, TResponse> continuation)
     {
-        var contextWithAuth = AddAuthorization(context);
-        var call = continuation(request, contextWithAuth);
+        var call = continuation(request, AddAuthorization(context));
 
         return new AsyncUnaryCall<TResponse>(
-            HandleResponseAsync(call.ResponseAsync, request, contextWithAuth, continuation),
+            HandleResponseAsync(call.ResponseAsync, request, context, continuation),
             call.ResponseHeadersAsync,
             call.GetStatus,
             call.GetTrailers,
@@ -72,21 +87,26 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
     {
         try
         {
-            return await responseTask;
+            return await responseTask.ConfigureAwait(false);
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.Unauthenticated)
         {
             logger.AuthenticationFailedRetryingWithTokenRefresh(context.Method.FullName);
 
+            if (!await TryRefreshToken(context.Method.FullName, context.Options.CancellationToken).ConfigureAwait(false))
+            {
+                // Do not replace the RPC's failure with an exception (possibly another RPC status) from the provider.
+                throw;
+            }
+
             try
             {
-                await tokenProvider.Refresh();
-
+                // Built from the call as it was made, so the retry carries the refreshed token only.
                 var contextWithRefreshedAuth = AddAuthorization(context);
                 var retryCall = continuation(request, contextWithRefreshedAuth);
 
                 logger.RetryingCallAfterTokenRefresh(context.Method.FullName);
-                return await retryCall.ResponseAsync;
+                return await retryCall.ResponseAsync.ConfigureAwait(false);
             }
             catch (Exception retryEx)
             {
@@ -96,20 +116,27 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
         }
     }
 
-    /// <summary>
-    /// Reads the access token blocking, as gRPC interceptors are synchronous. A caller on its own scheduler - an Orleans
-    /// grain turn, or anything with a synchronization context - would have the fetch's continuations scheduled back onto
-    /// the thread that is blocked waiting for them, and never complete. Such a caller reads the token from the thread pool.
-    /// </summary>
-    /// <returns>The access token, or null when none is available.</returns>
-    string? ReadAccessToken()
+    async Task<bool> TryRefreshToken(string method, CancellationToken cancellationToken)
     {
-        if (SynchronizationContext.Current is null && TaskScheduler.Current == TaskScheduler.Default)
+        try
         {
-            return tokenProvider.GetAccessToken().GetAwaiter().GetResult();
+            await RequestToken(tokenProvider.Refresh, cancellationToken).ConfigureAwait(false);
+            return true;
         }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.RetryAfterTokenRefreshFailed(method, TokenDiagnostics.Label(TokenDiagnostics.Categorize(ex)));
+            return false;
+        }
+    }
 
-        return Task.Run(() => tokenProvider.GetAccessToken()).GetAwaiter().GetResult();
+    Task<string?> RequestToken(Func<CancellationToken, Task<string?>> operation, CancellationToken cancellationToken)
+    {
+        // Interceptors add headers synchronously. A provider invoked on a single-threaded scheduler or synchronization
+        // context could otherwise post its continuation to the same thread that is waiting for it.
+        return SynchronizationContext.Current is null && TaskScheduler.Current == TaskScheduler.Default
+            ? TokenRequests.WaitWithin(operation, tokenTimeout, TimeProvider.System, cancellationToken)
+            : TokenRequests.WaitWithin(token => Task.Run(() => operation(token), token), tokenTimeout, TimeProvider.System, cancellationToken);
     }
 
     ClientInterceptorContext<TRequest, TResponse> AddAuthorization<TRequest, TResponse>(ClientInterceptorContext<TRequest, TResponse> context)
@@ -118,7 +145,7 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
     {
         try
         {
-            var token = ReadAccessToken();
+            var token = RequestToken(tokenProvider.GetAccessToken, context.Options.CancellationToken).GetAwaiter().GetResult();
             if (string.IsNullOrEmpty(token))
             {
                 logger.NoTokenAvailable(context.Method.FullName);
@@ -132,7 +159,10 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
             {
                 foreach (var entry in context.Options.Headers)
                 {
-                    headers.Add(entry);
+                    if (entry.Key != AuthorizationMetadataKey)
+                    {
+                        headers.Add(entry);
+                    }
                 }
             }
 
@@ -142,6 +172,11 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
                 context.Method,
                 context.Host,
                 context.Options.WithHeaders(headers));
+        }
+        catch (TimeoutException)
+        {
+            logger.TokenProviderTimedOut(context.Method.FullName, tokenTimeout.TotalSeconds);
+            return context;
         }
         catch (Exception ex)
         {

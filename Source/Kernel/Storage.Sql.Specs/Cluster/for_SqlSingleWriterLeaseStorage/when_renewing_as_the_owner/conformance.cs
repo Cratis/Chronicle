@@ -8,10 +8,12 @@ namespace Cratis.Chronicle.Storage.Sql.Cluster.for_SqlSingleWriterLeaseStorage.w
 public abstract class conformance(LeaseHarness harness) : a_lease(harness)
 {
     bool _renewed;
+    int _readsBeforeRenewal;
 
     async Task Establish()
     {
         await Storage.TryAcquire(Claim, CancellationToken.None);
+        _readsBeforeRenewal = Harness.ReadCount;
     }
 
     async Task Because()
@@ -20,4 +22,6 @@ public abstract class conformance(LeaseHarness harness) : a_lease(harness)
     }
 
     [Fact] void should_renew_the_lease() => _renewed.ShouldBeTrue();
+
+    [Fact] void should_renew_without_querying_the_schema_again() => Harness.ReadCount.ShouldEqual(_readsBeforeRenewal);
 }

@@ -20,7 +20,7 @@ public class and_the_token_cannot_be_obtained : given.an_authentication_client_i
     {
         _recordingLogger = new RecordingLogger<AuthenticationClientInterceptor>();
         _interceptor = new AuthenticationClientInterceptor(_tokenProvider, _recordingLogger);
-        _tokenProvider.GetAccessToken(Arg.Any<CancellationToken>()).Returns(Task.FromException<string?>(new HttpRequestException("Connection refused")));
+        _tokenProvider.GetAccessToken(Arg.Any<CancellationToken>()).Returns(Task.FromException<string?>(new RpcException(new Status(StatusCode.Unavailable, "Token provider unavailable"))));
         var method = new Method<TestRequest, TestResponse>(
             MethodType.Unary,
             "TestService",
