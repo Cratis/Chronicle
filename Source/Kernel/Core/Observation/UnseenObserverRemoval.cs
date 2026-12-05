@@ -63,6 +63,13 @@ public sealed class UnseenObserverRemoval(
     CancellationTokenSource? _cancellation;
     Task _loop = Task.CompletedTask;
 
+    enum Removability
+    {
+        Removable = 0,
+        Kept = 1,
+        Repairing = 2
+    }
+
     enum RecordVerdict
     {
         None = 0,
@@ -200,12 +207,28 @@ public sealed class UnseenObserverRemoval(
     async Task<bool> RemoveWhenRemovable(SweepPass pass, Storage.Observation.ObserverDefinition definition, EventStoreNamespaceName[] namespaces)
     {
         var eventStore = pass.EventStore;
+        var removable = true;
         foreach (var @namespace in namespaces)
         {
-            if (!await IsRemovableIn(pass, @namespace, definition))
+            var removability = await IsRemovableIn(pass, @namespace, definition);
+            if (removability == Removability.Removable)
+            {
+                continue;
+            }
+
+            // A namespace that is being repaired does not stop the pass: the others are asked too, so a stale record in each of them
+            // is repaired in this period rather than one period after the other. Any other reason to keep it ends the pass.
+            if (removability == Removability.Kept)
             {
                 return false;
             }
+
+            removable = false;
+        }
+
+        if (!removable)
+        {
+            return false;
         }
 
         // The snapshot is as old as the batch. An observer that was seen meanwhile has a fresh time, which wins.
@@ -233,7 +256,7 @@ public sealed class UnseenObserverRemoval(
         return true;
     }
 
-    async Task<bool> IsRemovableIn(SweepPass pass, EventStoreNamespaceName @namespace, Storage.Observation.ObserverDefinition definition)
+    async Task<Removability> IsRemovableIn(SweepPass pass, EventStoreNamespaceName @namespace, Storage.Observation.ObserverDefinition definition)
     {
         var eventStore = pass.EventStore;
         var now = pass.Now;
@@ -248,36 +271,38 @@ public sealed class UnseenObserverRemoval(
         {
             case RecordVerdict.Held:
                 await namespaceStorage.Observers.SaveLastSeenAt(definition.Identifier, now, definition.EventSequenceId);
-                return false;
+                return Removability.Kept;
             case RecordVerdict.Stale:
                 _staleRecords?.Add(1);
                 logger.StaleDurableSubscriptionFound(eventStore, @namespace, definition.Identifier);
                 await observer.CheckHealth();
-                return false;
+                return Removability.Repairing;
             case RecordVerdict.Defer:
                 logger.UnseenObserverDeferred(eventStore, @namespace, definition.Identifier);
-                return false;
+                return Removability.Kept;
         }
 
         if (await observer.IsSubscribed())
         {
             // Seen right now: an observer subscribed through a node that does not record it must not be asked about every sweep.
             await namespaceStorage.Observers.SaveLastSeenAt(definition.Identifier, now, definition.EventSequenceId);
-            return false;
+            return Removability.Kept;
         }
 
         if ((await observer.GetState()).RunningState != ObserverRunningState.Disconnected)
         {
-            return false;
+            return Removability.Kept;
         }
 
         if ((await namespaceStorage.FailedPartitions.GetFor(definition.Identifier)).Partitions.Any())
         {
-            return false;
+            return Removability.Kept;
         }
 
         var jobs = await grainFactory.GetJobsManager(eventStore, @namespace).GetUnfinishedJobs();
-        return !jobs.Any(job => job.Request is IObserverJobRequest request && request.ObserverKey.ObserverId == definition.Identifier);
+        return jobs.Any(job => job.Request is IObserverJobRequest request && request.ObserverKey.ObserverId == definition.Identifier)
+            ? Removability.Kept
+            : Removability.Removable;
     }
 
     async Task<RecordVerdict> RecordOf(SweepPass pass, ObserverKey observerKey)
