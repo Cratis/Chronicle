@@ -38,16 +38,14 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
     /// <inheritdoc/>
     public async Task<Chronicle.Storage.Observation.ObserverState> Get(ObserverId observerId)
     {
-        var state = await _collection
-            .Aggregate()
-            .Match(_ => _.Id == observerId)
-            .JoinWithFailedPartitionCount(_failedPartitionsCollection)
-            .FirstOrDefaultAsync().ConfigureAwait(false);
-
+        var state = await _collection.Find(_ => _.Id == observerId).FirstOrDefaultAsync().ConfigureAwait(false);
         if (state is null)
         {
             return new Chronicle.Storage.Observation.ObserverState();
         }
+
+        var counts = await GetFailedPartitionCounts(Builders<FailedPartition>.Filter.Eq(_ => _.ObserverId, state.Id)).ConfigureAwait(false);
+        state.FailedPartitionCount = counts.GetValueOrDefault(state.Id);
 
         if (state.HandledEventCountPerPartition.Count > 0)
         {
@@ -60,9 +58,17 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
     /// <inheritdoc/>
     public async Task<IEnumerable<Chronicle.Storage.Observation.ObserverState>> GetAll()
     {
-        var aggregation = _collection.Aggregate().JoinWithFailedPartitionCount(_failedPartitionsCollection);
-        var cursor = await aggregation.ToCursorAsync();
-        return (await cursor.ToListAsync()).ToKernel();
+        var states = await _collection.Find(Builders<ObserverState>.Filter.Empty).ToListAsync().ConfigureAwait(false);
+        if (states.Count == 0) return [];
+
+        var filter = Builders<FailedPartition>.Filter.In(_ => _.ObserverId, states.Select(_ => _.Id));
+        var counts = await GetFailedPartitionCounts(filter).ConfigureAwait(false);
+        foreach (var state in states)
+        {
+            state.FailedPartitionCount = counts.GetValueOrDefault(state.Id);
+        }
+
+        return states.ToKernel();
     }
 
     /// <inheritdoc/>
@@ -265,6 +271,20 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
                 "Number of direct MongoDB updates to observer state that matched a document",
                 WellKnownTelemetryAttributes.ObserverStateWriteKind));
         return database => new ObserverStateStorage(database, directWrites);
+    }
+
+    /// <summary>
+    /// Counts failed partitions on the server without returning the partition documents.
+    /// </summary>
+    /// <param name="filter">The observer IDs to count partitions for.</param>
+    /// <returns>The number of failed partitions for each matching observer.</returns>
+    async Task<Dictionary<ObserverId, int>> GetFailedPartitionCounts(FilterDefinition<FailedPartition> filter)
+    {
+        var counts = await _failedPartitionsCollection.Aggregate()
+            .Match(filter)
+            .Group(_ => _.ObserverId, group => new { ObserverId = group.Key, Count = group.Sum(_ => 1) })
+            .ToListAsync().ConfigureAwait(false);
+        return counts.ToDictionary(_ => _.ObserverId, _ => _.Count);
     }
 
     void RecordDirectWrite(UpdateResult result, string kind)
