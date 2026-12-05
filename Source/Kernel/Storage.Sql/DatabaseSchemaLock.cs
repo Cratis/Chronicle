@@ -78,7 +78,7 @@ internal static class DatabaseSchemaLock
     /// <param name="context">The context whose database changes.</param>
     /// <param name="change">The schema change.</param>
     /// <param name="telemetry">The preselected instruments.</param>
-    /// <param name="cancellationToken">Cancels opening the dedicated connection.</param>
+    /// <param name="cancellationToken">Cancels opening the dedicated connection and waiting for the lock.</param>
     /// <returns>Awaitable task.</returns>
     internal static Task Run(DbContext context, Func<Task> change, SqlStorageTelemetry telemetry, CancellationToken cancellationToken = default) =>
         Run(context, change, DefaultTimeout, telemetry, cancellationToken);
@@ -90,7 +90,7 @@ internal static class DatabaseSchemaLock
     /// <param name="change">The schema change.</param>
     /// <param name="timeout">How long to wait for the lock.</param>
     /// <param name="telemetry">The preselected instruments, or the legacy defaults.</param>
-    /// <param name="cancellationToken">Cancels opening the dedicated connection.</param>
+    /// <param name="cancellationToken">Cancels opening the dedicated connection and waiting for the lock.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="DatabaseSchemaLockNotAcquired">Another kernel held the lock for longer than the timeout.</exception>
     internal static async Task Run(DbContext context, Func<Task> change, TimeSpan timeout, SqlStorageTelemetry? telemetry = null, CancellationToken cancellationToken = default)
@@ -110,7 +110,7 @@ internal static class DatabaseSchemaLock
         var resource = ResourceFor(contextConnection.Database);
         await using var connection = await OpenDedicatedConnection(context, contextConnection, cancellationToken);
         await (telemetry ?? SqlStorageTelemetry.Legacy).WaitForSchemaLock(
-            () => schemaLock.Acquire(connection, resource, timeout),
+            () => schemaLock.Acquire(connection, resource, timeout, cancellationToken),
             context.Database.ProviderName ?? "unknown");
         _held.Value = held.Add(key);
         try
