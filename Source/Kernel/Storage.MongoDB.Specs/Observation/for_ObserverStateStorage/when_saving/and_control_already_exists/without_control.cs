@@ -18,11 +18,11 @@ public class without_control : given.an_observer_state_storage
                 new Dictionary<EventTypeId, ObserverTypeSetMember> { [new("event-a")] = new(new(3), new(42)) },
                 [])
         };
-        await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log);
+        await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
         _state = _state with { TypeSetControl = null };
     }
 
-    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log);
+    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
 
     [Fact] void should_not_replace_the_existing_control() => _set.Contains("typeSetControl").ShouldBeFalse();
     [Fact] void should_not_remove_the_existing_control() => _update.Names.ShouldEqual(["$set"]);

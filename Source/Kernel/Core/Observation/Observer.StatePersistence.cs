@@ -2,15 +2,24 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
+using Orleans.Storage;
 
 namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
     readonly ObserverContinuationLifetime _continuationLifetime = new();
+    bool _snapshotWriteRejected;
+
+    bool HasWritableSnapshot => _observerExists && !_snapshotWriteRejected;
 
     /// <inheritdoc/>
     protected override Task WriteStateAsync() => WriteStateAsync(ObserverStateWriteCause.Other);
+
+    static bool SnapshotWriteRejected(Exception error) =>
+        error is InconsistentStateException or ObserverStateSaveOutcomeUnknown ||
+        error.InnerException is InconsistentStateException or ObserverStateSaveOutcomeUnknown;
 
     async Task WriteStateAsync(ObserverStateWriteCause cause)
     {
@@ -25,11 +34,15 @@ public partial class Observer
             PrepareStateWrite();
             var revision = _alertRevision;
             if (!await PersistStateWithOwnershipRecovery(checkpoint, cause)) return;
-            if (_runningStateChangedAtPending) await PersistRunningStateChangedAt(checkpoint);
-            checkpoint.ThrowIfInvalidated();
-            if (!CanContinueStateWrite()) return;
-            RecordPersistedState(revision);
-            ShareBindingWithSupervisor();
+            await CompleteStateWrite(checkpoint, revision);
+        }
+        catch (Exception error) when (SnapshotWriteRejected(error))
+        {
+            // The caller may catch the failure. Seal before requesting deactivation so it cannot
+            // publish another snapshot, even from a queued continuation or deactivation itself.
+            _snapshotWriteRejected = true;
+            DeactivateOnIdle();
+            throw;
         }
         catch (ObserverContinuationInvalidated)
         {
@@ -98,6 +111,15 @@ public partial class Observer
             throw;
         }
         return CanContinueStateWrite();
+    }
+
+    async Task CompleteStateWrite(ObserverContinuationCheckpoint checkpoint, long revision)
+    {
+        if (_runningStateChangedAtPending) await PersistRunningStateChangedAt(checkpoint);
+        checkpoint.ThrowIfInvalidated();
+        if (!CanContinueStateWrite()) return;
+        RecordPersistedState(revision);
+        ShareBindingWithSupervisor();
     }
 
     void RecordPersistedState(long revision)

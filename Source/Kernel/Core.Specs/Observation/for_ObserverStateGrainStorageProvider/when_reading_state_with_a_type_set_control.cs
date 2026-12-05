@@ -13,10 +13,12 @@ public class when_reading_state_with_a_type_set_control : given.the_provider
     readonly IGrainState<ObserverState> _state = new GrainState<ObserverState> { State = new() };
     Exception _error;
 
-    void Establish() => observerStateStorage.Get(_key.ObserverId).Returns(new ObserverState
-    {
-        TypeSetControl = new(new(1), new("reactor", ObserverFilters.None), new Dictionary<Concepts.Events.EventTypeId, ObserverTypeSetMember>(), [])
-    });
+    void Establish() => observerStateStorage.GetVersioned(_key.ObserverId).Returns(new VersionedObserverState(
+        new ObserverState
+        {
+            TypeSetControl = new(new(1), new("reactor", ObserverFilters.None), new Dictionary<Concepts.Events.EventTypeId, ObserverTypeSetMember>(), [])
+        },
+        ObserverStateRevision.Unversioned));
 
     async Task Because() => _error = await Catch.Exception(() => provider.ReadStateAsync("state", GrainId.Create("type", _key.ToString()), _state));
 

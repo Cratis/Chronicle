@@ -24,7 +24,7 @@ public class with_type_set_control : given.an_observer_state_storage
                 new("connection-one", null, [new(_type, new(1))], EventGenerationDelivery.Compatibility),
                 new("connection-two", null, [new(_type, new(2))], EventGenerationDelivery.Pinned)
             ]);
-        await _storage.Save(new() { Identifier = "observer", TypeSetControl = control }, Concepts.EventSequences.EventSequenceId.Log);
+        await _storage.Save(new() { Identifier = "observer", TypeSetControl = control }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
     }
 
     async Task Because()

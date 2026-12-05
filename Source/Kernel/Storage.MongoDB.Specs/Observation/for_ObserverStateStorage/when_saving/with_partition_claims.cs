@@ -41,7 +41,7 @@ public class with_partition_claims : Specification
         _expected = _state.ToMongoDB().ToBsonDocument();
     }
 
-    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log);
+    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
 
     [Fact] void should_set_partition_claims() => ValueIn(_set, nameof(ObserverState.PartitionClaims)).ShouldEqual(ValueIn(_expected, nameof(ObserverState.PartitionClaims)));
     [Fact] void should_set_the_observer_wide_claim() => ValueIn(_set, nameof(ObserverState.ObserverWideClaim)).ShouldEqual(ValueIn(_expected, nameof(ObserverState.ObserverWideClaim)));

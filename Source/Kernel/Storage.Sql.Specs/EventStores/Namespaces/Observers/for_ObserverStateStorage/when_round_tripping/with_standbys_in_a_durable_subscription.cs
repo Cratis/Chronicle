@@ -25,14 +25,16 @@ public class with_standbys_in_a_durable_subscription : given.an_observer_state_s
                     [new("connection-1", "silo-a")],
                     [new("connection-2", "silo-b", ["type-a+1+False", "type-b+2+True"], true, new(["tag"], "source", "stream"), true, false)])
             },
-            EventSequenceId.Log);
+            EventSequenceId.Log,
+            ObserverStateRevision.Absent);
         await _storage.Save(
             new()
             {
                 Identifier = "plain",
                 DurableSubscription = new(ObserverSubscriptionKind.ClientReactor, false, null, [new("connection-1", "silo-a")])
             },
-            EventSequenceId.Log);
+            EventSequenceId.Log,
+            ObserverStateRevision.Absent);
         _restored = await _storage.Get("observer");
         _withoutStandbys = await _storage.Get("plain");
     }

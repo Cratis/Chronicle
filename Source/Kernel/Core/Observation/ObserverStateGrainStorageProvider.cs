@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
@@ -42,7 +43,8 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         var failedPartitionsStorage = eventStoreNamespace.FailedPartitions;
         var failedPartitions = await failedPartitionsStorage.GetFor(observerKey.ObserverId);
         var actualFailedPartitions = failedPartitions.Partitions.ToArray();
-        var storedState = await observers.Get(observerKey.ObserverId);
+        var versioned = await observers.GetVersioned(observerKey.ObserverId);
+        var storedState = versioned.State;
         try
         {
             await eventStore.EnsureObserverCompatibility(observerKey.ObserverId, storedState);
@@ -53,8 +55,9 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
             throw;
         }
 
-        var recordExists = IsStoredRecord(storedState);
+        var recordExists = versioned.Revision != ObserverStateRevision.Absent;
         actualGrainState.RecordExists = recordExists;
+        actualGrainState.ETag = versioned.Revision.ToETag();
 
         // The observer mutates its partition sets in place, so it must own them - never share them with the storage
         // or with another observer's state.
@@ -77,34 +80,36 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         var observerKey = ObserverKey.Parse(grainId.Key.ToString()!);
 
         var observers = storage.GetEventStore(observerKey.EventStore).GetNamespace(observerKey.Namespace).Observers;
-        if (!await observers.Save(actualGrainState.State!, observerKey.EventSequenceId))
+        var result = await observers.Save(actualGrainState.State!, observerKey.EventSequenceId, ObserverStateRevision.FromETag(grainState.ETag));
+        if (result.Outcome == ObserverStateSaveOutcome.OwnedByAnotherSequence)
         {
             var stored = await observers.Get(observerKey.ObserverId);
-            throw new ObserverKeyDoesNotMatchDefinition(observerKey, stored.Owner ?? Concepts.EventSequences.EventSequenceId.Unspecified);
+            throw new ObserverKeyDoesNotMatchDefinition(observerKey, stored.Owner ?? EventSequenceId.Unspecified);
         }
 
+        if (result.Outcome == ObserverStateSaveOutcome.RevisionConflict)
+        {
+            throw new InconsistentStateException(
+                $"Observer state for '{observerKey}' changed since it was read",
+                await ReadStoredETag(observers, observerKey.ObserverId),
+                grainState.ETag);
+        }
+
+        actualGrainState.ETag = result.Revision!.ToETag();
+        actualGrainState.RecordExists = true;
         _metrics?.RecordSave();
     }
 
-    /// <summary>
-    /// Gets whether the stored state is an actual record, rather than the empty state the storage reports
-    /// when no record exists.
-    /// </summary>
-    /// <param name="state">The state as reported by the storage.</param>
-    /// <returns>True when the state carries anything a stored record carries; false when it is empty.</returns>
-    /// <remarks>
-    /// <see cref="ObserverState.Empty"/> is a per-access factory and the record's synthesized equality compares
-    /// the partition sets by reference, so emptiness is recognized field by field rather than by equality
-    /// against a fresh empty state.
-    /// </remarks>
-    static bool IsStoredRecord(ObserverState state) =>
-        state.Identifier != ObserverId.Unspecified
-        || state.LastHandledEventSequenceNumber.IsActualValue
-        || state.RunningState != ObserverRunningState.Unknown
-        || state.FailedPartitionCount != FailedPartitionCount.Zero
-        || state.IsReplaying
-        || state.SubscribesToAllEvents
-        || state.ReplayingPartitions.Count > 0
-        || state.CatchingUpPartitions.Count > 0
-        || state.InFlightPartitions.Count > 0;
+    static async Task<string?> ReadStoredETag(IObserverStateStorage observers, ObserverId observerId)
+    {
+        try
+        {
+            return (await observers.GetVersioned(observerId)).Revision.ToETag();
+        }
+        catch (Exception)
+        {
+            // The ETag is diagnostic only. The conflict must not be masked by a read failure.
+            return null;
+        }
+    }
 }

@@ -12,6 +12,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using Cratis.Chronicle.Storage.MongoDB.Specs;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -73,7 +74,8 @@ public class when_a_store_lists_both_casings_of_a_namespace(MongoDBFixture fixtu
                 LastHandledEventSequenceNumber = 41UL,
                 RunningState = ObserverRunningState.Active
             },
-            EventSequenceId.Outbox);
+            EventSequenceId.Outbox,
+            ObserverStateRevision.Absent);
         await canonical.GetEventSequence(EventSequenceId.Outbox).SaveState(new KernelSequenceState
         {
             SequenceNumber = 42UL,

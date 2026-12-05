@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Observation;
+
 namespace Cratis.Chronicle.Observation.for_Observer.when_ownership_moves;
 
 public class and_only_the_state_stamp_is_stale : given.a_live_observer_with_guarded_state
@@ -9,7 +11,7 @@ public class and_only_the_state_stamp_is_stale : given.a_live_observer_with_guar
 
     async Task Establish()
     {
-        await _alreadyStamped.Save(new() { Identifier = _observerId }, _observerKey.EventSequenceId);
+        await _alreadyStamped.Save(new() { Identifier = _observerId }, _observerKey.EventSequenceId, ObserverStateRevision.Absent);
         var otherNamespace = Substitute.For<Storage.IEventStoreNamespaceStorage>();
         otherNamespace.Observers.Returns(_alreadyStamped);
         _eventStoreStorage.GetNamespace("already-stamped").Returns(otherNamespace);

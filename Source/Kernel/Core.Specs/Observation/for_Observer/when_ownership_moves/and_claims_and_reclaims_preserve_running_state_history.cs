@@ -17,7 +17,7 @@ public class and_claims_and_reclaims_preserve_running_state_history : given.a_li
     {
         foreach (var timestamp in new DateTimeOffset?[] { _entryTime, null })
         {
-            await _guarded.Save(_stateStorage.State, _observerKey.EventSequenceId);
+            await _guarded.Save(_stateStorage.State, _observerKey.EventSequenceId, (await _guarded.GetVersioned(_stateStorage.State.Identifier)).Revision);
             await _guarded.SaveRunningStateChangedAt(_observerId, timestamp, _observerKey.EventSequenceId);
             await _guarded.ClaimOwnership(_observerId, "another-sequence");
             _claimed.Add((await _guarded.Get(_observerId), await _guarded.GetRunningStateChangedAt(_observerId)));

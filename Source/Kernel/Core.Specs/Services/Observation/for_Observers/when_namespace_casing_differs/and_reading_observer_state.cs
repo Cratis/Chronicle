@@ -106,7 +106,8 @@ public class and_reading_observer_state : for_Observers.given.a_case_sensitive_o
             .Subscribe(observers => remainingEmissions.Add(observers.ToArray()), () => remainingCompleted = true);
 
         await cancellation.CancelAsync();
-        await _canonicalStorage.Observers.Save(_state with { NextEventSequenceNumber = 43 }, EventSequenceId.Log);
+        var snapshot = await _canonicalStorage.Observers.GetVersioned(_state.Identifier);
+        await _canonicalStorage.Observers.Save(snapshot.State with { NextEventSequenceNumber = 43 }, EventSequenceId.Log, snapshot.Revision);
 
         cancelledCompleted.ShouldBeTrue();
         remainingCompleted.ShouldBeFalse();

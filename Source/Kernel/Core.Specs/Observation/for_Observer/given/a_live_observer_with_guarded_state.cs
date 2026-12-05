@@ -12,11 +12,12 @@ public class a_live_observer_with_guarded_state : an_observer
 {
     protected Storage.InMemory.Observation.ObserverStateStorage _guarded;
     protected ObserverDefinition _storedDefinition;
+    protected provider_backed_storage<ObserverState> _snapshotStorage;
 
     async Task Establish()
     {
         _guarded = new();
-        await _guarded.Save(_stateStorage.State with { Identifier = _observerId }, _observerKey.EventSequenceId);
+        await _guarded.Save(_stateStorage.State with { Identifier = _observerId }, _observerKey.EventSequenceId, ObserverStateRevision.Absent);
         await Crash();
         await _observer.SubscribeToAllEvents<NullObserverSubscriber>(ObserverType.Projection, SiloAddress.Zero);
     }
@@ -33,11 +34,11 @@ public class a_live_observer_with_guarded_state : an_observer
         _eventStoreNamespaceStorage.Observers.Returns(_guarded);
         var grainId = GrainId.Create("observer", _observerKey.ToString());
         var definitions = new provider_backed_storage<ObserverDefinition>(new ObserverDefinitionGrainStorageProvider(_storage, Substitute.For<IObserverDefinitionsCacheClient>()), grainId);
-        var state = new provider_backed_storage<ObserverState>(new ObserverStateGrainStorageProvider(_storage, Microsoft.Extensions.Logging.Abstractions.NullLogger<ObserverStateGrainStorageProvider>.Instance), grainId);
+        _snapshotStorage = new(new ObserverStateGrainStorageProvider(_storage, Microsoft.Extensions.Logging.Abstractions.NullLogger<ObserverStateGrainStorageProvider>.Instance), grainId);
         silo.Options.StorageFactory = type =>
         {
             if (type == typeof(ObserverDefinition)) return definitions;
-            if (type == typeof(ObserverState)) return state;
+            if (type == typeof(ObserverState)) return _snapshotStorage;
             return null!;
         };
     }

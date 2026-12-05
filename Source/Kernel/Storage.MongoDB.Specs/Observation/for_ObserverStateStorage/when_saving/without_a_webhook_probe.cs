@@ -1,5 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
+using Cratis.Chronicle.Storage.Observation;
 
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -38,7 +39,7 @@ public class without_a_webhook_probe : Specification
         _expected = _state.ToMongoDB().ToBsonDocument();
     }
 
-    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log);
+    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
 
     [Fact] void should_clear_the_webhook_probe() => ValueIn(_set, nameof(ObserverState.WebhookProbe)).IsBsonNull.ShouldBeTrue();
 

@@ -90,10 +90,10 @@ public class and_recording_save_causes : given.an_observer_with_a_page_subscribe
     [Fact]
     public async Task should_count_a_successful_save_even_if_the_continuation_is_invalidated()
     {
-        _eventStoreNamespaceStorage.Observers.Save(Arg.Any<ObserverState>(), Arg.Any<EventSequenceId>()).Returns(_ =>
+        _eventStoreNamespaceStorage.Observers.Save(Arg.Any<ObserverState>(), Arg.Any<EventSequenceId>(), Arg.Any<ObserverStateRevision>()).Returns(_ =>
         {
             _observer.Dispose();
-            return true;
+            return ObserverStateSaveResult.Saved(ObserverStateRevision.New());
         });
         await _measurements.Capture(() => _observer.SetHandledStats(10UL));
 

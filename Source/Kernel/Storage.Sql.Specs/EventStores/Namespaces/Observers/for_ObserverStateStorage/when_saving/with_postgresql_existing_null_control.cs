@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Storage.Sql.Sinks;
 
 using KernelObserverState = Cratis.Chronicle.Storage.Observation.ObserverState;
@@ -23,12 +24,12 @@ public class with_postgresql_existing_null_control(PostgreSqlFixture fixture) : 
         database.Namespace(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>())
             .Returns(_ => Task.FromResult(new DbContextScope<NamespaceDbContext>(CreateContext(), () => { })));
         _storage = new(EventStoreName.System, EventStoreNamespaceName.Default, database);
-        await _storage.Save(new() { Identifier = "observer", NextEventSequenceNumber = new(10), LastHandledEventSequenceNumber = new(9), TailEventSequenceNumber = new(20) }, Concepts.EventSequences.EventSequenceId.Log);
+        await _storage.Save(new() { Identifier = "observer", NextEventSequenceNumber = new(10), LastHandledEventSequenceNumber = new(9), TailEventSequenceNumber = new(20) }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
     }
 
     async Task Because()
     {
-        await _storage.Save(new() { Identifier = "observer", NextEventSequenceNumber = new(123), LastHandledEventSequenceNumber = new(122), TailEventSequenceNumber = new(200) }, Concepts.EventSequences.EventSequenceId.Log);
+        await _storage.Save(new() { Identifier = "observer", NextEventSequenceNumber = new(123), LastHandledEventSequenceNumber = new(122), TailEventSequenceNumber = new(200) }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
         _saved = await _storage.Get("observer");
     }
 

@@ -25,6 +25,12 @@ public class ObserverState
     public string? Owner { get; set; }
 
     /// <summary>
+    /// Gets or sets the opaque revision of this snapshot, absent on legacy rows.
+    /// </summary>
+    [ConcurrencyCheck]
+    public Guid? Revision { get; set; }
+
+    /// <summary>
     /// Gets or sets the serialized shadow partition claims, absent on legacy rows.
     /// </summary>
     public string? PartitionClaims { get; set; }

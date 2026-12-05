@@ -12,6 +12,7 @@ public class a_real_observer_state_storage(ReplicaSetMongoDBFixture fixture) : S
     string _databaseName;
 
     protected ObserverStateStorage _storage;
+    protected IMongoCollection<ObserverState> _collection;
 
     void Establish()
     {
@@ -19,7 +20,8 @@ public class a_real_observer_state_storage(ReplicaSetMongoDBFixture fixture) : S
         _databaseName = MongoDBSpecDatabaseNames.New();
         var database = _client.GetDatabase(_databaseName);
         var namespaceDatabase = Substitute.For<IEventStoreNamespaceDatabase>();
-        namespaceDatabase.GetObserverStateCollection().Returns(database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers));
+        _collection = database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers);
+        namespaceDatabase.GetObserverStateCollection().Returns(_collection);
         _storage = new(namespaceDatabase);
     }
 

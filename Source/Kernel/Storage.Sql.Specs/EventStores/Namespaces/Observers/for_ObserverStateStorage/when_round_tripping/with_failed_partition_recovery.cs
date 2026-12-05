@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 using KernelFailedPartition = Cratis.Chronicle.Concepts.Observation.FailedPartition;
 
@@ -36,7 +37,7 @@ public class with_failed_partition_recovery : given.an_observer_state_storage
 
     async Task Because()
     {
-        await _storage.Save(new() { Identifier = "observer", FailedPartitions = [_partition] }, Concepts.EventSequences.EventSequenceId.Log);
+        await _storage.Save(new() { Identifier = "observer", FailedPartitions = [_partition] }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
         _restored = (await _storage.Get("observer")).FailedPartitions.Single();
     }
 

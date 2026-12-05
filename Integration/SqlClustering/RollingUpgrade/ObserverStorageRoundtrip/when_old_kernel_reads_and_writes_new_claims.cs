@@ -31,6 +31,8 @@ public class when_old_kernel_reads_and_writes_new_claims : Specification
     string _connectionString;
     string _identifier;
     bool _oldWriterUpdated;
+    ObserverStateRevision _seededRevision;
+    ObserverStateRevision _loadedRevision;
 
     async Task Establish()
     {
@@ -54,13 +56,13 @@ public class when_old_kernel_reads_and_writes_new_claims : Specification
             .Returns(_ => Task.FromResult(new DbContextScope<NamespaceDbContext>(new NamespaceDbContext(_options), static () => { })));
         _storage = new("old-kernel-store", "old-kernel-namespace", database);
         _before = await _storage.Get(_identifier);
-        await _storage.Save(_before with
+        _seededRevision = (await _storage.Save(_before with
         {
             PartitionClaims = [new("shadow-partition", ClaimHolderKind.PartitionCatchUp, new(Guid.NewGuid()), new(3), 42, [])],
             ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, new(Guid.NewGuid()), new(7), 50, []),
             OwnershipRevision = new(7)
         },
-        new(selected.Owner));
+        new(selected.Owner), ObserverStateRevision.Unversioned)).Revision!;
         _rowBefore = await Row();
         await ReleasedObserverDatabase.WitnessUpdates(_connectionString);
     }
@@ -70,10 +72,14 @@ public class when_old_kernel_reads_and_writes_new_claims : Specification
         await _fixture.RestartKernel();
         _oldWriterUpdated = await ReleasedObserverDatabase.WasUpdated(_connectionString, _identifier);
         await _fixture.StopKernel();
-        _after = await _storage.Get(_identifier);
+        var versioned = await _storage.GetVersioned(_identifier);
+        _after = versioned.State;
+        _loadedRevision = versioned.Revision;
         _rowAfter = await Row();
     }
 
+    [Fact] void should_preserve_the_raw_snapshot_revision() => _rowAfter.Revision.ShouldEqual(_rowBefore.Revision);
+    [Fact] void should_preserve_the_snapshot_revision() => _loadedRevision.ShouldEqual(_seededRevision);
     [Fact] void should_require_an_actual_old_writer_update() => _oldWriterUpdated.ShouldBeTrue();
     [Fact] void should_preserve_the_legacy_identity() => _after.Identifier.ShouldEqual(_before.Identifier);
     [Fact] void should_preserve_legacy_subscription_mode() => _after.SubscribesToAllEvents.ShouldEqual(_before.SubscribesToAllEvents);
