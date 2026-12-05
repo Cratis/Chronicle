@@ -99,7 +99,7 @@ public partial class Database
 #pragma warning restore CA2000
             try
             {
-                if (await floorStorage.Get() is { } floor)
+                if (await floorStorage.Get(cancellationToken) is { } floor)
                 {
                     result.Add(pair.Key, floor);
                 }
