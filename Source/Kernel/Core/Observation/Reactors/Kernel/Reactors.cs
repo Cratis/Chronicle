@@ -275,7 +275,7 @@ public class Reactors(
     /// <param name="information">The observer information.</param>
     /// <returns>True when no catch-up is in flight for the observer.</returns>
     async Task<bool> HasNoCatchUpInFlight(IObserver observer, ObserverInformationSnapshot information) =>
-        !information.State.CatchingUpPartitions.Any() &&
+        information.State.CatchingUpPartitions.Count == 0 &&
         !await observer.IsPreparingCatchup();
 
     Task<bool> IsOnAppendedEventsQueue(ObserverKey key) =>
