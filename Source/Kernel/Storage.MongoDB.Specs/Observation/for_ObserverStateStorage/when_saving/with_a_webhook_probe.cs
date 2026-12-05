@@ -39,7 +39,7 @@ public class with_a_webhook_probe : Specification
         _expected = _state.ToMongoDB().ToBsonDocument();
     }
 
-    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+    async Task Because() => (await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
     [Fact] void should_set_the_webhook_probe() => ValueIn(_set, nameof(ObserverState.WebhookProbe)).ShouldEqual(ValueIn(_expected, nameof(ObserverState.WebhookProbe)));
 

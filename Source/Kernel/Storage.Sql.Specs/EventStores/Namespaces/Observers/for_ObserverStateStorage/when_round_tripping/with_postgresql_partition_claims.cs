@@ -41,9 +41,9 @@ public class with_postgresql_partition_claims(PostgreSqlFixture fixture) : Speci
         database.Namespace(Arg.Any<Concepts.EventStoreName>(), Arg.Any<Concepts.EventStoreNamespaceName>())
             .Returns(_ => Task.FromResult(new DbContextScope<NamespaceDbContext>(new NamespaceDbContext(options), static () => { })));
         var storage = new ObserverStateStorage("event-store", "namespace", database);
-        await storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _saved = await storage.Get("observer");
-        await storage.Save(KernelObserverState.Empty with { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await storage.Save(KernelObserverState.Empty with { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _legacy = await storage.Get("legacy");
     }
 

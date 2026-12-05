@@ -21,7 +21,7 @@ public class with_postgresql_stale_control(PostgreSqlFixture fixture) : Specific
     NamespaceDbContext _delayedContext;
     ObserverTypeSetControl _control;
     KernelObserverState _saved;
-    Exception _error;
+    ObserverStateSaveResult _staleResult;
 
     async Task Establish()
     {
@@ -33,14 +33,14 @@ public class with_postgresql_stale_control(PostgreSqlFixture fixture) : Specific
             new("reactor-subscriber", ObserverFilters.None),
             new Dictionary<EventTypeId, ObserverTypeSetMember> { [_type] = new(new(5), new(42)) },
             []);
-        await _storage.Save(new() { Identifier = "observer", TypeSetControl = _control }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(new() { Identifier = "observer", TypeSetControl = _control }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
     }
 
     async Task Because()
     {
         var barrier = new given.ControlWriteBarrier();
         var delayedStorage = CreateStorage(barrier);
-        var oldSave = delayedStorage.Save(new() { Identifier = "observer", TypeSetControl = _control with { Revision = new(6) } }, Concepts.EventSequences.EventSequenceId.Log, (await delayedStorage.GetVersioned("observer")).Revision);
+        var oldSave = delayedStorage.Save(new() { Identifier = "observer", TypeSetControl = _control with { Revision = new(6) } }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
         try
         {
             await barrier.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -49,20 +49,20 @@ public class with_postgresql_stale_control(PostgreSqlFixture fixture) : Specific
                 Revision = new(7),
                 Members = new Dictionary<EventTypeId, ObserverTypeSetMember> { [_type] = new(new(7), new(123)) }
             };
-            await _storage.Save(new() { Identifier = "observer", TypeSetControl = current }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
+            (await _storage.Save(new() { Identifier = "observer", TypeSetControl = current }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         }
         finally
         {
             barrier.Continue.TrySetResult();
         }
 
-        _error = await Catch.Exception(() => oldSave);
-        await _storage.Save(new() { Identifier = "observer", TypeSetControl = _control, NextEventSequenceNumber = new(456) }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
+        _staleResult = await oldSave;
+        (await _storage.Save(new() { Identifier = "observer", TypeSetControl = _control, NextEventSequenceNumber = new(456) }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _saved = await _storage.Get("observer");
     }
 
     [Fact] void should_dispose_the_delayed_context_after_the_failed_save() => Catch.Exception(() => _ = _delayedContext.Model).ShouldBeOfExactType<ObjectDisposedException>();
-    [Fact] void should_fail_the_in_flight_snapshot() => _error.ShouldBeOfExactType<DbUpdateConcurrencyException>();
+    [Fact] void should_fail_the_in_flight_snapshot() => _staleResult.ShouldEqual(ObserverStateSaveResult.Conflict);
     [Fact] void should_preserve_the_newer_control() => _saved.TypeSetControl.Revision.Value.ShouldEqual(7);
     [Fact] void should_preserve_the_rejoined_incarnation() => _saved.TypeSetControl.Members[_type].Incarnation.Value.ShouldEqual(7);
     [Fact] void should_preserve_the_new_join_fence() => _saved.TypeSetControl.Members[_type].JoinFence.Value.ShouldEqual(123UL);
@@ -72,7 +72,7 @@ public class with_postgresql_stale_control(PostgreSqlFixture fixture) : Specific
     {
         var database = Substitute.For<IDatabase>();
         database.Namespace(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>())
-            .Returns(_ => Task.FromResult(new DbContextScope<NamespaceDbContext>(CreateContext(barrier), () => { })));
+            .Returns(_ => Task.FromResult(new DbContextScope<NamespaceDbContext>(CreateContext(_delayedContext is null ? barrier : null), static () => { })));
         return new(EventStoreName.System, EventStoreNamespaceName.Default, database);
     }
 

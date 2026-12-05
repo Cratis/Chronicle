@@ -29,7 +29,7 @@ public class without_postgresql_incoming_control(PostgreSqlFixture fixture) : Sp
 
     async Task Because()
     {
-        await _storage.Save(new() { Identifier = "observer", NextEventSequenceNumber = new(123) }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(new() { Identifier = "observer", NextEventSequenceNumber = new(123) }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await using var context = CreateContext();
         _saved = await context.Observers.SingleAsync();
     }

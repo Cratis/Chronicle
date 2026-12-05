@@ -66,7 +66,7 @@ public class when_a_store_lists_both_casings_of_a_namespace(MongoDBFixture fixtu
         await _store.Namespaces.Create("cratis", DateTimeOffset.UtcNow.AddDays(-1));
         await _store.Namespaces.Create("Cratis", DateTimeOffset.UtcNow);
         var canonical = _store.GetNamespace("Cratis");
-        await canonical.Observers.Save(
+        (await canonical.Observers.Save(
             new KernelObserverState
             {
                 Identifier = "Studio->Lobby",
@@ -75,7 +75,7 @@ public class when_a_store_lists_both_casings_of_a_namespace(MongoDBFixture fixtu
                 RunningState = ObserverRunningState.Active
             },
             EventSequenceId.Outbox,
-            ObserverStateRevision.Absent);
+            ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await canonical.GetEventSequence(EventSequenceId.Outbox).SaveState(new KernelSequenceState
         {
             SequenceNumber = 42UL,

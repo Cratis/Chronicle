@@ -26,7 +26,7 @@ public class and_losing_ownership_cannot_overwrite_running_state_history : given
         _afterChangedAt = await _guarded.GetRunningStateChangedAt(_observerId);
     }
 
-    [Fact] void should_preserve_the_new_owners_entire_record() => _after.ShouldEqual(_claimed);
+    [Fact] void should_preserve_the_new_owners_entire_record() => AssertUnchangedSnapshot(_claimed, _after);
     [Fact] void should_not_stamp_disconnection_or_deactivation() => _afterChangedAt.ShouldEqual(_entryTime);
     [Fact] void should_not_replace_the_new_owners_running_state() => _after.RunningState.ShouldEqual(ObserverRunningState.Active);
 }

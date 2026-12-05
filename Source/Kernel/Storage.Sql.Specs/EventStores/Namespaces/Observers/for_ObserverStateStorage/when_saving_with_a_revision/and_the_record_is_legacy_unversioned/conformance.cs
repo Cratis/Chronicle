@@ -39,8 +39,8 @@ public abstract class conformance : Specification
         _stored = await _storage.GetVersioned("observer");
     }
 
-    [Fact] void should_read_a_null_revision_as_unversioned() => _legacy.Revision.ShouldEqual(ObserverStateRevision.Unversioned);
-    [Fact] void should_commit_the_first_save_with_a_new_revision() => _first.ShouldEqual(ObserverStateSaveResult.Saved(_stored.Revision));
-    [Fact] void should_reject_the_second_save() => _second.ShouldEqual(ObserverStateSaveResult.Conflict);
-    [Fact] void should_keep_the_first_position() => _stored.State.NextEventSequenceNumber.Value.ShouldEqual(42UL);
+    [Fact] public void should_read_a_null_revision_as_unversioned() => _legacy.Revision.ShouldEqual(ObserverStateRevision.Unversioned);
+    [Fact] public void should_commit_the_first_save_with_a_new_revision() => _first.ShouldEqual(ObserverStateSaveResult.Saved(_stored.Revision));
+    [Fact] public void should_reject_the_second_save() => _second.ShouldEqual(ObserverStateSaveResult.Conflict);
+    [Fact] public void should_keep_the_first_position() => _stored.State.NextEventSequenceNumber.Value.ShouldEqual(42UL);
 }

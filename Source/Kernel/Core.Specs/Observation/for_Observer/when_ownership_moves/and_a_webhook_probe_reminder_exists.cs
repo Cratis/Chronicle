@@ -27,6 +27,6 @@ public class and_a_webhook_probe_reminder_exists : given.a_live_observer_with_gu
 
     [Fact] void should_unregister_the_probe_reminder_once() => _silo.ReminderRegistry.Mock.Verify(registry => registry.UnregisterReminder(It.IsAny<GrainId>(), _reminder), Times.Once);
     [Fact] async Task should_leave_the_probe_reminder_unregistered() => (await _observer.GetReminder(Observer.WebhookProbeReminderName)).ShouldBeNull();
-    [Fact] async Task should_not_write_the_new_owners_state() => (await _guarded.Get(_observerId)).ShouldEqual(_before);
+    [Fact] async Task should_not_write_the_new_owners_state() => AssertUnchangedSnapshot(_before, await _guarded.Get(_observerId));
     [Fact] void should_not_start_or_resume_jobs() => _jobsManager.ReceivedCalls().ShouldBeEmpty();
 }

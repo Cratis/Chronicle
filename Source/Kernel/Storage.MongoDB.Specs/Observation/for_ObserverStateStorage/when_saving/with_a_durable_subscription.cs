@@ -23,7 +23,7 @@ public class with_a_durable_subscription : given.an_observer_state_storage
         _expected = _state.ToMongoDB().ToBsonDocument()["durableSubscription"];
     }
 
-    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned);
+    async Task Because() => (await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
     [Fact] void should_set_the_durable_subscription() => _set["durableSubscription"].ShouldEqual(_expected);
     [Fact] void should_store_it_under_a_name_an_older_kernel_does_not_map() => _set.Names.Count(name => name.Equals("durableSubscription", StringComparison.Ordinal)).ShouldEqual(1);

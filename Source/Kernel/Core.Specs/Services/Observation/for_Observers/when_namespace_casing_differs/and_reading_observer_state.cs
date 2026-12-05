@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Contracts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 using Grpc.Core;
 using ProtoBuf.Grpc;
 
@@ -107,7 +108,7 @@ public class and_reading_observer_state : for_Observers.given.a_case_sensitive_o
 
         await cancellation.CancelAsync();
         var snapshot = await _canonicalStorage.Observers.GetVersioned(_state.Identifier);
-        await _canonicalStorage.Observers.Save(snapshot.State with { NextEventSequenceNumber = 43 }, EventSequenceId.Log, snapshot.Revision);
+        (await _canonicalStorage.Observers.Save(snapshot.State with { NextEventSequenceNumber = 43 }, EventSequenceId.Log, snapshot.Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
         cancelledCompleted.ShouldBeTrue();
         remainingCompleted.ShouldBeFalse();

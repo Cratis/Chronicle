@@ -11,7 +11,7 @@ public class and_only_the_state_stamp_is_stale : given.a_live_observer_with_guar
 
     async Task Establish()
     {
-        await _alreadyStamped.Save(new() { Identifier = _observerId }, _observerKey.EventSequenceId, ObserverStateRevision.Absent);
+        (await _alreadyStamped.Save(new() { Identifier = _observerId }, _observerKey.EventSequenceId, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         var otherNamespace = Substitute.For<Storage.IEventStoreNamespaceStorage>();
         otherNamespace.Observers.Returns(_alreadyStamped);
         _eventStoreStorage.GetNamespace("already-stamped").Returns(otherNamespace);

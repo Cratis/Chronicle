@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.MongoDB.EventSequences;
 using MongoDB.Driver;
 
@@ -22,6 +23,8 @@ public class a_real_observer_state_storage(ReplicaSetMongoDBFixture fixture) : S
         var namespaceDatabase = Substitute.For<IEventStoreNamespaceDatabase>();
         _collection = database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers);
         namespaceDatabase.GetObserverStateCollection().Returns(_collection);
+        namespaceDatabase.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions)
+            .Returns(database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions));
         _storage = new(namespaceDatabase);
     }
 

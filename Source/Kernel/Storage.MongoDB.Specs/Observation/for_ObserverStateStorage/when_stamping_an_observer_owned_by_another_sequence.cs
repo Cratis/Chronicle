@@ -21,7 +21,7 @@ public class when_stamping_an_observer_owned_by_another_sequence(ReplicaSetMongo
 
     async Task Establish()
     {
-        await _storage.Save(new() { Identifier = _observerId }, EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(new() { Identifier = _observerId }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await _storage.SaveLastSeenAt(_observerId, _seen, EventSequenceId.Log);
     }
 

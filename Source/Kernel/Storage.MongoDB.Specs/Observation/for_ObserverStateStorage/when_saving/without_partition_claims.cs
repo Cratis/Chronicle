@@ -31,7 +31,7 @@ public class without_partition_claims : Specification
         _storage = new(database);
     }
 
-    async Task Because() => await _storage.Save(KernelObserverState.Empty with { Identifier = "observer" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+    async Task Because() => (await _storage.Save(KernelObserverState.Empty with { Identifier = "observer" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
     [Fact] void should_write_null_partition_claims() => ValueIn(nameof(ObserverState.PartitionClaims)).ShouldEqual(BsonNull.Value);
     [Fact] void should_write_null_observer_wide_claim() => ValueIn(nameof(ObserverState.ObserverWideClaim)).ShouldEqual(BsonNull.Value);

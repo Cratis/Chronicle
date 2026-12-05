@@ -14,7 +14,7 @@ public class with_webhook_probe : given.an_observer_state_storage
 
     async Task Establish()
     {
-        await _storage.Save(new() { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(new() { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
     }
 
     async Task Because()
@@ -35,7 +35,7 @@ public class with_webhook_probe : given.an_observer_state_storage
                 PartitionCounts = [new("event-a", 7UL)]
             }
         };
-        await _storage.Save(_expected, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned(_expected.Identifier)).Revision);
+        (await _storage.Save(_expected, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned(_expected.Identifier)).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _restored = await _storage.Get("observer");
         _legacy = await _storage.Get("legacy");
     }

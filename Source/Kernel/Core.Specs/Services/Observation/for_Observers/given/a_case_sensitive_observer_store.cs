@@ -42,7 +42,7 @@ public class a_case_sensitive_observer_store : for_QueryExecutor.given.a_routed_
         _definition = new("observer", [_eventType], EventSequenceId.Log, ObserverType.Reactor, ObserverOwner.Client, true);
         _state = ObserverState.Empty with { Identifier = "observer", NextEventSequenceNumber = 42 };
         await _storage.GetEventStore("store").Observers.Save(_definition);
-        await _canonicalStorage.Observers.Save(_state, EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _canonicalStorage.Observers.Save(_state, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await _canonicalStorage.Observers.SaveRunningStateChangedAt("observer", _changedAt, EventSequenceId.Log);
 
         _grains = Substitute.For<IGrainFactory>();

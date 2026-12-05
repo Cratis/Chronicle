@@ -17,8 +17,8 @@ public class when_renaming_observers_onto_an_existing_observer : given.a_cold_st
     async Task Establish()
     {
         _storage = new(Store, Namespace, _database);
-        await _storage.Save(new() { Identifier = "original", NextEventSequenceNumber = new(42) }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
-        await _storage.Save(new() { Identifier = "target", NextEventSequenceNumber = new(7) }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(new() { Identifier = "original", NextEventSequenceNumber = new(42) }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
+        (await _storage.Save(new() { Identifier = "target", NextEventSequenceNumber = new(7) }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
     }
 
     async Task Because()

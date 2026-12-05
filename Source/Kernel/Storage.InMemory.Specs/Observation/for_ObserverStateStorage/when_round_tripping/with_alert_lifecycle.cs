@@ -28,7 +28,7 @@ public class with_alert_lifecycle : Specification
 
     async Task Because()
     {
-        await _storage.Save(_original, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(_original, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
         // Replacing the local record must not mutate durable metadata through a shared mutable child object.
         var changed = _original with { AlertRevision = 99, QuarantineEpisodeId = null };

@@ -24,7 +24,7 @@ public class with_alert_lifecycle : given.an_observer_state_storage
 
     async Task Because()
     {
-        await _storage.Save(_original, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(_original, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _saved = await _storage.Get(_original.Identifier);
         await _storage.Rename(_original.Identifier, "renamed");
         _renamed = await _storage.Get("renamed");

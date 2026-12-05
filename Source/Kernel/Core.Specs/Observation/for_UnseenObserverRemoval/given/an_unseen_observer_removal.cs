@@ -136,7 +136,7 @@ public abstract class an_unseen_observer_removal : Specification
         var seen = new Dictionary<EventStoreNamespaceName, DateTimeOffset?> { [First] = lastSeenInFirst, [Second] = lastSeenInSecond };
         foreach (var @namespace in new EventStoreNamespaceName[] { First, Second })
         {
-            await _states[@namespace].Save(new KernelObserverState { Identifier = id, RunningState = runningState }, EventSequenceId.Log, ObserverStateRevision.Absent);
+            (await _states[@namespace].Save(new KernelObserverState { Identifier = id, RunningState = runningState }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
             if (seen[@namespace] is { } value)
             {
                 await _states[@namespace].SaveLastSeenAt(id, value, EventSequenceId.Log);

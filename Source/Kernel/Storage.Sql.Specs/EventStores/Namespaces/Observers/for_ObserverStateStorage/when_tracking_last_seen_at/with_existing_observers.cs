@@ -20,10 +20,10 @@ public class with_existing_observers : given.an_observer_state_storage
 
     async Task Establish()
     {
-        await _storage.Save(new KernelObserverState { Identifier = "seen" }, EventSequenceId.Log, ObserverStateRevision.Absent);
-        await _storage.Save(new KernelObserverState { Identifier = "never-seen" }, EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(new KernelObserverState { Identifier = "seen" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
+        (await _storage.Save(new KernelObserverState { Identifier = "never-seen" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await _storage.SaveLastSeenAt("seen", _seen, EventSequenceId.Log);
-        await _storage.Save(new KernelObserverState { Identifier = "to-rename" }, EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(new KernelObserverState { Identifier = "to-rename" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await _storage.SaveLastSeenAt("to-rename", _seen, EventSequenceId.Log);
     }
 
@@ -34,7 +34,7 @@ public class with_existing_observers : given.an_observer_state_storage
         _second = await _storage.GetLastSeenAt(["seen", "never-seen"], _started.AddDays(3));
 
         // A save of the observer's own state must not clear the side field.
-        await _storage.Save(new KernelObserverState { Identifier = "seen", RunningState = ObserverRunningState.Active }, EventSequenceId.Log, (await _storage.GetVersioned("seen")).Revision);
+        (await _storage.Save(new KernelObserverState { Identifier = "seen", RunningState = ObserverRunningState.Active }, EventSequenceId.Log, (await _storage.GetVersioned("seen")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await _storage.Rename("to-rename", "renamed");
         _renamed = await _storage.GetLastSeenAt(["renamed"], _started);
     }

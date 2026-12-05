@@ -18,20 +18,20 @@ public class with_delivery_fences : given.an_observer_state_storage
 
     async Task Because()
     {
-        await _storage.Save(
+        (await _storage.Save(
             new()
             {
                 Identifier = "observer",
                 DeliveryFences = [new("partition", _releaseBy, [_target]), new("conservative", _releaseBy, [])]
             },
             Concepts.EventSequences.EventSequenceId.Log,
-            ObserverStateRevision.Absent);
+            ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _saved = await _storage.Get("observer");
         await _storage.Rename("observer", "renamed");
         _renamed = await _storage.Get("renamed");
-        await _storage.Save(_renamed with { DeliveryFences = [] }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned(_renamed.Identifier)).Revision);
+        (await _storage.Save(_renamed with { DeliveryFences = [] }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned(_renamed.Identifier)).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _released = await _storage.Get("renamed");
-        await _storage.Save(new() { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+        (await _storage.Save(new() { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _legacy = await _storage.Get("legacy");
     }
 

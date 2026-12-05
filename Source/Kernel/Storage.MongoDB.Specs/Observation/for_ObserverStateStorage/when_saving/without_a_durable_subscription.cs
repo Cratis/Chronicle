@@ -8,7 +8,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Observation.for_ObserverStateStorage.
 
 public class without_a_durable_subscription : given.an_observer_state_storage
 {
-    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned);
+    async Task Because() => (await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
     [Fact] void should_clear_the_stored_subscription() => _set["durableSubscription"].ShouldEqual(BsonNull.Value);
 }

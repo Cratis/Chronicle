@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.Observation;
@@ -14,10 +16,13 @@ public class a_live_observer_with_guarded_state : an_observer
     protected ObserverDefinition _storedDefinition;
     protected provider_backed_storage<ObserverState> _snapshotStorage;
 
+    protected static void AssertUnchangedSnapshot(ObserverState before, ObserverState after) =>
+        JsonNode.DeepEquals(JsonSerializer.SerializeToNode(before), JsonSerializer.SerializeToNode(after)).ShouldBeTrue();
+
     async Task Establish()
     {
         _guarded = new();
-        await _guarded.Save(_stateStorage.State with { Identifier = _observerId }, _observerKey.EventSequenceId, ObserverStateRevision.Absent);
+        (await _guarded.Save(_stateStorage.State with { Identifier = _observerId }, _observerKey.EventSequenceId, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await Crash();
         await _observer.SubscribeToAllEvents<NullObserverSubscriber>(ObserverType.Projection, SiloAddress.Zero);
     }

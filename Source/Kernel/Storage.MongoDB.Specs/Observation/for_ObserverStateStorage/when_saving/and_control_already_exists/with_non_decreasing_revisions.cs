@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Observation.for_ObserverStateStorage.when_saving.and_control_already_exists;
 
@@ -14,9 +15,9 @@ public class with_non_decreasing_revisions(MongoDBFixture fixture) : given.a_per
     async Task Because()
     {
         var updated = _control with { Registrations = [new("$replacement", null, [], EventGenerationDelivery.Pinned)] };
-        await _storage.Save(new() { Identifier = "observer", TypeSetControl = updated }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
+        (await _storage.Save(new() { Identifier = "observer", TypeSetControl = updated }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _sameRevision = await _storage.Get("observer");
-        await _storage.Save(new() { Identifier = "observer", TypeSetControl = updated with { Revision = new(8) } }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
+        (await _storage.Save(new() { Identifier = "observer", TypeSetControl = updated with { Revision = new(8) } }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _saved = await _storage.Get("observer");
     }
 

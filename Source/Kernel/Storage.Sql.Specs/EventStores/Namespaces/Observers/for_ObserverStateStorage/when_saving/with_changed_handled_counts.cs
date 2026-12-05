@@ -12,11 +12,11 @@ public class with_changed_handled_counts : given.an_observer_state_storage
 {
     KernelObserverState _saved;
 
-    async Task Establish() => await _storage.Save(new() { Identifier = "observer", HandledEventCount = 7, HandledEventCountPerEventType = new Dictionary<EventTypeId, EventCount> { ["event-a"] = 4, ["event-b"] = 3 } }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent);
+    async Task Establish() => (await _storage.Save(new() { Identifier = "observer", HandledEventCount = 7, HandledEventCountPerEventType = new Dictionary<EventTypeId, EventCount> { ["event-a"] = 4, ["event-b"] = 3 } }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
     async Task Because()
     {
-        await _storage.Save(new() { Identifier = "observer", HandledEventCount = 9, HandledEventCountPerEventType = new Dictionary<EventTypeId, EventCount> { ["event-a"] = 9 } }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
+        (await _storage.Save(new() { Identifier = "observer", HandledEventCount = 9, HandledEventCountPerEventType = new Dictionary<EventTypeId, EventCount> { ["event-a"] = 9 } }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _saved = await _storage.Get("observer");
     }
 

@@ -8,6 +8,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.Observation.for_ObserverStateStorage.
 
 public class without_control : given.an_observer_state_storage
 {
+    ObserverStateRevision _revision;
+
     async Task Establish()
     {
         _state = _state with
@@ -18,11 +20,13 @@ public class without_control : given.an_observer_state_storage
                 new Dictionary<EventTypeId, ObserverTypeSetMember> { [new("event-a")] = new(new(3), new(42)) },
                 [])
         };
-        await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
+        var result = await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned);
+        result.Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
+        _revision = result.Revision!;
         _state = _state with { TypeSetControl = null };
     }
 
-    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision);
+    async Task Because() => (await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, _revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
     [Fact] void should_not_replace_the_existing_control() => _set.Contains("typeSetControl").ShouldBeFalse();
     [Fact] void should_not_remove_the_existing_control() => _update.Names.ShouldEqual(["$set"]);
