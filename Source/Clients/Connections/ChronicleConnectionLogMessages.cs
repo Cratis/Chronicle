@@ -34,6 +34,9 @@ internal static partial class ChronicleConnectionLogMessages
     [LoggerMessage(LogLevel.Warning, "The keep-alive stream from Chronicle server {Server} ended, reconnecting")]
     internal static partial void KeepAliveStreamEnded(this ILogger<ChronicleConnection> logger, string server);
 
+    [LoggerMessage(LogLevel.Warning, "Could not answer a keep-alive from Chronicle")]
+    internal static partial void KeepAliveAnswerFailed(this ILogger<ChronicleConnection> logger, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "Chronicle reports that it is {Status}: calls to it may be slow or time out until it recovers")]
     internal static partial void KernelIsBusy(this ILogger<ChronicleConnection> logger, KernelStatus status);
 
@@ -78,4 +81,10 @@ internal static partial class ChronicleConnectionLogMessages
 
     [LoggerMessage(LogLevel.Information, "Chronicle session reset held back for connection {ConnectionId}: {Reason}; waiting {Remaining}")]
     internal static partial void SessionResetHeldBack(this ILogger<ChronicleConnection> logger, ConnectionId connectionId, string reason, TimeSpan remaining);
+
+    [LoggerMessage(LogLevel.Information, "Chronicle server {Server} refused the handshake ({Status}); refreshing the access token before the next attempt")]
+    internal static partial void RefreshingTokenAfterRefusedHandshake(this ILogger<ChronicleConnection> logger, string server, string status);
+
+    [LoggerMessage(LogLevel.Warning, "Could not refresh the access token after a refused handshake: {Reason}")]
+    internal static partial void TokenRefreshAfterRefusedHandshakeFailed(this ILogger<ChronicleConnection> logger, string reason);
 }

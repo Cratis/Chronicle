@@ -29,6 +29,11 @@ internal sealed class StorePreparationGate(Action<Exception>? preparationFailed 
     }
 
     /// <summary>
+    /// Gets the revision whose registration lease is held by this execution.
+    /// </summary>
+    internal object? RegisteringRevision => _ownership.Value?.Revision;
+
+    /// <summary>
     /// Refuses callback reentry before callers can join a task that needs them to return.
     /// </summary>
     /// <exception cref="ArtifactPreparationReentered">The execution owns unfinished local work or the shared lease.</exception>

@@ -1045,18 +1045,13 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
                     // The kernel lost this client's registration. Retrying the same stream with the same connection id
                     // can never work, so reconnect the whole client, which re-registers every reactor.
-                    if (errorKind == KernelConnectionErrorKind.SessionLost)
+                    if (errorKind is KernelConnectionErrorKind.SessionLost or KernelConnectionErrorKind.ConnectionRefused)
                     {
                         _logger.ReactorStreamLostConnection(handler.Id, ex);
                         messages.Dispose();
                         _ = scheduler.DrainAndDispose();
                         _eventStore.Connection.ReportSessionLost(connectionId);
                         return;
-                    }
-
-                    if (errorKind == KernelConnectionErrorKind.ConnectionRefused)
-                    {
-                        _eventStore.Connection.ReportRefusal(connectionId);
                     }
 
                     var streamFailed = new ReactorObservationStreamFailed(handler.Id, ex);
