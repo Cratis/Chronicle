@@ -23,6 +23,8 @@ namespace Cratis.Chronicle.Storage.Sql.Connections;
 /// <param name="resolution">The <see cref="IStorageConnectionResolution"/>.</param>
 internal sealed class SqlConnectionResolution(Configuration.Storage storage, IStorageConnectionResolution resolution) : IDisposable
 {
+    readonly InFlightConnectionResolution<(DatabaseIdentity Identity, ConnectionPurpose Purpose)> _pending = new();
+
     /// <summary>
     /// Gets native PostgreSQL authentication, when enabled.
     /// </summary>
@@ -94,7 +96,9 @@ internal sealed class SqlConnectionResolution(Configuration.Storage storage, ISt
     internal Task<ResolvedConnection> Resolve(DatabaseIdentity identity, ConnectionPurpose purpose)
     {
         var (kind, eventStore, @namespace) = Scope(identity);
-        return resolution.Resolve(purpose, kind, eventStore, @namespace);
+        return IsConfigured
+            ? _pending.Resolve((identity, purpose), () => resolution.Resolve(purpose, kind, eventStore, @namespace))
+            : resolution.Resolve(purpose, kind, eventStore, @namespace);
     }
 
     /// <summary>

@@ -142,6 +142,9 @@ public partial class Database
         return builder.Options;
     }
 
+    static SchemaNotCurrent MissingDatabaseBinding(DatabaseIdentity identity) =>
+        new(identity.LogicalName(string.Empty), identity.ToString(), ["database binding missing"]);
+
     /// <summary>
     /// Resolve where a database is and how to connect to it for a purpose.
     /// </summary>
@@ -159,7 +162,7 @@ public partial class Database
     {
         if (identity.Kind == DatabaseKind.Cluster)
         {
-            return ClusterTarget(purpose);
+            return await ClusterTargetAsync(purpose);
         }
 
         var resolved = await _resolution.Resolve(identity, purpose);
@@ -196,20 +199,21 @@ public partial class Database
         OptionsFor(_jobsOptions, $"jobs:{identity.EventStore}:{identity.Namespace}", target);
 
     Task<string> KnownJobsConnectionString(DatabaseIdentity identity) => Task.FromResult(VerifySchema
-        ? KnownConnectionString(identity)
-        : _databaseNames.Known(identity, () => new ClusterDbContext(BuildOptions<ClusterDbContext>(ClusterTarget(ConnectionPurpose.Runtime)))));
+        ? KnownVerifiedConnectionString(identity)
+        : _databaseNames.Known(identity, () => OpenUnmigratedCluster(ConnectionPurpose.Runtime)));
 
-    Task<string> KnownJobsConnectionStringAsync(DatabaseIdentity identity) => _databaseNames.KnownAsync(identity, async () =>
-    {
-        var resolved = await _resolution.Resolve(DatabaseIdentity.Cluster, ConnectionPurpose.Runtime);
-        var target = TargetFor(DatabaseIdentity.Cluster, ConnectionPurpose.Runtime, options.Value.Storage.ConnectionDetails, resolved);
-        return new ClusterDbContext(BuildOptions<ClusterDbContext>(target));
-    });
+    Task<string> KnownJobsConnectionStringAsync(DatabaseIdentity identity) =>
+        _databaseNames.KnownAsync(identity, () => OpenUnmigratedClusterAsync(ConnectionPurpose.Runtime));
 
-    SqlTarget ClusterTarget(ConnectionPurpose purpose)
+    ClusterDbContext OpenUnmigratedCluster(ConnectionPurpose purpose) =>
+        new(BuildOptions<ClusterDbContext>(ClusterTargetAsync(purpose).GetAwaiter().GetResult()));
+
+    async Task<ClusterDbContext> OpenUnmigratedClusterAsync(ConnectionPurpose purpose) =>
+        new(BuildOptions<ClusterDbContext>(await ClusterTargetAsync(purpose)));
+
+    async Task<SqlTarget> ClusterTargetAsync(ConnectionPurpose purpose)
     {
-        // Also used where the resolution cannot be awaited. It is cached, so this only waits when it is not.
-        var resolved = _resolution.Resolve(DatabaseIdentity.Cluster, purpose).GetAwaiter().GetResult();
+        var resolved = await _resolution.Resolve(DatabaseIdentity.Cluster, purpose).ConfigureAwait(false);
         return TargetFor(DatabaseIdentity.Cluster, purpose, options.Value.Storage.ConnectionDetails, resolved);
     }
 
@@ -303,7 +307,7 @@ public partial class Database
     {
         if (UsesBindings && (VerifySchema || readOnly))
         {
-            return Task.FromResult(KnownConnectionString(identity));
+            return KnownConnectionStringAsync(identity);
         }
 
         if (!UsesBindings)
@@ -319,15 +323,27 @@ public partial class Database
             serviceProvider.GetService<ILogger<DatabaseNameResolver>>() ?? NullLogger<DatabaseNameResolver>.Instance);
     }
 
-    string KnownConnectionString(DatabaseIdentity identity)
+    string KnownVerifiedConnectionString(DatabaseIdentity identity)
     {
         try
         {
-            return _databaseNames.Known(identity, () => new ClusterDbContext(BuildOptions<ClusterDbContext>(ClusterTarget(ConnectionPurpose.Schema))));
+            return _databaseNames.Known(identity, () => OpenUnmigratedCluster(ConnectionPurpose.Schema));
         }
         catch (DatabaseNameBindingFailure)
         {
-            throw new SchemaNotCurrent(identity.LogicalName(string.Empty), identity.ToString(), ["database binding missing"]);
+            throw MissingDatabaseBinding(identity);
+        }
+    }
+
+    async Task<string> KnownConnectionStringAsync(DatabaseIdentity identity)
+    {
+        try
+        {
+            return await _databaseNames.KnownAsync(identity, () => OpenUnmigratedClusterAsync(ConnectionPurpose.Schema));
+        }
+        catch (DatabaseNameBindingFailure)
+        {
+            throw MissingDatabaseBinding(identity);
         }
     }
 

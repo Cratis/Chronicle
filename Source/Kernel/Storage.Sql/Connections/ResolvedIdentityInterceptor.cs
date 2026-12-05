@@ -21,7 +21,11 @@ namespace Cratis.Chronicle.Storage.Sql.Connections;
 /// <param name="request">The <see cref="ConnectionRequest"/> the connection is for.</param>
 internal sealed class ResolvedIdentityInterceptor(ICachingConnectionResolver resolver, ConnectionRequest request) : DbConnectionInterceptor
 {
+    static readonly ConditionalWeakTable<ICachingConnectionResolver, InFlightConnectionResolution<string>> _pendingByResolver = [];
+
     readonly ConditionalWeakTable<DbConnection, string> _configured = [];
+    readonly InFlightConnectionResolution<string> _pending = _pendingByResolver.GetValue(resolver, static _ => new());
+    readonly string _key = request.ToKey();
 
     /// <summary>
     /// Gets the request the connections are resolved for.
@@ -31,9 +35,8 @@ internal sealed class ResolvedIdentityInterceptor(ICachingConnectionResolver res
     /// <inheritdoc/>
     public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)
     {
-        // EF Core opens synchronously here, so the resolution is waited for. It is cached, so this only waits when the
-        // cache is empty or expired.
-        Apply(connection, resolver.Resolve(request).GetAwaiter().GetResult());
+        // EF Core opens synchronously here. Concurrent opens share a pending resolution for this request.
+        Apply(connection, _pending.Resolve(_key, () => resolver.Resolve(request)).GetAwaiter().GetResult());
         return result;
     }
 
@@ -73,6 +76,7 @@ internal sealed class ResolvedIdentityInterceptor(ICachingConnectionResolver res
         if (ConnectionResolutionInterceptor.IsAuthenticationFailure(exception))
         {
             resolver.Invalidate(request);
+            _pending.Invalidate(_key);
         }
     }
 }
