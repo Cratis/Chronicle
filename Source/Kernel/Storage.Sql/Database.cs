@@ -680,7 +680,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             throw new SqlClusteringPreventsKernelStateReset();
         }
 
-        foreach (var target in (await GenerationStoreTargets()).Values)
+        foreach (var target in (await GenerationStoreTargets(CancellationToken.None)).Values)
         {
             await using var context = new EventStoreDbContext(ReadOptions<EventStoreDbContext>(target));
             try
