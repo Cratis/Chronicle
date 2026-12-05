@@ -18,7 +18,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 /// on the rows the seek found: a binary collation comparison and a comparison of the length in bytes. No index, column
 /// or additional query is needed. Other providers compare exactly with plain equality already.
 /// </remarks>
-static class ExactIdentifiers
+internal static partial class ExactIdentifiers
 {
     /// <summary>
     /// The binary collation used for the exact comparison.
@@ -205,7 +205,7 @@ static class ExactIdentifiers
     /// <param name="modelBuilder">The <see cref="ModelBuilder"/> to register on.</param>
     internal static void RegisterByteLength(ModelBuilder modelBuilder)
     {
-        foreach (var type in new[] { typeof(EventSourceId), typeof(EventSourceType), typeof(EventStreamType), typeof(EventStreamId), typeof(string), typeof(ProjectionId) })
+        foreach (var type in new[] { typeof(EventSourceId), typeof(EventSourceType), typeof(EventStreamType), typeof(EventStreamId), typeof(string), typeof(ProjectionId), typeof(EventTypeId) })
         {
             modelBuilder
                 .HasDbFunction(typeof(ExactIdentifiers).GetMethod(nameof(ByteLength), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic, [type])!)
