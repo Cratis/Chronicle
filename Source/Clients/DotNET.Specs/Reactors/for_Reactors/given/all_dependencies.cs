@@ -9,11 +9,13 @@ using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Reactors;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Identities;
+using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Reactors.SideEffects;
 using Cratis.Traces;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc;
 
+using ContractObservers = Cratis.Chronicle.Contracts.Observation.IObservers;
 using ContractReactors = Cratis.Chronicle.Contracts.Observation.Reactors.IReactors;
 
 namespace Cratis.Chronicle.Reactors.for_Reactors.given;
@@ -37,7 +39,7 @@ public class all_dependencies : Specification
     protected ILoggerFactory _loggerFactory;
     protected IChronicleServicesAccessor _servicesAccessor;
     protected IServices _services;
-    protected IObservers _observers;
+    protected ContractObservers _observers;
     protected IConnectionLifecycle _connectionLifecycle;
     protected IIdentityProvider _identityProvider;
     protected Reactors _reactors;
@@ -97,7 +99,7 @@ public class all_dependencies : Specification
 
         _connectionLifecycle = Substitute.For<IConnectionLifecycle>();
         _connectionLifecycle.ConnectionId.Returns((ConnectionId)"test-connection-id");
-        _observers = Substitute.For<IObservers>();
+        _observers = Substitute.For<ContractObservers>();
         _services = Substitute.For<IServices>();
         _services.Observers.Returns(_observers);
         var contractReactors = Substitute.For<ContractReactors>();
@@ -105,7 +107,7 @@ public class all_dependencies : Specification
         contractReactors.Observe(Arg.Any<IObservable<ReactorMessage>>(), Arg.Any<CallContext>())
             .Returns(Observable.Never<EventsToObserve>());
 
-        var connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();
+        var connection = CreateConnection();
         _servicesAccessor = connection as IChronicleServicesAccessor;
         _servicesAccessor.Services.Returns(_services);
         _eventStore.Connection.Returns(connection);
@@ -133,6 +135,7 @@ public class all_dependencies : Specification
             _logger,
             _loggerFactory)
         {
+            StartPacer = CreateStartPacer(connection),
             GenerationDelivery = GenerationDelivery,
             MaxConcurrentPartitions = MaxConcurrentPartitions,
             ReconnectDelay = ReconnectDelay,
@@ -141,6 +144,10 @@ public class all_dependencies : Specification
             ScheduleReconnectWork = ScheduleReconnectWork
         };
     }
+
+    protected virtual IChronicleConnection CreateConnection() => Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();
+
+    private protected virtual ObserverStartPacer? CreateStartPacer(IChronicleConnection connection) => null;
 
     protected virtual ICausationManager CreateCausationManager() => Substitute.For<ICausationManager>();
 

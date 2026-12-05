@@ -18,7 +18,7 @@ public class and_a_check_fails : given.a_silo_supervisor
 
         _supervisor.Register("failing", _interval, Fail, null);
         _supervisor.Register("healthy", _interval, Counting(() => _checksOfTheHealthyGrain++), null);
-        _clock.Advance(_interval);
+        _clock.Advance(_interval + SiloSupervisor.TickEvery);
     }
 
     async Task Because()

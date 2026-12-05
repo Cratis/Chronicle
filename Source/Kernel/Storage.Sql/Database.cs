@@ -135,37 +135,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     bool UsesBindings => options.Value.Storage.ConnectionDetails.GetDatabaseType() is DatabaseType.PostgreSql or DatabaseType.SqlServer;
 
     /// <inheritdoc/>
-    public async Task<DbContextScope<ClusterDbContext>> Cluster()
-    {
-        if (UsesBindings)
-        {
-            _databaseNames.ValidateClusterName();
-        }
-
-        // DbContext ownership transfers to DbContextScope, which disposes it.
-#pragma warning disable CA2000
-        var dbContext = await CreateContext(
-            DatabaseIdentity.Cluster,
-            "cluster",
-            _clusterOptions,
-            static options => new ClusterDbContext(options),
-            (context, target) => EnsureMigratedOnce($"cluster:{target.ConnectionString}", target, context));
-#pragma warning restore CA2000
-        try
-        {
-            if (UsesBindings && !VerifySchema)
-            {
-                await _databaseNames.ReserveCluster(dbContext);
-            }
-        }
-        catch
-        {
-            await dbContext.DisposeAsync();
-            throw;
-        }
-
-        return new DbContextScope<ClusterDbContext>(dbContext, static () => { });
-    }
+    public Task<DbContextScope<ClusterDbContext>> Cluster() => Cluster(CancellationToken.None);
 
     /// <inheritdoc/>
     public async Task<DbContextScope<EventStoreDbContext>> EventStore(EventStoreName eventStore)
@@ -316,6 +286,44 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     }
 
 #endif
+
+    /// <summary>
+    /// Opens and prepares the cluster database during cancellable startup.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels opening the schema lock connection and reserving the database name.</param>
+    /// <returns>The prepared scope.</returns>
+    internal async Task<DbContextScope<ClusterDbContext>> Cluster(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (UsesBindings)
+        {
+            _databaseNames.ValidateClusterName();
+        }
+
+        // DbContext ownership transfers to DbContextScope, which disposes it.
+#pragma warning disable CA2000
+        var dbContext = await CreateContext(
+            DatabaseIdentity.Cluster,
+            "cluster",
+            _clusterOptions,
+            static options => new ClusterDbContext(options),
+            (context, target) => MigrateWithLock(context, target, $"cluster:{target.ConnectionString}", cancellationToken));
+#pragma warning restore CA2000
+        try
+        {
+            if (UsesBindings && !VerifySchema)
+            {
+                await _databaseNames.ReserveCluster(dbContext, cancellationToken);
+            }
+        }
+        catch
+        {
+            await dbContext.DisposeAsync();
+            throw;
+        }
+
+        return new DbContextScope<ClusterDbContext>(dbContext, static () => { });
+    }
 
     /// <summary>
     /// Binds a namespace before it is published to consumers, without changing IDatabase.

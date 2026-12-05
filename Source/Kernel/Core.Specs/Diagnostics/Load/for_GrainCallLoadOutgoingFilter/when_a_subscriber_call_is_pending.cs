@@ -39,6 +39,7 @@ public class when_a_subscriber_call_is_pending : Specification
         var answer = new TaskCompletionSource();
         context.InterfaceMethod.Returns(method);
         context.TargetId.Returns(target);
+        context.SourceId.Returns((GrainId?)GrainId.Create("observer-grain", "private-caller-key"));
         context.Invoke().Returns(answer.Task);
         var call = new GrainCallLoadOutgoingFilter(load).Invoke(context);
         time.Advance(TimeSpan.FromSeconds(2));
@@ -57,10 +58,12 @@ public class when_a_subscriber_call_is_pending : Specification
         listener.SetMeasurementEventCallback<double>((_, value, tags, _) => ages.Add((value, tags.ToArray())));
         listener.Start();
         listener.RecordObservableInstruments();
+        var operation = PendingOperationScrape.Read(meter).Single();
         answer.SetResult();
         await call;
         listener.RecordObservableInstruments();
 
+        operation.ShouldEqual(new PendingOperationScrape.Sample(nameof(IObserverSubscriber.OnNext), "observer-grain", hasSubject ? "event-store" : null, 1));
         pending.Select(_ => _.Value).ShouldEqual(new double[] { 1, 0 });
         ages.Select(_ => _.Value).ShouldEqual(new double[] { 2, 0 });
         var expected = new Dictionary<string, object?> { [WellKnownTelemetryAttributes.GrainType] = nameof(IObserverSubscriber) };

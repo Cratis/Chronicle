@@ -5,7 +5,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class without_a_linked_definition : given.a_pinned_subscriber
 {
-    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.GetAll().Returns([]);
+    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(Task.FromResult<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition?>(null));
 
     async Task Because() => _result = await Forward();
 

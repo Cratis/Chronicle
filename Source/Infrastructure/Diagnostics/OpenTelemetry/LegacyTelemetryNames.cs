@@ -121,6 +121,7 @@ internal static class LegacyTelemetryNames
         WellKnownMetricNames.JobRunning,
         WellKnownMetricNames.GrainCallsRunning,
         WellKnownMetricNames.GrainCallsPending,
+        WellKnownMetricNames.GrainCallsPendingByOperation,
         WellKnownMetricNames.GrainCallsOldestPendingAge,
         WellKnownMetricNames.KernelLoadStatus,
         WellKnownMetricNames.GrpcStreamsOpen,
