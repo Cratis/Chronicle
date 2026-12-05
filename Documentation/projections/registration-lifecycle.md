@@ -37,6 +37,14 @@ is not independent container publication. Clients that still register the old co
 rather than silently reversing the update. This guard does not repair rows stranded by an earlier
 implicit change.
 
+## Container names reserved for replay
+
+Replay rebuilds into `replay-<container>`. MongoDB also uses `replay-<container>-promoting` to promote the rebuilt data.
+Chronicle rejects new or changed container names that start with `replay-` or overlap another read model's replay names.
+The gRPC registration methods return `FailedPrecondition` for these names.
+Existing definitions stay registered. Chronicle logs a warning and the MongoDB sink refuses any replay that would touch the other read model's collections.
+To unblock replay, change one of the container names explicitly with `UpdateDefinition`.
+
 ## When a definition changes
 
 A changed definition — including one that *removes* a child collection — is stored and pushed to the
