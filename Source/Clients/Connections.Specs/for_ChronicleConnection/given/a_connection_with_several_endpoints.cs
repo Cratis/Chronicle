@@ -51,6 +51,7 @@ public class a_connection_with_several_endpoints : Specification
     protected virtual ChronicleConnectionString ConnectionString => ChronicleConnectionString.Default;
     protected virtual IReadOnlyList<ChronicleServerAddress> Servers => [_a, _b];
     protected virtual bool WatchdogTicksQuickly => false;
+    protected virtual bool RotateIdOnDisconnect => false;
     protected virtual bool SkipCompatibilityCheck => true;
     protected virtual bool SkipKeepAlive => false;
     protected virtual TimeSpan ConnectedHandlersTimeout => TimeSpan.FromMinutes(5);
@@ -92,6 +93,10 @@ public class a_connection_with_several_endpoints : Specification
         {
             _isConnected = false;
             _disconnectedCalls++;
+            if (RotateIdOnDisconnect)
+            {
+                _lifecycle.ConnectionId.Returns(ConnectionId.New());
+            }
             SignalChange();
             return Task.CompletedTask;
         });
