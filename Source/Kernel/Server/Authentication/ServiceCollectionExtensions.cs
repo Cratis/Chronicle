@@ -205,6 +205,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddChronicleAdministratorAuthorization();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<Configuration.ChronicleOptions>, ExternalAdministratorClaimValidation>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<Configuration.ChronicleOptions>, ExternalApplicationClaimValidation>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<Configuration.ChronicleOptions>, EventStoreAccessConfigurationValidation>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<Configuration.ChronicleOptions>, TrustedProxyAuthenticationValidation>());
         services.AddHostedService<AdministratorPolicyStartupWarning>();
