@@ -103,6 +103,9 @@ internal static class SqlConnectionOpenRetry
 
     static bool IsTransient(Exception error) => error switch
     {
+        // Without a retrying execution strategy, EF Core wraps a failure its provider classifies as transient in an
+        // InvalidOperationException. Classify the provider failure itself, including its access-denial checks.
+        InvalidOperationException { InnerException: DbException provider } => IsTransient(provider),
         SqlException sql => IsTransientSqlServer(sql),
         NpgsqlException postgres => postgres.IsTransient,
         TimeoutException => true,

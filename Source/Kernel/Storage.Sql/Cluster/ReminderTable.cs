@@ -48,26 +48,36 @@ public class ReminderTable(IDatabase database) : IReminderTable
             cancellationToken: cancellationToken);
 
     /// <inheritdoc/>
-    public Task<ReminderEntry?> ReadRow(GrainId grainId, string reminderName) =>
-        SqlConnectionOpenRetry.Read(async _ =>
-        {
-            await using var scope = await database.Cluster();
-            var reminder = await FindReminder(scope.DbContext, grainId, reminderName);
-            return reminder?.ToOrleans();
-        });
+    public Task<ReminderEntry?> ReadRow(GrainId grainId, string reminderName) => ReadRow(grainId, reminderName, CancellationToken.None);
 
     /// <inheritdoc/>
-    public Task<ReminderTableData> ReadRows(GrainId grainId) =>
-        SqlConnectionOpenRetry.Read(async token =>
-        {
-            await using var scope = await database.Cluster();
-            var dbContext = scope.DbContext;
-            var reminders = await dbContext.Reminders
-                .WhereExact(dbContext, r => r.GrainId, grainId.ToString())
-                .ToListAsync(token);
+    public Task<ReminderEntry?> ReadRow(GrainId grainId, string reminderName, CancellationToken cancellationToken) =>
+        SqlConnectionOpenRetry.Read(
+            async token =>
+            {
+                await using var scope = await database.Cluster();
+                var reminder = await FindReminder(scope.DbContext, grainId, reminderName, token);
+                return reminder?.ToOrleans();
+            },
+            cancellationToken: cancellationToken);
 
-            return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
-        });
+    /// <inheritdoc/>
+    public Task<ReminderTableData> ReadRows(GrainId grainId) => ReadRows(grainId, CancellationToken.None);
+
+    /// <inheritdoc/>
+    public Task<ReminderTableData> ReadRows(GrainId grainId, CancellationToken cancellationToken) =>
+        SqlConnectionOpenRetry.Read(
+            async token =>
+            {
+                await using var scope = await database.Cluster();
+                var dbContext = scope.DbContext;
+                var reminders = await dbContext.Reminders
+                    .WhereExact(dbContext, r => r.GrainId, grainId.ToString())
+                    .ToListAsync(token);
+
+                return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
+            },
+            cancellationToken: cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -75,18 +85,23 @@ public class ReminderTable(IDatabase database) : IReminderTable
     /// <paramref name="begin"/> is greater than or equal to <paramref name="end"/> the range wraps around the ring,
     /// so a range where both are equal covers every reminder.
     /// </remarks>
-    public Task<ReminderTableData> ReadRows(uint begin, uint end) =>
-        SqlConnectionOpenRetry.Read(async token =>
-        {
-            await using var scope = await database.Cluster();
-            var dbContext = scope.DbContext;
-            var query = begin < end
-                ? dbContext.Reminders.Where(r => r.GrainHash > begin && r.GrainHash <= end)
-                : dbContext.Reminders.Where(r => r.GrainHash > begin || r.GrainHash <= end);
-            var reminders = await query.ToListAsync(token);
+    public Task<ReminderTableData> ReadRows(uint begin, uint end) => ReadRows(begin, end, CancellationToken.None);
 
-            return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
-        });
+    /// <inheritdoc/>
+    public Task<ReminderTableData> ReadRows(uint begin, uint end, CancellationToken cancellationToken) =>
+        SqlConnectionOpenRetry.Read(
+            async token =>
+            {
+                await using var scope = await database.Cluster();
+                var dbContext = scope.DbContext;
+                var query = begin < end
+                    ? dbContext.Reminders.Where(r => r.GrainHash > begin && r.GrainHash <= end)
+                    : dbContext.Reminders.Where(r => r.GrainHash > begin || r.GrainHash <= end);
+                var reminders = await query.ToListAsync(token);
+
+                return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
+            },
+            cancellationToken: cancellationToken);
 
     /// <inheritdoc/>
     public async Task<bool> RemoveRow(GrainId grainId, string reminderName, string eTag)
@@ -133,14 +148,14 @@ public class ReminderTable(IDatabase database) : IReminderTable
         return entity.ETag;
     }
 
-    static async Task<Reminder?> FindReminder(ClusterDbContext dbContext, GrainId grainId, string reminderName)
+    static async Task<Reminder?> FindReminder(ClusterDbContext dbContext, GrainId grainId, string reminderName, CancellationToken cancellationToken = default)
     {
         var key = ReminderEntryConverters.GetRowKey(grainId, reminderName);
-        var reminder = await dbContext.Reminders.FindAsync(key);
+        var reminder = await dbContext.Reminders.FindAsync([key], cancellationToken);
         var legacyKey = ReminderEntryConverters.GetLegacyRowKey(grainId, reminderName);
         if (reminder is null && key != legacyKey)
         {
-            reminder = await dbContext.Reminders.FindAsync(legacyKey);
+            reminder = await dbContext.Reminders.FindAsync([legacyKey], cancellationToken);
             if (reminder is not null && (reminder.GrainId != grainId.ToString() || reminder.ReminderName != reminderName))
             {
                 // The old delimiter-based key can belong to a different pair. Never adopt that row.
