@@ -15,14 +15,14 @@ public record ObserverWriterToken(Guid Value) : ConceptAs<Guid>(Value)
     public static readonly ObserverWriterToken None = new(Guid.Empty);
 
     /// <summary>
-    /// Implicitly convert from a <see cref="Guid"/> to <see cref="ObserverWriterToken"/>.
-    /// </summary>
-    /// <param name="value">The value to convert from.</param>
-    public static implicit operator ObserverWriterToken(Guid value) => new(value);
-
-    /// <summary>
     /// Creates a fresh token.
     /// </summary>
     /// <returns>The new <see cref="ObserverWriterToken"/>.</returns>
     public static ObserverWriterToken New() => new(Guid.NewGuid());
+
+    /// <summary>
+    /// Implicitly convert from a <see cref="Guid"/> to <see cref="ObserverWriterToken"/>.
+    /// </summary>
+    /// <param name="value">The value to convert from.</param>
+    public static implicit operator ObserverWriterToken(Guid value) => new(value);
 }

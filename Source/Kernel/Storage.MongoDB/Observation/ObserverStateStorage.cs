@@ -311,7 +311,7 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             .FirstOrDefaultAsync().ConfigureAwait(false);
 
         // Another sequence owning the record is the existing owner mismatch, not a superseded writer.
-        if (stored?.Owner is { } storedOwner && storedOwner != owner) return false;
+        if (stored is not null && stored.Owner is not null && stored.Owner != owner) return false;
         throw new StaleObserverStateWriter(observerId, owner);
     }
 
