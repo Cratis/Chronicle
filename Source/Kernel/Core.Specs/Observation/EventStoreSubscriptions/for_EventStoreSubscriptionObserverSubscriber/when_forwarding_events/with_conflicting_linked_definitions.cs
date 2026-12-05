@@ -1,11 +1,14 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionObserverSubscriber.when_forwarding_events;
 
 public class with_conflicting_linked_definitions : given.a_pinned_subscriber
 {
-    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.GetAll().Returns([_definition, _definition]);
+    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(
+        Task.FromException<EventStoreSubscriptionDefinition?>(new InvalidOperationException("Several matches for the subscription key")));
 
     async Task Because() => _result = await Forward();
 

@@ -24,7 +24,8 @@ public partial class OccurrencesStorage(IMongoDatabase database) : IOccurrencesS
     internal static IReadOnlyList<CreateIndexModel<BsonDocument>> Indexes { get; } =
     [
         new(Builders<BsonDocument>.IndexKeys.Ascending("trigger").Ascending("state"), new CreateIndexOptions { Name = "trigger-state" }),
-        new(Builders<BsonDocument>.IndexKeys.Ascending("schedule").Ascending("state"), new CreateIndexOptions { Name = "schedule-state" })
+        new(Builders<BsonDocument>.IndexKeys.Ascending("schedule").Ascending("state"), new CreateIndexOptions { Name = "schedule-state" }),
+        new(Builders<BsonDocument>.IndexKeys.Ascending("owner").Ascending("state"), new CreateIndexOptions { Name = "owner-state" })
     ];
 
     /// <inheritdoc/>
