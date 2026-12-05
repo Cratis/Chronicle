@@ -6,6 +6,7 @@ using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Arc.EntityFrameworkCore.Json;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.Schema;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
@@ -236,7 +237,7 @@ public class ReadModelMigrator(
     static async Task<HashSet<string>> GetExistingColumnNames(ReadModelDbContext context, string tableName)
     {
         var connection = context.Database.GetDbConnection();
-        await connection.OpenAsync();
+        await SqlConnectionOpenRetry.Open(connection);
         try
         {
             await using var command = connection.CreateCommand();
