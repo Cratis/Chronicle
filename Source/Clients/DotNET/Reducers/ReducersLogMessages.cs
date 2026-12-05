@@ -57,4 +57,7 @@ internal static partial class ReducersLogMessages
 
     [LoggerMessage(LogLevel.Error, "Failed to enter the delivery scope for Reducer {ReducerId} and replay notification {ReplayState}")]
     internal static partial void FailedEnteringDeliveryScopeForReducerReplayNotification(this ILogger<Reducers> logger, Exception ex, ReducerId reducerId, ReplayState replayState);
+
+    [LoggerMessage(LogLevel.Error, "Reducer {ObserverId} was refused store entitlement for event store {EventStore}. Observation will retry with backoff.")]
+    internal static partial void ReducerStoreAccessRefused(this ILogger<Reducers> logger, string observerId, string eventStore);
 }

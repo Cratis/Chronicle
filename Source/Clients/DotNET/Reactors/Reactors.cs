@@ -1059,8 +1059,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                         _eventStore.Connection.ReportRefusal(connectionId);
                     }
 
-                    var streamFailed = new ReactorObservationStreamFailed(handler.Id, ex);
-                    _logger.RegisteringReactorFailed(handler.Id, streamFailed);
+                    LogStreamFailure(handler, backoff, errorKind, ex);
                     messages.Dispose();
                     ScheduleReconnect();
                 },
@@ -1077,6 +1076,18 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                 });
         start.Opened(subscription);
         _logger.ReactorObservationSubscribed(handler.Id);
+    }
+
+    void LogStreamFailure(ReactorHandler handler, ObservationReconnectBackoff backoff, KernelConnectionErrorKind errorKind, Exception exception)
+    {
+        if (errorKind != KernelConnectionErrorKind.StoreAccessRefused)
+        {
+            _logger.RegisteringReactorFailed(handler.Id, new ReactorObservationStreamFailed(handler.Id, exception));
+        }
+        else if (backoff.FirstStoreAccessRefusal())
+        {
+            _logger.ReactorStoreAccessRefused(handler.Id, _eventStore.Name);
+        }
     }
 
 #if CHRONICLE_ROLLING_DIAGNOSTICS
