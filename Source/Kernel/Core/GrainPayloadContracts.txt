@@ -929,6 +929,10 @@ enum Cratis.Chronicle.Federation.FederationIssuanceOutcome : int
   InvalidRequest = 2
   Issued = 0
   Rejected = 1
+enum Cratis.Chronicle.Imports.ImportAdmission : int
+  Administrator = 1
+  ExplicitGrant = 0
+  TrustedInProcess = 2
 orleans [Alias("Cratis.Chronicle.Imports.ImportChunkAppendResult")] Cratis.Chronicle.Imports.ImportChunkAppendResult
   [Id(0,Level=0,Constructor=true)] Outcomes: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Imports.ImportEventOutcome>
   [Id(1,Level=0,Constructor=true)] Errors: System.Collections.Generic.IEnumerable<string>
@@ -978,8 +982,10 @@ orleans [Alias("Cratis.Chronicle.Imports.ImportEventToAppend")] Cratis.Chronicle
   [Id(4,Level=0,Constructor=true)] CausedBy: Cratis.Chronicle.Concepts.Identities.Identity
 orleans [Alias("Cratis.Chronicle.Imports.ImportEventsRequest")] Cratis.Chronicle.Imports.ImportEventsRequest
   [Id(1)] Caller: Cratis.Chronicle.Security.PrincipalKey?
+  [Id(2)] Admission: Cratis.Chronicle.Imports.ImportAdmission?
   [Id(0,Level=0,Constructor=true)] ImportId: Cratis.Chronicle.Concepts.Imports.ImportId
 json Cratis.Chronicle.Imports.ImportEventsStepState
+  admission: Cratis.Chronicle.Imports.ImportAdmission?
   attempt: int
   caller: Cratis.Chronicle.Security.PrincipalKey?
   id: Cratis.Choreography.Jobs.JobStepIdentifier

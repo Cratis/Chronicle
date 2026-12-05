@@ -18,4 +18,8 @@ public record ImportEventsRequest([Id(0)] ImportId ImportId) : IJobRequest
     /// <summary>Gets the kernel-proven caller of the closing command, if recorded.</summary>
     [Id(1)]
     public PrincipalKey? Caller { get; init; }
+
+    /// <summary>Gets the basis on which the kernel admitted the closing command, if recorded.</summary>
+    [Id(2)]
+    public ImportAdmission? Admission { get; init; }
 }

@@ -3,20 +3,29 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Imports;
+using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Security;
 
 namespace Cratis.Chronicle.Imports.for_ImportCommitWork.when_running;
 
 public class and_the_caller_loses_append_access_before_a_retry : given.an_import_being_committed
 {
-    bool _mayAppend = true;
-
     void Establish()
     {
-        _work = new(_key, _import, _storage, _ => _sequence, 1000, 3, retryDelay: _ => TimeSpan.Zero) { MayAppend = () => _mayAppend };
+        var caller = new PrincipalKey("issuer", "app");
+        var state = new ImportEventsStepState { Caller = caller, Admission = ImportAdmission.ExplicitGrant };
+        var authentication = new Authentication { EnforceStoreEntitlements = true };
+        var cache = Substitute.For<IStoreEntitlementsCache>();
+        cache.IsFresh.Returns(true);
+        cache.Snapshot.Returns(new StoreEntitlementsSnapshot(new(1, [new(caller, _key.EventStore, _key.Namespace, StoreAccess.Append, EventStoreAccessGrantSource.Command)])));
+        _work = new(_key, _import, _storage, _ => _sequence, 1000, 3, retryDelay: _ => TimeSpan.Zero)
+        {
+            MayAppend = () => ImportAppendAuthorization.Permits(authentication, _key, state, cache)
+        };
         _sequence.AppendImportChunk(_key.ImportId, Arg.Any<int>(), Arg.Any<EventSequenceNumber>(), Arg.Any<bool>(), Arg.Any<IReadOnlyList<ImportEventToAppend>>())
             .Returns(_ =>
             {
-                _mayAppend = false;
+                cache.Snapshot.Returns(new StoreEntitlementsSnapshot(new(2, [])));
                 return Task.FromException<ImportChunkAppendResult>(new TimeoutException());
             });
     }

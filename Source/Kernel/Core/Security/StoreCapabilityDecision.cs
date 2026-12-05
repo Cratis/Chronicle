@@ -76,13 +76,20 @@ public static class StoreCapabilityDecision
         {
             if ((access & single) == StoreAccess.None) continue;
             var result = await DecideCapability(services, user, StoreAccessMap.CapabilityFor(single).Value, eventStore, @namespace);
-            if (!result.Permitted) return result;
+            if (!result.Permitted) return (false, result.EnforcedRefusal);
         }
 
         return (true, false);
     }
 
-    static async Task<(bool Permitted, bool EnforcedRefusal)> DecideCapability(IServiceProvider services, ClaimsPrincipal? user, string capability, string eventStore, string? @namespace)
+    /// <summary>Evaluates a scoped capability and returns the decision that determined admission.</summary>
+    /// <param name="services">The services of the call.</param>
+    /// <param name="user">The caller, or null when there is none.</param>
+    /// <param name="capability">The capability the call exercises.</param>
+    /// <param name="eventStore">The addressed event store.</param>
+    /// <param name="namespace">The addressed namespace, if any.</param>
+    /// <returns>The result of admission, whether a refusal is due to enforcement, and the underlying decision.</returns>
+    internal static async Task<(bool Permitted, bool EnforcedRefusal, AuthorizationDecision? Decision)> DecideCapability(IServiceProvider services, ClaimsPrincipal? user, string capability, string eventStore, string? @namespace)
     {
         AuthorizationDecision decision;
         var authentication = services.GetService<IOptions<ChronicleOptions>>()?.Value.Authentication ?? new Authentication();
@@ -96,14 +103,14 @@ public static class StoreCapabilityDecision
         }
         catch
         {
-            return (false, false);
+            return (false, false, null);
         }
 
         var permitted = StoreEntitlementEnforcement.Permits(decision, authentication.EnforceStoreEntitlements);
         var loggers = services.GetRequiredService<ILoggerFactory>();
         if (!decision.IsAllowed && !permitted) loggers.CreateLogger(typeof(StoreCapabilityDecision).FullName!).Decided(capability, decision.Reason.ToString(), permitted);
         StoreEntitlementEnforcement.Audit(decision, user, authentication, loggers, services.GetService<IGrainFactory>());
-        return (permitted, !permitted && decision.Reason is AuthorizationReason.NotGranted or AuthorizationReason.NoPrincipal);
+        return (permitted, !permitted && decision.Reason is AuthorizationReason.NotGranted or AuthorizationReason.NoPrincipal, decision);
     }
 
     static Capability CapabilityFor(string capability)

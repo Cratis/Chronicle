@@ -7,7 +7,6 @@ using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Grpc;
 using Cratis.Chronicle.Security;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -46,8 +45,9 @@ public record CompleteImport(
         var key = new ImportKey(EventStore, Namespace, ImportId);
         var import = grainFactory.GetGrain<IImport>(key);
         var authentication = services.GetRequiredService<IOptions<ChronicleOptions>>().Value.Authentication;
+        var (caller, basis) = services.GetService<ImportCommandAdmission>()?.For(this) ?? default;
         var result = authentication.EnforceStoreEntitlements
-            ? await import.Complete(ExpectedChunks, ExpectedEvents, PrincipalKey.From(services.GetService<IHttpContextAccessor>()?.HttpContext?.User, authentication))
+            ? await import.Complete(ExpectedChunks, ExpectedEvents, caller, basis)
             : await import.Complete(ExpectedChunks, ExpectedEvents);
         return result.ToStatus(key.ImportId);
     }

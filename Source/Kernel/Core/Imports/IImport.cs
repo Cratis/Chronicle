@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Imports;
 /// Defines an import session, keyed by <see cref="ImportKey"/>. It owns the import's state; staging and the commit
 /// do their work elsewhere and report here.
 /// </summary>
-[Version(1)]
+[Version(2)]
 public interface IImport : IGrainWithStringKey
 {
     /// <summary>
@@ -60,6 +60,16 @@ public interface IImport : IGrainWithStringKey
     /// <param name="caller">The issuer-qualified caller, captured by the kernel.</param>
     /// <returns>The outcome of closing the import.</returns>
     Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents, PrincipalKey? caller);
+
+    /// <summary>
+    /// Closes staging and starts the commit using the kernel's admission decision.
+    /// </summary>
+    /// <param name="expectedChunks">How many chunks the client added.</param>
+    /// <param name="expectedEvents">How many events the client added.</param>
+    /// <param name="caller">The issuer-qualified caller, captured by the kernel.</param>
+    /// <param name="admission">The basis for the admission, if recorded.</param>
+    /// <returns>The outcome of closing the import.</returns>
+    Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents, PrincipalKey? caller, ImportAdmission? admission);
 
     /// <summary>
     /// Abandons the import and discards its staging, when it is still staging.

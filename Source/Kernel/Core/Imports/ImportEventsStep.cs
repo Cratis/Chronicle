@@ -50,6 +50,7 @@ public class ImportEventsStep(
     {
         State.ImportId = request.ImportId;
         State.Caller = request.Caller;
+        State.Admission = request.Admission;
         return ValueTask.CompletedTask;
     }
 
@@ -72,7 +73,7 @@ public class ImportEventsStep(
                 options.Value.Imports.CommitChunkSize,
                 MaxAttempts)
             {
-                MayAppend = () => MayAppend(importKey, currentState.Caller)
+                MayAppend = () => ImportAppendAuthorization.Permits(options.Value.Authentication, importKey, currentState, entitlements)
             };
             await work.Run(cancellationToken);
             return JobStepResult.Succeeded(null);
@@ -87,8 +88,4 @@ public class ImportEventsStep(
             return ex;
         }
     }
-
-    bool MayAppend(ImportKey key, PrincipalKey? caller) => !options.Value.Authentication.EnforceStoreEntitlements ||
-        (caller is { IsUnidentified: false } holder && !string.IsNullOrEmpty(holder.Subject) &&
-            entitlements is { IsFresh: true } && entitlements.Snapshot.Allows(holder, key.EventStore, key.Namespace, StoreAccess.Append));
 }

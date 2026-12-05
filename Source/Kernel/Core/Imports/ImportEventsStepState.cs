@@ -23,4 +23,7 @@ public class ImportEventsStepState : JobStepState
 
     /// <summary>Gets or sets the kernel-proven caller under whose authority the step commits.</summary>
     public PrincipalKey? Caller { get; set; }
+
+    /// <summary>Gets or sets the basis on which the kernel admitted the closing command.</summary>
+    public ImportAdmission? Admission { get; set; }
 }
