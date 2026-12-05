@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventTypes;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -33,7 +34,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
     {
         await using var scope = await database.EventStore(eventStore);
 
-        var existing = await scope.DbContext.EventTypes.AsNoTracking().FirstOrDefaultAsync(_ => _.Id == type.Id);
+        var existing = await scope.DbContext.EventTypes.AsNoTracking().WhereExact(scope.DbContext, _ => _.Id, type.Id).FirstOrDefaultAsync();
         var eventType = PrepareSingle(existing, new(type, owner, source, schema, visibility, origin));
         if (eventType is null)
         {
@@ -49,7 +50,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
     {
         await using var scope = await database.EventStore(eventStore);
 
-        var existing = await scope.DbContext.EventTypes.AsNoTracking().FirstOrDefaultAsync(_ => _.Id == definition.Id);
+        var existing = await scope.DbContext.EventTypes.AsNoTracking().WhereExact(scope.DbContext, _ => _.Id, definition.Id).FirstOrDefaultAsync();
         var eventType = PrepareDefinition(existing, definition);
         if (eventType is null)
         {
@@ -69,7 +70,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
             return [];
         }
 
-        var ids = registrations.Select(_ => _.Definition.Id.Value).Distinct().ToArray();
+        var ids = registrations.Select(_ => _.Definition.Id).Distinct().ToList();
         await using var scope = await database.EventStore(eventStore);
         var context = scope.DbContext;
         return await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -120,8 +121,8 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
     public async Task<bool> ReplaceSchema(EventTypeId eventTypeId, EventTypeGeneration generation, JsonSchema schema)
     {
         await using var scope = await database.EventStore(eventStore);
-        var id = eventTypeId.Value;
-        var stored = await scope.DbContext.EventTypes.FirstOrDefaultAsync(item => item.Id == id);
+        var rows = scope.DbContext.EventTypes.WhereExact(scope.DbContext, item => item.Id, eventTypeId);
+        var stored = await rows.AsNoTracking().FirstOrDefaultAsync();
         if (stored is null || !stored.Schemas.TryGetValue(generation.Value, out var previous))
         {
             return false;
@@ -131,9 +132,8 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
             return false;
         }
 
-        stored.Schemas = new Dictionary<uint, string>(stored.Schemas) { [generation.Value] = schema.ToJson() };
-        await scope.DbContext.SaveChangesAsync();
-        return true;
+        var schemas = new Dictionary<uint, string>(stored.Schemas) { [generation.Value] = schema.ToJson() };
+        return await rows.ExecuteUpdateAsync(setters => setters.SetProperty(item => item.Schemas, schemas)) > 0;
     }
 
     /// <inheritdoc/>
@@ -152,7 +152,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
     {
         var ids = eventTypeIds.ToList();
         await using var scope = await database.EventStore(eventStore);
-        var eventTypes = await scope.DbContext.EventTypes.Where(e => ids.Contains(e.Id)).ToListAsync();
+        var eventTypes = await scope.DbContext.EventTypes.WhereExactEventTypes(scope.DbContext, e => e.Id, ids).ToListAsync();
         return eventTypes.Select(_ => _.ToKernel());
     }
 
@@ -162,7 +162,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
         var eventTypesList = eventTypes.ToList();
         var ids = eventTypesList.ConvertAll(et => et.Id);
         await using var scope = await database.EventStore(eventStore);
-        var storedTypes = await scope.DbContext.EventTypes.Where(e => ids.Contains(e.Id)).ToListAsync();
+        var storedTypes = await scope.DbContext.EventTypes.WhereExactEventTypes(scope.DbContext, e => e.Id, ids).ToListAsync();
         var storedTypeMap = storedTypes.ToDictionary(s => s.Id);
         return eventTypesList
             .Where(et => storedTypeMap.ContainsKey(et.Id))
@@ -205,15 +205,8 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
         return eventType?.Schemas.ContainsKey(generation) ?? false;
     }
 
-    static async Task<Dictionary<EventTypeId, EventType>> ReadBatch(EventStoreDbContext context, string[] ids)
-    {
-        // Keep the requested spelling in the result: the database may match it to a differently spelled key.
-        var matches = await (
-            from row in context.EventTypes
-            from id in EF.Parameter(ids).Where(id => EF.Property<string>(row, nameof(EventType.Id)) == id)
-            select new { Id = id, Row = row }).ToListAsync();
-        return matches.ToDictionary(_ => new EventTypeId(_.Id), _ => _.Row);
-    }
+    static Task<Dictionary<EventTypeId, EventType>> ReadBatch(EventStoreDbContext context, List<EventTypeId> ids) =>
+        context.EventTypes.WhereExactEventTypes(context, _ => _.Id, ids).ToDictionaryAsync(_ => _.Id);
 
     static HashSet<EventTypeId> ApplyBatch(EventStoreDbContext context, List<EventTypeToRegister> registrations, Dictionary<EventTypeId, EventType> stored)
     {
@@ -236,7 +229,6 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
             }
             else
             {
-                candidate.Id = existing.Id;
                 context.Entry(existing).CurrentValues.SetValues(candidate);
             }
 
@@ -284,10 +276,16 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
             return null;
         }
 
-        candidate.Schemas = MergeSchemas(existing.Schemas, candidate.Schemas);
-        candidate.MigrationsJson = existing.MigrationsJson;
         candidate.MigrationVersionsJson = existing.MigrationVersionsJson;
-        return candidate;
+        return PreserveStoredContent(existing, candidate);
+    }
+
+    static EventType PreserveStoredContent(EventType existing, EventType incoming)
+    {
+        // A simple registration carries one schema and no migration knowledge.
+        incoming.Schemas = MergeSchemas(existing.Schemas, incoming.Schemas);
+        incoming.MigrationsJson = existing.MigrationsJson;
+        return incoming;
     }
 
     static EventType? PrepareDefinition(EventType? existing, EventTypeDefinition definition)
@@ -308,6 +306,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
         candidate.Schemas = MergeSchemas(existing.Schemas, candidate.Schemas);
 
         var unchanged = HasSameMetadata(existing, candidate) && existing.MigrationsJson == candidate.MigrationsJson &&
+            existing.Schemas.Count == candidate.Schemas.Count &&
             candidate.Schemas.All(_ => existing.Schemas.TryGetValue(_.Key, out var storedSchema) && storedSchema == _.Value);
         return unchanged ? null : candidate;
     }
@@ -365,8 +364,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
 
     async Task<EventType?> GetSpecificEventType(EventTypeId eventTypeId)
     {
-        var eventTypeIdValue = eventTypeId.Value;
         await using var scope = await database.EventStore(eventStore);
-        return await scope.DbContext.EventTypes.FirstOrDefaultAsync(e => e.Id == eventTypeIdValue);
+        return await scope.DbContext.EventTypes.WhereExact(scope.DbContext, e => e.Id, eventTypeId).FirstOrDefaultAsync();
     }
 }
