@@ -9,19 +9,22 @@ namespace Cratis.Chronicle.Reactors;
 public partial class Reactors
 {
     /// <inheritdoc/>
-    public Task<IReactorHandler> Register(Type reactorType)
+    public async Task<IReactorHandler> Register(Type reactorType)
     {
         RegisteredObserverMetadata.Validate(reactorType, ExplicitArtifactKind.Reactor, _clientArtifactsProvider);
         if (_eventStore.Reducers.GetAllHandlers().Any(_ => _.ReducerType == reactorType))
         {
             throw new ConflictingArtifactKind(reactorType, nameof(ExplicitArtifactKind.Reactor), nameof(ExplicitArtifactKind.Reducer));
         }
+        ReactorRegistration registration;
+        CancellationToken cancellationToken;
         lock (_registerLock)
         {
-            var registration = CreateRegistrationFor(reactorType);
-            AddRegistration(registration);
-            return Task.FromResult<IReactorHandler>(registration.Handler);
+            registration = CreateRegistrationFor(reactorType);
+            cancellationToken = AddRegistration(registration);
         }
+
+        return await StartRuntimeRegistration(registration, cancellationToken);
     }
 
     /// <inheritdoc/>

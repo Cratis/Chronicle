@@ -163,6 +163,8 @@ public partial class Observer
     /// </remarks>
     async Task ReviveFromQuarantine()
     {
+        if (HoldsCursorAheadOfTail) return;
+
         if (!await ValidateStoredWebhookTarget()) return;
 
         if (_subscription.IsSubscribed)

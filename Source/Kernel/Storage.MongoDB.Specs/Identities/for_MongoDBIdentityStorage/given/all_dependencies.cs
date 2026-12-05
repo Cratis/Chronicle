@@ -16,6 +16,7 @@ public class all_dependencies : Specification
     {
         _database = Substitute.For<IEventStoreNamespaceDatabase>();
         _collection = Substitute.For<IMongoCollection<MongoDBIdentity>>();
+        _collection.WithReadPreference(ReadPreference.Primary).Returns(_collection);
         _database.GetCollection<MongoDBIdentity>(WellKnownCollectionNames.Identities).Returns(_collection);
 
         _identitiesFromDatabase = [];

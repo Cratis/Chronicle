@@ -9,9 +9,8 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class with_an_identifier_containing_the_target_suffix : given.a_pinned_subscriber
 {
-    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.GetAll().Returns([
-        _definition,
-        new EventStoreSubscriptionDefinition("subscription->Lobby", "Admin", [new EventType("event-type-1", 2)]) { GenerationDelivery = EventGenerationDelivery.Pinned }]);
+    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription->Lobby").Returns(
+        new EventStoreSubscriptionDefinition("subscription->Lobby", "Admin", [new EventType("event-type-1", 2)]) { GenerationDelivery = EventGenerationDelivery.Pinned });
     async Task Because() => _result = await Forward();
     [Fact] void should_prefer_the_current_observer_identity_over_a_legacy_identifier_match() => ForwardedType().ShouldEqual(new EventType("event-type-1", 1));
     [Fact] void should_not_confuse_the_two_subscriptions() => _result.State.ShouldEqual(ObserverSubscriberState.Ok);

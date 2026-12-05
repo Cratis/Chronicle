@@ -134,6 +134,12 @@ public static class WellKnownTelemetryAttributes
     /// <summary>The name of the grain interface calls are made to.</summary>
     public const string GrainType = "cratis.chronicle.grain.type";
 
+    /// <summary>The method called on a grain.</summary>
+    public const string GrainMethod = "cratis.chronicle.grain.method";
+
+    /// <summary>The calling grain type, or the value "service" for a call from outside a grain.</summary>
+    public const string GrainCaller = "cratis.chronicle.grain.caller";
+
     /// <summary>The name of a completed startup phase.</summary>
     public const string StartupPhase = "cratis.chronicle.startup.phase";
 

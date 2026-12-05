@@ -309,6 +309,16 @@ In `appsettings.json`:
 { "Cratis": { "Chronicle": { "RegistrationRetry": { "MaxAttempts": 10, "MaximumDelay": "00:01:00" } } } }
 ```
 
+### Observer start pacing
+
+The .NET client shares one start queue across all reactors and reducers on a connection. Pacing applies at startup, at runtime and on reconnect. It limits starts, not outstanding registrations in the kernel. `Register` completes when the streams have opened locally, or a failed start is under reconnect supervision. It does not wait for the kernel to acknowledge registration.
+
+| `ObserverStartPacing` setting | Default | Effect |
+|---|---|---|
+| `MaxConcurrentStarts` | `16` | Maximum concurrent start windows. Set it to `0` to disable pacing. |
+| `StartSettleTime` | `00:00:01` | How long to hold a slot after subscribing if the stream neither delivers nor ends. Must be positive. |
+| `MaxStartJitter` | `00:00:00.250` | Maximum random delay for a start that waited in the queue. Must be non-negative. |
+
 ### Reactors
 
 How the .NET client runs reactors.

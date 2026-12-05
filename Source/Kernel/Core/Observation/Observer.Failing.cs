@@ -387,6 +387,12 @@ public partial class Observer
                 // Only this partition is written now, and only once: rewriting every failed partition per failure is
                 // what made a burst of failures cost O(n) writes each. The reminder and the observer state, which a
                 // burst of failures has in common, are written together by the flush.
+                // The durable wakeup goes first so a saved failure never waits for the flush to get a retry; one wakeup serves the whole burst.
+                if (retryDelayToRegister is not null)
+                {
+                    await ArmFailedPartitionWakeup();
+                }
+
                 await SaveFailedPartition(partition);
                 if (retryDelayToRegister is { } pendingDelay)
                 {

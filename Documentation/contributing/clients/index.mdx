@@ -31,6 +31,7 @@ Place snippets in `Documentation/client-snippets/**` in the repo that owns the c
 - Java: `Chronicle.Kotlin/Documentation/client-snippets-java`
 - Elixir: `Chronicle.Elixir/Documentation/client-snippets`
 - TypeScript: `Chronicle.TypeScript/Documentation/client-snippets`
+- Python: `Chronicle.Python/Documentation/client-snippets`
 
 Snippet files can be `.md` or `.mdx`. Prefer `.md` for ordinary fenced code snippets; use `.mdx` only when the snippet file itself needs MDX syntax.
 
@@ -38,7 +39,7 @@ A shared page that uses `ChronicleClientTabs` must itself be `.mdx`. Put every p
 
 Do not create a public client-specific Chronicle section just to hold equivalent snippets. The snippet folders are source-only and are expanded into the shared pages by the documentation site sync.
 
-Shared pages (`Documentation/**` except `client-snippets/` and `clients/`) must contain **no direct client-language fences**. This includes `csharp`, `cs`, `c#`, `java`, `kotlin`, `kt`, `kts`, `elixir`, `ex`, `exs`, `typescript`, `ts`, and `tsx`. Put client code in `Documentation/client-snippets/<id>.md` and reference it from a shared `.mdx` page with `<ChronicleClientTabs snippet="<id>" />`. `bash Documentation/verify-markdown.sh` enforces this locally, and Markdown Verification CI runs the same authoring check and its detector self-test. The detector parses Markdown/GFM and MDX rather than matching fence-looking text inside other code blocks.
+Shared pages (`Documentation/**` except `client-snippets/` and `clients/`) must contain **no direct client-language fences**. This includes `csharp`, `cs`, `c#`, `java`, `kotlin`, `kt`, `kts`, `elixir`, `ex`, `exs`, `typescript`, `ts`, `tsx`, `python`, and `py`. Put client code in `Documentation/client-snippets/<id>.md` and reference it from a shared `.mdx` page with `<ChronicleClientTabs snippet="<id>" />`. `bash Documentation/verify-markdown.sh` enforces this locally, and Markdown Verification CI runs the same authoring check and its detector self-test. The detector parses Markdown/GFM and MDX rather than matching fence-looking text inside other code blocks.
 
 ### Add a shared example
 
@@ -56,9 +57,10 @@ Chronicle.Kotlin/Documentation/client-snippets-java/events/appending/example.md
 Chronicle.Kotlin/Documentation/client-snippets/events/appending/example.md
 Chronicle.Elixir/Documentation/client-snippets/events/appending/example.md
 Chronicle.TypeScript/Documentation/client-snippets/events/appending/example.md
+Chronicle.Python/Documentation/client-snippets/events/appending/example.md
 ```
 
-Use one fenced code block in each snippet file unless the language needs more than one block. The fenced language must match the owning client, for example `csharp`, `java`, `kotlin`, `elixir`, or `typescript`.
+Use one fenced code block in each snippet file unless the language needs more than one block. The fenced language must match the owning client, for example `csharp`, `java`, `kotlin`, `elixir`, `typescript`, or `python`.
 
 `<ChronicleClientTabs />` has no `clients` property. Chronicle's shared docs never declare which clients apply to an example — the sync discovers that itself: it checks every registered client's snippet root for a file at that id and renders a tab only for the clients where one exists. When only some clients expose a concept, simply don't add a snippet file for the others; there is nothing to configure on the placeholder.
 
@@ -119,6 +121,7 @@ Client-specific pages still live in the owning client repo's `Documentation/**` 
 - Kotlin pages render under `/chronicle/clients/kotlin/`
 - Elixir pages render under `/chronicle/clients/elixir/`
 - TypeScript pages render under `/chronicle/clients/typescript/`
+- Python pages render under `/chronicle/clients/python/`
 
 The documentation site imports those pages into the Chronicle navigation under **Client SDKs**. The `Documentation/client-snippets/**` folders are skipped and never become public pages.
 
