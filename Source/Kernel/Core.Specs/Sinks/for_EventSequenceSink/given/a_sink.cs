@@ -24,6 +24,8 @@ public class a_sink : Specification
     protected ReadModelDefinition _definition;
     protected EventSequenceSinkConfiguration _configuration;
 
+    protected virtual EventType PublicationType => Target;
+
     protected virtual EventSequenceId Destination => EventSequenceId.Outbox;
 
     protected virtual EventSequenceId? Configured => null;
@@ -33,7 +35,7 @@ public class a_sink : Specification
     void Establish()
     {
         _destinations = new();
-        _configuration = new(Target, Configured);
+        _configuration = new(PublicationType, Configured);
         var schema = JsonSchema.FromJson("{\"type\":\"object\",\"properties\":{\"Total\":{\"type\":\"integer\"},\"Count\":{\"type\":\"integer\"}}}");
         _definition = new(
             "totals",

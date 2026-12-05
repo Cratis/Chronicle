@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.EventTypes;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.EventTypes;
@@ -16,7 +17,7 @@ public partial class EventTypesStorage
         var context = scope.DbContext;
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            var existing = await context.EventTypes.AsNoTracking().FirstOrDefaultAsync(_ => _.Id == eventType.Definition.Id);
+            var existing = await context.EventTypes.AsNoTracking().WhereExact(context, _ => _.Id, eventType.Definition.Id).FirstOrDefaultAsync();
             var result = EventTypeRegistrationResult.Compare(eventType.Definition, existing?.ToDefinition().Generations ?? []);
             if (result.Conflict is not null)
             {

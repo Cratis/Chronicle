@@ -50,6 +50,12 @@ public static class WellKnownTelemetryAttributes
     /// <summary>The outcome of a call to an observer subscriber.</summary>
     public const string ObserverSubscriberCallOutcome = "cratis.chronicle.observer.subscriber_call.outcome";
 
+    /// <summary>The registration kind.</summary>
+    public const string RegistrationKind = "cratis.chronicle.registration.kind";
+
+    /// <summary>The registration outcome.</summary>
+    public const string RegistrationOutcome = "cratis.chronicle.registration.outcome";
+
     /// <summary>Whether the operation is part of a replay.</summary>
     public const string Replay = "cratis.replay";
 

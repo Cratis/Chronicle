@@ -38,7 +38,7 @@ public partial class JsonSchema
     /// assigned, so a concurrent reader never observes a half-populated dictionary or list (which previously surfaced as
     /// a property "not existing").
     /// </remarks>
-    volatile SyncedPropertiesDictionary? _propertiesCache;
+    volatile PropertyEntries? _propertiesCache;
     volatile List<JsonSchema>? _allOfCache;
     volatile List<JsonSchema>? _anyOfCache;
     volatile List<JsonSchema>? _oneOfCache;
@@ -162,42 +162,14 @@ public partial class JsonSchema
     }
 
     /// <summary>
-    /// Gets the mutable properties dictionary for this schema. Changes are synchronized to the underlying JSON node.
+    /// Gets the mutable dictionary of properties declared directly on this schema.
     /// </summary>
-    public IDictionary<string, JsonSchemaProperty> Properties
-    {
-        get
-        {
-            var cached = _propertiesCache;
-            if (cached is not null)
-            {
-                return cached;
-            }
-
-            // Build the dictionary fully into a local before publishing it, so a concurrent reader never sees a
-            // partially-populated cache (which would make a present property appear to be missing).
-            var properties = new SyncedPropertiesDictionary(Node);
-            if (Node["properties"] is JsonObject propsNode)
-            {
-                foreach (var (key, value) in propsNode)
-                {
-                    if (value is JsonObject propObj)
-                    {
-                        var prop = CreateChildProperty(key, propObj);
-                        properties.LoadWithoutSync(key, prop);
-                    }
-                }
-            }
-
-            return _propertiesCache = properties;
-        }
-    }
+    public IDictionary<string, JsonSchemaProperty> Properties => GetProperties();
 
     /// <summary>
-    /// Gets the actual (effective) properties including resolved references.
+    /// Gets a read-only snapshot of the properties declared directly on this schema.
     /// </summary>
-    public IReadOnlyDictionary<string, JsonSchemaProperty> ActualProperties =>
-        new Dictionary<string, JsonSchemaProperty>(Properties, StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, JsonSchemaProperty> ActualProperties => GetProperties().Snapshot;
 
     /// <summary>
     /// Gets the inherited schema (first resolved $ref in allOf, if any).
@@ -933,6 +905,31 @@ public partial class JsonSchema
 
     static string CombinePath(string? path, string name) => path is null ? name : $"{path}.{name}";
 
+    PropertyEntries GetProperties()
+    {
+        var cached = _propertiesCache;
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        var entries = new Dictionary<string, JsonSchemaProperty>(StringComparer.Ordinal);
+        if (Node["properties"] is JsonObject properties)
+        {
+            foreach (var (key, value) in properties)
+            {
+                if (value is JsonObject node)
+                {
+                    entries.Add(key, CreateChildProperty(key, node));
+                }
+            }
+        }
+
+        // Publish one fully populated mutable dictionary; competing readers must not replace it.
+        var loaded = new PropertyEntries(entries);
+        return Interlocked.CompareExchange(ref _propertiesCache, loaded, null) ?? loaded;
+    }
+
     List<JsonSchema> BuildSchemaList(string key)
     {
         var list = new List<JsonSchema>();
@@ -1082,71 +1079,6 @@ public partial class JsonSchema
     sealed class Cached<T>(T value)
     {
         public T Value { get; } = value;
-    }
-
-    /// <summary>
-    /// A dictionary that syncs property changes back to the underlying JSON node.
-    /// </summary>
-    /// <param name="parentNode">The parent JSON object node to sync property changes to.</param>
-    sealed class SyncedPropertiesDictionary(JsonObject parentNode) : Dictionary<string, JsonSchemaProperty>(StringComparer.Ordinal)
-    {
-        public new JsonSchemaProperty this[string key]
-        {
-            get
-            {
-                return base[key];
-            }
-            set
-            {
-                base[key] = value;
-                EnsurePropertiesNode()[key] = value.Node.DeepClone();
-            }
-        }
-
-        public new void Add(string key, JsonSchemaProperty value)
-        {
-            base.Add(key, value);
-            EnsurePropertiesNode()[key] = value.Node.DeepClone();
-        }
-
-        public void Add(KeyValuePair<string, JsonSchemaProperty> kvp)
-        {
-            base.Add(kvp.Key, kvp.Value);
-            EnsurePropertiesNode()[kvp.Key] = kvp.Value.Node.DeepClone();
-        }
-
-        public new bool Remove(string key)
-        {
-            var result = base.Remove(key);
-            if (result && parentNode["properties"] is JsonObject propsObj)
-            {
-                propsObj.Remove(key);
-            }
-            return result;
-        }
-
-        public new void Clear()
-        {
-            base.Clear();
-            parentNode.Remove("properties");
-        }
-
-        /// <summary>
-        /// Loads a property into the cache without updating the parent node (used during initialization from existing JSON).
-        /// </summary>
-        /// <param name="key">The property name.</param>
-        /// <param name="value">The property schema.</param>
-        internal void LoadWithoutSync(string key, JsonSchemaProperty value) => base[key] = value;
-
-        JsonObject EnsurePropertiesNode()
-        {
-            if (parentNode["properties"] is not JsonObject propsObj)
-            {
-                propsObj = new JsonObject();
-                parentNode["properties"] = propsObj;
-            }
-            return propsObj;
-        }
     }
 
     /// <summary>

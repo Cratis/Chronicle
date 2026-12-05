@@ -84,8 +84,7 @@ public class Projection(
         definition = ProjectionDefinitionNormalization.PreserveKnownStorageFields(definition, previousDefinition);
         var compareResult = await projectionDefinitionComparer.Compare(key, previousDefinition, definition);
 
-        State = definition;
-        await WriteStateAsync();
+        await WriteDefinition(definition, previousDefinition);
 
         // Cache the identifier property name from the read model schema
         _identifierPropertyName = await IdentifierPropertyNameFor(storage.GetEventStore(key.EventStore), State.ReadModel);
@@ -747,6 +746,35 @@ public class Projection(
         {
             logger.FailedToCompleteReplayRecommendation(key.ProjectionId, key.EventStore, @namespace, exception);
             throw;
+        }
+    }
+
+    async Task WriteDefinition(ProjectionDefinition definition, ProjectionDefinition previousDefinition)
+    {
+        State = definition;
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch (Exception)
+        {
+            await RestoreDefinitionAfterFailedWrite(previousDefinition);
+            throw;
+        }
+    }
+
+    async Task RestoreDefinitionAfterFailedWrite(ProjectionDefinition previousDefinition)
+    {
+        State = previousDefinition;
+        try
+        {
+            // The save may have committed before reporting failure. Reload before the next comparison.
+            await ReadStateAsync();
+        }
+        catch (Exception)
+        {
+            // Keep the original write error, but let a fresh activation reload the definition.
+            DeactivateOnIdle();
         }
     }
 

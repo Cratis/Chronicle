@@ -218,13 +218,16 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             (options, name) => new UniqueConstraintValuesDbContext(options, name, uniqueConstraintMigrator));
 
     /// <inheritdoc/>
-    public Task<DbContextScope<EventSequenceDbContext>> EventSequenceTable(EventStoreName eventStore, EventStoreNamespaceName @namespace, string eventSequenceName) =>
-        GetOrCreateTableDbContext(
+    public async Task<DbContextScope<EventSequenceDbContext>> EventSequenceTable(EventStoreName eventStore, EventStoreNamespaceName @namespace, string eventSequenceName)
+    {
+        await RefuseWhenSharingTableWithBuiltIn(eventStore, @namespace, eventSequenceName);
+        return await GetOrCreateTableDbContext(
             eventStore,
             @namespace,
             eventSequenceName,
             _eventSequenceOptions,
             (options, name) => new EventSequenceDbContext(options, name, eventSequenceMigrator));
+    }
 
     /// <inheritdoc/>
     public Task<DbContextScope<ReadModelDbContext>> ReadModelTable(EventStoreName eventStore, EventStoreNamespaceName @namespace, string containerName, IReadOnlyList<ProjectedColumn> columns, ConnectionPurpose purpose = ConnectionPurpose.Runtime, Sinks.SinkProvenanceTarget? admittedTarget = null) =>
@@ -693,7 +696,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             throw new SqlClusteringPreventsKernelStateReset();
         }
 
-        foreach (var target in (await GenerationStoreTargets()).Values)
+        foreach (var target in (await GenerationStoreTargets(CancellationToken.None)).Values)
         {
             await using var context = new EventStoreDbContext(ReadOptions<EventStoreDbContext>(target));
             try

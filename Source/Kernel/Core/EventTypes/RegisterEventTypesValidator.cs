@@ -24,7 +24,7 @@ internal class RegisterEventTypesValidator : CommandValidator<RegisterEventTypes
         RuleForEach(_ => _.Types).ChildRules(registration =>
         {
             registration.RuleFor(_ => _.Type).NotNull().WithMessage("Event type is required.");
-            registration.RuleFor(_ => _.Type.Id).NotEmpty().When(_ => _.Type is not null).WithMessage("Event type identifier is required.");
+            registration.RuleFor(_ => _.Type.Id).NotEmpty().When(_ => _.Type is not null).WithMessage(EventTypeIdCharacters.Required);
         });
     }
 }

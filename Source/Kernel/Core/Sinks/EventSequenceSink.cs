@@ -20,6 +20,7 @@ using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Monads;
 using ReservedEventSequenceRules = Cratis.Chronicle.Sequences.ReservedEventSequenceRules;
+using SystemSequenceAppendRules = Cratis.Chronicle.Sequences.SystemSequenceAppendRules;
 
 namespace Cratis.Chronicle.Sinks;
 
@@ -126,9 +127,9 @@ public class EventSequenceSink(
 
         if (!changeset.HasChanges) return [];
 
-        if (!await DestinationMayBeWritten())
+        if (await DestinationRefusal() is { } refusal)
         {
-            return [Failed(key, eventSequenceNumber, ReservedEventSequenceRules.Message(configuration.Destination.Value))];
+            return [Failed(key, eventSequenceNumber, refusal)];
         }
 
         var last = await FindLast(key);
@@ -266,6 +267,17 @@ public class EventSequenceSink(
                 .Concat(result.HasConcurrencyViolations ? ["Concurrency violation"] : []));
 
     static FailedPartition Failed(Key key, EventSequenceNumber sequenceNumber, string reason) => new(key, sequenceNumber) { Reason = reason };
+
+    async Task<string?> DestinationRefusal()
+    {
+        if (!await DestinationMayBeWritten())
+        {
+            return ReservedEventSequenceRules.Message(configuration.Destination.Value);
+        }
+
+        var refused = SystemSequenceAppendRules.Refuses(eventStore, configuration.Destination, configuration.EventType.Id.Value);
+        return refused ? SystemSequenceAppendRules.Refusal : null;
+    }
 
     ValueTask<bool> DestinationMayBeWritten() => _destinationVerdict switch
     {

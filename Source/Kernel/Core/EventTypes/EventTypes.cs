@@ -8,6 +8,7 @@ using System.Text.Json.Schema;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Schemas;
+using Cratis.Chronicle.Sequences;
 using Cratis.Chronicle.Storage;
 using Cratis.DependencyInjection;
 using Cratis.Json;
@@ -95,7 +96,7 @@ public class EventTypes : IEventTypes
     public async Task DiscoverAndRegister(EventStoreName eventStore)
     {
         var eventTypes = _types.All
-            .Where(t => t.IsEventType())
+            .Where(SystemSequenceAppendRules.IsKernelEventType)
             .ToArray();
 
         var isSystemEventStore = eventStore == EventStoreName.System;
@@ -132,7 +133,7 @@ public class EventTypes : IEventTypes
     }
 
     Type ResolveKernelEventType(EventTypeId eventTypeId) => _types.All
-        .LastOrDefault(t => t.IsEventType() && t.GetEventType().Id == eventTypeId) ?? throw new UnknownKernelEventType(eventTypeId);
+        .LastOrDefault(t => SystemSequenceAppendRules.IsKernelEventType(t) && t.GetEventType().Id == eventTypeId) ?? throw new UnknownKernelEventType(eventTypeId);
 
     JsonNode TransformNode(JsonSchemaExporterContext context, JsonNode schema)
     {

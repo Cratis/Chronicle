@@ -6,6 +6,7 @@ using System.Dynamic;
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
@@ -29,6 +30,7 @@ namespace Cratis.Chronicle.Events.Constraints;
 /// <param name="expandoObjectConverter"><see cref="IExpandoObjectConverter"/> for converting between ExpandoObject and JsonObject.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="schemaCache">The effective protection schema cache.</param>
+/// <param name="reservedEventSequenceIds">The <see cref="IReservedEventSequenceIds"/> of the active storage provider.</param>
 /// <remarks>
 /// Closing constraints rebuild only when explicitly named by the job. Their transitions are staged before
 /// writing differences. If a redacted property-sourced closing or reopening event has no recoverable scope in the
@@ -44,7 +46,8 @@ public partial class ReindexConstraintsStep(
     IJsonSchemaMetadataManager complianceManager,
     IExpandoObjectConverter expandoObjectConverter,
     ILogger<ReindexConstraintsStep> logger,
-    IEventTypeSchemaCache schemaCache) : JobStep<ReindexConstraintsRequest, object, ReindexConstraintsStepState>(state, throttle, logger), IReindexConstraintsStep
+    IEventTypeSchemaCache schemaCache,
+    IReservedEventSequenceIds reservedEventSequenceIds) : JobStep<ReindexConstraintsRequest, object, ReindexConstraintsStepState>(state, throttle, logger), IReindexConstraintsStep
 {
     /// <summary>
     /// Reindexes a single event against a single constraint definition using the released (plaintext) content.
@@ -151,6 +154,8 @@ public partial class ReindexConstraintsStep(
             var stepId = this.GetPrimaryKey(out var key);
             var jobStepKey = (JobStepKey)key!;
             var runId = new ConstraintIndexRebuildRunId(stepId, Guid.NewGuid(), DateTimeOffset.UtcNow, jobStepKey.JobId);
+
+            await RefuseWhenSharingStorageWithBuiltIn(jobStepKey, currentState.EventSequenceId);
 
             var eventStoreStorage = storage.GetEventStore(jobStepKey.Scope);
             var namespaceStorage = eventStoreStorage.GetNamespace(jobStepKey.Namespace);
@@ -276,6 +281,23 @@ public partial class ReindexConstraintsStep(
                 await ReindexDefinitions(tracking, @event, content, personalProperties);
                 tracking.Progress.ProcessedThrough = @event.Context.SequenceNumber;
             }
+        }
+    }
+
+    async Task RefuseWhenSharingStorageWithBuiltIn(JobStepKey jobStepKey, EventSequenceId eventSequenceId)
+    {
+        var value = eventSequenceId.Value;
+        var builtIn = value == EventSequenceId.Log.Value ||
+            value == EventSequenceId.System.Value ||
+            value == EventSequenceId.Outbox.Value ||
+            value == EventSequenceId.Inbox.Value;
+        if (builtIn) return;
+
+        // Any failure to resolve propagates and fails the step; nothing is written for an id that could not be verified.
+        var destination = await reservedEventSequenceIds.WellKnownDestinationOf(jobStepKey.Scope, jobStepKey.Namespace, eventSequenceId);
+        if (destination is not null)
+        {
+            throw new ReservedEventSequenceName(eventSequenceId);
         }
     }
 

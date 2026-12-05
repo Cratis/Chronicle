@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,7 +40,7 @@ public partial class EventTypesStorage
         }
         catch (Exception error) when (StorageWriteConflicts.IsUnique(error))
         {
-            // A competing registration won the insert. Re-read and merge instead of upserting over it.
+            // Only an exact re-read can allow a retry to update. A collation-only key conflict must never update another row.
             context.Entry(registration).State = EntityState.Detached;
             return false;
         }
@@ -50,7 +51,8 @@ public partial class EventTypesStorage
         var expectedSchemas = observed.Schemas;
         var expectedMigrations = observed.MigrationsJson;
         return await context.EventTypes
-            .Where(_ => _.Id == registration.Id && _.Schemas == expectedSchemas && _.MigrationsJson == expectedMigrations)
+            .WhereExact(context, _ => _.Id, registration.Id)
+            .Where(_ => _.Schemas == expectedSchemas && _.MigrationsJson == expectedMigrations)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(_ => _.Owner, registration.Owner)
                 .SetProperty(_ => _.Source, registration.Source)
@@ -83,7 +85,7 @@ public partial class EventTypesStorage
                 return;
             }
 
-            var current = await context.EventTypes.AsNoTracking().FirstOrDefaultAsync(_ => _.Id == registration.Id);
+            var current = await context.EventTypes.AsNoTracking().WhereExact(context, _ => _.Id, registration.Id).FirstOrDefaultAsync();
             EnsureSchemaChangesStillApply(observed, current, changes);
             observed = current;
         }
