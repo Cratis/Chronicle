@@ -2,16 +2,15 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reactive.Linq;
-using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Clients;
 
 namespace Cratis.Chronicle.Connections.for_ChronicleConnection.when_connecting;
 
 /// <summary>
-/// An Orleans grain turn, or anything else with a scheduler of its own, reads the services synchronously while another
-/// attempt holds the connect lock. When the lock was handed to that caller, the rest of its connect was scheduled back
-/// onto the thread it was blocking, so it held the lock forever without ever starting an attempt - and the safeguard
-/// that replaces a stuck lock only looked at attempts that had started (#6550).
+/// An Orleans grain turn, or anything else with a scheduler of its own, blocks on connect as a synchronous services
+/// read does, while another attempt holds the connect lock. When the lock was handed to that caller, the rest of its
+/// connect was scheduled back onto the thread it was blocking, so it held the lock forever without ever starting an
+/// attempt - and the safeguard that replaces a stuck lock only looked at attempts that had started (#6550).
 /// </summary>
 public class and_a_caller_on_its_own_scheduler_blocks_while_another_attempt_holds_the_lock : given.a_connection_with_several_endpoints
 {
@@ -19,7 +18,7 @@ public class and_a_caller_on_its_own_scheduler_blocks_while_another_attempt_hold
     protected override IReadOnlyList<ChronicleServerAddress> Servers => [_a];
 
     readonly ConcurrentExclusiveSchedulerPair _grainScheduler = new(TaskScheduler.Default, maxConcurrencyLevel: 1);
-    readonly TaskCompletionSource _grainTurnStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource _grainConnectStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Task _grainTurn;
     Exception _reconnectError;
 
@@ -29,20 +28,21 @@ public class and_a_caller_on_its_own_scheduler_blocks_while_another_attempt_hold
         _streams[_a] = Observable.Never<ConnectionKeepAlive>;
         _ = _connection.Reconnect();
         await WaitUntil(() => _connectsPerServer.GetValueOrDefault(_a) == 1);
+        await _time.WhenNextTimer();
 
         _grainTurn = Task.Factory.StartNew(
             () =>
             {
-                _grainTurnStarted.SetResult();
-                _ = ((IChronicleServicesAccessor)_connection).Services;
+                // Split the synchronous services read's Connect().GetResult() so the holder can be released
+                // after the grain has invoked Connect, but before the grain's connect can finish.
+                var connecting = _connection.Connect();
+                _grainConnectStarted.SetResult();
+                connecting.GetAwaiter().GetResult();
             },
             CancellationToken.None,
             TaskCreationOptions.None,
             _grainScheduler.ExclusiveScheduler);
-        await _grainTurnStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
-
-        // Interleaving aid, not a completion signal: lets the grain turn queue behind the lock before the holder lets go.
-        await Task.Delay(TimeSpan.FromMilliseconds(200), TimeProvider.System);
+        await _grainConnectStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
 
         // The kernel answers again, and the holder's handshake runs out of time, handing the lock on.
         _streams[_a] = Healthy;
