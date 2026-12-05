@@ -296,6 +296,13 @@ internal sealed class ConnectionService(
         CancellationToken cancellationToken)
     {
         var token = Guid.NewGuid();
+        if (string.IsNullOrEmpty(request.ConnectionId))
+        {
+            LogRefusal(nameof(Connect), request.ConnectionId, owner, ConnectionRefusalReason.MissingConnectionId);
+            subject.OnError(new RpcException(_notAvailableToCaller));
+            return;
+        }
+
         if (owner.IsUnidentified)
         {
             LogRefusal(nameof(Connect), request.ConnectionId, owner, ConnectionRefusalReason.UnidentifiedCaller);

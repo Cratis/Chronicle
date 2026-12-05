@@ -150,6 +150,7 @@ public static class ChronicleServerSiloBuilderExtensions
         builder.Services.TryAddSingleton<IConnectionReservationVerifier, ConnectionReservationVerifier>();
         builder.Services.TryAddSingleton(new InProcessKernelHost());
         builder.Services.TryAddSingleton<Cratis.Chronicle.Services.InProcessServicesLease>();
+        builder.Services.TryAddSingleton<Cratis.Chronicle.Services.RefusalLogThrottle>();
         builder.Services.AddSingleton<IServices>(sp =>
         {
             sp.GetRequiredService<Cratis.Chronicle.Services.InProcessServicesLease>().Publish(sp);
@@ -221,7 +222,8 @@ public static class ChronicleServerSiloBuilderExtensions
                     sp.GetRequiredService<IConnectedClientsVisibility>(),
                     sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Clients.ConnectionService>>(),
                     sp.GetRequiredService<IOptions<ChronicleOptions>>(),
-                    reservationVerifier: sp.GetRequiredService<IConnectionReservationVerifier>()),
+                    reservationVerifier: sp.GetRequiredService<IConnectionReservationVerifier>(),
+                    refusals: sp.GetRequiredService<Cratis.Chronicle.Services.RefusalLogThrottle>()),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.EventSources.EventSources>(sp))
             {
                 Imports = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Imports.Imports>(sp),
