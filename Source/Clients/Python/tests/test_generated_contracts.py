@@ -48,3 +48,11 @@ def test_messages_and_services_round_trip() -> None:
 
     assert (parsed.Id, parsed.Generation) == ("example", 2)
     assert (guid.lo, guid.hi) == (3, 4)
+
+
+def test_stubs_parse_where_an_enum_value_is_named_after_a_keyword() -> None:
+    # EventTypeOwner has a value named None; its stub declaration would not be valid Python.
+    stub = Path(eventtypes_pb2.__file__).with_suffix(".pyi")
+
+    compile(stub.read_text(encoding="utf-8"), str(stub), "exec")
+    assert eventtypes_pb2.EventTypeOwner.Value("None") == 0

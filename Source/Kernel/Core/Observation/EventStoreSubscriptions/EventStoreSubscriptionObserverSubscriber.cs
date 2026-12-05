@@ -163,16 +163,24 @@ public class EventStoreSubscriptionObserverSubscriber(
     {
         // Read committed policy, not the manager grain: replay/reconciliation can await this delivery.
         // Resolve on every batch so an old Compatibility job also observes a deliberate mode update.
-        var definitions = (await storage.GetEventStore(targetEventStore).EventStoreSubscriptions.GetAll())
-            .Where(_ => _.SourceEventStore == _key.EventStore).ToArray();
-        var definition = definitions.SingleOrDefault(_ => $"{_.Identifier.Value}->{targetEventStore.Value}" == _key.ObserverId.Value)
-            ?? definitions.SingleOrDefault(_ => _.Identifier.Value == _key.ObserverId.Value);
+        var definitions = storage.GetEventStore(targetEventStore).EventStoreSubscriptions;
+        var subscriptionId = EventStoreSubscriptionObserverIds.GetSubscriptionId(_key.ObserverId, targetEventStore);
+        var definition = subscriptionId is null ? null : await GetMatchingDefinition(subscriptionId);
+        definition ??= await GetMatchingDefinition(_key.ObserverId);
         if (definition?.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
             EventStoreSubscriptionGenerationValidation.ValidatePins(definition.EventTypes);
         }
 
         return definition;
+
+        async Task<EventStoreSubscriptionDefinition?> GetMatchingDefinition(EventStoreSubscriptionId id)
+        {
+            var candidate = await definitions.Get(id);
+            return candidate is not null && candidate.Identifier.Value == id.Value && candidate.SourceEventStore == _key.EventStore
+                ? candidate
+                : null;
+        }
     }
 
     bool IsForSubscription(EventStoreSubscriptionDefinition? definition, AppendedEvent incoming)

@@ -8,7 +8,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class with_a_failed_authoritative_definition_read : given.a_pinned_subscriber
 {
-    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.GetAll().Returns(Task.FromException<IEnumerable<EventStoreSubscriptionDefinition>>(new IOException("Storage unavailable")));
+    void Establish() => _storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(Task.FromException<EventStoreSubscriptionDefinition?>(new IOException("Storage unavailable")));
     async Task Because() => _result = await Forward();
     [Fact] void should_fail_instead_of_downgrading_to_compatibility() => _result.State.ShouldEqual(ObserverSubscriberState.Failed);
     [Fact] void should_not_append() => AppendCalls().ShouldEqual(0);

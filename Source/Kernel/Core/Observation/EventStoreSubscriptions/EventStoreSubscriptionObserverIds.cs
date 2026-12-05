@@ -48,4 +48,18 @@ public static class EventStoreSubscriptionObserverIds
         targetEventStore = new EventStoreName(value[(index + Separator.Length)..]);
         return true;
     }
+
+    /// <summary>
+    /// Extracts the subscription id from an observer id for the given target store.
+    /// </summary>
+    /// <param name="observerId">The observer id to parse.</param>
+    /// <param name="targetEventStore">The expected target event store.</param>
+    /// <returns>The subscription id, or null if the observer id does not name this target.</returns>
+    internal static EventStoreSubscriptionId? GetSubscriptionId(ObserverId observerId, EventStoreName targetEventStore)
+    {
+        var suffix = $"{Separator}{targetEventStore.Value}";
+        return observerId.Value.EndsWith(suffix, StringComparison.Ordinal)
+            ? new EventStoreSubscriptionId(observerId.Value[..^suffix.Length])
+            : null;
+    }
 }
