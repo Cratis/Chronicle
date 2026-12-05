@@ -49,6 +49,7 @@ internal sealed class ObservationReconnectBackoff(
     const int MaxExponent = 30;
 
     int _streamsEndedWithoutWorking;
+    int _refusalLogged;
     long _streamOpenedAt;
 
     /// <summary>
@@ -59,7 +60,17 @@ internal sealed class ObservationReconnectBackoff(
     /// <summary>
     /// Records that the open stream delivered something, which proves it was established.
     /// </summary>
-    internal void StreamDelivered() => Interlocked.Exchange(ref _streamsEndedWithoutWorking, 0);
+    internal void StreamDelivered()
+    {
+        Interlocked.Exchange(ref _streamsEndedWithoutWorking, 0);
+        Interlocked.Exchange(ref _refusalLogged, 0);
+    }
+
+    /// <summary>
+    /// Records the first refusal in a run of failures, until the observer delivers events again.
+    /// </summary>
+    /// <returns>True when this refusal should be logged.</returns>
+    internal bool FirstStoreAccessRefusal() => Interlocked.Exchange(ref _refusalLogged, 1) == 0;
 
     /// <summary>
     /// Gets how long to wait before opening the stream again, now that the open one has ended.

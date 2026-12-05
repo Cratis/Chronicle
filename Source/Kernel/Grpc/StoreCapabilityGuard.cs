@@ -5,6 +5,7 @@ using System.Reactive;
 using System.Reactive.Linq;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Security;
+using Grpc.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
@@ -16,6 +17,30 @@ namespace Cratis.Chronicle.Services;
 /// </summary>
 internal static class StoreCapabilityGuard
 {
+    /// <summary>The metadata key accompanying an enforced stream refusal.</summary>
+    internal const string EntitlementRefusalTrailer = "chronicle-store-entitlement-refused";
+
+    /// <summary>Creates the existing refusal with an additive marker for new clients.</summary>
+    /// <returns>The marked refusal.</returns>
+    internal static RpcException EntitlementRefusal() => new(
+        new Status(StatusCode.PermissionDenied, SystemStoreAccess.Refused),
+        new Metadata { { EntitlementRefusalTrailer, "true" } });
+
+    /// <summary>Decides whether registration is permitted and whether enforcement caused the refusal.</summary>
+    /// <param name="context">The call context.</param>
+    /// <param name="store">The addressed store.</param>
+    /// <param name="namespace">The addressed namespace.</param>
+    /// <param name="access">The required access.</param>
+    /// <returns>The outcome and whether enforcement caused the refusal.</returns>
+    internal static async Task<(bool Permitted, bool EnforcedRefusal)> DecideRegistration(CallContext context, string store, string? @namespace, StoreAccess access)
+    {
+        if (SystemStoreGuard.HttpContextFor(context) is { } http)
+        {
+            return await StoreCapabilityDecision.DecideAccess(http.RequestServices, http.User, access, store, @namespace);
+        }
+        return (await Permits(context, store, @namespace, access), false);
+    }
+
     /// <summary>
     /// Decides whether the caller of a query may exercise the capability the query declares at the event store it addresses.
     /// A query that addresses an event store and declares no capability needs read access.
@@ -56,8 +81,7 @@ internal static class StoreCapabilityGuard
     /// <returns>The stream, which is never ended when entitlements are only audited.</returns>
     internal static IObservable<T> EndWhenRevoked<T>(IObservable<T> stream, CallContext callContext, string store, string? @namespace, StoreAccess access)
     {
-        var httpServices = SystemStoreGuard.HttpContextFor(callContext)?.RequestServices;
-        var services = httpServices ?? (callContext.ServerCallContext is null ? SystemStoreGuard.InProcessServices : null);
+        var services = ServicesFor(callContext);
         if (services?.GetService<IOptions<ChronicleOptions>>()?.Value.Authentication.EnforceStoreEntitlements is not true) return stream;
         if (services.GetService<IStoreEntitlementsCache>() is not { } cache) return stream;
 
@@ -76,7 +100,7 @@ internal static class StoreCapabilityGuard
             .Where(permitted => !permitted)
             .SelectMany(_ =>
             {
-                var failure = SystemStoreGuard.RefusedException();
+                var failure = EntitlementRefusal();
                 callContext.RecordFailure(failure);
                 return Observable.Throw<Unit>(failure);
             });
@@ -97,6 +121,9 @@ internal static class StoreCapabilityGuard
         if (access == StoreAccess.None) return source;
         return EndWhenRevoked(source, context, routing.Store, routing.AddressedNamespace, access);
     }
+
+    static IServiceProvider? ServicesFor(CallContext context) =>
+        SystemStoreGuard.HttpContextFor(context)?.RequestServices ?? (context.ServerCallContext is null ? SystemStoreGuard.InProcessServices : null);
 
     static IObservable<Unit> LeaseExpiry(IStoreEntitlementsCache cache, TimeProvider time) => Observable.Create<Unit>(observer =>
     {
