@@ -21,7 +21,7 @@ public class when_mapping_indexed_sql_server_strings : Specification
     {
         var schema = JsonSchema.FromJson("""{"type":"object","properties":{"id":{"type":"string"},"bounded":{"type":"string","maxLength":80},"indexed":{"type":"string"},"large":{"type":"string","maxLength":900},"unbounded":{"type":"string"},"explicitOnly":{"type":"string","maxLength":40}}}""");
         var columns = ProjectedColumns.ForSchema(schema, new[] { "bounded", "indexed", "large" }.Select(name => new IndexDefinition(new PropertyPath(name))));
-        _options = new DbContextOptionsBuilder<ReadModelDbContext>().UseSqlServer("Server=localhost;Database=not-opened;Integrated Security=true;TrustServerCertificate=true").Options;
+        _options = new DbContextOptionsBuilder<ReadModelDbContext>().UseSqlServer("Server=localhost;Database=not-opened;Integrated Security=true;TrustServerCertificate=true").IgnoringManyServiceProviders().Options;
         var migrator = new ReadModelMigrator(new TableMigrator<ReadModelDbContext>(Substitute.For<ILogger<TableMigrator<ReadModelDbContext>>>()), Substitute.For<ILogger<ReadModelMigrator>>());
         _context = new ReadModelDbContext(_options, "strings", columns, migrator);
     }

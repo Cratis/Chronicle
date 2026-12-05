@@ -20,7 +20,7 @@ public class when_resolving_the_registry : Specification
         _projected = columns.Select(column => column.Name).ToArray();
         using var sqlite = new ReadModelDbContext(new DbContextOptionsBuilder<ReadModelDbContext>().UseSqlite("Data Source=:memory:").IgnoringManyServiceProviders().Options, "decimals", columns, Substitute.For<IReadModelMigrator>());
         using var postgres = new ReadModelDbContext(SpecDbContextOptions.Kernel<ReadModelDbContext>("Host=localhost;Database=not_opened"), "decimals", columns, Substitute.For<IReadModelMigrator>());
-        using var sqlServer = new ReadModelDbContext(new DbContextOptionsBuilder<ReadModelDbContext>().UseSqlServer("Server=localhost;Database=not_opened").Options, "decimals", columns, Substitute.For<IReadModelMigrator>());
+        using var sqlServer = new ReadModelDbContext(new DbContextOptionsBuilder<ReadModelDbContext>().UseSqlServer("Server=localhost;Database=not_opened").IgnoringManyServiceProviders().Options, "decimals", columns, Substitute.For<IReadModelMigrator>());
         _sqlite = ShadowColumns.For(sqlite);
         _postgres = ShadowColumns.For(postgres);
         _sqlServer = ShadowColumns.For(sqlServer);
