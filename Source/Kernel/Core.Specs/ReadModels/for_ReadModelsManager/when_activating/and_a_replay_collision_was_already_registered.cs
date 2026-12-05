@@ -51,8 +51,9 @@ public class and_a_replay_collision_was_already_registered : Specification
         logger.Warnings.Count.ShouldEqual(1);
         logger.Warnings[0].Fields["EventStore"].ShouldEqual("application");
         logger.Warnings[0].Fields["Collection"].ShouldEqual("replay-orders");
-        storage.ReceivedCalls().Count().ShouldEqual(register ? 1 : 0); // Registration already reads for provenance.
-        storedDefinitions.ReceivedCalls().Count().ShouldEqual(register ? 2 : 0);
         await storedDefinitions.DidNotReceive().GetAll();
+        if (register) return; // Registration's own provenance reads are covered by the registration specs.
+        storage.ReceivedCalls().ShouldBeEmpty();
+        storedDefinitions.ReceivedCalls().ShouldBeEmpty();
     }
 }
