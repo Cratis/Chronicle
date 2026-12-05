@@ -28,12 +28,14 @@ public class and_the_acknowledgement_is_lost(ReplicaSetMongoDBFixture fixture) :
             Arg.Any<FilterDefinition<ObserverState>>(),
             Arg.Any<UpdateDefinition<ObserverState>>(),
             Arg.Any<UpdateOptions>(),
-            Arg.Any<CancellationToken>()).Returns(async call =>
-            {
-                await _collection.UpdateOneAsync(call.ArgAt<FilterDefinition<ObserverState>>(0), call.ArgAt<UpdateDefinition<ObserverState>>(1));
-                throw new MongoException("Acknowledgement lost after the write");
-            });
+            Arg.Any<CancellationToken>()).Returns(LoseAcknowledgement);
         _writer = new(database);
+    }
+
+    async Task<UpdateResult> LoseAcknowledgement(CallInfo call)
+    {
+        await _collection.UpdateOneAsync(call.ArgAt<FilterDefinition<ObserverState>>(0), call.ArgAt<UpdateDefinition<ObserverState>>(1));
+        throw new MongoException("Acknowledgement lost after the write");
     }
 
     async Task Because()
