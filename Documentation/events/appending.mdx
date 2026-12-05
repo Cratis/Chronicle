@@ -22,7 +22,9 @@ Before the event is sent, the .NET client adds any [cross-cutting properties](./
 
 Check the append result before reporting success. A schema, constraint, or concurrency violation means Chronicle rejected the event without appending it. Correct the content or reconsider the decision against fresh state before trying again.
 
-An infrastructure error is different: it can happen after storage accepted the event. A timeout or dropped connection can also leave you without a result. In either case, another unkeyed append can store the same fact twice. Use an [idempotency key](#appending-once) on the original attempt when you need safe retries. An [expected sequence number](./concurrency) or a [constraint](../constraints/) can also reject a duplicate, but you must resolve that rejection rather than assume the earlier write succeeded.
+An infrastructure error is different: it can happen after storage accepted the event. A timeout or dropped connection can also leave you without a result. In either case, another unkeyed append can store the same fact twice. Use an [idempotency key](#appending-once) on the original attempt when you need safe retries. An [expected sequence number](./concurrency) or a [constraint](../constraints/) can also reject a duplicate, but you must resolve that rejection rather than assume the earlier write succeeded. The .NET client does not retry unkeyed appends when the kernel returns `Unavailable`; it returns the transport error to the caller. For keyed appends, the .NET client makes up to five attempts on `Unavailable` because the key makes each retry safe.
+
+If the result contains `SequenceNumberCollisionsPersisted`, Chronicle stopped after ten sequence-number collisions. Nothing from the failed append was written, so you can retry it. If the error persists, check whether another process, such as an import, is writing to the same sequence.
 
 ## When the outcome is unknown
 

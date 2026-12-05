@@ -31,6 +31,7 @@ namespace Cratis.Chronicle.Services.Clients;
 /// <param name="logger"><see cref="ILogger"/> for logging.</param>
 /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
 /// <param name="kernelLoad">The <see cref="IKernelLoad"/> telling how busy this silo is, reported on every keep-alive.</param>
+/// <param name="reservationVerifier">The silo-wide verifier for pending reservation checks.</param>
 /// <param name="refusals">The <see cref="RefusalLogThrottle"/> shared by every call, as the service is activated for each call.</param>
 internal sealed class ConnectionService(
     IGrainFactory grainFactory,
@@ -42,6 +43,7 @@ internal sealed class ConnectionService(
     ILogger<ConnectionService> logger,
     IOptions<ChronicleOptions> options,
     IKernelLoad? kernelLoad = null,
+    IConnectionReservationVerifier? reservationVerifier = null,
     RefusalLogThrottle? refusals = null) : IConnectionService
 {
     /// <summary>
@@ -113,7 +115,7 @@ internal sealed class ConnectionService(
     public async Task ConnectionKeepAlive(ConnectionKeepAlive keepAlive, CallContext context = default)
     {
         var caller = ConnectionCallers.From(context, options.Value);
-        var verification = ownership.Verify(grainFactory, keepAlive.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, timeProvider: RegistrationTimeProvider, cancellationToken: context.CancellationToken);
+        var verification = ownership.Verify(grainFactory, reservationVerifier, keepAlive.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, timeProvider: RegistrationTimeProvider, cancellationToken: context.CancellationToken);
 #pragma warning disable MA0042 // Result is read only after successful synchronous completion; the hot path must not block or allocate.
         var access = verification.IsCompletedSuccessfully ? verification.Result : await verification;
 #pragma warning restore MA0042

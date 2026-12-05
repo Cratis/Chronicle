@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -17,6 +18,17 @@ namespace Cratis.Chronicle.Storage.MongoDB.Observation;
 public class ObserverHandledCountsStorage(IEventStoreNamespaceDatabase database) : IObserverHandledCountsStorage
 {
     readonly IMongoCollection<ObserverPartitionCounts> _collection = database.GetCollection<ObserverPartitionCounts>(WellKnownCollectionNames.ObserverHandledCounts);
+    readonly ConcurrentDictionary<string, byte> _ensuredIndexes = new();
+
+    /// <summary>
+    /// Gets the observer handled counts indexes.
+    /// </summary>
+    public static IReadOnlyList<CreateIndexModel<ObserverPartitionCounts>> Indexes { get; } =
+    [
+        new(
+            Builders<ObserverPartitionCounts>.IndexKeys.Ascending(_ => _.Id.ObserverId),
+            new CreateIndexOptions { Name = "observer-id" })
+    ];
 
     /// <inheritdoc/>
     public async Task Increment(ObserverId observerId, Key partition, IReadOnlyDictionary<EventTypeId, EventCount> countsPerEventType)
@@ -89,8 +101,11 @@ public class ObserverHandledCountsStorage(IEventStoreNamespaceDatabase database)
     }
 
     /// <inheritdoc/>
-    public async Task RemoveAllFor(ObserverId observerId) =>
+    public async Task RemoveAllFor(ObserverId observerId)
+    {
+        await _collection.EnsureIndexesOnceAsync(_ensuredIndexes, Indexes.ToArray()).ConfigureAwait(false);
         await _collection.DeleteManyAsync(_ => _.Id.ObserverId == observerId).ConfigureAwait(false);
+    }
 
     static bool TryGetConfirmedFailureIndex(
         MongoBulkWriteException<ObserverPartitionCounts> exception,

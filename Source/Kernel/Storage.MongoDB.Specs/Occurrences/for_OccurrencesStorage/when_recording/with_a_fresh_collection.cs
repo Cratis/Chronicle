@@ -21,4 +21,5 @@ public class with_a_fresh_collection(ReplicaSetMongoDBFixture fixture) : given.a
 
     [Fact] void should_index_active_work_by_trigger() => _indexes.Single(index => index["name"] == "trigger-state")["key"].AsBsonDocument.ShouldEqual(new BsonDocument { { "trigger", 1 }, { "state", 1 } });
     [Fact] void should_index_pending_work_by_schedule() => _indexes.Single(index => index["name"] == "schedule-state")["key"].AsBsonDocument.ShouldEqual(new BsonDocument { { "schedule", 1 }, { "state", 1 } });
+    [Fact] void should_index_leased_work_by_owner() => _indexes.Single(index => index["name"] == "owner-state")["key"].AsBsonDocument.ShouldEqual(new BsonDocument { { "owner", 1 }, { "state", 1 } });
 }

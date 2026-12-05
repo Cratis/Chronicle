@@ -1260,12 +1260,8 @@ public partial class Sink(
         await SettleGuardedBulkReads();
         var keys = new HashSet<Key>(FindBulkKeysHoldingChild(childRemoved));
 
-        var names = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments)
-            .Select(segment => segment.Value.ToMongoDBPropertyName());
-        var filter = Builders<BsonDocument>.Filter.Eq(string.Join('.', names), childRemoved.Key.ToBsonValue());
-
         using var cursor = await Collection.FindAsync(
-            filter,
+            ChildHolderFilter(childRemoved),
             new FindOptions<BsonDocument> { Projection = Builders<BsonDocument>.Projection.Include("_id") });
 
         foreach (var document in await cursor.ToListAsync())
@@ -1311,23 +1307,24 @@ public partial class Sink(
             var indexes = readModel.Indexes.Any(index => index.Signature == initializedIndex.Signature)
                 ? readModel.Indexes
                 : readModel.Indexes.Append(initializedIndex);
-            foreach (var indexDefinition in indexes)
+            foreach (var declared in indexes)
             {
-                ReadModelIndexKeys.Validate(indexDefinition, readModel.GetSchemaForLatestGeneration());
-                var indexName = ReadModelIndexKeys.Name(indexDefinition);
-                var keys = ReadModelIndexKeys.For(indexDefinition);
+                ReadModelIndexKeys.Validate(declared, readModel.GetSchemaForLatestGeneration());
+                var stored = ReadModelIndexKeys.Stored(declared);
+                var indexName = ReadModelIndexKeys.Name(stored);
+                var keys = ReadModelIndexKeys.For(stored);
 
                 var candidates = existingIndexes.FindAll(index => HasMatchingKeyAndOptions(index, keys));
-                if (await IsIndexPresent(candidates, indexName, collation))
+                if (!await IsIndexPresent(candidates, indexName, collation))
                 {
-                    continue;
+                    var indexModel = new CreateIndexModel<BsonDocument>(
+                        keys,
+                        new CreateIndexOptions { Name = indexName, Background = true });
+
+                    await collection.Indexes.CreateOneAsync(indexModel);
                 }
 
-                var indexModel = new CreateIndexModel<BsonDocument>(
-                    keys,
-                    new CreateIndexOptions { Name = indexName, Background = true });
-
-                await collection.Indexes.CreateOneAsync(indexModel);
+                await DropLegacyIndex(collection, existingIndexes, declared);
             }
         }
         catch (Exception exception) when (MongoDBAuthorizationErrors.IsUnauthorized(exception, out var operation))
@@ -2060,6 +2057,7 @@ public partial class Sink(
         var identifiedByProperty = childRemoved.IdentifiedByProperty.ToMongoDB();
         var childFilter = Builders<BsonDocument>.Filter.Eq(identifiedByProperty, childRemoved.Key.ToBsonValue());
         var update = Builders<BsonDocument>.Update.PullFilter(string.Join('.', path), childFilter);
+        filter = Builders<BsonDocument>.Filter.And(filter, ChildHolderFilter(childRemoved));
         await DirectWrites.UpdateManyAsync(filter, update, new UpdateOptions { ArrayFilters = arrayFilters.Count == 0 ? null : arrayFilters });
 
         if (_isBulkMode && !_bulkStateCache.IsEmpty)
@@ -2073,6 +2071,13 @@ public partial class Sink(
                 }
             }
         }
+    }
+
+    static FilterDefinition<BsonDocument> ChildHolderFilter(ChildRemovedFromAll childRemoved)
+    {
+        var names = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments)
+            .Select(segment => segment.Value.ToMongoDBPropertyName());
+        return Builders<BsonDocument>.Filter.Eq(string.Join('.', names), childRemoved.Key.ToBsonValue());
     }
 
     static (List<string> Path, List<BsonDocumentArrayFilterDefinition<BsonDocument>> ArrayFilters, FilterDefinition<BsonDocument> Filter) BuildChildPath(IPropertyPathSegment[] segments)

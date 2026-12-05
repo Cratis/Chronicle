@@ -40,6 +40,7 @@ public class when_preserving_the_default_metric_metadata : Specification
         new("chronicle-webhook-circuit-rejected", null, "Number of webhook deliveries deferred because the target circuit is open"),
         new("chronicle-event-sequences-appended-events", null, "Number of events appended to the event sequence"),
         new("chronicle-event-sequences-duplicate-event-sequence-numbers", null, "Number of duplicate event sequence numbers"),
+        new("chronicle-event-sequences-sequence-number-collisions-exhausted", null, "Number of appends that reached the sequence number collision limit"),
         new("chronicle-event-sequences-failed-appended-events", null, "Number of events that failed to be appended to the event sequence"),
         new("chronicle-event-sequences-constraint-violations", null, "Number of constraint violations"),
         new("chronicle-event-sequences-append-outcomes-unknown", null, "Number of appends whose storage outcome could not be settled"),
@@ -74,6 +75,8 @@ public class when_preserving_the_default_metric_metadata : Specification
     ];
 
     [Fact] void should_preserve_every_legacy_instrument() => LegacyTelemetryNames.Metrics.Values.SelectMany(_ => _).OrderBy(_ => _.Name).ShouldEqual(_expected.OrderBy(_ => _.Name));
+
+    [Fact] void should_publish_pending_calls_by_operation_under_its_convention_name() => LegacyTelemetryNames.ConventionOnlyMetrics.Contains(WellKnownMetricNames.GrainCallsPendingByOperation).ShouldBeTrue();
 
     [Fact]
     void should_preserve_every_legacy_dimension_key() => LegacyTelemetryNames.MetricAttributeKeys.OrderBy(_ => _.Key).ShouldEqual(new Dictionary<string, string>

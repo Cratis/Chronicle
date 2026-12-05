@@ -206,6 +206,12 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="EventSequenceDuplicateSequenceNumbers"/>.</summary>
     public const string EventSequenceDuplicateSequenceNumbersUnit = "{event}";
 
+    /// <summary>Number of appends that reached the sequence number collision limit.</summary>
+    public const string EventSequenceNumberCollisionsExhausted = "cratis.chronicle.event_sequence.sequence_number_collisions_exhausted";
+
+    /// <summary>Unit of <see cref="EventSequenceNumberCollisionsExhausted"/>.</summary>
+    public const string EventSequenceNumberCollisionsExhaustedUnit = "{append}";
+
     /// <summary>Number of events that failed to be appended.</summary>
     public const string EventSequenceAppendFailures = "cratis.chronicle.event_sequence.append_failures";
 
@@ -511,6 +517,12 @@ public static class WellKnownMetricNames
 
     /// <summary>Unit of <see cref="GrainCallsPending"/>.</summary>
     public const string GrainCallsPendingUnit = "{call}";
+
+    /// <summary>Number of unanswered grain calls by grain type, event store, method and caller.</summary>
+    public const string GrainCallsPendingByOperation = "cratis.chronicle.grain.calls.pending_by_operation";
+
+    /// <summary>Unit of <see cref="GrainCallsPendingByOperation"/>.</summary>
+    public const string GrainCallsPendingByOperationUnit = "{call}";
 
     /// <summary>How long the oldest unanswered call this silo made to a grain has been waiting.</summary>
     public const string GrainCallsOldestPendingAge = "cratis.chronicle.grain.calls.oldest_pending_age";

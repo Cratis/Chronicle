@@ -21,7 +21,7 @@ public class with_a_tag_filter : given.a_subscriber_with_events
         {
             NamedTags = [new NamedTag(new TagName("audience"), "lobby-a")]
         };
-        _storage.GetEventStore("Lobby").EventStoreSubscriptions.GetAll().Returns(_ => [definition]);
+        _storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(definition);
 
         _events =
         [

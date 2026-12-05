@@ -42,6 +42,7 @@ public partial class EventSequenceStorage
         }
         using var sessionLifetime = session;
         var writeIssued = false;
+        var insertingEvents = false;
 
         try
         {
@@ -126,36 +127,35 @@ public partial class EventSequenceStorage
 
             logger.AppendingInserting(eventsToInsert.Count, eventSequenceId);
             writeIssued = true;
+            insertingEvents = true;
             await collection.InsertManyAsync(session, eventsToInsert).ConfigureAwait(false);
+            insertingEvents = false;
 
             await session.CommitTransactionAsync().ConfigureAwait(false);
             logger.AppendingInserted(eventsToInsert.Count, appendedEvents.Count, eventSequenceId);
             return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
         }
-        catch (MongoException error) when (persistIdentities && error.HasErrorLabel("UnknownTransactionCommitResult"))
+        catch (MongoException error) when (error.HasErrorLabel("UnknownTransactionCommitResult"))
         {
             throw;
         }
-        catch (MongoException error) when (persistIdentities && IsReceiptUniqueViolation(error))
+        catch (MongoException error) when (persistIdentities && insertingEvents && SequenceNumberCollisions.IsDefinitiveDuplicateKey(error))
         {
             await AbortReceiptTransaction(session).ConfigureAwait(false);
-            if (await ClassifyIdentityCollision(eventsArray) is { } collision)
+            if (await ClassifyIdentityCollision(eventsArray, SequenceNumberCollisions.IsSequenceNumberCollision(error)) is { } collision)
             {
                 return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(collision);
             }
             throw;
         }
-        catch (MongoWriteException writeException) when (writeException.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        catch (MongoException error) when (insertingEvents && SequenceNumberCollisions.IsSequenceNumberCollision(error))
         {
             return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(await AbortAndResolveNextAvailableSequenceNumber(session).ConfigureAwait(false));
         }
-        catch (MongoBulkWriteException<Event> bulkWriteException) when (bulkWriteException.WriteErrors.Any(writeError => writeError.Category == ServerErrorCategory.DuplicateKey))
+        catch (MongoException error) when (insertingEvents && SequenceNumberCollisions.IsDefinitiveDuplicateKey(error))
         {
-            return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(await AbortAndResolveNextAvailableSequenceNumber(session).ConfigureAwait(false));
-        }
-        catch (MongoException error) when (error.HasErrorLabel("UnknownTransactionCommitResult"))
-        {
-            throw;
+            await AbortReceiptTransaction(session).ConfigureAwait(false);
+            throw new EventsNotCommitted(error);
         }
         catch (Exception error)
         {

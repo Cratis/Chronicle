@@ -13,11 +13,8 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Identities;
 using Cratis.Monads;
-using Microsoft.Data.SqlClient;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 
@@ -225,9 +222,15 @@ public partial class EventSequenceStorage(
                 GenerationalHashes = contentHashes.ToDictionary(_ => (int)_.Key.Value, _ => _.Value)
             };
         }
-        catch (DbUpdateException error) when (IsAppendUniqueViolation(error))
+        catch (DbUpdateException error) when (error.IsUniqueViolation())
         {
-            return new DuplicateEventSequenceNumber((await GetTailSequenceNumber()).Next());
+            var collision = error.IsSequenceNumberUniqueViolation(eventSequenceId.Value);
+            if (collision == true || (collision is null && await HasEventAt(sequenceNumber)))
+            {
+                return new DuplicateEventSequenceNumber((await GetTailSequenceNumber()).Next());
+            }
+            logger.FailedToAppendEvent(error, sequenceNumber, eventSequenceId);
+            throw new EventsNotCommitted(error);
         }
         catch (Exception ex)
         {
@@ -984,14 +987,6 @@ public partial class EventSequenceStorage(
             : EventSequenceNumber.First;
     }
 
-    static bool IsAppendUniqueViolation(DbUpdateException error) => error.InnerException switch
-    {
-        PostgresException postgres => postgres.SqlState == PostgresErrorCodes.UniqueViolation,
-        SqliteException sqlite => sqlite.SqliteErrorCode == 19 && sqlite.SqliteExtendedErrorCode is 1555 or 2067,
-        SqlException sqlServer => sqlServer.Number is 2627 or 2601,
-        _ => false
-    };
-
     static bool ClearLeftoverHistory(EventEntry eventEntry)
     {
         if (eventEntry.OriginalContent is null && eventEntry.Revisions is null)
@@ -1002,6 +997,12 @@ public partial class EventSequenceStorage(
         eventEntry.OriginalContent = null;
         eventEntry.Revisions = null;
         return true;
+    }
+
+    async Task<bool> HasEventAt(EventSequenceNumber sequenceNumber)
+    {
+        await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
+        return await scope.DbContext.Events.AnyAsync(row => row.SequenceNumber == sequenceNumber.Value);
     }
 
     async Task<IEventCursor> ReadFromSequenceNumber(EventSequenceNumber sequenceNumber, EventSourceId? eventSourceId, EventSourceType? eventSourceType, EventStreamType? eventStreamType, EventStreamId? eventStreamId, IEnumerable<EventType>? eventTypes, IEnumerable<Tag>? tags, bool includeHistory, CancellationToken cancellationToken)

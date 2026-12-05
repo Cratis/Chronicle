@@ -5,7 +5,9 @@ using System.Collections.Immutable;
 using System.Dynamic;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Auditing;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
+using Cratis.Chronicle.Concepts.EventSources;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Cratis.Chronicle.Events.Constraints;
@@ -155,9 +157,10 @@ public partial class EventSequence
         // constraints of each event in order - the order is what lets earlier events' claims in the batch be seen by
         // later ones. Validating each event against storage on its own costs one round trip per event and constraint.
         List<(EventToAppend Event, Result<(ExpandoObject CompliantEvent, JsonObject CompliantContent, ConstraintValidationContext ConstraintValidationContext), AppendResult> Result)> validated = [];
+        Dictionary<EventSourceName, EventSourceDefinition?>? definitionsByName = null;
         foreach (var (eventToAppend, index) in events.Select((@event, index) => (@event, index)))
         {
-            var resolvedEventSourceType = await EventSourceResolution.Resolve(EventSourcesStorage, eventToAppend.EventSource, eventToAppend.EventSourceType, eventToAppend.eventStreamType, correlationId);
+            var resolvedEventSourceType = await ResolveBatchEventSource(eventToAppend);
             if (resolvedEventSourceType.TryGetError(out var eventSourceError))
             {
                 validated.Add((eventToAppend, eventSourceError));
@@ -179,5 +182,23 @@ public partial class EventSequence
         }
 
         return validated;
+
+        async Task<Result<EventSourceType, AppendResult>> ResolveBatchEventSource(EventToAppend eventToAppend)
+        {
+            var name = eventToAppend.EventSource;
+            if (name?.IsSet != true)
+            {
+                return eventToAppend.EventSourceType;
+            }
+
+            definitionsByName ??= [];
+            if (!definitionsByName.TryGetValue(name, out var definition))
+            {
+                definition = await EventSourcesStorage.Find(name);
+                definitionsByName.Add(name, definition);
+            }
+
+            return EventSourceResolution.ResolveDefinition((name, eventToAppend.EventSourceType, eventToAppend.eventStreamType), definition, correlationId);
+        }
     }
 }

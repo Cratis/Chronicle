@@ -41,7 +41,7 @@ public partial class EventSequenceStorage
         return ClassifyAppendFailure(error, writeIssued);
     }
 
-    async Task<AppendManyStorageFailure?> ClassifyIdentityCollision(EventToAppendToStorage[] batch)
+    async Task<AppendManyStorageFailure?> ClassifyIdentityCollision(EventToAppendToStorage[] batch, bool sequenceNumberCollision)
     {
         var receipts = await TryGetPublications(batch.Where(item => item.Identity is not null).Select(item => item.Identity!.Id));
         if (receipts.Count > 0)
@@ -49,8 +49,7 @@ public partial class EventSequenceStorage
             return new IdentitiesAlreadyDurable(receipts);
         }
 
-        var numbers = batch.Select(item => item.SequenceNumber).ToArray();
-        if (numbers.Distinct().Count() != numbers.Length || await _collection.Find(Builders<Event>.Filter.In(item => item.SequenceNumber, numbers)).AnyAsync().ConfigureAwait(false))
+        if (sequenceNumberCollision)
         {
             return new DuplicateEventSequenceNumber((await GetTailSequenceNumber()).Next());
         }

@@ -19,7 +19,7 @@ public class with_a_legacy_malformed_source_namespace : given.a_subscriber_with_
         {
             NamedTags = []
         };
-        _storage.GetEventStore("Lobby").EventStoreSubscriptions.GetAll().Returns(_ => [definition]);
+        _storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(definition);
     }
 
     async Task Because() => _result = await Forward();

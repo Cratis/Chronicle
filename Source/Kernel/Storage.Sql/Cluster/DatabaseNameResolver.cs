@@ -47,19 +47,20 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
     /// Reserves the configured cluster database against derived-name collisions.
     /// </summary>
     /// <param name="context">The migrated cluster context.</param>
+    /// <param name="cancellationToken">Cancels the reservation.</param>
     /// <returns>The reservation operation.</returns>
     /// <exception cref="DatabaseNameBindingFailure">The reserved name disagrees with configuration.</exception>
-    internal async Task ReserveCluster(ClusterDbContext context)
+    internal async Task ReserveCluster(ClusterDbContext context, CancellationToken cancellationToken = default)
     {
         if (_bindings.ContainsKey(DatabaseIdentity.Cluster))
         {
             return;
         }
 
-        var existing = await Query(context, DatabaseIdentity.Cluster).SingleOrDefaultAsync();
+        var existing = await Query(context, DatabaseIdentity.Cluster).SingleOrDefaultAsync(cancellationToken);
         if (existing is not null)
         {
-            if (!await _catalog.Equal(existing.PhysicalName, _catalog.ClusterName))
+            if (!await _catalog.Equal(existing.PhysicalName, _catalog.ClusterName, cancellationToken))
             {
                 throw new DatabaseNameBindingFailure("The configured cluster database does not match its reserved DatabaseNames binding.");
             }
@@ -68,7 +69,7 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
             return;
         }
 
-        await Insert(context, DatabaseIdentity.Cluster, _catalog.ClusterName, hashed: true);
+        await Insert(context, DatabaseIdentity.Cluster, _catalog.ClusterName, hashed: true, cancellationToken);
     }
 
     /// <summary>
@@ -208,18 +209,18 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
         return _catalog.ConnectionString(binding.PhysicalName);
     }
 
-    async Task<string?> Insert(ClusterDbContext context, DatabaseIdentity identity, string name, bool hashed)
+    async Task<string?> Insert(ClusterDbContext context, DatabaseIdentity identity, string name, bool hashed, CancellationToken cancellationToken = default)
     {
         var binding = new DatabaseNameBinding { Kind = identity.Kind, EventStore = identity.EventStore, Namespace = identity.Namespace, PhysicalName = name };
         context.DatabaseNames.Add(binding);
         try
         {
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception))
         {
             context.Entry(binding).State = EntityState.Detached;
-            var winner = await Query(context, identity).SingleOrDefaultAsync();
+            var winner = await Query(context, identity).SingleOrDefaultAsync(cancellationToken);
             if (winner is not null)
             {
                 name = winner.PhysicalName;
