@@ -5,6 +5,7 @@ using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using System.Text.Json;
+using Cratis.Chronicle.Clients;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Configuration;
@@ -12,6 +13,7 @@ using Cratis.Chronicle.Contracts.Observation.Reducers;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Supervision;
 using Cratis.Traces;
@@ -39,6 +41,8 @@ public class a_registration : Specification
     Reducers _reducers;
     protected Subject<ReducerMessage> _messages;
     protected TaskCompletionSource _messagesReleased;
+
+    protected virtual IRegistrationTelemetry? Telemetry => null;
 
     void Establish()
     {
@@ -75,17 +79,20 @@ public class a_registration : Specification
             new JsonSerializerOptions(),
             new ActivitySource<Reducers>(),
             Options.Create(new ChronicleOptions()),
-            AllowingConnectionOwnership.Create(),
+            CreateConnectionOwnership(),
             NullLogger<Reducers>.Instance,
             _gate,
             NamespaceCasingContext.Create(),
             NoSiloSupervisor.Instance,
-            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>());
+            Substitute.For<Cratis.Chronicle.ReadModels.IReadModelSinkProvenance>(),
+            telemetry: Telemetry);
         _grainFactory.ClearReceivedCalls();
         _readModel.ClearReceivedCalls();
         _client.ClearReceivedCalls();
         _gate.ClearReceivedCalls();
     }
+
+    protected virtual IConnectionOwnership CreateConnectionOwnership() => AllowingConnectionOwnership.Create();
 
     protected virtual IReducerMediator CreateMediator() => Substitute.For<IReducerMediator>();
 

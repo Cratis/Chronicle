@@ -10,10 +10,12 @@ public class when_migration_serialization_fails : given.a_populated_migration_ch
     Exception _exception;
     EventType _after;
 
+    protected virtual Task Register(EventTypeDefinition definition) => _storage.Register(definition);
+
     async Task Because()
     {
         var migration = _chain.Migrations.First() with { Operations = FailingOperations() };
-        _exception = await Catch.Exception(() => _storage.Register(_stale with { Migrations = [migration] }));
+        _exception = await Catch.Exception(() => Register(_stale with { Migrations = [migration] }));
         _after = await ReadRow();
     }
 

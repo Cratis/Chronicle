@@ -14,14 +14,17 @@ public abstract class when_registering_an_alias_of_a_stored_identifier : given.a
 
     protected abstract string Alias { get; }
 
+    protected virtual Task RegisterAlias(EventTypeId alias) =>
+        _storage.Register(new(alias, 1), _chain.Generations.First().Schema, owner: EventTypeOwner.Server);
+
     async Task Because()
     {
         var alias = new EventTypeId(_chain.Id.Value + Alias);
         try
         {
-            await _storage.Register(new(alias, 1), _chain.Generations.First().Schema, owner: EventTypeOwner.Server);
+            await RegisterAlias(alias);
         }
-        catch (Exception)
+        catch (DbUpdateException)
         {
             _refused = true;
         }
