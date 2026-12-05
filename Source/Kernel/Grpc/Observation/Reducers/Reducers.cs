@@ -57,6 +57,7 @@ namespace Cratis.Chronicle.Services.Observation.Reducers;
 /// <param name="provenance">The database provenance coordinator.</param>
 /// <param name="dormantObservers">The <see cref="IDormantObservers"/> that confirms a subscription without waking a dormant observer; none means every check calls the observer.</param>
 /// <param name="telemetry">The optional registration metrics recorder.</param>
+/// <param name="reservationVerifier">The silo-wide verifier for pending reservation checks.</param>
 internal sealed class Reducers(
     IGrainFactory grainFactory,
     IClientReducerSubscriptions clientReducerSubscriptions,
@@ -72,7 +73,8 @@ internal sealed class Reducers(
     ISiloSupervisor siloSupervisor,
     IReadModelSinkProvenance provenance,
     IDormantObservers? dormantObservers = null,
-    IRegistrationTelemetry? telemetry = null) : IReducers
+    IRegistrationTelemetry? telemetry = null,
+    IConnectionReservationVerifier? reservationVerifier = null) : IReducers
 {
     /// <summary>
     /// The size, in characters, of a reducer's serialized state from which each reduce is reported as expensive.
@@ -386,7 +388,7 @@ internal sealed class Reducers(
         {
             try
             {
-                var verification = connectionOwnership.Verify(grainFactory, registration.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
+                var verification = connectionOwnership.Verify(grainFactory, reservationVerifier, registration.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
 #pragma warning disable MA0042 // Result is read only after successful synchronous completion; the hot path must not block or allocate.
                 var access = verification.IsCompletedSuccessfully ? verification.Result : await verification;
 #pragma warning restore MA0042
