@@ -20,6 +20,7 @@ public class and_the_stages_are_sent_concurrently : given.an_event_store_with_a_
     {
         SetField("_registrationFanOut", new SemaphoreSlim(Bound));
         _clientArtifacts.Projections.Returns([typeof(BuildableProjection)]);
+
         // These three stages are dispatched together, so they can exceed the bound if admission is broken.
         _eventStore.Constraints.Register().Returns(_ => Send());
         _eventStore.Reactors.Register().Returns(_ => Send());
