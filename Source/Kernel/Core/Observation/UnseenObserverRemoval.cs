@@ -106,6 +106,22 @@ public sealed class UnseenObserverRemoval(
         return removed;
     }
 
+    static async Task<RecordVerdict> VerdictFor(SweepPass pass, Storage.Observation.ObserverDurableSubscription record)
+    {
+        // A kernel-served record names no client to check, and a client kind that names none holds nothing.
+        if (!record.Kind.IsServedByClient() || record.Targets.Count == 0)
+        {
+            return RecordVerdict.None;
+        }
+
+        return await pass.Presence.Of(record) switch
+        {
+            NamedClientsState.Connected => RecordVerdict.Held,
+            NamedClientsState.Absent => RecordVerdict.Stale,
+            _ => RecordVerdict.Defer
+        };
+    }
+
     async Task<int> Sweep(EventStoreName eventStore, Observers settings)
     {
         var eventStoreStorage = storage.GetEventStore(eventStore);
@@ -282,23 +298,9 @@ public sealed class UnseenObserverRemoval(
             return RecordVerdict.Defer;
         }
 
-        if (!records.TryGetValue(observerKey.ObserverId, out var record))
-        {
-            return RecordVerdict.None;
-        }
-
-        // A kernel-served record names no client to check, and a client kind that names none holds nothing.
-        if (!record.Kind.IsServedByClient() || record.Targets.Count == 0)
-        {
-            return RecordVerdict.None;
-        }
-
-        return await pass.Presence.Of(record) switch
-        {
-            NamedClientsState.Connected => RecordVerdict.Held,
-            NamedClientsState.Absent => RecordVerdict.Stale,
-            _ => RecordVerdict.Defer
-        };
+        return records.TryGetValue(observerKey.ObserverId, out var record)
+            ? await VerdictFor(pass, record)
+            : RecordVerdict.None;
     }
 
     Task<IReadOnlyDictionary<ObserverId, Storage.Observation.ObserverDurableSubscription>> ReadRecords(SweepPass pass, ObserverKey observerKey)
