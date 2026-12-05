@@ -145,7 +145,7 @@ public partial class Database
         cancellationToken.ThrowIfCancellationRequested();
         if (VerifySchema)
         {
-            await VerifyDatabase(context, target);
+            await VerifyDatabase(context, target, cancellationToken);
             return;
         }
 
