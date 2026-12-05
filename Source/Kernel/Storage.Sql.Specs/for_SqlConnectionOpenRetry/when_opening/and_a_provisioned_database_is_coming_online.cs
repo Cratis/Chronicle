@@ -56,10 +56,12 @@ public class and_a_provisioned_database_is_coming_online : Specification
         attempts.ShouldEqual(7);
     }
 
-    [Fact]
-    async Task should_still_refuse_a_login_failure_without_retrying()
+    [Theory]
+    [InlineData(new[] { 18456 })]
+    [InlineData(new[] { 4060, 18456 })]
+    async Task should_still_refuse_a_login_failure_without_retrying(int[] numbers)
     {
-        var failure = a_sql_server_error.WithNumbers(18456);
+        var failure = a_sql_server_error.WithNumbers(numbers);
         var time = new a_manual_time_provider();
         var attempts = 0;
 
@@ -72,6 +74,8 @@ public class and_a_provisioned_database_is_coming_online : Specification
             SqlConnectionOpenRetry.ProvisionedDatabaseGrace,
             time);
 
+        // The clock never advances, so a scheduled retry would leave the open pending.
+        open.IsCompleted.ShouldBeTrue();
         var error = await Catch.Exception(() => open);
         ReferenceEquals(error, failure).ShouldBeTrue();
         attempts.ShouldEqual(1);

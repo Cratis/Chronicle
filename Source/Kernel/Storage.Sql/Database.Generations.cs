@@ -30,7 +30,7 @@ public partial class Database
     /// because the read contexts only retry what EF Core classifies as transient, which excludes SQL Server timeouts.
     /// </remarks>
     public Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloors() =>
-        SqlConnectionOpenRetry.Read(_ => ReadGenerationFloorsOnce());
+        SqlConnectionOpenRetry.Read(ReadGenerationFloorsOnce);
 
     /// <summary>
     /// Builds read-only options for generation floor discovery, including the configured authentication provider.
@@ -77,10 +77,10 @@ public partial class Database
         _ => false
     };
 
-    async Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloorsOnce()
+    async Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloorsOnce(CancellationToken cancellationToken)
     {
         var result = new Dictionary<EventStoreName, GenerationFloor>();
-        foreach (var pair in await GenerationStoreTargets())
+        foreach (var pair in await GenerationStoreTargets(cancellationToken))
         {
             var target = pair.Value;
 
@@ -88,7 +88,7 @@ public partial class Database
 #pragma warning disable CA2000
             await using var probe = new EventStoreDbContext(ReadOptions<EventStoreDbContext>(target));
 #pragma warning restore CA2000
-            if (!await probe.GetService<IRelationalDatabaseCreator>().ExistsAsync())
+            if (!await probe.GetService<IRelationalDatabaseCreator>().ExistsAsync(cancellationToken))
             {
                 continue;
             }
@@ -112,16 +112,16 @@ public partial class Database
         return result;
     }
 
-    async Task<Dictionary<EventStoreName, SqlTarget>> GenerationStoreTargets()
+    async Task<Dictionary<EventStoreName, SqlTarget>> GenerationStoreTargets(CancellationToken cancellationToken)
     {
         var result = new Dictionary<EventStoreName, SqlTarget>();
         var clusterTarget = await Target(DatabaseIdentity.Cluster, ConnectionPurpose.Runtime);
         await using var cluster = new ClusterDbContext(ReadOptions<ClusterDbContext>(clusterTarget));
-        if (await cluster.GetService<IRelationalDatabaseCreator>().ExistsAsync())
+        if (await cluster.GetService<IRelationalDatabaseCreator>().ExistsAsync(cancellationToken))
         {
             try
             {
-                foreach (var binding in await cluster.DatabaseNames.AsNoTracking().Where(row => row.Kind == DatabaseKind.EventStore).ToArrayAsync())
+                foreach (var binding in await cluster.DatabaseNames.AsNoTracking().Where(row => row.Kind == DatabaseKind.EventStore).ToArrayAsync(cancellationToken))
                 {
                     result[new(binding.EventStore)] = await GenerationTarget(binding.Identity, binding.PhysicalName);
                 }
@@ -134,7 +134,7 @@ public partial class Database
             {
                 try
                 {
-                    foreach (var store in await cluster.EventStores.AsNoTracking().ToArrayAsync())
+                    foreach (var store in await cluster.EventStores.AsNoTracking().ToArrayAsync(cancellationToken))
                     {
                         result[new(store.Name)] = await Target(DatabaseIdentity.Store(store.Name), ConnectionPurpose.Runtime);
                     }
