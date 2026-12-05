@@ -19,7 +19,7 @@ public class and_access_is_denied : Specification
 
     async Task Because()
     {
-        _error = await Catch.Exception(() => _interceptor.WithContext((context, token) => ClusterContextOpen.Open(context, _time, token)));
+        _error = await Catch.Exception(() => _interceptor.WithContext((context, token) => ClusterContextOpen.Open(context, SqlConnectionOpenRetry.Budget, _time, token)));
         while (_error is not null and not SqlException)
         {
             _error = _error.InnerException;

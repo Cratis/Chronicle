@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.Connections.for_ClusterContextOpen.given;
 using Cratis.Chronicle.Storage.Sql.for_LiveQuery.given;
 using Cratis.Chronicle.Storage.Sql.for_SqlConnectionOpenRetry.given;
@@ -21,7 +22,7 @@ public class and_the_open_is_denied : Specification
     async Task Because()
     {
         _error = await Catch.Exception(() => _interceptor.WithContext((context, token) =>
-            Database.PrepareClusterScope(context, retryOpen: true, Reserve, _time, token)));
+            Database.PrepareClusterScope(context, openBudget: SqlConnectionOpenRetry.Budget, Reserve, _time, token)));
         while (_error is not null and not SqlException)
         {
             _error = _error.InnerException;

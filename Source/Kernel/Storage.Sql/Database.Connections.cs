@@ -313,7 +313,7 @@ public partial class Database
 
         return _databaseNames.Resolve(
             identity,
-            Cluster,
+            () => Cluster(CancellationToken.None),
             connection => new EventStoreDbContext(BuildOptions<EventStoreDbContext>(MetadataTarget(connection))),
             connection => new NamespaceDbContext(BuildOptions<NamespaceDbContext>(MetadataTarget(connection))),
             serviceProvider.GetService<ILogger<DatabaseNameResolver>>() ?? NullLogger<DatabaseNameResolver>.Instance);
