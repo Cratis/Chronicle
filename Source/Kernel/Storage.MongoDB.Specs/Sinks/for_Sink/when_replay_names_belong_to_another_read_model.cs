@@ -13,14 +13,16 @@ using Cratis.Chronicle.Storage.ReadModels;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
-namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_Sink.when_ending_a_replay;
+namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_Sink;
 
-public class and_the_shadow_now_belongs_to_another_read_model : Specification
+public class when_replay_names_belong_to_another_read_model : Specification
 {
     [Theory]
-    [InlineData("replay-orders")]
-    [InlineData("replay-orders-promoting")]
-    public async Task should_discard_the_pending_batch_and_leave_replay_mode(string victimContainer)
+    [InlineData("end", "replay-orders")]
+    [InlineData("end", "replay-orders-promoting")]
+    [InlineData("begin", "replay-orders")]
+    [InlineData("resume", null)]
+    public async Task should_discard_the_pending_batch_on_refusal(string transition, string? victimContainer)
     {
         var readModel = new ReadModelDefinition(
             "orders",
@@ -33,7 +35,6 @@ public class and_the_shadow_now_belongs_to_another_read_model : Specification
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema> { { ReadModelGeneration.First, new JsonSchema() } },
             []);
-        var victim = readModel with { Identifier = "victim", ContainerName = victimContainer };
         var registered = Substitute.For<IRegisteredReadModels>();
         registered.GetAll().Returns([readModel]);
         var database = Substitute.For<IMongoDatabase>();
@@ -50,24 +51,55 @@ public class and_the_shadow_now_belongs_to_another_read_model : Specification
 
         await sink.ResumeReplay(context);
         await sink.ApplyChanges(new Key("replayed", ArrayIndexers.NoIndexers), removal, 1UL);
-        registered.GetAll().Returns([readModel, victim]);
+        var unavailable = new IOException("Definitions temporarily unavailable");
+        registered.GetAll().Returns(_ => victimContainer is null
+            ? Task.FromException<IEnumerable<ReadModelDefinition>>(unavailable)
+            : Task.FromResult<IEnumerable<ReadModelDefinition>>([readModel, readModel with { Identifier = "victim", ContainerName = victimContainer }]));
         registered.ClearReceivedCalls();
         database.ClearReceivedCalls();
         primary.ClearReceivedCalls();
         shadow.ClearReceivedCalls();
 
-        var refusal = await Catch.Exception(() => sink.EndReplay(context));
+        var refusal = await Catch.Exception(() => transition switch
+        {
+            "begin" => sink.BeginReplay(context),
+            "resume" => sink.ResumeReplay(context),
+            _ => sink.EndReplay(context)
+        });
 
-        refusal.ShouldBeOfExactType<SinkCollectionOperationRefused>();
-        ((SinkCollectionOperationRefused)refusal!).Collection.ShouldEqual(victimContainer);
+        ShouldReportRefusal(refusal, victimContainer, unavailable);
+        await sink.EndBulk();
         await registered.Received(1).GetAll();
         database.ReceivedCalls().ShouldBeEmpty();
         primary.ReceivedCalls().ShouldBeEmpty();
         shadow.ReceivedCalls().ShouldBeEmpty();
 
-        await sink.ApplyChanges(new Key("live", ArrayIndexers.NoIndexers), removal, 2UL);
+        if (transition != "end")
+        {
+            var lateWrite = await Catch.Exception(() => sink.ApplyChanges(new Key("late-replay", ArrayIndexers.NoIndexers), removal, 2UL));
+            lateWrite.ShouldBeOfExactType<SinkCollectionOperationRefused>();
+            await sink.EndBulk();
+            primary.ReceivedCalls().ShouldBeEmpty();
+            shadow.ReceivedCalls().ShouldBeEmpty();
+            await sink.LeaveReplay();
+        }
+
+        await sink.ApplyChanges(new Key("live", ArrayIndexers.NoIndexers), removal, 3UL);
         shadow.ReceivedCalls().ShouldBeEmpty();
         await primary.Received(1).DeleteOneAsync(Arg.Any<FilterDefinition<BsonDocument>>(), Arg.Any<CancellationToken>());
+    }
+
+    static void ShouldReportRefusal(Exception? refusal, string? victimContainer, IOException unavailable)
+    {
+        if (victimContainer is null)
+        {
+            refusal.ShouldEqual(unavailable);
+        }
+        else
+        {
+            refusal.ShouldBeOfExactType<SinkCollectionOperationRefused>();
+            ((SinkCollectionOperationRefused)refusal!).Collection.ShouldEqual(victimContainer);
+        }
     }
 
     static IMongoCollection<BsonDocument> CollectionFor(IMongoDatabase database, string name)

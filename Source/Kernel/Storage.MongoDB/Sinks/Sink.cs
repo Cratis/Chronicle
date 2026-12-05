@@ -187,12 +187,12 @@ public partial class Sink(
     /// the final flush had taken its snapshot would otherwise be cleared without ever being written (#4598). Such a write
     /// waits for the closing to finish and is then written directly, after the flushed batch, so it cannot overtake it.
     /// </remarks>
-    TaskCompletionSource? _closing;
+    TaskCompletionSource<bool>? _closing;
 
     /// <summary>
-    /// Whether only the final replay drain can take the queued batch. Guarded by <see cref="_bulkLock"/>.
+    /// Whether a replay transition reserves the queued batch. Guarded by <see cref="_bulkLock"/>.
     /// </summary>
-    bool _replayEndOwnsBulkQueue;
+    bool _replayTransitionOwnsBulkQueue;
 
     /// <inheritdoc/>
     public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
@@ -419,6 +419,7 @@ public partial class Sink(
         SinkWriteOptions options)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
+        await WaitForReplayAdmission();
         options = options with { Partition = PartitionFor(key, changeset) };
         if (options.Mode == SinkWriteMode.FencedGlobal)
         {
@@ -877,46 +878,41 @@ public partial class Sink(
     }
 
     /// <inheritdoc/>
-    public Task BeginBulk() => BeginBulk(isReplay: false);
-
-    Task BeginBulk(bool isReplay)
-    {
-        _bulkCancellation.Token.ThrowIfCancellationRequested();
-        if (_bulkWindowIsReplay && !isReplay)
-        {
-            collections.AbandonReplay();
-        }
-
-        BulkWindowChange change;
-        lock (_bulkLock)
-        {
-            change = OpenBulkWindow(isReplay);
-        }
-
-        LogBulkWindowReplacement(change, isReplay);
-        ClearBulkState();
-        return Task.CompletedTask;
-    }
+    public Task BeginBulk() => OpenLiveWindow(resume: false);
 
     /// <inheritdoc/>
-    public Task ResumeBulk() => ResumeBulk(isReplay: false);
+    public Task ResumeBulk() => OpenLiveWindow(resume: true);
 
-    Task ResumeBulk(bool isReplay)
+    async Task OpenLiveWindow(bool resume)
+    {
+        var cancellationToken = _bulkCancellation.Token;
+        cancellationToken.ThrowIfCancellationRequested();
+        var closing = await BeginClosing(reserveReplayQueue: false, cancellationToken);
+        try
+        {
+            if (_bulkWindowIsReplay || collections is SinkCollections { ReplayWasRefused: true })
+            {
+                collections.AbandonReplay();
+            }
+
+            StartBulkWindow(isReplay: false, resume);
+        }
+        finally
+        {
+            ReleaseClosing(closing);
+        }
+    }
+
+    void StartBulkWindow(bool isReplay, bool resume)
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
-        if (_bulkWindowIsReplay && !isReplay)
-        {
-            collections.AbandonReplay();
-        }
-
         BulkWindowChange change;
         lock (_bulkLock)
         {
-            // Preserve queued writes only when they belong to the collection this mode will flush to.
-            var hasOpenWindow = _isBulkMode && _bulkWindowId is not null;
-            if (hasOpenWindow && _bulkWindowIsReplay == isReplay)
+            // Resume preserves queued writes only if this mode still flushes to the same collection.
+            if (resume && _isBulkMode && _bulkWindowId is not null && _bulkWindowIsReplay == isReplay)
             {
-                return Task.CompletedTask;
+                return;
             }
 
             change = OpenBulkWindow(isReplay);
@@ -924,7 +920,6 @@ public partial class Sink(
 
         LogBulkWindowReplacement(change, isReplay);
         ClearBulkState();
-        return Task.CompletedTask;
     }
 
     BulkWindowChange OpenBulkWindow(bool isReplay)
@@ -1013,16 +1008,17 @@ public partial class Sink(
     /// closing finishes however many writers keep arriving. A write arriving while the window closes waits for it to
     /// finish and is then written directly, after the flushed batch.
     /// </remarks>
-    public Task<IEnumerable<FailedPartition>> EndBulk() => EndBulk(isShutdown: false, throwOnFinalFlushError: false, CancellationToken.None);
+    public Task<IEnumerable<FailedPartition>> EndBulk() => EndBulk(isShutdown: false, throwOnFinalFlushError: false);
 
     /// <inheritdoc/>
-    public Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => EndBulk(isShutdown: true, throwOnFinalFlushError: false, cancellationToken);
+    public Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => EndBulk(isShutdown: true, throwOnFinalFlushError: false, cancellationToken: cancellationToken);
 
     async Task<IEnumerable<FailedPartition>> EndBulk(
         bool isShutdown,
         bool throwOnFinalFlushError,
-        CancellationToken cancellationToken,
-        SinkCollections? replayCollections = null)
+        SinkCollections? replayCollections = null,
+        bool leaveReplay = false,
+        CancellationToken cancellationToken = default)
     {
         FailedPartition[] pending;
         lock (_bulkLock)
@@ -1038,10 +1034,10 @@ public partial class Sink(
 
         // Cancellation is terminal for this sink by design: this path runs while its silo is stopping.
         await using var cancellation = cancellationToken.Register(_bulkCancellation.Cancel);
-        TaskCompletionSource closing;
+        TaskCompletionSource<bool> closing;
         try
         {
-            closing = await BeginClosing(replayCollections is not null, cancellationToken);
+            closing = await BeginClosing(replayCollections is not null || leaveReplay, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1051,14 +1047,18 @@ public partial class Sink(
 
         // Bulk mode ends whatever the final flush does: a sink left in bulk mode would hold every later
         // write back until a thousand of them had queued up.
+        var allowWaitingWrites = replayCollections is null;
         try
         {
+            if (leaveReplay) collections.AbandonReplay();
             if (replayCollections is not null)
             {
-                await AdmitFinalReplayFlush(replayCollections);
+                await AdmitReplayWindow(replayCollections, isOpening: false);
             }
 
-            return await DrainClosingBulkWindow(isShutdown, throwOnFinalFlushError, cancellationToken);
+            var failures = await DrainClosingBulkWindow(isShutdown, throwOnFinalFlushError, cancellationToken);
+            allowWaitingWrites = true;
+            return failures;
         }
         finally
         {
@@ -1069,25 +1069,8 @@ public partial class Sink(
                 _bulkCancellation.Cancel();
             }
 
-            lock (_bulkLock)
-            {
-                _isBulkMode = false;
-                _bulkWindowId = null;
-                _bulkWindowIsReplay = false;
-                _bulkWindowHasFailedWrites = false;
-                _inFlight.Clear();
-                ClearBulkOperations();
-            }
-
-            ClearBulkState();
-
-            lock (_bulkLock)
-            {
-                _replayEndOwnsBulkQueue = false;
-                _closing = null;
-            }
-
-            closing.SetResult();
+            CloseBulkWindow();
+            ReleaseClosing(closing, allowWaitingWrites);
         }
     }
 
@@ -1115,7 +1098,48 @@ public partial class Sink(
         }
     }
 
-    async Task AdmitFinalReplayFlush(SinkCollections replayCollections)
+    async Task WaitForReplayAdmission()
+    {
+        Task<bool>? admission;
+        lock (_bulkLock)
+        {
+            admission = _replayTransitionOwnsBulkQueue ? _closing?.Task : null;
+        }
+
+        if (admission is not null && !await admission)
+        {
+            throw new BulkWindowLost("replay collection ownership was not established");
+        }
+    }
+
+    async Task OpenReplayWindow(ReplayContext context, bool resume)
+    {
+        if (collections is not SinkCollections replayCollections)
+        {
+            await (resume ? collections.ResumeReplay(context) : collections.BeginReplay(context));
+            await EnsureIndexes();
+            StartBulkWindow(isReplay: true, resume);
+            return;
+        }
+
+        var closing = await BeginClosing(reserveReplayQueue: true, CancellationToken.None);
+        try
+        {
+            await AdmitReplayWindow(replayCollections, isOpening: true);
+            if (resume) replayCollections.ResumeValidatedReplay();
+            else await replayCollections.BeginValidatedReplay();
+
+            // The shadow takes its indexes with it at promotion. Build them before admitting replay writes (#3942).
+            await EnsureIndexes();
+            StartBulkWindow(isReplay: true, resume);
+        }
+        finally
+        {
+            ReleaseClosing(closing, allowWaitingWrites: !replayCollections.ReplayWasRefused);
+        }
+    }
+
+    async Task AdmitReplayWindow(SinkCollections replayCollections, bool isOpening)
     {
         try
         {
@@ -1123,29 +1147,68 @@ public partial class Sink(
         }
         catch
         {
-            Task[] submitted;
-            lock (_bulkLock)
+            await DiscardPendingReplayWrites();
+            if (isOpening)
             {
-                // Nothing still queued may reach either collection on refusal. Batches already detached
-                // must settle before changing collection routing, so they cannot spill into the primary.
-                ClearBulkOperations();
-                submitted = _inFlight.Select(batch => batch.Completion.Task).ToArray();
+                replayCollections.RefuseReplay();
+                CloseBulkWindow();
+            }
+            else if (!replayCollections.ReplayWasRefused)
+            {
+                replayCollections.AbandonReplay();
             }
 
-            await Task.WhenAll(submitted);
-            lock (_bulkLock)
-            {
-                _unreportedBulkOutcomes.Clear();
-            }
-
-            replayCollections.AbandonReplay();
             throw;
         }
     }
 
-    async Task<TaskCompletionSource> BeginClosing(bool reserveReplayQueue, CancellationToken cancellationToken)
+    async Task DiscardPendingReplayWrites()
     {
-        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task[] submitted;
+        lock (_bulkLock)
+        {
+            // Keep routing unchanged until already-detached batches settle. Only these batches may finish;
+            // nothing still queued may reach either collection.
+            ClearBulkOperations();
+            submitted = _inFlight.Select(batch => batch.Completion.Task).ToArray();
+        }
+
+        await Task.WhenAll(submitted);
+        lock (_bulkLock)
+        {
+            _unreportedBulkOutcomes.Clear();
+        }
+    }
+
+    void CloseBulkWindow()
+    {
+        lock (_bulkLock)
+        {
+            _isBulkMode = false;
+            _bulkWindowId = null;
+            _bulkWindowIsReplay = false;
+            _bulkWindowHasFailedWrites = false;
+            _inFlight.Clear();
+            ClearBulkOperations();
+        }
+
+        ClearBulkState();
+    }
+
+    void ReleaseClosing(TaskCompletionSource<bool> closing, bool allowWaitingWrites = true)
+    {
+        lock (_bulkLock)
+        {
+            _replayTransitionOwnsBulkQueue = false;
+            _closing = null;
+        }
+
+        closing.SetResult(allowWaitingWrites);
+    }
+
+    async Task<TaskCompletionSource<bool>> BeginClosing(bool reserveReplayQueue, CancellationToken cancellationToken)
+    {
+        var closing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         while (true)
         {
             Task previousClosing;
@@ -1154,7 +1217,7 @@ public partial class Sink(
                 if (_closing is null)
                 {
                     _closing = closing;
-                    _replayEndOwnsBulkQueue = reserveReplayQueue;
+                    _replayTransitionOwnsBulkQueue = reserveReplayQueue;
                     return closing;
                 }
 
@@ -1169,26 +1232,10 @@ public partial class Sink(
     public Task PrepareInitialRun() => collections.PrepareInitialRun();
 
     /// <inheritdoc/>
-    public async Task BeginReplay(ReplayContext context)
-    {
-        await collections.BeginReplay(context);
-
-        // A replay writes into its own shadow collection and that collection is renamed into place at the end,
-        // taking its own indexes with it - and only its own. Indexes were ensured once when the sink was built,
-        // against the collection that the swap replaces, so without this the promoted collection comes up with
-        // none of them until something rebuilds the sink. Recreating them is exactly what the declaration on the
-        // read model is for (#3942).
-        await EnsureIndexes();
-        await BeginBulk(isReplay: true);
-    }
+    public Task BeginReplay(ReplayContext context) => OpenReplayWindow(context, resume: false);
 
     /// <inheritdoc/>
-    public async Task ResumeReplay(ReplayContext context)
-    {
-        await collections.ResumeReplay(context);
-        await EnsureIndexes();
-        await ResumeBulk(isReplay: true);
-    }
+    public Task ResumeReplay(ReplayContext context) => OpenReplayWindow(context, resume: true);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -1207,7 +1254,7 @@ public partial class Sink(
     public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
     {
         var replayCollections = collections as SinkCollections;
-        var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: true, CancellationToken.None, replayCollections)).ToArray();
+        var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: true, replayCollections)).ToArray();
 
         if (failedPartitions.Length > 0)
         {
@@ -1239,8 +1286,7 @@ public partial class Sink(
     {
         // Whatever is still held back belongs to a replay that has been promoted without it. Writing it to the replay
         // collection would lose it, so it goes to the read model's own collection once replay mode is left.
-        collections.AbandonReplay();
-        var failedPartitions = (await EndBulk()).ToArray();
+        var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: false, leaveReplay: true)).ToArray();
         if (failedPartitions.Length > 0)
         {
             logger.LeavingReplayWithFailedPartitions(readModel.Identifier, failedPartitions.Length, failedPartitions.Count(partition => partition.OutcomeUnknown));
@@ -1637,6 +1683,7 @@ public partial class Sink(
     /// <param name="eventSequenceNumber">The <see cref="EventSequenceNumber"/> the operation applies.</param>
     /// <param name="whenQueued">Optional update of the bulk state, made atomically with queueing the operation.</param>
     /// <returns>True if the operation was queued; false if no bulk window is open and the caller must write directly.</returns>
+    /// <exception cref="BulkWindowLost">The replay transition refused ownership while this write was waiting.</exception>
     /// <remarks>
     /// Checking the window and queueing happen under one lock, so <see cref="EndBulk()"/> either flushes the operation or
     /// never admits it. While a window is closing, the caller waits for it to finish before it is told to write directly.
@@ -1645,7 +1692,7 @@ public partial class Sink(
     {
         while (true)
         {
-            Task? closing;
+            Task<bool>? closing;
             BulkBatch? full = null;
             lock (_bulkLock)
             {
@@ -1658,24 +1705,14 @@ public partial class Sink(
                 if (closing is null)
                 {
                     var destination = writes.MaxBatchSize.HasValue ? converter.ToBsonValue(key) : null;
-                    if (writes.MaxBatchSize is { } cap && _bulkDestinations.Count >= cap && !_bulkDestinations.Contains(destination!))
+                    if (TryQueueBulkWrite(operation, (key, partition, eventSequenceNumber), destination))
                     {
-                        // Detach under the admission lock: concurrent producers cannot overfill a fenced batch.
-                        full = TakeBulkBatch();
-                    }
-                    else
-                    {
-                        var operationIndex = _bulkOperations.Count;
-                        _bulkOperations.Add(operation);
-                        if (destination is not null)
-                        {
-                            _bulkDestinations.Add(destination);
-                        }
-                        _bulkOperationMetadata[operationIndex] = (key, partition, eventSequenceNumber);
-                        _currentBulkSize += EstimateOperationSize(operation);
                         whenQueued?.Invoke();
                         return true;
                     }
+
+                    // Detach under the admission lock: concurrent producers cannot overfill a fenced batch.
+                    full = TakeBulkBatch();
                 }
             }
 
@@ -1684,11 +1721,25 @@ public partial class Sink(
                 // Leave failures in the outcome ledger for FlushBulk/EndBulk; never consume and discard them here.
                 await CompleteBulkBatch(full);
             }
-            else
+            else if (!await closing!)
             {
-                await closing!;
+                throw new BulkWindowLost("replay collection ownership was not established");
             }
         }
+    }
+
+    bool TryQueueBulkWrite(WriteModel<BsonDocument> operation, (Key Key, Key Partition, EventSequenceNumber SequenceNumber) metadata, BsonValue? destination)
+    {
+        if (writes.MaxBatchSize is { } cap && _bulkDestinations.Count >= cap && !_bulkDestinations.Contains(destination!))
+        {
+            return false;
+        }
+
+        _bulkOperationMetadata[_bulkOperations.Count] = metadata;
+        _bulkOperations.Add(operation);
+        if (destination is not null) _bulkDestinations.Add(destination);
+        _currentBulkSize += EstimateOperationSize(operation);
+        return true;
     }
 
     async Task<IEnumerable<FailedPartition>> FlushBulkIfNeeded()
@@ -1870,7 +1921,7 @@ public partial class Sink(
     {
         lock (_bulkLock)
         {
-            if (_replayEndOwnsBulkQueue && !isFinalDrain) return null;
+            if (_replayTransitionOwnsBulkQueue && !isFinalDrain) return null;
             if (_bulkOperations.Count == 0) return null;
 
             // Only the marks that exist now can belong to operations in this snapshot; a mark added afterwards
