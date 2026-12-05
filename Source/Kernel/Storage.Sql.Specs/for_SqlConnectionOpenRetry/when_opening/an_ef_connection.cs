@@ -35,7 +35,7 @@ public class an_ef_connection : Specification
 
             return InterceptionResult.Suppress();
         });
-        var options = new DbContextOptionsBuilder().UseSqlServer(SqlServerConnectionString).AddInterceptors(interceptor).Options;
+        var options = new DbContextOptionsBuilder().UseSqlServer(SqlServerConnectionString).AddInterceptors(interceptor).WithoutServiceProviderCaching().Options;
         await using var context = new DbContext(options);
         var time = new a_manual_time_provider();
 
@@ -58,7 +58,7 @@ public class an_ef_connection : Specification
     {
         var failure = a_sql_server_error.WithNumbers(errorNumber);
         var interceptor = new an_intercepted_open(_ => throw failure);
-        var builder = new DbContextOptionsBuilder().AddInterceptors(interceptor);
+        var builder = new DbContextOptionsBuilder().AddInterceptors(interceptor).WithoutServiceProviderCaching();
         if (useSqlite)
         {
             builder.UseSqlite("Data Source=:memory:");
