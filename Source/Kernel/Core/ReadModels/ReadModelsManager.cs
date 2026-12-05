@@ -39,6 +39,12 @@ public class ReadModelsManager(
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _completed = new();
     readonly HashSet<ReadModelIdentifier> _pendingEvictions = new();
 
+    /// <summary>
+    /// The stored definitions while <see cref="Persist"/> writes new ones. <see cref="GetDefinitions"/> interleaves with a
+    /// registration pass, so it must never see definitions assigned to the state but not yet written - or restored after a failed write.
+    /// </summary>
+    IEnumerable<ReadModelDefinition>? _storedWhileWriting;
+
     /// <inheritdoc/>
     public Task Ensure() => Task.CompletedTask;
 
@@ -84,7 +90,7 @@ public class ReadModelsManager(
     }
 
     /// <inheritdoc/>
-    public Task<IEnumerable<ReadModelDefinition>> GetDefinitions() => Task.FromResult(State.ReadModels);
+    public Task<IEnumerable<ReadModelDefinition>> GetDefinitions() => Task.FromResult(_storedWhileWriting ?? State.ReadModels);
 
     /// <summary>
     /// Compares the sinks two definitions store to. A definition stored before sinks had names stores to the default sink.
@@ -221,6 +227,7 @@ public class ReadModelsManager(
         // A failed write must not leave the in-memory state ahead of storage: the definition would then compare as
         // unchanged on the client's retry and never be persisted.
         var previous = State.ReadModels;
+        _storedWhileWriting = previous;
         State.ReadModels = readModels;
         State.Modified = modified.ToArray();
         try
@@ -232,6 +239,10 @@ public class ReadModelsManager(
             State.ReadModels = previous;
             State.Modified = [];
             throw;
+        }
+        finally
+        {
+            _storedWhileWriting = null;
         }
     }
 
