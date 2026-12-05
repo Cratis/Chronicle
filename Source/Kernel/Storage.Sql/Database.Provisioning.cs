@@ -304,7 +304,7 @@ public partial class Database
 
         var database = context.Database.GetDbConnection().Database;
         var connection = context.Database.GetDbConnection();
-        await context.Database.OpenConnectionAsync();
+        await SqlConnectionOpenRetry.Open(context.Database);
         try
         {
             if (databaseType == DatabaseType.PostgreSql)
