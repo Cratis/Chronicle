@@ -28,7 +28,8 @@ internal static class MongoDBIndexCatalogue
     /// <returns>The index definitions.</returns>
     internal static IReadOnlyList<MongoDBIndexDefinition> ForEventStore(IMongoDatabase database) =>
     [
-        MongoDBIndexDefinition.For(database.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences), OccurrencesStorage.Indexes)
+        MongoDBIndexDefinition.For(database.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences), OccurrencesStorage.Indexes),
+        MongoDBIndexDefinition.For(database.GetCollection<Projection>(WellKnownCollectionNames.ProjectionDefinitions), ProjectionDefinitionsStorage.Indexes)
     ];
 
     /// <summary>
