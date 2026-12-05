@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.for_LiveQuery.given;
+using Cratis.Chronicle.Storage.Sql.for_SqlConnectionOpenRetry.given;
 
 namespace Cratis.Chronicle.Storage.Sql.for_SqlConnectionOpenRetry.when_opening;
 
@@ -13,7 +14,7 @@ public class and_the_first_attempt_outlasts_the_budget : Specification
     async Task Because()
     {
         var time = new a_manual_time_provider();
-        var open = SqlConnectionOpenRetry.Open(ct => Task.Delay(Timeout.InfiniteTimeSpan, time, ct), time);
+        var open = SqlConnectionOpenRetry.Open(an_open_that_never_completes.Until, time);
         time.Advance(TimeSpan.FromMinutes(1));
         _error = await Catch.Exception(() => open.WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System));
     }

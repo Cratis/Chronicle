@@ -40,7 +40,7 @@ public class and_the_budget_expires : Specification
             case 2: return Task.FromException(_lastFailure);
             default:
                 _lastAttemptStarted.SetResult();
-                return Task.Delay(Timeout.InfiniteTimeSpan, _time, cancellationToken);
+                return an_open_that_never_completes.Until(cancellationToken);
         }
     }
 }
