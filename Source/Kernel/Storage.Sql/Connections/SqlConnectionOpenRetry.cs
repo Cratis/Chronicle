@@ -9,11 +9,21 @@ using Npgsql;
 namespace Cratis.Chronicle.Storage.Sql.Connections;
 
 /// <summary>
-/// Retries transient failures while opening raw SQL connections, without retrying commands or schema changes.
+/// Retries transient failures while opening raw SQL connections or running idempotent reads, without retrying
+/// writes or schema changes.
 /// </summary>
 internal static class SqlConnectionOpenRetry
 {
-    static readonly TimeSpan _budget = TimeSpan.FromMinutes(1);
+    /// <summary>
+    /// The deadline shared by all attempts and backoff delays of one operation.
+    /// </summary>
+    /// <remarks>
+    /// Sized to outlast a startup outage with margin: on a three-node SQL Server cluster a silo has seen transient open
+    /// failures for about a minute, and SqlClient's pool blocking period (5 s doubling up to 60 s) fails opens without
+    /// reaching the server, so the first real attempt after such an outage can come about 75 s after the first failure.
+    /// </remarks>
+    internal static readonly TimeSpan Budget = TimeSpan.FromMinutes(2);
+
     static readonly TimeSpan _firstDelay = TimeSpan.FromSeconds(1);
     static readonly TimeSpan _maxDelay = TimeSpan.FromSeconds(8);
 
@@ -39,7 +49,7 @@ internal static class SqlConnectionOpenRetry
     internal static async Task Open(Func<CancellationToken, Task> open, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
     {
         timeProvider ??= TimeProvider.System;
-        using var deadline = new CancellationTokenSource(_budget, timeProvider);
+        using var deadline = new CancellationTokenSource(Budget, timeProvider);
         using var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         Exception? lastFailure = null;
         var delay = _firstDelay;
@@ -74,6 +84,21 @@ internal static class SqlConnectionOpenRetry
 
             throw new TimeoutException("The SQL connection did not open within the retry budget.", error);
         }
+    }
+
+    /// <summary>
+    /// Runs an idempotent read, including opening its connection, within the same deadline and backoff as an open.
+    /// </summary>
+    /// <typeparam name="TResult">The type of the read result.</typeparam>
+    /// <param name="read">The read. It must be safe to run again after a transient failure.</param>
+    /// <param name="timeProvider">The clock for the deadline and delays.</param>
+    /// <param name="cancellationToken">Cancels reading or waiting to retry.</param>
+    /// <returns>The result of the first successful attempt.</returns>
+    internal static async Task<TResult> Read<TResult>(Func<CancellationToken, Task<TResult>> read, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
+    {
+        var result = default(TResult)!;
+        await Open(async token => result = await read(token), timeProvider, cancellationToken);
+        return result;
     }
 
     static bool IsTransient(Exception error) => error switch

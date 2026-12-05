@@ -15,7 +15,7 @@ public class and_the_first_attempt_outlasts_the_budget : Specification
     {
         var time = new a_manual_time_provider();
         var open = SqlConnectionOpenRetry.Open(an_open_that_never_completes.Until, time);
-        time.Advance(TimeSpan.FromMinutes(1));
+        time.Advance(SqlConnectionOpenRetry.Budget);
         _error = await Catch.Exception(() => open.WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System));
     }
 

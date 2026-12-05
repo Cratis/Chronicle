@@ -24,7 +24,7 @@ public class and_the_budget_expires : Specification
         await _time.WaitForTimers(3);
         _time.Advance(TimeSpan.FromSeconds(2));
         await _lastAttemptStarted.Task.WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System);
-        _time.Advance(TimeSpan.FromSeconds(57));
+        _time.Advance(SqlConnectionOpenRetry.Budget - TimeSpan.FromSeconds(3));
         _error = await Catch.Exception(() => open.WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System));
     }
 
