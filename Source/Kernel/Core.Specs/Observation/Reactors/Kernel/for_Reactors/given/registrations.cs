@@ -17,6 +17,7 @@ public class registrations : Specification
 {
     protected Reactors _reactors;
     protected IObserver _observer;
+    protected IClusterMembershipService _membership;
     protected IClusterReleases _releases;
     protected ILogger<Reactors> _logger;
     protected IReactorDefinitionsStorage _definitions;
@@ -25,11 +26,14 @@ public class registrations : Specification
     protected ConcurrentDictionary<ReactorId, ReactorDefinition> _otherPersisted = new();
     protected static readonly EventStoreName _eventStore = "first";
     protected static readonly EventStoreName _otherEventStore = "second";
+    protected static readonly SiloAddress _localSilo = SiloAddress.FromParsableString("127.0.0.1:11111@1");
+
+    protected virtual Type ReactorType => typeof(TenantReactor);
 
     void Establish()
     {
         var types = Substitute.For<ITypes>();
-        types.FindMultiple<IReactor>().Returns([typeof(TenantReactor)]);
+        types.FindMultiple<IReactor>().Returns([ReactorType]);
         var storage = Substitute.For<IStorage>();
         var first = Substitute.For<IEventStoreStorage>();
         var second = Substitute.For<IEventStoreStorage>();
@@ -46,7 +50,10 @@ public class registrations : Specification
         _releases.Summarize().Returns(new ClusterReleaseSummary([], 0, 0));
         _logger = Substitute.For<ILogger<Reactors>>();
         _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
-        _reactors = new(types, Substitute.For<ILocalSiloDetails>(), storage, grainFactory, _releases, _logger);
+        var localSiloDetails = Substitute.For<ILocalSiloDetails>();
+        localSiloDetails.SiloAddress.Returns(_localSilo);
+        _membership = Substitute.For<IClusterMembershipService>();
+        _reactors = new(types, localSiloDetails, _membership, storage, grainFactory, _releases, _logger);
     }
 
     async Task Destroy() => await _reactors.DisposeAsync();

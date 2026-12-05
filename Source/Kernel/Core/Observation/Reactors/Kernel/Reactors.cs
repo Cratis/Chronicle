@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Cratis.Chronicle.Concepts;
@@ -21,6 +22,7 @@ namespace Cratis.Chronicle.Observation.Reactors.Kernel;
 /// </summary>
 /// <param name="types">The <see cref="ITypes"/> to use for discovering reactors.</param>
 /// <param name="localSiloDetails">The local silo details.</param>
+/// <param name="clusterMembership">The cluster membership snapshot used to verify subscription owners.</param>
 /// <param name="storage">The <see cref="IStorage"/> to use for working with underlying storage.</param>
 /// <param name="grainFactory">The <see cref="IGrainFactory"/> to use for creating reactor grains.</param>
 /// <param name="clusterReleases">The published releases for mixed-cluster handover.</param>
@@ -30,6 +32,7 @@ namespace Cratis.Chronicle.Observation.Reactors.Kernel;
 public class Reactors(
     ITypes types,
     ILocalSiloDetails localSiloDetails,
+    IClusterMembershipService clusterMembership,
     IStorage storage,
     IGrainFactory grainFactory,
     IClusterReleases clusterReleases,
@@ -38,6 +41,7 @@ public class Reactors(
 {
     readonly IEnumerable<Type> _reactorTypes = types.FindMultiple<IReactor>().Where(t => t != typeof(Reactor)).ToArray();
     readonly SemaphoreSlim _definitionWrites = new(1, 1);
+    readonly ConcurrentDictionary<ObserverKey, Lazy<Task>> _registrations = new();
     readonly CancellationTokenSource _shutdown = new();
     readonly Lock _disposal = new();
     Task? _disposeTask;
@@ -70,6 +74,41 @@ public class Reactors(
         }
     }
 
+    static bool MatchesSubscriber<TSubscriber>(ObserverSubscription subscription, ObserverKey key, EventTypeSet eventTypes) =>
+        subscription is
+        {
+            Arguments: null,
+            IsReplayable: false,
+            Filters: null,
+            Targets.Count: 0,
+            GenerationDelivery: EventGenerationDelivery.Compatibility
+        } &&
+        subscription.ObserverKey == key && subscription.ObserverId == key.ObserverId &&
+        subscription.SubscriberType == typeof(TSubscriber) && MatchesEventTypes(eventTypes, subscription.EventTypes);
+
+    // Routing and asynchronous catch-up report Unknown, which does not by itself mean setup failed.
+    static bool CanKeepDefinition(ObserverInformationSnapshot information, ObserverKey key, EventTypeSet eventTypes) =>
+        information.IsSubscribed &&
+        information.Definition is
+        {
+            Type: ObserverType.Reactor,
+            Owner: ObserverOwner.Kernel,
+            IsReplayable: false,
+            GenerationDelivery: EventGenerationDelivery.Compatibility
+        } definition &&
+        definition.EventSequenceId == key.EventSequenceId && MatchesEventTypes(eventTypes, definition.EventTypes) &&
+        information.State is
+        {
+            RunningState: ObserverRunningState.Active or ObserverRunningState.Unknown,
+            AlertDisposition: AlertDisposition.Active,
+            IsReplaying: false,
+            ReplayingPartitions.Count: 0,
+            SubscribesToAllEvents: false
+        };
+
+    static bool MatchesEventTypes(EventTypeSet expected, IEnumerable<EventType> existing) =>
+        expected.Equals(existing) || expected.ToHashSet().SetEquals(existing);
+
     async Task StopDefinitionWrites()
     {
         // Cancel queued admissions, then let the admitted storage operation release its lease before
@@ -96,28 +135,54 @@ public class Reactors(
             return;
         }
 
-        var reactorId = typeof(TReactor).GetReactorId();
         var reactorType = typeof(TReactor);
         var key = new ObserverKey(
-            $"$system.{reactorId}",
+            $"$system.{reactorType.GetReactorId()}",
             eventStore,
             namespaceName,
             reactorType.GetEventSequenceId());
 
+        var registration = new Lazy<Task>(() => Task.Run(() => Register<TReactor>(key, cancellationToken)));
+        var inFlight = _registrations.GetOrAdd(key, registration);
+
+        // The admitted registration retains its original cancellation checkpoints. Other callers can
+        // stop waiting without cancelling that registration.
+        await (ReferenceEquals(registration, inFlight) ? inFlight.Value : inFlight.Value.WaitAsync(cancellationToken));
+    }
+
+    async Task Register<TReactor>(ObserverKey key, CancellationToken cancellationToken)
+        where TReactor : IReactor
+    {
+        try
+        {
+            var eventTypes = EventTypeSet.From(typeof(TReactor).GetEventTypes());
+            await SaveDefinition(key, eventTypes, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            await SubscribeObserver<TReactor>(key, eventTypes, cancellationToken);
+        }
+        finally
+        {
+            _registrations.TryRemove(key, out _);
+        }
+    }
+
+    async Task SaveDefinition(ObserverKey key, EventTypeSet eventTypes, CancellationToken cancellationToken)
+    {
         var reactorDefinition = new ReactorDefinition(
             key.ObserverId,
             ReactorOwner.Kernel,
-            reactorType.GetEventSequenceId(),
-            reactorType.GetEventTypes().Select(et => new EventTypeWithKeyExpression(et, WellKnownExpressions.EventSourceId)).ToArray(),
+            key.EventSequenceId,
+            eventTypes.Select(et => new EventTypeWithKeyExpression(et, WellKnownExpressions.EventSourceId)).ToArray(),
             false);
 
         // Definitions belong to the event store, not the namespace. Concurrent tenant startup must
         // not rewrite identical metadata for every tenant. Keep the read/check/write bounded per silo;
         // do not cache success across stores, activations or failed writes.
+        cancellationToken.ThrowIfCancellationRequested();
         await _definitionWrites.WaitAsync(cancellationToken);
         try
         {
-            var definitions = storage.GetEventStore(eventStore).Reactors;
+            var definitions = storage.GetEventStore(key.EventStore).Reactors;
             var existing = await definitions.Has(reactorDefinition.Identifier)
                 ? await definitions.Get(reactorDefinition.Identifier)
                 : null;
@@ -139,30 +204,24 @@ public class Reactors(
         {
             _definitionWrites.Release();
         }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        var observer = grainFactory.GetGrain<IObserver>(key);
-        await SubscribeObserver(
-            observer,
-            () => observer.Subscribe<IReactorObserverSubscriber<TReactor>>(
-                ObserverType.Reactor,
-                EventTypeSet.From(reactorType.GetEventTypes()),
-                localSiloDetails.SiloAddress,
-                null,
-                false),
-            cancellationToken);
     }
 
-    async Task SubscribeObserver(IObserver observer, Func<Task> subscribe, CancellationToken cancellationToken)
+    async Task SubscribeObserver<TReactor>(ObserverKey key, EventTypeSet eventTypes, CancellationToken cancellationToken)
+        where TReactor : IReactor
     {
+        var observer = grainFactory.GetGrain<IObserver>(key);
+        var localSilo = localSiloDetails.SiloAddress;
         ExceptionDispatchInfo? original = null;
         for (var attempt = 1; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
+                if (await HasMatchingSubscription<IReactorObserverSubscriber<TReactor>>(observer, key, eventTypes, localSilo)) return;
+
+                cancellationToken.ThrowIfCancellationRequested();
                 await observer.Ensure();
-                await subscribe();
+                await observer.Subscribe<IReactorObserverSubscriber<TReactor>>(ObserverType.Reactor, eventTypes, localSilo, null, false);
                 return;
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OperationCanceledException && clusterReleases.Summarize().IsMixed)
@@ -174,4 +233,22 @@ public class Reactors(
             }
         }
     }
+
+    async Task<bool> HasMatchingSubscription<TSubscriber>(IObserver observer, ObserverKey key, EventTypeSet eventTypes, SiloAddress localSilo)
+        where TSubscriber : IObserverSubscriber
+    {
+        if (!await observer.IsSubscriptionEstablished()) return false;
+
+        var subscription = await observer.GetSubscription();
+        if (!MatchesSubscriber<TSubscriber>(subscription, key, eventTypes) || !HasActiveLocalOwner(subscription, localSilo)) return false;
+
+        var information = await observer.GetInformation();
+        return CanKeepDefinition(information, key, eventTypes) &&
+            !await observer.IsObserverQuarantined() &&
+            !await observer.HasFailedPartitions();
+    }
+
+    bool HasActiveLocalOwner(ObserverSubscription subscription, SiloAddress localSilo) =>
+        clusterMembership.CurrentSnapshot.Members.TryGetValue(subscription.SiloAddress, out var owner) &&
+        owner.Status == SiloStatus.Active && subscription.SiloAddress.Equals(localSilo);
 }
