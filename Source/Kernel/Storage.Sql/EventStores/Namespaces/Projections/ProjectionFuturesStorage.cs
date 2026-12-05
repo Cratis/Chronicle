@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Storage.Projections;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
@@ -61,9 +62,96 @@ public class ProjectionFuturesStorage(EventStoreName eventStore, EventStoreNames
 
         var entities = await scope.DbContext.ProjectionFutures
             .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+            .Where(f => f.State == null || f.State == 0)
             .ToListAsync();
 
         return entities.Select(entity => ProjectionFuturesConverters.ToProjectionFuture(entity, jsonSerializerOptions)).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task Park(ProjectionId projectionId, ProjectionFutureId futureId, ParkReason reason, DateTimeOffset at)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        // Update only, in one statement: a future that is gone (or removed concurrently) matches no row and stays gone.
+        var id = futureId.Value.ToString();
+        await scope.DbContext.ProjectionFutures
+            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+            .Where(f => f.Id == id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(f => f.State, ProjectionFutureEntity.ParkedState)
+                .SetProperty(f => f.ParkedAt, at)
+                .SetProperty(f => f.ParkReason, reason.Value));
+    }
+
+    /// <inheritdoc/>
+    public async Task Readmit(ProjectionId projectionId, IEnumerable<ProjectionFutureId> futureIds, DateTimeOffset at)
+    {
+        var ids = futureIds.Select(id => id.Value.ToString()).ToArray();
+        if (ids.Length == 0)
+        {
+            return;
+        }
+
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        // One statement, only rows still parked: rows removed concurrently simply match nothing.
+        await scope.DbContext.ProjectionFutures
+            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+            .Where(f => f.State == ProjectionFutureEntity.ParkedState && ids.Contains(f.Id))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(f => f.State, (int?)null)
+                .SetProperty(f => f.ParkedAt, (DateTimeOffset?)null)
+                .SetProperty(f => f.ParkReason, (string?)null)
+                .SetProperty(f => f.Created, at));
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<ParkedProjectionFuture>> GetParked(ProjectionId projectionId, int skip, int take)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        var entities = await scope.DbContext.ProjectionFutures
+            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+            .Where(f => f.State == ProjectionFutureEntity.ParkedState)
+            .OrderBy(f => f.Id)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+
+        return entities
+            .Select(entity => new ParkedProjectionFuture(
+                ProjectionFuturesConverters.ToProjectionFuture(entity, jsonSerializerOptions),
+                new ParkReason(entity.ParkReason ?? string.Empty),
+                entity.ParkedAt ?? entity.Created))
+            .ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<int> CountParked(ProjectionId projectionId)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        return await scope.DbContext.ProjectionFutures
+            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+            .CountAsync(f => f.State == ProjectionFutureEntity.ParkedState);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<ParkedFutureReference>> GetParkedIdsForEvent(ProjectionId projectionId, EventSequenceNumber sequenceNumber)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+
+        var sequence = sequenceNumber.Value;
+        var entities = await scope.DbContext.ProjectionFutures
+            .WhereExact(scope.DbContext, f => f.ProjectionId, projectionId.Value)
+            .Where(f => f.State == ProjectionFutureEntity.ParkedState && f.EventSequenceNumber == sequence)
+            .Select(f => new { f.Id, f.EventTypeId, f.EventTypeGeneration })
+            .ToListAsync();
+
+        return entities
+            .Select(entity => new ParkedFutureReference(new ProjectionFutureId(Guid.Parse(entity.Id)), new EventType(entity.EventTypeId, entity.EventTypeGeneration)))
+            .ToArray();
     }
 
     /// <inheritdoc/>

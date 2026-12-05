@@ -122,11 +122,24 @@ These instruments were added after the convention. They have no legacy name and 
 | `job.running` | `{job}` |
 | `grain.calls.running` | `{call}` |
 | `grain.calls.pending` | `{call}` |
+| `grain.calls.pending_by_operation` | `{call}` |
 | `grain.calls.oldest_pending_age` | `s` |
 | `kernel.load_status` | `1` |
 | `grpc.streams.open` | `{stream}` |
 | `registration.pending` | `{registration}` |
 | `registration.oldest_pending_age` | `s` |
+| `registration.received` | `{registration}` |
+| `registration.definitions_received` | `{definition}` |
+| `registration.outcomes` | `{registration}` |
+| `registration.deferred_completions` | `{registration}` |
+| `registration.duration` | `s` |
+| `registration.detecting.duration` | `s` |
+| `registration.engine.duration` | `s` |
+| `registration.subscribing.duration` | `s` |
+| `registration.retiring.duration` | `s` |
+| `registration.validating.duration` | `s` |
+| `registration.applying.duration` | `s` |
+| `registration.admitting.duration` | `s` |
 | `job.failed` | `{job}` |
 | `observer.job.handled_steps` | `{step}` |
 | `observer.job.total_steps` | `{step}` |
@@ -209,7 +222,7 @@ The convention series use only the shared keys below, not both sets of keys on e
 | `operation` | `cratis.chronicle.sql.upsert.operation` |
 | `grain_type` | `cratis.chronicle.grain.type` |
 
-The keys `cratis.replay`, `cratis.observer.type`, `cratis.chronicle.observer.subscriber_call.outcome`, `cratis.chronicle.observer.state`, `cratis.chronicle.job.type` and `cratis.chronicle.grain.type` have no legacy key. Instruments with a legacy name never carry them on their legacy series.
+The keys `cratis.replay`, `cratis.observer.type`, `cratis.chronicle.observer.subscriber_call.outcome`, `cratis.chronicle.observer.state`, `cratis.chronicle.job.type`, `cratis.chronicle.grain.type`, `cratis.chronicle.grain.method` and `cratis.chronicle.grain.caller` have no legacy key. Instruments with a legacy name never carry them on their legacy series.
 
 ## Span names and attributes
 

@@ -7,7 +7,12 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class with_a_legacy_definition_identifier : given.a_pinned_subscriber
 {
-    void Establish() => _definition = _definition with { Identifier = "subscription->Lobby" };
+    void Establish()
+    {
+        var definitions = _storage.GetEventStore("Lobby").EventStoreSubscriptions;
+        definitions.Get("subscription").Returns(Task.FromResult<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition?>(null));
+        definitions.Get("subscription->Lobby").Returns(_definition with { Identifier = "subscription->Lobby" });
+    }
 
     async Task Because() => _result = await Forward();
 

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSources;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage.EventSources;
 using Cratis.Monads;
@@ -54,6 +55,22 @@ internal static class EventSourceResolution
         }
 
         var definition = await eventSources.Find(eventSource);
+        return ResolveDefinition((eventSource, eventSourceType, eventStreamType), definition, correlationId);
+    }
+
+    /// <summary>
+    /// Validates the requested route against a named event source's looked-up definition.
+    /// </summary>
+    /// <param name="route">The requested event source name, source type and stream type.</param>
+    /// <param name="definition">The registered definition, or null if the name was not found.</param>
+    /// <param name="correlationId">The correlation ID used when reporting failure.</param>
+    /// <returns>The event source type to write, or a failed <see cref="AppendResult"/>.</returns>
+    internal static Result<EventSourceType, AppendResult> ResolveDefinition(
+        (EventSourceName Name, EventSourceType SourceType, EventStreamType StreamType) route,
+        EventSourceDefinition? definition,
+        CorrelationId correlationId)
+    {
+        var (eventSource, eventSourceType, eventStreamType) = route;
         if (definition is null)
         {
             return Failed(correlationId, UnknownEventSource, $"The event source '{eventSource}' is not registered.");

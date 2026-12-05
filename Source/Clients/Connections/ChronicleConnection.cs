@@ -32,7 +32,6 @@ using DnsClient;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
-using Grpc.Net.Client.Configuration;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc.Client;
 
@@ -883,12 +882,19 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         var attemptStarted = _timeProvider.GetTimestamp();
         _currentServerAddress = address;
         _attemptEndpoint = DescribeEndpoint(address);
-        _attemptPhase = "creating the channel";
+        _attemptPhase = "acquiring the access token";
         _logger.AttemptingEndpoint(_attemptEndpoint);
+
+        if (!await TokenProviderAnswers(address, budget))
+        {
+            return false;
+        }
+
+        _attemptPhase = "creating the channel";
         _channel = CreateGrpcChannel(address);
         var clientFactory = new InProcessAwareGrpcClientProxiesClientFactory();
         var callInvoker = _channel
-            .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _loggerFactory.CreateLogger<AuthenticationClientInterceptor>()))
+            .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _loggerFactory.CreateLogger<AuthenticationClientInterceptor>(), TimeSpan.FromSeconds(_connectTimeout)))
             .Intercept(new CorrelationIdClientInterceptor(_correlationIdAccessor));
 
         // Perform compatibility check before establishing connection
@@ -899,8 +905,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 _attemptPhase = "checking compatibility";
                 var compatibilityBudget = budget - _timeProvider.GetElapsedTime(attemptStarted);
 
-                // Run off this thread: a token provider that blocks while the call starts would otherwise block before
-                // the wait below ever got a task to bound, and the connect lock would never be released.
+                // Include call creation in the endpoint budget, not just the time waiting for a response.
                 var check = Task.Run(() => CheckCompatibility(CreateConnectionService(address, callInvoker, clientFactory)));
                 await AllowToStart(check);
                 await check.WaitAsync(compatibilityBudget > TimeSpan.Zero ? compatibilityBudget : TimeSpan.Zero, _timeProvider);
@@ -923,9 +928,45 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             return true;
         }
 
-        // The compatibility check and the handshake share one budget, so a slow check cannot double the time spent on an endpoint.
+        // Token acquisition, the compatibility check and the handshake share the endpoint budget.
         var remaining = budget - _timeProvider.GetElapsedTime(attemptStarted);
         return await AwaitHandshake(address, callInvoker, clientFactory, remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+    }
+
+    /// <summary>
+    /// Checks that the token provider answers before opening the channel, even when keep-alive is skipped.
+    /// </summary>
+    /// <param name="address">The server being connected to.</param>
+    /// <param name="budget">How long to wait for the token provider.</param>
+    /// <returns>True if the provider answered successfully within the budget.</returns>
+    async Task<bool> TokenProviderAnswers(ChronicleServerAddress address, TimeSpan budget)
+    {
+        if (_tokenProvider is NoOpTokenProvider)
+        {
+            // Nothing to fetch, and nothing that could block.
+            return true;
+        }
+
+        try
+        {
+            // A provider may block synchronously before it returns its task. Ask it from the thread pool so the endpoint
+            // budget bounds that too, and the connect lock is never held by a provider that does not answer.
+            await TokenRequests.WaitWithin(
+                token => Task.Run(() => _tokenProvider.GetAccessToken(token), token),
+                budget,
+                _timeProvider,
+                _cancellationToken,
+                AllowToStart);
+            return true;
+        }
+        catch (Exception ex) when (!_cancellationToken.IsCancellationRequested)
+        {
+            var reason = ex is TimeoutException
+                ? "the token provider did not answer in time"
+                : $"the token provider failed ({TokenDiagnostics.Label(TokenDiagnostics.Categorize(ex))})";
+            _logger.EndpointHandshakeFailed(DescribeEndpoint(address), reason);
+            return false;
+        }
     }
 
     IConnectionService CreateConnectionService(ChronicleServerAddress address, CallInvoker callInvoker, InProcessAwareGrpcClientProxiesClientFactory clientFactory) =>
@@ -1001,7 +1042,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
         try
         {
-            // Starting the call can block in the token provider, so it is bounded by the same budget as the handshake.
+            // Opening the stream and receiving its first keep-alive share the remaining endpoint budget.
             await AllowToStart(subscribing);
             await Task.WhenAll(subscribing, handshake.Task).WaitAsync(budget, _timeProvider);
         }
@@ -1146,24 +1187,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                     DisposeHttpClient = true,
                     MaxReceiveMessageSize = _maxReceiveMessageSize,
                     MaxSendMessageSize = _maxSendMessageSize,
-                    ServiceConfig = new ServiceConfig
-                    {
-                        MethodConfigs =
-                        {
-                            new MethodConfig
-                            {
-                                Names = { MethodName.Default },
-                                RetryPolicy = new RetryPolicy
-                                {
-                                    MaxAttempts = 5,
-                                    InitialBackoff = TimeSpan.FromSeconds(1),
-                                    MaxBackoff = TimeSpan.FromSeconds(10),
-                                    BackoffMultiplier = 1.5,
-                                    RetryableStatusCodes = { StatusCode.Unavailable }
-                                }
-                            }
-                        }
-                    }
+                    ServiceConfig = ChannelServiceConfig.Create()
                 });
 
             _logger.ChannelCreated(DescribeEndpoint(serverAddress));
@@ -1269,6 +1293,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         ReportKernelStatus(keepAlive.Status);
 
         // Always answer, also with a debugger attached: the kernel drops a connection whose keep-alives go unanswered.
+        // The authentication interceptor bounds both token acquisition and any token refresh for this call.
         _connectionService?.ConnectionKeepAlive(keepAlive).GetAwaiter().GetResult();
     }
 

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -12,7 +13,7 @@ public partial class EventSequenceMigrator
 {
     static async Task<(string Schema, string Name)?> FindRedundantSequenceIndex(EventSequenceDbContext context, string tableName)
     {
-        await context.Database.OpenConnectionAsync();
+        await SqlConnectionOpenRetry.Open(context.Database);
         try
         {
             await using var command = context.Database.GetDbConnection().CreateCommand();

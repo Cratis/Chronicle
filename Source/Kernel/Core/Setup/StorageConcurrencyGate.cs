@@ -24,12 +24,24 @@ public sealed class StorageConcurrencyGate(int maxConcurrentOperations) : IDispo
     /// </summary>
     /// <param name="operation">The operation to run.</param>
     /// <returns>Awaitable task.</returns>
-    public async Task Run(Func<Task> operation)
+    public Task Run(Func<Task> operation) => Run<bool>(async () =>
+    {
+        await operation();
+        return true;
+    }).AsTask();
+
+    /// <summary>
+    /// Runs an operation once there is room for it.
+    /// </summary>
+    /// <typeparam name="TResult">The operation result type.</typeparam>
+    /// <param name="operation">The operation to run.</param>
+    /// <returns>The operation result.</returns>
+    internal async ValueTask<TResult> Run<TResult>(Func<ValueTask<TResult>> operation)
     {
         await _gate.WaitAsync();
         try
         {
-            await operation();
+            return await operation();
         }
         finally
         {

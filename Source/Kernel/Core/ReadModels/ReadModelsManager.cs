@@ -9,6 +9,8 @@ using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
+using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Sinks;
@@ -24,13 +26,15 @@ namespace Cratis.Chronicle.ReadModels;
 /// <param name="provenance">The database provenance coordinator.</param>
 /// <param name="sinkConfigurations">The <see cref="ISinkConfigurations"/> a named sink must be known to; none configured when omitted.</param>
 /// <param name="sinkChangeReplays">The <see cref="ISinkChangeReplays"/> rebuilding a read model moved to another sink; no rebuild when omitted.</param>
+/// <param name="telemetry">The optional registration metrics recorder.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ReadModelsManager)]
 public class ReadModelsManager(
     IProjectionPipelineManager projectionPipelines,
     IStorage storage,
     IReadModelSinkProvenance provenance,
     ISinkConfigurations? sinkConfigurations = null,
-    ISinkChangeReplays? sinkChangeReplays = null) : Grain<ReadModelsManagerState>, IReadModelsManager
+    ISinkChangeReplays? sinkChangeReplays = null,
+    IRegistrationTelemetry? telemetry = null) : Grain<ReadModelsManagerState>, IReadModelsManager
 {
     readonly ISinkConfigurations _sinkConfigurations = sinkConfigurations ?? DefaultSinkConfigurations.Instance;
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _completed = new();
@@ -43,9 +47,28 @@ public class ReadModelsManager(
     /// <inheritdoc/>
     public async Task Register(IEnumerable<ReadModelDefinition> definitions)
     {
-        var incoming = PrepareDefinitions(definitions);
-        EnsureUnchangedContainers(incoming);
-        await ApplyDefinitions(incoming);
+        var clientTelemetry = RegistrationRoute.For(RegistrationKind.ReadModels) == RegistrationRoute.Origin.Client ? telemetry : null;
+        var failure = KernelRegistrationOutcome.Refused;
+        bool changed;
+        try
+        {
+            ReadModelDefinition[] incoming;
+            using (RegistrationTelemetry.StartPhase(clientTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Validating))
+            {
+                incoming = PrepareDefinitions(definitions);
+                EnsureUnchangedContainers(incoming);
+            }
+
+            failure = KernelRegistrationOutcome.Failed;
+            changed = await ApplyDefinitions(incoming, clientTelemetry);
+        }
+        catch
+        {
+            clientTelemetry?.Outcome(RegistrationKind.ReadModels, failure);
+            throw;
+        }
+
+        clientTelemetry?.Outcome(RegistrationKind.ReadModels, changed ? KernelRegistrationOutcome.Applied : KernelRegistrationOutcome.Unchanged);
     }
 
     /// <inheritdoc/>
@@ -107,13 +130,25 @@ public class ReadModelsManager(
         }
     }
 
-    async Task ApplyDefinitions(ReadModelDefinition[] definitions)
+    async Task<bool> ApplyDefinitions(IEnumerable<ReadModelDefinition> definitions, IRegistrationTelemetry? registrationTelemetry = null)
     {
-        if (definitions.Length == 0) return;
+        var batch = definitions.ToArray();
+        if (batch.Length == 0)
+        {
+            return false;
+        }
 
-        definitions = await Preflight(definitions);
-        if (definitions.Length == 0) return;
+        using (RegistrationTelemetry.StartPhase(registrationTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Detecting))
+        {
+            definitions = await Preflight(batch);
+        }
 
+        if (!definitions.Any())
+        {
+            return false;
+        }
+
+        using var applying = RegistrationTelemetry.StartPhase(registrationTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Applying);
         var readModels = State.ReadModels.ToList();
         var modified = new List<ReadModelDefinition>();
         var sinkChanges = new List<ReadModelIdentifier>();
@@ -180,6 +215,8 @@ public class ReadModelsManager(
         {
             _completed[definition.Identifier] = definition;
         }
+
+        return true;
     }
 
     async Task<ReadModelDefinition[]> Preflight(ReadModelDefinition[] definitions)

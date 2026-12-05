@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -102,7 +103,7 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
         var commands = sqlGenerator.Generate(operations, context.Model);
 
         var connection = context.Database.GetDbConnection();
-        await connection.OpenAsync();
+        await SqlConnectionOpenRetry.Open(connection);
 
         try
         {
@@ -163,7 +164,7 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
     static async Task<bool> CatalogEntryExists(TContext context, string query, IEnumerable<(string Name, string Value)> parameters)
     {
         var connection = context.Database.GetDbConnection();
-        await connection.OpenAsync();
+        await SqlConnectionOpenRetry.Open(connection);
         try
         {
             await using var command = connection.CreateCommand();
