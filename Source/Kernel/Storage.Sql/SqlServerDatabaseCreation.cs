@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 
@@ -31,9 +32,15 @@ internal static class SqlServerDatabaseCreation
     /// <param name="connectionString">The target connection string.</param>
     /// <param name="prepareConnection">Prepares the connection with its resolved identity.</param>
     /// <param name="create">The existence check and optional creation; told whether the lock is held.</param>
+    /// <param name="cancellationToken">Cancels opening the lock connection.</param>
     /// <returns>The provisioning operation.</returns>
-    internal static async Task RunWithLock(string connectionString, Func<System.Data.Common.DbConnection, Task> prepareConnection, Func<bool, Task> create)
+    internal static async Task RunWithLock(
+        string connectionString,
+        Func<System.Data.Common.DbConnection, Task> prepareConnection,
+        Func<bool, Task> create,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var builder = new SqlConnectionStringBuilder(connectionString) { Pooling = false };
         var resource = DatabaseSchemaLock.ResourceFor(builder.InitialCatalog);
         builder.InitialCatalog = "master";
@@ -41,7 +48,7 @@ internal static class SqlServerDatabaseCreation
         await prepareConnection(connection);
         try
         {
-            await connection.OpenAsync();
+            await SqlConnectionOpenRetry.Open(connection, cancellationToken);
         }
         catch (SqlException ex) when (_masterUnavailable.Contains(ex.Number))
         {
@@ -67,8 +74,13 @@ internal static class SqlServerDatabaseCreation
     /// <param name="connectionString">The target connection string.</param>
     /// <param name="logger">The logger a blocked read-committed snapshot change is reported to.</param>
     /// <param name="prepareConnection">Optional callback preparing the connection before it opens, for instance with a resolved identity.</param>
+    /// <param name="cancellationToken">Cancels opening the creation and snapshot setup connections.</param>
     /// <returns>The creation operation.</returns>
-    internal static async Task Create(string connectionString, ILogger logger, Func<System.Data.Common.DbConnection, Task>? prepareConnection = null)
+    internal static async Task Create(
+        string connectionString,
+        ILogger logger,
+        Func<System.Data.Common.DbConnection, Task>? prepareConnection = null,
+        CancellationToken cancellationToken = default)
     {
         var builder = new SqlConnectionStringBuilder(connectionString);
         var database = builder.InitialCatalog;
@@ -79,7 +91,7 @@ internal static class SqlServerDatabaseCreation
             await prepareConnection(connection);
         }
 
-        await connection.OpenAsync();
+        await SqlConnectionOpenRetry.Open(connection, cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText =
             "DECLARE @dataPath nvarchar(260) = CONVERT(nvarchar(260), SERVERPROPERTY('InstanceDefaultDataPath')); " +
@@ -109,7 +121,7 @@ internal static class SqlServerDatabaseCreation
         }
 
         // Only a database this call created is altered.
-        await SqlServerReadCommittedSnapshot.Enable(connectionString, prepareConnection, logger);
+        await SqlServerReadCommittedSnapshot.Enable(connectionString, prepareConnection, logger, cancellationToken: cancellationToken);
 
         // A failed open before creation leaves the pool in its blocking period, so the next open of the new
         // database would fail as if it did not exist. EF Core's own creator clears the pools for the same reason.

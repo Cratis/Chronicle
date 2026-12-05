@@ -19,8 +19,14 @@ public class ClusterDbContextMigrator(IDatabase database) : IStartupTask
     /// <inheritdoc/>
     public async Task Execute(CancellationToken cancellationToken)
     {
-        await using var scope = await database.Cluster();
-        if (database is Database { VerifySchema: true } sql)
+        if (database is not Database sql)
+        {
+            await using var customScope = await database.Cluster();
+            return;
+        }
+
+        await using var scope = await sql.Cluster(cancellationToken);
+        if (sql.VerifySchema)
         {
             await using var store = await database.EventStore(EventStoreName.System);
             await using var @namespace = await database.Namespace(EventStoreName.System, EventStoreNamespaceName.Default);
