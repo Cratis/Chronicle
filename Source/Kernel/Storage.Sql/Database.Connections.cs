@@ -206,7 +206,7 @@ public partial class Database
         _databaseNames.KnownAsync(identity, () => OpenUnmigratedClusterAsync(ConnectionPurpose.Runtime));
 
     ClusterDbContext OpenUnmigratedCluster(ConnectionPurpose purpose) =>
-        new(BuildOptions<ClusterDbContext>(ClusterTargetAsync(purpose).GetAwaiter().GetResult()));
+        new(BuildOptions<ClusterDbContext>(Task.Run(() => ClusterTargetAsync(purpose)).GetAwaiter().GetResult()));
 
     async Task<ClusterDbContext> OpenUnmigratedClusterAsync(ConnectionPurpose purpose) =>
         new(BuildOptions<ClusterDbContext>(await ClusterTargetAsync(purpose)));

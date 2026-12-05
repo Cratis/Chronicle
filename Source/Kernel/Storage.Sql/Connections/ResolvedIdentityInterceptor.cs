@@ -21,11 +21,8 @@ namespace Cratis.Chronicle.Storage.Sql.Connections;
 /// <param name="request">The <see cref="ConnectionRequest"/> the connection is for.</param>
 internal sealed class ResolvedIdentityInterceptor(ICachingConnectionResolver resolver, ConnectionRequest request) : DbConnectionInterceptor
 {
-    static readonly ConditionalWeakTable<ICachingConnectionResolver, InFlightConnectionResolution<string>> _pendingByResolver = [];
-
     readonly ConditionalWeakTable<DbConnection, string> _configured = [];
-    readonly InFlightConnectionResolution<string> _pending = _pendingByResolver.GetValue(resolver, static _ => new());
-    readonly string _key = request.ToKey();
+    readonly InFlightConnectionResolution _pending = InFlightConnectionResolution.For(resolver);
 
     /// <summary>
     /// Gets the request the connections are resolved for.
@@ -36,14 +33,14 @@ internal sealed class ResolvedIdentityInterceptor(ICachingConnectionResolver res
     public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)
     {
         // EF Core opens synchronously here. Concurrent opens share a pending resolution for this request.
-        Apply(connection, _pending.Resolve(_key, () => resolver.Resolve(request)).GetAwaiter().GetResult());
+        Apply(connection, _pending.ResolveIdentity(request).GetAwaiter().GetResult());
         return result;
     }
 
     /// <inheritdoc/>
     public override async ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
     {
-        Apply(connection, await resolver.Resolve(request, cancellationToken));
+        Apply(connection, await _pending.ResolveIdentity(request, cancellationToken).ConfigureAwait(false));
         return result;
     }
 
@@ -63,7 +60,7 @@ internal sealed class ResolvedIdentityInterceptor(ICachingConnectionResolver res
     /// </summary>
     /// <param name="connection">The closed <see cref="DbConnection"/>.</param>
     /// <returns>Awaitable task.</returns>
-    internal async Task Prepare(DbConnection connection) => Apply(connection, await resolver.Resolve(request));
+    internal async Task Prepare(DbConnection connection) => Apply(connection, await _pending.ResolveIdentity(request).ConfigureAwait(false));
 
     void Apply(DbConnection connection, ResolvedConnection resolved)
     {
@@ -75,8 +72,7 @@ internal sealed class ResolvedIdentityInterceptor(ICachingConnectionResolver res
     {
         if (ConnectionResolutionInterceptor.IsAuthenticationFailure(exception))
         {
-            resolver.Invalidate(request);
-            _pending.Invalidate(_key);
+            _pending.Invalidate(request);
         }
     }
 }
