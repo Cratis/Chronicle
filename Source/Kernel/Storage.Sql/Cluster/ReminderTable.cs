@@ -30,7 +30,7 @@ public class ReminderTable(IDatabase database) : IReminderTable
             async token =>
             {
                 token.ThrowIfCancellationRequested();
-                await using var scope = await database.Cluster();
+                await using var scope = await Cluster(token);
                 var dbContext = scope.DbContext;
                 var reminders = await dbContext.Reminders.ToListAsync(token);
                 var remindersWithStaleHash = reminders
@@ -55,7 +55,7 @@ public class ReminderTable(IDatabase database) : IReminderTable
         SqlConnectionOpenRetry.Read(
             async token =>
             {
-                await using var scope = await database.Cluster();
+                await using var scope = await Cluster(token);
                 var reminder = await FindReminder(scope.DbContext, grainId, reminderName, token);
                 return reminder?.ToOrleans();
             },
@@ -69,7 +69,7 @@ public class ReminderTable(IDatabase database) : IReminderTable
         SqlConnectionOpenRetry.Read(
             async token =>
             {
-                await using var scope = await database.Cluster();
+                await using var scope = await Cluster(token);
                 var dbContext = scope.DbContext;
                 var reminders = await dbContext.Reminders
                     .WhereExact(dbContext, r => r.GrainId, grainId.ToString())
@@ -92,7 +92,7 @@ public class ReminderTable(IDatabase database) : IReminderTable
         SqlConnectionOpenRetry.Read(
             async token =>
             {
-                await using var scope = await database.Cluster();
+                await using var scope = await Cluster(token);
                 var dbContext = scope.DbContext;
                 var query = begin < end
                     ? dbContext.Reminders.Where(r => r.GrainHash > begin && r.GrainHash <= end)
@@ -164,5 +164,19 @@ public class ReminderTable(IDatabase database) : IReminderTable
         }
 
         return reminder;
+    }
+
+    /// <summary>
+    /// Opens the cluster scope so a cancelled read also stops waiting for the built-in SQL storage to become
+    /// reachable. Custom <see cref="IDatabase"/> implementations keep their own scope acquisition.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels opening and preparing the built-in cluster database.</param>
+    /// <returns>The cluster scope.</returns>
+    Task<DbContextScope<ClusterDbContext>> Cluster(CancellationToken cancellationToken)
+    {
+        // Scope ownership transfers to the caller, which disposes it.
+#pragma warning disable CA2000
+        return database is Database sql ? sql.Cluster(cancellationToken) : database.Cluster();
+#pragma warning restore CA2000
     }
 }
