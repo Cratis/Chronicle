@@ -6,6 +6,8 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Grpc;
 using Cratis.Chronicle.Patterns;
+using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 
@@ -26,33 +28,54 @@ public record RegisterSingleEventType(EventStoreName EventStore, Contracts.Event
     /// <param name="storage">The <see cref="IStorage"/> holding the event types.</param>
     /// <param name="eventTypesCacheClient">Client for evicting the event type cache on every silo.</param>
     /// <param name="patternCapture">The <see cref="IPatternCapture"/> to keep observing every registered event type.</param>
+    /// <param name="telemetry">The optional registration metrics recorder.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="EventTypeSchemaChanged">Thrown when a registered generation has a different schema.</exception>
-    public async Task Handle(IStorage storage, IEventTypesCacheClient eventTypesCacheClient, IPatternCapture patternCapture)
+    public async Task Handle(IStorage storage, IEventTypesCacheClient eventTypesCacheClient, IPatternCapture patternCapture, IRegistrationTelemetry? telemetry = null)
     {
-        var chronicleType = Type.Type.ToChronicle();
-        var schema = await JsonSchema.FromJsonAsync(Type.Schema);
-        schema.EnsureComplianceMetadata();
-        var result = await storage.GetEventStore(EventStore).EventTypes.RegisterIfAbsent(new EventTypeToRegister(
-            new EventTypeDefinition(
-                chronicleType.Id,
-                (Concepts.Events.EventTypeOwner)(int)Type.Owner,
-                chronicleType.Tombstone,
-                [new EventTypeGenerationDefinition(chronicleType.Generation, schema)],
-                []),
-            (Concepts.Events.EventTypeSource)(int)Type.Source,
-            (Concepts.Events.EventTypeVisibility)(int)Type.Visibility,
-            Type.EventStore ?? string.Empty));
-
-        if (result.Conflict is { } conflict)
+        using var duration = RegistrationTelemetry.StartDuration(telemetry, RegistrationKind.EventTypes);
+        telemetry?.Received(RegistrationKind.EventTypes, 1);
+        var outcome = KernelRegistrationOutcome.Failed;
+        try
         {
-            throw new EventTypeSchemaChanged(chronicleType.Id, conflict);
+            EventType chronicleType;
+            JsonSchema schema;
+            using (RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.EventTypes, RegistrationTelemetry.PhaseName.Validating))
+            {
+                chronicleType = Type.Type.ToChronicle();
+                schema = await JsonSchema.FromJsonAsync(Type.Schema);
+                schema.EnsureComplianceMetadata();
+            }
+
+            using var applying = RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.EventTypes, RegistrationTelemetry.PhaseName.Applying);
+            var result = await storage.GetEventStore(EventStore).EventTypes.RegisterIfAbsent(new EventTypeToRegister(
+                new EventTypeDefinition(
+                    chronicleType.Id,
+                    (Concepts.Events.EventTypeOwner)(int)Type.Owner,
+                    chronicleType.Tombstone,
+                    [new EventTypeGenerationDefinition(chronicleType.Generation, schema)],
+                    []),
+                (Concepts.Events.EventTypeSource)(int)Type.Source,
+                (Concepts.Events.EventTypeVisibility)(int)Type.Visibility,
+                Type.EventStore ?? string.Empty));
+
+            if (result.Conflict is { } conflict)
+            {
+                outcome = KernelRegistrationOutcome.Refused;
+                throw new EventTypeSchemaChanged(chronicleType.Id, conflict);
+            }
+
+            if (result.Changed)
+            {
+                await eventTypesCacheClient.Invalidate(EventStore, chronicleType.Id);
+                await patternCapture.SubscribeAcrossNamespaces(EventStore);
+            }
+
+            outcome = result.Changed ? KernelRegistrationOutcome.Applied : KernelRegistrationOutcome.Unchanged;
         }
-
-        if (result.Changed)
+        finally
         {
-            await eventTypesCacheClient.Invalidate(EventStore, chronicleType.Id);
-            await patternCapture.SubscribeAcrossNamespaces(EventStore);
+            telemetry?.Outcome(RegistrationKind.EventTypes, outcome);
         }
     }
 }

@@ -46,7 +46,7 @@ public partial class ProjectionsManager
         await WriteStateAsync();
     }
 
-    async Task RetireUnregisteredProjections(IReadOnlyList<ProjectionDefinition> registeredDefinitions, ProjectionOwner owner, string? registrant, Dictionary<ProjectionId, Exception> failures)
+    async Task<bool> RetireUnregisteredProjections(IReadOnlyList<ProjectionDefinition> registeredDefinitions, ProjectionOwner owner, string? registrant, Dictionary<ProjectionId, Exception> failures)
     {
         var registeredIdentifiers = registeredDefinitions.Select(definition => definition.Identifier).ToHashSet();
         var orphans = State.Projections
@@ -56,7 +56,7 @@ public partial class ProjectionsManager
             .ToList();
         if (orphans.Count == 0)
         {
-            return;
+            return false;
         }
 
         var namespaces = (await GrainFactory.GetGrain<INamespaces>(_eventStoreName).GetAll()).ToList();
@@ -91,6 +91,7 @@ public partial class ProjectionsManager
         }
 
         await WriteStateAsync();
+        return true;
     }
 
     /// <summary>

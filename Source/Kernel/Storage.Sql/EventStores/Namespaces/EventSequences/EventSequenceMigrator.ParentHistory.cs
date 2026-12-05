@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 
@@ -31,7 +32,7 @@ public partial class EventSequenceMigrator
 
     static async Task<bool> ParentHistoryIndexExists(EventSequenceDbContext context, string tableName)
     {
-        await context.Database.OpenConnectionAsync();
+        await SqlConnectionOpenRetry.Open(context.Database);
         try
         {
             await using var command = context.Database.GetDbConnection().CreateCommand();

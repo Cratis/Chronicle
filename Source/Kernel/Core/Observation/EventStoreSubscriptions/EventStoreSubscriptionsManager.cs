@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans.BroadcastChannel;
 using Orleans.Providers;
@@ -314,8 +315,7 @@ public partial class EventStoreSubscriptionsManager(
         // subscribe to each other would otherwise wait for one another.
         _ = NotifyTargetsOfSourceNamespace(_targetEventStoreName);
 
-        var tasks = State.Subscriptions.ToList().Select(definition => SubscribeIfNotSubscribed(definition, added.Namespace));
-        await Task.WhenAll(tasks);
+        await NamespaceSubscriptionSetup.Run(State.Subscriptions, ServiceProvider.GetService<ISubscriptionAdmission>(), definition => SubscribeIfNotSubscribed(definition, added.Namespace));
     }
 
     async Task EnsureSubscriptionOnActivation(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)

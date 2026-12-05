@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
@@ -65,15 +67,17 @@ public class ImportEventsStep(
             this.GetPrimaryKey(out var key);
             var jobStepKey = (JobStepKey)key!;
             var importKey = new ImportKey(jobStepKey.Scope, jobStepKey.Namespace, currentState.ImportId);
+            var eventStore = storage.GetEventStore(importKey.EventStore).GetNamespace(importKey.Namespace);
             var work = new ImportCommitWork(
                 importKey,
                 grainFactory.GetGrain<IImport>(importKey),
-                storage.GetEventStore(importKey.EventStore).GetNamespace(importKey.Namespace).Imports,
+                eventStore.Imports,
                 eventSequenceId => grainFactory.GetEventSequence(eventSequenceId, importKey.EventStore, importKey.Namespace),
                 options.Value.Imports.CommitChunkSize,
                 MaxAttempts)
             {
-                MayAppend = () => ImportAppendAuthorization.Permits(options.Value.Authentication, importKey, currentState, entitlements)
+                MayAppend = () => ImportAppendAuthorization.Permits(options.Value.Authentication, importKey, currentState, entitlements),
+                Recover = (sequence, searchFrom, indexes, token) => Recover(importKey, sequence, (searchFrom, indexes), token)
             };
             await work.Run(cancellationToken);
             return JobStepResult.Succeeded(null);
@@ -87,5 +91,18 @@ public class ImportEventsStep(
         {
             return ex;
         }
+    }
+
+    async Task<Dictionary<long, AppendedEvent>> Recover(ImportKey key, EventSequenceId sequence, (EventSequenceNumber From, HashSet<long> Indexes) range, CancellationToken cancellationToken)
+    {
+        var sequenceStorage = storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).GetEventSequence(sequence);
+        var recovered = await EventSequence.FindCommittedImportEvents(sequenceStorage, key.ImportId, range.From, range.Indexes, cancellationToken);
+        if (recovered.Count > 0)
+        {
+            var queues = grainFactory.GetGrain<IAppendedEventsQueues>(new EventSequenceKey(sequence, key.EventStore, key.Namespace));
+            await queues.SpillMatchingToCatchup(recovered.Values);
+        }
+
+        return recovered;
     }
 }

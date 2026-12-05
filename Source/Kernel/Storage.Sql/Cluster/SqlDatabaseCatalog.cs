@@ -3,6 +3,7 @@
 
 using System.Data.Common;
 using Cratis.Arc.EntityFrameworkCore;
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.Data.SqlClient;
 using Npgsql;
 
@@ -57,19 +58,21 @@ internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnect
     /// </summary>
     /// <param name="left">The first name.</param>
     /// <param name="right">The second name.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <returns>Whether they name one database.</returns>
-    internal async Task<bool> Equal(string left, string right)
+    internal async Task<bool> Equal(string left, string right, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (Provider == DatabaseType.PostgreSql)
         {
             return string.Equals(left, right, StringComparison.Ordinal);
         }
 
-        await using var connection = await Open("master");
+        await using var connection = await Open("master", cancellationToken);
 
         // master uses the server's collation, including on servers with case-sensitive names.
         await using var command = Command(connection, "SELECT CASE WHEN @left COLLATE DATABASE_DEFAULT = @right COLLATE DATABASE_DEFAULT THEN 1 ELSE 0 END", ("left", left), ("right", right));
-        return Convert.ToInt32(await command.ExecuteScalarAsync()) == 1;
+        return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) == 1;
     }
 
     /// <summary>
@@ -131,8 +134,9 @@ internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnect
         return command;
     }
 
-    async Task<DbConnection> Open(string name)
+    async Task<DbConnection> Open(string name, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var connection = CreateConnection(name);
         try
         {
@@ -141,7 +145,7 @@ internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnect
                 await prepareConnection(connection);
             }
 
-            await connection.OpenAsync();
+            await SqlConnectionOpenRetry.Open(connection.OpenAsync, cancellationToken: cancellationToken);
             return connection;
         }
         catch

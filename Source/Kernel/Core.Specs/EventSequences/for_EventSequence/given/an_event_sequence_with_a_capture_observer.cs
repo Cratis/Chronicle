@@ -69,6 +69,9 @@ public class an_event_sequence_with_a_capture_observer : an_event_sequence
         _captureFailures = new FailedPartitions();
         failures.State = _captureFailures;
         _namespaceStorage.Observers.Get(PatternCapture.ObserverIdentifier).Returns(_ => _captureState.State);
+
+        // The capture cursor (43) sits right after the confirmed tail, so activation does not hold it as ahead of the log.
+        _eventSequenceStorage.GetTailSequenceNumber().Returns(new EventSequenceNumber(42UL));
         _namespaceStorage.FailedPartitions.GetFor(PatternCapture.ObserverIdentifier).Returns(_ => failures.State);
         var alerts = Substitute.For<IObserverAlerts>();
         alerts.Reconcile(Arg.Any<ObserverAlertSnapshot>()).Returns(call =>

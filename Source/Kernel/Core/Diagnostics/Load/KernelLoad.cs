@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
@@ -30,7 +31,7 @@ namespace Cratis.Chronicle.Diagnostics.Load;
 /// <para>
 /// The instruments are new and have no legacy name, so they are published under the convention names whatever
 /// Telemetry:MetricNames selects. The attributes are the grain interface and, where the grain's key carries one, the
-/// event store: never a grain key or an event source. Pending subscriber gauges take their event store from the caller.
+/// event store: never a grain key or an event source. The operation gauge adds the method and calling grain type. Pending subscriber gauges take their event store from the caller.
 /// </para>
 /// </remarks>
 [Singleton]
@@ -39,6 +40,7 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
     static readonly TimeSpan _evaluationInterval = TimeSpan.FromSeconds(1);
     static readonly TimeSpan _oldestCallLogInterval = TimeSpan.FromMinutes(1);
 
+    readonly PendingOperationBuckets _operationBuckets;
     readonly ConcurrentDictionary<long, PendingEntry> _pending = new();
     readonly ConcurrentDictionary<Key, Counter> _running = new();
     readonly ConcurrentDictionary<Key, byte> _keys = new();
@@ -84,6 +86,7 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
         _options = options;
         _logger = logger;
         _timeProvider = timeProvider;
+        _operationBuckets = new(timeProvider);
         RegisterInstruments(meter);
     }
 
@@ -121,10 +124,13 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
     }
 
     /// <inheritdoc/>
-    public PendingCall BeginPending(string grainType, string eventStore) => BeginPending(grainType, eventStore, null);
+    public PendingCall BeginPending(string grainType, string eventStore) => BeginPending(grainType, eventStore, null, new("unknown", "unknown"));
 
-    PendingCall IPendingCallTracker.BeginPending(string grainType, string eventStore, PendingCallSubject subject) =>
-        BeginPending(grainType, eventStore, subject);
+    PendingCall IPendingCallTracker.BeginPending(string grainType, string eventStore, string method, string caller) =>
+        BeginPending(grainType, eventStore, null, new(method, caller));
+
+    PendingCall IPendingCallTracker.BeginPending(string grainType, string eventStore, PendingCallSubject subject, string method, string caller) =>
+        BeginPending(grainType, eventStore, subject, new(method, caller));
 
     /// <inheritdoc/>
     public void EndPending(PendingCall call) => _pending.TryRemove(call.Id, out _);
@@ -156,6 +162,30 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
         ? [new(WellKnownTelemetryAttributes.GrainType, load.GrainType)]
         : [new(WellKnownTelemetryAttributes.GrainType, load.GrainType), new(WellKnownTelemetryAttributes.EventStoreName, load.EventStore)];
 
+    static Dictionary<Key, Dictionary<PendingOperationBuckets.Operation, int>> FoldPendingByOperation(ICollection<PendingEntry> entries, bool forPendingGauge)
+    {
+        var groups = new Dictionary<Key, Dictionary<PendingOperationBuckets.Operation, int>>();
+        foreach (var entry in entries)
+        {
+            var key = forPendingGauge ? entry.GaugeKey : entry.Key;
+            if (!groups.TryGetValue(key, out var counts))
+            {
+                counts = [];
+                groups.Add(key, counts);
+            }
+
+            counts[entry.Operation] = counts.GetValueOrDefault(entry.Operation) + 1;
+        }
+
+        return groups;
+    }
+
+    static string MostPending(Dictionary<PendingOperationBuckets.Operation, int>? counts) => counts is null
+        ? string.Empty
+        : "; most: " + string.Join(", ", counts.OrderByDescending(_ => _.Value)
+            .ThenBy(_ => _.Key.Method, StringComparer.Ordinal).ThenBy(_ => _.Key.Caller, StringComparer.Ordinal)
+            .Take(3).Select(_ => $"{_.Key.Method} from {_.Key.Caller} {_.Value}"));
+
     void RegisterInstruments(Meter? meter)
     {
         if (meter is null)
@@ -173,6 +203,11 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
             () => Snapshot(forPendingGauges: true).Select(_ => new Measurement<int>(_.Load.Pending, TagsOf(_.Load))).ToArray(),
             WellKnownMetricNames.GrainCallsPendingUnit,
             "Number of calls this silo has made to grains that have not been answered, per grain type and event store");
+        meter.CreateObservableGauge<int>(
+            WellKnownMetricNames.GrainCallsPendingByOperation,
+            PendingOperationMeasurements,
+            WellKnownMetricNames.GrainCallsPendingByOperationUnit,
+            "Number of unanswered calls this silo made to grains, broken down by grain type, event store, method and caller");
         meter.CreateObservableGauge(
             WellKnownMetricNames.GrainCallsOldestPendingAge,
             () => Snapshot(forPendingGauges: true).Select(_ => new Measurement<double>(_.Load.OldestPendingAge.TotalSeconds, TagsOf(_.Load))).ToArray(),
@@ -190,21 +225,38 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
             "Number of gRPC streaming calls this silo is serving");
     }
 
-    PendingCall BeginPending(string grainType, string eventStore, PendingCallSubject? subject)
+    PendingCall BeginPending(string grainType, string eventStore, PendingCallSubject? subject, PendingOperationBuckets.Operation operation)
     {
         var key = new Key(grainType, eventStore);
         _keys.TryAdd(key, 0);
         var id = Interlocked.Increment(ref _nextCall);
         var gaugeKey = subject is null ? key : new Key(grainType, subject.EventStore.Value);
         _pendingGaugeKeys.TryAdd(gaugeKey, 0);
-        _pending[id] = new PendingEntry(key, gaugeKey, _timeProvider.GetTimestamp(), subject);
+        _pending[id] = new PendingEntry(key, gaugeKey, _timeProvider.GetTimestamp(), subject, operation);
         return new PendingCall(id);
     }
 
-    LoadSnapshot[] Snapshot(bool forPendingGauges = false)
+    Measurement<int>[] PendingOperationMeasurements() => _operationBuckets.Export(FoldPendingByOperation(_pending.Values, forPendingGauge: true))
+        .Select(entry =>
+        {
+            var tags = new TagList
+            {
+                { WellKnownTelemetryAttributes.GrainType, entry.Key.GrainType },
+                { WellKnownTelemetryAttributes.GrainMethod, entry.Operation.Method },
+                { WellKnownTelemetryAttributes.GrainCaller, entry.Operation.Caller }
+            };
+            if (!string.IsNullOrEmpty(entry.Key.EventStore))
+            {
+                tags.Add(WellKnownTelemetryAttributes.EventStoreName, entry.Key.EventStore);
+            }
+
+            return new Measurement<int>(entry.Count, tags);
+        }).ToArray();
+
+    LoadSnapshot[] Snapshot(bool forPendingGauges = false, ICollection<PendingEntry>? entries = null)
     {
         var now = _timeProvider.GetTimestamp();
-        var pending = FoldPending(forPendingGauges);
+        var pending = FoldPending(forPendingGauges, entries ?? _pending.Values);
         var keys = forPendingGauges ? _pendingGaugeKeys.Keys.Union(_running.Keys) : _keys.Keys;
         var loads = new List<LoadSnapshot>();
         foreach (var key in keys)
@@ -218,10 +270,10 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
         return [.. loads];
     }
 
-    Dictionary<Key, (int Count, PendingEntry Oldest)> FoldPending(bool forPendingGauges)
+    Dictionary<Key, (int Count, PendingEntry Oldest)> FoldPending(bool forPendingGauges, ICollection<PendingEntry> entries)
     {
         var pending = new Dictionary<Key, (int Count, PendingEntry Oldest)>();
-        foreach (var entry in _pending.Values)
+        foreach (var entry in entries)
         {
             var key = forPendingGauges ? entry.GaugeKey : entry.Key;
             pending.TryGetValue(key, out var current);
@@ -278,12 +330,16 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
     {
         oldest = default;
         var reasons = new List<string>();
-        foreach (var snapshot in Snapshot())
+        var entries = _pending.Values;
+        Dictionary<Key, Dictionary<PendingOperationBuckets.Operation, int>>? operations = null;
+        foreach (var snapshot in Snapshot(entries: entries))
         {
             var load = snapshot.Load;
             if (load.OldestPendingAge.TotalSeconds > overload.MaxOldestPendingCallAgeSeconds || load.Pending > overload.MaxPendingCalls)
             {
-                reasons.Add($"{load.Pending} calls to {load.GrainType} are waiting for an answer (limit {overload.MaxPendingCalls}); the oldest has been waiting {load.OldestPendingAge.TotalSeconds:0} s (limit {overload.MaxOldestPendingCallAgeSeconds} s)");
+                operations ??= FoldPendingByOperation(entries, forPendingGauge: false);
+                var most = MostPending(operations.GetValueOrDefault(new Key(load.GrainType, load.EventStore)));
+                reasons.Add($"{load.Pending} calls to {load.GrainType} are waiting for an answer (limit {overload.MaxPendingCalls}); the oldest has been waiting {load.OldestPendingAge.TotalSeconds:0} s (limit {overload.MaxOldestPendingCallAgeSeconds} s){most}");
                 if (oldest.Load is null || load.OldestPendingAge > oldest.Load.OldestPendingAge)
                 {
                     oldest = snapshot;
@@ -338,11 +394,16 @@ public sealed class KernelLoad : IKernelLoad, IPendingCallTracker
         }
     }
 
-    readonly record struct Key(string GrainType, string EventStore);
+    /// <summary>
+    /// Identifies a load group by grain type and event store.
+    /// </summary>
+    /// <param name="GrainType">The grain type.</param>
+    /// <param name="EventStore">The event store name, if known.</param>
+    internal readonly record struct Key(string GrainType, string EventStore);
 
     readonly record struct LoadSnapshot(GrainLoad Load, PendingCallSubject? Subject);
 
-    sealed record PendingEntry(Key Key, Key GaugeKey, long Started, PendingCallSubject? Subject);
+    sealed record PendingEntry(Key Key, Key GaugeKey, long Started, PendingCallSubject? Subject, PendingOperationBuckets.Operation Operation);
 
     sealed class Counter
     {

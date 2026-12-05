@@ -22,6 +22,7 @@ using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine.DeclarationLanguage;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Services.Events;
@@ -36,6 +37,7 @@ using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
 using ContractProjectionDefinitionParsingErrors = Cratis.Chronicle.Contracts.Projections.ProjectionDeclarationParsingErrors;
 using ContractProjectionPreview = Cratis.Chronicle.Contracts.Projections.ProjectionPreview;
+using RegistrationIntentState = Cratis.Chronicle.Storage.Registrations.RegistrationIntentState;
 using WellKnownSinkTypes = Cratis.Chronicle.Concepts.Sinks.WellKnownSinkTypes;
 
 namespace Cratis.Chronicle.Services.Projections;
@@ -54,6 +56,8 @@ namespace Cratis.Chronicle.Services.Projections;
 /// <param name="options">The <see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
+/// <param name="telemetry">The optional registration metrics recorder.</param>
+/// <param name="reservationVerifier">The silo-wide verifier for pending reservation checks.</param>
 internal sealed class Projections(
     IGrainFactory grainFactory,
     IExpandoObjectConverter expandoObjectConverter,
@@ -65,7 +69,9 @@ internal sealed class Projections(
     IConnectionOwnership connectionOwnership,
     IOptions<ChronicleOptions> options,
     ILogger<Projections> logger,
-    INamespaceCasing namespaceCasing) : IProjections
+    INamespaceCasing namespaceCasing,
+    IRegistrationTelemetry? telemetry = null,
+    IConnectionReservationVerifier? reservationVerifier = null) : IProjections
 {
     /// <summary>
     /// The property a materialized read model carries its key in, which is what the read side looks it up by.
@@ -81,19 +87,18 @@ internal sealed class Projections(
     /// <inheritdoc/>
     public async Task Register(RegisterRequest request, CallContext context = default)
     {
-        await SystemStoreGuard.EnsureNotSystem(context, new(request.EventStore), StoreAccess.Manage);
-        foreach (var definition in request.Projections)
-        {
-            SystemStoreGuard.EnsureNotSystem(new(request.EventStore, definition.Identifier, definition.ReadModel, definition.EventSequenceId));
-            if (EventSequenceIdExtensions.IsSystemSequence(definition.EventSequenceId)) throw SystemStoreGuard.RefusedException();
-        }
+        using var duration = RegistrationTelemetry.StartDuration(telemetry, RegistrationKind.Projections);
+        telemetry?.Received(RegistrationKind.Projections, request.Projections.Count);
+        await EnsureRegistrationAllowed(request, context);
+
         var projectionsManager = grainFactory.GetGrain<IProjectionsManager>(request.EventStore);
         var owner = (Concepts.Projections.ProjectionOwner)(int)request.Owner;
         var projections = request.Projections.Select(_ => _.ToChronicle(owner)).ToArray();
-        Array.ForEach(projections, EnsurePublicSequence);
+        EnsurePublicSequences(projections);
+
         if (!string.IsNullOrEmpty(request.ConnectionId))
         {
-            var access = await connectionOwnership.Verify(grainFactory, request.ConnectionId, ConnectionCallers.From(context, options.Value).Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
+            var access = await connectionOwnership.Verify(grainFactory, reservationVerifier, request.ConnectionId, ConnectionCallers.From(context, options.Value).Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
             if (access == ConnectionAccessOutcome.Unverifiable)
             {
                 logger.ConnectionOwnershipUnverifiable(request.EventStore, request.ConnectionId);
@@ -123,15 +128,17 @@ internal sealed class Projections(
             var registrant = string.IsNullOrEmpty(request.Registrant) ? null : request.Registrant;
             var version = string.IsNullOrWhiteSpace(request.Version) ? null : request.Version;
             Concepts.Projections.ProjectionOwner? fullSetOwner = request.FullSet && registrant is not null ? owner : null;
-            if (!TryComputeSignature(projections, fullSetOwner, registrant, version, out var signature))
+            var submission = new ProjectionRegistrationSubmission(projections, fullSetOwner, registrant, version);
+            if (!TryComputeSignature(submission, out var signature))
             {
+                using var directRoute = RegistrationRoute.Enter(RegistrationRoute.Origin.Client, RegistrationKind.Projections);
                 await projectionsManager.Register(projections, fullSetOwner, registrant, version);
                 return;
             }
 
             // The kernel takes the registration in and answers; applying it happens in the background, so what the
             // kernel is busy with does not reach the client. A silo that cannot take the registration in leaves it to be applied first.
-            if (options.Value.Registration.AcceptAsynchronously && await TryAccept(request.EventStore, signature, projections, fullSetOwner, registrant, version))
+            if (await TryAdmit(request.EventStore, signature, submission))
             {
                 return;
             }
@@ -139,7 +146,10 @@ internal sealed class Projections(
             // A caller that gives up cancels the registration it was waiting for, so that it does not keep running for nobody.
             using var cancellation = new GrainCancellationTokenSource();
             await using var abandonment = context.CancellationToken.Register(() => _ = cancellation.Cancel());
-            await SharedProjectionRegistration.Register(projectionsManager, signature, projections, fullSetOwner, registrant, version, cancellation.Token);
+            using (RegistrationRoute.Enter(RegistrationRoute.Origin.Client, RegistrationKind.Projections))
+            {
+                await SharedProjectionRegistration.Register(projectionsManager, signature, projections, fullSetOwner, registrant, version, cancellation.Token);
+            }
         }
         catch (RegistrationBusyException busy)
         {
@@ -470,6 +480,13 @@ internal sealed class Projections(
             errors => Task.FromResult(new SaveProjectionResult { Errors = errors.ToContract().Errors }));
     }
 
+    static KernelRegistrationOutcome AdmissionOutcome(RegistrationIntentState state) => state switch
+    {
+        RegistrationIntentState.Applied => KernelRegistrationOutcome.Unchanged,
+        RegistrationIntentState.Pending => KernelRegistrationOutcome.AcceptedPending,
+        _ => KernelRegistrationOutcome.Failed
+    };
+
     static void EnsurePublicSequence(Concepts.Projections.Definitions.ProjectionDefinition definition)
     {
         if (definition.EventSequenceId.IsSystemSequence()) throw SystemStoreGuard.RefusedException();
@@ -789,26 +806,78 @@ internal sealed class Projections(
         return released;
     }
 
-    async Task<bool> TryAccept(string eventStore, string signature, IEnumerable<Concepts.Projections.Definitions.ProjectionDefinition> projections, Concepts.Projections.ProjectionOwner? fullSetOwner, string? registrant, string? version)
+    async Task EnsureRegistrationAllowed(RegisterRequest request, CallContext context)
     {
         try
         {
-            await grainFactory.GetGrain<IRegistrationInbox>(eventStore).AcceptProjections(signature, projections, fullSetOwner, registrant, version);
-            return true;
+            await SystemStoreGuard.EnsureNotSystem(context, new(request.EventStore), StoreAccess.Manage);
+            foreach (var definition in request.Projections)
+            {
+                SystemStoreGuard.EnsureNotSystem(new(request.EventStore, definition.Identifier, definition.ReadModel, definition.EventSequenceId));
+                if (EventSequenceIdExtensions.IsSystemSequence(definition.EventSequenceId)) throw SystemStoreGuard.RefusedException();
+            }
+        }
+        catch
+        {
+            telemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Refused);
+            throw;
+        }
+    }
+
+    void EnsurePublicSequences(Concepts.Projections.Definitions.ProjectionDefinition[] projections)
+    {
+        try
+        {
+            Array.ForEach(projections, EnsurePublicSequence);
+        }
+        catch (RpcException)
+        {
+            telemetry?.Outcome(RegistrationKind.Projections, KernelRegistrationOutcome.Refused);
+            throw;
+        }
+    }
+
+    async Task<bool> TryAdmit(string eventStore, string signature, ProjectionRegistrationSubmission submission)
+    {
+        if (!options.Value.Registration.AcceptAsynchronously)
+        {
+            return false;
+        }
+
+        RegistrationIntentState? state;
+        using (RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.Projections, RegistrationTelemetry.PhaseName.Admitting))
+        {
+            state = await TryAccept(eventStore, signature, submission);
+        }
+
+        if (state is { } accepted)
+        {
+            telemetry?.Outcome(RegistrationKind.Projections, AdmissionOutcome(accepted));
+        }
+
+        return state.HasValue;
+    }
+
+    async Task<RegistrationIntentState?> TryAccept(string eventStore, string signature, ProjectionRegistrationSubmission submission)
+    {
+        try
+        {
+            var acceptance = await grainFactory.GetGrain<IRegistrationInbox>(eventStore).AcceptProjections(signature, submission.Definitions, submission.FullSetOwner, submission.Registrant, submission.Version);
+            return acceptance.State;
         }
         catch (Exception exception) when (IncompatibleSiloRelease.IsLikely(exception))
         {
             // A silo of the previous release has no inbox; the registration is applied before it is answered.
-            return false;
+            return null;
         }
     }
 
-    bool TryComputeSignature(IEnumerable<Concepts.Projections.Definitions.ProjectionDefinition> projections, Concepts.Projections.ProjectionOwner? fullSetOwner, string? registrant, string? version, out string signature)
+    bool TryComputeSignature(ProjectionRegistrationSubmission submission, out string signature)
     {
         // Sharing is an optimization. A registration whose signature cannot be computed is registered as before.
         try
         {
-            signature = ProjectionRegistrationSignature.For(projections, fullSetOwner, registrant, version);
+            signature = submission.ComputeSignature();
             return true;
         }
         catch (Exception exception)

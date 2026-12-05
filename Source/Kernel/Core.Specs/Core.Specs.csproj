@@ -4,6 +4,9 @@
         <RootNamespace>Cratis.Chronicle</RootNamespace>
         <IsTestProject>true</IsTestProject>
         <IsPackable>false</IsPackable>
+        <!-- Unicode normalization (NFKC) is a no-op under invariant globalization; the kernel host runs with ICU and the
+             identifier guards depend on it, so the specs must as well (see Storage.Sql.Specs). -->
+        <InvariantGlobalization>false</InvariantGlobalization>
         <!-- PBN2013/PBN3013 both ask for a [ProtoModel] partial class the pinned protobuf-net.Grpc runtime cannot
              express yet - see the same suppression and its reasoning in Source/Kernel/Contracts/Contracts.csproj.
              They reach this project because central transitive pinning makes protobuf-net a direct dependency
