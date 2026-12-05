@@ -92,6 +92,9 @@ public class AuthorizationDecisions(
     static bool IsExternalAdministrator(PrincipalKey holder, ClaimsPrincipal principal, Authentication authentication) =>
         holder.Issuer != PrincipalKey.LocalIssuer && ExternalAdministratorClaims.Grants(principal, authentication.ExternalAdministratorClaim);
 
+    static Task<AuthorizationDecision> AllowAsExternalAdministrator(Capability capability, AuthorizationScope scope) =>
+        Task.FromResult(AuthorizationDecision.Allow(AuthorizationReason.Granted, capability, scope) with { ByExternalAdministrator = true });
+
     static bool CanAccessUnenrolledStore(ClaimsPrincipal principal, Authentication authentication) =>
         PrincipalKey.IsLocalUser(principal, authentication) || IsTrustedProxyUser(principal, authentication);
 
@@ -155,18 +158,12 @@ public class AuthorizationDecisions(
                 : DecideAdministrator(principal, capability, scope, services);
         }
         if (authentication.EnforceStoreEntitlements && cache?.IsFresh is not true) return Deny(AuthorizationReason.Failed, capability, scope);
-        if (DecideStoreGrant(holder, principal, capability, scope) is { } grant) return Task.FromResult(grant);
+        if (HasCachedGrant(holder, capability, scope)) return Allow(AuthorizationReason.Granted, capability, scope);
+        if (IsExternalAdministrator(holder, principal, authentication)) return AllowAsExternalAdministrator(capability, scope);
         if (!IsOrdinaryCapability(capability)) return DecideAdministrator(principal, capability, scope, services);
         return CanAccessUnenrolledStore(principal, authentication)
             ? Allow(AuthorizationReason.NotEnrolled, capability, scope)
             : Deny(AuthorizationReason.NotGranted, capability, scope);
-    }
-
-    AuthorizationDecision? DecideStoreGrant(PrincipalKey holder, ClaimsPrincipal principal, Capability capability, AuthorizationScope scope)
-    {
-        if (HasCachedGrant(holder, capability, scope)) return AuthorizationDecision.Allow(AuthorizationReason.Granted, capability, scope);
-        if (!IsExternalAdministrator(holder, principal, options.Value.Authentication)) return null;
-        return AuthorizationDecision.Allow(AuthorizationReason.Granted, capability, scope) with { ByExternalAdministrator = true };
     }
 
     bool HasCachedGrant(PrincipalKey holder, Capability capability, AuthorizationScope scope)
