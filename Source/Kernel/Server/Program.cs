@@ -454,7 +454,6 @@ hostBuilder
 
        // Add authentication services
        services.AddChronicleAuthentication(chronicleOptions);
-       services.AddRefusedCallLogging();
 
        // Convention binding and authentication setup auto-register the storage implementations of every
        // referenced backend (MongoDB, SQL, and in-memory) alongside each other. Orleans resolves

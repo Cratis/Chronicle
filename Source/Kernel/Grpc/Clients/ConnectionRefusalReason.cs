@@ -20,7 +20,7 @@ internal enum ConnectionRefusalReason
     /// <summary>The local claim on the connection is held by another owner.</summary>
     ClaimedByAnotherCaller = 3,
 
-    /// <summary>The keep-alive carries no connection identifier.</summary>
+    /// <summary>The handshake or keep-alive carries no connection identifier.</summary>
     MissingConnectionId = 4,
 
     /// <summary>The reservation is not held by the caller: released, expired, never reserved or held by another owner.</summary>

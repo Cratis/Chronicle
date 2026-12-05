@@ -163,7 +163,6 @@ public static class ServiceCollectionExtensions
                 options.Audience = chronicleOptions.Authentication.Audience;
                 options.RequireHttpsMetadata = chronicleOptions.Authentication.RequireHttpsMetadata;
                 options.TokenValidationParameters.AuthenticationType = ExternalAuthority.AuthenticationType;
-                options.Events = new() { OnAuthenticationFailed = RefusedCallValidationEvents.RecordFailedJwt };
             });
         }
 

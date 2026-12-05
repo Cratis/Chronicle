@@ -26,5 +26,5 @@ public class a_keep_alive_from_another_principal : given.a_service_with_real_own
     [Fact] void should_leave_the_owner_in_place() => Owns("alice").ShouldBeTrue();
     [Fact] void should_log_that_the_connection_is_not_reserved_for_the_caller() => _log.Entries.Single(_ => _.Level == LogLevel.Warning).Message.ShouldContain("not_reserved_for_caller");
     [Fact] void should_log_a_fingerprint_of_who_was_refused() => _log.Entries.Single(_ => _.Level == LogLevel.Warning).Message.ShouldContain(RefusalFingerprint.Of("bob"));
-    [Fact] void should_not_log_the_raw_subject_or_connection_id() => _log.Entries.Single(_ => _.Level == LogLevel.Warning).Message.Contains("bob").ShouldBeFalse();
+    [Fact] void should_not_log_the_raw_subject_or_connection_id() => _log.Entries.Any(_ => _.Level == LogLevel.Warning && (_.Message.Contains("bob") || _.Message.Contains(Id))).ShouldBeFalse();
 }

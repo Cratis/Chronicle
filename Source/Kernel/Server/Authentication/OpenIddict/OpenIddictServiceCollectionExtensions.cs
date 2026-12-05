@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Security;
 using Cratis.Chronicle.Storage.Sql.Cluster.Security;
-using OpenIddict.Validation;
 using InMemoryAuthorizationStorage = Cratis.Chronicle.Storage.InMemory.Security.AuthorizationStorage;
 using InMemoryScopeStorage = Cratis.Chronicle.Storage.InMemory.Security.ScopeStorage;
 using InMemoryTokenStorage = Cratis.Chronicle.Storage.InMemory.Security.TokenStorage;
@@ -158,11 +157,6 @@ public static class OpenIddictServiceCollectionExtensions
                 options.UseLocalServer();
                 options.UseAspNetCore();
                 options.UseDataProtection();
-
-                // Tells an expired token from a revoked one for the log; OpenIddict reports both with one error.
-                options.AddEventHandler<OpenIddictValidationEvents.ValidateTokenContext>(builder => builder
-                    .UseInlineHandler(RefusedCallValidationEvents.RecordExpiredToken)
-                    .SetOrder(OpenIddictValidationHandlers.Protection.ValidateExpirationDate.Descriptor.Order - 1));
 
                 // Data Protection tokens use OpenIddict's audience validation, not IdentityModel's JWT parameters.
                 options.AddAudiences(WellKnownAudiences.Chronicle);

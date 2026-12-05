@@ -147,24 +147,15 @@ Use [Connection strings](/chronicle/connection-strings/) to correct the client a
 
 ### The kernel refused a connection or keep-alive
 
-When the kernel refuses a client's connect handshake or keep-alive, it writes one warning that names a reason. Identical refusals are logged once a minute, and the kernel logs a bounded number of refusals per minute overall; the entry says how many refusals were suppressed since the last one. The entry never contains the token, a header, an exception message or the raw request path: it names the gRPC method, and shows only short fingerprints of the connection id and of the caller's subject, which let you correlate entries without revealing either.
+When the kernel's connection service refuses a client's connect handshake or keep-alive, it logs a warning with a reason. Identical refusals are logged at most once a minute, and the kernel limits the total number of refusal warnings per minute. Each entry reports how many refusals were suppressed since the previous entry. It identifies the operation and shows short, keyed fingerprints of the connection id and the caller's subject or client id. A caller without a subject is shown as `<anonymous>` (authentication disabled), `<in-process>` (a client hosted in the kernel) or `<unidentified>`. When an open connection is closed because another caller took over its reservation, the kernel logs that once per connection, without the per-minute limit. Use these fingerprints to correlate entries within the same kernel process. The warning does not include token text, header values, exception messages or the raw request path.
 
 | Reason | What to check |
 | --- | --- |
-| `token_missing` | The client sent no bearer token. Check the client's authentication settings. |
-| `unsupported_credentials` | The `Authorization` header is not a bearer token. |
-| `token_expired` | The token expired. Check the clock on the client and the kernel, and that the client renews its token. |
-| `token_not_yet_valid` | The token is not valid yet. Check for clock skew between the client and the token issuer. |
-| `token_signature_invalid` | The token was not signed by a key the kernel trusts. Check the configured authority. |
-| `token_audience_invalid`, `token_issuer_invalid` | The token was issued for another audience or by another issuer than the kernel expects. |
-| `authority_unreachable` | The kernel could not reach the authority that validates tokens. |
-| `token_invalid` | The token failed validation in a way that is not one of the above. |
-| `token_rejected` | The token was presented and refused, but the validation step that refused it records no more specific reason. With the built-in authority, a revoked, unknown or wrong-audience token ends up here. |
-| `policy_forbidden` | The caller is authenticated but not allowed to call the operation. |
-| `unidentified_caller` | The token has neither a subject nor a client id. |
-| `missing_connection_id` | The keep-alive carried no connection id. |
+| `unidentified_caller` | The service could not identify the caller by subject or client id. |
+| `missing_connection_id` | The handshake or keep-alive carried no connection id. |
 | `not_reserved_for_caller` | The connection is not held by this caller. It may have been released or expired, never opened, or opened by another caller. |
-| `reserved_by_another_caller`, `claimed_by_another_caller`, `registered_on_another_silo` | Another caller holds the connection id. Check that each client uses its own connection id. |
+| `reserved_by_another_caller`, `claimed_by_another_caller` | Another caller holds the connection id. Check that each client uses its own connection id. |
+| `registered_on_another_silo` | The connection id is registered on another kernel node. This is either another caller using the same connection id, or the same client reconnecting through another node before its old registration ended; the client retries. |
 | `ownership_unverifiable` | The kernel could not verify the connection across the cluster in time. The client retries. |
 
 ## Kernel nodes can't connect to each other

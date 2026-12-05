@@ -50,8 +50,8 @@ internal static partial class ConnectionServiceLogMessages
     [LoggerMessage(LogLevel.Warning, "The cluster-wide reservation for connection {ConnectionId} could not be renewed. Retrying at the next keep-alive")]
     internal static partial void FailedToRenewReservation(this ILogger<ConnectionService> logger, string connectionId, Exception exception);
 
-    [LoggerMessage(LogLevel.Warning, "Connection {ConnectionId} was closed because it is now reserved for another caller")]
-    internal static partial void ConnectionClosedForAnotherCaller(this ILogger<ConnectionService> logger, string connectionId);
+    [LoggerMessage(LogLevel.Warning, "Closed connection {ConnectionFingerprint} from {SubjectFingerprint} because its reservation could not be renewed: {Reason}")]
+    internal static partial void ConnectionClosedForAnotherCaller(this ILogger<ConnectionService> logger, string connectionFingerprint, string subjectFingerprint, string reason);
 
     [LoggerMessage(LogLevel.Warning, "The cluster-wide reservation for connection {ConnectionId} could not be released")]
     internal static partial void FailedToReleaseReservation(this ILogger<ConnectionService> logger, string connectionId, Exception exception);
