@@ -32,6 +32,7 @@ namespace Cratis.Chronicle.Services.Clients;
 /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
 /// <param name="kernelLoad">The <see cref="IKernelLoad"/> telling how busy this silo is, reported on every keep-alive.</param>
 /// <param name="reservationVerifier">The silo-wide verifier for pending reservation checks.</param>
+/// <param name="refusals">The <see cref="RefusalLogThrottle"/> shared by every call, as the service is activated for each call.</param>
 internal sealed class ConnectionService(
     IGrainFactory grainFactory,
     ILocalSiloDetails localSiloDetails,
@@ -42,7 +43,8 @@ internal sealed class ConnectionService(
     ILogger<ConnectionService> logger,
     IOptions<ChronicleOptions> options,
     IKernelLoad? kernelLoad = null,
-    IConnectionReservationVerifier? reservationVerifier = null) : IConnectionService
+    IConnectionReservationVerifier? reservationVerifier = null,
+    RefusalLogThrottle? refusals = null) : IConnectionService
 {
     /// <summary>
     /// How many keep-alive intervals a reservation lease lasts without being renewed. The holder renews it every
@@ -54,6 +56,7 @@ internal sealed class ConnectionService(
     static readonly Status _notAvailableToCaller = new(StatusCode.PermissionDenied, "The connection is not available to the caller.");
     static readonly Lazy<string> _schemaDefinition = new(GenerateSchema);
     static readonly Lazy<WireContract> _wireContract = new(() => WireContractReader.Read(Contracts.WireContractDescriptorSet.Bytes));
+    readonly RefusalLogThrottle _refusals = refusals ?? new();
     readonly TimeSpan _keepAliveInterval = TimeSpan.FromSeconds(options.Value.ConnectedClients.KeepAliveIntervalSeconds);
 
     /// <summary>
@@ -118,12 +121,12 @@ internal sealed class ConnectionService(
 #pragma warning restore MA0042
         if (access == ConnectionAccessOutcome.Unverifiable)
         {
-            logger.KeepAliveOwnershipUnverifiable(keepAlive.ConnectionId);
+            LogRefusal(nameof(ConnectionKeepAlive), keepAlive.ConnectionId, caller.Owner, ConnectionRefusalReason.OwnershipUnverifiable);
             throw new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified."));
         }
         if (access == ConnectionAccessOutcome.Denied)
         {
-            logger.KeepAliveRefused(keepAlive.ConnectionId);
+            LogRefusal(nameof(ConnectionKeepAlive), keepAlive.ConnectionId, caller.Owner, ConnectionRefusalReasonExtensions.ForDeniedKeepAlive(keepAlive.ConnectionId, caller.Owner));
             throw new RpcException(_notAvailableToCaller);
         }
 
@@ -263,6 +266,19 @@ internal sealed class ConnectionService(
         }
     }
 
+    /// <summary>
+    /// Describes a caller for a refusal entry without revealing anything it chose.
+    /// </summary>
+    /// <param name="owner">The caller.</param>
+    /// <returns>A fixed label for a well-known owner, otherwise a fingerprint of the subject or client identifier.</returns>
+    static string DescribeOwner(ConnectionOwner owner)
+    {
+        if (owner.Equals(ConnectionOwner.Anonymous)) return "<anonymous>";
+        if (owner.Equals(ConnectionOwner.InProcess)) return "<in-process>";
+        if (owner.IsUnidentified || string.IsNullOrEmpty(owner.Subject)) return "<unidentified>";
+        return RefusalFingerprint.Of(owner.Subject);
+    }
+
     async Task PingOwningSilo(Cratis.Chronicle.Concepts.Clients.ConnectionId connectionId)
     {
         var owner = await ConnectedClientsLocator.Find(grainFactory, localSiloDetails.SiloAddress, connectionId);
@@ -282,7 +298,7 @@ internal sealed class ConnectionService(
         var token = Guid.NewGuid();
         if (owner.IsUnidentified)
         {
-            logger.ConnectionRefusedWithoutIdentity(request.ConnectionId);
+            LogRefusal(nameof(Connect), request.ConnectionId, owner, ConnectionRefusalReason.UnidentifiedCaller);
             subject.OnError(new RpcException(_notAvailableToCaller));
             return;
         }
@@ -321,17 +337,11 @@ internal sealed class ConnectionService(
 
             if (isElsewhere)
             {
-                logger.ConnectionRefusedForAnotherCaller(request.ConnectionId);
+                LogRefusal(nameof(Connect), request.ConnectionId, owner, ConnectionRefusalReason.RegisteredOnAnotherSilo);
                 return ReservationOutcome.Refused;
             }
 
-            var reservation = await TryReserve(request, owner, token, cancellationToken);
-            if (reservation == ReservationOutcome.Refused)
-            {
-                logger.ConnectionRefusedForAnotherCaller(request.ConnectionId);
-            }
-
-            return reservation;
+            return await TryReserve(request, owner, token, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -348,7 +358,7 @@ internal sealed class ConnectionService(
     {
         try
         {
-            return await ClaimReservation(request.ConnectionId, owner, token, options.Value.Clustering.ResponseTimeout, cancellationToken).ConfigureAwait(false);
+            return await ClaimReservation(request.ConnectionId, owner, token, options.Value.Clustering.ResponseTimeout, renewal: false, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -368,7 +378,7 @@ internal sealed class ConnectionService(
     {
         try
         {
-            return await ClaimReservation(request.ConnectionId, owner, token, RenewalTimeout, cancellationToken).ConfigureAwait(false);
+            return await ClaimReservation(request.ConnectionId, owner, token, RenewalTimeout, renewal: true, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -382,14 +392,60 @@ internal sealed class ConnectionService(
         }
     }
 
-    async Task<ReservationOutcome> ClaimReservation(string connectionId, ConnectionOwner owner, Guid token, TimeSpan timeout, CancellationToken cancellationToken)
+    async Task<ReservationOutcome> ClaimReservation(string connectionId, ConnectionOwner owner, Guid token, TimeSpan timeout, bool renewal, CancellationToken cancellationToken)
     {
         var granted = await grainFactory
             .GetGrain<IConnectionReservation>(connectionId)
             .Claim(owner, localSiloDetails.SiloAddress, token, _keepAliveInterval * ReservationLeaseIntervals)
             .WaitAsync(timeout, RegistrationTimeProvider, cancellationToken)
             .ConfigureAwait(false);
-        return granted ? ReservationOutcome.Granted : ReservationOutcome.Refused;
+        if (granted)
+        {
+            return ReservationOutcome.Granted;
+        }
+
+        if (renewal)
+        {
+            // Closing an established connection is rare and must never be hidden by refusals someone else provokes,
+            // so it bypasses the throttle.
+            logger.ConnectionClosedForAnotherCaller(RefusalFingerprint.Of(connectionId), DescribeOwner(owner), ConnectionRefusalReason.ReservedByAnotherCaller.ToLogValue());
+        }
+        else
+        {
+            LogRefusal(nameof(Connect), connectionId, owner, ConnectionRefusalReason.ReservedByAnotherCaller);
+        }
+
+        return ReservationOutcome.Refused;
+    }
+
+    /// <summary>
+    /// Logs a refused handshake or keep-alive, once per window for identical refusals. Only fingerprints of the connection id and
+    /// of the subject or client identifier of the caller are logged, never the token or any other claim.
+    /// </summary>
+    /// <param name="operation">The name of the refused operation.</param>
+    /// <param name="connectionId">The connection identifier.</param>
+    /// <param name="owner">The caller.</param>
+    /// <param name="reason">Why it was refused.</param>
+    void LogRefusal(string operation, string connectionId, ConnectionOwner owner, ConnectionRefusalReason reason)
+    {
+        // The caller is part of the key, so refusals another caller provokes for the same connection id never
+        // suppress the entry for the caller that owns it.
+        if (!_refusals.ShouldLog($"{operation}|{reason}|{connectionId}|{owner.Issuer}|{owner.Subject}|{owner.IsClient}", RegistrationTimeProvider.GetUtcNow(), out var suppressed))
+        {
+            return;
+        }
+
+        // The connection id and the subject are chosen by the caller, so only a fingerprint of either is logged.
+        var subject = DescribeOwner(owner);
+        connectionId = RefusalFingerprint.Of(connectionId);
+        if (operation == nameof(ConnectionKeepAlive))
+        {
+            logger.KeepAliveRefused(connectionId, subject, reason.ToLogValue(), suppressed);
+        }
+        else
+        {
+            logger.HandshakeRefused(connectionId, subject, reason.ToLogValue(), suppressed);
+        }
     }
 
     void ReleaseReservation(string connectionId, ConnectionOwner owner, Guid token)
@@ -439,7 +495,8 @@ internal sealed class ConnectionService(
 
             if (ownership.Claim(request.ConnectionId, owner) == ConnectionClaim.Refused)
             {
-                logger.ConnectionRefusedForAnotherCaller(request.ConnectionId);
+                var reason = string.IsNullOrEmpty(request.ConnectionId) ? ConnectionRefusalReason.MissingConnectionId : ConnectionRefusalReason.ClaimedByAnotherCaller;
+                LogRefusal(nameof(Connect), request.ConnectionId, owner, reason);
                 subject.OnError(new RpcException(_notAvailableToCaller));
                 return;
             }
@@ -492,7 +549,6 @@ internal sealed class ConnectionService(
                         renewal = null;
                         if (renewed == ReservationOutcome.Refused)
                         {
-                            logger.ConnectionClosedForAnotherCaller(request.ConnectionId);
                             reservedByAnother = true;
                             break;
                         }
