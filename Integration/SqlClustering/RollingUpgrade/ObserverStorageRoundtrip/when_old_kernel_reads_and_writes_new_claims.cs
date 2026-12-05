@@ -56,13 +56,15 @@ public class when_old_kernel_reads_and_writes_new_claims : Specification
             .Returns(_ => Task.FromResult(new DbContextScope<NamespaceDbContext>(new NamespaceDbContext(_options), static () => { })));
         _storage = new("old-kernel-store", "old-kernel-namespace", database);
         _before = await _storage.Get(_identifier);
-        _seededRevision = (await _storage.Save(_before with
-        {
-            PartitionClaims = [new("shadow-partition", ClaimHolderKind.PartitionCatchUp, new(Guid.NewGuid()), new(3), 42, [])],
-            ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, new(Guid.NewGuid()), new(7), 50, []),
-            OwnershipRevision = new(7)
-        },
-        new(selected.Owner), ObserverStateRevision.Unversioned)).Revision!;
+        _seededRevision = (await _storage.Save(
+            _before with
+            {
+                PartitionClaims = [new("shadow-partition", ClaimHolderKind.PartitionCatchUp, new(Guid.NewGuid()), new(3), 42, [])],
+                ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, new(Guid.NewGuid()), new(7), 50, []),
+                OwnershipRevision = new(7)
+            },
+            new(selected.Owner),
+            ObserverStateRevision.Unversioned)).Revision!;
         _rowBefore = await Row();
         await ReleasedObserverDatabase.WitnessUpdates(_connectionString);
     }
