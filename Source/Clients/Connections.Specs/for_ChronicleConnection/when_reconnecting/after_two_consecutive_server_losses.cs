@@ -37,6 +37,9 @@ public class after_two_consecutive_server_losses : given.a_connection_with_sever
         _secondSession.OnCompleted();
         await AdvanceWatchdogThroughFirstReconnectAttempt();
 
+        // The answers are sent off the stream's thread, so let all three sessions' answers land before counting.
+        await WaitUntil(() => _keepAlivesAnswered == 3);
+
         // The replaced session talking after it was replaced must not disturb the connection.
         _disconnectedAfterRecovery = _disconnectedCalls;
         _answeredAfterRecovery = _keepAlivesAnswered;

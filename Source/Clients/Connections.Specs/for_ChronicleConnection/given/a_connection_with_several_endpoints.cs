@@ -41,6 +41,7 @@ public class a_connection_with_several_endpoints : Specification
     protected int _disconnectedCalls;
     protected int _keepAlivesAnswered;
     protected Action _onChannelCreated = static () => { };
+    protected Func<Task> _keepAliveAnswer = static () => Task.CompletedTask;
     readonly Channel<TaskCompletionSource> _watchdogDelays = Channel.CreateUnbounded<TaskCompletionSource>();
     readonly object _changeGate = new();
     readonly object _handlersGate = new();
@@ -183,7 +184,8 @@ public class a_connection_with_several_endpoints : Specification
                     .Returns(_ =>
                     {
                         Interlocked.Increment(ref _keepAlivesAnswered);
-                        return Task.CompletedTask;
+                        SignalChange();
+                        return _keepAliveAnswer();
                     });
                 service.Connect(Arg.Any<ConnectRequest>(), Arg.Any<ProtoBuf.Grpc.CallContext>())
                     .Returns(_ =>

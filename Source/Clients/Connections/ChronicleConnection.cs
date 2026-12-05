@@ -1269,7 +1269,25 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         ReportKernelStatus(keepAlive.Status);
 
         // Always answer, also with a debugger attached: the kernel drops a connection whose keep-alives go unanswered.
-        _connectionService?.ConnectionKeepAlive(keepAlive).GetAwaiter().GetResult();
+        // Never on this thread: it delivers the keep-alives, and an answer queued behind other calls on the channel
+        // would hold the next one back until the watchdog takes the connection for stale.
+        if (_connectionService is { } service)
+        {
+            _ = Task.Run(() => AnswerKeepAlive(service, keepAlive));
+        }
+    }
+
+    async Task AnswerKeepAlive(IConnectionService service, ConnectionKeepAlive keepAlive)
+    {
+        try
+        {
+            await service.ConnectionKeepAlive(keepAlive).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Nothing to do here: a kernel that misses the answers ends the stream, which is what reconnects.
+            _logger.KeepAliveAnswerFailed(ex);
+        }
     }
 
     /// <summary>

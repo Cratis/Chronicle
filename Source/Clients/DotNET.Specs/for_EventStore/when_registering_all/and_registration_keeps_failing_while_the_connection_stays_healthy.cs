@@ -41,5 +41,6 @@ public class and_registration_keeps_failing_while_the_connection_stays_healthy :
 
     [Fact] void should_fail_the_first_call() => _thrownByFirstCall.ShouldEqual(_failure);
     [Fact] void should_keep_trying_without_being_asked_again() => _attempts.ShouldEqual(3);
+    [Fact] void should_not_send_the_accepted_stages_again() => _eventStore.EventTypes.Received(1).Register();
     [Fact] void should_eventually_report_registration_as_successful() => _eventStore.Registration.IsSuccess.ShouldBeTrue();
 }
