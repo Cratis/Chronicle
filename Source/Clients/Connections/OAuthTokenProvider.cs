@@ -217,9 +217,8 @@ public class OAuthTokenProvider : ITokenProvider, IDisposable, ITokenCacheBindin
     /// <inheritdoc/>
     async Task<TokenWithBinding?> ITokenCacheBindingProvider.GetTokenWithBinding(CancellationToken cancellationToken)
     {
-        // The authentication interceptor reads the token synchronously on every call, including the keep-alive answers
-        // that hold the session open. With a fresh token this must complete without touching the refresh lock: an await
-        // that does not complete synchronously posts its continuation back to a caller that is blocked waiting for it.
+        // The authentication interceptor reads the token on every call, including keep-alive answers. A fresh token
+        // can be returned immediately without acquiring the refresh lock or making the interceptor wait.
         var binding = CurrentBinding();
         if (TryGetFreshToken(binding) is { } freshToken)
         {
