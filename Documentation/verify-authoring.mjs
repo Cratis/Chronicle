@@ -10,7 +10,7 @@ const documentationRoot = path.dirname(fileURLToPath(import.meta.url));
 const validAsideVariants = new Set(['note', 'tip', 'caution', 'danger']);
 const orphanDirectoryExclusions = new Set(['_includes', 'client-snippets']);
 // Keep these names and aliases in step with Documentation/web/variant-docs.yml's Chronicle ratchetLanguages.
-const clientFenceLanguages = new Set(['csharp', 'cs', 'c#', 'java', 'kotlin', 'kt', 'kts', 'elixir', 'ex', 'exs', 'typescript', 'ts', 'tsx']);
+const clientFenceLanguages = new Set(['csharp', 'cs', 'c#', 'java', 'kotlin', 'kt', 'kts', 'elixir', 'ex', 'exs', 'typescript', 'ts', 'tsx', 'python', 'py']);
 const errors = [];
 
 async function filesBelow(directory, predicate) {
