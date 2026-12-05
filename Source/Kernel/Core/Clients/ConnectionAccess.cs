@@ -26,25 +26,63 @@ public static class ConnectionAccess
         ConnectionOwner owner,
         TimeSpan timeout,
         TimeProvider? timeProvider = null,
+        CancellationToken cancellationToken = default) =>
+        ownership.Verify(grainFactory, null, connectionId, owner, timeout, timeProvider, cancellationToken);
+
+    /// <summary>
+    /// Checks local ownership first, optionally sharing a pending reservation check on a local miss.
+    /// </summary>
+    /// <param name="ownership">The receiving silo's ownership index.</param>
+    /// <param name="grainFactory">The cluster grain factory.</param>
+    /// <param name="reservationVerifier">The silo's shared reservation verifier, or null for a direct check.</param>
+    /// <param name="connectionId">The connection identifier.</param>
+    /// <param name="owner">The caller's identity.</param>
+    /// <param name="timeout">The maximum time to wait for the cluster.</param>
+    /// <param name="timeProvider">The clock for the timeout, or the system clock.</param>
+    /// <param name="cancellationToken">The caller's cancellation token.</param>
+    /// <returns>The access outcome.</returns>
+    internal static ValueTask<ConnectionAccessOutcome> Verify(
+        this IConnectionOwnership ownership,
+        IGrainFactory grainFactory,
+        IConnectionReservationVerifier? reservationVerifier,
+        string connectionId,
+        ConnectionOwner owner,
+        TimeSpan timeout,
+        TimeProvider? timeProvider = null,
         CancellationToken cancellationToken = default)
     {
         if (ownership.IsOwnedBy(connectionId, owner)) return new(ConnectionAccessOutcome.Granted);
         if (string.IsNullOrEmpty(connectionId) || owner.IsUnidentified) return new(ConnectionAccessOutcome.Denied);
-        return VerifyReservation(grainFactory, connectionId, owner, timeout, timeProvider ?? TimeProvider.System, cancellationToken);
+        return VerifyReservation(grainFactory, reservationVerifier, (connectionId, owner), timeout, timeProvider ?? TimeProvider.System, cancellationToken);
     }
 
-    static async ValueTask<ConnectionAccessOutcome> VerifyReservation(
+    /// <summary>
+    /// Resolves the reservation, with a deadline and cancellation for this wait only.
+    /// </summary>
+    /// <param name="grainFactory">The cluster grain factory.</param>
+    /// <param name="reservationVerifier">The silo's shared reservation verifier, or null for a direct check.</param>
+    /// <param name="key">The connection identifier and its asserted owner.</param>
+    /// <param name="timeout">The maximum time to wait for the cluster.</param>
+    /// <param name="timeProvider">The clock for the timeout.</param>
+    /// <param name="cancellationToken">The caller's cancellation token.</param>
+    /// <returns>The access outcome.</returns>
+    internal static async ValueTask<ConnectionAccessOutcome> VerifyReservation(
         IGrainFactory grainFactory,
-        string connectionId,
-        ConnectionOwner owner,
+        IConnectionReservationVerifier? reservationVerifier,
+        (string ConnectionId, ConnectionOwner Owner) key,
         TimeSpan timeout,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         try
         {
-            var held = await grainFactory.GetGrain<IConnectionReservation>(connectionId)
-                .IsHeldBy(owner).WaitAsync(timeout, timeProvider, cancellationToken);
+            if (reservationVerifier is not null)
+            {
+                return await reservationVerifier.Verify(key.ConnectionId, key.Owner).WaitAsync(timeout, timeProvider, cancellationToken);
+            }
+
+            var held = await grainFactory.GetGrain<IConnectionReservation>(key.ConnectionId)
+                .IsHeldBy(key.Owner).WaitAsync(timeout, timeProvider, cancellationToken);
             return held ? ConnectionAccessOutcome.Granted : ConnectionAccessOutcome.Denied;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

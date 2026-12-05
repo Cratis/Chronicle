@@ -54,6 +54,7 @@ namespace Cratis.Chronicle.Services.Projections;
 /// <param name="options">The <see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
+/// <param name="reservationVerifier">The silo-wide verifier for pending reservation checks.</param>
 internal sealed class Projections(
     IGrainFactory grainFactory,
     IExpandoObjectConverter expandoObjectConverter,
@@ -65,7 +66,8 @@ internal sealed class Projections(
     IConnectionOwnership connectionOwnership,
     IOptions<ChronicleOptions> options,
     ILogger<Projections> logger,
-    INamespaceCasing namespaceCasing) : IProjections
+    INamespaceCasing namespaceCasing,
+    IConnectionReservationVerifier? reservationVerifier = null) : IProjections
 {
     /// <summary>
     /// The property a materialized read model carries its key in, which is what the read side looks it up by.
@@ -93,7 +95,7 @@ internal sealed class Projections(
         Array.ForEach(projections, EnsurePublicSequence);
         if (!string.IsNullOrEmpty(request.ConnectionId))
         {
-            var access = await connectionOwnership.Verify(grainFactory, request.ConnectionId, ConnectionCallers.From(context, options.Value).Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
+            var access = await connectionOwnership.Verify(grainFactory, reservationVerifier, request.ConnectionId, ConnectionCallers.From(context, options.Value).Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
             if (access == ConnectionAccessOutcome.Unverifiable)
             {
                 logger.ConnectionOwnershipUnverifiable(request.EventStore, request.ConnectionId);

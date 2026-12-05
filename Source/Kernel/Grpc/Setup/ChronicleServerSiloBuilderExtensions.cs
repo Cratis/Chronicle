@@ -147,6 +147,7 @@ public static class ChronicleServerSiloBuilderExtensions
             builder.Services.AddCratisArcCore();
         }
 
+        builder.Services.TryAddSingleton<IConnectionReservationVerifier, ConnectionReservationVerifier>();
         builder.Services.TryAddSingleton(new InProcessKernelHost());
         builder.Services.TryAddSingleton<Cratis.Chronicle.Services.InProcessServicesLease>();
         builder.Services.AddSingleton<IServices>(sp =>
@@ -194,8 +195,9 @@ public static class ChronicleServerSiloBuilderExtensions
                     sp.GetRequiredService<IObserverRegistrationGate>(),
                     sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(),
                     sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(),
-                    sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>()),
-                new Cratis.Chronicle.Services.Observation.Reducers.Reducers(grainFactory, sp.GetRequiredService<IClientReducerSubscriptions>(), sp.GetRequiredService<IReducerMediator>(), expandoObjectConverter, jsonSerializerOptions, sp.GetRequiredKeyedService<Cratis.Traces.IActivitySource<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(Cratis.Chronicle.Concepts.WellKnown.MeterName), sp.GetRequiredService<IOptions<ChronicleOptions>>(), sp.GetRequiredService<IConnectionOwnership>(), sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(), sp.GetRequiredService<IObserverRegistrationGate>(), sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(), sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(), sp.GetRequiredService<IReadModelSinkProvenance>(), sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>()),
+                    sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>(),
+                    sp.GetRequiredService<IConnectionReservationVerifier>()),
+                new Cratis.Chronicle.Services.Observation.Reducers.Reducers(grainFactory, sp.GetRequiredService<IClientReducerSubscriptions>(), sp.GetRequiredService<IReducerMediator>(), expandoObjectConverter, jsonSerializerOptions, sp.GetRequiredKeyedService<Cratis.Traces.IActivitySource<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(Cratis.Chronicle.Concepts.WellKnown.MeterName), sp.GetRequiredService<IOptions<ChronicleOptions>>(), sp.GetRequiredService<IConnectionOwnership>(), sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(), sp.GetRequiredService<IObserverRegistrationGate>(), sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(), sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(), sp.GetRequiredService<IReadModelSinkProvenance>(), sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>(), sp.GetRequiredService<IConnectionReservationVerifier>()),
                 projections,
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Observation.Webhooks.Webhooks>(sp),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.ExternalServices.ExternalServices>(sp),
@@ -218,7 +220,8 @@ public static class ChronicleServerSiloBuilderExtensions
                     sp.GetRequiredService<IConnectionOwnership>(),
                     sp.GetRequiredService<IConnectedClientsVisibility>(),
                     sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Clients.ConnectionService>>(),
-                    sp.GetRequiredService<IOptions<ChronicleOptions>>()),
+                    sp.GetRequiredService<IOptions<ChronicleOptions>>(),
+                    reservationVerifier: sp.GetRequiredService<IConnectionReservationVerifier>()),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.EventSources.EventSources>(sp))
             {
                 Imports = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Imports.Imports>(sp),

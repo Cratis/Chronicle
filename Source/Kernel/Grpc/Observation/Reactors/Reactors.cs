@@ -48,6 +48,7 @@ namespace Cratis.Chronicle.Services.Observation.Reactors;
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
 /// <param name="siloSupervisor">The <see cref="ISiloSupervisor"/> that runs the checks of client subscriptions.</param>
 /// <param name="dormantObservers">The <see cref="IDormantObservers"/> that confirms a subscription without waking a dormant observer; none means every check calls the observer.</param>
+/// <param name="reservationVerifier">The silo-wide verifier for pending reservation checks.</param>
 internal sealed class Reactors(
     IGrainFactory grainFactory,
     IClientReactorSubscriptions clientReactorSubscriptions,
@@ -61,7 +62,8 @@ internal sealed class Reactors(
     IObserverRegistrationGate registrationGate,
     INamespaceCasing namespaceCasing,
     ISiloSupervisor siloSupervisor,
-    IDormantObservers? dormantObservers = null) : IReactors
+    IDormantObservers? dormantObservers = null,
+    IConnectionReservationVerifier? reservationVerifier = null) : IReactors
 {
     /// <inheritdoc/>
     public IObservable<EventsToObserve> Observe(IObservable<ReactorMessage> messages, CallContext context = default)
@@ -292,7 +294,7 @@ internal sealed class Reactors(
         {
             try
             {
-                var verification = connectionOwnership.Verify(grainFactory, registration.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
+                var verification = connectionOwnership.Verify(grainFactory, reservationVerifier, registration.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
 #pragma warning disable MA0042 // Result is read only after successful synchronous completion; the hot path must not block or allocate.
                 var access = verification.IsCompletedSuccessfully ? verification.Result : await verification;
 #pragma warning restore MA0042
