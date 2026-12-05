@@ -4,12 +4,15 @@
 using System.Data.Common;
 using System.Runtime.ExceptionServices;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.Connections;
 
 /// <summary>
-/// Retries transient failures while opening raw SQL connections or running idempotent reads, without retrying
+/// Retries transient failures while opening SQL connections or running idempotent reads, without retrying
 /// writes or schema changes.
 /// </summary>
 internal static class SqlConnectionOpenRetry
@@ -39,6 +42,21 @@ internal static class SqlConnectionOpenRetry
             : connection.OpenAsync(cancellationToken);
 
     /// <summary>
+    /// Opens an EF-managed connection, retrying only for networked SQL providers.
+    /// </summary>
+    /// <remarks>
+    /// Once EF opens successfully, the caller must get its matching close even if cancellation raced the open.
+    /// </remarks>
+    /// <param name="database">The facade that owns opening and closing the connection.</param>
+    /// <param name="timeProvider">The clock for the deadline and delays.</param>
+    /// <param name="cancellationToken">Cancels opening or waiting to retry.</param>
+    /// <returns>Awaitable task.</returns>
+    internal static Task Open(DatabaseFacade database, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default) =>
+        database.GetDbConnection() is SqlConnection or NpgsqlConnection
+            ? OpenCore(database.OpenConnectionAsync, timeProvider, cancellationToken)
+            : database.OpenConnectionAsync(cancellationToken);
+
+    /// <summary>
     /// Opens a prepared connection within one deadline shared by all attempts and backoff delays.
     /// </summary>
     /// <param name="open">The provider's asynchronous connection open.</param>
@@ -46,7 +64,32 @@ internal static class SqlConnectionOpenRetry
     /// <param name="cancellationToken">Cancels opening or waiting to retry.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="TimeoutException">The deadline elapsed without a provider failure to report.</exception>
-    internal static async Task Open(Func<CancellationToken, Task> open, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
+    internal static Task Open(Func<CancellationToken, Task> open, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default) =>
+        OpenCore(
+            async token =>
+            {
+                await open(token);
+                token.ThrowIfCancellationRequested();
+            },
+            timeProvider,
+            cancellationToken);
+
+    /// <summary>
+    /// Runs an idempotent read, including opening its connection, within the same deadline and backoff as an open.
+    /// </summary>
+    /// <typeparam name="TResult">The type of the read result.</typeparam>
+    /// <param name="read">The read. It must be safe to run again after a transient failure.</param>
+    /// <param name="timeProvider">The clock for the deadline and delays.</param>
+    /// <param name="cancellationToken">Cancels reading or waiting to retry.</param>
+    /// <returns>The result of the first successful attempt.</returns>
+    internal static async Task<TResult> Read<TResult>(Func<CancellationToken, Task<TResult>> read, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
+    {
+        var result = default(TResult)!;
+        await Open(async token => result = await read(token), timeProvider, cancellationToken);
+        return result;
+    }
+
+    static async Task OpenCore(Func<CancellationToken, Task> open, TimeProvider? timeProvider, CancellationToken cancellationToken)
     {
         timeProvider ??= TimeProvider.System;
         using var deadline = new CancellationTokenSource(Budget, timeProvider);
@@ -62,7 +105,6 @@ internal static class SqlConnectionOpenRetry
                 try
                 {
                     await open(opening.Token);
-                    opening.Token.ThrowIfCancellationRequested();
                     return;
                 }
                 catch (Exception error) when (IsTransient(error))
@@ -86,26 +128,15 @@ internal static class SqlConnectionOpenRetry
         }
     }
 
-    /// <summary>
-    /// Runs an idempotent read, including opening its connection, within the same deadline and backoff as an open.
-    /// </summary>
-    /// <typeparam name="TResult">The type of the read result.</typeparam>
-    /// <param name="read">The read. It must be safe to run again after a transient failure.</param>
-    /// <param name="timeProvider">The clock for the deadline and delays.</param>
-    /// <param name="cancellationToken">Cancels reading or waiting to retry.</param>
-    /// <returns>The result of the first successful attempt.</returns>
-    internal static async Task<TResult> Read<TResult>(Func<CancellationToken, Task<TResult>> read, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
-    {
-        var result = default(TResult)!;
-        await Open(async token => result = await read(token), timeProvider, cancellationToken);
-        return result;
-    }
-
     static bool IsTransient(Exception error) => error switch
     {
         // Without a retrying execution strategy, EF Core wraps a failure its provider classifies as transient in an
         // InvalidOperationException. Classify the provider failure itself, including its access-denial checks.
         InvalidOperationException { InnerException: DbException provider } => IsTransient(provider),
+
+        // A context configured with a retrying execution strategy gives up after its own retry count, which can end
+        // before the outage does. Keep retrying within this budget when the last provider failure was transient.
+        RetryLimitExceededException { InnerException: { } inner } => IsTransient(inner),
         SqlException sql => IsTransientSqlServer(sql),
         NpgsqlException postgres => postgres.IsTransient,
         TimeoutException => true,
