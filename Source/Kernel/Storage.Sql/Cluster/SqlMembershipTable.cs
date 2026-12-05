@@ -3,6 +3,7 @@
 
 using System.Data;
 using System.Globalization;
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
@@ -110,7 +111,7 @@ public partial class SqlMembershipTable(IDatabase database, IOptions<ClusterOpti
         RequireServerDatabase(context);
 
         // The version MUST precede the rows: a concurrent writer then invalidates this view's CAS.
-        await context.Database.OpenConnectionAsync();
+        await SqlConnectionOpenRetry.Open(context.Database);
         var version = await context.Set<MembershipVersion>().AsNoTracking().SingleOrDefaultAsync(row => row.ClusterId == _clusterId);
         if (version is null)
         {
