@@ -30,6 +30,6 @@ internal class RegisterSingleEventTypeValidator : CommandValidator<RegisterSingl
         RuleFor(_ => _.Type)
             .Must(registration => registration.Type is not null && !string.IsNullOrEmpty(registration.Type.Id))
             .When(_ => _.Type is not null)
-            .WithMessage("Event type identifier is required.");
+            .WithMessage(EventTypeIdCharacters.Required);
     }
 }

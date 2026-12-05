@@ -87,7 +87,16 @@ public sealed class RegistrationQueue(int limit, TimeSpan maxQueueAge, TimeSpan 
     /// <param name="caller">The caller's <see cref="CancellationToken"/>.</param>
     /// <returns>A task that completes when the work has.</returns>
     /// <exception cref="RegistrationBusyException">The registration waited for a place for longer than the queue age.</exception>
-    public Task Run(string key, Func<CancellationToken, Task> work, CancellationToken caller = default)
+    public Task Run(string key, Func<CancellationToken, Task> work, CancellationToken caller = default) =>
+        Run(key, work, caller, out _);
+
+    /// <summary>Runs the work for a key and reports if the caller joined another flight.</summary>
+    /// <param name="key">The key of the registration.</param>
+    /// <param name="work">The work, given a token that is cancelled when every caller has left.</param>
+    /// <param name="caller">The caller's <see cref="CancellationToken"/>.</param>
+    /// <param name="joined">Whether the caller joined an existing flight.</param>
+    /// <returns>A task that completes when the work has.</returns>
+    public Task Run(string key, Func<CancellationToken, Task> work, CancellationToken caller, out bool joined)
     {
         Flight flight;
         lock (_lock)
@@ -96,9 +105,11 @@ public sealed class RegistrationQueue(int limit, TimeSpan maxQueueAge, TimeSpan 
             {
                 existing.Callers++;
                 flight = existing;
+                joined = true;
             }
             else
             {
+                joined = false;
                 flight = new Flight(key, work);
                 _flights[key] = flight;
                 _waiting.AddLast(flight.Node);

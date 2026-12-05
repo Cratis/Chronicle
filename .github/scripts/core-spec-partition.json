@@ -834,8 +834,32 @@
             "weight": 0.0022821716692274906
         },
         {
-            "prefix": "Cratis.Chronicle.Registrations.",
-            "weight": 0.0010763984290233966
+            "prefix": "Cratis.Chronicle.Registrations.ManualTimeProvider+ManualTimer.",
+            "weight": 0.0001
+        },
+        {
+            "prefix": "Cratis.Chronicle.Registrations.ManualTimeProvider.",
+            "weight": 0.0001
+        },
+        {
+            "prefix": "Cratis.Chronicle.Registrations.for_RegistrationBacklog.",
+            "weight": 0.0002
+        },
+        {
+            "prefix": "Cratis.Chronicle.Registrations.for_RegistrationInbox.",
+            "weight": 0.001
+        },
+        {
+            "prefix": "Cratis.Chronicle.Registrations.for_RegistrationQueue.",
+            "weight": 0.0003
+        },
+        {
+            "prefix": "Cratis.Chronicle.Registrations.for_RegistrationRoute.",
+            "weight": 0.0003
+        },
+        {
+            "prefix": "Cratis.Chronicle.Registrations.for_RegistrationTelemetry.",
+            "weight": 0.0003
         },
         {
             "prefix": "Cratis.Chronicle.Releases.",

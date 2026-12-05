@@ -12,7 +12,7 @@ namespace Cratis.Chronicle.EventSequences;
 public partial class EventSequence
 {
     /// <inheritdoc/>
-    public Task<AppendResult> AppendPublication(
+    public async Task<AppendResult> AppendPublication(
         string publicationId,
         string intentFingerprint,
         EventToAppend @event,
@@ -20,8 +20,8 @@ public partial class EventSequence
         IEnumerable<Causation> causation,
         Identity causedBy)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
-        return AppendValidated(
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        return await AppendValidated(
             @event.EventSourceType,
             @event.EventSourceId,
             @event.eventStreamType,
@@ -42,6 +42,7 @@ public partial class EventSequence
 
     async Task<Result<Concepts.Events.AppendedEvent, DuplicateEventSequenceNumber>> AppendPublicationToStorage(EventPublication publication, EventToAppendToStorage @event)
     {
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var publicationStorage = EventSequenceStorage as IEventPublicationStorage ?? throw new EventPublicationStorageNotSupported();
         var result = await publicationStorage.AppendPublication(publication, @event);
         if (result.TryGetError(out var conflict))
