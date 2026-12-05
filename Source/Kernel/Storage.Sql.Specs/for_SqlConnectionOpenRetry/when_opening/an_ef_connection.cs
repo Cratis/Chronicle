@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Data;
-using System.Data.Common;
 using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.for_LiveQuery.given;
 using Cratis.Chronicle.Storage.Sql.for_SqlConnectionOpenRetry.given;
@@ -22,7 +21,7 @@ public class an_ef_connection : Specification
     {
         using var cancellation = new CancellationTokenSource();
         var failure = a_sql_server_error.WithNumbers(-2);
-        var interceptor = new intercept_open(attempt =>
+        var interceptor = new an_intercepted_open(attempt =>
         {
             if (attempt == 1)
             {
@@ -58,7 +57,7 @@ public class an_ef_connection : Specification
     async Task should_surface_the_failure_after_one_open(int errorNumber, bool useSqlite)
     {
         var failure = a_sql_server_error.WithNumbers(errorNumber);
-        var interceptor = new intercept_open(_ => throw failure);
+        var interceptor = new an_intercepted_open(_ => throw failure);
         var builder = new DbContextOptionsBuilder().AddInterceptors(interceptor);
         if (useSqlite)
         {
@@ -77,17 +76,5 @@ public class an_ef_connection : Specification
         var providerError = error is InvalidOperationException { InnerException: { } inner } ? inner : error;
         ReferenceEquals(providerError, failure).ShouldBeTrue();
         interceptor.Attempts.ShouldEqual(1);
-    }
-
-    sealed class intercept_open(Func<int, InterceptionResult> open) : DbConnectionInterceptor
-    {
-        public int Attempts { get; private set; }
-
-        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
-            DbConnection connection,
-            ConnectionEventData eventData,
-            InterceptionResult result,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(open(++Attempts));
     }
 }
