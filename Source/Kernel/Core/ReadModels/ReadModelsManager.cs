@@ -10,6 +10,7 @@ using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Sinks;
 using Orleans.Providers;
 
@@ -34,6 +35,7 @@ public class ReadModelsManager(
     readonly ISinkConfigurations _sinkConfigurations = sinkConfigurations ?? DefaultSinkConfigurations.Instance;
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _completed = new();
     readonly HashSet<ReadModelIdentifier> _pendingEvictions = new();
+    HashSet<NamespaceState> _completedNamespaces = [];
 
     /// <inheritdoc/>
     public Task Ensure() => Task.CompletedTask;
@@ -105,15 +107,12 @@ public class ReadModelsManager(
         }
     }
 
-    async Task ApplyDefinitions(IEnumerable<ReadModelDefinition> definitions)
+    async Task ApplyDefinitions(ReadModelDefinition[] definitions)
     {
-        await ReadModelDefinitionProvenance.Ensure(storage, provenance, this.GetPrimaryKeyString(), definitions);
+        if (definitions.Length == 0) return;
 
-        // Only successfully reconciled definitions qualify for the fast path. Persisted manager state alone
-        // cannot prove that SetDefinition and pipeline eviction completed during a previous attempt.
-        definitions = definitions.Where(definition => !_completed.TryGetValue(definition.Identifier, out var completed) ||
-            !ReadModelDefinitions.AreEqual(completed, definition)).ToArray();
-        if (!definitions.Any()) return;
+        definitions = await Preflight(definitions);
+        if (definitions.Length == 0) return;
 
         var readModels = State.ReadModels.ToList();
         var modified = new List<ReadModelDefinition>();
@@ -182,6 +181,39 @@ public class ReadModelsManager(
             _completed[definition.Identifier] = definition;
         }
     }
+
+    async Task<ReadModelDefinition[]> Preflight(ReadModelDefinition[] definitions)
+    {
+        var eventStore = (EventStoreName)this.GetPrimaryKeyString();
+        var (_, namespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
+
+        // Persisted manager state alone cannot prove that SetDefinition and pipeline eviction completed.
+        if (_completedNamespaces.SetEquals(namespaces) && definitions.All(IsCompleted)) return [];
+
+        await provenance.Preserve(eventStore);
+
+        // Preservation can overlap namespace creation. Reconsider the entire batch, not just the definitions that differed initially.
+        var (store, refreshedNamespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
+        definitions = DefinitionsNeedingRegistration(definitions, refreshedNamespaces);
+        await ReadModelDefinitionProvenance.EnsureDestinations(store, provenance, eventStore, definitions, refreshedNamespaces, _sinkConfigurations);
+        return definitions;
+    }
+
+    ReadModelDefinition[] DefinitionsNeedingRegistration(ReadModelDefinition[] definitions, NamespaceState[] namespaces)
+    {
+        // The creation timestamp also invalidates completion when a namespace is recreated under the same name.
+        if (!_completedNamespaces.SetEquals(namespaces))
+        {
+            _completed.Clear();
+            _completedNamespaces = namespaces.ToHashSet();
+            return definitions;
+        }
+
+        return definitions.Where(definition => !IsCompleted(definition)).ToArray();
+    }
+
+    bool IsCompleted(ReadModelDefinition definition) =>
+        _completed.TryGetValue(definition.Identifier, out var completed) && ReadModelDefinitions.AreEqual(completed, definition);
 
     async Task Persist(List<ReadModelDefinition> readModels, IEnumerable<ReadModelDefinition> modified)
     {
