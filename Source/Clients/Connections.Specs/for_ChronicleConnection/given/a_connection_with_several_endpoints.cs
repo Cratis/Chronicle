@@ -54,7 +54,6 @@ public class a_connection_with_several_endpoints : Specification
     protected virtual bool SkipKeepAlive => false;
     protected virtual ITokenProvider? TokenProvider => null;
     protected virtual TimeSpan ConnectedHandlersTimeout => TimeSpan.FromMinutes(5);
-    protected virtual ITokenProvider? TokenProvider => null;
 
     void Establish()
     {
