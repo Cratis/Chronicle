@@ -11,6 +11,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
 /// </summary>
 internal static class OccurrenceTablesMigration
 {
+    const string LeaseExpiryIndex = "IX_Occurrences_State_Expiry";
+
     /// <summary>
     /// Creates the additive tables and indexes.
     /// </summary>
@@ -91,6 +93,20 @@ internal static class OccurrenceTablesMigration
             },
             constraints: table => table.PrimaryKey("PK_EffectReceipts", row => row.Id));
     }
+
+    /// <summary>
+    /// Indexes occurrences by state and lease expiry in both scopes.
+    /// </summary>
+    /// <param name="builder">The migration builder.</param>
+    public static void AddLeaseExpiryIndex(MigrationBuilder builder) =>
+        builder.CreateIndex(LeaseExpiryIndex, WellKnownTableNames.Occurrences, [nameof(OccurrenceEntry.State), nameof(OccurrenceEntry.Expiry)]);
+
+    /// <summary>
+    /// Removes the lease expiry index.
+    /// </summary>
+    /// <param name="builder">The migration builder.</param>
+    public static void DropLeaseExpiryIndex(MigrationBuilder builder) =>
+        builder.DropIndex(LeaseExpiryIndex, WellKnownTableNames.Occurrences);
 
     /// <summary>
     /// Removes only this migration's infrastructure tables.

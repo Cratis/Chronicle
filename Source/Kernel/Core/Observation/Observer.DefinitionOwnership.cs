@@ -88,6 +88,8 @@ public partial class Observer
         await TransitionTo<Disconnected>();
         await RemoveFailedPartitionReminders();
         await UnregisterReminderNamed(AlertReminderName);
+        await UnregisterReminderNamed(FailedPartitionWakeupReminderName);
+        _failedPartitionWakeup = null;
         await UnregisterReminderNamed(WebhookProbeReminderName);
         logger.LostOwnershipToAnotherEventSequence(_observerId, _observerKey.EventSequenceId, Definition.EventSequenceId);
         DeactivateOnIdle();
