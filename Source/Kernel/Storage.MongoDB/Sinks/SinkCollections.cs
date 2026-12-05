@@ -85,7 +85,8 @@ public class SinkCollections(
     public async Task BeginReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
         await AdmitReplay();
-        await BeginValidatedReplay();
+        ResumeValidatedReplay();
+        await ClearValidatedReplay();
     }
 
     /// <inheritdoc/>
@@ -142,12 +143,10 @@ public class SinkCollections(
     /// <summary>Reopens the shadow after ownership has been checked for this transition.</summary>
     internal void ResumeValidatedReplay() => _routing = ReplayRouting.Shadow;
 
-    /// <summary>Clears and opens the shadow after ownership has been checked for this transition.</summary>
+    /// <summary>Clears the admitted shadow when beginning a fresh replay.</summary>
     /// <returns>A task that completes when the shadow is ready.</returns>
-    internal async Task BeginValidatedReplay()
+    internal async Task ClearValidatedReplay()
     {
-        _routing = ReplayRouting.Shadow;
-
         // A promotion that was cut short between claiming the replay collection and renaming it into
         // place leaves the claimed collection behind. It belongs to a replay that is being superseded,
         // and left there it would make this replay's own claim fail.
