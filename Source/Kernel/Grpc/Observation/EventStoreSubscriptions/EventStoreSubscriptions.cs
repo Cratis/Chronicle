@@ -105,7 +105,7 @@ internal sealed class EventStoreSubscriptions(
 
                 if (needsRegistration)
                 {
-                    await Register(request.TargetEventStore, definition, existing, creator, eventSequence, subscriptionsManager);
+                    await Register(request.TargetEventStore, definition, creator, eventSequence, subscriptionsManager);
                 }
             }
             finally
@@ -199,6 +199,13 @@ internal sealed class EventStoreSubscriptions(
         return existingEventTypes.SetEquals(incomingEventTypes) && existing.NamedTags.ToHashSet().SetEquals(incoming.NamedTags);
     }
 
+    static EventStoreSubscriptionAdded ToAddedEvent(ConceptsEventStoreSubscriptionDefinition definition) =>
+        new(definition.SourceEventStore, definition.EventTypes)
+        {
+            GenerationDelivery = definition.GenerationDelivery,
+            NamedTags = definition.NamedTags.Select(_ => new EventStoreSubscriptionTag(_.Name.Value, _.Value)).ToArray()
+        };
+
     /// <summary>
     /// Gets the authenticated caller as the creator, only while ownership is enforced and the caller can be identified.
     /// </summary>
@@ -212,48 +219,26 @@ internal sealed class EventStoreSubscriptions(
     async Task Register(
         string targetEventStore,
         ConceptsEventStoreSubscriptionDefinition definition,
-        ConceptsEventStoreSubscriptionDefinition? existing,
         PrincipalKey? creator,
         IEventSequence eventSequence,
         IEventStoreSubscriptionsManager subscriptionsManager)
     {
-        // Reserve the definition in the manager before appending the event so a second
-        // immediate Subscribe() call observes the pending subscription instead of
-        // appending a duplicate EventStoreSubscriptionAdded event.
-        var reserved = creator is null ? definition : definition with { Reservation = Guid.NewGuid() };
-        await subscriptionsManager.Add(reserved);
-        var added = new EventStoreSubscriptionAdded(definition.SourceEventStore, definition.EventTypes)
-        {
-            GenerationDelivery = definition.GenerationDelivery,
-            NamedTags = definition.NamedTags.Select(_ => new EventStoreSubscriptionTag(_.Name.Value, _.Value)).ToArray()
-        };
-
         if (creator is not { } provenCreator)
         {
-            await eventSequence.Append(definition.Identifier.Value, added);
+            await subscriptionsManager.Add(definition);
+            await eventSequence.Append(definition.Identifier.Value, ToAddedEvent(definition));
             return;
         }
 
+        var token = Guid.NewGuid();
         try
         {
-            await AppendProven(targetEventStore, definition.Identifier.Value, added with { Creator = provenCreator });
+            await subscriptionsManager.Reserve(definition, token);
+            await AppendProven(targetEventStore, definition.Identifier.Value, ToAddedEvent(definition) with { Creator = provenCreator });
         }
         catch
         {
-            // The proof was not committed. Undo only the reservation this call made; a newer one belongs to someone else.
-            var current = (await subscriptionsManager.GetSubscriptionDefinitions()).FirstOrDefault(_ => _.Identifier == definition.Identifier);
-            if (current?.Reservation == reserved.Reservation)
-            {
-                if (existing is null)
-                {
-                    await subscriptionsManager.Remove(definition.Identifier);
-                }
-                else
-                {
-                    await subscriptionsManager.Add(existing);
-                }
-            }
-
+            await subscriptionsManager.ReleaseReservation(definition.Identifier, token);
             throw;
         }
     }

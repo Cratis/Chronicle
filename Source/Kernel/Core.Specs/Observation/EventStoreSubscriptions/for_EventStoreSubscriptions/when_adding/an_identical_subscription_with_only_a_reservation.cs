@@ -13,11 +13,7 @@ public class an_identical_subscription_with_only_a_reservation : given.a_service
 {
     void Establish() => _existing =
     [
-        new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition(new EventStoreSubscriptionId("subscription"), new Concepts.EventStoreName("source-event-store"), [])
-        {
-            Creator = new EventStoreSubscriptionCreator(_caller.Issuer, _caller.Subject, _caller.IsClient),
-            Reservation = Guid.NewGuid()
-        }
+        new EventStoreSubscriptionDefinition("subscription", "source-event-store", [])
     ];
 
     async Task Because() => await _service.Add(_request);

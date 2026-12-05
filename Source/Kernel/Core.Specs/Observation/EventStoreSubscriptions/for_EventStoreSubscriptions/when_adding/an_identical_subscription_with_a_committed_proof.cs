@@ -22,6 +22,9 @@ public class an_identical_subscription_with_a_committed_proof : given.a_service_
 
     async Task Because() => await _service.Add(_request);
 
+    [Fact] void should_not_reserve_again() =>
+        _subscriptionsManager.DidNotReceive().Reserve(Arg.Any<EventStoreSubscriptionDefinition>(), Arg.Any<Guid>());
+
     [Fact] void should_append_nothing() =>
         _eventSequence.DidNotReceive().AppendMany(Arg.Any<IEnumerable<EventToAppend>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScopes>());
 }

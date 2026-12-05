@@ -32,9 +32,11 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
     protected PrincipalKey _caller;
     protected AddEventStoreSubscriptions _request;
 
+    protected virtual Authentication AuthenticationOptions => new() { EnforceStoreEntitlements = true };
+
     void Establish()
     {
-        var options = Options.Create(new ChronicleOptions { Authentication = new Authentication { EnforceStoreEntitlements = true } });
+        var options = Options.Create(new ChronicleOptions { Authentication = AuthenticationOptions });
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "caller", ClaimValueTypes.String, "https://authority.example")], "test"));
         _caller = PrincipalKey.From(principal, options.Value.Authentication);
         _proof = new KernelEventProof(new EphemeralDataProtectionProvider());
@@ -44,7 +46,7 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
         _log.Add(Committed(_tail, typeof(EventStoreSubscriptionRemoved).GetEventType()));
 
         var storageSequence = Substitute.For<IEventSequenceStorage>();
-        storageSequence.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(_ => Task.FromResult(_log.Max(entry => entry.Context.SequenceNumber)!));
+        storageSequence.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(_ => Task.FromResult<EventSequenceNumber>(_log.Max(entry => entry.Context.SequenceNumber)!));
         storageSequence
             .GetWindow(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(CursorBefore((EventSequenceNumber)call[1])));
@@ -68,16 +70,19 @@ public class a_service_with_an_enforced_caller : a_service_that_can_add
         };
     }
 
+    protected Guid ReservationToken() =>
+        (Guid)_subscriptionsManager.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IEventStoreSubscriptionsManager.Reserve)).GetArguments()[1]!;
+
     protected EventStoreSubscriptionAdded AppendedRegistration() =>
         (EventStoreSubscriptionAdded)_serializer.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IEventSerializer.Serialize)).GetArguments()[0]!;
 
-    protected static AppendedEvent Committed(EventSequenceNumber slot, EventType type) =>
-        new(EventContext.Empty with { SequenceNumber = slot, EventType = type, EventSourceId = "subscription" }, new ExpandoObject());
+    protected static AppendedEvent Committed(EventSequenceNumber sequenceNumber, EventType type) =>
+        new(EventContext.Empty with { SequenceNumber = sequenceNumber, EventType = type, EventSourceId = "subscription" }, new ExpandoObject());
 
-    protected void CommitSigned(EventSequenceNumber slot, EventStoreSubscriptionAdded registration)
+    protected void CommitSigned(EventSequenceNumber sequenceNumber, EventStoreSubscriptionAdded registration)
     {
-        _log.Add(Committed(slot, typeof(EventStoreSubscriptionAdded).GetEventType()));
-        _contents[slot.Value] = registration;
+        _log.Add(Committed(sequenceNumber, typeof(EventStoreSubscriptionAdded).GetEventType()));
+        _contents[sequenceNumber.Value] = registration;
     }
 
     protected EventStoreSubscriptionAdded SignedFor(EventSequenceNumber predecessor) =>
