@@ -59,7 +59,8 @@ public class MongoDBStorageConnections(
         var resolver = resolution.Resolver;
         var request = resolution.RequestFor(_purpose, kind, eventStore, @namespace);
 
-        // Databases are opened from synchronous paths. The resolution is cached, so this only waits when it is not.
+        // Synchronous opens can wait for uncached resolution. The event store, namespace and read-model caches
+        // make opens single-flight per cached handle.
         var resolved = resolution.Resolve(_purpose, kind, eventStore, @namespace).GetAwaiter().GetResult();
 
         var hooks = _hooks.GetOrAdd(request.ToKey(), static (_, state) => new(state.Resolver, state.Request, TimeProvider.System), (Resolver: resolver, Request: request));
