@@ -50,6 +50,12 @@ public static class WellKnownTelemetryAttributes
     /// <summary>The outcome of a call to an observer subscriber.</summary>
     public const string ObserverSubscriberCallOutcome = "cratis.chronicle.observer.subscriber_call.outcome";
 
+    /// <summary>The registration kind.</summary>
+    public const string RegistrationKind = "cratis.chronicle.registration.kind";
+
+    /// <summary>The registration outcome.</summary>
+    public const string RegistrationOutcome = "cratis.chronicle.registration.outcome";
+
     /// <summary>Whether the operation is part of a replay.</summary>
     public const string Replay = "cratis.replay";
 
@@ -127,6 +133,12 @@ public static class WellKnownTelemetryAttributes
 
     /// <summary>The name of the grain interface calls are made to.</summary>
     public const string GrainType = "cratis.chronicle.grain.type";
+
+    /// <summary>The method called on a grain.</summary>
+    public const string GrainMethod = "cratis.chronicle.grain.method";
+
+    /// <summary>The calling grain type, or the value "service" for a call from outside a grain.</summary>
+    public const string GrainCaller = "cratis.chronicle.grain.caller";
 
     /// <summary>The name of a completed startup phase.</summary>
     public const string StartupPhase = "cratis.chronicle.startup.phase";

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reflection;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences;
 
@@ -44,6 +45,11 @@ public class MongoDBReservedEventSequenceIds : IReservedEventSequenceIds
             value.EndsWith(ClosedStreamsSuffix, StringComparison.OrdinalIgnoreCase) ||
             IsUniqueConstraintsV2Collection(value);
     }
+
+    /// <inheritdoc/>
+    /// <remarks>Names are compared ordinally here, so an identifier that is not exactly a built-in one can never share storage with it.</remarks>
+    public Task<EventSequenceId?> WellKnownDestinationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId) =>
+        Task.FromResult<EventSequenceId?>(null);
 
     static bool IsUniqueConstraintsV2Collection(string value) =>
         value.StartsWith(UniqueConstraintsV2Prefix, StringComparison.OrdinalIgnoreCase) &&

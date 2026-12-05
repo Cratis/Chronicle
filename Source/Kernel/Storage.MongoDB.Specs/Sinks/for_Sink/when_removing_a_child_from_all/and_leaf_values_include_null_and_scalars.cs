@@ -19,8 +19,8 @@ public class and_leaf_values_include_null_and_scalars : given.a_child_removal_fr
 
     async Task Because() => await _sink.ApplyChanges(new Key("order", ArrayIndexers.NoIndexers), _changeset, EventSequenceNumber.First);
 
-    [Fact] void should_target_all_array_leaves() => _matchedLeafValues.ShouldEqual<IEnumerable<BsonValue>>(_leafValues.Skip(3));
+    [Fact] void should_allow_array_leaves_through_the_type_guard() => _matchedLeafValues.ShouldEqual<IEnumerable<BsonValue>>(_leafValues.Skip(3));
     [Fact] void should_not_target_null_leaves() => _matchedLeafValues.ShouldNotContain(BsonNull.Value);
     [Fact] void should_not_target_scalar_leaves() => _matchedLeafValues.Any(value => value.IsString || value.IsInt32).ShouldBeFalse();
-    [Fact] void should_guard_the_nested_leaf_path() => _filter.ShouldEqual(BsonDocument.Parse("""{ "details.items": { "$type": 4 } }"""));
+    [Fact] void should_guard_the_nested_leaf_path_and_match_the_child() => _filter.ShouldEqual(BsonDocument.Parse("""{ "details.items": { "$type": 4 }, "details.items._id": "item" }"""));
 }

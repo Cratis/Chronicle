@@ -14,6 +14,7 @@ public class a_real_observer_state_storage(ReplicaSetMongoDBFixture fixture) : S
 
     protected ObserverStateStorage _storage;
     protected IMongoCollection<ObserverState> _collection;
+    protected FailedPartitionStorage _failedPartitionStorage;
 
     void Establish()
     {
@@ -26,6 +27,7 @@ public class a_real_observer_state_storage(ReplicaSetMongoDBFixture fixture) : S
         namespaceDatabase.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions)
             .Returns(database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions));
         _storage = new(namespaceDatabase);
+        _failedPartitionStorage = new(namespaceDatabase);
     }
 
     Task Destroy() => _client.DropDatabaseAsync(_databaseName);

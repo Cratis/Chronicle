@@ -31,6 +31,7 @@ namespace Cratis.Chronicle.Services.Clients;
 /// <param name="logger"><see cref="ILogger"/> for logging.</param>
 /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
 /// <param name="kernelLoad">The <see cref="IKernelLoad"/> telling how busy this silo is, reported on every keep-alive.</param>
+/// <param name="reservationVerifier">The silo-wide verifier for pending reservation checks.</param>
 internal sealed class ConnectionService(
     IGrainFactory grainFactory,
     ILocalSiloDetails localSiloDetails,
@@ -40,7 +41,8 @@ internal sealed class ConnectionService(
     IConnectedClientsVisibility visibility,
     ILogger<ConnectionService> logger,
     IOptions<ChronicleOptions> options,
-    IKernelLoad? kernelLoad = null) : IConnectionService
+    IKernelLoad? kernelLoad = null,
+    IConnectionReservationVerifier? reservationVerifier = null) : IConnectionService
 {
     /// <summary>
     /// How many keep-alive intervals a reservation lease lasts without being renewed. The holder renews it every
@@ -110,7 +112,7 @@ internal sealed class ConnectionService(
     public async Task ConnectionKeepAlive(ConnectionKeepAlive keepAlive, CallContext context = default)
     {
         var caller = ConnectionCallers.From(context, options.Value);
-        var verification = ownership.Verify(grainFactory, keepAlive.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, timeProvider: RegistrationTimeProvider, cancellationToken: context.CancellationToken);
+        var verification = ownership.Verify(grainFactory, reservationVerifier, keepAlive.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, timeProvider: RegistrationTimeProvider, cancellationToken: context.CancellationToken);
 #pragma warning disable MA0042 // Result is read only after successful synchronous completion; the hot path must not block or allocate.
         var access = verification.IsCompletedSuccessfully ? verification.Result : await verification;
 #pragma warning restore MA0042

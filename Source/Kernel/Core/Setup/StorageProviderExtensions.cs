@@ -36,14 +36,17 @@ public static class StorageProviderExtensions
             builder.Configuration.GetSection(ConfigurationPath.Combine("Chronicle", "ResilientStorage")));
         builder.Services.AddResiliencePipeline(ResilientGrainStorage.ResiliencePipelineKey, static (builder, context) =>
         {
-            context.EnableReloads<ResilientStorageOptions>();
-            var options = context.GetOptions<ResilientStorageOptions>();
+            context.EnableReloads<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
+            var options = context.GetOptions<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
 
             // Do not retry deterministic storage refusals or an observer save that might already have committed.
             options.Retry.ShouldHandle = new PredicateBuilder().Handle<Exception>(exception =>
                 exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition
                     and not InconsistentStateException and not ObserverStateSaveOutcomeUnknown);
             builder.AddRetry(options.Retry);
+
+            // Admission is per attempt and does not consume its timeout.
+            builder.AddStrategy(_ => new StorageConcurrencyStrategy(context.ServiceProvider.GetRequiredService<StorageConcurrencyGate>()));
             builder.AddTimeout(options.Timeout);
 
             var telemetryOptions = new TelemetryOptions(context.GetOptions<TelemetryOptions>())
@@ -102,5 +105,5 @@ public static class StorageProviderExtensions
     static IGrainStorage CreateResilientStorageFor<TStorage>(IServiceProvider serviceProvider, object? context)
 #pragma warning restore CA1859
         where TStorage : class, IGrainStorage
-        => new ResilientGrainStorage(serviceProvider.GetRequiredService<TStorage>(), serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>(), serviceProvider.GetRequiredService<StorageConcurrencyGate>());
+        => new ResilientGrainStorage(serviceProvider.GetRequiredService<TStorage>(), serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>());
 }

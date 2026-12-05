@@ -50,11 +50,11 @@ public class an_import_being_committed : Specification
         {
             var outcomes = call.Arg<IEnumerable<ImportEventOutcome>>().ToArray();
             _committedChunks.Add(call.Arg<int>());
-            _record = _record with
-            {
-                LastCommittedChunk = call.Arg<int>(),
-                CommittedRanges = [.. _record.CommittedRanges, new ImportCommittedRange(call.Arg<int>(), outcomes.Min(_ => _.SequenceNumber.Value), outcomes.Max(_ => _.SequenceNumber.Value))]
-            };
+            var appended = outcomes.Where(_ => _.Kind == ImportEventOutcomeKind.Appended).ToArray();
+            var ranges = appended.Length == 0
+                ? _record.CommittedRanges
+                : [.. _record.CommittedRanges, new ImportCommittedRange(call.Arg<int>(), appended.Min(_ => _.SequenceNumber.Value), appended.Max(_ => _.SequenceNumber.Value))];
+            _record = _record with { LastCommittedChunk = call.Arg<int>(), CommittedRanges = ranges };
         });
         _import.When(_ => _.ValidationRejected(Arg.Any<IEnumerable<ImportRejection>>())).Do(_ => _record = _record with { State = ImportState.Failed });
         _import.When(_ => _.CommitCompleted()).Do(_ => _record = _record with { State = ImportState.Completed });

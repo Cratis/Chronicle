@@ -53,11 +53,13 @@ public class a_child_removal_from_all : Specification
                 var renderArgs = new RenderArgs<BsonDocument>(
                     BsonSerializer.SerializerRegistry.GetSerializer<BsonDocument>(), BsonSerializer.SerializerRegistry);
                 _update = call.Arg<UpdateDefinition<BsonDocument>>().Render(renderArgs).AsBsonDocument;
-                _filter = call.Arg<FilterDefinition<BsonDocument>>().Render(renderArgs);
+                var renderedFilter = call.Arg<FilterDefinition<BsonDocument>>().Render(renderArgs);
+                _filter = renderedFilter.TryGetValue("$and", out var clauses)
+                    ? new BsonDocument(clauses.AsBsonArray.SelectMany(clause => clause.AsBsonDocument.Elements))
+                    : renderedFilter;
                 _arrayFilters = call.Arg<UpdateOptions>()?.ArrayFilters?.Cast<BsonDocumentArrayFilterDefinition<BsonDocument>>().Select(filter => filter.Document).ToArray() ?? [];
 
-                // Model only the leaf $type predicate so these unit specs expose which BSON values the
-                // generated UpdateMany filter would target; update rendering itself uses the real driver.
+                // Isolate the leaf $type guard from the holder predicate to check which BSON types are safe to update.
                 var leafPath = _update["$pull"].AsBsonDocument.GetElement(0).Name;
                 var leafType = _filter.TryGetValue(leafPath, out var condition) && condition.AsBsonDocument.TryGetValue("$type", out var type)
                     ? (BsonType?)type.AsInt32

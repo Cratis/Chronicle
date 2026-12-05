@@ -48,6 +48,7 @@ public partial class Observer
     /// Gets whether the stored state is one an observer can resume from without anybody else owning part of it.
     /// </summary>
     bool IsResumableState =>
+        !HoldsCursorAheadOfTail &&
         State.RunningState == ObserverRunningState.Active &&
         !State.IsReplaying &&
         State.ReplayingPartitions.Count == 0 &&

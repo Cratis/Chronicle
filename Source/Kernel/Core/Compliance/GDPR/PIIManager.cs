@@ -400,6 +400,9 @@ public class PIIManager(
     {
         var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(@namespace);
         var subject = new Subject(identifier.Value);
+
+        // Maintenance path outside the event sequence grain: it only deletes the subject's claims from the
+        // constraint storage of sequences the namespace already lists; it never appends or provisions an event sequence.
         foreach (var eventSequence in await namespaceStorage.GetEventSequences())
         {
             await namespaceStorage.GetUniqueConstraintsStorage(eventSequence).RemoveForSubject(subject);

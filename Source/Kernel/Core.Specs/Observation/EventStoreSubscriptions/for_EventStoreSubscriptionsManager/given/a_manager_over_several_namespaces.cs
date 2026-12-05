@@ -38,6 +38,9 @@ public class a_manager_over_several_namespaces : Specification
     {
         _silo = new TestKitSilo();
         _silo.AddService(Substitute.For<ILocalSiloDetails>());
+        var subscriptionAdmission = Substitute.For<ISubscriptionAdmission>();
+        subscriptionAdmission.Limit.Returns(2);
+        _silo.AddService(subscriptionAdmission);
         var storage = Substitute.For<IStorage>();
         storage.GetEventStores().Returns(_ => Task.FromResult<IEnumerable<EventStoreName>>(_eventStores));
         _silo.AddObserverDefinitions(storage);
@@ -90,7 +93,7 @@ public class a_manager_over_several_namespaces : Specification
         _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>("Target");
     }
 
-    protected static string KeyFor(string @namespace) => new ObserverKey($"{SubscriptionName}->Target", "Source", @namespace, EventSequenceId.Outbox).ToString();
+    protected static string KeyFor(string @namespace, string subscription = SubscriptionName) => new ObserverKey($"{subscription}->Target", "Source", @namespace, EventSequenceId.Outbox).ToString();
 
     protected static EventStoreSubscriptionDefinition DefinitionFor() =>
         new(SubscriptionName, "Source", [new EventType("customer", 1)]);

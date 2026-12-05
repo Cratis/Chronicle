@@ -2,9 +2,14 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
+using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using Orleans.Providers;
 
 namespace Cratis.Chronicle.Projections;
@@ -30,6 +35,38 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionFuture>> GetFutures() =>
         Task.FromResult<IEnumerable<ProjectionFuture>>(State.Futures);
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<ProjectionFuture>> GetFuturesAwaiting(PropertyPath parentPath, Key parentKey, string? canonicalParentKey)
+    {
+        var key = MetricsKey;
+        var storage = ServiceProvider.GetRequiredService<IStorage>();
+        var futures = storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).ProjectionFutures;
+        var persisted = canonicalParentKey is null
+            ? await futures.GetForProjection(key.ProjectionId)
+            : await futures.GetAwaiting(key.ProjectionId, parentPath, canonicalParentKey);
+
+        EnsureIndexes();
+        var adopted = false;
+        foreach (var future in persisted.Where(future => !_byId.ContainsKey(future.Id)))
+        {
+            // Persisted by another activation: hold it so ResolveFuture can remove it.
+            var withContext = WithKeyContext(future, key);
+            State.Futures.Add(withContext);
+            Index(withContext);
+            adopted = true;
+        }
+
+        if (adopted)
+        {
+            _version++;
+        }
+
+        return State.Futures
+            .Where(future => future.ParentPath.Path == parentPath.Path &&
+                KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value))
+            .ToArray();
+    }
 
     /// <inheritdoc/>
     public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known)
@@ -81,6 +118,18 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
             Record(static (recorder, key, futures) => recorder.Resolved(key, futures));
         }
     }
+
+    static ProjectionFuture WithKeyContext(ProjectionFuture future, ProjectionFuturesKey key) => future with
+    {
+        Event = future.Event with
+        {
+            Context = future.Event.Context with
+            {
+                EventStore = key.EventStore,
+                Namespace = key.Namespace
+            }
+        }
+    };
 
     static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key)
         where TKey : notnull
