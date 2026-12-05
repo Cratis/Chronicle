@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling", "hatch-vcs"]
+requires = ["hatchling", "hatch-vcs", "grpcio-tools==1.83.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -50,6 +50,7 @@ source = "vcs"
 
 [tool.hatch.version.raw-options]
 fallback_version = "0.0.0"
+root = "../../.."
 
 [tool.hatch.build]
 artifacts = [
@@ -58,6 +59,9 @@ artifacts = [
     "src/cratis_chronicle_contracts/*_pb2_grpc.py",
     "src/cratis_chronicle_contracts/protobuf_net/**",
 ]
+
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cratis_chronicle_contracts"]

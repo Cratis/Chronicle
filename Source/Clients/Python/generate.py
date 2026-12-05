@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import argparse
+import keyword
+import re
 import shutil
 import tempfile
 from importlib import import_module
@@ -78,12 +80,26 @@ def generate(proto_root: Path) -> None:
         if result != 0:
             raise SystemExit(result)
 
+    _remove_keyword_stub_declarations()
+
     nested_package = PACKAGE_ROOT / "protobuf_net"
     nested_package.mkdir(exist_ok=True)
     (nested_package / "__init__.py").write_text(
         "# Copyright (c) Cratis. All rights reserved.\n"
         "# Licensed under the MIT license. See LICENSE file in the project root for full license information.\n"
     )
+
+
+def _remove_keyword_stub_declarations() -> None:
+    # protoc writes an enum value named after a Python keyword (`None = 0;`) into the .pyi stub as `None: ...`, which
+    # is not valid Python, so type checkers refuse every module that imports the contracts. Such a value cannot be
+    # referenced as an attribute anyway (only through the enum's Value() and Name()), so its declaration is dropped.
+    keyword_declaration = re.compile(rf"^\s*(?:{'|'.join(keyword.kwlist)}):")
+    for stub in PACKAGE_ROOT.rglob("*_pb2.pyi"):
+        lines = stub.read_text().splitlines(keepends=True)
+        kept = [line for line in lines if not keyword_declaration.match(line)]
+        if len(kept) != len(lines):
+            stub.write_text("".join(kept))
 
 
 if __name__ == "__main__":
