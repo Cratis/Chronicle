@@ -259,21 +259,22 @@ public class Reactors(
             return false;
         }
 
-        return !await IsSettled(observer, information) || await IsOnAppendedEventsQueue(key);
+        return !await HasNoCatchUpInFlight(observer, information) || await IsOnAppendedEventsQueue(key);
     }
 
     /// <summary>
-    /// Checks whether the observer is settled, meaning it is driven only by its appended-events queue subscription.
+    /// Checks whether nothing but its appended-events queue subscription drives the observer forward.
     /// </summary>
     /// <remarks>
-    /// The queue can drop that subscription behind the observer's back when it spills to catch-up, so a settled observer
-    /// must still be on the queue to be skipped. Catching-up observers are re-subscribed when catch-up concludes.
+    /// The queue can drop that subscription behind the observer's back when it spills to catch-up, and routing can
+    /// return in <see cref="ObserverRunningState.Unknown"/> without a subscription when its next-event lookup fails.
+    /// Unless catch-up is confirmed in flight, the observer must still be on the queue to be skipped. Catching-up
+    /// observers are re-subscribed when catch-up concludes.
     /// </remarks>
     /// <param name="observer">The observer.</param>
     /// <param name="information">The observer information.</param>
-    /// <returns>True when the observer is settled.</returns>
-    async Task<bool> IsSettled(IObserver observer, ObserverInformationSnapshot information) =>
-        information.State.RunningState == ObserverRunningState.Active &&
+    /// <returns>True when no catch-up is in flight for the observer.</returns>
+    async Task<bool> HasNoCatchUpInFlight(IObserver observer, ObserverInformationSnapshot information) =>
         !information.State.CatchingUpPartitions.Any() &&
         !await observer.IsPreparingCatchup();
 
