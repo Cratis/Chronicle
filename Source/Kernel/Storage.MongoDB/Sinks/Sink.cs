@@ -189,6 +189,11 @@ public partial class Sink(
     /// </remarks>
     TaskCompletionSource? _closing;
 
+    /// <summary>
+    /// Whether only the final replay drain can take the queued batch. Guarded by <see cref="_bulkLock"/>.
+    /// </summary>
+    bool _replayEndOwnsBulkQueue;
+
     /// <inheritdoc/>
     public SinkTypeId TypeId => WellKnownSinkTypes.MongoDB;
 
@@ -1013,7 +1018,11 @@ public partial class Sink(
     /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => EndBulk(isShutdown: true, throwOnFinalFlushError: false, cancellationToken);
 
-    async Task<IEnumerable<FailedPartition>> EndBulk(bool isShutdown, bool throwOnFinalFlushError, CancellationToken cancellationToken)
+    async Task<IEnumerable<FailedPartition>> EndBulk(
+        bool isShutdown,
+        bool throwOnFinalFlushError,
+        CancellationToken cancellationToken,
+        SinkCollections? replayCollections = null)
     {
         FailedPartition[] pending;
         lock (_bulkLock)
@@ -1032,7 +1041,7 @@ public partial class Sink(
         TaskCompletionSource closing;
         try
         {
-            closing = await BeginClosing(cancellationToken);
+            closing = await BeginClosing(replayCollections is not null, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1044,16 +1053,12 @@ public partial class Sink(
         // write back until a thousand of them had queued up.
         try
         {
-            var drain = await DrainBulk(cancellationToken);
-
-            // A final flush whose outcome is unknown reports every partition it held. Only a replay throws instead,
-            // because it abandons the rebuilt collection those partitions would have been recorded against.
-            if (throwOnFinalFlushError && drain.Queued is { } queued && TakeBatchError(queued) is { } error)
+            if (replayCollections is not null)
             {
-                ExceptionDispatchInfo.Throw(error);
+                await AdmitFinalReplayFlush(replayCollections);
             }
 
-            return TakeBulkFailures(drain.Batches, logErrors: isShutdown);
+            return await DrainClosingBulkWindow(isShutdown, throwOnFinalFlushError, cancellationToken);
         }
         finally
         {
@@ -1078,6 +1083,7 @@ public partial class Sink(
 
             lock (_bulkLock)
             {
+                _replayEndOwnsBulkQueue = false;
                 _closing = null;
             }
 
@@ -1085,7 +1091,59 @@ public partial class Sink(
         }
     }
 
-    async Task<TaskCompletionSource> BeginClosing(CancellationToken cancellationToken)
+    async Task<IEnumerable<FailedPartition>> DrainClosingBulkWindow(bool isShutdown, bool throwOnFinalFlushError, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var drain = await DrainBulk(isFinalDrain: true, cancellationToken);
+
+            // A final flush whose outcome is unknown reports every partition it held. Only a replay throws instead,
+            // because it abandons the rebuilt collection those partitions would have been recorded against.
+            if (throwOnFinalFlushError)
+            {
+                var error = drain.Queued is { } queued ? TakeBatchError(queued) : null;
+                if (error is not null) ExceptionDispatchInfo.Throw(error);
+            }
+
+            return TakeBulkFailures(drain.Batches, logErrors: isShutdown);
+        }
+        catch when (throwOnFinalFlushError)
+        {
+            logger.AbandoningReplayAfterFailedFlush(readModel.Identifier);
+            collections.AbandonReplay();
+            throw;
+        }
+    }
+
+    async Task AdmitFinalReplayFlush(SinkCollections replayCollections)
+    {
+        try
+        {
+            await replayCollections.EnsureReplayNamesAreOwned();
+        }
+        catch
+        {
+            Task[] submitted;
+            lock (_bulkLock)
+            {
+                // Nothing still queued may reach either collection on refusal. Batches already detached
+                // must settle before changing collection routing, so they cannot spill into the primary.
+                ClearBulkOperations();
+                submitted = _inFlight.Select(batch => batch.Completion.Task).ToArray();
+            }
+
+            await Task.WhenAll(submitted);
+            lock (_bulkLock)
+            {
+                _unreportedBulkOutcomes.Clear();
+            }
+
+            replayCollections.AbandonReplay();
+            throw;
+        }
+    }
+
+    async Task<TaskCompletionSource> BeginClosing(bool reserveReplayQueue, CancellationToken cancellationToken)
     {
         var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         while (true)
@@ -1096,6 +1154,7 @@ public partial class Sink(
                 if (_closing is null)
                 {
                     _closing = closing;
+                    _replayEndOwnsBulkQueue = reserveReplayQueue;
                     return closing;
                 }
 
@@ -1147,17 +1206,8 @@ public partial class Sink(
     /// </remarks>
     public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
     {
-        FailedPartition[] failedPartitions;
-        try
-        {
-            failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: true, CancellationToken.None)).ToArray();
-        }
-        catch
-        {
-            logger.AbandoningReplayAfterFailedFlush(readModel.Identifier);
-            collections.AbandonReplay();
-            throw;
-        }
+        var replayCollections = collections as SinkCollections;
+        var failedPartitions = (await EndBulk(isShutdown: false, throwOnFinalFlushError: true, CancellationToken.None, replayCollections)).ToArray();
 
         if (failedPartitions.Length > 0)
         {
@@ -1167,7 +1217,14 @@ public partial class Sink(
         _primaryState = null;
         try
         {
-            await collections.EndReplay(context);
+            if (replayCollections is not null)
+            {
+                await replayCollections.PromoteValidatedReplay(context);
+            }
+            else
+            {
+                await collections.EndReplay(context);
+            }
         }
         finally
         {
@@ -1670,13 +1727,13 @@ public partial class Sink(
         return batch;
     }
 
-    async Task<BulkDrain> DrainBulk(CancellationToken cancellationToken = default)
+    async Task<BulkDrain> DrainBulk(bool isFinalDrain = false, CancellationToken cancellationToken = default)
     {
         BulkBatch? queued;
         BulkBatch[] pending;
         lock (_bulkLock)
         {
-            queued = TakeBulkBatch();
+            queued = TakeBulkBatch(isFinalDrain);
             pending = _unreportedBulkOutcomes.Keys.Concat(_inFlight).Distinct().ToArray();
         }
 
@@ -1809,14 +1866,12 @@ public partial class Sink(
         return failures;
     }
 
-    BulkBatch? TakeBulkBatch()
+    BulkBatch? TakeBulkBatch(bool isFinalDrain = false)
     {
         lock (_bulkLock)
         {
-            if (_bulkOperations.Count == 0)
-            {
-                return null;
-            }
+            if (_replayEndOwnsBulkQueue && !isFinalDrain) return null;
+            if (_bulkOperations.Count == 0) return null;
 
             // Only the marks that exist now can belong to operations in this snapshot; a mark added afterwards
             // belongs to a delete still queued and must survive the flush.

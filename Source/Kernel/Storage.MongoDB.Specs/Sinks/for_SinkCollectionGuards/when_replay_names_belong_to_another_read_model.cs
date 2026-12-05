@@ -28,6 +28,15 @@ public class when_replay_names_belong_to_another_read_model : Specification
         Catch.Exception(() => Check(primary, other)).ShouldBeNull();
 
     static void Check(string primary, string other) => SinkCollectionGuards.ThrowIfReplayNamesBelongToAnotherReadModel(SinkCollectionNames.For(primary), "model", [
-        new ReadModelDefinition("other", other, "Other", ReadModelOwner.Client, ReadModelSource.Code, ReadModelObserverType.NotSet,
-            ReadModelObserverIdentifier.Unspecified, SinkDefinition.None, new Dictionary<ReadModelGeneration, JsonSchema>(), [])]);
+        new ReadModelDefinition(
+            "other",
+            other,
+            "Other",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
+            ReadModelObserverType.NotSet,
+            ReadModelObserverIdentifier.Unspecified,
+            SinkDefinition.None,
+            new Dictionary<ReadModelGeneration, JsonSchema>(),
+            [])]);
 }

@@ -13,8 +13,17 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_SinkCollections;
 
 public class when_replay_names_belong_to_another_read_model : Specification
 {
-    static readonly ReadModelDefinition _definition = new("orders", "orders", "Orders", ReadModelOwner.Client, ReadModelSource.Code,
-        ReadModelObserverType.NotSet, ReadModelObserverIdentifier.Unspecified, SinkDefinition.None, new Dictionary<ReadModelGeneration, JsonSchema>(), []);
+    static readonly ReadModelDefinition _definition = new(
+        "orders",
+        "orders",
+        "Orders",
+        ReadModelOwner.Client,
+        ReadModelSource.Code,
+        ReadModelObserverType.NotSet,
+        ReadModelObserverIdentifier.Unspecified,
+        SinkDefinition.None,
+        new Dictionary<ReadModelGeneration, JsonSchema>(),
+        []);
 
     [Theory]
     [InlineData("begin", "replay-orders", false)]
@@ -29,7 +38,7 @@ public class when_replay_names_belong_to_another_read_model : Specification
         var storage = Substitute.For<IStorage>();
         var definitions = storage.GetEventStore("application").ReadModels;
         definitions.GetAll().Returns([_definition]);
-        using var services = new ServiceCollection().AddSingleton(storage).BuildServiceProvider();
+        await using var services = new ServiceCollection().AddSingleton(storage).BuildServiceProvider();
         var collections = new SinkCollections(_definition, database, registeredReadModels: new RegisteredReadModels(services, "application"));
         var context = new ReplayContext(new(_definition.Identifier, ReadModelGeneration.First), _definition.ContainerName, "orders-revert", DateTimeOffset.UnixEpoch);
         await collections.ResumeReplay(context);
@@ -46,7 +55,10 @@ public class when_replay_names_belong_to_another_read_model : Specification
             _ => collections.EndReplay(context)
         });
 
-        if (unavailable) error.ShouldBeSameAs(failure);
+        if (unavailable)
+        {
+            error.ShouldEqual(failure);
+        }
         else
         {
             error.ShouldBeOfExactType<SinkCollectionOperationRefused>();

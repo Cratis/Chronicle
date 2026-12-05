@@ -43,7 +43,11 @@ public class ReadModelsManager(
     /// <inheritdoc/>
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        if (_logger.IsEnabled(LogLevel.Warning)) ReportExisting(ReplayContainerCollisions.FindExisting(State.ReadModels));
+        if (_logger.IsEnabled(LogLevel.Warning))
+        {
+            ReportExisting(ReplayContainerCollisions.FindExisting(State.ReadModels));
+        }
+
         return base.OnActivateAsync(cancellationToken);
     }
 
@@ -67,8 +71,6 @@ public class ReadModelsManager(
         definition.Sink.EnsureReadModelSupported();
         definition = WithResolvedSink(definition);
         EnsureSinglePublisher([definition]);
-        if (!State.ReadModels.Any(_ => _.Identifier == definition.Identifier)) throw new ReadModelNotFound(definition.Identifier);
-        definition.ContainerName.EnsureValid(definition.Identifier);
         ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced([definition], State.ReadModels, allowContainerChange: true));
         await ApplyDefinitions([definition]);
     }

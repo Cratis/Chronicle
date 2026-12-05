@@ -74,7 +74,7 @@ public class SinkCollections(
     /// <inheritdoc/>
     public async Task BeginReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
-        await EnsureReplayNamesAreOwned();
+        await AdmitReplay();
         _isReplaying = true;
 
         // A promotion that was cut short between claiming the replay collection and renaming it into
@@ -90,27 +90,15 @@ public class SinkCollections(
     /// <inheritdoc/>
     public async Task ResumeReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
-        await EnsureReplayNamesAreOwned();
+        await AdmitReplay();
         _isReplaying = true;
     }
 
     /// <inheritdoc/>
     public async Task EndReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
-        // Ending a replay is sent to every silo, and every silo holds its own sink for the read model.
-        // Whatever happens to the swap, this sink must stop writing to the replay collection: a sink left
-        // in replay mode keeps sending every live change to a collection nothing reads, with no error to
-        // show for it (#4296).
-        try
-        {
-            await EnsureReplayNamesAreOwned();
-            SinkProvenanceNames.EnsureNotReserved(context.RevertContainerName.Value);
-            await PromoteReplayCollection(context);
-        }
-        finally
-        {
-            _isReplaying = false;
-        }
+        await AdmitReplay();
+        await PromoteValidatedReplay(context);
     }
 
     /// <inheritdoc/>
@@ -140,6 +128,49 @@ public class SinkCollections(
     {
         SinkProvenanceNames.EnsureNotReserved(collectionName);
         return database.GetCollection<BsonDocument>(collectionName);
+    }
+
+    /// <summary>
+    /// Promotes the replay after its collection ownership has been checked for this transition.
+    /// </summary>
+    /// <param name="context">The context for the replay.</param>
+    /// <returns>A task that completes when promotion ends.</returns>
+    internal async Task PromoteValidatedReplay(Chronicle.Storage.ReadModels.ReplayContext context)
+    {
+        // Ending a replay is sent to every silo, and every silo holds its own sink for the read model.
+        // Whatever happens to the swap, this sink must stop writing to the replay collection: a sink left
+        // in replay mode keeps sending every live change to a collection nothing reads, with no error to
+        // show for it (#4296).
+        try
+        {
+            SinkProvenanceNames.EnsureNotReserved(context.RevertContainerName.Value);
+            await PromoteReplayCollection(context);
+        }
+        finally
+        {
+            _isReplaying = false;
+        }
+    }
+
+    /// <summary>
+    /// Refuses a replay if its shadow or promotion name is already owned by another read model.
+    /// </summary>
+    /// <returns>A task that completes when ownership has been checked.</returns>
+    internal async Task EnsureReplayNamesAreOwned()
+    {
+        if (registeredReadModels is null) return;
+
+        // Exactly one definitions read per transition, never on the write path.
+        var registered = await registeredReadModels.GetAll();
+        try
+        {
+            SinkCollectionGuards.ThrowIfReplayNamesBelongToAnotherReadModel(_names, readModel.Identifier, registered);
+        }
+        catch (SinkCollectionOperationRefused exception)
+        {
+            _logger.SinkCollectionOperationRefused(exception.Operation, exception.Collection, readModel.Identifier, exception);
+            throw;
+        }
     }
 
     static SinkCollectionNames RegisterCollectionRoles(ReadModelDefinition definition, IMongoDatabase database)
@@ -228,19 +259,15 @@ public class SinkCollections(
         await database.RenameCollectionAsync(source, target);
     }
 
-    async Task EnsureReplayNamesAreOwned()
+    async Task AdmitReplay()
     {
-        if (registeredReadModels is null) return;
-
         try
         {
-            // Exactly one definitions read per transition, never on the write path.
-            var registered = await registeredReadModels.GetAll();
-            Guard(SinkCollectionOperation.Replay, _names.Replay, () => SinkCollectionGuards.ThrowIfReplayNamesBelongToAnotherReadModel(_names, readModel.Identifier, registered));
+            await EnsureReplayNamesAreOwned();
         }
         catch
         {
-            _isReplaying = false;
+            AbandonReplay();
             throw;
         }
     }

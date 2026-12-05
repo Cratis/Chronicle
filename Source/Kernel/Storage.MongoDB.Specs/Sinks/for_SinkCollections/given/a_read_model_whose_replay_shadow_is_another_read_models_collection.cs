@@ -29,8 +29,17 @@ public abstract class a_read_model_whose_replay_shadow_is_another_read_models_co
     {
         _client = new MongoClient(fixture.ConnectionString);
         _database = _client.GetDatabase(_databaseName);
-        var orders = new ReadModelDefinition("orders", Primary, "Orders", ReadModelOwner.Client, ReadModelSource.Code, ReadModelObserverType.Projection,
-            ReadModelObserverIdentifier.Unspecified, SinkDefinition.None, new Dictionary<ReadModelGeneration, JsonSchema>(), []);
+        var orders = new ReadModelDefinition(
+            "orders",
+            Primary,
+            "Orders",
+            ReadModelOwner.Client,
+            ReadModelSource.Code,
+            ReadModelObserverType.Projection,
+            ReadModelObserverIdentifier.Unspecified,
+            SinkDefinition.None,
+            new Dictionary<ReadModelGeneration, JsonSchema>(),
+            []);
         var victim = orders with { Identifier = "victim", ContainerName = Victim };
         var registered = Substitute.For<IRegisteredReadModels>();
         registered.GetAll().Returns([orders, victim]);

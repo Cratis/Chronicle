@@ -6,8 +6,18 @@ using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.ReadModels;
 
+/// <summary>
+/// Validates ownership of derived replay container names against registered read models.
+/// </summary>
 internal static class ReplayContainerCollisions
 {
+    /// <summary>
+    /// Refuses newly introduced overlaps and reports existing overlaps involving the incoming definitions.
+    /// </summary>
+    /// <param name="incoming">The definitions being registered or updated.</param>
+    /// <param name="registered">The definitions in manager state.</param>
+    /// <param name="allowContainerChange">Whether this is an explicit update of a registered definition.</param>
+    /// <returns>The existing overlaps to report.</returns>
     internal static IReadOnlyList<(ReadModelDefinition ReadModel, ReadModelDefinition Other, string Collection)> EnsureNoneIntroduced(
         IEnumerable<ReadModelDefinition> incoming,
         IEnumerable<ReadModelDefinition> registered,
@@ -36,6 +46,11 @@ internal static class ReplayContainerCollisions
         return ExistingFor(overlay.Values, names, requested).ToArray();
     }
 
+    /// <summary>
+    /// Finds already registered definitions with overlapping replay containers.
+    /// </summary>
+    /// <param name="registered">The definitions in manager state.</param>
+    /// <returns>The existing overlaps to report.</returns>
     internal static IEnumerable<(ReadModelDefinition ReadModel, ReadModelDefinition Other, string Collection)> FindExisting(IEnumerable<ReadModelDefinition> registered)
     {
         var names = new NameIndex();
@@ -59,10 +74,24 @@ internal static class ReplayContainerCollisions
         {
             var identifier = definition.Identifier;
             var previous = overlay.TryGetValue(identifier, out var earlier) ? earlier.ContainerName : storedContainers.GetValueOrDefault(identifier);
-            if (!allowContainerChange) EnsureUnchangedContainer(definition, previous);
+            if (allowContainerChange)
+            {
+                EnsureCanUpdate(definition, previous);
+            }
+            else
+            {
+                EnsureUnchangedContainer(definition, previous);
+            }
+
             overlay[identifier] = definition;
         }
         return overlay;
+    }
+
+    static void EnsureCanUpdate(ReadModelDefinition definition, ReadModelContainerName? previous)
+    {
+        if (previous is null) throw new ReadModelNotFound(definition.Identifier);
+        definition.ContainerName.EnsureValid(definition.Identifier);
     }
 
     static void EnsureCanIntroduce(ReadModelDefinition definition, NameIndex names)
@@ -110,8 +139,9 @@ internal static class ReplayContainerCollisions
 
     sealed class NameIndex
     {
-        // Group by live container within each name so any number of models sharing the same
-        // container can be skipped in constant time. Only actual overlaps are enumerated.
+        /// <summary>
+        /// Groups by live container within each name, so models sharing a container can be skipped in constant time.
+        /// </summary>
         readonly Dictionary<string, Dictionary<string, List<ReadModelDefinition>>> _owners = new(StringComparer.OrdinalIgnoreCase);
 
         internal void Add(ReadModelDefinition definition)
@@ -142,11 +172,11 @@ internal static class ReplayContainerCollisions
             }
         }
 
+        static string[] NamesFor(string container) => [container, ReplayContainerNames.ReplayFor(container), ReplayContainerNames.PromotingFor(container)];
+
         IEnumerable<ReadModelDefinition> OtherOwners(string name, string container) =>
             _owners.TryGetValue(name, out var containers)
                 ? containers.Where(entry => !StringComparer.OrdinalIgnoreCase.Equals(entry.Key, container)).SelectMany(entry => entry.Value)
                 : [];
-
-        static string[] NamesFor(string container) => [container, ReplayContainerNames.ReplayFor(container), ReplayContainerNames.PromotingFor(container)];
     }
 }

@@ -1,11 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging;
 using Orleans.TestKit;
@@ -17,14 +18,17 @@ public class and_a_replay_collision_was_already_registered : Specification
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task should_warn_once_for_the_pair_without_reading_storage(bool register)
+    public async Task should_warn_once_for_the_pair_without_an_extra_storage_read(bool register)
     {
         var silo = new TestKitSilo();
-        var logger = Substitute.For<ILogger<ReadModelsManager>>();
-        logger.IsEnabled(LogLevel.Warning).Returns(true);
-        silo.AddService(logger);
+        var logger = new StructuredWarningCapture<ReadModelsManager>();
+        silo.AddService<ILogger<ReadModelsManager>>(logger);
         silo.AddService(Substitute.For<IProjectionPipelineManager>());
         var storage = Substitute.For<IStorage>();
+        var eventStore = Substitute.For<IEventStoreStorage>();
+        var storedDefinitions = Substitute.For<IReadModelDefinitionsStorage>();
+        storage.GetEventStore("application").Returns(eventStore);
+        eventStore.ReadModels.Returns(storedDefinitions);
         silo.AddService(storage);
         silo.AddService(Substitute.For<IReadModelSinkProvenance>());
         silo.AddService<ISinkConfigurations>(DefaultSinkConfigurations.Instance);
@@ -44,11 +48,11 @@ public class and_a_replay_collision_was_already_registered : Specification
         if (register) await manager.Register([orders, victim]);
         else await manager.OnActivateAsync(CancellationToken.None);
 
-        var warnings = logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log) && call.GetArguments()[0] is LogLevel.Warning).ToArray();
-        warnings.Length.ShouldEqual(1);
-        var state = (IEnumerable<KeyValuePair<string, object?>>)warnings[0].GetArguments()[2]!;
-        state.Single(pair => pair.Key == "EventStore").Value.ShouldEqual("application");
-        state.Single(pair => pair.Key == "Collection").Value.ShouldEqual("replay-orders");
-        storage.ReceivedCalls().ShouldBeEmpty();
+        logger.Warnings.Count.ShouldEqual(1);
+        logger.Warnings[0].Fields["EventStore"].ShouldEqual("application");
+        logger.Warnings[0].Fields["Collection"].ShouldEqual("replay-orders");
+        storage.ReceivedCalls().Count().ShouldEqual(register ? 1 : 0); // Registration already reads for provenance.
+        storedDefinitions.ReceivedCalls().Count().ShouldEqual(register ? 2 : 0);
+        await storedDefinitions.DidNotReceive().GetAll();
     }
 }
