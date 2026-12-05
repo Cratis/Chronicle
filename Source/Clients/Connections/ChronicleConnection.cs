@@ -940,8 +940,37 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
 
         channel.Dispose();
-        _cancellationToken.ThrowIfCancellationRequested();
-        throw new ObjectDisposedException(nameof(ChronicleConnection));
+        throw AttemptEnded();
+    }
+
+    /// <summary>
+    /// Checks that an attempt still owns the connection. Call under <see cref="_attemptGate"/>.
+    /// </summary>
+    /// <param name="gate">The connect lock generation of the attempt.</param>
+    /// <param name="channel">The channel the attempt opened.</param>
+    /// <returns>True if the connection is not stopping, the attempt was not replaced and its channel is still current.</returns>
+    bool OwnsAttempt(ConnectGate gate, GrpcChannel channel) =>
+        !_stopping && ReferenceEquals(gate, _connectGate) && ReferenceEquals(_channel, channel);
+
+    /// <summary>
+    /// Creates the failure for an attempt that no longer owns the connection.
+    /// </summary>
+    /// <returns>The exception to throw.</returns>
+    /// <remarks>
+    /// Only stopping ends the caller: disposal or cancellation is what the watchdog exits on. An attempt that was
+    /// replaced reports a timeout, which the watchdog retries; otherwise a watchdog running a retired attempt would
+    /// stop, and if the replacement found it still running, later drops would go unmonitored.
+    /// </remarks>
+    Exception AttemptEnded()
+    {
+        if (_cancellationToken.IsCancellationRequested)
+        {
+            return new OperationCanceledException(_cancellationToken);
+        }
+
+        return _stopping
+            ? new ObjectDisposedException(nameof(ChronicleConnection))
+            : new ConnectionTimedOut(DescribeCurrentEndpoint(), _connectTimeout);
     }
 
     /// <summary>
@@ -1023,8 +1052,19 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
         }
 
-        _services = CreateServices(callInvoker, clientFactory);
-        _servicesMatchCurrentChannel = true;
+        // Published only while the attempt still owns the connection: a replaced attempt must not swap a healthy
+        // replacement's services for proxies on its own, disposed channel - with keep-alive skipped nothing checks later.
+        var services = CreateServices(callInvoker, clientFactory);
+        lock (_attemptGate)
+        {
+            if (!OwnsAttempt(gate, channel))
+            {
+                throw AttemptEnded();
+            }
+
+            _services = services;
+            _servicesMatchCurrentChannel = true;
+        }
 
         if (_skipKeepAlive)
         {
@@ -1036,7 +1076,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
         // Token acquisition, the compatibility check and the handshake share the endpoint budget.
         var remaining = budget - _timeProvider.GetElapsedTime(attemptStarted);
-        return await AwaitHandshake(address, channel, callInvoker, clientFactory, remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+        return await AwaitHandshake(address, gate, channel, callInvoker, clientFactory, remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
     }
 
     /// <summary>
@@ -1126,15 +1166,18 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         };
     }
 
-    async Task<bool> AwaitHandshake(ChronicleServerAddress address, GrpcChannel channel, CallInvoker callInvoker, InProcessAwareGrpcClientProxiesClientFactory clientFactory, TimeSpan budget)
+    async Task<bool> AwaitHandshake(ChronicleServerAddress address, ConnectGate gate, GrpcChannel channel, CallInvoker callInvoker, InProcessAwareGrpcClientProxiesClientFactory clientFactory, TimeSpan budget)
     {
         _attemptPhase = "awaiting the handshake";
         var service = CreateConnectionService(address, callInvoker, clientFactory);
         var handshake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_attemptGate)
         {
-            _cancellationToken.ThrowIfCancellationRequested();
-            ObjectDisposedException.ThrowIf(!ReferenceEquals(_channel, channel), this);
+            if (!OwnsAttempt(gate, channel))
+            {
+                throw AttemptEnded();
+            }
+
             _connectTcs = handshake;
             _watchDog.NotifyKeepAlive();
         }
@@ -1160,16 +1203,13 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
         catch (Exception ex) when (ex is TimeoutException or ConnectionUnavailable or RpcException)
         {
-            lock (_attemptGate)
+            var owned = RetireFailedHandshake(handshake, gate, channel);
+            _logger.EndpointHandshakeFailed(DescribeEndpoint(address), ex is RpcException rpc ? rpc.StatusCode.ToString() : ex.Message);
+            if (owned)
             {
-                if (ReferenceEquals(_connectTcs, handshake))
-                {
-                    RetireKeepAlive();
-                }
+                RefreshTokenAfterRefusal(address, ex);
             }
 
-            _logger.EndpointHandshakeFailed(DescribeEndpoint(address), ex is RpcException rpc ? rpc.StatusCode.ToString() : ex.Message);
-            PrepareForNextHandshake(address, ex);
             return false;
         }
 
@@ -1198,25 +1238,51 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     }
 
     /// <summary>
-    /// Leaves nothing from a failed handshake for the next one to trip over.
+    /// Retires a failed handshake and leaves a fresh connection identifier for the next one, if the attempt still owns the connection.
+    /// </summary>
+    /// <param name="handshake">The handshake that failed.</param>
+    /// <param name="gate">The connect lock generation of the attempt.</param>
+    /// <param name="channel">The channel the attempt opened.</param>
+    /// <returns>True if the attempt still owned the connection; false if it was replaced or the connection is stopping.</returns>
+    /// <remarks>
+    /// A kernel can keep the identifier of a connection whose handshake never completed, and refuse it on the next
+    /// attempt as belonging to someone else; a new identifier cannot collide with it (#6550). The ownership check and
+    /// the renewal are one step under the attempt gate: an attempt that resumes after it was replaced would otherwise
+    /// renew the identifier the replacement has already sent, and everything registered afterwards would carry an
+    /// identifier the kernel never saw.
+    /// </remarks>
+    bool RetireFailedHandshake(TaskCompletionSource handshake, ConnectGate gate, GrpcChannel channel)
+    {
+        lock (_attemptGate)
+        {
+            if (!ReferenceEquals(_connectTcs, handshake) || !OwnsAttempt(gate, channel))
+            {
+                return false;
+            }
+
+            RetireKeepAlive();
+            if (!Lifecycle.IsConnected)
+            {
+                Lifecycle.RenewConnectionId();
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the token when the kernel refused the credentials of a handshake.
     /// </summary>
     /// <param name="address">The server that did not complete the handshake.</param>
     /// <param name="error">Why it did not.</param>
     /// <remarks>
-    /// A kernel can keep the identifier of a connection whose handshake never completed, and refuse it on the next
-    /// attempt as belonging to someone else; a new identifier cannot collide with it. A refusal of the credentials
-    /// is not fixed by asking again with the same token, and the keep-alive stream is not retried by the
-    /// authentication interceptor, so the token is refreshed. The refresh runs in the background, at most one at a
-    /// time: the next server is tried at once rather than after a slow token endpoint has spent the connect budget,
-    /// and a failed refresh is only logged - the next attempt reports whatever the kernel says then (#6550).
+    /// A refusal of the credentials is not fixed by asking again with the same token, and the keep-alive stream is not
+    /// retried by the authentication interceptor, so the token is refreshed. The refresh runs in the background, at most
+    /// one at a time: the next server is tried at once rather than after a slow token endpoint has spent the connect
+    /// budget, and a failed refresh is only logged - the next attempt reports whatever the kernel says then (#6550).
     /// </remarks>
-    void PrepareForNextHandshake(ChronicleServerAddress address, Exception error)
+    void RefreshTokenAfterRefusal(ChronicleServerAddress address, Exception error)
     {
-        if (!Lifecycle.IsConnected)
-        {
-            Lifecycle.RenewConnectionId();
-        }
-
         if (error is not RpcException { StatusCode: StatusCode.Unauthenticated or StatusCode.PermissionDenied } refused)
         {
             return;
