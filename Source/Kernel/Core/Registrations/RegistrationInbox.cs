@@ -12,6 +12,7 @@ using Cratis.Chronicle.Storage.Registrations;
 using Cratis.Chronicle.Supervision;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MetricKind = Cratis.Chronicle.Registrations.Telemetry.RegistrationKind;
 
 namespace Cratis.Chronicle.Registrations;
 
@@ -25,6 +26,7 @@ namespace Cratis.Chronicle.Registrations;
 /// <param name="timeProvider">The <see cref="TimeProvider"/>. Defaults to the system clock.</param>
 /// <param name="supervisor">The optional <see cref="ISiloSupervisor"/> that resumes unapplied registrations on a schedule.</param>
 /// <param name="backlog">The optional <see cref="IRegistrationBacklog"/> that publishes how many registrations wait, and for how long.</param>
+/// <param name="telemetry">The optional registration metrics recorder.</param>
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "No wait handle is used; the source is only cancelled on deactivation.")]
 public class RegistrationInbox(
     IStorage storage,
@@ -33,7 +35,8 @@ public class RegistrationInbox(
     ILogger<RegistrationInbox> logger,
     TimeProvider? timeProvider = null,
     ISiloSupervisor? supervisor = null,
-    IRegistrationBacklog? backlog = null) : Grain, IRegistrationInbox
+    IRegistrationBacklog? backlog = null,
+    IRegistrationTelemetry? telemetry = null) : Grain, IRegistrationInbox
 {
     static readonly TimeSpan _resumeInterval = TimeSpan.FromSeconds(30);
 
@@ -226,7 +229,11 @@ public class RegistrationInbox(
             ProjectionOwner? fullSetOwner = intent.FullSetOwner is { } owner ? (ProjectionOwner)owner : null;
             var registrant = string.IsNullOrEmpty(intent.Registrant) ? null : intent.Registrant;
             var manager = GrainFactory.GetGrain<IProjectionsManager>(_eventStore.Value);
-            await SharedProjectionRegistration.Register(manager, intent.Hash, definitions, fullSetOwner, registrant, intent.Version).WaitAsync(cancellationToken);
+            using (RegistrationRoute.Enter(RegistrationRoute.Origin.Deferred, MetricKind.Projections))
+            {
+                await SharedProjectionRegistration.Register(manager, intent.Hash, definitions, fullSetOwner, registrant, intent.Version).WaitAsync(cancellationToken);
+            }
+
             await Record(intent with { State = RegistrationIntentState.Applied, Payload = ReadOnlyMemory<byte>.Empty, Failure = null, UpdatedAt = _clock.GetUtcNow() });
             logger.Applied(_eventStore, intent.Kind, intent.Revision, intent.Registrant);
         }
@@ -296,6 +303,12 @@ public class RegistrationInbox(
         catch (Exception exception)
         {
             logger.RecordingOutcomeFailed(exception, _eventStore, outcome.Revision);
+            return;
+        }
+
+        if (outcome.State != RegistrationIntentState.Pending && _intents[slot].Revision == outcome.Revision)
+        {
+            telemetry?.DeferredCompletion(MetricKind.Projections, outcome.State == RegistrationIntentState.Applied);
         }
     }
 }
