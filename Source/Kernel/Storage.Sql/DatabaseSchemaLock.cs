@@ -164,7 +164,8 @@ internal static class DatabaseSchemaLock
                 await identity.Prepare(connection);
             }
 
-            await SqlConnectionOpenRetry.Open(connection.OpenAsync, cancellationToken: cancellationToken);
+            // The lock is taken right after provisioning, when a just-created database may still be coming online.
+            await SqlConnectionOpenRetry.Open(connection.OpenAsync, SqlConnectionOpenRetry.ProvisionedDatabaseGrace, cancellationToken: cancellationToken);
             return connection;
         }
         catch

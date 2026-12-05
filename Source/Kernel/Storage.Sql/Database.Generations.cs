@@ -25,40 +25,12 @@ namespace Cratis.Chronicle.Storage.Sql;
 public partial class Database
 {
     /// <inheritdoc/>
-    public async Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloors()
-    {
-        var result = new Dictionary<EventStoreName, GenerationFloor>();
-        foreach (var pair in await GenerationStoreTargets())
-        {
-            var target = pair.Value;
-
-            // Disposed by the await using declaration; the analyzer does not track it through the async probe.
-#pragma warning disable CA2000
-            await using var probe = new EventStoreDbContext(ReadOptions<EventStoreDbContext>(target));
-#pragma warning restore CA2000
-            if (!await probe.GetService<IRelationalDatabaseCreator>().ExistsAsync())
-            {
-                continue;
-            }
-
-            // DbContext ownership transfers to DbContextScope, which disposes it.
-#pragma warning disable CA2000
-            var floorStorage = new EventStores.Generations.GenerationFloorStorage(() => Task.FromResult(new DbContextScope<EventStoreDbContext>(new(ReadOptions<EventStoreDbContext>(target)), static () => { })));
-#pragma warning restore CA2000
-            try
-            {
-                if (await floorStorage.Get() is { } floor)
-                {
-                    result.Add(pair.Key, floor);
-                }
-            }
-            catch (Exception error) when (MissingGenerationTable(error))
-            {
-                // A legacy database without the floor table imposes no generation requirement.
-            }
-        }
-        return result;
-    }
+    /// <remarks>
+    /// Runs during startup admission, before any retrying context exists. The whole read is retried on transient failures,
+    /// because the read contexts only retry what EF Core classifies as transient, which excludes SQL Server timeouts.
+    /// </remarks>
+    public Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloors() =>
+        SqlConnectionOpenRetry.Read(_ => ReadGenerationFloorsOnce());
 
     /// <summary>
     /// Builds read-only options for generation floor discovery, including the configured authentication provider.
@@ -104,6 +76,41 @@ public partial class Database
         SqliteException sqlite => sqlite.SqliteErrorCode == 1 && sqlite.Message.Contains("no such table", StringComparison.Ordinal),
         _ => false
     };
+
+    async Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloorsOnce()
+    {
+        var result = new Dictionary<EventStoreName, GenerationFloor>();
+        foreach (var pair in await GenerationStoreTargets())
+        {
+            var target = pair.Value;
+
+            // Disposed by the await using declaration; the analyzer does not track it through the async probe.
+#pragma warning disable CA2000
+            await using var probe = new EventStoreDbContext(ReadOptions<EventStoreDbContext>(target));
+#pragma warning restore CA2000
+            if (!await probe.GetService<IRelationalDatabaseCreator>().ExistsAsync())
+            {
+                continue;
+            }
+
+            // DbContext ownership transfers to DbContextScope, which disposes it.
+#pragma warning disable CA2000
+            var floorStorage = new EventStores.Generations.GenerationFloorStorage(() => Task.FromResult(new DbContextScope<EventStoreDbContext>(new(ReadOptions<EventStoreDbContext>(target)), static () => { })));
+#pragma warning restore CA2000
+            try
+            {
+                if (await floorStorage.Get() is { } floor)
+                {
+                    result.Add(pair.Key, floor);
+                }
+            }
+            catch (Exception error) when (MissingGenerationTable(error))
+            {
+                // A legacy database without the floor table imposes no generation requirement.
+            }
+        }
+        return result;
+    }
 
     async Task<Dictionary<EventStoreName, SqlTarget>> GenerationStoreTargets()
     {
