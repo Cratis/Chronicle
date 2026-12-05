@@ -864,9 +864,18 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             var address = await TakeNextCandidate(untried);
             var remaining = budget - (_timeProvider.GetUtcNow() - started);
             var attemptBudget = untried.Count == 0 ? remaining : TimeSpan.FromTicks(Math.Min(EndpointHandshakeTimeout.Ticks, remaining.Ticks));
-            if (await TryConnectTo(address, attemptBudget, gate))
+            try
             {
-                return true;
+                if (await TryConnectTo(address, attemptBudget, gate))
+                {
+                    return true;
+                }
+            }
+            catch (ObjectDisposedException) when (WasSuperseded(gate))
+            {
+                // The replacement disposed this attempt's channel before the attempt saw it was replaced, so gRPC
+                // reported the disposal first. Report the replacement as a timeout, which the watchdog retries.
+                throw AttemptEnded();
             }
 
             if (untried.Count == 0 || _timeProvider.GetUtcNow() - started >= budget)
@@ -951,6 +960,19 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <returns>True if the connection is not stopping, the attempt was not replaced and its channel is still current.</returns>
     bool OwnsAttempt(ConnectGate gate, GrpcChannel channel) =>
         !_stopping && ReferenceEquals(gate, _connectGate) && ReferenceEquals(_channel, channel);
+
+    /// <summary>
+    /// Checks whether an attempt's connect lock generation was replaced while the connection keeps running.
+    /// </summary>
+    /// <param name="gate">The connect lock generation of the attempt.</param>
+    /// <returns>True if the attempt was replaced rather than ended by stopping or cancellation.</returns>
+    bool WasSuperseded(ConnectGate gate)
+    {
+        lock (_attemptGate)
+        {
+            return !_stopping && !_cancellationToken.IsCancellationRequested && !ReferenceEquals(gate, _connectGate);
+        }
+    }
 
     /// <summary>
     /// Creates the failure for an attempt that no longer owns the connection.
@@ -1173,6 +1195,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         var handshake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_attemptGate)
         {
+            _cancellationToken.ThrowIfCancellationRequested();
             if (!OwnsAttempt(gate, channel))
             {
                 throw AttemptEnded();
