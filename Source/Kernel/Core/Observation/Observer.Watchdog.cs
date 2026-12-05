@@ -63,6 +63,7 @@ public partial class Observer
     {
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         KeepWhileOwed();
+        await SettleStaleRecord();
         if (ReleaseWhenIdle()) return;
         if (!_observerExists || _removed || IsRetired)
         {

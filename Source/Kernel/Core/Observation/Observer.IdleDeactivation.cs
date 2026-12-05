@@ -64,7 +64,8 @@ public partial class Observer
         !_startAtTailWhenSubscribed &&
         !_partitionRecoveryTurnScheduled &&
         !_recoveryOfAllFailedPartitionsRequested &&
-        !_retryJobSweepRequested;
+        !_retryJobSweepRequested &&
+        _staleRecord is null;
 
     /// <summary>
     /// Gets whether nothing about the observer's alerts is waiting: no report pending or running, and no reminder left
