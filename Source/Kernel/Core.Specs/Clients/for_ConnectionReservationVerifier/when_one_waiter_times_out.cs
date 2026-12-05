@@ -14,7 +14,7 @@ public class when_one_waiter_times_out : given.a_reservation_check
     async Task Because()
     {
         var waiterClock = new RegistrationClock();
-        var timed = Verify(Id, Alice, _waiterTimeout, waiterClock).AsTask();
+        var timed = VerifyOnClock(Id, Alice, _waiterTimeout, waiterClock).AsTask();
         var other = Verify(Id, Alice).AsTask();
         await waiterClock.Created.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System);
         waiterClock.Expire();

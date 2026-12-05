@@ -34,8 +34,13 @@ public class a_reservation_check : Specification
     protected ValueTask<ConnectionAccessOutcome> Verify(
         string connectionId,
         ConnectionOwner owner,
-        TimeSpan? timeout = null,
-        TimeProvider? timeProvider = null,
         CancellationToken cancellationToken = default) =>
-        _ownership.Verify(_factory, _verifier, connectionId, owner, timeout ?? TimeSpan.FromSeconds(5), timeProvider, cancellationToken);
+        _ownership.Verify(_factory, _verifier, connectionId, owner, TimeSpan.FromSeconds(5), TimeProvider.System, cancellationToken);
+
+    protected ValueTask<ConnectionAccessOutcome> VerifyOnClock(
+        string connectionId,
+        ConnectionOwner owner,
+        TimeSpan timeout,
+        TimeProvider waiterClock) =>
+        _ownership.Verify(_factory, _verifier, connectionId, owner, timeout, waiterClock, CancellationToken.None);
 }
