@@ -95,6 +95,22 @@ internal sealed class ReadModels(
 
         var readModelsManager = grainFactory.GetReadModelsManager(request.EventStore);
         var readModelDefinitions = request.ReadModels.Select(definition => definition.ToChronicle(request.Owner, request.Source)).ToArray();
+        var unchanged = false;
+        try
+        {
+            unchanged = await readModelsManager.IsUnchanged(readModelDefinitions);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The check is optional, including when an older silo does not support it.
+        }
+
+        if (unchanged)
+        {
+            telemetry?.Outcome(RegistrationKind.ReadModels, KernelRegistrationOutcome.Unchanged);
+            return;
+        }
+
         try
         {
             using var route = RegistrationRoute.Enter(RegistrationRoute.Origin.Client, RegistrationKind.ReadModels);
@@ -124,6 +140,22 @@ internal sealed class ReadModels(
 
         var readModelsManager = grainFactory.GetReadModelsManager(request.EventStore);
         var readModelDefinition = request.ReadModel.ToChronicle(request.Owner, request.Source);
+        var unchanged = false;
+        try
+        {
+            unchanged = await readModelsManager.IsUnchanged([readModelDefinition]);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The check is optional, including when an older silo does not support it.
+        }
+
+        if (unchanged)
+        {
+            telemetry?.Outcome(RegistrationKind.ReadModels, KernelRegistrationOutcome.Unchanged);
+            return;
+        }
+
         try
         {
             using var route = RegistrationRoute.Enter(RegistrationRoute.Origin.Client, RegistrationKind.ReadModels);

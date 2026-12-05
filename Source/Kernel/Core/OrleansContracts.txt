@@ -676,9 +676,10 @@ interface [GrainInterfaceType("Cratis.Chronicle.ReadModels.IReadModelReplayManag
   A169F26E: GetOccurrences() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.ReadModels.ReadModelOccurrence>>
   9A16FF53: Replayed(Cratis.Chronicle.Concepts.Observation.ObserverId, Cratis.Chronicle.Storage.ReadModels.ReplayContext) -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.ReadModels.IReadModelsManager")] Cratis.Chronicle.ReadModels.IReadModelsManager [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.ReadModels.IReadModelsManager")] Cratis.Chronicle.ReadModels.IReadModelsManager [Version(1)]
   0051CADC: Ensure() -> Task
   28FE0484: GetDefinitions() -> Task<System.Collections.Generic.IEnumerable<ReadModelDefinition>>
+  0F99988D: IsUnchanged(System.Collections.Generic.IEnumerable<ReadModelDefinition>) -> Task<bool>
   C133C022: Register(System.Collections.Generic.IEnumerable<ReadModelDefinition>) -> Task
   C54A195D: RegisterSingle(ReadModelDefinition) -> Task
   24A4463F: UpdateDefinition(ReadModelDefinition) -> Task
