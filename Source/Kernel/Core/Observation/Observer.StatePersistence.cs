@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -42,21 +41,6 @@ public partial class Observer
         }
     }
 
-    /// <summary>
-    /// Seals this activation after storage refused its write because a newer activation owns the checkpoint.
-    /// </summary>
-    /// <remarks>
-    /// Sealing marks the activation removed so the final flush on deactivation and any late callback cannot persist the old cursor.
-    /// Ownership recovery does not apply: the key still owns the definition, only the writer was superseded.
-    /// </remarks>
-    void SealSupersededWriter()
-    {
-        logger.StaleCheckpointWriterSealed(_observerId);
-        _removed = true;
-        ReleaseGauge();
-        DeactivateOnIdle();
-    }
-
     bool CanContinueStateWrite() => !_removed && !CannotWriteState();
 
     void PrepareStateWrite()
@@ -91,11 +75,6 @@ public partial class Observer
         {
             await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, base.WriteStateAsync));
         }
-        catch (StaleObserverStateWriter) when (checkpoint.IsCurrent)
-        {
-            SealSupersededWriter();
-            return false;
-        }
         catch (ObserverKeyDoesNotMatchDefinition) when (checkpoint.IsCurrent)
         {
             if (await checkpoint.Await(RelinquishOwnershipIfMoved)) return false;
@@ -112,11 +91,6 @@ public partial class Observer
         try
         {
             await checkpoint.Await(() => ObserverStateWriteMetrics.Write(cause, base.WriteStateAsync));
-        }
-        catch (StaleObserverStateWriter) when (checkpoint.IsCurrent)
-        {
-            SealSupersededWriter();
-            return false;
         }
         catch (ObserverKeyDoesNotMatchDefinition) when (checkpoint.IsCurrent)
         {

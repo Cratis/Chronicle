@@ -75,7 +75,7 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
     }
 
     /// <inheritdoc/>
-    public async Task<bool> Save(Observation.ObserverState state, EventSequenceId owner, ObserverWriterToken? writer = null)
+    public async Task<bool> Save(Observation.ObserverState state, EventSequenceId owner)
     {
         // EF change-tracking rejects a null primary key. Mirror the Get path tolerance: an
         // observer whose grain key decoded to an empty ObserverId has no real identity to
@@ -108,12 +108,6 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
             return await SaveState(scope.DbContext, entity, winner);
         }
     }
-
-    /// <inheritdoc/>
-    /// <remarks>
-    /// Writer fencing is not implemented for SQL: it needs a schema change. The save ignores the token, so a claim never fences.
-    /// </remarks>
-    public Task<ObserverWriterToken> ClaimWriter(ObserverId observerId, EventSequenceId eventSequenceId) => Task.FromResult(ObserverWriterToken.None);
 
     /// <inheritdoc/>
     public async Task ClaimOwnership(ObserverId observerId, EventSequenceId owner)

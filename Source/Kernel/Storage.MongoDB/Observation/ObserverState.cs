@@ -28,12 +28,6 @@ public class ObserverState
     public EventSequenceId? Owner { get; set; }
 
     /// <summary>
-    /// Gets or sets the token of the activation that last claimed the checkpoint, absent on legacy state.
-    /// </summary>
-    [BsonIgnoreIfNull]
-    public Guid? WriterToken { get; set; }
-
-    /// <summary>
     /// Gets or sets the shadow partition claims, absent on legacy state.
     /// </summary>
     [BsonIgnoreIfNull]

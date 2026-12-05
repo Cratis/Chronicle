@@ -83,7 +83,7 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
     /// fields the observer state does not own — such as legacy per-partition counts that are still awaiting
     /// migration on the next load — are left untouched instead of being wiped by a full replace.
     /// </remarks>
-    public async Task<bool> Save(Chronicle.Storage.Observation.ObserverState state, EventSequenceId owner, ObserverWriterToken? writer = null)
+    public async Task<bool> Save(Chronicle.Storage.Observation.ObserverState state, EventSequenceId owner)
     {
         var document = state.ToMongoDB();
         var update = Builders<ObserverState>.Update
@@ -126,16 +126,6 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
 
         var filter = Builders<ObserverState>.Filter.Eq(_ => _.Id, state.Identifier) &
             (Builders<ObserverState>.Filter.Eq(_ => _.Owner, owner) | Builders<ObserverState>.Filter.Eq(_ => _.Owner, null));
-        if (writer is not null && writer != ObserverWriterToken.None)
-        {
-            // Never upsert under a token: a fenced save after the record was deleted must not recreate it.
-            var fenced = await _collection.UpdateOneAsync(
-                filter & Builders<ObserverState>.Filter.Eq(_ => _.WriterToken, (Guid?)writer.Value),
-                update).ConfigureAwait(false);
-            if (fenced.MatchedCount > 0) return true;
-            return await RefuseSupersededWriter(state.Identifier, owner).ConfigureAwait(false);
-        }
-
         try
         {
             var result = await _collection.UpdateOneAsync(filter, update, new UpdateOptions { IsUpsert = true }).ConfigureAwait(false);
@@ -148,17 +138,6 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             var result = await _collection.UpdateOneAsync(filter, update).ConfigureAwait(false);
             return result.MatchedCount > 0;
         }
-    }
-
-    /// <inheritdoc/>
-    public async Task<ObserverWriterToken> ClaimWriter(ObserverId observerId, EventSequenceId eventSequenceId)
-    {
-        var token = ObserverWriterToken.New();
-        var filter = Builders<ObserverState>.Filter.Eq(_ => _.Id, observerId) &
-            (Builders<ObserverState>.Filter.Eq(_ => _.Owner, eventSequenceId) | Builders<ObserverState>.Filter.Eq(_ => _.Owner, null));
-        var result = await _collection.UpdateOneAsync(filter, Builders<ObserverState>.Update.Set(_ => _.WriterToken, (Guid?)token.Value)).ConfigureAwait(false);
-        RecordDirectWrite(result, "writer_claim");
-        return result.IsAcknowledged && result.MatchedCount > 0 ? token : ObserverWriterToken.None;
     }
 
     /// <inheritdoc/>
@@ -301,18 +280,6 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
         {
             // An observation failure must not change the storage result.
         }
-    }
-
-    async Task<bool> RefuseSupersededWriter(ObserverId observerId, EventSequenceId owner)
-    {
-        var stored = await _collection
-            .Find(_ => _.Id == observerId)
-            .Project(_ => new { _.Owner })
-            .FirstOrDefaultAsync().ConfigureAwait(false);
-
-        // Another sequence owning the record is the existing owner mismatch, not a superseded writer.
-        if (stored is not null && stored.Owner is not null && stored.Owner != owner) return false;
-        throw new StaleObserverStateWriter(observerId, owner);
     }
 
     async Task SplitLegacyPerPartitionCounts(ObserverId observerId, IDictionary<string, IDictionary<string, ulong>> legacyCounts)

@@ -286,12 +286,6 @@ Role-based placement is applied by custom Orleans placement directors - one for 
 > [!NOTE]
 > A placement director only sees the role configuration of the silo it runs on. It can keep a grain off the local silo when the local role is disabled, but it does not currently guarantee that a grain is never placed on a *remote* silo whose role is disabled. Role-based isolation is therefore best-effort today - treat the role settings as a scheduling hint rather than a hard cluster-wide guarantee, and run homogeneous nodes (all roles enabled, the default) when every node must accept every grain.
 
-### Observer checkpoint fencing
-
-Observer checkpoint writes are fenced per activation. Each activation of an observer claims a writer token in storage when it first reads its state, and every checkpoint write must carry that token. A write from a superseded activation is refused, and that activation stops and deactivates itself instead of overwriting the newer checkpoint. The fence protects storage even when two activations of the same observer briefly coexist; it does not prevent the duplicate activation. It applies to MongoDB storage; SQL storage does not fence yet.
-
-Kernels before this version do not send the fence, so during a rolling upgrade an older silo can still overwrite a newer activation's checkpoint. Drain the old silos, or stop and start the cluster, to get the guarantee.
-
 ## Deploying a single node
 
 With localhost clustering, including SQL deployments that have not opted into `Sql` clustering, the deployment must run one instance at a time. Stop the old instance before starting the new one. In Azure Container Apps, use single revision mode with no overlap between revisions. In Kubernetes, use the `Recreate` deployment strategy, or a rolling update with `maxSurge: 0`. Where the platform must start the replacement first, enable [standby](#standby-for-start-before-stop-rollouts).

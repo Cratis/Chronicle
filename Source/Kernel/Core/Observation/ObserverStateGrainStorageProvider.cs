@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
@@ -20,11 +19,6 @@ namespace Cratis.Chronicle.Observation;
 public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<ObserverStateGrainStorageProvider> logger) : IGrainStorage
 {
     readonly ObserverStateWriteMetrics? _metrics;
-
-    /// <summary>
-    /// The writer token each activation claimed, keyed by its grain state so a reload within the activation never claims again.
-    /// </summary>
-    readonly ConditionalWeakTable<object, WriterClaim> _writers = new();
 
     /// <summary>Initializes a provider that records snapshot saves.</summary>
     /// <param name="storage">The storage.</param>
@@ -62,13 +56,6 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         var recordExists = IsStoredRecord(storedState);
         actualGrainState.RecordExists = recordExists;
 
-        // Only the first read of an activation claims: a reload must neither fence the activation out nor adopt a newer writer's token.
-        if (!_writers.TryGetValue(grainState, out _))
-        {
-            var token = await observers.ClaimWriter(observerKey.ObserverId, observerKey.EventSequenceId);
-            _writers.AddOrUpdate(grainState, new WriterClaim { Token = token });
-        }
-
         // The observer mutates its partition sets in place, so it must own them - never share them with the storage
         // or with another observer's state.
         actualGrainState.State = storedState with
@@ -90,25 +77,13 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
         var observerKey = ObserverKey.Parse(grainId.Key.ToString()!);
 
         var observers = storage.GetEventStore(observerKey.EventStore).GetNamespace(observerKey.Namespace).Observers;
-        var claim = _writers.GetValue(grainState, _ => new WriterClaim());
-        if (!await observers.Save(actualGrainState.State!, observerKey.EventSequenceId, claim.Token))
+        if (!await observers.Save(actualGrainState.State!, observerKey.EventSequenceId))
         {
             var stored = await observers.Get(observerKey.ObserverId);
             throw new ObserverKeyDoesNotMatchDefinition(observerKey, stored.Owner ?? Concepts.EventSequences.EventSequenceId.Unspecified);
         }
 
-        // The record did not exist when this activation read, so nothing could be claimed; claim now that the first save created it.
-        if (claim.Token == ObserverWriterToken.None)
-        {
-            claim.Token = await observers.ClaimWriter(observerKey.ObserverId, observerKey.EventSequenceId);
-        }
-
         _metrics?.RecordSave();
-    }
-
-    sealed class WriterClaim
-    {
-        public ObserverWriterToken Token { get; set; } = ObserverWriterToken.None;
     }
 
     /// <summary>
