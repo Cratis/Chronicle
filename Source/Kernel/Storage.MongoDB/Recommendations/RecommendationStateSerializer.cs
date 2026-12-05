@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Storage.MongoDB.Serialization;
+using Cratis.Chronicle.Concepts.Observation.Replaying;
 using Cratis.Chronicle.Concepts.Recommendations;
 using Cratis.Chronicle.Recommendations;
 using Cratis.Chronicle.Storage.Recommendations;
@@ -19,6 +20,16 @@ namespace Cratis.Chronicle.Storage.MongoDB.Recommendations;
 [BsonSerializerDisableAutoRegistration]
 public class RecommendationStateSerializer : SerializerBase<RecommendationState>
 {
+    static RecommendationStateSerializer()
+    {
+        // Existing rows use short, scalar discriminators that must be resolvable before the first write.
+        var reasonType = typeof(ReplayCandidateReason);
+        foreach (var subtype in reasonType.Assembly.GetTypes().Where(type => type.IsSubclassOf(reasonType)))
+        {
+            BsonClassMap.LookupClassMap(subtype);
+        }
+    }
+
     /// <inheritdoc/>
     public override void Serialize(BsonSerializationContext context, BsonSerializationArgs args, RecommendationState value)
     {

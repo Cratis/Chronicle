@@ -411,6 +411,8 @@ public partial class Observer(
             throw new ObserverRemovalNotAllowed(_observerKey);
         }
 
+        var namespaceStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace);
+        var recommendations = await namespaceStorage.Recommendations.GetAll();
         if (_observerExists)
         {
             await CommitRetired();
@@ -429,7 +431,6 @@ public partial class Observer(
         try
         {
             await RemoveFailedPartitionReminders();
-            var namespaceStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace);
             await namespaceStorage.FailedPartitions.RemoveAllFor(_observerId);
             await namespaceStorage.ObserverHandledCounts.RemoveAllFor(_observerId);
             foreach (var inFlight in await namespaceStorage.InFlightEvents.GetFor(_observerId))
@@ -437,7 +438,7 @@ public partial class Observer(
                 await namespaceStorage.InFlightEvents.Remove(_observerId, inFlight.Partition, inFlight.EventSequenceNumber);
             }
 
-            var pruned = await Recommendations.IgnoredRecommendations.Remove(namespaceStorage.Recommendations, Recommendations.IgnoredRecommendations.ForRemovedObserver(await namespaceStorage.Recommendations.GetAll(), _observerId, _observerKey.EventSequenceId));
+            var pruned = await Recommendations.IgnoredRecommendations.Remove(namespaceStorage.Recommendations, Recommendations.IgnoredRecommendations.ForRemovedObserver(recommendations, _observerId, _observerKey.EventSequenceId));
             if (pruned > 0)
             {
                 logger.PrunedIgnoredRecommendations(pruned);

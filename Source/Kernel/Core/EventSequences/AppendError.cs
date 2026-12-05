@@ -41,6 +41,12 @@ public record AppendError(string Value) : ConceptAs<string>(Value)
     public static readonly AppendError AppendOutcomeUnknown = nameof(AppendOutcomeUnknown);
 
     /// <summary>
+    /// Sequence numbers kept colliding after ten attempts. Nothing was written. Retry the append;
+    /// if collisions persist, check for another writer on the sequence, such as an import or duplicate grain activation.
+    /// </summary>
+    public static readonly AppendError SequenceNumberCollisionsPersisted = nameof(SequenceNumberCollisionsPersisted);
+
+    /// <summary>
     /// Represents a retryable effect receipt write whose outcome could not be settled by lookup.
     /// </summary>
     public static readonly AppendError EffectReceiptUnsettled = nameof(EffectReceiptUnsettled);

@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text.Json;
-using Cratis.Chronicle.Json;
 
 namespace Cratis.Chronicle.Dynamic;
 
@@ -14,7 +13,7 @@ public static class KeyValueEquality
     /// <summary>
     /// Compares a stored key with a lookup key without requiring either key to implement <see cref="IConvertible"/>.
     /// </summary>
-    /// <param name="storedKey">The stored key, whose scalar type takes precedence during conversion.</param>
+    /// <param name="storedKey">The stored key.</param>
     /// <param name="key">The key to look up.</param>
     /// <returns>Whether the keys represent the same value.</returns>
     public static bool AreEqual(object? storedKey, object? key)
@@ -27,22 +26,9 @@ public static class KeyValueEquality
         if (Equals(storedKey, key)) return true;
         if (storedKey is null || key is null) return false;
 
-        if (storedKey.GetType() != key.GetType() && HaveSameConvertedValue(storedKey, key)) return true;
+        if (storedKey.GetType() != key.GetType() && ScalarKeyEquality.AreEquivalent(storedKey, key)) return true;
         if (IsScalar(storedKey) && IsScalar(key)) return false;
         return HaveSameJsonValue(storedKey, key);
-    }
-
-    static bool HaveSameConvertedValue(object storedKey, object key)
-    {
-        try
-        {
-            return storedKey.Equals(DecimalValues.ConvertTo(storedKey.GetType(), key));
-        }
-        catch (Exception exception) when (exception is InvalidCastException or FormatException or OverflowException or ArgumentException)
-        {
-            // Composite and incompatible scalar keys are compared by their materialized values below.
-            return false;
-        }
     }
 
     static bool HaveSameJsonValue(object storedKey, object key)

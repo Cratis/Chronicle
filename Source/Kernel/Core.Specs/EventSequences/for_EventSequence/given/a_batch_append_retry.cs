@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.EventSequences.for_EventSequence.given;
 public class a_batch_append_retry : appending_many_events
 {
     protected AppendManyResult _result;
+    protected int _storageCollisions = 1;
     protected int _attempts;
     protected int _scopeChecks;
     protected EventSequenceNumber _retryTail = 3;
@@ -30,8 +31,8 @@ public class a_batch_append_retry : appending_many_events
             .Returns(call =>
             {
                 _attempts++;
-                return Task.FromResult(_attempts == 1
-                    ? (Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>)new DuplicateEventSequenceNumber(6)
+                return Task.FromResult(_attempts <= _storageCollisions
+                    ? (Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>)new DuplicateEventSequenceNumber(5UL + (ulong)_attempts)
                     : Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(AppendedEventsFrom(call.Arg<IEnumerable<EventToAppendToStorage>>())));
             });
     }
