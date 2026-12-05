@@ -6,6 +6,7 @@ using System.Runtime.ExceptionServices;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.Connections;
@@ -132,6 +133,10 @@ internal static class SqlConnectionOpenRetry
         // Without a retrying execution strategy, EF Core wraps a failure its provider classifies as transient in an
         // InvalidOperationException. Classify the provider failure itself, including its access-denial checks.
         InvalidOperationException { InnerException: DbException provider } => IsTransient(provider),
+
+        // A context configured with a retrying execution strategy gives up after its own retry count, which can end
+        // before the outage does. Keep retrying within this budget when the last provider failure was transient.
+        RetryLimitExceededException { InnerException: { } inner } => IsTransient(inner),
         SqlException sql => IsTransientSqlServer(sql),
         NpgsqlException postgres => postgres.IsTransient,
         TimeoutException => true,
