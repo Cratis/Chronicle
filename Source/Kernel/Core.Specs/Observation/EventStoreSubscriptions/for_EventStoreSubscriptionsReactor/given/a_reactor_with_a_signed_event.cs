@@ -6,11 +6,13 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionsReactor.given;
 
@@ -28,6 +30,7 @@ public class a_reactor_with_a_signed_event : Specification
     protected EventContext _context;
     protected EventSequenceNumber _storedPredecessor = _predecessorSlot;
     protected bool _predecessorRedacted;
+    protected virtual bool EnforceStoreEntitlements => true;
 
     void Establish()
     {
@@ -36,7 +39,7 @@ public class a_reactor_with_a_signed_event : Specification
         _sequence = Substitute.For<IEventSequenceStorage>();
         _sequence
             .GetWindow(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(CursorAt(_storedPredecessor, _predecessorRedacted)));
+            .Returns(_ => ReadPredecessor());
 
         var storage = Substitute.For<IStorage>();
         var eventStore = Substitute.For<IEventStoreStorage>();
@@ -47,7 +50,8 @@ public class a_reactor_with_a_signed_event : Specification
 
         var factory = Substitute.For<IGrainFactory>();
         factory.GetGrain<IEventStoreSubscriptionsManager>("target", null).Returns(_manager);
-        _reactor = new(factory, storage, Substitute.For<ILogger<EventStoreSubscriptionsReactor>>(), _proof);
+        var options = Options.Create(new ChronicleOptions { Authentication = new() { EnforceStoreEntitlements = EnforceStoreEntitlements } });
+        _reactor = new(factory, storage, Substitute.For<ILogger<EventStoreSubscriptionsReactor>>(), options, _proof);
 
         var unsigned = new EventStoreSubscriptionAdded("source", [new EventType("customer", 1)]) { Creator = _holder };
         _signed = EventStoreSubscriptionProvenance.Sign(_proof, "target", "default", "subscription", _predecessorSlot, unsigned);
@@ -66,6 +70,8 @@ public class a_reactor_with_a_signed_event : Specification
 
     protected EventStoreSubscriptionCreator? CreatorRecorded() =>
         _manager.ReceivedCalls().Select(call => (EventStoreSubscriptionDefinition)call.GetArguments()[0]!).Single().Creator;
+
+    protected virtual Task<IEventCursor> ReadPredecessor() => Task.FromResult(CursorAt(_storedPredecessor, _predecessorRedacted));
 
     static IEventCursor CursorAt(EventSequenceNumber predecessor, bool redacted)
     {

@@ -4,10 +4,12 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Observation.Reactors.Kernel;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
@@ -19,9 +21,10 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// <param name="grainFactory">The <see cref="IGrainFactory"/> for creating grains.</param>
 /// <param name="storage"><see cref="IStorage"/> for getting all event stores.</param>
 /// <param name="logger">The <see cref="ILogger{EventStoreSubscriptionsReactor}"/> for logging.</param>
+/// <param name="options">The kernel configuration.</param>
 /// <param name="proof">Optional <see cref="IKernelEventProof"/> that verifies who created a subscription.</param>
 [Reactor(eventSequence: WellKnownEventSequences.System, systemEventStoreOnly: false, defaultNamespaceOnly: false)]
-public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage storage, ILogger<EventStoreSubscriptionsReactor> logger, IKernelEventProof? proof = null) : Reactor
+public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage storage, ILogger<EventStoreSubscriptionsReactor> logger, IOptions<ChronicleOptions> options, IKernelEventProof? proof = null) : Reactor
 {
     /// <summary>
     /// Handles the addition of an event store subscription.
@@ -92,7 +95,7 @@ public class EventStoreSubscriptionsReactor(IGrainFactory grainFactory, IStorage
 
     async Task<EventStoreSubscriptionCreator?> ProvenCreator(EventStoreSubscriptionAdded @event, EventContext eventContext)
     {
-        if (proof is null || string.IsNullOrEmpty(@event.Proof)) return null;
+        if (!options.Value.Authentication.EnforceStoreEntitlements || proof is null || string.IsNullOrEmpty(@event.Proof)) return null;
         var sequence = storage.GetEventStore(eventContext.EventStore).GetNamespace(eventContext.Namespace).GetEventSequence(EventSequenceId.System);
         var predecessor = await EventStoreSubscriptionProvenance.PredecessorOf(sequence, eventContext.EventSourceId, eventContext.SequenceNumber);
         return EventStoreSubscriptionProvenance.VerifiedCreator(proof, eventContext, predecessor, @event);
