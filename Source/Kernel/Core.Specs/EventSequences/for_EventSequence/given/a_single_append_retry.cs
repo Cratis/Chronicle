@@ -15,6 +15,7 @@ namespace Cratis.Chronicle.EventSequences.for_EventSequence.given;
 public class a_single_append_retry : an_event_sequence
 {
     protected AppendResult _result;
+    protected int _storageCollisions = 1;
     protected int _attempts;
     protected int _scopeChecks;
     protected EventSequenceNumber _retryTail = 3;
@@ -33,8 +34,8 @@ public class a_single_append_retry : an_event_sequence
             .Returns(call =>
             {
                 _attempts++;
-                return Task.FromResult(_attempts == 1
-                    ? (Result<AppendedEvent, DuplicateEventSequenceNumber>)new DuplicateEventSequenceNumber(6)
+                return Task.FromResult(_attempts <= _storageCollisions
+                    ? (Result<AppendedEvent, DuplicateEventSequenceNumber>)new DuplicateEventSequenceNumber(5UL + (ulong)_attempts)
                     : Result<AppendedEvent, DuplicateEventSequenceNumber>.Success(new AppendedEvent(
                         EventContext.From(EventStore, EventStoreNamespace, _eventType, EventSourceType.Default, _eventSourceId, EventStreamType.All, EventStreamId.Default, call.ArgAt<EventSequenceNumber>(0), _correlationId),
                         new ExpandoObject())));

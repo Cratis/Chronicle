@@ -19,6 +19,7 @@ internal sealed class EventSequenceMetrics(MetricSet metrics) : IDisposable
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _rebuildEnds = metrics.Counter<int>(WellKnownMetricNames.ConstraintIndexRebuildEnds, WellKnownMetricNames.ConstraintIndexRebuildEndsUnit, "Ended constraint index rebuilds by handoff reason", "reason");
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _appended = metrics.Counter<int>(WellKnownMetricNames.EventSequenceAppendedEvents, WellKnownMetricNames.EventSequenceAppendedEventsUnit, "Number of events appended to the event sequence", WellKnownTelemetryAttributes.EventTypeId);
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _duplicates = metrics.Counter<int>(WellKnownMetricNames.EventSequenceDuplicateSequenceNumbers, WellKnownMetricNames.EventSequenceDuplicateSequenceNumbersUnit, "Number of duplicate event sequence numbers", WellKnownTelemetryAttributes.EventTypeId);
+    readonly MetricInstrument<int, CounterMetricRecorder<int>> _collisionsExhausted = metrics.Counter<int>(WellKnownMetricNames.EventSequenceNumberCollisionsExhausted, WellKnownMetricNames.EventSequenceNumberCollisionsExhaustedUnit, "Number of appends that reached the sequence number collision limit");
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _failed = metrics.Counter<int>(WellKnownMetricNames.EventSequenceAppendFailures, WellKnownMetricNames.EventSequenceAppendFailuresUnit, "Number of events that failed to be appended to the event sequence", WellKnownTelemetryAttributes.EventTypeId);
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _violations = metrics.Counter<int>(WellKnownMetricNames.EventSequenceConstraintViolations, WellKnownMetricNames.EventSequenceConstraintViolationsUnit, "Number of constraint violations", WellKnownTelemetryAttributes.EventTypeId);
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _updateFailures = metrics.Counter<int>(WellKnownMetricNames.ConstraintIndexUpdateFailures, WellKnownMetricNames.ConstraintIndexUpdateFailuresUnit, "Number of failed constraint index attempts");
@@ -52,6 +53,7 @@ internal sealed class EventSequenceMetrics(MetricSet metrics) : IDisposable
     internal void ConstraintIndexRebuildEnded(string reason) => _rebuildEnds.Record(1, reason);
     internal void AppendedEvent(string eventName) => _appended.Record(1, eventName);
     internal void DuplicateEventSequenceNumber(string eventName) => _duplicates.Record(1, eventName);
+    internal void SequenceNumberCollisionsExhausted() => _collisionsExhausted.Record(1);
     internal void FailedAppending(string eventName) => _failed.Record(1, eventName);
     internal void ConstraintViolation(string eventName) => _violations.Record(1, eventName);
     internal void ConstraintIndexUpdateFailed() => _updateFailures.Record(1);

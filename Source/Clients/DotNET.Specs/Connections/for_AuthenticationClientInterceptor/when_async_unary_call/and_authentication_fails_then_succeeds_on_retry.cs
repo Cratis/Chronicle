@@ -10,8 +10,9 @@ public class and_authentication_fails_then_succeeds_on_retry : given.an_authenti
 {
     const string Token = "initial-token";
     const string RefreshedToken = "refreshed-token";
-    bool _firstCall = true;
-    AsyncUnaryCall<TestResponse> _result;
+    readonly List<string[]> _authorizationHeaders = [];
+    string _response;
+    string _currentToken = Token;
     TestRequest _request;
     ClientInterceptorContext<TestRequest, TestResponse> _context;
     Interceptor.AsyncUnaryCallContinuation<TestRequest, TestResponse> _continuation;
@@ -25,14 +26,14 @@ public class and_authentication_fails_then_succeeds_on_retry : given.an_authenti
         _firstResponseSource = new TaskCompletionSource<TestResponse>();
         _retryResponseSource = new TaskCompletionSource<TestResponse>();
 
-        _tokenProvider.GetAccessToken(Arg.Any<CancellationToken>()).Returns(Token);
-        _tokenProvider.Refresh(Arg.Any<CancellationToken>()).Returns(Task.FromResult<string?>(RefreshedToken));
+        _tokenProvider.GetAccessToken(Arg.Any<CancellationToken>()).Returns(_ => _currentToken);
+        _tokenProvider.Refresh(Arg.Any<CancellationToken>()).Returns(_ => _currentToken = RefreshedToken);
 
         _continuation = (req, ctx) =>
         {
-            if (_firstCall)
+            _authorizationHeaders.Add(ctx.Options.Headers!.Where(entry => entry.Key == "authorization").Select(entry => entry.Value).ToArray());
+            if (_authorizationHeaders.Count == 1)
             {
-                _firstCall = false;
                 _firstResponseSource.SetException(new RpcException(new Status(StatusCode.Unauthenticated, "Token expired")));
                 return CreateAsyncUnaryCall(_firstResponseSource.Task);
             }
@@ -42,10 +43,15 @@ public class and_authentication_fails_then_succeeds_on_retry : given.an_authenti
         };
     }
 
-    void Because() => _result = _interceptor.AsyncUnaryCall(_request, _context, _continuation);
+    async Task Because()
+    {
+        using var result = _interceptor.AsyncUnaryCall(_request, _context, _continuation);
+        _response = (await result.ResponseAsync.WaitAsync(TimeSpan.FromSeconds(10))).Message;
+    }
 
-    [Fact] async Task should_call_refresh_on_token_provider() => await _tokenProvider.Received(1).Refresh(Arg.Any<CancellationToken>());
-    [Fact] async Task should_return_successful_response() => (await _result.ResponseAsync).Message.ShouldEqual("Success");
+    [Fact] void should_send_only_the_initial_bearer_on_the_first_call() => _authorizationHeaders[0].ShouldContainOnly($"Bearer {Token}");
+    [Fact] void should_send_only_the_refreshed_bearer_on_retry() => _authorizationHeaders[1].ShouldContainOnly($"Bearer {RefreshedToken}");
+    [Fact] void should_return_successful_response() => _response.ShouldEqual("Success");
 
     ClientInterceptorContext<TestRequest, TestResponse> CreateContext()
     {

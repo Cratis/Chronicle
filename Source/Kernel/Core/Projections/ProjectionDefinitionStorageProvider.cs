@@ -5,10 +5,12 @@ using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Projections;
+using Microsoft.Extensions.Options;
 using Orleans.Storage;
 
 namespace Cratis.Chronicle.Projections;
@@ -22,15 +24,37 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="storage"><see cref="IStorage"/> for accessing underlying storage.</param>
 /// <param name="timeProvider">The clock for first-registration metadata.</param>
 /// <param name="provenance">The database provenance coordinator.</param>
-public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider timeProvider, IReadModelSinkProvenance provenance) : IGrainStorage
+/// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for accessing Chronicle configuration.</param>
+public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider timeProvider, IReadModelSinkProvenance provenance, IOptions<ChronicleOptions> options) : IGrainStorage
 {
+    /// <summary>
+    /// The longest a registration waits for the stored definition before taking the normal write.
+    /// </summary>
+    internal static readonly TimeSpan LookupBudget = TimeSpan.FromSeconds(2);
+
     readonly ConcurrentDictionary<(EventStoreName EventStore, ProjectionId Projection), ProjectionDefinitionDigest> _lastRecordedDigests = new();
+
+    /// <summary>
+    /// Projections whose last write attempt failed. The outcome is unknown until a guarded write completes, so the skip stays off for them.
+    /// </summary>
+    readonly ConcurrentDictionary<(EventStoreName EventStore, ProjectionId Projection), byte> _unverified = new();
 
     /// <summary>
     /// Initializes a provider using the system clock.
     /// </summary>
     /// <param name="storage">The storage.</param>
     public ProjectionDefinitionStorageProvider(IStorage storage) : this(storage, TimeProvider.System, new ReadModelSinkProvenance(storage))
+    {
+    }
+
+    /// <summary>
+    /// Initializes a provider with the default options, which keep the unchanged-definition skip off.
+    /// </summary>
+    /// <param name="storage">The storage.</param>
+    /// <param name="timeProvider">The clock for first-registration metadata.</param>
+    /// <param name="provenance">The database provenance coordinator.</param>
+    public ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider timeProvider, IReadModelSinkProvenance provenance)
+        : this(storage, timeProvider, provenance, Options.Create(new ChronicleOptions()))
     {
     }
 
@@ -65,7 +89,65 @@ public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider 
         }
         var eventStore = storage.GetEventStore(projectionKey.EventStore);
         var definition = actualGrainState.State!;
-        await ReadModelProducerWriteGuard.Ensure(provenance, projectionKey.EventStore, definition.UsesUnsupportedEventSequence());
+        var restricted = definition.UsesUnsupportedEventSequence();
+
+        if (!options.Value.Features.SkipUnchangedProjectionDefinitionWrites)
+        {
+            await ReadModelProducerWriteGuard.Ensure(provenance, projectionKey.EventStore, restricted);
+            await RecordHistory(eventStore, projectionKey, definition);
+            await eventStore.Projections.Save(definition);
+            return;
+        }
+
+        var key = (projectionKey.EventStore, projectionKey.ProjectionId);
+        try
+        {
+            // One read per attempt of the stored document is the only proof of equality; the grain state is never trusted.
+            // A missing document, a difference or a failed read all take the normal path. Only the replacement is skipped.
+            var unchanged = !_unverified.ContainsKey(key) && await StoredEquals(eventStore, definition);
+            if (unchanged)
+            {
+                ReadModelProducerWriteGuard.Refuse(restricted);
+            }
+            else
+            {
+                await ReadModelProducerWriteGuard.Ensure(provenance, projectionKey.EventStore, restricted);
+            }
+
+            await RecordHistory(eventStore, projectionKey, definition);
+
+            if (!unchanged)
+            {
+                await eventStore.Projections.Save(definition);
+            }
+
+            _unverified.TryRemove(key, out _);
+        }
+        catch (Exception)
+        {
+            _unverified[key] = 0;
+            throw;
+        }
+    }
+
+    static async Task<bool> StoredEquals(IEventStoreStorage eventStore, ProjectionDefinition definition)
+    {
+        try
+        {
+            // The caller's wait is bounded here, whatever the driver does with cancellation. An abandoned lookup is observed.
+            var lookup = eventStore.Projections.FindOrDefault(definition.Identifier);
+            _ = lookup.ContinueWith(_ => _.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            var stored = await lookup.WaitAsync(LookupBudget);
+            return stored is not null && ProjectionDefinitionEquality.AreIdentical(stored, definition);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    async Task RecordHistory(IEventStoreStorage eventStore, ProjectionKey projectionKey, ProjectionDefinition definition)
+    {
         var cacheKey = (projectionKey.EventStore, projectionKey.ProjectionId);
         var digest = ProjectionFactory.DefinitionDigestFor(definition);
 
@@ -82,7 +164,5 @@ public class ProjectionDefinitionStorageProvider(IStorage storage, TimeProvider 
                 definition));
             _lastRecordedDigests[cacheKey] = digest;
         }
-
-        await eventStore.Projections.Save(definition);
     }
 }

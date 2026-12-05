@@ -18,12 +18,12 @@ public class and_the_child_identifier_is_declared_as_an_index(MongoDBFixture fix
         _sink = CreateSink(new IndexDefinition(ChildPath));
         var start = Stopwatch.GetTimestamp();
         await _sink.EnsureIndexes();
-        _index = await MeasureIndex("chronicle_idx_items_id", Stopwatch.GetElapsedTime(start));
+        _index = await MeasureIndex("chronicle_idx_items__id", Stopwatch.GetElapsedTime(start));
     }
 
     async Task Because() => _measurements = await MeasureLookups();
 
-    [Fact] void should_list_the_declared_index() => _index.Key.ShouldEqual(new BsonDocument(ChildPath, 1));
+    [Fact] void should_list_the_declared_index() => _index.Key.ShouldEqual(new BsonDocument(QueriedPath, 1));
 
     [Fact]
     void should_not_find_a_root_for_a_missing_parent()
@@ -34,4 +34,13 @@ public class and_the_child_identifier_is_declared_as_an_index(MongoDBFixture fix
 
     [Fact] void should_find_the_legacy_root_holding_a_scalar_at_an_object_typed_path() => _measurements.Legacy.Root.ShouldEqual("root-legacy");
     [Fact] void should_find_one_of_the_shared_roots() => new[] { "root-shared-1", "root-shared-2" }.ShouldContain(_measurements.Shared.Root);
+
+    [Fact]
+    void should_seek_the_index_for_a_miss()
+    {
+        _measurements.Miss.Stage.ShouldEqual("IXSCAN");
+        _measurements.Miss.Documents.ShouldEqual(0);
+    }
+
+    [Fact] void should_examine_only_the_matching_root_for_the_legacy_hit() => _measurements.Legacy.Documents.ShouldEqual(1);
 }

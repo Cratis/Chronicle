@@ -60,12 +60,13 @@ public class AppendManyResult
     public bool HasErrors => Errors.Any();
 
     /// <summary>
-    /// Gets whether this attempt was refused solely because a constraint index is unavailable.
+    /// Gets whether the attempt was refused solely because of an unavailable constraint index or persistent sequence number collisions.
     /// </summary>
-    public bool IsRetryable => !HasConstraintViolations && !HasConcurrencyViolations && HasErrors && Errors.All(error => error == AppendError.ConstraintIndexUnavailable);
+    public bool IsRetryable => !HasConstraintViolations && !HasConcurrencyViolations && HasErrors &&
+        Errors.All(error => error == AppendError.ConstraintIndexUnavailable || error == AppendError.SequenceNumberCollisionsPersisted);
 
     /// <summary>
-    /// Gets the suggested delay before retrying an index-unavailable refusal, otherwise null.
+    /// Gets the suggested delay before retrying a retryable refusal, otherwise null.
     /// </summary>
     public TimeSpan? RetryAfter => IsRetryable ? TimeSpan.FromSeconds(1) : null;
 
@@ -133,6 +134,18 @@ public class AppendManyResult
     {
         CorrelationId = correlationId,
         ConcurrencyViolations = violations
+    };
+
+    /// <summary>
+    /// Create a failed result with one or more append errors.
+    /// </summary>
+    /// <param name="correlationId"><see cref="CorrelationId"/> for the operation.</param>
+    /// <param name="errors">Append errors.</param>
+    /// <returns>A new failed <see cref="AppendManyResult"/> instance.</returns>
+    internal static AppendManyResult Failed(CorrelationId correlationId, IEnumerable<AppendError> errors) => new()
+    {
+        CorrelationId = correlationId,
+        Errors = errors
     };
 
     /// <summary>

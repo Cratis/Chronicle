@@ -4,7 +4,7 @@
 namespace Cratis.Chronicle.Projections.Engine.for_KeyResolvers.when_the_parent_of_a_direct_child_is_the_root;
 
 /// <summary>
-/// Characterizes today's behavior for #6413.
+/// Prefers the root key over an unrelated root that holds a matching child.
 /// </summary>
 public class without_parent_history_and_with_a_matching_child_under_another_root : given.a_root_in_the_sink
 {
@@ -14,6 +14,6 @@ public class without_parent_history_and_with_a_matching_child_under_another_root
 
     async Task Because() => _result = await Resolve(ParentKey);
 
-    [Fact] void should_place_the_child_under_the_other_root() => _result.ShouldEqual(new ResolvedKey(ChildPlacement(OtherRootKey)));
-    [Fact] void should_query_the_child_collection_for_the_parent_key() => SinkQueries.ShouldEqual([ExistingChildQuery, ParentQueryInEventRoot, ParentQueryAcrossRoots]);
+    [Fact] void should_place_the_child_under_the_root_with_the_parent_key() => _result.ShouldEqual(new ResolvedKey(ChildPlacement(ParentKey)));
+    [Fact] void should_not_query_the_child_collection_for_the_parent_key() => SinkQueries.ShouldEqual([ExistingChildQuery]);
 }

@@ -41,6 +41,20 @@ public interface IProjectionDefinitionsStorage
     Task<ProjectionDefinition> Get(ProjectionId id);
 
     /// <summary>
+    /// Get a specific <see cref="ProjectionDefinition"/> by its <see cref="ProjectionId"/> with one read, or null when it does not exist.
+    /// </summary>
+    /// <param name="id"><see cref="ProjectionId"/> to get for.</param>
+    /// <returns>The <see cref="ProjectionDefinition"/>, or null only when it is confirmed absent. Any other failure throws.</returns>
+    /// <remarks>
+    /// Storages that do not override this cannot prove what is stored, so callers must take their normal path. Implement it only
+    /// when the definition is returned exactly as it round-trips through UTF-8 serialization, as the built-in Mongo and SQL providers do;
+    /// a provider that persists strings in another lossless form (raw UTF-16, for example) must not implement it.
+    /// The read must be fresh and see the latest committed write (no cache or lagging replica), since an equal result suppresses the save.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">The storage cannot report its stored definition.</exception>
+    Task<ProjectionDefinition?> FindOrDefault(ProjectionId id) => throw new NotSupportedException();
+
+    /// <summary>
     /// Delete a <see cref="ProjectionDefinition"/> by its <see cref="ProjectionId"/>.
     /// </summary>
     /// <param name="id"><see cref="ProjectionId"/> of the <see cref="ProjectionDefinition"/> to delete.</param>

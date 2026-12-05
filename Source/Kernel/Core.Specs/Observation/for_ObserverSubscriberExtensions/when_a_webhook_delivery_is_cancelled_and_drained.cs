@@ -49,7 +49,7 @@ public class when_a_webhook_delivery_is_cancelled_and_drained : Specification
         var timeout = TimeSpan.FromSeconds(1);
         TimeoutException expected = responseTimeout
             ? new SubscriberResponseTimedOut(partition, TimeSpan.Zero, timeout, new TimeoutException())
-            : new SubscriberCallTimedOut(partition, timeout);
+            : new SubscriberCallTimedOut(timeout);
         var subscriber = Substitute.For<IWebhookObserverSubscriber>();
         subscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<ObserverSubscriberResult>(expected));

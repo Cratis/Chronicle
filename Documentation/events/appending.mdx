@@ -24,6 +24,8 @@ Check the append result before reporting success. A schema, constraint, or concu
 
 An infrastructure error is different: it can happen after storage accepted the event. A timeout or dropped connection can also leave you without a result. In either case, another unkeyed append can store the same fact twice. Use an [idempotency key](#appending-once) on the original attempt when you need safe retries. An [expected sequence number](./concurrency) or a [constraint](../constraints/) can also reject a duplicate, but you must resolve that rejection rather than assume the earlier write succeeded.
 
+If the result contains `SequenceNumberCollisionsPersisted`, Chronicle stopped after ten sequence-number collisions. Nothing from the failed append was written, so you can retry it. If the error persists, check whether another process, such as an import, is writing to the same sequence.
+
 ## When the outcome is unknown
 
 `AppendOutcomeUnknown` means the event or batch may or may not be stored. Chronicle could not confirm the attempted slots by reading them back, or lost the response while awaiting an append grain call because a kernel silo became unavailable or the call timed out. **Do not retry blindly:** doing so can store the events twice.

@@ -6,6 +6,7 @@ using System.Text.Json;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Projections;
@@ -38,6 +39,8 @@ public static class ProjectionFuturesConverters
             IdentifiedByProperty = future.IdentifiedByProperty.Path,
             ParentIdentifiedByProperty = future.ParentIdentifiedByProperty.Path,
             ParentKeyJson = JsonSerializer.Serialize(future.ParentKey.Value, jsonSerializerOptions),
+            CanonicalParentKey = future.CanonicalParentKey,
+            ParentKeyHash = ProjectionFutureParentKeyHash.Compute(future.ParentPath.Path, future.CanonicalParentKey),
             Created = future.Created
         };
 
@@ -71,6 +74,9 @@ public static class ProjectionFuturesConverters
             new PropertyPath(entity.IdentifiedByProperty),
             new PropertyPath(entity.ParentIdentifiedByProperty),
             new Key(parentKeyValue, ArrayIndexers.NoIndexers),
-            entity.Created);
+            entity.Created)
+        {
+            CanonicalParentKey = entity.CanonicalParentKey
+        };
     }
 }

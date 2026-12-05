@@ -72,8 +72,8 @@ public class and_the_subscriber_does_not_answer_within_the_timeout : given.a_per
         TransientTimeouts.TryGetTransientFailure(stepResult, new System.Text.Json.JsonSerializerOptions(), out var failure).ShouldBeTrue();
         var messages = failure.Messages.ToArray();
         messages.Length.ShouldEqual(2);
-        var original = new SubscriberCallTimedOut(_performState.Partition, TimeSpan.FromSeconds(1));
-        messages[0].ShouldEqual(original.Message[..240] + "...");
+        messages[0].ShouldEqual(new SubscriberCallTimedOut(TimeSpan.FromSeconds(1)).Message);
+        Assert.DoesNotContain(_performState.Partition.ToString(), messages[0]);
         foreach (var identifier in new[] { _observerId, ObserverTypeMarker.ToString(), _eventStore, _namespace }) messages[1].ShouldContain(identifier);
         Assert.DoesNotContain(_performState.Partition.ToString(), messages[1]);
         Assert.DoesNotContain(EventSourceMarker, messages[1]);
@@ -86,8 +86,9 @@ public class and_the_subscriber_does_not_answer_within_the_timeout : given.a_per
             .ToArray();
         warnings.Select(warning => warning.Event.Name).ShouldEqual(new[] { "RetryingAfterTimeout", "StepTimedOut" });
         var reasons = warnings.Select(warning => (string)warning.Fields["Reason"]);
-        var original = new SubscriberCallTimedOut(_performState.Partition, TimeSpan.FromSeconds(1));
-        reasons.ShouldEqual(new[] { original.Message[..240] + "...", original.Message[..240] + "..." });
+        var original = new SubscriberCallTimedOut(TimeSpan.FromSeconds(1));
+        reasons.ShouldEqual(new[] { original.Message, original.Message });
+        Assert.All(reasons, reason => Assert.DoesNotContain(_performState.Partition.ToString(), reason));
     }
 
     [Fact] async Task should_read_the_observer_type_once_for_both_delivery_attempts() => await _observer.Received(1).GetInformation();

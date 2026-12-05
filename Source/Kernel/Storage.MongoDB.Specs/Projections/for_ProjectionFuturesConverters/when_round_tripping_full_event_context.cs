@@ -18,7 +18,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.Projections.for_ProjectionFuturesConv
 public class when_round_tripping_full_event_context : Specification
 {
     Concepts.Projections.ProjectionFuture _future;
-    EventContext _read;
+    Concepts.Projections.ProjectionFuture _restored;
+    EventContext _read => _restored.Event.Context;
     readonly JsonSerializerOptions _options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -57,20 +58,22 @@ public class when_round_tripping_full_event_context : Specification
             ProjectionFutureId.New(),
             new ProjectionId("projection"),
             new AppendedEvent(context, new ExpandoObject()),
-            PropertyPath.Root,
+            new PropertyPath("parents"),
             new PropertyPath("children"),
             new PropertyPath("id"),
             new PropertyPath("parentId"),
             new Key("parent", ArrayIndexers.NoIndexers),
-            DateTimeOffset.Parse("2026-05-12T14:00:00Z"));
+            DateTimeOffset.Parse("2026-05-12T14:00:00Z")) { CanonicalParentKey = "normalized-parent" };
     }
 
     void Because()
     {
         var stored = _future.ToMongoDB(_options);
-        _read = BsonSerializer.Deserialize<ProjectionFuture>(stored.ToBson()).ToKernel(_options).Event.Context;
+        _restored = BsonSerializer.Deserialize<ProjectionFuture>(stored.ToBson()).ToKernel(_options);
     }
 
+    [Fact] void should_preserve_the_canonical_parent_key() => _restored.CanonicalParentKey.ShouldEqual("normalized-parent");
+    [Fact] void should_use_a_class_map_that_ignores_new_elements() => BsonClassMap.LookupClassMap(typeof(ProjectionFuture)).IgnoreExtraElements.ShouldBeTrue();
     [Fact] void should_preserve_the_event_type() => _read.EventType.ShouldEqual(new Concepts.Events.EventType("ChildCreated", 3, true));
     [Fact] void should_preserve_the_source_type() => _read.EventSourceType.ShouldEqual(new EventSourceType("order"));
     [Fact] void should_preserve_the_source_id() => _read.EventSourceId.ShouldEqual(new EventSourceId("child-42"));

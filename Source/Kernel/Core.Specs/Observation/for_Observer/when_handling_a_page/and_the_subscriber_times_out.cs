@@ -47,7 +47,7 @@ public class and_the_subscriber_times_out : given.an_observer_with_a_page_subscr
         attempt.Kind.ShouldEqual(FailureKind.Timeout);
         var messages = attempt.Messages.ToArray();
         messages.Length.ShouldEqual(2);
-        messages[0].ShouldEqual(new SubscriberCallTimedOut(ObserverSubscriberKey.AllPartitions, TimeSpan.FromSeconds(1)).Message);
+        messages[0].ShouldEqual(new SubscriberCallTimedOut(TimeSpan.FromSeconds(1)).Message);
         var key = _observerKey;
         foreach (var identifier in new[] { key.ObserverId.Value, nameof(ObserverType.Reducer), key.EventStore.Value, key.Namespace.Value }) messages[1].ShouldContain(identifier);
         Assert.DoesNotContain(PartitionMarker, messages[1]);

@@ -11,6 +11,7 @@ using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -23,6 +24,8 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// <param name="futuresMetrics">The futures metrics recorder.</param>
 public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuturesMetrics? futuresMetrics) : IKeyResolvers
 {
+    static readonly TypeFormats _typeFormats = new();
+
     /// <summary>Initializes a new instance of the <see cref="KeyResolvers"/> class without kernel metrics.</summary>
     /// <param name="logger">The logger.</param>
     public KeyResolvers(ILogger<KeyResolvers> logger) : this(logger, null)
@@ -743,6 +746,13 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
     {
         logger.FromParentHierarchyTryFindByFallbackStart(parentProjection.Path, parentKey.Value?.ToString() ?? "null");
 
+        // Prefer the root key. A hub ID from a separate child stream falls through to the child lookup on a miss.
+        if (!parentProjection.HasParent && !parentProjection.ChildrenPropertyPath.IsSet && await sink.FindOrDefault(parentKey) is not null)
+        {
+            var arrayIndexers = new ArrayIndexers([new ArrayIndexer(projection.ChildrenPropertyPath, identifiedByProperty, childKey.Value)]);
+            return new ParentEventResult(null, KeyResolverResult.Resolved(parentKey with { ArrayIndexers = arrayIndexers }));
+        }
+
         var parentIdentifiedByProperty = GetParentIdentifiedByProperty(parentProjection);
         if (parentIdentifiedByProperty is null)
         {
@@ -800,7 +810,15 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             parentProjection.ChildrenPropertyPath,
             identifiedByProperty,
             parentIdentifierForFuture,
-            parentKey);
+            parentKey) with
+        {
+            CanonicalParentKey = ProjectionFutureParentKey.Canonical(
+                parentKey,
+                parentProjection.ChildrenPropertyPath,
+                parentProjection.ChildrenPropertyPath + parentIdentifiedByProperty,
+                projection.ReadModel,
+                _typeFormats)
+        };
 
         return new ParentEventResult(null, KeyResolverResult.Deferred(future));
     }

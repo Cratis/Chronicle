@@ -73,6 +73,9 @@ internal static partial class EventSequenceLogMessages
     [LoggerMessage(LogLevel.Error, "Failed appending many events in event sequence {EventSequenceId} for event store '{EventStore}' on namespace {Namespace}")]
     internal static partial void ErrorAppendingMany(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, Exception exception);
 
+    [LoggerMessage(LogLevel.Warning, "Append to event sequence {EventSequenceId} gave up after {Attempts} sequence number collisions")]
+    internal static partial void SequenceNumberCollisionsExhausted(this ILogger<EventSequence> logger, EventSequenceId eventSequenceId, int attempts);
+
     [LoggerMessage(LogLevel.Error, "Append outcome unknown from slot {First} in event sequence {EventSequenceId} for event store {EventStore} on namespace {Namespace}. Check the correlation id before appending again")]
     internal static partial void AppendOutcomeUnknown(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, EventSequenceNumber first);
 

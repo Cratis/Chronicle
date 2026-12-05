@@ -56,7 +56,9 @@ public class a_startup_task : Specification
     protected IBusySilos _busySilos = null!;
     protected bool _bootstrapClientsEnsured;
     protected IEventStoreStorage _eventStoreStorage = null!;
+    protected IEventStoreStorage _systemStoreStorage = null!;
     protected IEventStoreNamespaceStorage _namespaceStorage = null!;
+    protected IEventStoreNamespaceStorage _systemNamespaceStorage = null!;
     protected IObserverStateStorage _observerStateStorage = null!;
     protected IReactorDefinitionsStorage _reactorDefinitionsStorage = null!;
     protected IReducerDefinitionsStorage _reducerDefinitionsStorage = null!;
@@ -136,6 +138,7 @@ public class a_startup_task : Specification
         _busySilos.FindBusySilo(Arg.Any<Exception>()).Returns((BusySilo?)null);
         _eventStoreStorage = Substitute.For<IEventStoreStorage>();
         _namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
+        _systemNamespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
         _observerStateStorage = Substitute.For<IObserverStateStorage>();
         _reactorDefinitionsStorage = Substitute.For<IReactorDefinitionsStorage>();
         _reducerDefinitionsStorage = Substitute.For<IReducerDefinitionsStorage>();
@@ -164,6 +167,9 @@ public class a_startup_task : Specification
         _storage.ReadGenerationFloors().Returns(Task.FromResult<IReadOnlyDictionary<EventStoreName, GenerationFloor>>(new Dictionary<EventStoreName, GenerationFloor>()));
         _storage.GetEventStores().Returns(Task.FromResult<IEnumerable<EventStoreName>>([_eventStore]));
         _storage.GetEventStore(_eventStore).Returns(_eventStoreStorage);
+        _systemStoreStorage = Substitute.For<IEventStoreStorage>();
+        _storage.GetEventStore(EventStoreName.System).Returns(_systemStoreStorage);
+        _systemStoreStorage.GetNamespace(EventStoreNamespaceName.Default).Returns(_systemNamespaceStorage);
 
         _eventStoreStorage.GetNamespace(_namespace).Returns(_namespaceStorage);
         _eventStoreStorage.Reactors.Returns(_reactorDefinitionsStorage);
