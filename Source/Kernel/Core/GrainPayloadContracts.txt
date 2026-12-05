@@ -316,10 +316,16 @@ orleans [Alias("Cratis.Chronicle.Concepts.Observation.DeliveryFenceTarget")] Cra
 enum Cratis.Chronicle.Concepts.Observation.EventGenerationDelivery : int
   Compatibility = 0
   Pinned = 1
+orleans [Alias("Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionCreator")] Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionCreator
+  [Id(0,Level=0,Constructor=true)] Issuer: string
+  [Id(1,Level=0,Constructor=true)] Subject: string
+  [Id(2,Level=0,Constructor=true)] IsClient: bool
 orleans [Alias("Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition")] Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition
   [Id(3)] GenerationDelivery: Cratis.Chronicle.Concepts.Observation.EventGenerationDelivery
   [Id(4)] NamedTags: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.NamedTag>
   [Id(5)] SourceNamespaces: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.EventStoreNamespaceName>
+  [Id(6)] Creator: Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionCreator
+  [Id(7)] Reservation: System.Guid?
   [Id(0,Level=0,Constructor=true)] Identifier: Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId
   [Id(1,Level=0,Constructor=true)] SourceEventStore: Cratis.Chronicle.Concepts.EventStoreName
   [Id(2,Level=0,Constructor=true)] EventTypes: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>
@@ -923,6 +929,10 @@ enum Cratis.Chronicle.Federation.FederationIssuanceOutcome : int
   InvalidRequest = 2
   Issued = 0
   Rejected = 1
+enum Cratis.Chronicle.Imports.ImportAdmission : int
+  Administrator = 1
+  ExplicitGrant = 0
+  TrustedInProcess = 2
 orleans [Alias("Cratis.Chronicle.Imports.ImportChunkAppendResult")] Cratis.Chronicle.Imports.ImportChunkAppendResult
   [Id(0,Level=0,Constructor=true)] Outcomes: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Imports.ImportEventOutcome>
   [Id(1,Level=0,Constructor=true)] Errors: System.Collections.Generic.IEnumerable<string>
@@ -971,9 +981,13 @@ orleans [Alias("Cratis.Chronicle.Imports.ImportEventToAppend")] Cratis.Chronicle
   [Id(3,Level=0,Constructor=true)] CorrelationId: Cratis.Execution.CorrelationId
   [Id(4,Level=0,Constructor=true)] CausedBy: Cratis.Chronicle.Concepts.Identities.Identity
 orleans [Alias("Cratis.Chronicle.Imports.ImportEventsRequest")] Cratis.Chronicle.Imports.ImportEventsRequest
+  [Id(1)] Caller: Cratis.Chronicle.Security.PrincipalKey?
+  [Id(2)] Admission: Cratis.Chronicle.Imports.ImportAdmission?
   [Id(0,Level=0,Constructor=true)] ImportId: Cratis.Chronicle.Concepts.Imports.ImportId
 json Cratis.Chronicle.Imports.ImportEventsStepState
+  admission: Cratis.Chronicle.Imports.ImportAdmission?
   attempt: int
+  caller: Cratis.Chronicle.Security.PrincipalKey?
   id: Cratis.Choreography.Jobs.JobStepIdentifier
   importId: Cratis.Chronicle.Concepts.Imports.ImportId
   isPrepared: bool
