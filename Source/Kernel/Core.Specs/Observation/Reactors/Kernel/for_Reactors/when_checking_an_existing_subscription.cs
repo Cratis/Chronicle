@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.Observation;
 
@@ -24,6 +25,9 @@ public class when_checking_an_existing_subscription : given.registrations
     [InlineData("retired", 1)]
     [InlineData("failed partition", 1)]
     [InlineData("replaying", 1)]
+    [InlineData("dropped from the queue", 1)]
+    [InlineData("dropped from the queue while catching up", 0)]
+    [InlineData("dropped from the queue while preparing catch-up", 0)]
     public async Task should_only_subscribe_if_the_established_subscription_is_not_reusable(string? reason, int subscriptions)
     {
         var key = new ObserverKey($"$system.{ReactorType.GetReactorId()}", _eventStore, EventStoreNamespaceName.Default, ReactorType.GetEventSequenceId());
@@ -33,7 +37,8 @@ public class when_checking_an_existing_subscription : given.registrations
         {
             RunningState = ObserverRunningState.Active,
             AlertDisposition = reason == "retired" ? AlertDisposition.Retired : AlertDisposition.Active,
-            IsReplaying = reason == "replaying"
+            IsReplaying = reason == "replaying",
+            CatchingUpPartitions = reason == "dropped from the queue while catching up" ? new HashSet<Key> { "partition" } : new HashSet<Key>()
         };
         var owningSilo = reason == "different owning silo" ? SiloAddress.FromParsableString("127.0.0.2:11111@1") : _localSilo;
         var ownerStatus = reason == "dead owning silo" ? SiloStatus.Dead : SiloStatus.Active;
@@ -51,6 +56,8 @@ public class when_checking_an_existing_subscription : given.registrations
         _observer.GetInformation().Returns(new ObserverInformationSnapshot(definition, state, true, null));
         _observer.IsObserverQuarantined().Returns(reason == "quarantined");
         _observer.HasFailedPartitions().Returns(reason == "failed partition");
+        _observer.IsPreparingCatchup().Returns(reason == "dropped from the queue while preparing catch-up");
+        _queues.IsSubscribed(key).Returns(reason?.StartsWith("dropped from the queue") != true);
 
         var registrations = reason is null ? 3 : 1;
         for (var i = 0; i < registrations; i++)

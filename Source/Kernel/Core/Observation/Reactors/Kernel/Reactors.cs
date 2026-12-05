@@ -6,8 +6,10 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Reactors;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Cratis.DependencyInjection;
@@ -86,7 +88,14 @@ public class Reactors(
         subscription.ObserverKey == key && subscription.ObserverId == key.ObserverId &&
         subscription.SubscriberType == typeof(TSubscriber) && MatchesEventTypes(eventTypes, subscription.EventTypes);
 
-    // Routing and asynchronous catch-up report Unknown, which does not by itself mean setup failed.
+    /// <summary>
+    /// Checks whether the observer's definition and state allow keeping its existing subscription.
+    /// </summary>
+    /// <remarks>Routing and asynchronous catch-up report Unknown, which does not by itself mean setup failed.</remarks>
+    /// <param name="information">The observer information.</param>
+    /// <param name="key">The observer key.</param>
+    /// <param name="eventTypes">The event types the reactor observes.</param>
+    /// <returns>True when the existing subscription can be kept.</returns>
     static bool CanKeepDefinition(ObserverInformationSnapshot information, ObserverKey key, EventTypeSet eventTypes) =>
         information.IsSubscribed &&
         information.Definition is
@@ -243,10 +252,34 @@ public class Reactors(
         if (!MatchesSubscriber<TSubscriber>(subscription, key, eventTypes) || !HasActiveLocalOwner(subscription, localSilo)) return false;
 
         var information = await observer.GetInformation();
-        return CanKeepDefinition(information, key, eventTypes) &&
-            !await observer.IsObserverQuarantined() &&
-            !await observer.HasFailedPartitions();
+        if (!CanKeepDefinition(information, key, eventTypes) ||
+            await observer.IsObserverQuarantined() ||
+            await observer.HasFailedPartitions())
+        {
+            return false;
+        }
+
+        return !await IsSettled(observer, information) || await IsOnAppendedEventsQueue(key);
     }
+
+    /// <summary>
+    /// Checks whether the observer is settled, meaning it is driven only by its appended-events queue subscription.
+    /// </summary>
+    /// <remarks>
+    /// The queue can drop that subscription behind the observer's back when it spills to catch-up, so a settled observer
+    /// must still be on the queue to be skipped. Catching-up observers are re-subscribed when catch-up concludes.
+    /// </remarks>
+    /// <param name="observer">The observer.</param>
+    /// <param name="information">The observer information.</param>
+    /// <returns>True when the observer is settled.</returns>
+    async Task<bool> IsSettled(IObserver observer, ObserverInformationSnapshot information) =>
+        information.State.RunningState == ObserverRunningState.Active &&
+        !information.State.CatchingUpPartitions.Any() &&
+        !await observer.IsPreparingCatchup();
+
+    Task<bool> IsOnAppendedEventsQueue(ObserverKey key) =>
+        grainFactory.GetGrain<IAppendedEventsQueues>(new EventSequenceKey(key.EventSequenceId, key.EventStore, key.Namespace))
+            .IsSubscribed(key);
 
     bool HasActiveLocalOwner(ObserverSubscription subscription, SiloAddress localSilo) =>
         clusterMembership.CurrentSnapshot.Members.TryGetValue(subscription.SiloAddress, out var owner) &&

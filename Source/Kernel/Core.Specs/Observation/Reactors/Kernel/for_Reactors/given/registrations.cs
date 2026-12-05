@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation.Reactors;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
@@ -17,6 +18,7 @@ public class registrations : Specification
 {
     protected Reactors _reactors;
     protected IObserver _observer;
+    protected IAppendedEventsQueues _queues;
     protected IClusterMembershipService _membership;
     protected IClusterReleases _releases;
     protected ILogger<Reactors> _logger;
@@ -46,6 +48,9 @@ public class registrations : Specification
         var grainFactory = Substitute.For<IGrainFactory>();
         _observer = Substitute.For<IObserver>();
         grainFactory.GetGrain<IObserver>(Arg.Any<string>()).Returns(_observer);
+        _queues = Substitute.For<IAppendedEventsQueues>();
+        _queues.IsSubscribed(Arg.Any<ObserverKey>()).Returns(true);
+        grainFactory.GetGrain<IAppendedEventsQueues>(Arg.Any<string>()).Returns(_queues);
         _releases = Substitute.For<IClusterReleases>();
         _releases.Summarize().Returns(new ClusterReleaseSummary([], 0, 0));
         _logger = Substitute.For<ILogger<Reactors>>();
