@@ -382,7 +382,7 @@ internal sealed class Reducers(
             register?.Dispose();
         });
 
-        return MonitorRegistration(observable, handshake.Task, context, (messagesSubscription, register, () => revoked = true));
+        return MonitorRegistration(observable, handshake, context, (messagesSubscription, register, () => revoked = true));
 
         async Task VerifyRegistration(RegisterReducer registration)
         {
@@ -488,13 +488,14 @@ internal sealed class Reducers(
         stateFingerprints.Remove(partition);
     }
 
-    static IObservable<ReduceOperationMessage> MonitorRegistration(IObservable<ReduceOperationMessage> source, Task<RegisterReducer> registration, CallContext context, (IDisposable Messages, CancellationTokenRegistration? Registration, Action Refused) ownership) =>
-        Observable.FromAsync(() => registration.WaitAsync(context.CancellationToken))
+    static IObservable<ReduceOperationMessage> MonitorRegistration(IObservable<ReduceOperationMessage> source, ObserverRegistrationHandshake<RegisterReducer> handshake, CallContext context, (IDisposable Messages, CancellationTokenRegistration? Registration, Action Refused) ownership) =>
+        Observable.FromAsync(() => handshake.Task.WaitAsync(context.CancellationToken))
             .Catch<RegisterReducer, OperationCanceledException>(_ => Observable.Empty<RegisterReducer>())
             .SelectMany(arguments => StoreCapabilityGuard.EndWhenRevoked(source, context, arguments.EventStore, arguments.Namespace, StoreAccess.Read | StoreAccess.Manage))
             .Do(_ => { }, _ => ownership.Refused())
             .Finally(() =>
             {
+                handshake.RecordStreamDisposal();
                 ownership.Messages.Dispose();
                 ownership.Registration?.Dispose();
             });
