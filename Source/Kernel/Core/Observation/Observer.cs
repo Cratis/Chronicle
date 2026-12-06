@@ -327,6 +327,11 @@ public partial class Observer(
     /// <inheritdoc/>
     public async Task ResetForDevelopment()
     {
+        if (ServiceProvider.GetService<ObserverDevelopmentResetPermission>() != ObserverDevelopmentResetPermission.Granted)
+        {
+            throw new DevelopmentToolsNotAvailable();
+        }
+
         if (_removed)
         {
             return;

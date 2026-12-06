@@ -1,7 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.DevelopmentTools;
 using Cratis.Chronicle.Storage.Observation;
+using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer;
 
@@ -13,6 +15,7 @@ public class when_resetting_after_storage_was_wiped : given.a_live_observer_with
 
     async Task Establish()
     {
+        _silo.AddService(ObserverDevelopmentResetPermission.Granted);
         await _guarded.Delete(_observerId);
         _writesBeforeReset = _snapshotStorage.WriteAttempts;
     }
