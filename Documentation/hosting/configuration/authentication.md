@@ -37,6 +37,10 @@ The legacy `identityProvider.certificate` option is ignored; see [Identity Provi
 
 Use `authentication.eventStoreAccess` to grant an external principal access to ordinary event stores. The list is empty by default. `enforceStoreEntitlements` defaults to `false` (audit only); enable it to require these grants. Grants do not grant administrator privilege or cover the `System` store.
 
+> **Warning:** Do not enable store entitlement enforcement for workloads that use event store subscriptions until the remaining
+> subscription provenance work is complete. Drain in-flight imports before enabling enforcement: imports started before the
+> upgrade have no recorded caller.
+
 | Property | Default | Requirement |
 | --- | --- | --- |
 | `issuer`, `subject` | empty strings | Both must be nonempty and identify the exact principal; issuer-wide grants are not supported |

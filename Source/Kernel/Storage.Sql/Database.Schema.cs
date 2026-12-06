@@ -147,9 +147,9 @@ public partial class Database
         }
     }
 
-    async Task VerifyDatabase(DbContext context, Connections.SqlTarget target)
+    async Task VerifyDatabase(DbContext context, Connections.SqlTarget target, CancellationToken cancellationToken = default)
     {
-        if (!await context.Database.GetInfrastructure().GetRequiredService<IRelationalDatabaseCreator>().ExistsAsync())
+        if (!await context.Database.GetInfrastructure().GetRequiredService<IRelationalDatabaseCreator>().ExistsAsync(cancellationToken))
         {
             throw new SchemaNotCurrent(context.Database.GetDbConnection().Database, context.GetType().Name, ["database missing"]);
         }

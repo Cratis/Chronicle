@@ -9,8 +9,13 @@ using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
+using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Sinks;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.Providers;
 
 namespace Cratis.Chronicle.ReadModels;
@@ -23,17 +28,34 @@ namespace Cratis.Chronicle.ReadModels;
 /// <param name="provenance">The database provenance coordinator.</param>
 /// <param name="sinkConfigurations">The <see cref="ISinkConfigurations"/> a named sink must be known to; none configured when omitted.</param>
 /// <param name="sinkChangeReplays">The <see cref="ISinkChangeReplays"/> rebuilding a read model moved to another sink; no rebuild when omitted.</param>
+/// <param name="telemetry">The optional registration metrics recorder.</param>
+/// <param name="logger">Optional logger for existing replay container collisions.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ReadModelsManager)]
 public class ReadModelsManager(
     IProjectionPipelineManager projectionPipelines,
     IStorage storage,
     IReadModelSinkProvenance provenance,
     ISinkConfigurations? sinkConfigurations = null,
-    ISinkChangeReplays? sinkChangeReplays = null) : Grain<ReadModelsManagerState>, IReadModelsManager
+    ISinkChangeReplays? sinkChangeReplays = null,
+    IRegistrationTelemetry? telemetry = null,
+    ILogger<ReadModelsManager>? logger = null) : Grain<ReadModelsManagerState>, IReadModelsManager
 {
+    readonly ILogger<ReadModelsManager> _logger = logger ?? NullLogger<ReadModelsManager>.Instance;
     readonly ISinkConfigurations _sinkConfigurations = sinkConfigurations ?? DefaultSinkConfigurations.Instance;
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _completed = new();
     readonly HashSet<ReadModelIdentifier> _pendingEvictions = new();
+    HashSet<NamespaceState> _completedNamespaces = [];
+
+    /// <inheritdoc/>
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        if (_logger.IsEnabled(LogLevel.Warning))
+        {
+            ReportExisting(ReplayContainerCollisions.FindExisting(State.ReadModels));
+        }
+
+        return base.OnActivateAsync(cancellationToken);
+    }
 
     /// <inheritdoc/>
     public Task Ensure() => Task.CompletedTask;
@@ -41,9 +63,28 @@ public class ReadModelsManager(
     /// <inheritdoc/>
     public async Task Register(IEnumerable<ReadModelDefinition> definitions)
     {
-        var incoming = PrepareDefinitions(definitions);
-        EnsureUnchangedContainers(incoming);
-        await ApplyDefinitions(incoming);
+        var clientTelemetry = RegistrationRoute.For(RegistrationKind.ReadModels) == RegistrationRoute.Origin.Client ? telemetry : null;
+        var failure = KernelRegistrationOutcome.Refused;
+        bool changed;
+        try
+        {
+            ReadModelDefinition[] incoming;
+            using (RegistrationTelemetry.StartPhase(clientTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Validating))
+            {
+                incoming = PrepareDefinitions(definitions);
+                ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced(incoming, State.ReadModels, allowContainerChange: false));
+            }
+
+            failure = KernelRegistrationOutcome.Failed;
+            changed = await ApplyDefinitions(incoming, clientTelemetry);
+        }
+        catch
+        {
+            clientTelemetry?.Outcome(RegistrationKind.ReadModels, failure);
+            throw;
+        }
+
+        clientTelemetry?.Outcome(RegistrationKind.ReadModels, changed ? KernelRegistrationOutcome.Applied : KernelRegistrationOutcome.Unchanged);
     }
 
     /// <inheritdoc/>
@@ -55,8 +96,7 @@ public class ReadModelsManager(
         definition.Sink.EnsureReadModelSupported();
         definition = WithResolvedSink(definition);
         EnsureSinglePublisher([definition]);
-        if (!State.ReadModels.Any(_ => _.Identifier == definition.Identifier)) throw new ReadModelNotFound(definition.Identifier);
-        definition.ContainerName.EnsureValid(definition.Identifier);
+        ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced([definition], State.ReadModels, allowContainerChange: true));
         await ApplyDefinitions([definition]);
     }
 
@@ -90,31 +130,34 @@ public class ReadModelsManager(
         return definitions.ToArray();
     }
 
-    void EnsureUnchangedContainers(IEnumerable<ReadModelDefinition> definitions)
+    void ReportExisting(IEnumerable<(ReadModelDefinition ReadModel, ReadModelDefinition Other, string Collection)> pairs)
     {
-        var containers = State.ReadModels.ToDictionary(_ => _.Identifier, _ => _.ContainerName);
-        foreach (var definition in definitions)
+        var eventStore = this.GetPrimaryKeyString();
+        foreach (var (readModel, other, collection) in pairs)
         {
-            if (containers.TryGetValue(definition.Identifier, out var container) &&
-                !string.Equals(container.Value, definition.ContainerName.Value, StringComparison.Ordinal))
-            {
-                throw new ReadModelContainerChangeRequiresExplicitUpdate(definition.Identifier, container, definition.ContainerName);
-            }
-
-            containers[definition.Identifier] = definition.ContainerName;
+            _logger.ReplayCollisionAlreadyRegistered(eventStore, readModel.Identifier, readModel.ContainerName, other.Identifier, other.ContainerName, collection);
         }
     }
 
-    async Task ApplyDefinitions(IEnumerable<ReadModelDefinition> definitions)
+    async Task<bool> ApplyDefinitions(IEnumerable<ReadModelDefinition> definitions, IRegistrationTelemetry? registrationTelemetry = null)
     {
-        await ReadModelDefinitionProvenance.Ensure(storage, provenance, this.GetPrimaryKeyString(), definitions);
+        var batch = definitions.ToArray();
+        if (batch.Length == 0)
+        {
+            return false;
+        }
 
-        // Only successfully reconciled definitions qualify for the fast path. Persisted manager state alone
-        // cannot prove that SetDefinition and pipeline eviction completed during a previous attempt.
-        definitions = definitions.Where(definition => !_completed.TryGetValue(definition.Identifier, out var completed) ||
-            !ReadModelDefinitions.AreEqual(completed, definition)).ToArray();
-        if (!definitions.Any()) return;
+        using (RegistrationTelemetry.StartPhase(registrationTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Detecting))
+        {
+            definitions = await Preflight(batch);
+        }
 
+        if (!definitions.Any())
+        {
+            return false;
+        }
+
+        using var applying = RegistrationTelemetry.StartPhase(registrationTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Applying);
         var readModels = State.ReadModels.ToList();
         var modified = new List<ReadModelDefinition>();
         var sinkChanges = new List<ReadModelIdentifier>();
@@ -181,7 +224,42 @@ public class ReadModelsManager(
         {
             _completed[definition.Identifier] = definition;
         }
+
+        return true;
     }
+
+    async Task<ReadModelDefinition[]> Preflight(ReadModelDefinition[] definitions)
+    {
+        var eventStore = (EventStoreName)this.GetPrimaryKeyString();
+        var (_, namespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
+
+        // Persisted manager state alone cannot prove that SetDefinition and pipeline eviction completed.
+        if (_completedNamespaces.SetEquals(namespaces) && definitions.All(IsCompleted)) return [];
+
+        await provenance.Preserve(eventStore);
+
+        // Preservation can overlap namespace creation. Reconsider the entire batch, not just the definitions that differed initially.
+        var (store, refreshedNamespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
+        definitions = DefinitionsNeedingRegistration(definitions, refreshedNamespaces);
+        await ReadModelDefinitionProvenance.EnsureDestinations(store, provenance, eventStore, definitions, refreshedNamespaces, _sinkConfigurations);
+        return definitions;
+    }
+
+    ReadModelDefinition[] DefinitionsNeedingRegistration(ReadModelDefinition[] definitions, NamespaceState[] namespaces)
+    {
+        // The creation timestamp also invalidates completion when a namespace is recreated under the same name.
+        if (!_completedNamespaces.SetEquals(namespaces))
+        {
+            _completed.Clear();
+            _completedNamespaces = namespaces.ToHashSet();
+            return definitions;
+        }
+
+        return definitions.Where(definition => !IsCompleted(definition)).ToArray();
+    }
+
+    bool IsCompleted(ReadModelDefinition definition) =>
+        _completed.TryGetValue(definition.Identifier, out var completed) && ReadModelDefinitions.AreEqual(completed, definition);
 
     async Task Persist(List<ReadModelDefinition> readModels, IEnumerable<ReadModelDefinition> modified)
     {

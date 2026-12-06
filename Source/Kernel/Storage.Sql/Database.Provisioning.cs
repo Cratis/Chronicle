@@ -110,7 +110,7 @@ public partial class Database
             {
                 // EF Core takes its own migrations lock in the database as well; this one also covers the history
                 // table it creates before taking that lock, and keeps all of Chronicle's schema changes in one queue.
-                await DatabaseSchemaLock.Run(context, () => context.Database.MigrateAsync(), Telemetry, cancellationToken);
+                await DatabaseSchemaLock.RunAfterProvisioning(context, () => context.Database.MigrateAsync(), Telemetry, cancellationToken);
             }
             catch (Exception ex) when (IsAlreadyExistsException(ex))
             {
@@ -145,7 +145,7 @@ public partial class Database
         cancellationToken.ThrowIfCancellationRequested();
         if (VerifySchema)
         {
-            await VerifyDatabase(context, target);
+            await VerifyDatabase(context, target, cancellationToken);
             return;
         }
 
@@ -304,7 +304,7 @@ public partial class Database
 
         var database = context.Database.GetDbConnection().Database;
         var connection = context.Database.GetDbConnection();
-        await context.Database.OpenConnectionAsync();
+        await SqlConnectionOpenRetry.Open(context.Database);
         try
         {
             if (databaseType == DatabaseType.PostgreSql)
