@@ -47,11 +47,14 @@ internal sealed class ConnectionService(
     RefusalLogThrottle? refusals = null) : IConnectionService
 {
     /// <summary>
-    /// How many keep-alive intervals a reservation lease lasts without being renewed. The holder renews it every
-    /// half lease, off the keep-alive path, so a lease survives a few missed or slow renewals but a reservation nobody holds any more
-    /// - a lost release, a holder that died - lapses within a few intervals.
+    /// How many keep-alive intervals a reservation lease lasts when that is longer than the floor.
     /// </summary>
     const int ReservationLeaseIntervals = 4;
+
+    /// <summary>
+    /// The minimum reservation lease in seconds, allowing short keep-alive intervals to survive repeated missed renewals.
+    /// </summary>
+    const int ReservationLeaseFloorSeconds = 30;
 
     static readonly Status _notAvailableToCaller = new(StatusCode.PermissionDenied, "The connection is not available to the caller.");
     static readonly Lazy<string> _schemaDefinition = new(GenerateSchema);
@@ -82,7 +85,12 @@ internal sealed class ConnectionService(
     TimeSpan Grace => TimeSpan.FromSeconds(options.Value.ConnectedClients.GraceSeconds);
 
     /// <summary>
-    /// How often the holder renews its lease: half of the lease, so a lease survives a missed renewal.
+    /// How long a reservation lasts without a renewal or explicit release, while its silo stays active.
+    /// </summary>
+    TimeSpan ReservationLease => TimeSpan.FromSeconds(Math.Max(_keepAliveInterval.TotalSeconds * ReservationLeaseIntervals, ReservationLeaseFloorSeconds));
+
+    /// <summary>
+    /// How often the holder renews its lease, based on keep-alive intervals and unaffected by the lease floor.
     /// </summary>
     TimeSpan RenewalPeriod => _keepAliveInterval * ReservationLeaseIntervals / 2;
 
@@ -386,7 +394,7 @@ internal sealed class ConnectionService(
         }
         catch (Exception ex)
         {
-            // The lease outlasts a few missed renewals, so this is tried again at the next renewal period.
+            // A failed renewal does not end the stream; try again at the next renewal period.
             logger.FailedToRenewReservation(request.ConnectionId, ex);
             return ReservationOutcome.Failed;
         }
@@ -396,7 +404,7 @@ internal sealed class ConnectionService(
     {
         var granted = await grainFactory
             .GetGrain<IConnectionReservation>(connectionId)
-            .Claim(owner, localSiloDetails.SiloAddress, token, _keepAliveInterval * ReservationLeaseIntervals)
+            .Claim(owner, localSiloDetails.SiloAddress, token, ReservationLease)
             .WaitAsync(timeout, RegistrationTimeProvider, cancellationToken)
             .ConfigureAwait(false);
         if (granted)
