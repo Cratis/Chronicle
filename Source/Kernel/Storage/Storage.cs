@@ -35,6 +35,10 @@ public class Storage(
         clusterStorage.ReadGenerationFloors();
 
     /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) =>
+        clusterStorage.ReadGenerationFloors(cancellationToken);
+
+    /// <inheritdoc/>
     public Task<string?> FindMisplacedSystemEventStoreData() =>
         systemEventStoreRelocation?.FindMisplacedData() ?? Task.FromResult<string?>(null);
 

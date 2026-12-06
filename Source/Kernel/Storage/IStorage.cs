@@ -24,6 +24,14 @@ public interface IStorage
     Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors() => throw new NotSupportedException("The provider does not support read-only generation floor discovery.");
 
     /// <summary>
+    /// Reads floor-bearing stores independently of the resettable registry, without provisioning storage.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read when supported by the provider.</param>
+    /// <returns>The durable floors by store.</returns>
+    /// <exception cref="NotSupportedException">The provider has not implemented this optional capability.</exception>
+    Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) => ReadGenerationFloors();
+
+    /// <summary>
     /// Moves the System event store's data to a <see cref="SystemEventStoreLocation"/>.
     /// </summary>
     /// <param name="location">The <see cref="SystemEventStoreLocation"/> to move to.</param>
