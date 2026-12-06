@@ -49,7 +49,7 @@ public class and_an_audience_is_configured_for_the_store : Specification
         }
 
         var options = new ChronicleOptions();
-        options.Audiences["lobby"] = " studio ";
+        options.Audiences["lobby"] = [" studio ", "direct.team", ""];
         _store = (EventStore)RuntimeHelpers.GetUninitializedObject(typeof(EventStore));
         Set("_eventStoreName", new EventStoreName("current"));
         Set("_chronicleOptions", options);
@@ -63,7 +63,7 @@ public class and_an_audience_is_configured_for_the_store : Specification
 
     async Task Because() => await (Task)typeof(EventStore).GetMethod("RegisterExternalEventStoreSubscriptionsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(_store, [])!;
 
-    [Fact] void should_filter_the_store_on_its_audience() => _audiences["lobby"].ShouldContainOnly("studio");
+    [Fact] void should_filter_the_store_on_its_audiences() => _audiences["lobby"].ShouldContainOnly("studio", "direct.team");
     [Fact] void should_leave_a_store_without_an_audience_unfiltered() => _audiences["identity"].ShouldBeEmpty();
 
     void Set(string field, object value) => typeof(EventStore).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_store, value);

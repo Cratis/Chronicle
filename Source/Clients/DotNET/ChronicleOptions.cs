@@ -106,17 +106,17 @@ public class ChronicleOptions(
     public string ProgramIdentifier { get; set; } = DefaultProgramIdentifier;
 
     /// <summary>
-    /// Gets or sets the audience the client receives under from each event store it subscribes to automatically, by the name of
+    /// Gets or sets the audiences the client receives under from each event store it subscribes to automatically, by the name of
     /// the store. The subscription made for the observers declared for a store (with <see cref="Events.EventStoreAttribute"/>, a
-    /// configured source event store or a projection reading another store) forwards only the events addressed to that audience;
-    /// a store that is not named here is forwarded unfiltered.
+    /// configured source event store or a projection reading another store) forwards only the events addressed to one of them;
+    /// a store that is not named here, or is named with no audience, is forwarded unfiltered.
     /// </summary>
     /// <remarks>
     /// An outbox is read by every store that subscribes to it, and all subscriptions from one source share one inbox, so a
     /// store that publishes for several receivers addresses each event (<see cref="EventTags.Audience"/>) and every receiver
     /// filters on its own audience. An event that carries no audience never matches a filtered subscription.
     /// </remarks>
-    public IDictionary<string, string> Audiences { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+    public IDictionary<string, string[]> Audiences { get; set; } = new Dictionary<string, string[]>(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets or sets the <see cref="ILoadBalancerStrategy"/> to use when the connection string holds

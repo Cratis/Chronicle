@@ -37,14 +37,14 @@ How events get their `audience` tag is covered in [Audiences](../events/audience
 
 ### Automatic subscriptions
 
-The client subscribes to another event store by itself when an observer is declared for it (with `[EventStore]`, a configured source event store, or a projection that reads another store). Name the audience the client receives under from that store in `ChronicleOptions.Audiences`, keyed by the store's name, and the automatic subscription filters on it:
+The client subscribes to another event store by itself when an observer is declared for it (with `[EventStore]`, a configured source event store, or a projection that reads another store). Name the audiences the client receives under from that store in `ChronicleOptions.Audiences`, keyed by the store's name, and the automatic subscription forwards only what is addressed to one of them:
 
 ```json
 {
   "Cratis": {
     "Chronicle": {
       "Audiences": {
-        "StudioLobby": "studio"
+        "StudioLobby": ["studio"]
       }
     }
   }
