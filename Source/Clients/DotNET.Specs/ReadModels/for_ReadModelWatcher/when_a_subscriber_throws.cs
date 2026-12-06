@@ -11,6 +11,7 @@ public class when_a_subscriber_throws : given.a_watcher
     readonly Subject<Contracts.ReadModels.ReadModelChangeset> _frames = new();
     readonly List<ReadModelChangeset<SomeModel>> _changes = [];
     int _failedNotifications;
+    int _warningSinkInvocations;
 
     void Establish()
     {
@@ -24,11 +25,13 @@ public class when_a_subscriber_throws : given.a_watcher
         _watcher.Start();
     }
 
-    void Because()
-    {
-        Publish("first");
-        Publish("second");
-    }
+    void Because() => _warningSinkInvocations = ThrowingWarningListener.During(
+        "A read model watcher subscriber threw while receiving a change.",
+        () =>
+        {
+            Publish("first");
+            Publish("second");
+        });
 
     void Destroy()
     {
@@ -38,6 +41,7 @@ public class when_a_subscriber_throws : given.a_watcher
 
     [Fact] void should_deliver_both_updates_to_the_healthy_subscriber() => _changes.Select(change => change.ModelKey.Value).ShouldEqual(["first", "second"]);
     [Fact] void should_keep_the_throwing_subscriber_subscribed() => _failedNotifications.ShouldEqual(2);
+    [Fact] void should_invoke_the_throwing_warning_sink_for_both_failures() => _warningSinkInvocations.ShouldEqual(2);
 
     void Publish(string key) => _frames.OnNext(new()
     {

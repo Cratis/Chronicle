@@ -9,6 +9,7 @@ public class when_receiving_malformed_json : given.a_watcher
 {
     readonly Subject<Contracts.ReadModels.ReadModelChangeset> _frames = new();
     readonly List<ReadModelChangeset<SomeModel>> _changes = [];
+    int _warningSinkInvocations;
 
     void Establish()
     {
@@ -17,12 +18,14 @@ public class when_receiving_malformed_json : given.a_watcher
         _watcher.Start();
     }
 
-    void Because()
-    {
-        Publish("first", "{}");
-        Publish("malformed", "{");
-        Publish("last", "{}");
-    }
+    void Because() => _warningSinkInvocations = ThrowingWarningListener.During(
+        "Read model watcher skipped a change with malformed JSON.",
+        () =>
+        {
+            Publish("first", "{}");
+            Publish("malformed", "{");
+            Publish("last", "{}");
+        });
 
     void Destroy()
     {
@@ -31,6 +34,7 @@ public class when_receiving_malformed_json : given.a_watcher
     }
 
     [Fact] void should_deliver_only_the_valid_changes_in_order() => _changes.Select(change => change.ModelKey.Value).ShouldEqual(["first", "last"]);
+    [Fact] void should_invoke_the_throwing_warning_sink_only_for_the_malformed_change() => _warningSinkInvocations.ShouldEqual(1);
 
     void Publish(string key, string json) => _frames.OnNext(new()
     {

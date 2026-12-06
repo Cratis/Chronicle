@@ -132,6 +132,19 @@ public class ReadModelWatcher<TReadModel> : IReadModelWatcher<TReadModel>, IDisp
         _ => ReadModelChangeType.Modified
     };
 
+    static void TraceWarningBestEffort(string message)
+    {
+        try
+        {
+            Trace.TraceWarning(message);
+        }
+#pragma warning disable RCS1075 // A trace listener must not interrupt change delivery.
+        catch (Exception)
+        {
+        }
+#pragma warning restore RCS1075
+    }
+
     void SubscribeToServer(bool isReducer, TaskCompletionSource subscribed)
     {
         var eventSequenceId = isReducer
@@ -179,7 +192,7 @@ public class ReadModelWatcher<TReadModel> : IReadModelWatcher<TReadModel>, IDisp
         }
         catch (JsonException)
         {
-            Trace.TraceWarning("Read model watcher skipped a change with malformed JSON.");
+            TraceWarningBestEffort("Read model watcher skipped a change with malformed JSON.");
             return;
         }
 
@@ -276,7 +289,7 @@ public class ReadModelWatcher<TReadModel> : IReadModelWatcher<TReadModel>, IDisp
                 }
                 catch (Exception)
                 {
-                    Trace.TraceWarning("A read model watcher subscriber threw while receiving a change.");
+                    TraceWarningBestEffort("A read model watcher subscriber threw while receiving a change.");
                 }
             }
         }
