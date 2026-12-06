@@ -332,7 +332,12 @@ public partial class Observer(
             return;
         }
 
-        await Unsubscribe();
+        // A fixture can wipe storage before this activation is drained. Disconnect live delivery,
+        // but do not publish its discarded snapshot (or recreate a deleted observer).
+        using (new WriteSuspension(this))
+        {
+            await Unsubscribe();
+        }
 
         // DeactivateOnIdle only schedules deactivation. Seal first so late callbacks and OnDeactivateAsync cannot
         // re-persist the old cursor after the resetter wipes storage. This uses the same seal as observer removal,
