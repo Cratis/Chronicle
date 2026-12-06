@@ -22,7 +22,7 @@ public class and_the_provider_is_sqlite : Specification
     async Task Because()
     {
         await using var context = new ClusterDbContext(_options);
-        await ClusterContextOpen.Open(context);
+        await ClusterContextOpen.Open(context, SqlConnectionOpenRetry.Budget);
         _state = context.Database.GetDbConnection().State;
     }
 
