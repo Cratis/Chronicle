@@ -919,7 +919,7 @@ public partial class Observer(
         try
         {
             WithdrawLagGauge();
-            if (_removed || !_observerExists)
+            if (_removed || !HasWritableSnapshot)
             {
                 await base.OnDeactivateAsync(reason, cancellationToken);
                 return;
@@ -932,7 +932,7 @@ public partial class Observer(
 
             await DrainWebhookProbe();
             await FlushDebouncedProgressState();
-            if (!_observerExists)
+            if (!HasWritableSnapshot)
             {
                 await base.OnDeactivateAsync(reason, cancellationToken);
                 return;
@@ -960,7 +960,7 @@ public partial class Observer(
         }
     }
 
-    bool CannotWriteState() => _disposed || _stateWritingSuspended || !_observerExists || !KeyOwnsDefinition;
+    bool CannotWriteState() => _disposed || _stateWritingSuspended || !HasWritableSnapshot || !KeyOwnsDefinition;
 
     bool CannotRecoverFromReminder() => IsRetired || _removed || IsQuarantined || !_subscription.IsSubscribed;
 

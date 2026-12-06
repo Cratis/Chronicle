@@ -21,10 +21,10 @@ public class when_tracking_last_seen_at : Specification
     async Task Establish()
     {
         _storage = new();
-        await _storage.Save(new ObserverState { Identifier = "seen" }, EventSequenceId.Log);
-        await _storage.Save(new ObserverState { Identifier = "never-seen" }, EventSequenceId.Log);
+        (await _storage.Save(new ObserverState { Identifier = "seen" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
+        (await _storage.Save(new ObserverState { Identifier = "never-seen" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await _storage.SaveLastSeenAt("seen", _seen, EventSequenceId.Log);
-        await _storage.Save(new ObserverState { Identifier = "to-delete" }, EventSequenceId.Log);
+        (await _storage.Save(new ObserverState { Identifier = "to-delete" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await _storage.SaveLastSeenAt("to-delete", _seen, EventSequenceId.Log);
     }
 
@@ -33,7 +33,7 @@ public class when_tracking_last_seen_at : Specification
         _savedForOtherOwner = await _storage.SaveLastSeenAt("seen", _started, EventSequenceId.Outbox);
         _first = await _storage.GetLastSeenAt(["seen", "never-seen", "no-record"], _started);
         _second = await _storage.GetLastSeenAt(["seen", "never-seen"], _started.AddDays(3));
-        await _storage.Save(new ObserverState { Identifier = "seen", RunningState = ObserverRunningState.Active }, EventSequenceId.Log);
+        (await _storage.Save(new ObserverState { Identifier = "seen", RunningState = ObserverRunningState.Active }, EventSequenceId.Log, (await _storage.GetVersioned("seen")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await _storage.Delete("to-delete");
         _deleted = await _storage.GetLastSeenAt(["to-delete"], _started);
     }

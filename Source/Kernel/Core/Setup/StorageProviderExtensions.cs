@@ -39,9 +39,10 @@ public static class StorageProviderExtensions
             context.EnableReloads<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
             var options = context.GetOptions<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
 
-            // The downgrade floor and observer-key ownership are deterministic refusals; retrying cannot change them.
+            // Do not retry deterministic storage refusals or an observer save that might already have committed.
             options.Retry.ShouldHandle = new PredicateBuilder().Handle<Exception>(exception =>
-                exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition);
+                exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition
+                    and not InconsistentStateException and not ObserverStateSaveOutcomeUnknown);
             builder.AddRetry(options.Retry);
 
             // Admission is per attempt and does not consume its timeout.

@@ -33,6 +33,8 @@ public class when_old_kernel_reads_and_writes_new_claims : Specifications.Specif
     BsonDocument _documentAfter;
     string _identifier;
     bool _oldWriterUpdated;
+    ObserverStateRevision _seededRevision;
+    ObserverStateRevision _loadedRevision;
 
     async Task Establish()
     {
@@ -54,13 +56,15 @@ public class when_old_kernel_reads_and_writes_new_claims : Specifications.Specif
             .Returns(_database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions));
         _storage = new(database);
         _before = await _storage.Get(_identifier);
-        await _storage.Save(_before with
-        {
-            PartitionClaims = [new("shadow-partition", ClaimHolderKind.PartitionCatchUp, new(Guid.NewGuid()), new(3), 42, [])],
-            ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, new(Guid.NewGuid()), new(7), 50, []),
-            OwnershipRevision = new(7)
-        },
-        selected.Owner);
+        _seededRevision = (await _storage.Save(
+            _before with
+            {
+                PartitionClaims = [new("shadow-partition", ClaimHolderKind.PartitionCatchUp, new(Guid.NewGuid()), new(3), 42, [])],
+                ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, new(Guid.NewGuid()), new(7), 50, []),
+                OwnershipRevision = new(7)
+            },
+            selected.Owner,
+            ObserverStateRevision.Unversioned)).Revision!;
         _documentBefore = await Document();
 
         // Database profiling witnesses the old process's actual update of this exact row after restart.
@@ -94,10 +98,14 @@ public class when_old_kernel_reads_and_writes_new_claims : Specifications.Specif
             // The assertion below reports the missing old-writer update; timeout is never accepted as a pass.
         }
         await _fixture.StopKernel();
-        _after = await _storage.Get(_identifier);
+        var versioned = await _storage.GetVersioned(_identifier);
+        _after = versioned.State;
+        _loadedRevision = versioned.Revision;
         _documentAfter = await Document();
     }
 
+    [Fact] void should_preserve_the_raw_snapshot_revision() => _documentAfter["revision"].ShouldEqual(_documentBefore["revision"]);
+    [Fact] void should_preserve_the_snapshot_revision() => _loadedRevision.ShouldEqual(_seededRevision);
     [Fact] void should_require_an_actual_old_writer_update() => _oldWriterUpdated.ShouldBeTrue();
     [Fact] void should_persist_the_old_writers_alert_lifecycle() => AlertLifecycle(_documentAfter).ShouldNotEqual(AlertLifecycle(_documentBefore));
     [Fact] void should_preserve_the_legacy_identity() => _after.Identifier.ShouldEqual(_before.Identifier);

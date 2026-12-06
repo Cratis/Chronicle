@@ -27,6 +27,13 @@ public interface IObserverStateStorage
     Task<ObserverState> Get(ObserverId observerId);
 
     /// <summary>
+    /// Reads the snapshot and its revision together.
+    /// </summary>
+    /// <param name="observerId">The observer to read.</param>
+    /// <returns>The snapshot and revision, or an empty snapshot with <see cref="ObserverStateRevision.Absent"/>.</returns>
+    Task<VersionedObserverState> GetVersioned(ObserverId observerId);
+
+    /// <summary>
     /// Get all observers.
     /// </summary>
     /// <returns>Collection of <see cref="ObserverState"/> holding all information about the observers.</returns>
@@ -44,12 +51,20 @@ public interface IObserverStateStorage
     /// </summary>
     /// <param name="state"><see cref="ObserverState"/> to save.</param>
     /// <param name="owner">The event sequence addressed by the writing activation.</param>
-    /// <returns>Whether the state was saved. False means another sequence owns the record.</returns>
+    /// <param name="expectedRevision">The revision read with the snapshot, or the revision returned by the last save.</param>
+    /// <returns>The outcome; only a committed save returns a new revision.</returns>
     /// <remarks>
-    /// A missing owner on legacy state counts as unowned; the next successful save stamps it.
-    /// During a rolling upgrade older kernels preserve but ignore Owner, so their writes bypass the owner guard until the next newer write.
+    /// Ownership and revision are checked atomically with the write. A missing owner counts as unowned.
+    /// Absent means insert only; a collision is never replayed onto the winner. A missing record with any other
+    /// expectation is a revision conflict and is never recreated. An inconclusive write throws
+    /// <see cref="ObserverStateSaveOutcomeUnknown"/> and must not be retried blindly.
+    /// Claiming ownership and recording timestamps do not change the revision. Delete discards it and a new
+    /// record gets a fresh token. The revision is a snapshot compare-and-swap, not an ownership fence: an owner
+    /// can change away and back, and a reclaim can precede a failed save. Older kernels bypass the comparison
+    /// while preserving the token, so it is not authoritative in mixed-version clusters. Ownership admission
+    /// and exclusion of older binaries are separate concerns (#5169 and #5226).
     /// </remarks>
-    Task<bool> Save(ObserverState state, EventSequenceId owner);
+    Task<ObserverStateSaveResult> Save(ObserverState state, EventSequenceId owner, ObserverStateRevision expectedRevision);
 
     /// <summary>
     /// Stamps ownership on an existing state record without creating one.
@@ -155,5 +170,9 @@ public interface IObserverStateStorage
     /// <param name="currentId">The current <see cref="ObserverId"/>.</param>
     /// <param name="newId">The new <see cref="ObserverId"/>.</param>
     /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The caller must quiesce both identifiers against concurrent mutations before moving the record.
+    /// The existing revision moves with the snapshot.
+    /// </remarks>
     Task Rename(ObserverId currentId, ObserverId newId);
 }

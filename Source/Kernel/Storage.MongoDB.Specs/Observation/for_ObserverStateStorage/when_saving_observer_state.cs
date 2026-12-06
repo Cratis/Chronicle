@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
+using Cratis.Chronicle.Storage.Observation;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using KernelObserverState = Cratis.Chronicle.Storage.Observation.ObserverState;
@@ -79,7 +80,7 @@ public class when_saving_observer_state(MongoDBFixture fixture) : Specification
             NextEventSequenceNumber = 99
         };
 
-        await _storage.Save(state, Concepts.EventSequences.EventSequenceId.Log);
+        (await _storage.Save(state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
         _documentAfterSave = await _database
             .GetCollection<ObserverState>(WellKnownCollectionNames.Observers)

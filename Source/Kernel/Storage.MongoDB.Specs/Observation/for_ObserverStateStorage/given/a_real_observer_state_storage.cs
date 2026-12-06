@@ -13,6 +13,7 @@ public class a_real_observer_state_storage(ReplicaSetMongoDBFixture fixture) : S
     string _databaseName;
 
     protected ObserverStateStorage _storage;
+    protected IMongoCollection<ObserverState> _collection;
     protected FailedPartitionStorage _failedPartitionStorage;
 
     void Establish()
@@ -21,7 +22,8 @@ public class a_real_observer_state_storage(ReplicaSetMongoDBFixture fixture) : S
         _databaseName = MongoDBSpecDatabaseNames.New();
         var database = _client.GetDatabase(_databaseName);
         var namespaceDatabase = Substitute.For<IEventStoreNamespaceDatabase>();
-        namespaceDatabase.GetObserverStateCollection().Returns(database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers));
+        _collection = database.GetCollection<ObserverState>(WellKnownCollectionNames.Observers);
+        namespaceDatabase.GetObserverStateCollection().Returns(_collection);
         namespaceDatabase.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions)
             .Returns(database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions));
         _storage = new(namespaceDatabase);
