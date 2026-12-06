@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.Connections.for_ClusterContextOpen.given;
 using Cratis.Chronicle.Storage.Sql.for_LiveQuery.given;
 using Cratis.Chronicle.Storage.Sql.for_SqlConnectionOpenRetry.given;
@@ -18,7 +19,7 @@ public class and_the_first_open_fails_transiently : Specification
 
     async Task Because()
     {
-        var prepare = _interceptor.WithContext((context, token) => Database.PrepareClusterScope(context, retryOpen: true, Reserve, _time, token));
+        var prepare = _interceptor.WithContext((context, token) => Database.PrepareClusterScope(context, openBudget: SqlConnectionOpenRetry.Budget, Reserve, _time, token));
         await _time.WaitForTimers(2);
         _time.Advance(TimeSpan.FromSeconds(1));
         await prepare.WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System);

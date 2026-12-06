@@ -49,7 +49,7 @@ public class ClusterStorage(
     /// <inheritdoc/>
     public async Task<IEnumerable<EventStoreName>> GetEventStores()
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         var names = await scope.DbContext.EventStores.Select(es => es.Name).ToListAsync();
         return names.Select(name => (EventStoreName)name);
     }
@@ -78,7 +78,7 @@ public class ClusterStorage(
     /// <inheritdoc/>
     public async Task SaveEventStore(EventStoreName eventStore)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         await scope.DbContext.EventStores.Upsert(new EventStore { Name = eventStore });
         await PushEventStoresToSubjectAsync(_eventStoresSubject);
     }

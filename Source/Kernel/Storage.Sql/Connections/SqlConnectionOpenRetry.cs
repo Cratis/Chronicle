@@ -3,6 +3,7 @@
 
 using System.Data.Common;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -26,6 +27,15 @@ internal static class SqlConnectionOpenRetry
     /// reaching the server, so the first real attempt after such an outage can come about 75 s after the first failure.
     /// </remarks>
     internal static readonly TimeSpan Budget = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// The retry deadline for cluster connections opened on the request path.
+    /// </summary>
+    /// <remarks>
+    /// Outlasts SqlClient's first 5 s pool blocking period so a real attempt can follow it, without waiting through
+    /// the next 10 s block or exceeding a typical HTTP timeout. Startup and lease callers keep <see cref="Budget"/>.
+    /// </remarks>
+    internal static readonly TimeSpan RequestBudget = TimeSpan.FromSeconds(15);
 
     /// <summary>
     /// How long an open right after provisioning keeps retrying SQL Server error 4060.
@@ -74,7 +84,7 @@ internal static class SqlConnectionOpenRetry
     /// <returns>Awaitable task.</returns>
     internal static Task Open(DatabaseFacade database, TimeSpan missingDatabaseGrace, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default) =>
         database.GetDbConnection() is SqlConnection or NpgsqlConnection
-            ? OpenCore(database.OpenConnectionAsync, missingDatabaseGrace, timeProvider, cancellationToken)
+            ? OpenCore(database.OpenConnectionAsync, new(Budget, missingDatabaseGrace), timeProvider, cancellationToken)
             : database.OpenConnectionAsync(cancellationToken);
 
     /// <summary>
@@ -99,15 +109,19 @@ internal static class SqlConnectionOpenRetry
     /// <returns>Awaitable task.</returns>
     /// <exception cref="TimeoutException">The deadline elapsed without a provider failure to report.</exception>
     internal static Task Open(Func<CancellationToken, Task> open, TimeSpan missingDatabaseGrace, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default) =>
-        OpenCore(
-            async token =>
-            {
-                await open(token);
-                token.ThrowIfCancellationRequested();
-            },
-            missingDatabaseGrace,
-            timeProvider,
-            cancellationToken);
+        OpenWithCancellationCheck(open, new(Budget, missingDatabaseGrace), timeProvider, cancellationToken);
+
+    /// <summary>
+    /// Opens a prepared connection with transient retries within the specified budget.
+    /// </summary>
+    /// <param name="open">The provider's asynchronous connection open.</param>
+    /// <param name="budget">The deadline shared by all attempts and delays.</param>
+    /// <param name="timeProvider">The clock for the deadline and delays.</param>
+    /// <param name="cancellationToken">Cancels opening or waiting to retry.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="TimeoutException">The deadline elapsed without a provider failure to report.</exception>
+    internal static Task OpenWithin(Func<CancellationToken, Task> open, TimeSpan budget, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default) =>
+        OpenWithCancellationCheck(open, new(budget, TimeSpan.Zero), timeProvider, cancellationToken);
 
     /// <summary>
     /// Runs an idempotent read, including opening its connection, within the same deadline and backoff as an open.
@@ -124,11 +138,22 @@ internal static class SqlConnectionOpenRetry
         return result;
     }
 
-    static async Task OpenCore(Func<CancellationToken, Task> open, TimeSpan missingDatabaseGrace, TimeProvider? timeProvider, CancellationToken cancellationToken)
+    static Task OpenWithCancellationCheck(Func<CancellationToken, Task> open, OpenPolicy policy, TimeProvider? timeProvider, CancellationToken cancellationToken) =>
+        OpenCore(
+            async token =>
+            {
+                await open(token);
+                token.ThrowIfCancellationRequested();
+            },
+            policy,
+            timeProvider,
+            cancellationToken);
+
+    static async Task OpenCore(Func<CancellationToken, Task> open, OpenPolicy policy, TimeProvider? timeProvider, CancellationToken cancellationToken)
     {
         timeProvider ??= TimeProvider.System;
         var started = timeProvider.GetTimestamp();
-        using var deadline = new CancellationTokenSource(Budget, timeProvider);
+        using var deadline = new CancellationTokenSource(policy.Budget, timeProvider);
         using var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         Exception? lastFailure = null;
         var delay = _firstDelay;
@@ -143,7 +168,7 @@ internal static class SqlConnectionOpenRetry
                     await open(opening.Token);
                     return;
                 }
-                catch (Exception error) when (IsTransient(error, timeProvider.GetElapsedTime(started) < missingDatabaseGrace))
+                catch (Exception error) when (IsTransient(error, timeProvider.GetElapsedTime(started) < policy.MissingDatabaseGrace))
                 {
                     lastFailure = error;
                 }
@@ -197,4 +222,7 @@ internal static class SqlConnectionOpenRetry
 
         return exception.IsTransient || errors.Any(error => SqlStorageErrorClassifier.IsTransientSqlServerNumber(error.Number));
     }
+
+    [StructLayout(LayoutKind.Auto)]
+    readonly record struct OpenPolicy(TimeSpan Budget, TimeSpan MissingDatabaseGrace);
 }

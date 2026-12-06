@@ -18,10 +18,11 @@ internal static class ClusterContextOpen
     /// besides SQL Server and PostgreSQL, and contexts whose execution strategy already retries their opens.
     /// </summary>
     /// <param name="context">The cluster context.</param>
+    /// <param name="budget">The deadline shared by all open attempts and delays.</param>
     /// <param name="timeProvider">The clock for the retry deadline and delays.</param>
     /// <param name="cancellationToken">Cancels opening or waiting to retry.</param>
     /// <returns>The open operation, or a completed task when pre-opening is skipped.</returns>
-    internal static Task Open(DbContext context, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
+    internal static Task Open(DbContext context, TimeSpan budget, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
     {
         if (context.Database.GetDbConnection() is not (SqlConnection or NpgsqlConnection) ||
             context.Database.CreateExecutionStrategy().RetriesOnFailure)
@@ -29,6 +30,6 @@ internal static class ClusterContextOpen
             return Task.CompletedTask;
         }
 
-        return SqlConnectionOpenRetry.Open(context.Database.OpenConnectionAsync, timeProvider, cancellationToken);
+        return SqlConnectionOpenRetry.OpenWithin(context.Database.OpenConnectionAsync, budget, timeProvider, cancellationToken);
     }
 }

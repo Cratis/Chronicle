@@ -16,7 +16,7 @@ public class and_the_first_open_fails_transiently : Specification
 
     async Task Because()
     {
-        var open = _interceptor.WithContext((context, token) => ClusterContextOpen.Open(context, _time, token));
+        var open = _interceptor.WithContext((context, token) => ClusterContextOpen.Open(context, SqlConnectionOpenRetry.Budget, _time, token));
         await _time.WaitForTimers(2);
         _time.Advance(TimeSpan.FromSeconds(1));
         await open.WaitAsync(TimeSpan.FromSeconds(15), TimeProvider.System);

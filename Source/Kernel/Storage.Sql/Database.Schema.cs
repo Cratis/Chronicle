@@ -156,7 +156,7 @@ public partial class Database
 
         try
         {
-            await EnsureSchema(context, target, target.ConnectionString.GetDatabaseType(), true);
+            await EnsureSchema(context, target, target.ConnectionString.GetDatabaseType(), true, cancellationToken);
         }
         catch (SchemaDoesNotExist)
         {

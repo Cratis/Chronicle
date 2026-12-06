@@ -14,7 +14,7 @@ public class and_it_is_for_membership : Specification
     bool _reserved;
 
     Task Because() => _interceptor.WithContext((context, token) =>
-        Database.PrepareClusterScope(context, retryOpen: false, Reserve, _time, token));
+        Database.PrepareClusterScope(context, openBudget: null, Reserve, _time, token));
 
     [Fact] void should_reserve_the_database_name() => _reserved.ShouldBeTrue();
     [Fact] void should_not_pre_open_the_connection() => _interceptor.Attempts.ShouldEqual(0);

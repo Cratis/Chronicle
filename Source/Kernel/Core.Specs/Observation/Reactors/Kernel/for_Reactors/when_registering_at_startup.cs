@@ -45,7 +45,7 @@ public class when_registering_at_startup : Specification
         });
         var releases = Substitute.For<IClusterReleases>();
         releases.Summarize().Returns(new ClusterReleaseSummary([], 0, 0));
-        _reactors = new(types, Substitute.For<ILocalSiloDetails>(), storage, grainFactory, releases, Substitute.For<ILogger<Reactors>>());
+        _reactors = new(types, Substitute.For<ILocalSiloDetails>(), Substitute.For<IClusterMembershipService>(), storage, grainFactory, releases, Substitute.For<ILogger<Reactors>>());
     }
 
     async Task Because() => await _reactors.DiscoverAndRegister(EventStoreName.System, EventStoreNamespaceName.Default);

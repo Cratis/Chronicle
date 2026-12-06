@@ -37,6 +37,7 @@ public abstract class an_unseen_observer_removal : Specification
     protected ObserverRemovalResult _removalResult = ObserverRemovalResult.Removed;
     protected int _removeCalls;
     protected Task? _removalGate;
+    protected readonly IGrainFactory _grainFactory = Substitute.For<IGrainFactory>();
 
     readonly Dictionary<EventStoreNamespaceName, IEventStoreNamespaceStorage> _namespaceStorages = [];
     readonly List<JobState> _jobs = [];
@@ -81,9 +82,8 @@ public abstract class an_unseen_observer_removal : Specification
 
         var jobsManager = Substitute.For<IJobsManager>();
         jobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult<IImmutableList<JobState>>(_jobs.ToImmutableList()));
-        var grainFactory = Substitute.For<IGrainFactory>();
-        grainFactory.GetGrain<IObserver>(Arg.Any<string>(), Arg.Any<string?>()).Returns(call => _grains[call.ArgAt<string>(0)]);
-        grainFactory.GetGrain<IJobsManager>(0, Arg.Any<string?>()).Returns(jobsManager);
+        _grainFactory.GetGrain<IObserver>(Arg.Any<string>(), Arg.Any<string?>()).Returns(call => _grains[call.ArgAt<string>(0)]);
+        _grainFactory.GetGrain<IJobsManager>(0, Arg.Any<string?>()).Returns(jobsManager);
 
         var remover = Substitute.For<IObserverRemover>();
         remover.Remove(Arg.Any<EventStoreName>(), Arg.Any<ObserverId>(), Arg.Any<EventSequenceId>()).Returns(async call =>
@@ -104,7 +104,7 @@ public abstract class an_unseen_observer_removal : Specification
 
         _removal = new(
             storage,
-            grainFactory,
+            _grainFactory,
             remover,
             Options.Create(Configuration),
             NullLogger<UnseenObserverRemoval>.Instance,

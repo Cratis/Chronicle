@@ -16,7 +16,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 public class EventStoreDatabase : IEventStoreDatabase
 {
     readonly IMongoDatabase _database;
-    readonly ConcurrentDictionary<EventStoreNamespaceName, IEventStoreNamespaceDatabase> _eventStoreNamespaceDatabases = new();
+    readonly ConcurrentDictionary<EventStoreNamespaceName, Lazy<IEventStoreNamespaceDatabase>> _eventStoreNamespaceDatabases = new();
     readonly EventStoreName _eventStore;
     readonly IMongoDBClientManager _clientManager;
     readonly IOptions<MongoDBOptions> _mongoDBOptions;
@@ -76,11 +76,20 @@ public class EventStoreDatabase : IEventStoreDatabase
     /// <inheritdoc/>
     public IEventStoreNamespaceDatabase GetNamespaceDatabase(EventStoreNamespaceName @namespace)
     {
-        if (_eventStoreNamespaceDatabases.TryGetValue(@namespace, out var database))
+        var database = _eventStoreNamespaceDatabases.GetOrAdd(
+            @namespace,
+            static (name, owner) => new Lazy<IEventStoreNamespaceDatabase>(
+                () => new EventStoreNamespaceDatabase(owner._eventStore, name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections),
+                LazyThreadSafetyMode.ExecutionAndPublication),
+            this);
+        try
         {
-            return database;
+            return database.Value;
         }
-
-        return _eventStoreNamespaceDatabases[@namespace] = new EventStoreNamespaceDatabase(_eventStore, @namespace, _clientManager, _mongoDBOptions, _storageOptions, _connections);
+        catch
+        {
+            _eventStoreNamespaceDatabases.TryRemove(KeyValuePair.Create(@namespace, database));
+            throw;
+        }
     }
 }

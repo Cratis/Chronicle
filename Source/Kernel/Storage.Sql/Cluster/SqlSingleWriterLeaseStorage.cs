@@ -19,7 +19,7 @@ public class SqlSingleWriterLeaseStorage(IDatabase database) : ISingleWriterLeas
     /// <inheritdoc/>
     public async Task<SingleWriterLeaseAttempt> TryAcquire(SingleWriterLeaseClaim claim, CancellationToken cancellationToken)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry(cancellationToken);
         var context = scope.DbContext;
         var acquired = await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -37,7 +37,7 @@ public class SqlSingleWriterLeaseStorage(IDatabase database) : ISingleWriterLeas
     /// <inheritdoc/>
     public async Task<bool> Renew(SingleWriterLeaseOwner owner, TimeSpan ttl, CancellationToken cancellationToken)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry(cancellationToken);
         return await scope.DbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             await _sql.Renew(scope.DbContext, owner.Value, ttl, cancellationToken) == 1);
     }
@@ -45,7 +45,7 @@ public class SqlSingleWriterLeaseStorage(IDatabase database) : ISingleWriterLeas
     /// <inheritdoc/>
     public async Task Release(SingleWriterLeaseOwner owner, CancellationToken cancellationToken)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry(cancellationToken);
         await scope.DbContext.Database.CreateExecutionStrategy().ExecuteAsync(() => _sql.Release(scope.DbContext, owner.Value, cancellationToken));
     }
 
