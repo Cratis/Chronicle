@@ -16,7 +16,7 @@ public class and_startup_completes : given.a_startup_task_with_metrics
 
     void Establish()
     {
-        _storage.ReadGenerationFloors().Returns(_ =>
+        _storage.ReadGenerationFloors(Arg.Any<CancellationToken>()).Returns(_ =>
         {
             _time.Advance(TimeSpan.FromSeconds(1));
             return Task.FromResult<IReadOnlyDictionary<EventStoreName, GenerationFloor>>(new Dictionary<EventStoreName, GenerationFloor>());

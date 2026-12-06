@@ -164,7 +164,7 @@ public class a_startup_task : Specification
 
         EstablishStartupTask();
 
-        _storage.ReadGenerationFloors().Returns(Task.FromResult<IReadOnlyDictionary<EventStoreName, GenerationFloor>>(new Dictionary<EventStoreName, GenerationFloor>()));
+        _storage.ReadGenerationFloors(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyDictionary<EventStoreName, GenerationFloor>>(new Dictionary<EventStoreName, GenerationFloor>()));
         _storage.GetEventStores().Returns(Task.FromResult<IEnumerable<EventStoreName>>([_eventStore]));
         _storage.GetEventStore(_eventStore).Returns(_eventStoreStorage);
         _systemStoreStorage = Substitute.For<IEventStoreStorage>();

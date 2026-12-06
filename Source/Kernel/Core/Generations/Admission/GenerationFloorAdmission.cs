@@ -14,7 +14,8 @@ public sealed class GenerationFloorAdmission(IStorage storage) : IGenerationFloo
     /// <inheritdoc/>
     public async Task Admit(CancellationToken cancellationToken)
     {
-        var floors = await storage.ReadGenerationFloors().WaitAsync(cancellationToken);
+        // Older providers can ignore cancellation through the default overload.
+        var floors = await storage.ReadGenerationFloors(cancellationToken).WaitAsync(cancellationToken);
         foreach (var pair in floors)
         {
             if (!GenerationBinarySupport.Current.Satisfies(pair.Value))
