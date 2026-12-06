@@ -511,18 +511,27 @@ jobs:
           set -euo pipefail
           # A release that cannot start a cluster cannot be upgraded from; the lane starts from the newest one that can.
           unusable=$(sed -E 's/#.*//; s/[[:space:]]+//g; /^$/d' .github/rolling-upgrade-unusable-releases.txt)
-          # Bound the search to five recent usable releases. The newest image can lag its tag on Docker Hub.
-          mapfile -t release_tags < <(git tag --merged HEAD --sort=-version:refname --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
-            | grep -vxF -e "${unusable:-^}" | head -n 5)
-          if [ "${#release_tags[@]}" -eq 0 ]; then
-            echo "::error::No usable release tag is an ancestor of $(git rev-parse HEAD)."
-            exit 1
-          fi
+          waivers=$(awk '!/^[[:space:]]*#/ && NF {print $1}' .github/grain-compatibility-waivers.txt)
+          tags=$(git tag --merged HEAD --sort=-version:refname --list 'v*')
           if [ -n "$unusable" ]; then
             echo "Skipping releases listed in .github/rolling-upgrade-unusable-releases.txt: $(tr '\n' ' ' <<< "$unusable")"
           fi
+          # Bound the search to five usable releases, without crossing a known stop-start boundary.
           candidates=()
-          for tag in "${release_tags[@]}"; do candidates+=("${tag#v}-development-slim"); done
+          while IFS= read -r tag; do
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+            if grep -qxF -- "$tag" <<< "$waivers"; then
+              echo "Not searching at or before stop-start boundary ${tag}."
+              break
+            fi
+            if grep -qxF -- "$tag" <<< "$unusable"; then continue; fi
+            candidates+=("${tag#v}-development-slim")
+            if [ "${#candidates[@]}" -eq 5 ]; then break; fi
+          done <<< "$tags"
+          if [ "${#candidates[@]}" -eq 0 ]; then
+            echo "::error::No usable release tag is an ancestor of $(git rev-parse HEAD) within the rolling-compatible range."
+            exit 1
+          fi
           image_tag=$(node .github/scripts/resolve-previous-release-image.mjs "${candidates[@]}")
           release_tag="v${image_tag%-development-slim}"
           echo "Previous release: ${release_tag}; image: cratis/chronicle:${image_tag}"
