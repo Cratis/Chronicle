@@ -50,9 +50,24 @@ public class ApplicationStorage(IDatabase database) : IApplicationStorage, IDisp
     /// <inheritdoc/>
     public async Task Create(Application application, CancellationToken cancellationToken = default)
     {
-        await using var scope = await database.Cluster();
-        scope.DbContext.Applications.Add(ToEntity(application));
-        await scope.DbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await using var scope = await database.Cluster();
+            scope.DbContext.Applications.Add(ToEntity(application));
+            await scope.DbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.IsUniqueViolation())
+        {
+            // Read in a new scope so the failed insert cannot be returned from the change tracker.
+            var existing = await GetById(application.Id, cancellationToken);
+            if (!application.IsEquivalentTo(existing))
+            {
+                throw;
+            }
+
+            return;
+        }
+
         await RefreshSubject();
     }
 

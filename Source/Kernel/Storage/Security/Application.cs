@@ -67,4 +67,24 @@ public record Application
     /// Gets or sets additional properties.
     /// </summary>
     public ImmutableDictionary<PropertyName, JsonElement> Properties { get; set; } = [];
+
+    /// <summary>
+    /// Determines whether another application has the same stored values, comparing collections by their contents.
+    /// </summary>
+    /// <param name="other">The application to compare with.</param>
+    /// <returns>Whether the applications are equivalent.</returns>
+    public bool IsEquivalentTo(Application? other) =>
+        other is not null &&
+        Id == other.Id &&
+        ClientId == other.ClientId &&
+        ClientSecret == other.ClientSecret &&
+        DisplayName == other.DisplayName &&
+        Type == other.Type &&
+        ConsentType == other.ConsentType &&
+        Permissions.SequenceEqual(other.Permissions) &&
+        Requirements.SequenceEqual(other.Requirements) &&
+        RedirectUris.SequenceEqual(other.RedirectUris) &&
+        PostLogoutRedirectUris.SequenceEqual(other.PostLogoutRedirectUris) &&
+        Properties.Count == other.Properties.Count &&
+        Properties.All(property => other.Properties.TryGetValue(property.Key, out var value) && JsonElement.DeepEquals(property.Value, value));
 }
