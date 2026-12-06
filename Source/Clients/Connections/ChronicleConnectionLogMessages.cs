@@ -34,6 +34,9 @@ internal static partial class ChronicleConnectionLogMessages
     [LoggerMessage(LogLevel.Warning, "The keep-alive stream from Chronicle server {Server} ended, reconnecting")]
     internal static partial void KeepAliveStreamEnded(this ILogger<ChronicleConnection> logger, string server);
 
+    [LoggerMessage(LogLevel.Warning, "Could not answer a keep-alive from Chronicle")]
+    internal static partial void KeepAliveAnswerFailed(this ILogger<ChronicleConnection> logger, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "Chronicle reports that it is {Status}: calls to it may be slow or time out until it recovers")]
     internal static partial void KernelIsBusy(this ILogger<ChronicleConnection> logger, KernelStatus status);
 

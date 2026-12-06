@@ -12,10 +12,17 @@ public class a_tracking_http_handler(HttpMessageHandler inner) : DelegatingHandl
     /// <summary>Gets a value indicating whether the handler has been disposed.</summary>
     public bool IsDisposed { get; private set; }
 
+    /// <summary>Gets or sets a callback invoked when this handler is first disposed.</summary>
+    public Action? OnDispose { get; set; }
+
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        IsDisposed = true;
+        if (disposing && !IsDisposed)
+        {
+            IsDisposed = true;
+            OnDispose?.Invoke();
+        }
         base.Dispose(disposing);
     }
 }
