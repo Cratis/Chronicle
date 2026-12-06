@@ -62,4 +62,7 @@ internal static partial class ReactorsLogMessages
 
     [LoggerMessage(LogLevel.Error, "Failed to enter the delivery scope for Reactor {ReactorId} and replay notification {ReplayState}")]
     internal static partial void FailedEnteringDeliveryScopeForReactorReplayNotification(this ILogger<Reactors> logger, Exception ex, ReactorId reactorId, ReplayState replayState);
+
+    [LoggerMessage(LogLevel.Error, "Reactor {ObserverId} was refused store entitlement for event store {EventStore}. Observation will retry with backoff.")]
+    internal static partial void ReactorStoreAccessRefused(this ILogger<Reactors> logger, string observerId, string eventStore);
 }

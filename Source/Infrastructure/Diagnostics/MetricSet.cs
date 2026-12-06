@@ -70,6 +70,19 @@ internal sealed class MetricSet
     internal MetricInstrument<T, GaugeMetricRecorder<T>> Gauge<T>(string name, string? unit, string? description = null, string firstKey = "", string secondKey = "")
         where T : struct => Create<T, GaugeMetricRecorder<T>>(name, unit, description, firstKey, secondKey, metadata => new GaugeMetricRecorder<T>(_meter?.CreateGauge<T>(metadata.Name, metadata.Unit, metadata.Description)));
 
+    /// <summary>Creates a counter with no legacy name, using convention names and keys in every naming mode.</summary>
+    /// <typeparam name="T">The measurement type.</typeparam>
+    /// <param name="name">The convention name.</param>
+    /// <param name="unit">The convention unit.</param>
+    /// <param name="description">The convention description.</param>
+    /// <param name="firstKey">The first additional convention tag key.</param>
+    /// <param name="secondKey">The second additional convention tag key.</param>
+    /// <returns>The precreated counter.</returns>
+    internal MetricInstrument<T, CounterMetricRecorder<T>> ConventionOnlyCounter<T>(string name, string unit, string description, string firstKey = "", string secondKey = "")
+        where T : struct => Created(new MetricInstrument<T, CounterMetricRecorder<T>>(
+            new SingleMetricInstrument<T, CounterMetricRecorder<T>>(
+                new CounterMetricRecorder<T>(_meter?.CreateCounter<T>(name, unit, description)), ConventionTags, firstKey, secondKey)));
+
     /// <summary>Creates a gauge with no legacy name, using convention names and keys in every naming mode.</summary>
     /// <typeparam name="T">The measurement type.</typeparam>
     /// <param name="name">The convention name.</param>

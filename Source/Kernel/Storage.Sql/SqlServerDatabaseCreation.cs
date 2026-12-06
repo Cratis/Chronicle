@@ -50,7 +50,7 @@ internal static class SqlServerDatabaseCreation
         {
             await SqlConnectionOpenRetry.Open(connection, cancellationToken);
         }
-        catch (SqlException ex) when (_masterUnavailable.Contains(ex.Number))
+        catch (SqlException ex) when (ex.Errors.Cast<SqlError>().Any(error => _masterUnavailable.Contains(error.Number)))
         {
             await create(false);
             return;

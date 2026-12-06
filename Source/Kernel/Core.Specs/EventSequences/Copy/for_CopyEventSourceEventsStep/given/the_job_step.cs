@@ -47,12 +47,14 @@ public class the_job_step : Specification
 
     protected virtual IEnumerable<EventTypeId> RequestedEventTypes => [];
 
+    protected virtual EventSequenceId Destination => EventSequenceId.Log;
+
     async Task Establish()
     {
         _sourceId = "source";
         _targetId = "target";
         _eventTypeId = new EventTypeId("copied-event");
-        _request = new CopyEventSourceEventsRequest(EventSequenceId.Log, _sourceId, _targetId, RequestedEventTypes.ToArray());
+        _request = new CopyEventSourceEventsRequest(Destination, _sourceId, _targetId, RequestedEventTypes.ToArray());
 
         var schema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"name":{"type":"string"}}}""");
         var eventTypes = Substitute.For<IEventTypesStorage>();
@@ -60,12 +62,16 @@ public class the_job_step : Specification
 
         _sequenceStorage = Substitute.For<IEventSequenceStorage>();
         var namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
-        namespaceStorage.GetEventSequence(EventSequenceId.Log).Returns(_sequenceStorage);
+        namespaceStorage.GetEventSequence(Destination).Returns(_sequenceStorage);
         var eventStoreStorage = Substitute.For<IEventStoreStorage>();
         eventStoreStorage.EventTypes.Returns(eventTypes);
         eventStoreStorage.GetNamespace(NamespaceName).Returns(namespaceStorage);
         var storage = Substitute.For<IStorage>();
         storage.GetEventStore(StoreName).Returns(eventStoreStorage);
+
+        _sequenceStorage.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>?>(), Arg.Any<EventSourceId?>()).Returns(new EventSequenceNumber(150));
+        _sequenceStorage.GetRange(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<IEnumerable<EventType>?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(CursorOver(SourceEvents())));
 
         _sequenceStorage.GetFromSequenceNumber(
             Arg.Any<EventSequenceNumber>(),
@@ -119,13 +125,13 @@ public class the_job_step : Specification
     protected virtual IEnumerable<AppendedEvent> SourceEvents() =>
         [SourceEvent(1, "first"), SourceEvent(2, "second")];
 
-    protected AppendedEvent SourceEvent(ulong sequenceNumber, string name)
+    protected AppendedEvent SourceEvent(ulong sequenceNumber, string name, EventTypeId? type = null)
     {
         dynamic content = new ExpandoObject();
         content.name = name;
         var context = EventContext.EmptyWithEventSourceId(_sourceId) with
         {
-            EventType = new EventType(_eventTypeId, 1),
+            EventType = new EventType(type ?? _eventTypeId, 1),
             SequenceNumber = sequenceNumber,
             Tags = [new Tag("a-tag")]
         };

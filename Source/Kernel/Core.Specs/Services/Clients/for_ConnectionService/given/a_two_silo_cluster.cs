@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Clients;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
 using KernelConnectedClient = Cratis.Chronicle.Concepts.Clients.ConnectedClient;
@@ -22,6 +21,7 @@ namespace Cratis.Chronicle.Services.Clients.for_ConnectionService.given;
 public class a_two_silo_cluster : Specification
 {
     protected const string Id = "the-connection";
+    protected ConnectionLogger _log = new();
     protected ManualClock _clock;
     protected ConnectionReservation _grain;
     protected IConnectionReservation _reservation;
@@ -162,7 +162,7 @@ public class a_two_silo_cluster : Specification
             new OpenConnections(),
             ownership,
             new ConnectedClientsVisibility(options, ownership, new HttpContextAccessor(), AuthenticatedCalls.ApplicationServices()),
-            NullLogger<KernelConnectionService>.Instance,
+            _log,
             options);
         return (service, ownership);
     }

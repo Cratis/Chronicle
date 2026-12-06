@@ -215,6 +215,18 @@ These instruments are new, so they have no legacy name. They are published under
 | `cratis.chronicle.grpc.streams.open` | Gauge `{stream}` | none | gRPC streaming calls this silo is serving. |
 | `cratis.chronicle.registration.pending` | Gauge `{registration}` | event store | Registrations the kernel has accepted and not applied yet, as seen by the silo that holds the event store's registration inbox. Reports `0` once it has drained. |
 | `cratis.chronicle.registration.oldest_pending_age` | Gauge `s` | event store | How long the oldest accepted registration that has not been applied has been waiting. A value that keeps growing means registrations are accepted faster than the kernel applies them, or one cannot be applied and is being retried. |
+| `cratis.chronicle.registration.received` | Counter `{registration}` | kind | Requests received, including empty batches. |
+| `cratis.chronicle.registration.definitions_received` | Counter `{definition}` | kind | Definitions submitted in those requests. |
+| `cratis.chronicle.registration.outcomes` | Counter `{registration}` | kind, outcome | Decisions for client requests. |
+| `cratis.chronicle.registration.deferred_completions` | Counter `{registration}` | kind, outcome | Deferred projection applications with a persisted terminal `applied` or `failed` outcome. |
+| `cratis.chronicle.registration.duration` | Histogram `s` | kind | Time to answer a request, not time to apply deferred work or the lifetime of an observer stream. |
+| `cratis.chronicle.registration.detecting.duration` | Histogram `s` | kind | Detecting changes; recorded only when entered. |
+| `cratis.chronicle.registration.engine.duration` | Histogram `s` | kind | Registering with the projection engine; recorded only when entered. |
+| `cratis.chronicle.registration.subscribing.duration` | Histogram `s` | kind | Establishing observer subscriptions; recorded only when entered. |
+| `cratis.chronicle.registration.retiring.duration` | Histogram `s` | kind | Retiring orphaned projections; recorded only when entered. |
+| `cratis.chronicle.registration.validating.duration` | Histogram `s` | kind | Validating definitions; recorded only when entered. |
+| `cratis.chronicle.registration.applying.duration` | Histogram `s` | kind | Applying registration changes; recorded only when entered. |
+| `cratis.chronicle.registration.admitting.duration` | Histogram `s` | kind | Admitting a registration; recorded only when entered. |
 | `cratis.chronicle.job.failed` | Counter `{job}` | `cratis.chronicle.job.type` | Jobs that ended with failed steps or could not prepare their steps, by job type. Counted by the silo that ran the job, when the job completes. |
 | `cratis.chronicle.event_sequence.append.duration` | Histogram `s` | event store, namespace, event sequence | Duration of an append or append-many call, from validation to its outcome, rejected appends included. |
 
@@ -255,6 +267,7 @@ With cumulative temporality, the OpenTelemetry SDK keeps a series' slot until th
 | `observer.resident`, `job.running` | Event stores × namespaces × types × states. Small whatever the number of observers. |
 | `observer.lag_distance`, `observer.stalled` | At most one current series per resident observer that has a current sample. Under cumulative temporality the SDK holds a slot for every observer that was ever sampled in the process, so the bound is the resident observers over the process lifetime, before the series limit. |
 | `registration.pending`, `registration.oldest_pending_age` | Event stores whose registration inbox this silo has held since the process started. |
+| Registration counters and durations (excluding backlog gauges) | Per silo, by `cratis.chronicle.registration.kind`; the two outcome counters also use `cratis.chronicle.registration.outcome`. No event store, artifact or caller identity. See [Counting registrations](registration.md#counting-registrations) for exclusions and rolling-upgrade behavior. |
 | `job.failed` | Job types, a fixed list. |
 
 Each instrument is limited to `Telemetry:MetricSeriesLimit` series, 500 by default (1,000 with MongoDB command metrics enabled). Beyond the limit, the SDK folds the excess into one series whose only attribute is `otel.metric.overflow=true`, which can no longer be attributed to an observer. A process with thousands of observers that deliver events needs a higher limit for `observer.successful_observations` and the job-progress gauges. A process where hundreds of observers fail at once needs a higher limit for the failure instruments. Raise the limit with `Cratis:Chronicle:Telemetry:MetricSeriesLimit`, or the environment variable `Cratis__Chronicle__Telemetry__MetricSeriesLimit`. The SDK reserves memory for the full limit on every instrument, so raise it only as far as needed. `cratis.chronicle.observer.resident` stays small whatever the number of observers, and is the one to use for memory planning.
