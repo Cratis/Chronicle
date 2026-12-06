@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
@@ -28,7 +29,29 @@ public partial class UniqueConstraintsStorage(
 {
     const string ValueIndexName = "value";
     const string SubjectIndexName = "subject";
-    readonly ConcurrentDictionary<string, byte> _ensuredIndexes = new();
+    readonly ConcurrentDictionary<string, Lazy<Task<IndexFailure?>>> _indexEnsures = new(StringComparer.Ordinal);
+    readonly TimeProvider _timeProvider = TimeProvider.System;
+    readonly TimeSpan _indexDenialBackoff = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="UniqueConstraintsStorage"/> class with a configurable index denial backoff.
+    /// </summary>
+    /// <param name="eventStoreNamespaceDatabase">The namespace database for the storage.</param>
+    /// <param name="eventSequenceId">The event sequence for the storage.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="timeProvider">The clock used to measure time since an index denial.</param>
+    /// <param name="indexDenialBackoff">The delay before retrying index provisioning after a denial.</param>
+    internal UniqueConstraintsStorage(
+        IEventStoreNamespaceDatabase eventStoreNamespaceDatabase,
+        EventSequenceId eventSequenceId,
+        ILogger<UniqueConstraintsStorage> logger,
+        TimeProvider timeProvider,
+        TimeSpan indexDenialBackoff)
+        : this(eventStoreNamespaceDatabase, eventSequenceId, logger)
+    {
+        _timeProvider = timeProvider;
+        _indexDenialBackoff = indexDenialBackoff;
+    }
 
     /// <summary>
     /// Gets the pattern matching existing uniqueness claim collections.
@@ -349,10 +372,8 @@ public partial class UniqueConstraintsStorage(
             ? $"{eventSequenceId}+{name}+values+constraint"
             : $"{eventSequenceId}+{name}+{scopeKey}+values+constraint");
 
-    async Task EnsureOwnerIndex(IMongoCollection<UniqueConstraintValueIndex> collection, CancellationToken cancellationToken = default)
-    {
-        await EnsureOnce(collection.CollectionNamespace.FullName, () => EnsureOwnerIndexes(collection, cancellationToken));
-    }
+    Task EnsureOwnerIndex(IMongoCollection<UniqueConstraintValueIndex> collection, CancellationToken cancellationToken = default) =>
+        EnsureOnce(collection.CollectionNamespace.FullName, () => EnsureOwnerIndexes(collection, CancellationToken.None), cancellationToken);
 
     IMongoCollection<UniqueConstraintIndex> GetCollectionFor(ConstraintName constraintName, string scopeKey = "")
     {
@@ -362,31 +383,68 @@ public partial class UniqueConstraintsStorage(
         return eventStoreNamespaceDatabase.GetCollection<UniqueConstraintIndex>(collectionName);
     }
 
-    async Task EnsureIndex(IMongoCollection<UniqueConstraintIndex> collection, CancellationToken cancellationToken = default)
-    {
-        await EnsureOnce(collection.CollectionNamespace.FullName, () => EnsureValueIndexes(collection, logger, cancellationToken));
-    }
+    Task EnsureIndex(IMongoCollection<UniqueConstraintIndex> collection, CancellationToken cancellationToken = default) =>
+        EnsureOnce(collection.CollectionNamespace.FullName, () => EnsureValueIndexes(collection, logger, CancellationToken.None), cancellationToken);
 
-    async Task EnsureOnce(string collectionName, Func<Task> ensure)
+    async Task EnsureOnce(string collectionName, Func<Task> ensure, CancellationToken cancellationToken)
     {
-        if (_ensuredIndexes.ContainsKey(collectionName))
+        while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var entry = _indexEnsures.GetOrAdd(
+                collectionName,
+                static (name, state) => new(() => state.Storage.ProvisionIndexes(name, state.Ensure)),
+                (Storage: this, Ensure: ensure));
+
+            // Only callers arriving after a denial can replace it. Remove the specific entry so
+            // concurrent callers cannot evict its replacement.
+            if (IsDenialExpired(entry))
+            {
+                _indexEnsures.TryRemove(KeyValuePair.Create(collectionName, entry));
+                continue;
+            }
+
+            var failure = await entry.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+            failure?.Exception.Throw();
             return;
         }
+    }
 
+    bool IsDenialExpired(Lazy<Task<IndexFailure?>> entry)
+    {
+        if (!entry.IsValueCreated || !entry.Value.IsCompletedSuccessfully)
+        {
+            return false;
+        }
+
+        return entry.Value.GetAwaiter().GetResult()?.DeniedAt is long deniedAt && _timeProvider.GetElapsedTime(deniedAt) >= _indexDenialBackoff;
+    }
+
+    async Task<IndexFailure?> ProvisionIndexes(string collectionName, Func<Task> ensure)
+    {
+        // Report failures to waiting callers without faulting a shared task they can all cancel waiting for.
         try
         {
-            await ensure();
-            _ensuredIndexes.TryAdd(collectionName, 0);
+            await ensure().ConfigureAwait(false);
+            return null;
         }
         catch (MongoCommandException exception) when (exception.Code is 13 or 8000)
         {
-            if (_ensuredIndexes.TryAdd($"denied:{collectionName}", 0))
-            {
-                logger.ConstraintIndexDenied(collectionName, exception);
-            }
-
-            throw;
+            logger.ConstraintIndexDenied(collectionName, exception);
+            return new(ExceptionDispatchInfo.Capture(exception), _timeProvider.GetTimestamp());
+        }
+        catch (Exception exception)
+        {
+            // This attempt still owns the entry. Only completed denials can be removed by waiters.
+            _indexEnsures.TryRemove(collectionName, out _);
+            return new(ExceptionDispatchInfo.Capture(exception), null);
         }
     }
+
+    /// <summary>
+    /// An index provisioning failure, with a retry timestamp only when access was denied.
+    /// </summary>
+    /// <param name="Exception">The original exception and its dispatch state.</param>
+    /// <param name="DeniedAt">The timestamp of the denial, or null if it was not a denial.</param>
+    sealed record IndexFailure(ExceptionDispatchInfo Exception, long? DeniedAt);
 }
