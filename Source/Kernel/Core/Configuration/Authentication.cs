@@ -80,6 +80,14 @@ public class Authentication
     public ExternalAdministratorClaim? ExternalAdministratorClaim { get; init; }
 
     /// <summary>
+    /// Gets the claim that identifies an external-authority token issued to an application itself.
+    /// With an external authority, the client ids in <c language="text">Federation:Enrollment:Applications</c> and
+    /// <c language="text">Federation:Hosted:Applications</c> are granted their capability only when the same token also carries this claim.
+    /// Null (the default) grants those lists nothing with an external authority. It has no effect with the internal authority.
+    /// </summary>
+    public ExternalApplicationClaim? ExternalApplicationClaim { get; init; }
+
+    /// <summary>
     /// Gets the audience external-authority access tokens must target.
     /// </summary>
     public string Audience { get; init; } = "chronicle";

@@ -36,6 +36,14 @@ reserves connections. None of the changes alter a wire contract or a grain inter
   `sub` nor an application claim is identified by its authorized party, falling back to the client
   identifier. Connections opened by such a caller are owned by that identifier.
 
+## Federation applications
+
+- **Listed applications need an application claim with an external authority.** When `Authentication:Authority`
+  is set, a client id in `Federation:Enrollment:Applications` or `Federation:Hosted:Applications` is granted its
+  capability only when the token also carries the claim configured in `Authentication:ExternalApplicationClaim`.
+  Until it is configured, the lists grant nothing and the kernel logs a warning at startup; administrators are not
+  affected. Deployments that use Chronicle's own authority are not affected.
+
 ## Connections
 
 - **Connection ids are reserved across the cluster.** A connection id is held by the caller that
