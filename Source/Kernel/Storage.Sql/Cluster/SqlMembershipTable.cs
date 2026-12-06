@@ -3,7 +3,6 @@
 
 using System.Data;
 using System.Globalization;
-using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
@@ -110,8 +109,11 @@ public partial class SqlMembershipTable(IDatabase database, IOptions<ClusterOpti
     {
         RequireServerDatabase(context);
 
+        // One attempt: Orleans retries membership reads itself (join for MaxJoinAttemptTime,
+        // periodic refresh with backoff); an inner retry would stall failure detection.
+        await context.Database.OpenConnectionAsync();
+
         // The version MUST precede the rows: a concurrent writer then invalidates this view's CAS.
-        await SqlConnectionOpenRetry.Open(context.Database);
         var version = await context.Set<MembershipVersion>().AsNoTracking().SingleOrDefaultAsync(row => row.ClusterId == _clusterId);
         if (version is null)
         {
