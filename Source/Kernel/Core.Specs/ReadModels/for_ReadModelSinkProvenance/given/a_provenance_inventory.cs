@@ -55,6 +55,7 @@ public class a_provenance_inventory : Specification
         _eventStore.Reducers.GetAll().Returns(Task.FromResult<IEnumerable<ReducerDefinition>>([]));
         _eventStore.ReadModels.Has(Arg.Any<ReadModelIdentifier>()).Returns(call => Task.FromResult(_models.Any(model => model.Identifier == call.Arg<ReadModelIdentifier>())));
         _eventStore.ReadModels.Get(Arg.Any<ReadModelIdentifier>()).Returns(call => Task.FromResult(_models.Single(model => model.Identifier == call.Arg<ReadModelIdentifier>())));
+        _eventStore.ReadModels.FindOrDefault(Arg.Any<ReadModelIdentifier>()).Returns(call => Task.FromResult(_models.SingleOrDefault(model => model.Identifier == call.Arg<ReadModelIdentifier>())));
         _eventStore.ProjectionDefinitionHistory.GetFor(Arg.Any<ProjectionId>()).Returns(_ => Task.FromResult<IEnumerable<ProjectionDefinitionHistoryEntry>>(_history));
         _eventStore.Namespaces.GetAll().Returns(_ => Task.FromResult<IEnumerable<NamespaceState>>(_namespaces));
         _eventStore.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(call => Namespace(call.Arg<EventStoreNamespaceName>()));

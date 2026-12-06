@@ -85,7 +85,8 @@ public class SinkFactory(
             serviceProvider.GetRequiredService<ILogger<SinkCollections>>(),
             writes,
             new MongoDBGenerationContainerClaims(readModelDatabase),
-            GetProvenance(eventStore, @namespace, sink));
+            GetProvenance(eventStore, @namespace, sink),
+            new RegisteredReadModels(serviceProvider, eventStore));
         var mongoDBChangesetConverter = new ChangesetConverter(
             readModel,
             mongoDBConverter,

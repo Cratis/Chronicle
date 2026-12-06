@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 
@@ -19,5 +20,5 @@ public record SinkCollectionNames(string Primary, string Replay, string Promotin
     /// <param name="container">The <see cref="ReadModelContainerName"/> of the read model.</param>
     /// <returns>The <see cref="SinkCollectionNames"/>.</returns>
     public static SinkCollectionNames For(ReadModelContainerName container) =>
-        new(container.Value, $"replay-{container.Value}", $"replay-{container.Value}-promoting");
+        new(container.Value, ReplayContainerNames.ReplayFor(container.Value), ReplayContainerNames.PromotingFor(container.Value));
 }

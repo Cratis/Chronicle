@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.Schema;
@@ -26,7 +27,7 @@ internal static class SchemaTables
     /// <returns>The table names and their columns.</returns>
     internal static async Task<IReadOnlyDictionary<string, string[]>> Read(DbContext context)
     {
-        await context.Database.OpenConnectionAsync();
+        await SqlConnectionOpenRetry.Open(context.Database);
         try
         {
             await using var command = context.Database.GetDbConnection().CreateCommand();

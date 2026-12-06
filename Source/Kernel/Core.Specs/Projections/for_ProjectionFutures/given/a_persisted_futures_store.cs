@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Properties;
 using Orleans.Core;
 using Orleans.TestKit;
+using KernelStorage = Cratis.Chronicle.Storage.IStorage;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionFutures.given;
 
@@ -24,13 +25,21 @@ public class a_persisted_futures_store : Specification
 
     void Destroy() => _telemetry.Dispose();
 
-    internal static async Task<(ProjectionFutures Grain, IStorage<ProjectionFuturesState> Storage)> CreateStore(FuturesTelemetry telemetry, ProjectionFuturesKey key)
+    internal static async Task<(ProjectionFutures Grain, IStorage<ProjectionFuturesState> Storage)> CreateStore(
+        FuturesTelemetry telemetry,
+        ProjectionFuturesKey key,
+        KernelStorage? kernelStorage = null)
     {
         var storage = Substitute.For<IStorage<ProjectionFuturesState>>();
         storage.State = new ProjectionFuturesState();
         var silo = new TestKitSilo();
         silo.Options.StorageFactory = _ => storage;
         silo.AddService(telemetry.Metrics);
+        if (kernelStorage is not null)
+        {
+            silo.AddService(kernelStorage);
+        }
+
         var grain = await silo.CreateGrainAsync<ProjectionFutures>(key.ToString());
         return (grain, storage);
     }

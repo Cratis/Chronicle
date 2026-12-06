@@ -32,6 +32,8 @@ public class and_persisted_jobs_exist : given.a_startup_task
         _ = _reactors.DiscoverAndRegister(EventStoreName.System, EventStoreNamespaceName.Default, Arg.Any<CancellationToken>());
     });
 
+    [Fact] async Task should_probe_the_namespace_only_once() => await _namespaceStorage.Received(1).HasPersistedState();
+    [Fact] async Task should_rehydrate_event_sequences() => await _eventSequences.Received(1).Rehydrate();
     [Fact] async Task should_resume_the_jobs_exactly_once() => await _jobsManager.Received(1).Rehydrate();
     [Fact] void should_not_report_the_job_recovery_as_deferred() => LogEntries.Any(_ => _.Event == nameof(ChronicleServerStartupTaskLogging.JobRecoveryDeferred)).ShouldBeFalse();
     [Fact] void should_report_the_job_recovery_phase() => LogMessages.Any(_ => _.Contains("'JobRecovery'", StringComparison.Ordinal)).ShouldBeTrue();
