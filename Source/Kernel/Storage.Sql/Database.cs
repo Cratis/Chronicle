@@ -194,8 +194,8 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     {
         var identity = new DatabaseIdentity(DatabaseKind.Namespace, eventStore, @namespace);
 
-        // Called synchronously by the jobs storage. Only a cold connection resolution has to be awaited.
-        var target = JobsTarget(identity, KnownJobsConnectionString).GetAwaiter().GetResult();
+        // Called synchronously by the jobs storage; resolution must not need the caller's context to finish.
+        var target = Task.Run(() => JobsTarget(identity, KnownJobsConnectionString)).GetAwaiter().GetResult();
         return JobsOptions(identity, target);
     }
 

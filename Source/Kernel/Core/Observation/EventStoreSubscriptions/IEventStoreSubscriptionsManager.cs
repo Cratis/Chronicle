@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Orleans.CodeGeneration;
 using Orleans.Concurrency;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
@@ -10,6 +11,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// <summary>
 /// Defines a system that is responsible for supervising event store subscriptions.
 /// </summary>
+[Version(1)]
 public interface IEventStoreSubscriptionsManager : IGrainWithStringKey
 {
     /// <summary>
@@ -59,4 +61,23 @@ public interface IEventStoreSubscriptionsManager : IGrainWithStringKey
     /// <param name="sourceEventStore">The source <see cref="EventStoreName"/> that became available.</param>
     /// <returns>Awaitable task.</returns>
     Task SourceEventStoreAdded(EventStoreName sourceEventStore);
+
+    /// <summary>
+    /// Apply a definition provisionally, while its registration is still being committed, so the subscription can start receiving events.
+    /// </summary>
+    /// <param name="definition">The <see cref="EventStoreSubscriptionDefinition"/> to apply. Any creator it carries is ignored.</param>
+    /// <param name="reservation">The token that identifies this reservation.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The reservation ends when a registration is committed through <see cref="Add"/> or <see cref="Remove"/>, or when it is released.
+    /// </remarks>
+    Task Reserve(EventStoreSubscriptionDefinition definition, Guid reservation);
+
+    /// <summary>
+    /// Release a reservation, restoring what the subscription was before it. The release only happens when the reservation is still the pending one.
+    /// </summary>
+    /// <param name="subscriptionId">The <see cref="EventStoreSubscriptionId"/> the reservation belongs to.</param>
+    /// <param name="reservation">The token that identifies the reservation.</param>
+    /// <returns>True if the reservation was pending and has been released; false if it had ended or been replaced.</returns>
+    Task<bool> ReleaseReservation(EventStoreSubscriptionId subscriptionId, Guid reservation);
 }

@@ -3,6 +3,7 @@
 
 using System.Security.Claims;
 using Cratis.Arc.Commands;
+using Cratis.Chronicle.Imports;
 using Cratis.DependencyInjection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,7 +80,12 @@ public class StoreEntitlementCommandFilter : IAuthorizationCommandFilter
 
         var httpContext = (services.GetService(typeof(IHttpContextAccessor)) as IHttpContextAccessor)?.HttpContext;
         var caller = context.AuthorizedPrincipal ?? httpContext?.User;
-        if (IsTrustedInProcess(services, context.AuthorizedPrincipal, httpContext)) return null!;
+        var trusted = IsTrustedInProcess(services, context.AuthorizedPrincipal, httpContext);
+        if (context.Command is CompleteImport && services.GetService<ImportCommandAdmission>() is { } admission)
+        {
+            return await admission.Authorize(context, caller, store!, @namespace, trusted);
+        }
+        if (trusted) return null!;
 
         var permitted = string.IsNullOrEmpty(target)
             ? await StoreCapabilityDecision.PermitsAccess(services, caller, _access(context.Type), store!, @namespace)

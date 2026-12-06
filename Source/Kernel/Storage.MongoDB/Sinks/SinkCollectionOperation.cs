@@ -26,5 +26,10 @@ public enum SinkCollectionOperation
     /// <summary>
     /// Creating indexes on a collection.
     /// </summary>
-    CreateIndexes = 3
+    CreateIndexes = 3,
+
+    /// <summary>
+    /// Rebuilding a read model into its replay collections.
+    /// </summary>
+    Replay = 4
 }

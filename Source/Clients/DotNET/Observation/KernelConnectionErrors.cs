@@ -15,6 +15,12 @@ internal static class KernelConnectionErrors
     /// </summary>
     internal const string ConnectionRefusedDetail = "The connection is not available to the caller.";
 
+    /// <summary>The status detail shared by legacy and enforced refusals.</summary>
+    internal const string StoreAccessRefusedDetail = "Access to the System event store requires administrator privileges.";
+
+    /// <summary>The gRPC trailer that distinguishes an enforced refusal.</summary>
+    internal const string EntitlementRefusalTrailer = "chronicle-store-entitlement-refused";
+
     /// <summary>
     /// Classify an error that ended a kernel observation stream, looking through wrapping exceptions.
     /// </summary>
@@ -27,45 +33,14 @@ internal static class KernelConnectionErrors
     {
         switch (exception)
         {
-            case RpcException { StatusCode: StatusCode.Cancelled }:
-                return KernelConnectionErrorKind.Cancelled;
-
-            case RpcException { StatusCode: StatusCode.Unavailable }:
-                return KernelConnectionErrorKind.ConnectionLost;
-
-            case RpcException { StatusCode: StatusCode.PermissionDenied } rpc
-                when string.Equals(rpc.Status.Detail, ConnectionRefusedDetail, StringComparison.Ordinal):
-                return KernelConnectionErrorKind.ConnectionRefused;
-
-            case RpcException rpc when IsClientNotConnected(rpc):
-                return KernelConnectionErrorKind.SessionLost;
-
-            case RpcException:
-                return KernelConnectionErrorKind.Failure;
+            case RpcException rpc:
+                return ClassifyRpcError(rpc);
 
             case OperationCanceledException:
                 return KernelConnectionErrorKind.Cancelled;
 
             case AggregateException aggregate when aggregate.InnerExceptions.Count > 0:
-                var kinds = aggregate.InnerExceptions.Select(ClassifyStreamError).ToArray();
-                if (kinds.All(kind => kind == KernelConnectionErrorKind.ConnectionRefused))
-                {
-                    return KernelConnectionErrorKind.ConnectionRefused;
-                }
-
-                if (kinds.Any(kind => kind is KernelConnectionErrorKind.Failure or KernelConnectionErrorKind.ConnectionRefused))
-                {
-                    return KernelConnectionErrorKind.Failure;
-                }
-
-                if (kinds.Contains(KernelConnectionErrorKind.SessionLost))
-                {
-                    return KernelConnectionErrorKind.SessionLost;
-                }
-
-                return kinds.Contains(KernelConnectionErrorKind.ConnectionLost)
-                    ? KernelConnectionErrorKind.ConnectionLost
-                    : KernelConnectionErrorKind.Cancelled;
+                return ClassifyAggregate(aggregate);
         }
 
         return exception.InnerException?.ClassifyStreamError() ?? KernelConnectionErrorKind.Failure;
@@ -82,7 +57,35 @@ internal static class KernelConnectionErrors
     /// from a handler is a genuine failure unless the observer itself is stopping.
     /// </remarks>
     internal static bool IsInterruptedByShutdown(this Exception exception, CancellationToken stoppingToken) =>
-        stoppingToken.IsCancellationRequested && exception.ClassifyStreamError() is not (KernelConnectionErrorKind.Failure or KernelConnectionErrorKind.ConnectionRefused);
+        stoppingToken.IsCancellationRequested && !IsFailure(exception.ClassifyStreamError());
+
+    static KernelConnectionErrorKind ClassifyRpcError(RpcException exception) => exception.StatusCode switch
+    {
+        StatusCode.Cancelled => KernelConnectionErrorKind.Cancelled,
+        StatusCode.Unavailable => KernelConnectionErrorKind.ConnectionLost,
+        StatusCode.PermissionDenied when string.Equals(exception.Status.Detail, ConnectionRefusedDetail, StringComparison.Ordinal) => KernelConnectionErrorKind.ConnectionRefused,
+        StatusCode.PermissionDenied when IsStoreAccessRefusal(exception) => KernelConnectionErrorKind.StoreAccessRefused,
+        _ when IsClientNotConnected(exception) => KernelConnectionErrorKind.SessionLost,
+        _ => KernelConnectionErrorKind.Failure
+    };
+
+    static KernelConnectionErrorKind ClassifyAggregate(AggregateException exception)
+    {
+        var kinds = exception.InnerExceptions.Select(ClassifyStreamError).ToArray();
+        if (kinds.All(kind => kind == KernelConnectionErrorKind.ConnectionRefused)) return KernelConnectionErrorKind.ConnectionRefused;
+        if (kinds.All(kind => kind == KernelConnectionErrorKind.StoreAccessRefused)) return KernelConnectionErrorKind.StoreAccessRefused;
+        if (kinds.Any(IsFailure)) return KernelConnectionErrorKind.Failure;
+        if (kinds.Contains(KernelConnectionErrorKind.SessionLost)) return KernelConnectionErrorKind.SessionLost;
+        return kinds.Contains(KernelConnectionErrorKind.ConnectionLost)
+            ? KernelConnectionErrorKind.ConnectionLost
+            : KernelConnectionErrorKind.Cancelled;
+    }
+
+    static bool IsFailure(KernelConnectionErrorKind kind) =>
+        kind is KernelConnectionErrorKind.Failure or KernelConnectionErrorKind.ConnectionRefused or KernelConnectionErrorKind.StoreAccessRefused;
+
+    static bool IsStoreAccessRefusal(RpcException exception) =>
+        exception.Status.Detail == StoreAccessRefusedDetail && exception.Trailers.GetValue(EntitlementRefusalTrailer) == "true";
 
     static bool IsClientNotConnected(RpcException exception) =>
         exception.Status.Detail.Contains("ClientIsNotConnected", StringComparison.Ordinal)
