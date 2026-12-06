@@ -10,6 +10,8 @@ using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Namespaces;
+using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Orleans.TestKit;
 
@@ -24,6 +26,9 @@ public class a_read_models_manager : Specification
     protected INamespaces _namespacesGrain;
     protected IProjectionPipelineManager _projectionPipelines;
     protected ISinkChangeReplays _sinkChangeReplays;
+    protected IReadModelSinkProvenance _provenance;
+    protected IReadModelDefinitionsStorage _readModelsStorage;
+    protected INamespaceStorage _namespacesStorage;
 
     protected static readonly EventStoreName _eventStore = "some-event-store";
 
@@ -45,8 +50,17 @@ public class a_read_models_manager : Specification
         _projectionPipelines = Substitute.For<IProjectionPipelineManager>();
         _silo.AddService(_projectionPipelines);
         _silo.AddService(SinkConfigurations);
-        _silo.AddService(Substitute.For<IStorage>());
-        _silo.AddService(Substitute.For<IReadModelSinkProvenance>());
+        var storage = Substitute.For<IStorage>();
+        var eventStoreStorage = Substitute.For<IEventStoreStorage>();
+        storage.GetEventStore(_eventStore).Returns(eventStoreStorage);
+        _readModelsStorage = Substitute.For<IReadModelDefinitionsStorage>();
+        _namespacesStorage = Substitute.For<INamespaceStorage>();
+        eventStoreStorage.ReadModels.Returns(_readModelsStorage);
+        eventStoreStorage.Namespaces.Returns(_namespacesStorage);
+        _silo.AddService(storage);
+
+        _provenance = Substitute.For<IReadModelSinkProvenance>();
+        _silo.AddService(_provenance);
         _sinkChangeReplays = Substitute.For<ISinkChangeReplays>();
         _sinkChangeReplays.Request(Arg.Any<EventStoreName>(), Arg.Any<ReadModelIdentifier>())
             .Returns(call => new SinkChangeReplay(call.ArgAt<EventStoreName>(0), call.ArgAt<ReadModelIdentifier>(1), []));

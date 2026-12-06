@@ -43,16 +43,8 @@ public static class StoreCapabilityDecision
     /// <param name="eventStore">The addressed event store.</param>
     /// <param name="namespace">The addressed namespace, if any.</param>
     /// <returns>True if the call may run.</returns>
-    public static async Task<bool> PermitsAccess(IServiceProvider services, ClaimsPrincipal? user, StoreAccess access, string eventStore, string? @namespace)
-    {
-        for (var single = StoreAccess.Read; single <= StoreAccess.Manage; single = (StoreAccess)((int)single << 1))
-        {
-            if ((access & single) == StoreAccess.None) continue;
-            if (!await Permits(services, user, StoreAccessMap.CapabilityFor(single).Value, eventStore, @namespace)) return false;
-        }
-
-        return true;
-    }
+    public static async Task<bool> PermitsAccess(IServiceProvider services, ClaimsPrincipal? user, StoreAccess access, string eventStore, string? @namespace) =>
+        (await DecideAccess(services, user, access, eventStore, @namespace)).Permitted;
 
     /// <summary>
     /// Decides whether a caller may exercise a capability at the event store (and namespace) a query addresses.
@@ -68,7 +60,36 @@ public static class StoreCapabilityDecision
     /// the queries changing. Until then a caller that is not granted a known capability at an ordinary event store is allowed
     /// and the decision is recorded; a decision that failed, a capability that is not known, and a decision that cannot be made are refused.
     /// </remarks>
-    public static async Task<bool> Permits(IServiceProvider services, ClaimsPrincipal? user, string capability, string eventStore, string? @namespace)
+    public static async Task<bool> Permits(IServiceProvider services, ClaimsPrincipal? user, string capability, string eventStore, string? @namespace) =>
+        (await DecideCapability(services, user, capability, eventStore, @namespace)).Permitted;
+
+    /// <summary>Decides access and distinguishes refusals resulting from explicit store entitlement enforcement.</summary>
+    /// <param name="services">The services of the call.</param>
+    /// <param name="user">The caller, or null when there is none.</param>
+    /// <param name="access">The access the call needs.</param>
+    /// <param name="eventStore">The addressed event store.</param>
+    /// <param name="namespace">The addressed namespace, if any.</param>
+    /// <returns>The outcome and whether the refusal is due to enforcement.</returns>
+    internal static async Task<(bool Permitted, bool EnforcedRefusal)> DecideAccess(IServiceProvider services, ClaimsPrincipal? user, StoreAccess access, string eventStore, string? @namespace)
+    {
+        for (var single = StoreAccess.Read; single <= StoreAccess.Manage; single = (StoreAccess)((int)single << 1))
+        {
+            if ((access & single) == StoreAccess.None) continue;
+            var result = await DecideCapability(services, user, StoreAccessMap.CapabilityFor(single).Value, eventStore, @namespace);
+            if (!result.Permitted) return (false, result.EnforcedRefusal);
+        }
+
+        return (true, false);
+    }
+
+    /// <summary>Evaluates a scoped capability and returns the decision that determined admission.</summary>
+    /// <param name="services">The services of the call.</param>
+    /// <param name="user">The caller, or null when there is none.</param>
+    /// <param name="capability">The capability the call exercises.</param>
+    /// <param name="eventStore">The addressed event store.</param>
+    /// <param name="namespace">The addressed namespace, if any.</param>
+    /// <returns>The result of admission, whether a refusal is due to enforcement, and the underlying decision.</returns>
+    internal static async Task<(bool Permitted, bool EnforcedRefusal, AuthorizationDecision? Decision)> DecideCapability(IServiceProvider services, ClaimsPrincipal? user, string capability, string eventStore, string? @namespace)
     {
         AuthorizationDecision decision;
         var authentication = services.GetService<IOptions<ChronicleOptions>>()?.Value.Authentication ?? new Authentication();
@@ -82,14 +103,14 @@ public static class StoreCapabilityDecision
         }
         catch
         {
-            return false;
+            return (false, false, null);
         }
 
         var permitted = StoreEntitlementEnforcement.Permits(decision, authentication.EnforceStoreEntitlements);
         var loggers = services.GetRequiredService<ILoggerFactory>();
         if (!decision.IsAllowed && !permitted) loggers.CreateLogger(typeof(StoreCapabilityDecision).FullName!).Decided(capability, decision.Reason.ToString(), permitted);
         StoreEntitlementEnforcement.Audit(decision, user, authentication, loggers, services.GetService<IGrainFactory>());
-        return permitted;
+        return (permitted, !permitted && decision.Reason is AuthorizationReason.NotGranted or AuthorizationReason.NoPrincipal, decision);
     }
 
     static Capability CapabilityFor(string capability)

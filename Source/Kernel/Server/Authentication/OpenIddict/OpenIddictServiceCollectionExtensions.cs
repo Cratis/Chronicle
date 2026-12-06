@@ -157,6 +157,7 @@ public static class OpenIddictServiceCollectionExtensions
                 options.UseLocalServer();
                 options.UseAspNetCore();
                 options.UseDataProtection();
+                options.AddEventHandler(AuthenticationRefusalChallengeHandler.Descriptor);
 
                 // Data Protection tokens use OpenIddict's audience validation, not IdentityModel's JWT parameters.
                 options.AddAudiences(WellKnownAudiences.Chronicle);

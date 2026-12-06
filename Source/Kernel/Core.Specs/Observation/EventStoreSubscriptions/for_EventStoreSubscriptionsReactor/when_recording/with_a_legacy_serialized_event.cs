@@ -4,9 +4,11 @@
 using System.Text.Json;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage;
 using Cratis.Json;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionsReactor.when_recording;
 
@@ -25,7 +27,7 @@ public class with_a_legacy_serialized_event : Specification
         var factory = Substitute.For<IGrainFactory>();
         _manager = Substitute.For<IEventStoreSubscriptionsManager>();
         factory.GetGrain<IEventStoreSubscriptionsManager>("target", null).Returns(_manager);
-        _reactor = new(factory, Substitute.For<IStorage>(), Substitute.For<ILogger<EventStoreSubscriptionsReactor>>());
+        _reactor = new(factory, Substitute.For<IStorage>(), Substitute.For<ILogger<EventStoreSubscriptionsReactor>>(), Options.Create(new ChronicleOptions()));
         var options = new JsonSerializerOptions(Globals.JsonSerializerOptions);
         _legacy = JsonSerializer.Deserialize<EventStoreSubscriptionAdded>(LegacyContent, options)!;
         _restricted = JsonSerializer.Deserialize<EventStoreSubscriptionAdded>(RestrictedContent, options)!;

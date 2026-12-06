@@ -15,6 +15,8 @@ using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Reactors.Clients;
+using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Services.Events;
 using Cratis.Chronicle.Storage;
@@ -48,6 +50,8 @@ namespace Cratis.Chronicle.Services.Observation.Reactors;
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
 /// <param name="siloSupervisor">The <see cref="ISiloSupervisor"/> that runs the checks of client subscriptions.</param>
 /// <param name="dormantObservers">The <see cref="IDormantObservers"/> that confirms a subscription without waking a dormant observer; none means every check calls the observer.</param>
+/// <param name="telemetry">The optional registration metrics recorder.</param>
+/// <param name="reservationVerifier">The silo-wide verifier for pending reservation checks.</param>
 internal sealed class Reactors(
     IGrainFactory grainFactory,
     IClientReactorSubscriptions clientReactorSubscriptions,
@@ -61,7 +65,9 @@ internal sealed class Reactors(
     IObserverRegistrationGate registrationGate,
     INamespaceCasing namespaceCasing,
     ISiloSupervisor siloSupervisor,
-    IDormantObservers? dormantObservers = null) : IReactors
+    IDormantObservers? dormantObservers = null,
+    IRegistrationTelemetry? telemetry = null,
+    IConnectionReservationVerifier? reservationVerifier = null) : IReactors
 {
     /// <inheritdoc/>
     public IObservable<EventsToObserve> Observe(IObservable<ReactorMessage> messages, CallContext context = default)
@@ -69,7 +75,7 @@ internal sealed class Reactors(
         logger.Observe();
         var caller = ConnectionCallers.From(context, options.Value);
 
-        var registrationTcs = new TaskCompletionSource<RegisterReactor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handshake = new ObserverRegistrationHandshake<RegisterReactor>(telemetry, RegistrationKind.Reactors);
         var pendingDeliveries = new PendingDeliveries<ObserverSubscriberResult>();
         IClientReactorSubscription clientObserver = null!;
 
@@ -78,9 +84,11 @@ internal sealed class Reactors(
             switch (message.Content.Value)
             {
                 case RegisterReactor register:
+                    handshake.Receive();
                     if (SystemStoreGuard.RegistrationRefusal(new(register.EventStore, register.Namespace, register.Reactor.ReactorId, register.Reactor.EventSequenceId, register.ConnectionId)) is { } refusal)
                     {
-                        registrationTcs.TrySetException(refusal);
+                        handshake.FailVerification(refusal, KernelRegistrationOutcome.Refused);
+
                         break;
                     }
 
@@ -114,7 +122,7 @@ internal sealed class Reactors(
 
             try
             {
-                var registration = await registrationTcs.Task.WaitAsync(cancellation.Token);
+                var registration = await handshake.Task.WaitAsync(cancellation.Token);
                 registration.Namespace = (await namespaceCasing.Canonicalize(registration.EventStore, registration.Namespace)).Value;
                 connectionId = registration.ConnectionId;
                 observerId = registration.Reactor.ReactorId;
@@ -209,7 +217,7 @@ internal sealed class Reactors(
                     replay);
 
                 var definition = registration.Reactor.ToChronicle() with { PageDelivery = registration.PageDelivery.ToChronicle() };
-                using (var gate = await ObserverRegistrationGateLease.Enter(registrationGate, cancellation.Token))
+                using (var gate = await handshake.Admit(registrationGate, cancellation.Token))
                 {
                     // The parent is the long-lived Observe request, which the server deliberately does not trace.
                     var requestActivity = Activity.Current;
@@ -220,6 +228,7 @@ internal sealed class Reactors(
                         span?.Activity?.Tag(key, ObserverType.Reactor);
                         clientObserver = clientReactorSubscriptions.Create(key);
                         var reactor = clientObserver;
+                        using var subscribing = handshake.EnterPhase(RegistrationTelemetry.PhaseName.Subscribing);
                         await ObserverRegistrationEstablishment.Establish(
                             () => reactor.SetDefinitionAndSubscribe(definition),
                             (attempt, _) => logger.SubscribingTimedOut(registration.Reactor.ReactorId, registration.ConnectionId, attempt),
@@ -232,6 +241,7 @@ internal sealed class Reactors(
                     }
                 }
 
+                handshake.Complete(KernelRegistrationOutcome.Applied);
                 var observerGrain = grainFactory.GetGrain<IObserver>(new ObserverKey(key.ObserverId, key.EventStore, key.Namespace, key.EventSequenceId));
                 await ClientSubscriptionKeeper.KeepWhileConnected(
                     () => ClientSubscriptionKeeper.KeepSubscription(
@@ -255,11 +265,13 @@ internal sealed class Reactors(
             }
             catch (OperationCanceledException)
             {
+                handshake.Complete(KernelRegistrationOutcome.Cancelled);
                 logger.DisconnectedUngracefully(observerId, connectionId);
                 observer.OnCompleted();
             }
             catch (Exception ex)
             {
+                handshake.RecordStreamFailure(ex);
                 logger.Disengage(observerId, connectionId, ex);
                 context.RecordFailure(ex);
                 observer.OnError(ex);
@@ -278,6 +290,7 @@ internal sealed class Reactors(
 
         register = context.CancellationToken.Register(() =>
         {
+            handshake.Complete(KernelRegistrationOutcome.Cancelled);
             logger.ObserverStreamDisconnected(observerId, connectionId);
             pendingDeliveries.Disconnect(ObserverSubscriberResult.Disconnected());
             observableObserver?.OnCompleted();
@@ -286,39 +299,42 @@ internal sealed class Reactors(
             register?.Dispose();
         });
 
-        return MonitorRegistration(observable, registrationTcs.Task, context, (messagesSubscription, register));
+        return MonitorRegistration(observable, handshake, context, (messagesSubscription, register));
 
         async Task VerifyRegistration(RegisterReactor registration)
         {
             try
             {
-                var verification = connectionOwnership.Verify(grainFactory, registration.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
+                var verification = connectionOwnership.Verify(grainFactory, reservationVerifier, registration.ConnectionId, caller.Owner, options.Value.Clustering.ResponseTimeout, cancellationToken: context.CancellationToken);
 #pragma warning disable MA0042 // Result is read only after successful synchronous completion; the hot path must not block or allocate.
                 var access = verification.IsCompletedSuccessfully ? verification.Result : await verification;
 #pragma warning restore MA0042
                 if (access == ConnectionAccessOutcome.Unverifiable)
                 {
                     logger.ConnectionOwnershipUnverifiable(registration.ConnectionId);
-                    registrationTcs.TrySetException(new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified.")));
+                    handshake.FailVerification(new RpcException(new Status(StatusCode.Unavailable, "The connection could not be verified.")), KernelRegistrationOutcome.Failed);
+
                     return;
                 }
                 if (access == ConnectionAccessOutcome.Denied)
                 {
                     logger.ConnectionNotAvailableToCaller(registration.ConnectionId);
-                    registrationTcs.TrySetException(new RpcException(new Status(StatusCode.PermissionDenied, "The connection is not available to the caller.")));
+                    handshake.FailVerification(new RpcException(new Status(StatusCode.PermissionDenied, "The connection is not available to the caller.")), KernelRegistrationOutcome.Refused);
+
                     return;
                 }
 
                 logger.Registering(registration.Reactor.ReactorId, registration.EventStore, registration.Namespace, registration.Reactor.EventSequenceId, registration.ConnectionId);
-                await SystemStoreGuard.CompleteRegistration(context, registration.EventStore, registration.Namespace, StoreAccess.Read | StoreAccess.Manage, registrationTcs, registration);
+                await SystemStoreGuard.CompleteRegistration(context, registration.EventStore, registration.Namespace, StoreAccess.Read | StoreAccess.Manage, handshake.Source, registration);
+                handshake.RecordGuardFailure();
             }
             catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
             {
-                registrationTcs.TrySetCanceled(context.CancellationToken);
+                handshake.CancelVerification(context.CancellationToken);
             }
             catch (Exception exception)
             {
-                registrationTcs.TrySetException(exception);
+                handshake.FailVerification(exception, KernelRegistrationOutcome.Failed);
             }
         }
     }
@@ -339,12 +355,13 @@ internal sealed class Reactors(
         return new HasReactorResponse { Exists = true, EventSequenceId = definition.EventSequenceId.Value };
     }
 
-    static IObservable<EventsToObserve> MonitorRegistration(IObservable<EventsToObserve> source, Task<RegisterReactor> registration, CallContext context, (IDisposable Messages, CancellationTokenRegistration? Registration) lifetime) =>
-        Observable.FromAsync(() => registration.WaitAsync(context.CancellationToken))
+    static IObservable<EventsToObserve> MonitorRegistration(IObservable<EventsToObserve> source, ObserverRegistrationHandshake<RegisterReactor> handshake, CallContext context, (IDisposable Messages, CancellationTokenRegistration? Registration) lifetime) =>
+        Observable.FromAsync(() => handshake.Task.WaitAsync(context.CancellationToken))
             .Catch<RegisterReactor, OperationCanceledException>(_ => Observable.Empty<RegisterReactor>())
             .SelectMany(arguments => StoreCapabilityGuard.EndWhenRevoked(source, context, arguments.EventStore, arguments.Namespace, StoreAccess.Read | StoreAccess.Manage))
             .Finally(() =>
             {
+                handshake.RecordStreamDisposal();
                 lifetime.Messages.Dispose();
                 lifetime.Registration?.Dispose();
             });

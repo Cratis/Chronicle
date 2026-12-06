@@ -12,6 +12,16 @@ public sealed class a_manual_time_provider : TimeProvider
     public List<TimeSpan> RequestedDelays { get; } = [];
     public List<manual_timer> Timers { get; } = [];
 
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp()
+    {
+        lock (_gate)
+        {
+            return _now.Ticks;
+        }
+    }
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         manual_timer timer;

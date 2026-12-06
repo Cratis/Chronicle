@@ -24,6 +24,7 @@ using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Patching;
 using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Security;
@@ -147,8 +148,10 @@ public static class ChronicleServerSiloBuilderExtensions
             builder.Services.AddCratisArcCore();
         }
 
+        builder.Services.TryAddSingleton<IConnectionReservationVerifier, ConnectionReservationVerifier>();
         builder.Services.TryAddSingleton(new InProcessKernelHost());
         builder.Services.TryAddSingleton<Cratis.Chronicle.Services.InProcessServicesLease>();
+        builder.Services.TryAddSingleton<Cratis.Chronicle.Services.RefusalLogThrottle>();
         builder.Services.AddSingleton<IServices>(sp =>
         {
             sp.GetRequiredService<Cratis.Chronicle.Services.InProcessServicesLease>().Publish(sp);
@@ -181,21 +184,8 @@ public static class ChronicleServerSiloBuilderExtensions
                 new Constraints(grainFactory),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Observation.Observers>(sp),
                 new FailedPartitions(storage),
-                new Cratis.Chronicle.Services.Observation.Reactors.Reactors(
-                    grainFactory,
-                    sp.GetRequiredService<IClientReactorSubscriptions>(),
-                    sp.GetRequiredService<IReactorMediator>(),
-                    sp.GetRequiredService<IStorage>(),
-                    jsonSerializerOptions,
-                    sp.GetRequiredKeyedService<Cratis.Traces.IActivitySource<Cratis.Chronicle.Services.Observation.Reactors.Reactors>>(Cratis.Chronicle.Concepts.WellKnown.MeterName),
-                    sp.GetRequiredService<IOptions<ChronicleOptions>>(),
-                    sp.GetRequiredService<IConnectionOwnership>(),
-                    sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Observation.Reactors.Reactors>>(),
-                    sp.GetRequiredService<IObserverRegistrationGate>(),
-                    sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(),
-                    sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(),
-                    sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>()),
-                new Cratis.Chronicle.Services.Observation.Reducers.Reducers(grainFactory, sp.GetRequiredService<IClientReducerSubscriptions>(), sp.GetRequiredService<IReducerMediator>(), expandoObjectConverter, jsonSerializerOptions, sp.GetRequiredKeyedService<Cratis.Traces.IActivitySource<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(Cratis.Chronicle.Concepts.WellKnown.MeterName), sp.GetRequiredService<IOptions<ChronicleOptions>>(), sp.GetRequiredService<IConnectionOwnership>(), sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(), sp.GetRequiredService<IObserverRegistrationGate>(), sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(), sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(), sp.GetRequiredService<IReadModelSinkProvenance>(), sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>()),
+                CreateReactors(sp, grainFactory, jsonSerializerOptions),
+                CreateReducers(sp, grainFactory, expandoObjectConverter, jsonSerializerOptions),
                 projections,
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Observation.Webhooks.Webhooks>(sp),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.ExternalServices.ExternalServices>(sp),
@@ -218,7 +208,9 @@ public static class ChronicleServerSiloBuilderExtensions
                     sp.GetRequiredService<IConnectionOwnership>(),
                     sp.GetRequiredService<IConnectedClientsVisibility>(),
                     sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Clients.ConnectionService>>(),
-                    sp.GetRequiredService<IOptions<ChronicleOptions>>()),
+                    sp.GetRequiredService<IOptions<ChronicleOptions>>(),
+                    reservationVerifier: sp.GetRequiredService<IConnectionReservationVerifier>(),
+                    refusals: sp.GetRequiredService<Cratis.Chronicle.Services.RefusalLogThrottle>()),
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.EventSources.EventSources>(sp))
             {
                 Imports = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Imports.Imports>(sp),
@@ -237,6 +229,63 @@ public static class ChronicleServerSiloBuilderExtensions
 
         return builder;
     }
+
+    /// <summary>
+    /// Creates the reactor service used by the in-process kernel.
+    /// </summary>
+    /// <param name="sp">The silo's service provider.</param>
+    /// <param name="grainFactory">The silo's grain factory.</param>
+    /// <param name="jsonSerializerOptions">The kernel's JSON serializer options.</param>
+    /// <returns>The reactor service.</returns>
+    internal static Cratis.Chronicle.Services.Observation.Reactors.Reactors CreateReactors(
+        IServiceProvider sp,
+        IGrainFactory grainFactory,
+        JsonSerializerOptions jsonSerializerOptions) => new(
+            grainFactory,
+            sp.GetRequiredService<IClientReactorSubscriptions>(),
+            sp.GetRequiredService<IReactorMediator>(),
+            sp.GetRequiredService<IStorage>(),
+            jsonSerializerOptions,
+            sp.GetRequiredKeyedService<Cratis.Traces.IActivitySource<Cratis.Chronicle.Services.Observation.Reactors.Reactors>>(Cratis.Chronicle.Concepts.WellKnown.MeterName),
+            sp.GetRequiredService<IOptions<ChronicleOptions>>(),
+            sp.GetRequiredService<IConnectionOwnership>(),
+            sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Observation.Reactors.Reactors>>(),
+            sp.GetRequiredService<IObserverRegistrationGate>(),
+            sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(),
+            sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(),
+            sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>(),
+            telemetry: sp.GetService<IRegistrationTelemetry>(),
+            reservationVerifier: sp.GetRequiredService<IConnectionReservationVerifier>());
+
+    /// <summary>
+    /// Creates the reducer service used by the in-process kernel.
+    /// </summary>
+    /// <param name="sp">The silo's service provider.</param>
+    /// <param name="grainFactory">The silo's grain factory.</param>
+    /// <param name="expandoObjectConverter">The converter for read model state.</param>
+    /// <param name="jsonSerializerOptions">The kernel's JSON serializer options.</param>
+    /// <returns>The reducer service.</returns>
+    internal static Cratis.Chronicle.Services.Observation.Reducers.Reducers CreateReducers(
+        IServiceProvider sp,
+        IGrainFactory grainFactory,
+        IExpandoObjectConverter expandoObjectConverter,
+        JsonSerializerOptions jsonSerializerOptions) => new(
+            grainFactory,
+            sp.GetRequiredService<IClientReducerSubscriptions>(),
+            sp.GetRequiredService<IReducerMediator>(),
+            expandoObjectConverter,
+            jsonSerializerOptions,
+            sp.GetRequiredKeyedService<Cratis.Traces.IActivitySource<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(Cratis.Chronicle.Concepts.WellKnown.MeterName),
+            sp.GetRequiredService<IOptions<ChronicleOptions>>(),
+            sp.GetRequiredService<IConnectionOwnership>(),
+            sp.GetRequiredService<ILogger<Cratis.Chronicle.Services.Observation.Reducers.Reducers>>(),
+            sp.GetRequiredService<IObserverRegistrationGate>(),
+            sp.GetRequiredService<Cratis.Chronicle.Namespaces.INamespaceCasing>(),
+            sp.GetRequiredService<Cratis.Chronicle.Supervision.ISiloSupervisor>(),
+            sp.GetRequiredService<IReadModelSinkProvenance>(),
+            sp.GetRequiredService<Cratis.Chronicle.Observation.IDormantObservers>(),
+            telemetry: sp.GetService<IRegistrationTelemetry>(),
+            reservationVerifier: sp.GetRequiredService<IConnectionReservationVerifier>());
 
     static void ConfigureKernelInfrastructure(ISiloBuilder builder)
     {

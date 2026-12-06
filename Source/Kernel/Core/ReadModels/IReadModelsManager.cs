@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.ReadModels;
+using Orleans.CodeGeneration;
 using Orleans.Concurrency;
 
 namespace Cratis.Chronicle.ReadModels;
@@ -9,6 +10,7 @@ namespace Cratis.Chronicle.ReadModels;
 /// <summary>
 /// Defines the manager for managing read models.
 /// </summary>
+[Version(1)]
 public interface IReadModelsManager : IGrainWithStringKey
 {
     /// <summary>
@@ -21,6 +23,20 @@ public interface IReadModelsManager : IGrainWithStringKey
     /// </remarks>
     [AlwaysInterleave]
     Task Ensure();
+
+    /// <summary>
+    /// Check whether a batch has already been fully reconciled.
+    /// </summary>
+    /// <param name="definitions">Collection of read model definitions to check.</param>
+    /// <returns>
+    /// True only when every definition matches one whose registration completed in this activation and the namespace set is unchanged.
+    /// False means to call <see cref="Register"/>, not that the definitions have changed.
+    /// </returns>
+    /// <remarks>
+    /// This check never mutates state. A true result for the state before an in-flight <see cref="Register"/> is linearized before that registration.
+    /// </remarks>
+    [AlwaysInterleave]
+    Task<bool> IsUnchanged(IEnumerable<ReadModelDefinition> definitions);
 
     /// <summary>
     /// Register a collection of read model definitions.

@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Imports;
+using Cratis.Chronicle.Security;
 
 namespace Cratis.Chronicle.Imports;
 
@@ -19,4 +20,10 @@ public class ImportEventsStepState : JobStepState
     /// Gets or sets the import being committed.
     /// </summary>
     public ImportId ImportId { get; set; } = ImportId.NotSet;
+
+    /// <summary>Gets or sets the kernel-proven caller under whose authority the step commits.</summary>
+    public PrincipalKey? Caller { get; set; }
+
+    /// <summary>Gets or sets the basis on which the kernel admitted the closing command.</summary>
+    public ImportAdmission? Admission { get; set; }
 }

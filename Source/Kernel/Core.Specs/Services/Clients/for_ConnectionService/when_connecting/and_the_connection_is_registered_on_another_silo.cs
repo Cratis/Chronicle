@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Clients;
 using Cratis.Chronicle.Concepts.Clients;
 using Grpc.Core;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Services.Clients.for_ConnectionService.when_connecting;
 
@@ -27,4 +28,6 @@ public class and_the_connection_is_registered_on_another_silo : given.a_registra
     [Fact] void should_refuse_with_permission_denied() => ((RpcException)_errors.Single()).StatusCode.ShouldEqual(StatusCode.PermissionDenied);
     [Fact] void should_not_register_the_client() => Registrations.ShouldEqual(0);
     [Fact] void should_not_claim_the_connection() => _ownership.DidNotReceive().Claim(Arg.Any<ConnectionId>(), Arg.Any<ConnectionOwner>());
+    [Fact] void should_log_that_the_connection_is_registered_on_another_silo() =>
+        _logger.Entries.Any(_ => _.Level == LogLevel.Warning && _.Message.Contains("registered_on_another_silo", StringComparison.Ordinal)).ShouldBeTrue();
 }
