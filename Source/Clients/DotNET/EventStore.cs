@@ -1077,9 +1077,10 @@ public partial class EventStore : IEventStore
 
         MergeProjectionSubscriptions(allByStore);
 
-        // Register a subscription for each external event store
+        // Register a subscription for each external event store, filtered on the audience the client receives under from it
         foreach (var kvp in allByStore)
         {
+            var audiences = AudiencesFor(kvp.Key);
             await Subscriptions.Subscribe(
                 new EventStoreSubscriptionId(kvp.Key),
                 kvp.Key,
@@ -1089,9 +1090,19 @@ public partial class EventStore : IEventStore
                     {
                         builder.WithEventType(id);
                     }
+
+                    foreach (var audience in audiences)
+                    {
+                        builder.ForAudience(audience);
+                    }
                 });
         }
     }
+
+    string[] AudiencesFor(string store) =>
+        _chronicleOptions?.Audiences is { } audiences && audiences.TryGetValue(store, out var configured) && configured is not null
+            ? [.. configured.Where(audience => !string.IsNullOrWhiteSpace(audience)).Select(audience => audience.Trim()).Distinct(StringComparer.Ordinal)]
+            : [];
 
     void MergeProjectionSubscriptions(Dictionary<string, HashSet<EventTypeId>> allByStore)
     {
