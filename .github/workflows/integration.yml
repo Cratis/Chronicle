@@ -511,16 +511,20 @@ jobs:
           set -euo pipefail
           # A release that cannot start a cluster cannot be upgraded from; the lane starts from the newest one that can.
           unusable=$(sed -E 's/#.*//; s/[[:space:]]+//g; /^$/d' .github/rolling-upgrade-unusable-releases.txt)
-          release_tag=$(git tag --merged HEAD --sort=version:refname --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
-            | grep -vxF -e "${unusable:-^}" | tail -n 1) || {
+          # Bound the search to five recent usable releases. The newest image can lag its tag on Docker Hub.
+          mapfile -t release_tags < <(git tag --merged HEAD --sort=-version:refname --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | grep -vxF -e "${unusable:-^}" | head -n 5)
+          if [ "${#release_tags[@]}" -eq 0 ]; then
             echo "::error::No usable release tag is an ancestor of $(git rev-parse HEAD)."
             exit 1
-          }
+          fi
           if [ -n "$unusable" ]; then
             echo "Skipping releases listed in .github/rolling-upgrade-unusable-releases.txt: $(tr '\n' ' ' <<< "$unusable")"
           fi
-          image_tag="${release_tag#v}-development-slim"
-          node .github/scripts/resolve-previous-release-image.mjs "$image_tag"
+          candidates=()
+          for tag in "${release_tags[@]}"; do candidates+=("${tag#v}-development-slim"); done
+          image_tag=$(node .github/scripts/resolve-previous-release-image.mjs "${candidates[@]}")
+          release_tag="v${image_tag%-development-slim}"
           echo "Previous release: ${release_tag}; image: cratis/chronicle:${image_tag}"
           echo "CRATIS_CHRONICLE_PREVIOUS_IMAGE=cratis/chronicle:${image_tag}" >> "$GITHUB_ENV"
 
