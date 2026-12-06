@@ -51,6 +51,7 @@ public class a_dormant_client_observer : when_going_dormant.given.a_subscribed_c
 
     async Task Establish()
     {
+        _eventStoreNamespaceStorage.Observers.SaveLastSeenAt(_observerId, Arg.Any<DateTimeOffset>(), _observerKey.EventSequenceId).Returns(true);
         await BeforeGoingDormant();
         await RunWatchdogAfter(TimeSpan.Zero);
         await RunWatchdogAfter(_dormantPeriod);
