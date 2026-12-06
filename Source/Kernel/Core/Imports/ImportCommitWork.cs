@@ -5,7 +5,10 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Security;
+using Cratis.Chronicle.Sequences;
 using Cratis.Chronicle.Storage.Imports;
+using AppendedEvent = Cratis.Chronicle.Concepts.Events.AppendedEvent;
 
 namespace Cratis.Chronicle.Imports;
 
@@ -45,6 +48,14 @@ public class ImportCommitWork(
         Restart = 1,
         WaitForRoom = 2
     }
+
+    /// <summary>Gets the live authorization check for the original caller, if one was supplied.</summary>
+    internal Func<bool>? MayAppend { get; init; }
+
+    /// <summary>
+    /// Recovers durable events that must not be sent back through the append path.
+    /// </summary>
+    internal Func<EventSequenceId, EventSequenceNumber, HashSet<long>, CancellationToken, Task<Dictionary<long, AppendedEvent>>>? Recover { get; init; }
 
     /// <summary>
     /// Runs the work from wherever the import stands.
@@ -113,6 +124,16 @@ public class ImportCommitWork(
         return next > searchFrom.Value ? new EventSequenceNumber(next) : searchFrom;
     }
 
+    static ImportEventOutcome RecoveredOrRejected(ImportEventToAppend @event, Dictionary<long, AppendedEvent> recovered) =>
+        recovered.TryGetValue(@event.Index, out var stored)
+            ? new(@event.Index, @event.Event.EventType, ImportEventOutcomeKind.Appended, stored.Context.SequenceNumber, [])
+            : new(@event.Index, @event.Event.EventType, ImportEventOutcomeKind.Rejected, EventSequenceNumber.Unavailable, [SystemSequenceAppendRules.Refusal]);
+
+    ImportEventToAppend[] RefusedEvents(ImportRecord record, IReadOnlyList<ImportEventToAppend> slice) =>
+        SystemSequenceAppendRules.IsSystem(record.EventSequenceId)
+            ? slice.Where(_ => SystemSequenceAppendRules.IsServerOwned(key.EventStore, _.Event.EventType.Id.Value)).ToArray()
+            : [];
+
     async Task<List<ImportRejection>> Validate(ImportRecord record, IEventSequence sequence, CancellationToken cancellationToken)
     {
         try
@@ -157,6 +178,13 @@ public class ImportCommitWork(
             foreach (var slice in await Slices(chunkIndex))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var refused = RefusedEvents(record, slice);
+                if (refused.Length > 0)
+                {
+                    rejections.AddRange(refused.Select(_ => new ImportRejection(_.Index, _.Event.EventType, [SystemSequenceAppendRules.Refusal])));
+                    continue;
+                }
+
                 ImportChunkValidationResult result;
                 try
                 {
@@ -207,7 +235,7 @@ public class ImportCommitWork(
             var outcomes = new List<ImportEventOutcome>();
             foreach (var slice in await Slices(chunkIndex))
             {
-                var settled = (await CommitSlice(sequence, chunkIndex, searchFrom, resuming, slice, cancellationToken)).ToArray();
+                var settled = (await CommitGuardedSlice(record, sequence, chunkIndex, searchFrom, resuming, slice, cancellationToken)).ToArray();
                 outcomes.AddRange(settled);
                 if (!resuming) searchFrom = After(searchFrom, settled);
             }
@@ -223,31 +251,89 @@ public class ImportCommitWork(
         return true;
     }
 
-    async Task<IEnumerable<ImportEventOutcome>> CommitSlice(
+    Task<IEnumerable<ImportEventOutcome>> CommitSlice(
         IEventSequence sequence,
         int chunkIndex,
         EventSequenceNumber committedFrom,
         bool mayBeCommitted,
         IReadOnlyList<ImportEventToAppend> slice,
+        CancellationToken cancellationToken) =>
+        SettleWithRetries<IEnumerable<ImportEventOutcome>>(
+            chunkIndex,
+            async retrying =>
+            {
+                // A failed call may have committed already, so the next attempt looks first.
+                var result = await sequence.AppendImportChunk(key.ImportId, chunkIndex, committedFrom, mayBeCommitted || retrying, slice);
+                return (result.IsSettled, result.Outcomes, result.Errors);
+            },
+            cancellationToken);
+
+    async Task<IEnumerable<ImportEventOutcome>> CommitGuardedSlice(
+        ImportRecord record,
+        IEventSequence sequence,
+        int chunkIndex,
+        EventSequenceNumber searchFrom,
+        bool resuming,
+        IReadOnlyList<ImportEventToAppend> slice,
+        CancellationToken cancellationToken)
+    {
+        var refused = RefusedEvents(record, slice);
+        if (refused.Length == 0)
+        {
+            return await CommitSlice(sequence, chunkIndex, searchFrom, resuming, slice, cancellationToken);
+        }
+
+        var indexes = refused.Select(_ => _.Index).ToHashSet();
+        var recovered = resuming ? await RecoverRefusedEvents(chunkIndex, record.EventSequenceId, (searchFrom, indexes), cancellationToken) : [];
+        var allowed = slice.Where(_ => !indexes.Contains(_.Index)).ToArray();
+        var settled = allowed.Length == 0 ? [] : await CommitSlice(sequence, chunkIndex, searchFrom, resuming, allowed, cancellationToken);
+        return settled.Concat(refused.Select(_ => RecoveredOrRejected(_, recovered))).OrderBy(_ => _.Index);
+    }
+
+    Task<Dictionary<long, AppendedEvent>> RecoverRefusedEvents(
+        int chunkIndex,
+        EventSequenceId sequence,
+        (EventSequenceNumber From, HashSet<long> Indexes) range,
+        CancellationToken cancellationToken)
+    {
+        var recover = Recover ?? throw new InvalidOperationException("Import recovery is required for the system event sequence.");
+        return SettleWithRetries<Dictionary<long, AppendedEvent>>(
+            chunkIndex,
+            async _ => (true, await recover(sequence, range.From, range.Indexes, cancellationToken), []),
+            cancellationToken);
+    }
+
+    async Task<T> SettleWithRetries<T>(
+        int chunkIndex,
+        Func<bool, Task<(bool Settled, T Outcome, IEnumerable<string> Errors)>> settle,
         CancellationToken cancellationToken)
     {
         IEnumerable<string> errors = [];
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // Refusal is not a transient append failure. Do not retry, checkpoint, or report a successful append.
+            if (MayAppend?.Invoke() is false) throw new UnauthorizedAccessException(StoreEntitlementCommandFilter.Refused);
             try
             {
-                var result = await sequence.AppendImportChunk(key.ImportId, chunkIndex, committedFrom, mayBeCommitted || attempt > 1, slice);
-                if (result.IsSettled) return result.Outcomes;
-                errors = result.Errors;
+                var (settled, outcome, failures) = await settle(attempt > 1);
+                if (settled)
+                {
+                    return outcome;
+                }
+
+                errors = failures;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // The call may have committed before it failed, as a timed-out grain call can; the retry looks first.
                 errors = [ex.Message];
             }
 
-            if (attempt < maxAttempts) await Task.Delay(_retryDelay(attempt), _time, cancellationToken);
+            if (attempt < maxAttempts)
+            {
+                await Task.Delay(_retryDelay(attempt), _time, cancellationToken);
+            }
         }
 
         throw new ImportChunkNotCommitted(key.ImportId, chunkIndex, errors);

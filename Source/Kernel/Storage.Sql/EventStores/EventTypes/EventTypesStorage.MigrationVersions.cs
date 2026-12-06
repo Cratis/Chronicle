@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.EventTypes;
@@ -20,7 +21,7 @@ public partial class EventTypesStorage
         // Compare-and-swap retains both versions if different silos record concurrently.
         for (var attempt = 0; attempt < MaxMigrationVersionAttempts; attempt++)
         {
-            var stored = await scope.DbContext.EventTypes.AsNoTracking().FirstOrDefaultAsync(_ => _.Id == eventTypeId);
+            var stored = await scope.DbContext.EventTypes.AsNoTracking().WhereExact(scope.DbContext, _ => _.Id, eventTypeId).FirstOrDefaultAsync();
             if (stored is null)
             {
                 return;
@@ -34,7 +35,9 @@ public partial class EventTypesStorage
             }
 
             var merged = JsonSerializer.Serialize(versions, _migrationVersionOptions);
-            var rows = await scope.DbContext.EventTypes.Where(_ => _.Id == eventTypeId && _.MigrationVersionsJson == observed)
+            var rows = await scope.DbContext.EventTypes
+            .WhereExact(scope.DbContext, _ => _.Id, eventTypeId)
+            .Where(_ => _.MigrationVersionsJson == observed)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(_ => _.MigrationVersionsJson, merged));
             if (rows == 1)
             {
@@ -49,7 +52,7 @@ public partial class EventTypesStorage
     public async Task<IReadOnlyDictionary<EventTypeMigrationsVersion, IEnumerable<EventTypeMigrationDefinition>>> GetMigrationsVersions(EventTypeId eventTypeId)
     {
         await using var scope = await database.EventStore(eventStore);
-        var stored = await scope.DbContext.EventTypes.AsNoTracking().FirstOrDefaultAsync(_ => _.Id == eventTypeId);
+        var stored = await scope.DbContext.EventTypes.AsNoTracking().WhereExact(scope.DbContext, _ => _.Id, eventTypeId).FirstOrDefaultAsync();
         var versions = JsonSerializer.Deserialize<Dictionary<string, EventTypeMigrationDefinition[]>>(stored?.MigrationVersionsJson ?? "{}", _migrationVersionOptions)!;
 
         return versions.ToDictionary(_ => new EventTypeMigrationsVersion(_.Key), _ => (IEnumerable<EventTypeMigrationDefinition>)_.Value);

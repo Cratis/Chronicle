@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Clients;
 using Grpc.Core;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Services.Clients.for_ConnectionService.with_cluster_reservation;
 
@@ -17,6 +18,9 @@ public class the_reservation_is_taken_by_another_owner_while_held : given.a_two_
     async Task Because() => _result = await Terminated();
 
     [Fact] void should_close_the_connection_as_not_available() => ((RpcException)_result).StatusCode.ShouldEqual(StatusCode.PermissionDenied);
+    [Fact] void should_log_that_the_connection_is_reserved_by_another_caller() => _log.Entries.Single(_ => _.Level == LogLevel.Warning).Message.ShouldContain("reserved_by_another_caller");
+    [Fact] void should_log_that_it_closed_the_open_connection() => _log.Entries.Single(_ => _.Level == LogLevel.Warning).Message.ShouldContain("Closed connection");
+    [Fact] void should_not_log_the_raw_subject_or_connection_id() => _log.Entries.Any(_ => _.Level == LogLevel.Warning && (_.Message.Contains("alice") || _.Message.Contains(Id))).ShouldBeFalse();
 
     sealed class RefusingRenewals(IConnectionReservation inner) : IConnectionReservation
     {

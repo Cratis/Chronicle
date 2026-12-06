@@ -149,6 +149,7 @@ public class NamespaceDbContext(DbContextOptions<NamespaceDbContext> options) : 
                 entity.Property(row => row.ProjectionId).HasMaxLength(200);
                 entity.Property(row => row.ParentKeyHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
                 entity.HasIndex(row => new { row.ProjectionId, row.ParentKeyHash });
+                entity.HasIndex(row => new { row.ProjectionId, row.State });
             })
             .Entity<Observers.ObserverDefinitionChangeEntry>(entity =>
             {

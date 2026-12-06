@@ -48,6 +48,11 @@ internal sealed partial class ChronicleServerStartupTask
 
     readonly Lock _deferredLock = new();
     readonly System.Collections.Concurrent.ConcurrentDictionary<(EventStoreName EventStore, EventStoreNamespaceName Namespace), bool> _recoveredJobs = new();
+
+    /// <summary>
+    /// Namespaces confirmed to have persisted state during job recovery. An empty namespace can gain data after readiness.
+    /// </summary>
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(EventStoreName EventStore, EventStoreNamespaceName Namespace), bool> _namespacesWithPersistedState = new();
     CancellationTokenSource? _deferredCancellation;
     Task _deferredWork = Task.CompletedTask;
 
@@ -96,6 +101,11 @@ internal sealed partial class ChronicleServerStartupTask
                     {
                         var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(namespaceName);
                         var hasPersistedState = await namespaceStorage.HasPersistedState().WaitAsync(token);
+                        if (hasPersistedState)
+                        {
+                            _namespacesWithPersistedState[(eventStore, namespaceName)] = true;
+                        }
+
                         await namespaceStorage.PrepareJobsStorage().WaitAsync(token);
                         if (hasPersistedState)
                         {

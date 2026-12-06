@@ -23,7 +23,7 @@ public partial class EventSequence
 
     void UpdateConstraintIndexRepairTimer()
     {
-        if (!HasConstraintIndexWork)
+        if (!_mayWriteSequence || !HasConstraintIndexWork)
         {
             if (_constraintIndexRepairTimerRunning) return;
             _constraintIndexRepairTimer?.Dispose();
@@ -48,6 +48,8 @@ public partial class EventSequence
         _constraintIndexRepairTimerRunning = true;
         try
         {
+            // Nothing is replayed or indexed for a destination that is refused, or that could not be verified yet.
+            if (!await MayWriteAsync()) return;
             await CheckHeldConstraintIndexRebuilds(cancellationToken);
             PrepareConstraintIndexRepair();
             var now = ConstraintIndexTimeProvider.GetUtcNow();

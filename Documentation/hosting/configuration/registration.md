@@ -30,6 +30,22 @@ A client registers its artifacts every time it starts or reconnects. Chronicle a
 
 Watch `cratis.chronicle.registration.pending` and `cratis.chronicle.registration.oldest_pending_age` (see [OpenTelemetry](open-telemetry.md)) to see whether accepted registrations are being applied: an age that keeps growing means the backlog is not draining.
 
+## Counting registrations
+
+`cratis.chronicle.registration.received` counts each client request once, even an empty batch. `definitions_received` counts the definitions in those requests. `outcomes` counts answers by kind and outcome. `duration` measures time to answer, stopping at acknowledgement for deferred projections and at establishment for reactor and reducer handshakes. A phase histogram records only phases that ran, including time spent in a phase that threw.
+
+| Kind | Possible answers |
+| --- | --- |
+| `event_types` | `applied`, `unchanged`, `refused`, `failed` |
+| `constraints` | `applied`, `unchanged`, `refused`, `failed` |
+| `read_models` | `applied`, `unchanged`, `refused`, `failed` |
+| `projections` | `accepted_pending`, `joined`, `ignored`, `cancelled`, `applied`, `unchanged`, `refused`, `failed` |
+| `reactors`, `reducers` | `applied`, `refused`, `failed`, `cancelled` |
+
+For projections, a recent repeat is `ignored`, a full comparison that finds nothing to do is `unchanged`, and retiring orphaned projections counts as `applied`. A projection request that attaches to earlier work is `joined`, not another application. Deferred projection applications record entered phases and `deferred_completions` (`applied` or `failed`) after saving a terminal result, not a second answer to the request. These completion counts are not exactly-once across restarts.
+
+A gap between `received` and `outcomes` can mean requests are still in flight, were lost before the decision, or reached an older silo that does not record the outcome. Compare totals across the participating silos rather than expecting each silo to receive and answer the same calls. Grain calls without a matching client marker are not counted as client requests or outcomes: this excludes kernel and save-path registrations. Event-type validation or authorization that rejects an Arc command before its handler is also excluded.
+
 ## What the kernel does
 
 The kernel keeps one *registration intent* for each registrant that registers a full set of projections, and one for each distinct content of a partial registration. An intent holds the content hash, the content, a revision and its state: `Pending`, `Applied` or `Failed`.

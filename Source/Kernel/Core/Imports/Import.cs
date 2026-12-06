@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
+using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Imports;
 using Microsoft.Extensions.Logging;
@@ -96,14 +97,16 @@ public class Import(
     }
 
     /// <inheritdoc/>
-    public async Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents)
+    public Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents) => Complete(expectedChunks, expectedEvents, null);
+
+    /// <inheritdoc/>
+    public Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents, PrincipalKey? caller) => Complete(expectedChunks, expectedEvents, caller, null);
+
+    /// <inheritdoc/>
+    public async Task<ImportOperationResult> Complete(int expectedChunks, long expectedEvents, PrincipalKey? caller, ImportAdmission? admission)
     {
         if (Record is null) return ImportOperationResult.Refused(null, $"Import '{_key.ImportId}' does not exist.");
-        if (Record.State is ImportState.Validating or ImportState.Committing or ImportState.Completed &&
-            Record.ExpectedChunks == expectedChunks && Record.ExpectedEvents == expectedEvents)
-        {
-            return new(Record);
-        }
+        if (IsRepeatedCompletion(Record, expectedChunks, expectedEvents)) return new(Record);
 
         if (await AbandonIfExpired() || !Record.State.AcceptsChunks())
         {
@@ -120,18 +123,8 @@ public class Import(
                 expectedEvents);
         }
 
-        // The summaries carry the rejection counts; only chunks with rejections are read, and only
-        // until the import retains as many rejections as it keeps.
-        var stagingRejections = new List<ImportRejection>();
-        foreach (var summary in summaries.Where(_ => _.EventsRejected > 0))
-        {
-            if (stagingRejections.Count >= ImportRecord.MaxRetainedRejections) break;
-            var chunk = await ImportStorage.GetChunk(_key.ImportId, summary.ChunkIndex);
-            if (chunk is not null) stagingRejections.AddRange(chunk.Rejections);
-        }
-
+        var retained = await GetRetainedStagingRejections(summaries);
         var rejectedCount = summaries.Sum(_ => (long)_.EventsRejected);
-        var retained = stagingRejections.OrderBy(_ => _.Index).Take(ImportRecord.MaxRetainedRejections).ToArray();
         state.State.Record = Record with
         {
             ExpectedChunks = expectedChunks,
@@ -151,7 +144,7 @@ public class Import(
         await state.WriteStateAsync();
 
         var started = await grainFactory.GetJobsManager(_key.EventStore, _key.Namespace)
-            .Start<IImportEvents, ImportEventsRequest>(new(_key.ImportId));
+            .Start<IImportEvents, ImportEventsRequest>(new(_key.ImportId) { Caller = caller, Admission = admission });
         if (started.TryGetError(out var error))
         {
             await Fail($"The commit job could not be started: {error}");
@@ -298,6 +291,10 @@ public class Import(
         return true;
     }
 
+    static bool IsRepeatedCompletion(ImportRecord record, int expectedChunks, long expectedEvents) =>
+        record.State is ImportState.Validating or ImportState.Committing or ImportState.Completed &&
+        record.ExpectedChunks == expectedChunks && record.ExpectedEvents == expectedEvents;
+
     async Task<bool> CommitJobMayResume()
     {
         var jobs = await storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Jobs.GetJobs<IImportEvents, JobState>();
@@ -323,5 +320,20 @@ public class Import(
         await ImportStorage.RemoveChunks(_key.ImportId);
         logger.ImportFailed(_key.ImportId, reason);
         return ImportOperationResult.Refused(Record, reason);
+    }
+
+    async Task<ImportRejection[]> GetRetainedStagingRejections(ImportChunkSummary[] summaries)
+    {
+        // The summaries carry the rejection counts; only chunks with rejections are read, and only
+        // until the import retains as many rejections as it keeps.
+        var stagingRejections = new List<ImportRejection>();
+        foreach (var summary in summaries.Where(_ => _.EventsRejected > 0))
+        {
+            if (stagingRejections.Count >= ImportRecord.MaxRetainedRejections) break;
+            var chunk = await ImportStorage.GetChunk(_key.ImportId, summary.ChunkIndex);
+            if (chunk is not null) stagingRejections.AddRange(chunk.Rejections);
+        }
+
+        return stagingRejections.OrderBy(_ => _.Index).Take(ImportRecord.MaxRetainedRejections).ToArray();
     }
 }

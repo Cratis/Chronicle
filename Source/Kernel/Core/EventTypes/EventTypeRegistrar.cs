@@ -9,6 +9,8 @@ using Cratis.Chronicle.Contracts.Events;
 using Cratis.Chronicle.Events.EventSequences.Migrations;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Patterns;
+using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.Logging;
@@ -52,19 +54,21 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
     /// <param name="storage">The <see cref="IStorage"/> holding the event types.</param>
     /// <param name="eventTypesCacheClient">Client for evicting the event type cache on every silo.</param>
     /// <param name="patternCapture">The <see cref="IPatternCapture"/> to keep observing every registered event type.</param>
-    /// <returns>Awaitable task.</returns>
+    /// <param name="telemetry">The optional registration metrics recorder.</param>
+    /// <returns>Whether the registration changed stored event types.</returns>
     /// <exception cref="MissingEventTypeMigrators">Thrown when a migrated event type declares no migrators.</exception>
     /// <exception cref="MissingFirstGenerationForEventType">Thrown when the migration chain has no first generation.</exception>
     /// <exception cref="MissingMigrationForEventTypeGeneration">Thrown when a generation in the chain has no migration.</exception>
     /// <exception cref="EventTypeSchemaChanged">Thrown when a stored generation's schema changed under it.</exception>
     /// <exception cref="AggregateException">Thrown after finalization when multiple conditional registrations conflict.</exception>
-    public async Task Register(
+    public async Task<bool> Register(
         EventStoreName eventStore,
         IEnumerable<EventTypeRegistration> types,
         bool skipValidation,
         IStorage storage,
         IEventTypesCacheClient eventTypesCacheClient,
-        IPatternCapture patternCapture)
+        IPatternCapture patternCapture,
+        IRegistrationTelemetry? telemetry = null)
     {
         var eventTypesStorage = storage.GetEventStore(eventStore).EventTypes;
         var allowEvolution = !skipValidation && !_strictEventStores.Contains(eventStore.Value);
@@ -75,23 +79,32 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
         // without this, a client's registration silently persisted nothing while still reporting success (#86).
         var typesList = types.ToList();
 
-        // A client registers every event type it knows about in one call, and every check below - does the event
-        // type exist, does this generation exist, has its schema changed - is answered by what is already stored.
-        // Reading all of it once keeps registration at a couple of round trips instead of a handful per event type.
-        var stored = (await eventTypesStorage.GetAllDefinitions()).ToDictionary(_ => _.Id);
-
-        if (!skipValidation)
+        Dictionary<EventTypeId, EventTypeDefinition> stored;
+        List<EventTypeToRegister> eventTypesToRegister;
+        List<NewGenerations> newGenerationsPerEventType;
+        using (RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.EventTypes, RegistrationTelemetry.PhaseName.Validating))
         {
-            await ValidateAll(typesList, stored, allowEvolution);
+            // A client registers every event type it knows about in one call, and every check below - does the event
+            // type exist, does this generation exist, has its schema changed - is answered by what is already stored.
+            // Reading all of it once keeps registration at a couple of round trips instead of a handful per event type.
+            stored = (await eventTypesStorage.GetAllDefinitions()).ToDictionary(_ => _.Id);
+
+            if (!skipValidation)
+            {
+                await ValidateAll(typesList, stored, allowEvolution);
+            }
+
+            (eventTypesToRegister, newGenerationsPerEventType) = await BuildRegistrations(typesList, stored, skipValidation, allowEvolution);
         }
 
-        var (eventTypesToRegister, newGenerationsPerEventType) = await BuildRegistrations(typesList, stored, skipValidation, allowEvolution);
-
+        using var applying = RegistrationTelemetry.StartPhase(telemetry, RegistrationKind.EventTypes, RegistrationTelemetry.PhaseName.Applying);
+        var evolved = false;
         var registrationsWithSchemas = eventTypesToRegister;
         if (allowEvolution)
         {
             eventTypesToRegister = await EvolveExistingSchemas(eventTypesToRegister, stored, eventTypesStorage, async evolution =>
             {
+                evolved = true;
                 await eventTypesCacheClient.Invalidate(eventStore, evolution.EventTypeId);
                 if (evolution.Classification == nameof(SchemaEvolutionKind.Additive))
                 {
@@ -119,6 +132,7 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
         await AppendSystemEventsForNewGenerations(eventStore, conditional.Added);
         await CapturePatternsForNewEventTypes(patternCapture, eventStore, mutated);
         ThrowConflicts(conditional.Conflicts);
+        return evolved || mutated.Length > 0 || conditional.Added.Count > 0;
     }
 
     /// <summary>
