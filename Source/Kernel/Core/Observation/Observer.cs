@@ -1180,6 +1180,7 @@ public partial class Observer(
         _subscription = ObserverSubscription.Unsubscribed;
         InvalidateLagGauge();
         ForgetDurableSubscription();
+        AbandonStaleRecord();
         ForgetSupersededRegistrations();
     }
 

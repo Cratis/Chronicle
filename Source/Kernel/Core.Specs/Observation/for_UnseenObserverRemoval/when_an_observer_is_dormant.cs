@@ -2,27 +2,12 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.for_UnseenObserverRemoval;
 
-public class when_an_observer_is_dormant : given.an_unseen_observer_removal
+public class when_an_observer_is_dormant : given.a_candidate_with_a_record
 {
     int _removedCount;
-
-    protected override IDurableSubscriptionRecords? Records
-    {
-        get
-        {
-            var records = Substitute.For<IDurableSubscriptionRecords>();
-            records.CanBeRelied.Returns(true);
-            records.Get(Arg.Any<ObserverKey>()).Returns(call =>
-                Task.FromResult<ObserverDurableSubscription?>(call.Arg<ObserverKey>().ObserverId == "dormant"
-                    ? new ObserverDurableSubscription(ObserverSubscriptionKind.ClientReactor, false, null, [new("a-connection", "silo")])
-                    : null));
-            return records;
-        }
-    }
 
     async Task Because() => _removedCount = await _removal.Sweep();
 
@@ -33,6 +18,9 @@ public class when_an_observer_is_dormant : given.an_unseen_observer_removal
 
     protected override async Task Seed()
     {
+        var silo = Silo(11111);
+        Connect(silo, "a-connection");
+        Record("dormant", [Target(silo, "a-connection")]);
         await Observer("dormant", Old, Old);
         await Observer("abandoned", Old, Old);
     }
