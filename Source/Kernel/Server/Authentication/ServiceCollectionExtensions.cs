@@ -214,8 +214,16 @@ public static class ServiceCollectionExtensions
         options.Events.OnChallenge = async context =>
         {
             var failure = context.AuthenticateFailure;
-            context.HttpContext.RequestServices.GetRequiredService<AuthenticationRefusals>()
-                .Record(context.HttpContext, ClassifyRefusal(failure), failure?.GetType().Name ?? "none");
+            try
+            {
+                context.HttpContext.RequestServices.GetRequiredService<AuthenticationRefusals>()
+                    .Record(context.HttpContext, ClassifyRefusal(failure), failure?.GetType().Name ?? "none");
+            }
+            catch
+            {
+                // A diagnostic must not prevent the challenge from completing.
+            }
+
             await previous(context);
         };
     }
@@ -233,7 +241,8 @@ public static class ServiceCollectionExtensions
     {
         for (var current = failure; current is not null; current = current.InnerException)
         {
-            if (current is IOException or HttpRequestException or TaskCanceledException)
+            // Only transport failures; a cancellation can also be a caller hanging up, which says nothing about the authority.
+            if (current is IOException or HttpRequestException)
             {
                 return true;
             }
