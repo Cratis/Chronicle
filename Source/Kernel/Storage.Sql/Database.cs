@@ -193,8 +193,8 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     {
         var identity = new DatabaseIdentity(DatabaseKind.Namespace, eventStore, @namespace);
 
-        // Called synchronously by the jobs storage. Only a cold connection resolution has to be awaited.
-        var target = JobsTarget(identity, KnownJobsConnectionString).GetAwaiter().GetResult();
+        // Called synchronously by the jobs storage; resolution must not need the caller's context to finish.
+        var target = Task.Run(() => JobsTarget(identity, KnownJobsConnectionString)).GetAwaiter().GetResult();
         return JobsOptions(identity, target);
     }
 
@@ -217,13 +217,16 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             (options, name) => new UniqueConstraintValuesDbContext(options, name, uniqueConstraintMigrator));
 
     /// <inheritdoc/>
-    public Task<DbContextScope<EventSequenceDbContext>> EventSequenceTable(EventStoreName eventStore, EventStoreNamespaceName @namespace, string eventSequenceName) =>
-        GetOrCreateTableDbContext(
+    public async Task<DbContextScope<EventSequenceDbContext>> EventSequenceTable(EventStoreName eventStore, EventStoreNamespaceName @namespace, string eventSequenceName)
+    {
+        await RefuseWhenSharingTableWithBuiltIn(eventStore, @namespace, eventSequenceName);
+        return await GetOrCreateTableDbContext(
             eventStore,
             @namespace,
             eventSequenceName,
             _eventSequenceOptions,
             (options, name) => new EventSequenceDbContext(options, name, eventSequenceMigrator));
+    }
 
     /// <inheritdoc/>
     public Task<DbContextScope<ReadModelDbContext>> ReadModelTable(EventStoreName eventStore, EventStoreNamespaceName @namespace, string containerName, IReadOnlyList<ProjectedColumn> columns, ConnectionPurpose purpose = ConnectionPurpose.Runtime, Sinks.SinkProvenanceTarget? admittedTarget = null) =>

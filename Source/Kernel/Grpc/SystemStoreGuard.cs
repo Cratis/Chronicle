@@ -199,8 +199,21 @@ internal static class SystemStoreGuard
     {
         try
         {
-            if (await StoreCapabilityGuard.Permits(callContext, store, @namespace, access)) completion.TrySetResult(registration);
-            else completion.TrySetException(Refused());
+            var (permitted, enforcedRefusal) = await StoreCapabilityGuard.DecideRegistration(callContext, store, @namespace, access);
+            if (permitted)
+            {
+                completion.TrySetResult(registration);
+            }
+            else if (enforcedRefusal)
+            {
+                var failure = StoreCapabilityGuard.EntitlementRefusal();
+                callContext.RecordFailure(failure);
+                completion.TrySetException(failure);
+            }
+            else
+            {
+                completion.TrySetException(Refused());
+            }
         }
         catch (Exception exception)
         {

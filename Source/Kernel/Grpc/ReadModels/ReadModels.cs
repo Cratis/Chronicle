@@ -22,6 +22,8 @@ using Cratis.Chronicle.Observation.Reducers.Clients;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.ReadModels;
+using Cratis.Chronicle.Registrations;
+using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
@@ -46,6 +48,7 @@ namespace Cratis.Chronicle.Services.ReadModels;
 /// <param name="jsonSerializerOptions">The JSON serializer options.</param>
 /// <param name="namespaceCasing">The namespace casing resolver.</param>
 /// <param name="provenance">The database provenance coordinator.</param>
+/// <param name="telemetry">The optional registration metrics recorder.</param>
 internal sealed class ReadModels(
     IGrainFactory grainFactory,
     IStorage storage,
@@ -58,7 +61,8 @@ internal sealed class ReadModels(
     IMaterializedReadModelStore materializedReadModels,
     JsonSerializerOptions jsonSerializerOptions,
     INamespaceCasing namespaceCasing,
-    IReadModelSinkProvenance provenance) : IReadModels
+    IReadModelSinkProvenance provenance,
+    IRegistrationTelemetry? telemetry = null) : IReadModels
 {
     /// <summary>
     /// Gets or sets the delay between attempts to resolve a read model definition.
@@ -73,18 +77,34 @@ internal sealed class ReadModels(
     /// <inheritdoc/>
     public async Task RegisterMany(RegisterManyRequest request, CallContext context = default)
     {
-        await SystemStoreGuard.EnsureNotSystem(context, new(request.EventStore), StoreAccess.Manage);
-        foreach (var definition in request.ReadModels)
+        using var duration = RegistrationTelemetry.StartDuration(telemetry, RegistrationKind.ReadModels);
+        telemetry?.Received(RegistrationKind.ReadModels, request.ReadModels.Count);
+        try
         {
-            SystemStoreGuard.EnsureNotSystem(new(request.EventStore, definition.Type.Identifier, definition.ObserverIdentifier));
+            await SystemStoreGuard.EnsureNotSystem(context, new(request.EventStore), StoreAccess.Manage);
+            foreach (var definition in request.ReadModels)
+            {
+                SystemStoreGuard.EnsureNotSystem(new(request.EventStore, definition.Type.Identifier, definition.ObserverIdentifier));
+            }
         }
+        catch
+        {
+            telemetry?.Outcome(RegistrationKind.ReadModels, KernelRegistrationOutcome.Refused);
+            throw;
+        }
+
         var readModelsManager = grainFactory.GetReadModelsManager(request.EventStore);
         var readModelDefinitions = request.ReadModels.Select(definition => definition.ToChronicle(request.Owner, request.Source)).ToArray();
         try
         {
+            using var route = RegistrationRoute.Enter(RegistrationRoute.Origin.Client, RegistrationKind.ReadModels);
             await readModelsManager.Register(readModelDefinitions);
         }
         catch (ReadModelContainerChangeRequiresExplicitUpdate exception)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
+        }
+        catch (ReadModelContainerReservedForReplay exception)
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
         }
@@ -93,15 +113,31 @@ internal sealed class ReadModels(
     /// <inheritdoc/>
     public async Task RegisterSingle(RegisterSingleRequest request, CallContext context = default)
     {
-        await SystemStoreGuard.EnsureNotSystem(context, new(request.EventStore), StoreAccess.Manage);
-        SystemStoreGuard.EnsureNotSystem(new(request.EventStore, request.ReadModel.Type.Identifier, request.ReadModel.ObserverIdentifier));
+        using var duration = RegistrationTelemetry.StartDuration(telemetry, RegistrationKind.ReadModels);
+        telemetry?.Received(RegistrationKind.ReadModels, 1);
+        try
+        {
+            await SystemStoreGuard.EnsureNotSystem(context, new(request.EventStore), StoreAccess.Manage);
+            SystemStoreGuard.EnsureNotSystem(new(request.EventStore, request.ReadModel.Type.Identifier, request.ReadModel.ObserverIdentifier));
+        }
+        catch
+        {
+            telemetry?.Outcome(RegistrationKind.ReadModels, KernelRegistrationOutcome.Refused);
+            throw;
+        }
+
         var readModelsManager = grainFactory.GetReadModelsManager(request.EventStore);
         var readModelDefinition = request.ReadModel.ToChronicle(request.Owner, request.Source);
         try
         {
+            using var route = RegistrationRoute.Enter(RegistrationRoute.Origin.Client, RegistrationKind.ReadModels);
             await readModelsManager.RegisterSingle(readModelDefinition);
         }
         catch (ReadModelContainerChangeRequiresExplicitUpdate exception)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
+        }
+        catch (ReadModelContainerReservedForReplay exception)
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, exception.Message));
         }

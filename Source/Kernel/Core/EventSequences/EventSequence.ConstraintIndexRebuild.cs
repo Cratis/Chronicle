@@ -19,7 +19,7 @@ public partial class EventSequence
     /// <inheritdoc/>
     public async Task ConstraintIndexRebuildStarting(ConstraintIndexRebuildRunId runId, IEnumerable<ConstraintName> names)
     {
-        if (!_mayWriteSequence) return;
+        if (!await MayWriteAsync()) return;
         if (_finishedConstraintIndexRebuilds.Contains(runId))
         {
             logger.IgnoringFinishedConstraintIndexRebuild(_eventSequenceKey, runId);
@@ -56,13 +56,13 @@ public partial class EventSequence
     }
 
     /// <inheritdoc/>
-    public Task ConstraintIndexRebuilt(ConstraintIndexRebuildRunId runId, IEnumerable<ConstraintName> names, ConstraintIndexRebuildOutcome outcome)
+    public async Task ConstraintIndexRebuilt(ConstraintIndexRebuildRunId runId, IEnumerable<ConstraintName> names, ConstraintIndexRebuildOutcome outcome)
     {
-        if (!_mayWriteSequence) return Task.CompletedTask;
+        if (!await MayWriteAsync()) return;
         var reason = outcome.WroteAnything && outcome.ProcessedThrough is null
             ? ConstraintIndexRebuildHandoffReason.ProgressUnknown
             : ConstraintIndexRebuildHandoffReason.Rebuilt;
-        return EndConstraintIndexRebuild(runId, outcome, reason);
+        await EndConstraintIndexRebuild(runId, outcome, reason);
     }
 
     async Task EnsureRebuildCatchUpBoundary(ConstraintName[] rebuilding)

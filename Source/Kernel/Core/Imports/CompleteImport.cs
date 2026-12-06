@@ -4,8 +4,11 @@
 using Cratis.Arc.Commands.ModelBound;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Imports;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Grpc;
 using Cratis.Chronicle.Security;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Imports;
 
@@ -35,11 +38,17 @@ public record CompleteImport(
     /// Handles the command.
     /// </summary>
     /// <param name="grainFactory">The <see cref="IGrainFactory"/>.</param>
+    /// <param name="services">The kernel command services.</param>
     /// <returns>The <see cref="ImportStatus"/>.</returns>
-    public async Task<ImportStatus> Handle(IGrainFactory grainFactory)
+    public async Task<ImportStatus> Handle(IGrainFactory grainFactory, IServiceProvider services)
     {
         var key = new ImportKey(EventStore, Namespace, ImportId);
-        var result = await grainFactory.GetGrain<IImport>(key).Complete(ExpectedChunks, ExpectedEvents);
+        var import = grainFactory.GetGrain<IImport>(key);
+        var authentication = services.GetRequiredService<IOptions<ChronicleOptions>>().Value.Authentication;
+        var (caller, basis) = services.GetService<ImportCommandAdmission>()?.For(this) ?? default;
+        var result = authentication.EnforceStoreEntitlements
+            ? await import.Complete(ExpectedChunks, ExpectedEvents, caller, basis)
+            : await import.Complete(ExpectedChunks, ExpectedEvents);
         return result.ToStatus(key.ImportId);
     }
 }

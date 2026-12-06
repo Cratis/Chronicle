@@ -66,7 +66,7 @@ public partial class EventSequence
     /// <inheritdoc/>
     public async Task<ImportChunkValidationResult> ValidateImportChunk(ImportId importId, bool first, IReadOnlyList<ImportEventToAppend> events)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         if (first && !TryStartImportClaims(importId)) return ImportChunkValidationResult.Wait;
         if (!_importClaims.TryGetValue(importId, out var entry)) return ImportChunkValidationResult.Restart;
         var claims = entry.Claims;
@@ -118,12 +118,12 @@ public partial class EventSequence
         bool mayBeCommitted,
         IReadOnlyList<ImportEventToAppend> events)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
 
         var outcomes = new Dictionary<long, ImportEventOutcome>();
-        if (mayBeCommitted)
+        if (mayBeCommitted && committedFrom < State.SequenceNumber)
         {
-            var found = await FindCommittedImportEvents(importId, committedFrom, events.Select(_ => _.Index).ToHashSet());
+            var found = await FindCommittedImportEvents(EventSequenceStorage, importId, committedFrom, events.Select(_ => _.Index).ToHashSet());
             var recovered = new List<AppendedEvent>();
             foreach (var @event in events.Where(_ => found.ContainsKey(_.Index)))
             {
@@ -168,6 +168,46 @@ public partial class EventSequence
         }
 
         return new(events.Select(_ => outcomes[_.Index]).ToArray(), []);
+    }
+
+    /// <summary>
+    /// Finds the events of a slice of an import that an interrupted call already stored.
+    /// </summary>
+    /// <param name="storage">The sequence storage.</param>
+    /// <param name="importId">The <see cref="ImportId"/>.</param>
+    /// <param name="searchFrom">The sequence number below which none of the slice's events can be.</param>
+    /// <param name="indexes">The indexes in the import of the slice's events.</param>
+    /// <param name="cancellationToken">Cancellation for the cursor.</param>
+    /// <returns>The stored events, by their index in the import.</returns>
+    internal static async Task<Dictionary<long, AppendedEvent>> FindCommittedImportEvents(
+        IEventSequenceStorage storage, ImportId importId, EventSequenceNumber searchFrom, HashSet<long> indexes, CancellationToken cancellationToken = default)
+    {
+        var found = new Dictionary<long, AppendedEvent>();
+        if (indexes.Count == 0 || !searchFrom.IsActualValue) return found;
+
+        var tail = await storage.GetTailSequenceNumber();
+        if (tail == EventSequenceNumber.Unavailable || tail < searchFrom) return found;
+
+        var import = importId.Value.ToString("D", CultureInfo.InvariantCulture);
+        using var cursor = await storage.GetRange(searchFrom, tail, cancellationToken: cancellationToken);
+        while (found.Count < indexes.Count && await cursor.MoveNext())
+        {
+            foreach (var @event in cursor.Current)
+            {
+                var causation = @event.Context.Causation.FirstOrDefault(_ =>
+                    _.Type == CausationType.Import &&
+                    _.Properties.TryGetValue(ImportIdProperty, out var id) &&
+                    string.Equals(id, import, StringComparison.OrdinalIgnoreCase));
+                if (causation?.Properties.TryGetValue(ImportEventIndexProperty, out var index) == true &&
+                    long.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out var eventIndex) &&
+                    indexes.Contains(eventIndex))
+                {
+                    found[eventIndex] = @event;
+                }
+            }
+        }
+
+        return found;
     }
 
     static string DescribeViolation(ConstraintViolation violation) => $"{violation.ConstraintName.Value}: {violation.Message.Value}";
@@ -250,48 +290,6 @@ public partial class EventSequence
         {
             return (null, new(@event.Index, e.EventType, [ex.Message]));
         }
-    }
-
-    /// <summary>
-    /// Finds the events of a slice of an import that an interrupted call already stored.
-    /// </summary>
-    /// <param name="importId">The <see cref="ImportId"/>.</param>
-    /// <param name="searchFrom">The sequence number below which none of the slice's events can be.</param>
-    /// <param name="indexes">The indexes in the import of the slice's events.</param>
-    /// <returns>The stored events, by their index in the import.</returns>
-    /// <remarks>
-    /// This runs within the grain's turn, holding every other appender to the sequence, so it reads no more than it must:
-    /// from where the commit says the slice can start, through a cursor that pages the log, and only until every event
-    /// of the slice is found. Only the slice's events are kept.
-    /// </remarks>
-    async Task<Dictionary<long, AppendedEvent>> FindCommittedImportEvents(ImportId importId, EventSequenceNumber searchFrom, HashSet<long> indexes)
-    {
-        var found = new Dictionary<long, AppendedEvent>();
-        if (indexes.Count == 0 || !searchFrom.IsActualValue || searchFrom >= State.SequenceNumber) return found;
-
-        var tail = await EventSequenceStorage.GetTailSequenceNumber();
-        if (tail == EventSequenceNumber.Unavailable || tail < searchFrom) return found;
-
-        var import = importId.Value.ToString("D", CultureInfo.InvariantCulture);
-        using var cursor = await EventSequenceStorage.GetRange(searchFrom, tail);
-        while (found.Count < indexes.Count && await cursor.MoveNext())
-        {
-            foreach (var @event in cursor.Current)
-            {
-                var causation = @event.Context.Causation.FirstOrDefault(_ =>
-                    _.Type == CausationType.Import &&
-                    _.Properties.TryGetValue(ImportIdProperty, out var id) &&
-                    string.Equals(id, import, StringComparison.OrdinalIgnoreCase));
-                if (causation?.Properties.TryGetValue(ImportEventIndexProperty, out var index) == true &&
-                    long.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out var eventIndex) &&
-                    indexes.Contains(eventIndex))
-                {
-                    found[eventIndex] = @event;
-                }
-            }
-        }
-
-        return found;
     }
 
     async Task<List<string>> AppendImportRequests(List<ImportEventToAppend> events, List<KeyedAppend> requests, CorrelationId correlationId)

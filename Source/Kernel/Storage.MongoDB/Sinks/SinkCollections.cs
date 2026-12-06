@@ -24,6 +24,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// <param name="writes">Optional sink write executor.</param>
 /// <param name="generationClaims">Optional generation ownership lookup.</param>
 /// <param name="provenance">Optional sink provenance storage.</param>
+/// <param name="registeredReadModels">Optional authoritative lookup of registered definitions.</param>
 /// <remarks>
 /// Every destructive operation - clearing, dropping and renaming - is guarded by <see cref="SinkCollectionGuards"/>, so it only
 /// ever touches the collection this sink owns in its current lifecycle phase, and fails loudly otherwise.
@@ -34,14 +35,15 @@ public class SinkCollections(
     ILogger<SinkCollections>? logger,
     ISinkWrites? writes,
     IGenerationContainerClaims? generationClaims = null,
-    ISinkProvenanceStorage? provenance = null) : ISinkCollections
+    ISinkProvenanceStorage? provenance = null,
+    IRegisteredReadModels? registeredReadModels = null) : ISinkCollections
 {
     const int NamespaceNotFound = 26;
     const int NamespaceExists = 48;
 
     readonly SinkCollectionNames _names = RegisterCollectionRoles(readModel, database);
     readonly ILogger<SinkCollections> _logger = logger ?? NullLogger<SinkCollections>.Instance;
-    bool _isReplaying;
+    volatile ReplayRouting _routing;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SinkCollections"/> class using unfenced writes.
@@ -50,13 +52,29 @@ public class SinkCollections(
     /// <param name="database">The destination database.</param>
     /// <param name="logger">The optional diagnostic logger.</param>
     /// <param name="generationClaims">Optional generation ownership lookup.</param>
-    public SinkCollections(ReadModelDefinition readModel, IMongoDatabase database, ILogger<SinkCollections>? logger = null, IGenerationContainerClaims? generationClaims = null)
-        : this(readModel, database, logger, UnfencedSinkWrites.Instance, generationClaims)
+    /// <param name="registeredReadModels">Optional authoritative lookup of registered definitions.</param>
+    public SinkCollections(
+        ReadModelDefinition readModel,
+        IMongoDatabase database,
+        ILogger<SinkCollections>? logger = null,
+        IGenerationContainerClaims? generationClaims = null,
+        IRegisteredReadModels? registeredReadModels = null)
+        : this(readModel, database, logger, UnfencedSinkWrites.Instance, generationClaims, registeredReadModels: registeredReadModels)
     {
+    }
+
+    enum ReplayRouting
+    {
+        Primary = 0,
+        Shadow = 1,
+        Refused = 2
     }
 
     /// <inheritdoc/>
     public string PromotingCollectionName => _names.Promoting;
+
+    /// <summary>Gets whether replay admission failed and implicit collection access must be refused.</summary>
+    internal bool ReplayWasRefused => _routing == ReplayRouting.Refused;
 
     string ReplayCollectionName => _names.Replay;
 
@@ -66,49 +84,30 @@ public class SinkCollections(
     /// <inheritdoc/>
     public async Task BeginReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
-        _isReplaying = true;
-
-        // A promotion that was cut short between claiming the replay collection and renaming it into
-        // place leaves the claimed collection behind. It belongs to a replay that is being superseded,
-        // and left there it would make this replay's own claim fail.
-        await DropIfExists(PromotingCollectionName);
-
-        // Clear what this replay owns: the replay shadow. Should the mode have been changed underneath this call, the
-        // collection resolved would be the primary, and the guard refuses rather than wiping the live read model.
-        await Clear(GetCollection(), isReplaying: true);
+        await AdmitReplay();
+        ResumeValidatedReplay();
+        await ClearValidatedReplay();
     }
 
     /// <inheritdoc/>
-    public Task ResumeReplay(Chronicle.Storage.ReadModels.ReplayContext context)
+    public async Task ResumeReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
-        _isReplaying = true;
-        return Task.CompletedTask;
+        await AdmitReplay();
+        ResumeValidatedReplay();
     }
 
     /// <inheritdoc/>
     public async Task EndReplay(Chronicle.Storage.ReadModels.ReplayContext context)
     {
-        SinkProvenanceNames.EnsureNotReserved(context.RevertContainerName.Value);
-
-        // Ending a replay is sent to every silo, and every silo holds its own sink for the read model.
-        // Whatever happens to the swap, this sink must stop writing to the replay collection: a sink left
-        // in replay mode keeps sending every live change to a collection nothing reads, with no error to
-        // show for it (#4296).
-        try
-        {
-            await PromoteReplayCollection(context);
-        }
-        finally
-        {
-            _isReplaying = false;
-        }
+        await AdmitReplay();
+        await PromoteValidatedReplay(context);
     }
 
     /// <inheritdoc/>
-    public void AbandonReplay() => _isReplaying = false;
+    public void AbandonReplay() => _routing = ReplayRouting.Primary;
 
     /// <inheritdoc/>
-    public Task PrepareInitialRun() => Clear(GetCollection(), _isReplaying);
+    public Task PrepareInitialRun() => Clear(GetCollection(), _routing == ReplayRouting.Shadow);
 
     /// <inheritdoc/>
     public async Task Remove(ReadModelContainerName collectionName)
@@ -124,13 +123,84 @@ public class SinkCollections(
     }
 
     /// <inheritdoc/>
-    public IMongoCollection<BsonDocument> GetCollection() => database.GetCollection<BsonDocument>(_isReplaying ? ReplayCollectionName : _names.Primary);
+    public IMongoCollection<BsonDocument> GetCollection() => _routing switch
+    {
+        ReplayRouting.Refused => throw ReplayNotAdmitted(),
+        ReplayRouting.Shadow => database.GetCollection<BsonDocument>(ReplayCollectionName),
+        _ => database.GetCollection<BsonDocument>(_names.Primary)
+    };
 
     /// <inheritdoc/>
     public IMongoCollection<BsonDocument> GetCollection(string collectionName)
     {
         SinkProvenanceNames.EnsureNotReserved(collectionName);
         return database.GetCollection<BsonDocument>(collectionName);
+    }
+
+    /// <summary>Disables implicit collection routing until a replay or live window is explicitly opened.</summary>
+    internal void RefuseReplay() => _routing = ReplayRouting.Refused;
+
+    /// <summary>Reopens the shadow after ownership has been checked for this transition.</summary>
+    internal void ResumeValidatedReplay() => _routing = ReplayRouting.Shadow;
+
+    /// <summary>Clears the admitted shadow when beginning a fresh replay.</summary>
+    /// <returns>A task that completes when the shadow is ready.</returns>
+    internal async Task ClearValidatedReplay()
+    {
+        // A promotion that was cut short between claiming the replay collection and renaming it into
+        // place leaves the claimed collection behind. It belongs to a replay that is being superseded,
+        // and left there it would make this replay's own claim fail.
+        await DropIfExists(PromotingCollectionName);
+
+        // Clear what this replay owns: the replay shadow. Should the mode have been changed underneath this call, the
+        // collection resolved would be the primary, and the guard refuses rather than wiping the live read model.
+        await Clear(GetCollection(), isReplaying: true);
+    }
+
+    /// <summary>
+    /// Promotes the replay after its collection ownership has been checked for this transition.
+    /// </summary>
+    /// <param name="context">The context for the replay.</param>
+    /// <returns>A task that completes when promotion ends.</returns>
+    /// <exception cref="SinkCollectionOperationRefused">Earlier replay admission failed.</exception>
+    internal async Task PromoteValidatedReplay(Chronicle.Storage.ReadModels.ReplayContext context)
+    {
+        if (ReplayWasRefused) throw ReplayNotAdmitted();
+
+        // Ending a replay is sent to every silo, and every silo holds its own sink for the read model.
+        // Whatever happens to the swap, this sink must stop writing to the replay collection: a sink left
+        // in replay mode keeps sending every live change to a collection nothing reads, with no error to
+        // show for it (#4296).
+        try
+        {
+            SinkProvenanceNames.EnsureNotReserved(context.RevertContainerName.Value);
+            await PromoteReplayCollection(context);
+        }
+        finally
+        {
+            AbandonReplay();
+        }
+    }
+
+    /// <summary>
+    /// Refuses a replay if its shadow or promotion name is already owned by another read model.
+    /// </summary>
+    /// <returns>A task that completes when ownership has been checked.</returns>
+    internal async Task EnsureReplayNamesAreOwned()
+    {
+        if (registeredReadModels is null) return;
+
+        // Exactly one definitions read per transition, never on the write path.
+        var registered = await registeredReadModels.GetAll();
+        try
+        {
+            SinkCollectionGuards.ThrowIfReplayNamesBelongToAnotherReadModel(_names, readModel.Identifier, registered);
+        }
+        catch (SinkCollectionOperationRefused exception)
+        {
+            _logger.SinkCollectionOperationRefused(exception.Operation, exception.Collection, readModel.Identifier, exception);
+            throw;
+        }
     }
 
     static SinkCollectionNames RegisterCollectionRoles(ReadModelDefinition definition, IMongoDatabase database)
@@ -217,6 +287,22 @@ public class SinkCollections(
         await GuardGenerations(SinkCollectionOperation.Rename, source);
         await GuardGenerations(SinkCollectionOperation.Rename, target);
         await database.RenameCollectionAsync(source, target);
+    }
+
+    SinkCollectionOperationRefused ReplayNotAdmitted() =>
+        new(SinkCollectionOperation.Replay, ReplayCollectionName, "replay collection ownership was not established");
+
+    async Task AdmitReplay()
+    {
+        try
+        {
+            await EnsureReplayNamesAreOwned();
+        }
+        catch
+        {
+            AbandonReplay();
+            throw;
+        }
     }
 
     async Task GuardGenerations(SinkCollectionOperation operation, string collection)

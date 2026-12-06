@@ -3,8 +3,11 @@
 
 using System.Reflection;
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events.Constraints;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Events.Constraints;
+using Cratis.Chronicle.Storage.EventSequences;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.TestKit;
 
@@ -25,6 +28,9 @@ public class a_rebuild_cancelled_outside_the_worker : a_rebuilding_constraint_in
         stepSilo.AddService(_expandoObjectConverter);
         stepSilo.AddService(Substitute.For<IJobStepThrottle>());
         stepSilo.AddService(NullLogger<ReindexConstraintsStep>.Instance);
+        var reservedIds = Substitute.For<IReservedEventSequenceIds>();
+        reservedIds.WellKnownDestinationOf(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EventSequenceId>()).Returns(Task.FromResult<EventSequenceId?>(null));
+        stepSilo.AddService(reservedIds);
         stepSilo.AddProbe<IEventSequence>(_ => _eventSequence);
         stepSilo.AddPersistentStateStorage<ReindexConstraintsStepState>(nameof(ReindexConstraintsStepState), Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps);
         _step = await stepSilo.CreateGrainAsync<ReindexConstraintsStep>(_runId.Value, new JobStepKey(JobId.New(), EventStore, EventStoreNamespace));

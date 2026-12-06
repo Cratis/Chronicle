@@ -14,7 +14,7 @@ public class when_checking_every_table_the_storage_maps : Specification
 {
     const string SequenceTable = "probe_sequence";
     const string ReadModelTable = "probe_read_model";
-    readonly SqlReservedEventSequenceIds _reserved = new();
+    readonly SqlReservedEventSequenceIds _reserved = new(Substitute.For<IDatabase>());
     HashSet<string> _namespaceTables;
     HashSet<string> _eventStoreTables;
     HashSet<string> _clusterTables;
