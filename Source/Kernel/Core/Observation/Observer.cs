@@ -327,12 +327,22 @@ public partial class Observer(
     /// <inheritdoc/>
     public async Task ResetForDevelopment()
     {
+        if (ServiceProvider.GetService<ObserverDevelopmentResetPermission>() != ObserverDevelopmentResetPermission.Granted)
+        {
+            throw new DevelopmentToolsNotAvailable();
+        }
+
         if (_removed)
         {
             return;
         }
 
-        await Unsubscribe();
+        // A fixture can wipe storage before this activation is drained. Disconnect live delivery,
+        // but do not publish its discarded snapshot (or recreate a deleted observer).
+        using (new WriteSuspension(this))
+        {
+            await Unsubscribe();
+        }
 
         // DeactivateOnIdle only schedules deactivation. Seal first so late callbacks and OnDeactivateAsync cannot
         // re-persist the old cursor after the resetter wipes storage. This uses the same seal as observer removal,
@@ -1170,6 +1180,7 @@ public partial class Observer(
         _subscription = ObserverSubscription.Unsubscribed;
         InvalidateLagGauge();
         ForgetDurableSubscription();
+        AbandonStaleRecord();
         ForgetSupersededRegistrations();
     }
 

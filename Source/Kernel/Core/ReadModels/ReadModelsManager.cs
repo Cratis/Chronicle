@@ -61,6 +61,30 @@ public class ReadModelsManager(
     public Task Ensure() => Task.CompletedTask;
 
     /// <inheritdoc/>
+    public async Task<bool> IsUnchanged(IEnumerable<ReadModelDefinition> definitions)
+    {
+        ReadModelDefinition[] batch;
+        try
+        {
+            batch = PrepareDefinitions(definitions);
+        }
+        catch
+        {
+            // Let Register report validation failures with its normal telemetry.
+            return false;
+        }
+
+        if (batch.Length == 0 || _completed.Count == 0) return false;
+
+        var eventStore = (EventStoreName)this.GetPrimaryKeyString();
+        var (_, namespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
+
+        // Registration clears completion on namespace changes and removes definitions before applying them.
+        // It restores them only after SetDefinition, eviction and replays, so an overlapping check can see the old completion or miss it, never partial work.
+        return IsBatchCompleted(batch, namespaces);
+    }
+
+    /// <inheritdoc/>
     public async Task Register(IEnumerable<ReadModelDefinition> definitions)
     {
         var clientTelemetry = RegistrationRoute.For(RegistrationKind.ReadModels) == RegistrationRoute.Origin.Client ? telemetry : null;
@@ -234,7 +258,7 @@ public class ReadModelsManager(
         var (_, namespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
 
         // Persisted manager state alone cannot prove that SetDefinition and pipeline eviction completed.
-        if (_completedNamespaces.SetEquals(namespaces) && definitions.All(IsCompleted)) return [];
+        if (IsBatchCompleted(definitions, namespaces)) return [];
 
         await provenance.Preserve(eventStore);
 
@@ -257,6 +281,9 @@ public class ReadModelsManager(
 
         return definitions.Where(definition => !IsCompleted(definition)).ToArray();
     }
+
+    bool IsBatchCompleted(ReadModelDefinition[] definitions, NamespaceState[] namespaces) =>
+        _completedNamespaces.SetEquals(namespaces) && definitions.All(IsCompleted);
 
     bool IsCompleted(ReadModelDefinition definition) =>
         _completed.TryGetValue(definition.Identifier, out var completed) && ReadModelDefinitions.AreEqual(completed, definition);

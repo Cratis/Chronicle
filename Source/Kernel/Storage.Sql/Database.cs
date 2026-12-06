@@ -135,7 +135,8 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     bool UsesBindings => options.Value.Storage.ConnectionDetails.GetDatabaseType() is DatabaseType.PostgreSql or DatabaseType.SqlServer;
 
     /// <inheritdoc/>
-    public Task<DbContextScope<ClusterDbContext>> Cluster() => Cluster(CancellationToken.None);
+    /// <remarks>Transient open failures are retried for up to 15 seconds. Startup callers use a longer budget.</remarks>
+    public Task<DbContextScope<ClusterDbContext>> Cluster() => OpenClusterScope(SqlConnectionOpenRetry.RequestBudget, CancellationToken.None);
 
     /// <inheritdoc/>
     public async Task<DbContextScope<EventStoreDbContext>> EventStore(EventStoreName eventStore)
@@ -288,11 +289,72 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
 #endif
 
     /// <summary>
-    /// Opens and prepares the cluster database during cancellable startup.
+    /// Prepares a cluster context by opening it when requested, then reserving the database name when needed.
     /// </summary>
-    /// <param name="cancellationToken">Cancels opening the schema lock connection and reserving the database name.</param>
+    /// <param name="context">The cluster context.</param>
+    /// <param name="openBudget">The budget for opening the connection with transient retries, or null to skip pre-opening.</param>
+    /// <param name="reserve">The optional operation that reserves the database name.</param>
+    /// <param name="timeProvider">The clock for the retry deadline and delays.</param>
+    /// <param name="cancellationToken">Cancels opening the connection or reserving the database name.</param>
+    /// <returns>The context preparation operation.</returns>
+    internal static async Task PrepareClusterScope(ClusterDbContext context, TimeSpan? openBudget, Func<CancellationToken, Task>? reserve, TimeProvider? timeProvider, CancellationToken cancellationToken)
+    {
+        if (openBudget.HasValue)
+        {
+            await ClusterContextOpen.Open(context, openBudget.Value, timeProvider, cancellationToken);
+        }
+
+        if (reserve is not null)
+        {
+            await reserve(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Opens and prepares the cluster database with the startup retry budget, for startup, background and lease callers.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels opening the cluster database and reserving its name.</param>
     /// <returns>The prepared scope.</returns>
-    internal async Task<DbContextScope<ClusterDbContext>> Cluster(CancellationToken cancellationToken)
+    internal Task<DbContextScope<ClusterDbContext>> Cluster(CancellationToken cancellationToken) =>
+        OpenClusterScope(SqlConnectionOpenRetry.Budget, cancellationToken);
+
+    /// <summary>
+    /// Prepares a cluster scope without retrying its open. Orleans retries membership operations itself, and an inner
+    /// retry could delay dead-node detection (#6589).
+    /// </summary>
+    /// <returns>The prepared membership scope.</returns>
+    internal Task<DbContextScope<ClusterDbContext>> ClusterForMembership() =>
+        OpenClusterScope(null, CancellationToken.None);
+
+    /// <summary>
+    /// Prepares a cluster scope for reads that <see cref="SqlConnectionOpenRetry"/> retries as a whole. Pre-opening
+    /// would nest a second deadline and could hide the provider error.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels preparing the cluster database.</param>
+    /// <returns>The prepared scope.</returns>
+    internal Task<DbContextScope<ClusterDbContext>> ClusterForRetriedRead(CancellationToken cancellationToken) =>
+        OpenClusterScope(null, cancellationToken);
+
+    /// <summary>
+    /// Binds a namespace before it is published to consumers, without changing IDatabase.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="namespace">The namespace.</param>
+    /// <returns>The binding operation.</returns>
+    internal async Task BindNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        var target = await Target(new(DatabaseKind.Namespace, eventStore.Value, @namespace.Value), ConnectionPurpose.Schema);
+        await using var context = new NamespaceDbContext(BuildOptions<NamespaceDbContext>(target));
+        await EnsureDatabaseExists(context, target);
+    }
+
+    /// <summary>
+    /// Creates and prepares a cluster scope with an optional retry budget for pre-opening its connection.
+    /// </summary>
+    /// <param name="openBudget">The budget for pre-opening, or null to leave the open to the caller's operation.</param>
+    /// <param name="cancellationToken">Cancels preparing the cluster database.</param>
+    /// <returns>The prepared scope.</returns>
+    internal virtual async Task<DbContextScope<ClusterDbContext>> OpenClusterScope(TimeSpan? openBudget, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (UsesBindings)
@@ -311,10 +373,12 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
 #pragma warning restore CA2000
         try
         {
-            if (UsesBindings && !VerifySchema)
-            {
-                await _databaseNames.ReserveCluster(dbContext, cancellationToken);
-            }
+            await PrepareClusterScope(
+                dbContext,
+                openBudget,
+                UsesBindings && !VerifySchema ? token => _databaseNames.ReserveCluster(dbContext, token) : null,
+                timeProvider: null,
+                cancellationToken);
         }
         catch
         {
@@ -323,19 +387,6 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
         }
 
         return new DbContextScope<ClusterDbContext>(dbContext, static () => { });
-    }
-
-    /// <summary>
-    /// Binds a namespace before it is published to consumers, without changing IDatabase.
-    /// </summary>
-    /// <param name="eventStore">The event store.</param>
-    /// <param name="namespace">The namespace.</param>
-    /// <returns>The binding operation.</returns>
-    internal async Task BindNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace)
-    {
-        var target = await Target(new(DatabaseKind.Namespace, eventStore.Value, @namespace.Value), ConnectionPurpose.Schema);
-        await using var context = new NamespaceDbContext(BuildOptions<NamespaceDbContext>(target));
-        await EnsureDatabaseExists(context, target);
     }
 
 #if DEVELOPMENT
@@ -645,7 +696,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             throw new SqlClusteringPreventsKernelStateReset();
         }
 
-        foreach (var target in (await GenerationStoreTargets()).Values)
+        foreach (var target in (await GenerationStoreTargets(CancellationToken.None)).Values)
         {
             await using var context = new EventStoreDbContext(ReadOptions<EventStoreDbContext>(target));
             try

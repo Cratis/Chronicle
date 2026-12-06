@@ -72,6 +72,7 @@ public partial class Observer
     {
         // Without a record of its own, the binding its supervisor holds in memory is the hint the observer resumes from.
         var record = State.DurableSubscription;
+        var fromStorage = record is not null;
         if (record is null && _observerExists && !_subscription.IsSubscribed && DormantReleaseAllowed && IsResumableState)
         {
             record = await BindingFromSupervisor();
@@ -97,7 +98,14 @@ public partial class Observer
             // left while the observer was dormant starts the clock for removing unseen observers here.
             if (record.Kind.IsServedByClient())
             {
-                await RecordSeenByClient(force: true);
+                if (fromStorage)
+                {
+                    await HoldStaleRecordUntilSeen(record);
+                }
+                else
+                {
+                    await RecordSeenByClient(force: true);
+                }
             }
 
             return;
@@ -239,7 +247,15 @@ public partial class Observer
 
     async Task RepairStaleDurableSubscription()
     {
-        await PersistForgottenDurableSubscription();
+        if (_staleRecord is not null)
+        {
+            await SettleStaleRecord();
+        }
+        else
+        {
+            await PersistForgottenDurableSubscription();
+        }
+
         try
         {
             await _appendedEventsQueues.Forget(_observerKey);

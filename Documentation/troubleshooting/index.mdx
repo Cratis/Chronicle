@@ -158,6 +158,18 @@ When the kernel's connection service refuses a client's connect handshake or kee
 | `registered_on_another_silo` | The connection id is registered on another kernel node. This is either another caller using the same connection id, or the same client reconnecting through another node before its old registration ended; the client retries. |
 | `ownership_unverifiable` | The kernel could not verify the connection across the cluster in time. The client retries. |
 
+### Authentication refused a gRPC call
+
+When authentication refuses a gRPC call before it reaches the service, the kernel logs the RPC name, a reason code, and a detail identifier. Identical refusals are logged at most once a minute, subject to the shared limit for refusal warnings. Each warning reports how many refusals were suppressed since the last entry. It never includes token text, header values, claim values, exception messages, or the request path.
+
+| Reason | What to check |
+| --- | --- |
+| `token_missing` | Check the client credentials and that the client obtained and sent an access token. |
+| `token_expired` | Check the clocks and token lifetime. Obtain a fresh access token. |
+| `token_invalid` | Check that the token's audience and issuer match the kernel's configuration and that the authority's signing keys are current. With an external authority, the detail `SecurityTokenSignatureKeyNotFoundException` can also mean the kernel could not fetch the authority's metadata: check the authority URL and network as well. |
+| `authority_unreachable` | Check the authority URL and whether the kernel can reach it over the network. |
+| `unclassified` | Use the detail identifier to check the authority's validation error. |
+
 ## Kernel nodes can't connect to each other
 
 After an upgrade to 19.172.0 or later, nodes of a MongoDB or SQL cluster that use a TLS certificate file can fail to connect when the certificate lacks the client authentication usage. The logs contain `Invalid client certificate for client authentication`. See [Nodes cannot connect to each other after upgrading](/chronicle/hosting/configuration/tls/#nodes-cannot-connect-to-each-other-after-upgrading).

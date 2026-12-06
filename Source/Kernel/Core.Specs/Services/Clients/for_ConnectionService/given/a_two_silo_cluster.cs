@@ -33,6 +33,7 @@ public class a_two_silo_cluster : Specification
     private protected KernelConnectionService _serviceA;
     private protected KernelConnectionService _serviceB;
     readonly TaskCompletionSource<Exception?> _terminated = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource<TimeSpan> _firstLease = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly List<IDisposable> _subscriptions = [];
     readonly List<(int Count, TaskCompletionSource Reached)> _waiting = [];
@@ -48,9 +49,9 @@ public class a_two_silo_cluster : Specification
             new[] { _siloA, _siloB }.ToImmutableDictionary(silo => silo, silo => new ClusterMember(silo, SiloStatus.Active, silo.ToString())),
             new MembershipVersion(1)));
         _grain = new SharedReservation(membership) { Clock = _clock };
-        _reservation = new SignallingReservation(Decorate(new TurnBasedReservation(_grain)), _released);
+        _reservation = new SignallingReservation(Decorate(new TurnBasedReservation(_grain)), _firstLease, _released);
 
-        var options = Options.Create(new ChronicleOptions { ConnectedClients = new() { KeepAliveIntervalSeconds = 1 }, Clustering = new() { ResponseTimeout = ResponseTimeout } });
+        var options = Options.Create(new ChronicleOptions { ConnectedClients = ConnectedClientsOptions, Clustering = new() { ResponseTimeout = ResponseTimeout } });
         (_serviceA, _ownershipA) = CreateService(_siloA, options);
         (_serviceB, _ownershipB) = CreateService(_siloB, options);
     }
@@ -61,6 +62,11 @@ public class a_two_silo_cluster : Specification
     protected virtual bool RouteKeepAlivesAcrossSilos => false;
 
     protected virtual TimeSpan ResponseTimeout => TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
+    /// Gets the connected-client settings shared by the two services.
+    /// </summary>
+    protected virtual Configuration.Clients ConnectedClientsOptions => new();
 
     /// <summary>
     /// Gets the number of keep-alives received so far on the opened stream.
@@ -125,6 +131,12 @@ public class a_two_silo_cluster : Specification
     /// </summary>
     /// <returns>The error it ended with, or null when it completed.</returns>
     protected Task<Exception?> Terminated() => _terminated.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
+
+    /// <summary>
+    /// Waits for the lease duration sent in the first claim to the reservation grain.
+    /// </summary>
+    /// <returns>The requested lease duration.</returns>
+    protected Task<TimeSpan> ClaimedLease() => _firstLease.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
 
     /// <summary>
     /// Waits until the reservation has been released by a silo.
@@ -200,9 +212,13 @@ public class a_two_silo_cluster : Specification
         }
     }
 
-    sealed class SignallingReservation(IConnectionReservation inner, TaskCompletionSource released) : IConnectionReservation
+    sealed class SignallingReservation(IConnectionReservation inner, TaskCompletionSource<TimeSpan> firstLease, TaskCompletionSource released) : IConnectionReservation
     {
-        public Task<bool> Claim(ConnectionOwner owner, SiloAddress silo, Guid token, TimeSpan lease) => inner.Claim(owner, silo, token, lease);
+        public Task<bool> Claim(ConnectionOwner owner, SiloAddress silo, Guid token, TimeSpan lease)
+        {
+            firstLease.TrySetResult(lease);
+            return inner.Claim(owner, silo, token, lease);
+        }
 
         public Task<bool> IsHeldBy(ConnectionOwner owner) => inner.IsHeldBy(owner);
 
@@ -226,10 +242,15 @@ public class a_two_silo_cluster : Specification
 
     protected sealed class ManualClock : TimeProvider
     {
-        DateTimeOffset _now = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        static readonly DateTimeOffset _start = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        long _ticks;
 
-        public void Advance(TimeSpan by) => _now += by;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
-        public override DateTimeOffset GetUtcNow() => _now;
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
+        public override DateTimeOffset GetUtcNow() => _start.AddTicks(GetTimestamp());
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
     }
 }

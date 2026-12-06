@@ -17,15 +17,16 @@ public partial class Database
     /// </summary>
     /// <param name="context">The migrated <see cref="DbContext"/>.</param>
     /// <param name="target">The <see cref="SqlTarget"/> the context connects to.</param>
+    /// <param name="cancellationToken">Cancels the review count query.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    internal async Task ReportIdentifiersAwaitingReview(DbContext context, SqlTarget target)
+    internal async Task ReportIdentifiersAwaitingReview(DbContext context, SqlTarget target, CancellationToken cancellationToken = default)
     {
         if (context is not NamespaceDbContext || !context.Database.IsSqlServer() || !_reviewsReported.TryAdd(target.ConnectionString, true))
         {
             return;
         }
 
-        var count = await context.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [EncryptionKeyIdentifierReviews]").SingleAsync();
+        var count = await context.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [EncryptionKeyIdentifierReviews]").SingleAsync(cancellationToken);
         if (count > 0)
         {
             DatabaseLogging.IdentifiersAwaitingReview(_encryptionKeyLogger.Value, count);

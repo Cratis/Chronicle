@@ -13,12 +13,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Generations;
 public sealed class GenerationFloorStorage(Func<Task<DbContextScope<EventStoreDbContext>>> open) : IGenerationFloorStorage
 {
     /// <inheritdoc/>
-    public async Task<Floor?> Get()
-    {
-        await using var scope = await open();
-        var row = await scope.DbContext.GenerationFloor.AsNoTracking().SingleOrDefaultAsync(_ => _.Id == 1);
-        return row is null ? null : Decode(row.MinimumStorageProtocol, row.MinimumWriterProtocol, row.RequiredCapabilities, row.Incarnation, row.Revision, row.AdvancedAt, row.AdvancedBy, row.Reason);
-    }
+    public Task<Floor?> Get() => Get(CancellationToken.None);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<Floor>> GetHistory()
@@ -33,6 +28,16 @@ public sealed class GenerationFloorStorage(Func<Task<DbContextScope<EventStoreDb
     {
         await using var scope = await open();
         return await scope.DbContext.Database.CreateExecutionStrategy().ExecuteAsync(() => AdvanceOnce(advance));
+    }
+
+    /// <summary>Reads the current floor.</summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The floor, or null when none is set.</returns>
+    internal async Task<Floor?> Get(CancellationToken cancellationToken)
+    {
+        await using var scope = await open();
+        var row = await scope.DbContext.GenerationFloor.AsNoTracking().SingleOrDefaultAsync(_ => _.Id == 1, cancellationToken);
+        return row is null ? null : Decode(row.MinimumStorageProtocol, row.MinimumWriterProtocol, row.RequiredCapabilities, row.Incarnation, row.Revision, row.AdvancedAt, row.AdvancedBy, row.Reason);
     }
 
     static Floor Decode(int storage, int writer, string capabilities, Guid incarnation, long revision, DateTimeOffset at, string by, string reason) => new(

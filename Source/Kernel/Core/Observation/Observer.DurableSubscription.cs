@@ -66,7 +66,7 @@ public partial class Observer
 
                 return _durableSubscriptionRecorded;
             case DurableSubscriptionStance.Clear:
-                return null;
+                return StaleRecordToKeep;
             default:
                 return State.DurableSubscription;
         }
@@ -127,6 +127,7 @@ public partial class Observer
     {
         _durableSubscriptionStance = DurableSubscriptionStance.Record;
         _forgottenDurableSubscriptionIsPending = false;
+        AbandonStaleRecord();
     }
 
     /// <summary>

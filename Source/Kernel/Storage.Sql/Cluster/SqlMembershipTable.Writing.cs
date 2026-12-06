@@ -29,7 +29,7 @@ public partial class SqlMembershipTable
 
     async Task<bool> Write(MembershipEntry entry, string? etag, TableVersion version)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await Scope();
         var context = scope.DbContext;
         RequireServerDatabase(context);
         if (!int.TryParse(version.VersionEtag, CultureInfo.InvariantCulture, out var expectedVersion) || version.Version <= expectedVersion ||
