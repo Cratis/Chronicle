@@ -14,6 +14,7 @@ public class when_upgrading_a_legacy_future : given.a_futures_storage
     ProjectionFuture _read;
     int _pending;
     int _parked;
+    ProjectionFuture _awaiting;
 
     async Task Establish()
     {
@@ -46,10 +47,12 @@ public class when_upgrading_a_legacy_future : given.a_futures_storage
         _read = pending.Single();
         _pending = pending.Length;
         _parked = await _storage.CountParked(_future.ProjectionId);
+        _awaiting = (await _storage.GetAwaiting(_future.ProjectionId, _future.ParentPath, "parent")).Single();
     }
 
     [Fact] void should_read_a_legacy_future_as_pending() => _pending.ShouldEqual(1);
     [Fact] void should_not_read_a_legacy_future_as_parked() => _parked.ShouldEqual(0);
+    [Fact] void should_find_the_legacy_future_when_looking_up_its_parent() => _awaiting.Id.ShouldEqual(_future.Id);
     [Fact] void should_leave_a_legacy_future_on_the_fallback_path() => _read.CanonicalParentKey.ShouldBeNull();
     [Fact] void should_restore_the_legacy_context() => _read.Event.Context.ShouldEqual(EventContext.Empty with
     {

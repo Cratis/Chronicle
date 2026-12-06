@@ -31,6 +31,7 @@ public class a_database_for_target_resolution : Specification
         _resolved = new(Database: "tenant", Schema: "initial");
         _identity = new(DatabaseKind.Namespace, "store", "tenant");
         _resolution = Substitute.For<IStorageConnectionResolution>();
+        _resolution.Resolver.Returns(Substitute.For<ICachingConnectionResolver>());
         _resolution.IsConfigured.Returns(true);
         _resolution.Resolve(Arg.Any<ConnectionPurpose>(), Arg.Any<StorageConnectionKind>(), Arg.Any<string>(), Arg.Any<string>()).Returns(_ => _resolved);
         _resolution.RequestFor(Arg.Any<ConnectionPurpose>(), Arg.Any<StorageConnectionKind>(), Arg.Any<string>(), Arg.Any<string>())

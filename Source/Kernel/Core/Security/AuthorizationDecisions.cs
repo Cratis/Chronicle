@@ -89,6 +89,12 @@ public class AuthorizationDecisions(
         claimTypes.Contains(claim.Type) && !string.IsNullOrEmpty(claim.Value) &&
         configured.Any(_ => string.Equals(_, claim.Value, StringComparison.Ordinal));
 
+    static bool IsExternalAdministrator(PrincipalKey holder, ClaimsPrincipal principal, Authentication authentication) =>
+        holder.Issuer != PrincipalKey.LocalIssuer && ExternalAdministratorClaims.Grants(principal, authentication.ExternalAdministratorClaim);
+
+    static Task<AuthorizationDecision> AllowAsExternalAdministrator(Capability capability, AuthorizationScope scope) =>
+        Task.FromResult(AuthorizationDecision.Allow(AuthorizationReason.Granted, capability, scope) with { ByExternalAdministrator = true });
+
     static bool CanAccessUnenrolledStore(ClaimsPrincipal principal, Authentication authentication) =>
         PrincipalKey.IsLocalUser(principal, authentication) || IsTrustedProxyUser(principal, authentication);
 
@@ -152,7 +158,8 @@ public class AuthorizationDecisions(
                 : DecideAdministrator(principal, capability, scope, services);
         }
         if (authentication.EnforceStoreEntitlements && cache?.IsFresh is not true) return Deny(AuthorizationReason.Failed, capability, scope);
-        if (HasGrant(holder, principal, capability, scope)) return Allow(AuthorizationReason.Granted, capability, scope);
+        if (HasCachedGrant(holder, capability, scope)) return Allow(AuthorizationReason.Granted, capability, scope);
+        if (IsExternalAdministrator(holder, principal, authentication)) return AllowAsExternalAdministrator(capability, scope);
         if (!IsOrdinaryCapability(capability)) return DecideAdministrator(principal, capability, scope, services);
         return CanAccessUnenrolledStore(principal, authentication)
             ? Allow(AuthorizationReason.NotEnrolled, capability, scope)
@@ -165,12 +172,6 @@ public class AuthorizationDecisions(
         if (snapshot is null || !cache!.IsFresh) return false;
         if (!snapshot.Allows(holder, scope.EventStore!, scope.Namespace, WellKnownCapabilities.AccessOf(capability))) return false;
         return ReferenceEquals(snapshot, cache.Snapshot) && cache.IsFresh;
-    }
-
-    bool HasGrant(PrincipalKey holder, ClaimsPrincipal principal, Capability capability, AuthorizationScope scope)
-    {
-        if (HasCachedGrant(holder, capability, scope)) return true;
-        return holder.Issuer != PrincipalKey.LocalIssuer && ExternalAdministratorClaims.Grants(principal, options.Value.Authentication.ExternalAdministratorClaim);
     }
 
     async Task<AuthorizationDecision> DecideAdministrator(ClaimsPrincipal principal, Capability capability, AuthorizationScope scope, IServiceProvider? services)

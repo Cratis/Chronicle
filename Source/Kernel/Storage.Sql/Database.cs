@@ -193,8 +193,8 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     {
         var identity = new DatabaseIdentity(DatabaseKind.Namespace, eventStore, @namespace);
 
-        // Called synchronously by the jobs storage. Only a cold connection resolution has to be awaited.
-        var target = JobsTarget(identity, KnownJobsConnectionString).GetAwaiter().GetResult();
+        // Called synchronously by the jobs storage; resolution must not need the caller's context to finish.
+        var target = Task.Run(() => JobsTarget(identity, KnownJobsConnectionString)).GetAwaiter().GetResult();
         return JobsOptions(identity, target);
     }
 
@@ -288,42 +288,42 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
 #endif
 
     /// <summary>
+    /// Prepares a cluster context by opening it when requested, then reserving the database name when needed.
+    /// </summary>
+    /// <param name="context">The cluster context.</param>
+    /// <param name="retryOpen">Whether to open the connection with transient retries before reserving the name.</param>
+    /// <param name="reserve">The optional operation that reserves the database name.</param>
+    /// <param name="timeProvider">The clock for the retry deadline and delays.</param>
+    /// <param name="cancellationToken">Cancels opening the connection or reserving the database name.</param>
+    /// <returns>The context preparation operation.</returns>
+    internal static async Task PrepareClusterScope(ClusterDbContext context, bool retryOpen, Func<CancellationToken, Task>? reserve, TimeProvider? timeProvider, CancellationToken cancellationToken)
+    {
+        if (retryOpen)
+        {
+            await ClusterContextOpen.Open(context, timeProvider, cancellationToken);
+        }
+
+        if (reserve is not null)
+        {
+            await reserve(cancellationToken);
+        }
+    }
+
+    /// <summary>
     /// Opens and prepares the cluster database during cancellable startup.
     /// </summary>
-    /// <param name="cancellationToken">Cancels opening the schema lock connection and reserving the database name.</param>
+    /// <param name="cancellationToken">Cancels opening the cluster database and reserving its name.</param>
     /// <returns>The prepared scope.</returns>
-    internal async Task<DbContextScope<ClusterDbContext>> Cluster(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (UsesBindings)
-        {
-            _databaseNames.ValidateClusterName();
-        }
+    internal Task<DbContextScope<ClusterDbContext>> Cluster(CancellationToken cancellationToken) =>
+        OpenClusterScope(retryOpen: true, cancellationToken);
 
-        // DbContext ownership transfers to DbContextScope, which disposes it.
-#pragma warning disable CA2000
-        var dbContext = await CreateContext(
-            DatabaseIdentity.Cluster,
-            "cluster",
-            _clusterOptions,
-            static options => new ClusterDbContext(options),
-            (context, target) => MigrateWithLock(context, target, $"cluster:{target.ConnectionString}", cancellationToken));
-#pragma warning restore CA2000
-        try
-        {
-            if (UsesBindings && !VerifySchema)
-            {
-                await _databaseNames.ReserveCluster(dbContext, cancellationToken);
-            }
-        }
-        catch
-        {
-            await dbContext.DisposeAsync();
-            throw;
-        }
-
-        return new DbContextScope<ClusterDbContext>(dbContext, static () => { });
-    }
+    /// <summary>
+    /// Prepares a cluster scope without retrying its open. Orleans retries membership operations itself, and an inner
+    /// retry could delay dead-node detection (#6589).
+    /// </summary>
+    /// <returns>The prepared membership scope.</returns>
+    internal Task<DbContextScope<ClusterDbContext>> ClusterForMembership() =>
+        OpenClusterScope(retryOpen: false, CancellationToken.None);
 
     /// <summary>
     /// Binds a namespace before it is published to consumers, without changing IDatabase.
@@ -637,6 +637,41 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
 
     static bool IsAlreadyExistsException(Exception? ex) => SchemaObjectAlreadyExists.Is(ex);
 
+    async Task<DbContextScope<ClusterDbContext>> OpenClusterScope(bool retryOpen, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (UsesBindings)
+        {
+            _databaseNames.ValidateClusterName();
+        }
+
+        // DbContext ownership transfers to DbContextScope, which disposes it.
+#pragma warning disable CA2000
+        var dbContext = await CreateContext(
+            DatabaseIdentity.Cluster,
+            "cluster",
+            _clusterOptions,
+            static options => new ClusterDbContext(options),
+            (context, target) => MigrateWithLock(context, target, $"cluster:{target.ConnectionString}", cancellationToken));
+#pragma warning restore CA2000
+        try
+        {
+            await PrepareClusterScope(
+                dbContext,
+                retryOpen,
+                UsesBindings && !VerifySchema ? token => _databaseNames.ReserveCluster(dbContext, token) : null,
+                timeProvider: null,
+                cancellationToken);
+        }
+        catch
+        {
+            await dbContext.DisposeAsync();
+            throw;
+        }
+
+        return new DbContextScope<ClusterDbContext>(dbContext, static () => { });
+    }
+
 #if DEVELOPMENT
     async Task WipeCore()
     {
@@ -645,7 +680,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             throw new SqlClusteringPreventsKernelStateReset();
         }
 
-        foreach (var target in (await GenerationStoreTargets()).Values)
+        foreach (var target in (await GenerationStoreTargets(CancellationToken.None)).Values)
         {
             await using var context = new EventStoreDbContext(ReadOptions<EventStoreDbContext>(target));
             try

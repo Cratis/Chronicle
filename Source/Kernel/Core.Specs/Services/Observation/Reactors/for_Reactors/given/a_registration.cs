@@ -5,10 +5,12 @@ using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using System.Text.Json;
+using Cratis.Chronicle.Clients;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Observation.Reactors;
 using Cratis.Chronicle.Observation.Reactors.Clients;
+using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Supervision;
 using Cratis.Traces;
@@ -36,6 +38,8 @@ public class a_registration : Specification
     protected Subject<ReactorMessage> _messages;
     protected TaskCompletionSource _messagesReleased;
 
+    protected virtual IRegistrationTelemetry? Telemetry => null;
+
     void Establish()
     {
         _grainFactory = Substitute.For<IGrainFactory>();
@@ -56,15 +60,18 @@ public class a_registration : Specification
             new JsonSerializerOptions(),
             new ActivitySource<Reactors>(),
             Options.Create(new ChronicleOptions()),
-            AllowingConnectionOwnership.Create(),
+            CreateConnectionOwnership(),
             NullLogger<Reactors>.Instance,
             _gate,
             NamespaceCasingContext.Create(),
-            NoSiloSupervisor.Instance);
+            NoSiloSupervisor.Instance,
+            telemetry: Telemetry);
         _grainFactory.ClearReceivedCalls();
         _client.ClearReceivedCalls();
         _gate.ClearReceivedCalls();
     }
+
+    protected virtual IConnectionOwnership CreateConnectionOwnership() => AllowingConnectionOwnership.Create();
 
     protected virtual IReactorMediator CreateMediator() => Substitute.For<IReactorMediator>();
 
