@@ -22,11 +22,11 @@ public class when_saving_a_durable_subscription : Specification
 
     async Task Because()
     {
-        await _storage.Save(new() { Identifier = "recorded", DurableSubscription = _subscription }, EventSequenceId.Log);
-        await _storage.Save(new() { Identifier = "not-recorded" }, EventSequenceId.Log);
+        (await _storage.Save(new() { Identifier = "recorded", DurableSubscription = _subscription }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
+        (await _storage.Save(new() { Identifier = "not-recorded" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _forLog = await _storage.GetDurableSubscriptions(EventSequenceId.Log);
         _forOtherSequence = await _storage.GetDurableSubscriptions(EventSequenceId.Outbox);
-        await _storage.Save(new() { Identifier = "recorded" }, EventSequenceId.Log);
+        (await _storage.Save(new() { Identifier = "recorded" }, EventSequenceId.Log, (await _storage.GetVersioned("recorded")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _afterClearing = await _storage.GetDurableSubscriptions(EventSequenceId.Log);
     }
 

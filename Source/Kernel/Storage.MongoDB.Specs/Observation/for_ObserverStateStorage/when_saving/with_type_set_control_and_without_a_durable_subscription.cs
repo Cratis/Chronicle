@@ -19,7 +19,7 @@ public class with_type_set_control_and_without_a_durable_subscription : given.an
                 [])
         };
 
-    async Task Because() => await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log);
+    async Task Because() => (await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Unversioned)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
     [Fact] void should_clear_the_stored_subscription_inside_the_guarded_pipeline() => _set["durableSubscription"]["$literal"].ShouldEqual(BsonNull.Value);
     [Fact] void should_still_guard_the_type_set_control() => _set["typeSetControl"].AsBsonDocument.Contains("$cond").ShouldBeTrue();

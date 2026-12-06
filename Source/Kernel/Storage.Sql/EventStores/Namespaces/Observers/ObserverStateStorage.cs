@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.Observation;
-using Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers;
@@ -21,8 +20,6 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers;
 /// <param name="database">The <see cref="IDatabase"/> to use for storage operations.</param>
 public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespaceName @namespace, IDatabase database) : IObserverStateStorage
 {
-    readonly SqlStorageTelemetry _telemetry = SqlStorageTelemetry.For(database);
-
     /// <inheritdoc/>
     public async Task<IEnumerable<Observation.ObserverState>> GetAll()
     {
@@ -40,24 +37,13 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
         LiveQuery.Observe(GetAllRows, database, "observer-states", ObserverStateRowComparer.Instance, MapAll);
 
     /// <inheritdoc/>
-    public async Task<Observation.ObserverState> Get(ObserverId observerId)
-    {
-        // KeyHelper.Parse decodes an empty leading segment of a grain key as a null ObserverId
-        // (the constructor accepts it as null!). The MongoDB sink quietly returns Empty in that
-        // case because Match on null matches nothing; the SQL path used to NRE on observerId.Value
-        // and abort grain activation. Match the MongoDB contract here so storage choice never
-        // changes whether a grain can re-activate.
-        if (observerId is null || string.IsNullOrEmpty(observerId.Value))
-        {
-            return new Observation.ObserverState();
-        }
+    public async Task<Observation.ObserverState> Get(ObserverId observerId) => (await GetVersioned(observerId)).State;
 
-        await using var scope = await database.Namespace(eventStore, @namespace);
-        var observerIdValue = observerId.Value;
-        return await scope.DbContext.Observers
-            .Where(observer => observer.Id == observerIdValue)
-            .Select(observer => observer.ToKernel())
-            .FirstOrDefaultAsync() ?? new Observation.ObserverState();
+    /// <inheritdoc/>
+    public async Task<VersionedObserverState> GetVersioned(ObserverId observerId)
+    {
+        var row = await ReadRow(observerId);
+        return new(row?.ToKernel() ?? Observation.ObserverState.Empty, RevisionOf(row));
     }
 
     /// <inheritdoc/>
@@ -75,38 +61,28 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
     }
 
     /// <inheritdoc/>
-    public async Task<bool> Save(Observation.ObserverState state, EventSequenceId owner)
+    public async Task<ObserverStateSaveResult> Save(
+        Observation.ObserverState state,
+        EventSequenceId owner,
+        ObserverStateRevision expectedRevision)
     {
-        // EF change-tracking rejects a null primary key. Mirror the Get path tolerance: an
-        // observer whose grain key decoded to an empty ObserverId has no real identity to
-        // persist, and MongoDB's ReplaceOneAsync(IsUpsert: true) silently accepts the same
-        // input. Returning here keeps storage-layer behavior aligned across backends.
-        if (state.Identifier is null || string.IsNullOrEmpty(state.Identifier.Value))
-        {
-            return true;
-        }
+        if (state.Identifier is null || string.IsNullOrEmpty(state.Identifier.Value)) return ObserverStateSaveResult.Conflict;
 
+        var proposed = ObserverStateRevision.New();
         await using var scope = await database.Namespace(eventStore, @namespace);
+        var context = scope.DbContext;
+        var existing = await context.Observers.AsTracking().FirstOrDefaultAsync(row => row.Id == state.Identifier);
+        var refusal = Resolve(existing, owner, expectedRevision, proposed);
+        if (refusal is not null) return refusal;
+
         var entity = state.ToSql();
         entity.Owner = owner.Value;
-        var existing = await scope.DbContext.Observers.AsTracking()
-            .FirstOrDefaultAsync(observer => observer.Id == entity.Id);
-        try
-        {
-            return await SaveState(scope.DbContext, entity, existing);
-        }
-        catch (DbUpdateException error) when (existing is null && StorageWriteConflicts.IsUnique(error))
-        {
-            scope.DbContext.ChangeTracker.Clear();
-            var winner = await scope.DbContext.Observers.AsTracking().FirstOrDefaultAsync(observer => observer.Id == entity.Id);
-            if (winner is null)
-            {
-                throw;
-            }
-
-            _telemetry.RecoveredCollision("observer-state");
-            return await SaveState(scope.DbContext, entity, winner);
-        }
+        entity.Revision = proposed.Value;
+        StageSnapshot(context, entity, existing);
+        var error = await SaveWithoutRetry(context);
+        return error is null
+            ? ObserverStateSaveResult.Saved(proposed)
+            : await VerifySave(entity.Id, owner, (expectedRevision, proposed), error);
     }
 
     /// <inheritdoc/>
@@ -261,6 +237,7 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
         {
             Id = newId,
             Owner = existing.Owner,
+            Revision = existing.Revision,
             PartitionClaims = existing.PartitionClaims,
             ObserverWideClaim = existing.ObserverWideClaim,
             OwnershipRevision = existing.OwnershipRevision,
@@ -315,42 +292,45 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
 
     static Observation.ObserverState[] MapAll(ObserverState[] rows) => rows.Select(row => row.ToKernel()).ToArray();
 
-    static async Task<bool> SaveState(NamespaceDbContext context, ObserverState entity, ObserverState? existing)
+    static ObserverStateRevision RevisionOf(ObserverState? row) =>
+        row is null ? ObserverStateRevision.Absent : ObserverStateRevision.FromStored(row.Revision);
+
+    static ObserverStateSaveResult? Resolve(ObserverState? row, EventSequenceId owner, ObserverStateRevision expected, ObserverStateRevision proposed) =>
+        ObserverStateSaveResolution.Resolve(row?.Owner is string storedOwner ? new(storedOwner) : null, RevisionOf(row), owner, expected, proposed);
+
+    static void StageSnapshot(NamespaceDbContext context, ObserverState entity, ObserverState? existing)
     {
         if (existing is null)
         {
-            await context.Observers.AddAsync(entity);
-        }
-        else
-        {
-            if (existing.Owner is not null && existing.Owner != entity.Owner) return false;
-            PreserveControl(entity, existing);
-            entity.RunningStateChangedAt = existing.RunningStateChangedAt;
-            entity.LastSeenAt = existing.LastSeenAt;
-
-            // Owner is a concurrency token: the UPDATE atomically requires the read owner (this sequence or null).
-            // Keep the existing control token as well, so competing control writes still fail their concurrency check.
-            context.Entry(existing).CurrentValues.SetValues(entity);
+            context.Observers.Add(entity);
+            return;
         }
 
-        try
-        {
-            await context.SaveChangesAsync();
-            return true;
-        }
-        catch (DbUpdateConcurrencyException error)
-        {
-            var entry = error.Entries.Single();
-            var current = await entry.GetDatabaseValuesAsync();
-            if (current is null || !Equals(current[nameof(ObserverState.Owner)], entry.OriginalValues[nameof(ObserverState.Owner)])) return false;
-            throw;
-        }
+        PreserveControl(entity, existing);
+        entity.RunningStateChangedAt = existing.RunningStateChangedAt;
+        entity.LastSeenAt = existing.LastSeenAt;
+
+        // EF includes the original revision, owner and type-set control in the update predicate.
+        context.Entry(existing).CurrentValues.SetValues(entity);
     }
+
+    static Task<Exception?> SaveWithoutRetry(NamespaceDbContext context) =>
+        context.Database.CreateExecutionStrategy().ExecuteAsync<Exception?>(async () =>
+        {
+            // Contain the error inside the strategy so it cannot replay a potentially committed write.
+            try
+            {
+                await context.SaveChangesAsync();
+                return null;
+            }
+            catch (Exception error)
+            {
+                return error;
+            }
+        });
 
     static void PreserveControl(ObserverState entity, ObserverState existing)
     {
-        // On an insert collision the progress fields take the losing writer's values, matching
-        // MongoDB's last-writer-wins upsert; the worst case is re-handling events, never losing them.
         if (entity.TypeSetControl is null)
         {
             entity.TypeSetControl = existing.TypeSetControl;
@@ -359,13 +339,48 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
         {
             var requested = ObserverTypeSetControlJson.Deserialize(entity.TypeSetControl);
             var stored = ObserverTypeSetControlJson.Deserialize(existing.TypeSetControl);
-            if (stored is not null && requested is not null && requested.Revision.Value < stored.Revision.Value)
+            if (stored is not null && requested?.Revision.Value < stored.Revision.Value)
             {
                 entity.TypeSetControl = existing.TypeSetControl;
             }
         }
 
         entity.Initialization ??= existing.Initialization;
+    }
+
+    async Task<ObserverStateSaveResult> VerifySave(
+        ObserverId id,
+        EventSequenceId owner,
+        (ObserverStateRevision Expected, ObserverStateRevision Proposed) revisions,
+        Exception error)
+    {
+        ObserverState? row;
+        try
+        {
+            row = await ReadRow(id);
+        }
+        catch (Exception readError) when (readError is not OperationCanceledException)
+        {
+            throw new ObserverStateSaveOutcomeUnknown(id, error);
+        }
+
+        if (error is DbUpdateConcurrencyException)
+        {
+            // With the same owner and revision, only an independent control write raced.
+            return Resolve(row, owner, revisions.Expected, revisions.Proposed) ?? throw error;
+        }
+
+        var result = ObserverStateSaveResolution.ResolveByRevision(RevisionOf(row), revisions.Expected, revisions.Proposed);
+        return result ?? throw new ObserverStateSaveOutcomeUnknown(id, error);
+    }
+
+    async Task<ObserverState?> ReadRow(ObserverId observerId)
+    {
+        // Key parsing can yield a null observer ID for an empty leading key segment.
+        if (observerId is null || string.IsNullOrEmpty(observerId.Value)) return null;
+
+        await using var scope = await database.Namespace(eventStore, @namespace);
+        return await scope.DbContext.Observers.AsNoTracking().FirstOrDefaultAsync(row => row.Id == observerId.Value);
     }
 
     async Task<IEnumerable<ObserverState>> GetAllRows()

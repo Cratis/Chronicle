@@ -20,7 +20,7 @@ public class and_an_old_activation_writes : given.a_live_observer_with_guarded_s
         _after = await _guarded.Get(_observerId);
     }
 
-    [Fact] void should_leave_the_new_owners_state_untouched() => _after.ShouldEqual(_before);
+    [Fact] void should_leave_the_new_owners_state_untouched() => AssertUnchangedSnapshot(_before, _after);
     [Fact] void should_keep_the_new_owner() => _after.Owner.ShouldEqual((EventSequenceId)"another-sequence");
     [Fact] async Task should_be_unsubscribed() => (await _observer.IsSubscribed()).ShouldBeFalse();
     [Fact] void should_refresh_the_cached_definition() => _definitionStorage.State.EventSequenceId.ShouldEqual((EventSequenceId)"another-sequence");

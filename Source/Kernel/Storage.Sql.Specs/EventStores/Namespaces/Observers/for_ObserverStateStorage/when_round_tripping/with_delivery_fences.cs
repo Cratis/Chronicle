@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 using KernelObserverState = Cratis.Chronicle.Storage.Observation.ObserverState;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.for_ObserverStateStorage.when_round_tripping;
@@ -17,19 +18,20 @@ public class with_delivery_fences : given.an_observer_state_storage
 
     async Task Because()
     {
-        await _storage.Save(
+        (await _storage.Save(
             new()
             {
                 Identifier = "observer",
                 DeliveryFences = [new("partition", _releaseBy, [_target]), new("conservative", _releaseBy, [])]
             },
-            Concepts.EventSequences.EventSequenceId.Log);
+            Concepts.EventSequences.EventSequenceId.Log,
+            ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _saved = await _storage.Get("observer");
         await _storage.Rename("observer", "renamed");
         _renamed = await _storage.Get("renamed");
-        await _storage.Save(_renamed with { DeliveryFences = [] }, Concepts.EventSequences.EventSequenceId.Log);
+        (await _storage.Save(_renamed with { DeliveryFences = [] }, Concepts.EventSequences.EventSequenceId.Log, (await _storage.GetVersioned(_renamed.Identifier)).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _released = await _storage.Get("renamed");
-        await _storage.Save(new() { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log);
+        (await _storage.Save(new() { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _legacy = await _storage.Get("legacy");
     }
 

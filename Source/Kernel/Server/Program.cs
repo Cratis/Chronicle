@@ -223,6 +223,7 @@ if (chronicleOptions.Features.Api)
 }
 
 #if DEVELOPMENT
+builder.Services.AddSingleton(Cratis.Chronicle.DevelopmentTools.ObserverDevelopmentResetPermission.Granted);
 const bool developmentBuild = true;
 #else
 const bool developmentBuild = false;

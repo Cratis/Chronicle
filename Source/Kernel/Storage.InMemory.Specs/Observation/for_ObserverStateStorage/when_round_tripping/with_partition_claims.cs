@@ -27,9 +27,9 @@ public class with_partition_claims : Specification
 
     async Task Because()
     {
-        await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log);
+        (await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _result = await _storage.Get(_state.Identifier);
-        await _storage.Save(ObserverState.Empty with { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log);
+        (await _storage.Save(ObserverState.Empty with { Identifier = "legacy" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _legacy = await _storage.Get(new ObserverId("legacy"));
     }
 

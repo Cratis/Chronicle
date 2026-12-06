@@ -15,7 +15,7 @@ public class with_a_durable_subscription : given.an_observer_state_storage
     IReadOnlyDictionary<Concepts.Observation.ObserverId, ObserverDurableSubscription> _recorded;
     IReadOnlyDictionary<Concepts.Observation.ObserverId, ObserverDurableSubscription> _recordedForOtherSequence;
 
-    async Task Establish() => await _storage.Save(new() { Identifier = "legacy" }, EventSequenceId.Log);
+    async Task Establish() => (await _storage.Save(new() { Identifier = "legacy" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
     async Task Because()
     {
@@ -28,12 +28,12 @@ public class with_a_durable_subscription : given.an_observer_state_storage
                 new(["tag-a", "tag-b"], "source", "stream"),
                 [new("connection-1", "silo-a"), new("connection-2", "silo-b")])
         };
-        await _storage.Save(expected, EventSequenceId.Log);
+        (await _storage.Save(expected, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _restored = await _storage.Get("observer");
         _legacy = await _storage.Get("legacy");
         _recorded = await _storage.GetDurableSubscriptions(EventSequenceId.Log);
         _recordedForOtherSequence = await _storage.GetDurableSubscriptions(EventSequenceId.Outbox);
-        await _storage.Save(new() { Identifier = "observer" }, EventSequenceId.Log);
+        (await _storage.Save(new() { Identifier = "observer" }, EventSequenceId.Log, (await _storage.GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _cleared = await _storage.Get("observer");
     }
 
