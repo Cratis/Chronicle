@@ -18,7 +18,7 @@ public class PatchStorage(IDatabase database) : IPatchStorage
     /// <inheritdoc/>
     public async Task<IEnumerable<Patch>> GetAll()
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         var entities = await scope.DbContext.Patches.ToListAsync();
         return entities.Select(e => new Patch(e.Name, SemanticVersion.Parse(e.Version), e.AppliedAt)).ToArray();
     }
@@ -26,7 +26,7 @@ public class PatchStorage(IDatabase database) : IPatchStorage
     /// <inheritdoc/>
     public async Task Save(Patch patch)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         var entity = new PatchEntity
         {
             Name = patch.Name,
@@ -39,14 +39,14 @@ public class PatchStorage(IDatabase database) : IPatchStorage
     /// <inheritdoc/>
     public async Task<bool> Has(string patchName)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         return await scope.DbContext.Patches.WhereExact(scope.DbContext, p => p.Name, patchName).AnyAsync();
     }
 
     /// <inheritdoc/>
     public async Task Remove(string patchName)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         var entity = await scope.DbContext.Patches.FindAsync(patchName);
         if (entity is not null)
         {

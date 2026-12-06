@@ -37,7 +37,7 @@ public class SystemStorage(IDatabase database) : ISystemStorage
     /// <inheritdoc/>
     public async Task<SystemInformation?> GetSystemInformation()
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         var entity = await scope.DbContext.SystemInformation.FindAsync(SystemInformationId);
         if (entity is null)
         {
@@ -49,7 +49,7 @@ public class SystemStorage(IDatabase database) : ISystemStorage
     /// <inheritdoc/>
     public async Task SetSystemInformation(SystemInformation systemInformation)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         await scope.DbContext.SystemInformation.Upsert(new SystemInformationEntity
         {
             Id = SystemInformationId,
@@ -60,7 +60,7 @@ public class SystemStorage(IDatabase database) : ISystemStorage
     /// <inheritdoc/>
     public async Task<SemanticVersion?> GetPatchingKernelVersion()
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         var entity = await scope.DbContext.SystemInformation.FindAsync(PatchingKernelVersionId);
         return entity is not null && SemanticVersion.TryParse(entity.Version, out var version) ? version : null;
     }
@@ -68,7 +68,7 @@ public class SystemStorage(IDatabase database) : ISystemStorage
     /// <inheritdoc/>
     public async Task SetPatchingKernelVersion(SemanticVersion version)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         await scope.DbContext.SystemInformation.Upsert(new SystemInformationEntity
         {
             Id = PatchingKernelVersionId,

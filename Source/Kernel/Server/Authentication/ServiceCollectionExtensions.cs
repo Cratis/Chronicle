@@ -4,6 +4,7 @@
 using Cratis.Arc.Authorization;
 using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Server.Authentication.OpenIddict;
+using Cratis.Chronicle.Services;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.MongoDB.Security;
 using Cratis.Chronicle.Storage.Security;
@@ -14,6 +15,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Validation.AspNetCore;
 using User = Cratis.Chronicle.Storage.Security.User;
 
@@ -105,6 +107,9 @@ public static class ServiceCollectionExtensions
         // Add ASP.NET Identity
         services.AddChronicleIdentity();
 
+        services.TryAddSingleton<RefusalLogThrottle>();
+        services.TryAddSingleton<AuthenticationRefusals>();
+
         // Add OpenIdDict if OAuth Authority feature is enabled
         services.AddOpenIddictIfEnabled(chronicleOptions, encryptionCertificateRing);
 
@@ -164,6 +169,7 @@ public static class ServiceCollectionExtensions
                 options.RequireHttpsMetadata = chronicleOptions.Authentication.RequireHttpsMetadata;
                 options.TokenValidationParameters.AuthenticationType = ExternalAuthority.AuthenticationType;
             });
+            services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, ChainRefusalLogging);
         }
 
         // MapIdentityApi's login/refresh endpoints also support ASP.NET Identity's protected bearer tickets.
@@ -199,6 +205,50 @@ public static class ServiceCollectionExtensions
                 .Build());
 
         return services;
+    }
+
+    static void ChainRefusalLogging(JwtBearerOptions options)
+    {
+        options.Events ??= new JwtBearerEvents();
+        var previous = options.Events.OnChallenge;
+        options.Events.OnChallenge = async context =>
+        {
+            var failure = context.AuthenticateFailure;
+            try
+            {
+                context.HttpContext.RequestServices.GetRequiredService<AuthenticationRefusals>()
+                    .Record(context.HttpContext, ClassifyRefusal(failure), failure?.GetType().Name ?? "none");
+            }
+            catch
+            {
+                // A diagnostic must not prevent the challenge from completing.
+            }
+
+            await previous(context);
+        };
+    }
+
+    static AuthenticationRefusalReason ClassifyRefusal(Exception? failure) => failure switch
+    {
+        null => AuthenticationRefusalReason.TokenMissing,
+        SecurityTokenExpiredException => AuthenticationRefusalReason.TokenExpired,
+        _ when IsAuthorityUnreachable(failure) => AuthenticationRefusalReason.AuthorityUnreachable,
+        SecurityTokenException => AuthenticationRefusalReason.TokenInvalid,
+        _ => AuthenticationRefusalReason.Unclassified
+    };
+
+    static bool IsAuthorityUnreachable(Exception failure)
+    {
+        for (var current = failure; current is not null; current = current.InnerException)
+        {
+            // Only transport failures; a cancellation can also be a caller hanging up, which says nothing about the authority.
+            if (current is IOException or HttpRequestException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     static void AddAdministratorAuthorizationHandlers(this IServiceCollection services)

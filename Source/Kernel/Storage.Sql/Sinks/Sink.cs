@@ -456,7 +456,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         await scope.DbContext.SaveChangesAsync();
     }
 
-    static string ReplayTableNameFor(string baseName) => $"replay-{baseName}";
+    static string ReplayTableNameFor(string baseName) => ReplayContainerNames.ReplayFor(baseName);
 
     /// <summary>
     /// Opens a fresh scope routed at <see cref="ActiveTableName"/>. Caller owns the scope and

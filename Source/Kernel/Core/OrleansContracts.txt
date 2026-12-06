@@ -237,7 +237,7 @@ class [GrainType("generationinitializer")] Cratis.Chronicle.Generations.Enableme
 interface [GrainInterfaceType("Cratis.Chronicle.Generations.Enablement.IGenerationInitializer")] Cratis.Chronicle.Generations.Enablement.IGenerationInitializer [Version(0)]
   821C1699: Initialize(Cratis.Chronicle.Concepts.EventStoreName) -> Task<GenerationInitializationResult>
 
-interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chronicle.Imports.IImport [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chronicle.Imports.IImport [Version(2)]
   66C19E1C: Abandon(string) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   CA401AC6: AbandonIfExpired() -> Task<bool>
   D92C09C3: Begin(Cratis.Chronicle.Concepts.EventSequences.EventSequenceId, Cratis.Chronicle.Concepts.Imports.OnInvalidEvent) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
@@ -246,6 +246,8 @@ interface [GrainInterfaceType("Cratis.Chronicle.Imports.IImport")] Cratis.Chroni
   B2CFA14F: CommitCompleted() -> Task
   8D19E69C: CommitStarted(Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
   D4A6B7DC: Complete(int, long) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
+  4BCAAC91: Complete(int, long, Cratis.Chronicle.Security.PrincipalKey?) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
+  E45DC973: Complete(int, long, Cratis.Chronicle.Security.PrincipalKey?, Cratis.Chronicle.Imports.ImportAdmission?) -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   EA567765: EnsureAcceptsChunks() -> Task<Cratis.Chronicle.Imports.ImportOperationResult>
   326570E4: Fail(string) -> Task
   53C69EC7: FailIfStalled() -> Task<bool>
@@ -291,11 +293,13 @@ class [GrainType("eventstoresubscriptionsmanager")] Cratis.Chronicle.Observation
 
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionObserverSubscriber")] Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionObserverSubscriber [Version(0)]
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager")] Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager")] Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager [Version(1)]
   5CCD6F57: Add(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition) -> Task
   38383CEF: Ensure() -> Task
   DFC012F3: GetSubscriptionDefinitions() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>>
+  69750054: ReleaseReservation(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, System.Guid) -> Task<bool>
   B096D1E4: Remove(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId) -> Task
+  A9D04CE6: Reserve(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition, System.Guid) -> Task
   AC5A4CDC: SourceEventStoreAdded(Cratis.Chronicle.Concepts.EventStoreName) -> Task
   12134551: WaitUntilSubscribed(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, System.TimeSpan) -> Task
 
@@ -677,9 +681,10 @@ interface [GrainInterfaceType("Cratis.Chronicle.ReadModels.IReadModelReplayManag
   A169F26E: GetOccurrences() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.ReadModels.ReadModelOccurrence>>
   9A16FF53: Replayed(Cratis.Chronicle.Concepts.Observation.ObserverId, Cratis.Chronicle.Storage.ReadModels.ReplayContext) -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.ReadModels.IReadModelsManager")] Cratis.Chronicle.ReadModels.IReadModelsManager [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.ReadModels.IReadModelsManager")] Cratis.Chronicle.ReadModels.IReadModelsManager [Version(1)]
   0051CADC: Ensure() -> Task
   28FE0484: GetDefinitions() -> Task<System.Collections.Generic.IEnumerable<ReadModelDefinition>>
+  0F99988D: IsUnchanged(System.Collections.Generic.IEnumerable<ReadModelDefinition>) -> Task<bool>
   C133C022: Register(System.Collections.Generic.IEnumerable<ReadModelDefinition>) -> Task
   C54A195D: RegisterSingle(ReadModelDefinition) -> Task
   24A4463F: UpdateDefinition(ReadModelDefinition) -> Task

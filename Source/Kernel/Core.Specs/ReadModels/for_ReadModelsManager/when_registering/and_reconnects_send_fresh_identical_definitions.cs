@@ -22,6 +22,9 @@ public class and_reconnects_send_fresh_identical_definitions : given.a_read_mode
     {
         await _manager.Register([FreshDefinition()]);
         _readModelGrain.ClearReceivedCalls();
+        _provenance.ClearReceivedCalls();
+        _readModelsStorage.ClearReceivedCalls();
+        _namespacesStorage.ClearReceivedCalls();
         _silo.StorageStats<ReadModelsManager, ReadModelsManagerState>().ResetCounts();
     }
 
@@ -34,6 +37,9 @@ public class and_reconnects_send_fresh_identical_definitions : given.a_read_mode
         }
     }
 
+    [Fact] void should_not_recheck_provenance() => _provenance.ReceivedCalls().ShouldBeEmpty();
+    [Fact] void should_not_read_stored_definitions() => _readModelsStorage.ReceivedCalls().ShouldBeEmpty();
+    [Fact] async Task should_only_read_namespaces_once_per_reconnect() => await _namespacesStorage.Received(40).GetAll();
     [Fact] async Task should_not_write_any_read_model_definition() => await _readModelGrain.DidNotReceive().SetDefinition(Arg.Any<ReadModelDefinition>());
     [Fact] void should_not_rewrite_the_managers_entire_definition_set() => _silo.StorageStats<ReadModelsManager, ReadModelsManagerState>().Writes.ShouldEqual(0);
     [Fact] async Task should_keep_one_registered_definition() => (await _manager.GetDefinitions()).Count().ShouldEqual(1);
