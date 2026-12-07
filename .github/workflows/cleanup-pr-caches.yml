@@ -3,10 +3,12 @@
 
 name: Clean up pull request caches
 
-# Safe for fork pull requests: no code is checked out or executed; this workflow only deletes
-# Actions caches attached to the closed pull request's refs.
+# No code is checked out or executed; this workflow only deletes Actions caches attached to the
+# closed pull request's refs. `pull_request` rather than `pull_request_target`: GitHub restricts the
+# latter on public repositories by default, which made every run fail at startup. Fork pull requests
+# get a read-only token, so they are skipped and their caches age out through normal eviction.
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
@@ -14,6 +16,7 @@ permissions:
 
 jobs:
   cleanup:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

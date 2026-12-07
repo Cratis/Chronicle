@@ -236,7 +236,8 @@ test('contracts reject interpolation, alternate run encodings and privilege regr
 });
 
 test('release semantics, build configurations and publication-safe concurrency remain intact', () => {
-    assert.match(workflow, /pull_request_target:\n    types: \[opened, synchronize, reopened\]/);
+    assert.match(workflow, /\n  pull_request:\n    types: \[opened, synchronize, reopened\]/);
+    assert.doesNotMatch(workflow, /^\s*pull_request_target\s*:/m);
     assert.match(workflow, /group: \$\{\{ github.workflow \}\}-\$\{\{ github.event.pull_request.number \|\| github.ref \}\}/);
     assert.match(workflow, /cancel-in-progress: false\n  queue: max/);
     assert.deepEqual(dependencies(all.get('build-nuget-packages')), ['release', 'workbench']);
