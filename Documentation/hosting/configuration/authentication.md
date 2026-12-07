@@ -23,6 +23,7 @@ The legacy `identityProvider.certificate` option is ignored; see [Identity Provi
 | enabled | bool | true | Whether authentication is enforced. See [Turning authentication off](#turning-authentication-off) |
 | authority | string | null | External OAuth authority URL |
 | externalAdministratorClaim | object | null | Opt-in claim `type` and `value` that grants administrator privilege to external-authority callers. See [Administrator privilege with an external authority](#administrator-privilege-with-an-external-authority) |
+| externalApplicationClaim | object | null | Claim `type` and `value` that an external authority puts only on tokens issued to an application itself. Required for federation application lists with an external authority. See [Applications with an external authority](#applications-with-an-external-authority) |
 | audience | string | "chronicle" | Required audience for external-authority access tokens |
 | requireHttpsMetadata | bool | true | Require HTTPS when retrieving external-authority metadata |
 | enforceAdministratorPolicyForOperations | bool | false | Opt in to administrator enforcement for System-store operational recovery and kernel-scoped administrator-policy operations instead of auditing would-be denials. The default becomes true in the next major release |
@@ -180,6 +181,36 @@ The environment-variable form is `Cratis__Chronicle__Authentication__ExternalAdm
 - A malformed mapping, or a mapping without `authority`, fails startup, even when authentication is disabled. A valid mapping has no effect while authentication is disabled, and the server logs a warning.
 - A configuration change requires a restart.
 - Workbench browser sessions use Chronicle's cookie login, so they gain administrator privilege only when requests carry the external bearer token, for example through an authenticating reverse proxy.
+
+### Applications with an external authority
+
+When `authority` is set, the client ids listed in `Federation:Enrollment:Applications` and
+`Federation:Hosted:Applications` are granted their capability only when the token also carries the claim
+configured in `externalApplicationClaim`. Configure a claim that your identity provider issues only on tokens
+for the application itself, such as a client credentials token, and never on a token issued on behalf of a user.
+For Microsoft Entra ID, add the optional access-token claim `idtyp` and use the value `app`.
+Without `externalApplicationClaim`, the lists grant nothing with an external authority, and the kernel logs a
+warning at startup. With Chronicle's own authority the setting is not used.
+
+```json
+{
+  "authentication": {
+    "authority": "https://identity.example.com",
+    "externalApplicationClaim": {
+      "type": "idtyp",
+      "value": "app"
+    }
+  }
+}
+```
+
+The environment-variable form is `Cratis__Chronicle__Authentication__ExternalApplicationClaim__Type` and
+`Cratis__Chronicle__Authentication__ExternalApplicationClaim__Value`.
+
+- Type and value are matched exactly and case-sensitively.
+- The client id and the claim must come from the same token validated against `authority`.
+- A malformed setting, or the setting without `authority`, fails startup.
+- A change requires a restart.
 
 ## Authentication behind an HTTPS reverse proxy
 

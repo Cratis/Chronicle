@@ -12,7 +12,7 @@ public class and_a_generation_floor_is_too_high : given.a_startup_task
     Exception _error;
     void Establish()
     {
-        _storage.ReadGenerationFloors().Returns(Task.FromResult<IReadOnlyDictionary<EventStoreName, GenerationFloor>>(
+        _storage.ReadGenerationFloors(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyDictionary<EventStoreName, GenerationFloor>>(
             new Dictionary<EventStoreName, GenerationFloor>
             {
                 [_eventStore] = new(new(2), new(1), [], new(Guid.NewGuid()), 1, DateTimeOffset.UtcNow, "spec", "test")

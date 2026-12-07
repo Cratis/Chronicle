@@ -30,6 +30,14 @@ public interface IDatabase
     Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors() => throw new NotSupportedException("The database does not support read-only generation floor discovery.");
 
     /// <summary>
+    /// Reads generation floors without provisioning or migration.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read when supported by the provider.</param>
+    /// <returns>The floors by store.</returns>
+    /// <exception cref="NotSupportedException">The provider has not implemented this optional capability.</exception>
+    Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) => ReadGenerationFloors();
+
+    /// <summary>
     /// Gets a database context scope for the cluster.
     /// </summary>
     /// <returns>A <see cref="DbContextScope{ClusterDbContext}"/> for the cluster.</returns>

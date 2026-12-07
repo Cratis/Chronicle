@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
 using System.Reactive.Subjects;
 using System.Text.Json;
 using Cratis.Chronicle.Contracts;
@@ -38,6 +39,7 @@ public class ReadModelWatcher<TReadModel> : IReadModelWatcher<TReadModel>, IDisp
     public ReadModelWatcher(IEventStore eventStore, Action stopped, JsonSerializerOptions jsonSerializerOptions)
     {
         _observable = new Subject<ReadModelChangeset<TReadModel>>();
+        Observable = new IsolatedObservable(_observable);
         _subscribedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _servicesAccessor = (eventStore.Connection as IChronicleServicesAccessor)!;
         _eventStore = eventStore;
@@ -48,7 +50,7 @@ public class ReadModelWatcher<TReadModel> : IReadModelWatcher<TReadModel>, IDisp
     }
 
     /// <inheritdoc/>
-    public IObservable<ReadModelChangeset<TReadModel>> Observable => _observable;
+    public IObservable<ReadModelChangeset<TReadModel>> Observable { get; }
 
     /// <inheritdoc/>
     public Task Subscribed => _subscribedTcs.Task;
@@ -130,6 +132,19 @@ public class ReadModelWatcher<TReadModel> : IReadModelWatcher<TReadModel>, IDisp
         _ => ReadModelChangeType.Modified
     };
 
+    static void TraceWarningBestEffort(string message)
+    {
+        try
+        {
+            Trace.TraceWarning(message);
+        }
+#pragma warning disable RCS1075 // A trace listener must not interrupt change delivery.
+        catch (Exception)
+        {
+        }
+#pragma warning restore RCS1075
+    }
+
     void SubscribeToServer(bool isReducer, TaskCompletionSource subscribed)
     {
         var eventSequenceId = isReducer
@@ -170,7 +185,18 @@ public class ReadModelWatcher<TReadModel> : IReadModelWatcher<TReadModel>, IDisp
             return;
         }
 
-        _observable.OnNext(ToChangeset(changeset, isReducer));
+        ReadModelChangeset<TReadModel> converted;
+        try
+        {
+            converted = ToChangeset(changeset, isReducer);
+        }
+        catch (JsonException)
+        {
+            TraceWarningBestEffort("Read model watcher skipped a change with malformed JSON.");
+            return;
+        }
+
+        _observable.OnNext(converted);
     }
 
     void StreamEnded(TaskCompletionSource subscribed, Exception? error = null) => ResetForReconnect(subscribed, error: error);
@@ -244,6 +270,28 @@ public class ReadModelWatcher<TReadModel> : IReadModelWatcher<TReadModel>, IDisp
         if (renewReadiness)
         {
             _subscribedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    sealed class IsolatedObservable(Subject<ReadModelChangeset<TReadModel>> subject) : IObservable<ReadModelChangeset<TReadModel>>
+    {
+        /// <inheritdoc/>
+        public IDisposable Subscribe(IObserver<ReadModelChangeset<TReadModel>> observer)
+        {
+            ArgumentNullException.ThrowIfNull(observer);
+            return subject.Subscribe(Notify, observer.OnError, observer.OnCompleted);
+
+            void Notify(ReadModelChangeset<TReadModel> change)
+            {
+                try
+                {
+                    observer.OnNext(change);
+                }
+                catch (Exception)
+                {
+                    TraceWarningBestEffort("A read model watcher subscriber threw while receiving a change.");
+                }
+            }
         }
     }
 }

@@ -33,7 +33,7 @@ public class an_admission : Specification
         _first.GenerationFloor.Get().Returns(Task.FromResult<GenerationFloor?>(Floor(1)));
         _second.GenerationFloor.Get().Returns(Task.FromResult<GenerationFloor?>(Floor(1)));
         _system.GenerationFloor.Get().Returns(Task.FromResult<GenerationFloor?>(Floor(1)));
-        _storage.ReadGenerationFloors().Returns(_ => ReadFloors());
+        _storage.ReadGenerationFloors(Arg.Any<CancellationToken>()).Returns(_ => ReadFloors());
         _admission = new(_storage);
     }
 

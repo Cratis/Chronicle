@@ -25,12 +25,15 @@ namespace Cratis.Chronicle.Storage.Sql;
 public partial class Database
 {
     /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloors() => ReadGenerationFloors(CancellationToken.None);
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Runs during startup admission, before any retrying context exists. The whole read is retried on transient failures,
     /// because the read contexts only retry what EF Core classifies as transient, which excludes SQL Server timeouts.
     /// </remarks>
-    public Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloors() =>
-        SqlConnectionOpenRetry.Read(ReadGenerationFloorsOnce);
+    public Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) =>
+        SqlConnectionOpenRetry.Read(ReadGenerationFloorsOnce, cancellationToken: cancellationToken);
 
     /// <summary>
     /// Builds read-only options for generation floor discovery, including the configured authentication provider.

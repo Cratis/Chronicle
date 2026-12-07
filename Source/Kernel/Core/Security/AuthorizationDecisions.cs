@@ -27,7 +27,6 @@ public class AuthorizationDecisions(
     IHttpContextAccessor? httpContextAccessor = null) : IAuthorizationDecisions
 {
     static readonly HashSet<string> _internalClientClaims = ["name"];
-    static readonly HashSet<string> _externalClientClaims = ["client_id", "azp"];
     static StoreDecisionInputs? _fallbackInputs;
 
     /// <summary>Gets immutable inputs for the current snapshot.</summary>
@@ -120,7 +119,10 @@ public class AuthorizationDecisions(
     /// <remarks>
     /// Decided from the already-validated claims and the configuration alone: no I/O and no cached result. A principal that carries
     /// a user marker is never an application. With the internal authority the client id is the name claim Chronicle itself minted
-    /// into the token; with an external authority it is the client id or authorized-party claim of that authority's token.
+    /// into the token, and an identity validated by an external authority never counts for it. With an external authority the
+    /// client id is the client id or authorized-party claim, and it counts only
+    /// on an identity validated by that authority that also carries <c language="text">Authentication:ExternalApplicationClaim</c>.
+    /// Without that setting the lists grant nothing with an external authority.
     /// </remarks>
     /// <param name="principal">The authenticated caller.</param>
     /// <param name="configured">The client ids of the configured applications.</param>
@@ -138,8 +140,10 @@ public class AuthorizationDecisions(
             return false;
         }
 
-        var claimTypes = options.Value.Authentication.UseInternalAuthority ? _internalClientClaims : _externalClientClaims;
-        return principal.Claims.Any(claim => IsConfiguredClientClaim(claim, claimTypes, configured));
+        var authentication = options.Value.Authentication;
+        return authentication.UseInternalAuthority
+            ? principal.Identities.Where(_ => !ExternalAuthority.Validated(_)).SelectMany(_ => _.Claims).Any(claim => IsConfiguredClientClaim(claim, _internalClientClaims, configured))
+            : ExternalApplicationClaims.IsApplication(principal, authentication.ExternalApplicationClaim, configured);
     }
 
     void LogFailure(Exception exception, Capability? capability) => logger.AuthorizationDecisionFailed(exception, capability?.Value ?? string.Empty);
