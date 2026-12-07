@@ -103,6 +103,11 @@ public class ObserverState
     /// </summary>
     public ObserverQuarantineReason? QuarantineReason { get; set; }
 
+    /// <summary>
+    /// Gets or sets the quarantine episode for which the reason was recorded.
+    /// </summary>
+    public Guid? QuarantineReasonEpisodeId { get; set; }
+
     /// <summary>Gets or sets serialized optional webhook probe coordination.</summary>
     public string? WebhookProbe { get; set; }
 

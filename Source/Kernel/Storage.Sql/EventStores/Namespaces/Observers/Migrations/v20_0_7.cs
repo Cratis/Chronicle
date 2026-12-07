@@ -11,13 +11,17 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.Migratio
 [Migration($"NS-{WellKnownTableNames.Observers}-{nameof(v20_0_7)}")]
 public class v20_0_7 : Migration
 {
-    const string Column = nameof(ObserverState.QuarantineReason);
+    /// <inheritdoc/>
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.AddColumn<int>(name: nameof(ObserverState.QuarantineReason), table: WellKnownTableNames.Observers, nullable: true);
+        migrationBuilder.AddColumn<Guid>(name: nameof(ObserverState.QuarantineReasonEpisodeId), table: WellKnownTableNames.Observers, nullable: true);
+    }
 
     /// <inheritdoc/>
-    protected override void Up(MigrationBuilder migrationBuilder) =>
-        migrationBuilder.AddColumn<int>(name: Column, table: WellKnownTableNames.Observers, nullable: true);
-
-    /// <inheritdoc/>
-    protected override void Down(MigrationBuilder migrationBuilder) =>
-        migrationBuilder.DropColumn(name: Column, table: WellKnownTableNames.Observers);
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(name: nameof(ObserverState.QuarantineReasonEpisodeId), table: WellKnownTableNames.Observers);
+        migrationBuilder.DropColumn(name: nameof(ObserverState.QuarantineReason), table: WellKnownTableNames.Observers);
+    }
 }

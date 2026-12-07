@@ -132,10 +132,16 @@ public record ObserverState(
     public Guid? QuarantineEpisodeId { get; init; }
 
     /// <summary>
-    /// Gets the recorded reason for the observer's quarantine.
+    /// Gets the recorded quarantine reason. It is only valid for <see cref="QuarantineReasonEpisodeId"/>.
     /// </summary>
     [Id(27)]
     public ObserverQuarantineReason QuarantineReason { get; init; }
+
+    /// <summary>
+    /// Gets the quarantine episode for which the reason was recorded, or null if it was not bound to an episode.
+    /// </summary>
+    [Id(28)]
+    public Guid? QuarantineReasonEpisodeId { get; init; }
 
     /// <summary>
     /// Gets the source-owned webhook probe control, absent for legacy and non-webhook quarantines.

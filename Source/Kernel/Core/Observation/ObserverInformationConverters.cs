@@ -60,6 +60,9 @@ internal static class ObserverInformationConverters
             IsSubscribed: state.DurableSubscription is not null,
             definition.IsReplayable)
         {
-            QuarantineReason = state.QuarantineReason
+            // An older writer can start a different episode without touching the reason fields.
+            QuarantineReason = state.QuarantineReasonEpisodeId is { } reasonEpisodeId && reasonEpisodeId == state.QuarantineEpisodeId
+                ? state.QuarantineReason
+                : ObserverQuarantineReason.None
         };
 }

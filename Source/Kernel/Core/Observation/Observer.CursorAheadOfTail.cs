@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Storage.Observation;
 
@@ -59,7 +60,6 @@ public partial class Observer
         }
 
         _cursorAheadOfTail = new(cursor, confirmedTail, expectedNext);
-        State = State with { QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail };
         logger.CursorAheadOfConfirmedTail(_observerId, _observerKey.EventSequenceId, cursor, confirmedTail, expectedNext);
     }
 
@@ -78,10 +78,35 @@ public partial class Observer
         State = State with
         {
             NextEventSequenceNumber = hold.ExpectedNext,
-            TailEventSequenceNumber = hold.ConfirmedTail
+            TailEventSequenceNumber = hold.ConfirmedTail,
+            QuarantineReason = ObserverQuarantineReason.None,
+            QuarantineReasonEpisodeId = null
         };
         await WriteStateAsync();
         _cursorAheadOfTail = null;
+    }
+
+    void RecordCursorQuarantineReason()
+    {
+        if (State.RunningState != ObserverRunningState.Quarantined)
+        {
+            State = State with { QuarantineReason = ObserverQuarantineReason.None, QuarantineReasonEpisodeId = null };
+        }
+        else if (HoldsCursorAheadOfTail)
+        {
+            // A legacy quarantine can already be in progress without an episode id.
+            if (_quarantineEpisodeId is null)
+            {
+                _quarantineEpisodeId = Guid.NewGuid();
+                ChangeAlertState();
+            }
+
+            State = State with
+            {
+                QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail,
+                QuarantineReasonEpisodeId = _quarantineEpisodeId
+            };
+        }
     }
 
     sealed record CursorAheadOfTail(EventSequenceNumber Cursor, EventSequenceNumber ConfirmedTail, EventSequenceNumber ExpectedNext);

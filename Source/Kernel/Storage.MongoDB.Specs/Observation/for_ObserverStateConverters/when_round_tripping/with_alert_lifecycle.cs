@@ -21,7 +21,8 @@ public class with_alert_lifecycle : Specification
         AlertRevision = 42,
         AlertDisposition = AlertDisposition.Retired,
         QuarantineEpisodeId = Guid.NewGuid(),
-        QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail
+        QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail,
+        QuarantineReasonEpisodeId = Guid.NewGuid()
     };
 
     void Because()
@@ -35,4 +36,5 @@ public class with_alert_lifecycle : Specification
     [Fact] void should_round_trip_the_disposition() => _ordinary.AlertDisposition.ShouldEqual(AlertDisposition.Retired);
     [Fact] void should_round_trip_the_quarantine() => _ordinary.QuarantineEpisodeId.ShouldEqual(_original.QuarantineEpisodeId);
     [Fact] void should_round_trip_the_quarantine_reason() => _ordinary.QuarantineReason.ShouldEqual(ObserverQuarantineReason.CursorAheadOfTail);
+    [Fact] void should_keep_the_episode_the_reason_was_recorded_for() => _ordinary.QuarantineReasonEpisodeId.ShouldEqual(_original.QuarantineReasonEpisodeId);
 }

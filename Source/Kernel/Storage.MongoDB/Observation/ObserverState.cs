@@ -97,6 +97,11 @@ public class ObserverState
     /// </summary>
     public ObserverQuarantineReason QuarantineReason { get; set; }
 
+    /// <summary>
+    /// Gets or sets the quarantine episode for which the reason was recorded.
+    /// </summary>
+    public Guid? QuarantineReasonEpisodeId { get; set; }
+
     /// <summary>Gets or sets the optional durable webhook probe control.</summary>
     [BsonIgnoreIfNull]
     public WebhookProbeState? WebhookProbe { get; set; }

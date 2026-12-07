@@ -11,6 +11,8 @@ public class and_the_confirmed_tail_is_behind_the_cursor : given.an_observer_wit
 {
     [Fact] async Task should_enter_quarantine() => (await _observer.GetCurrentState()).ShouldBeOfExactType<QuarantinedObserver>();
     [Fact] void should_record_why_the_observer_is_quarantined() => _stateStorage.State.QuarantineReason.ShouldEqual(ObserverQuarantineReason.CursorAheadOfTail);
+    [Fact] void should_bind_the_reason_to_the_quarantine_episode() =>
+        _stateStorage.State.QuarantineReasonEpisodeId.ShouldEqual((Guid?)_stateStorage.State.QuarantineEpisodeId!.Value);
     [Fact] void should_keep_the_persisted_cursor() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)101UL);
     [Fact] void should_not_start_a_catch_up_job() => CheckDidNotStartCatchupJob();
 }

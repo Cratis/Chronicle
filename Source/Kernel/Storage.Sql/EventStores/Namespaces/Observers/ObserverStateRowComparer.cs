@@ -65,7 +65,8 @@ public sealed class ObserverStateRowComparer : IEqualityComparer<ObserverState>,
         x.AlertRevision == y.AlertRevision &&
         x.AlertDisposition == y.AlertDisposition &&
         x.QuarantineEpisodeId == y.QuarantineEpisodeId &&
-        x.QuarantineReason == y.QuarantineReason;
+        x.QuarantineReason == y.QuarantineReason &&
+        x.QuarantineReasonEpisodeId == y.QuarantineReasonEpisodeId;
 
     static bool SameProgress(ObserverState x, ObserverState y) =>
         x.LastHandledEventSequenceNumber == y.LastHandledEventSequenceNumber &&

@@ -13,6 +13,9 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.for_Obse
 public class when_upgrading_sqlite : Specification
 {
     ObserverQuarantineReason _legacyReason;
+    readonly Guid _episode = Guid.NewGuid();
+    Guid? _legacyEpisode;
+    Guid? _recordedEpisode;
     ObserverQuarantineReason _recordedReason;
 
     async Task Because()
@@ -33,10 +36,16 @@ public class when_upgrading_sqlite : Specification
         var row = context.Observers.Where(observer => observer.Id == (Concepts.Observation.ObserverId)"legacy-observer");
         var reason = await row.Select(observer => observer.QuarantineReason).SingleAsync();
         _legacyReason = new ObserverState { Id = "legacy-observer", QuarantineReason = reason }.ToKernel().QuarantineReason;
-        await row.ExecuteUpdateAsync(update => update.SetProperty(observer => observer.QuarantineReason, ObserverQuarantineReason.CursorAheadOfTail));
+        _legacyEpisode = await row.Select(observer => observer.QuarantineReasonEpisodeId).SingleAsync();
+        await row.ExecuteUpdateAsync(update => update
+            .SetProperty(observer => observer.QuarantineReason, ObserverQuarantineReason.CursorAheadOfTail)
+            .SetProperty(observer => observer.QuarantineReasonEpisodeId, _episode));
         _recordedReason = (await row.Select(observer => observer.QuarantineReason).SingleAsync())!.Value;
+        _recordedEpisode = await row.Select(observer => observer.QuarantineReasonEpisodeId).SingleAsync();
     }
 
     [Fact] void should_preserve_the_legacy_observer_without_a_quarantine_reason() => _legacyReason.ShouldEqual(ObserverQuarantineReason.None);
+    [Fact] void should_leave_the_legacy_reason_unbound() => _legacyEpisode.ShouldBeNull();
     [Fact] void should_allow_recording_the_quarantine_reason() => _recordedReason.ShouldEqual(ObserverQuarantineReason.CursorAheadOfTail);
+    [Fact] void should_allow_binding_the_reason_to_an_episode() => _recordedEpisode.ShouldEqual((Guid?)_episode);
 }
