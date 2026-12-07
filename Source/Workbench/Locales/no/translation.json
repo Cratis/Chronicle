@@ -40,6 +40,8 @@
                     "notShown": "Ikke tilgjengelig"
                 },
                 "details": {
+                    "quarantineReason": "Årsak til karantene",
+                    "cursorAheadOfTail": "Observatørens lagrede posisjon er foran den bekreftede slutten av hendelsessekvensen.",
                     "sampled": {
                         "title": "Målt fremdrift",
                         "state": "Målt tilstand",

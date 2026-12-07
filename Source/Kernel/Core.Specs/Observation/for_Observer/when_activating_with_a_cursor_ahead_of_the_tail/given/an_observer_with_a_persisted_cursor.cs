@@ -10,12 +10,13 @@ public class an_observer_with_a_persisted_cursor : for_Observer.given.an_observe
 {
     protected virtual EventSequenceNumber GrainTail => 80UL;
     protected virtual EventSequenceNumber StorageTail => 80UL;
+    protected virtual ObserverRunningState PersistedRunningState => ObserverRunningState.Active;
 
     protected virtual void ConfigureStorageTail() => _eventSequenceStorage.GetTailSequenceNumber().Returns(StorageTail);
 
     async Task Establish()
     {
-        _stateStorage.State = _stateStorage.State with { NextEventSequenceNumber = 101UL, RunningState = ObserverRunningState.Active };
+        _stateStorage.State = _stateStorage.State with { NextEventSequenceNumber = 101UL, RunningState = PersistedRunningState };
         _eventSequence.GetTailSequenceNumber().Returns(GrainTail);
         ConfigureStorageTail();
         await Crash();

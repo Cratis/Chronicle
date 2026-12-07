@@ -4,6 +4,7 @@
 using System.ComponentModel.DataAnnotations;
 using Cratis.Arc.EntityFrameworkCore.Json;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers;
 
@@ -96,6 +97,16 @@ public class ObserverState
     /// Gets or sets the current quarantine episode identity.
     /// </summary>
     public Guid? QuarantineEpisodeId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the recorded reason for the observer's quarantine, or null for legacy rows.
+    /// </summary>
+    public ObserverQuarantineReason? QuarantineReason { get; set; }
+
+    /// <summary>
+    /// Gets or sets the quarantine episode for which the reason was recorded.
+    /// </summary>
+    public Guid? QuarantineReasonEpisodeId { get; set; }
 
     /// <summary>Gets or sets serialized optional webhook probe coordination.</summary>
     public string? WebhookProbe { get; set; }

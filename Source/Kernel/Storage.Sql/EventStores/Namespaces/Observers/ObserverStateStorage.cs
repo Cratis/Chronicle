@@ -250,6 +250,8 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
             AlertRevision = existing.AlertRevision,
             AlertDisposition = existing.AlertDisposition,
             QuarantineEpisodeId = existing.QuarantineEpisodeId,
+            QuarantineReason = existing.QuarantineReason,
+            QuarantineReasonEpisodeId = existing.QuarantineReasonEpisodeId,
             NextEventSequenceNumber = existing.NextEventSequenceNumber,
             SubscribesToAllEvents = existing.SubscribesToAllEvents,
             LastHandledEventSequenceNumber = existing.LastHandledEventSequenceNumber,

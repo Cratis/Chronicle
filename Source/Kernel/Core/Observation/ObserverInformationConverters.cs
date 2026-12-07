@@ -58,5 +58,11 @@ internal static class ObserverInformationConverters
             // ask. The subscription the observer recorded in its state is the same fact for a resident observer and for
             // one released while dormant, so the listing reports that. It is false for an observer that records none.
             IsSubscribed: state.DurableSubscription is not null,
-            definition.IsReplayable);
+            definition.IsReplayable)
+        {
+            // An older writer can start a different episode without touching the reason fields.
+            QuarantineReason = state.QuarantineReasonEpisodeId is { } reasonEpisodeId && reasonEpisodeId == state.QuarantineEpisodeId
+                ? state.QuarantineReason
+                : ObserverQuarantineReason.None
+        };
 }
