@@ -118,7 +118,9 @@ public partial class Database
     async Task<Dictionary<EventStoreName, SqlTarget>> GenerationStoreTargets(CancellationToken cancellationToken)
     {
         var result = new Dictionary<EventStoreName, SqlTarget>();
-        var clusterTarget = await Target(DatabaseIdentity.Cluster, ConnectionPurpose.Runtime);
+
+        // Target resolution is shared with other callers, so admission stops waiting on cancellation rather than cancelling it.
+        var clusterTarget = await Target(DatabaseIdentity.Cluster, ConnectionPurpose.Runtime).WaitAsync(cancellationToken);
         await using var cluster = new ClusterDbContext(ReadOptions<ClusterDbContext>(clusterTarget));
         if (await cluster.GetService<IRelationalDatabaseCreator>().ExistsAsync(cancellationToken))
         {
@@ -126,7 +128,7 @@ public partial class Database
             {
                 foreach (var binding in await cluster.DatabaseNames.AsNoTracking().Where(row => row.Kind == DatabaseKind.EventStore).ToArrayAsync(cancellationToken))
                 {
-                    result[new(binding.EventStore)] = await GenerationTarget(binding.Identity, binding.PhysicalName);
+                    result[new(binding.EventStore)] = await GenerationTarget(binding.Identity, binding.PhysicalName).WaitAsync(cancellationToken);
                 }
             }
             catch (Exception error) when (MissingGenerationTable(error))
@@ -139,7 +141,7 @@ public partial class Database
                 {
                     foreach (var store in await cluster.EventStores.AsNoTracking().ToArrayAsync(cancellationToken))
                     {
-                        result[new(store.Name)] = await Target(DatabaseIdentity.Store(store.Name), ConnectionPurpose.Runtime);
+                        result[new(store.Name)] = await Target(DatabaseIdentity.Store(store.Name), ConnectionPurpose.Runtime).WaitAsync(cancellationToken);
                     }
                 }
                 catch (Exception error) when (MissingGenerationTable(error))
