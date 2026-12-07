@@ -493,3 +493,11 @@ test('the existing lightweight CI job runs this contract without new dependencie
     assert.match(lint, /^      - \.github\/scripts\/test-pr-prerelease-security.mjs$/m);
     assert.match(lint, /run: node --test \.github\/scripts\/test-pr-prerelease-security.mjs/);
 });
+
+test('PR cache cleanup runs only for same-repository pull requests', () => {
+    const cleanup = readFileSync(join(root, '.github/workflows/cleanup-pr-caches.yml'), 'utf8');
+    assert.match(cleanup, /\n  pull_request:\n    types: \[closed\]/);
+    assert.doesNotMatch(cleanup, /^\s*pull_request_target\s*:/m);
+    assert.match(cleanup, /^  cleanup:\n    if: github\.event\.pull_request\.head\.repo\.full_name == github\.repository\n/m);
+    assert.match(cleanup, /^permissions:\n  actions: write\n/m);
+});
