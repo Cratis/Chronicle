@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks;
@@ -19,4 +20,9 @@ public interface ISqlSinkHarness : ISinkHarness
     /// Gets the activity of the table scopes the harness has handed to sinks.
     /// </summary>
     ReadActivity Reads { get; }
+
+    /// <summary>
+    /// Gets or sets the registered definitions that sinks consult during replay transitions.
+    /// </summary>
+    Func<Task<IEnumerable<ReadModelDefinition>>>? RegisteredReadModels { get; set; }
 }
