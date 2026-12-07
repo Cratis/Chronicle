@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -58,6 +59,7 @@ public partial class Observer
         }
 
         _cursorAheadOfTail = new(cursor, confirmedTail, expectedNext);
+        State = State with { QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail };
         logger.CursorAheadOfConfirmedTail(_observerId, _observerKey.EventSequenceId, cursor, confirmedTail, expectedNext);
     }
 

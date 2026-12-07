@@ -834,7 +834,11 @@ public partial class Observer(
             if (state is BaseObserverState observerState)
             {
                 TrackQuarantineAlertFor(observerState);
-                State = State with { RunningState = observerState.RunningState };
+                State = State with
+                {
+                    RunningState = observerState.RunningState,
+                    QuarantineReason = _isQuarantined ? State.QuarantineReason : ObserverQuarantineReason.None
+                };
                 ApplyRunningState(observerState.RunningState);
             }
         }
@@ -1020,12 +1024,13 @@ public partial class Observer(
     /// <returns>True if storage no longer has a record for this observer, false if it does.</returns>
     async Task<bool> ReloadObserverState()
     {
+        var quarantineReason = State.QuarantineReason;
         await _stateReads.Read(ReadStateAsync);
         var storageWasReset = State.Identifier == ObserverId.Unspecified;
         State = State with { Identifier = _observerId };
         if (IsQuarantined)
         {
-            State = State with { RunningState = ObserverRunningState.Quarantined };
+            State = State with { RunningState = ObserverRunningState.Quarantined, QuarantineReason = quarantineReason };
         }
 
         await ReloadRunningStateHistory(storageWasReset);

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using KernelObserverState = Cratis.Chronicle.Storage.Observation.ObserverState;
@@ -19,7 +20,8 @@ public class with_alert_lifecycle : Specification
         AlertLifecycleId = Guid.NewGuid(),
         AlertRevision = 42,
         AlertDisposition = AlertDisposition.Retired,
-        QuarantineEpisodeId = Guid.NewGuid()
+        QuarantineEpisodeId = Guid.NewGuid(),
+        QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail
     };
 
     void Because()
@@ -32,4 +34,5 @@ public class with_alert_lifecycle : Specification
     [Fact] void should_round_trip_the_revision() => _ordinary.AlertRevision.ShouldEqual(42);
     [Fact] void should_round_trip_the_disposition() => _ordinary.AlertDisposition.ShouldEqual(AlertDisposition.Retired);
     [Fact] void should_round_trip_the_quarantine() => _ordinary.QuarantineEpisodeId.ShouldEqual(_original.QuarantineEpisodeId);
+    [Fact] void should_round_trip_the_quarantine_reason() => _ordinary.QuarantineReason.ShouldEqual(ObserverQuarantineReason.CursorAheadOfTail);
 }
