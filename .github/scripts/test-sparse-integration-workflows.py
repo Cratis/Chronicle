@@ -1233,17 +1233,40 @@ sys.exit(1 if 'Failed' in outcomes.values() else 0)
             with self.subTest(line=line):
                 self.assertRegex(line, r"^v\d+\.\d+\.\d+ # .*\(#\d+\)$",
                                  "Each unusable release is one tag with the reason and its issue")
-        tags = "v19.114.4\nv19.115.0\n"
-        for contents, expected in (("v19.115.0 # broken (#1)\n", "v19.114.4"), ("# none\n", "v19.115.0")):
-            with self.subTest(contents=contents), tempfile.TemporaryDirectory() as directory:
-                (Path(directory) / ".github").mkdir()
-                (Path(directory) / ".github/rolling-upgrade-unusable-releases.txt").write_text(contents)
-                selection = step["run"].split("\nimage_tag=")[0]
-                script = "git() { printf '%s' \"$TAGS\"; }\n" + selection + "\necho \"$release_tag\""
-                result = subprocess.run(["bash", "-c", "set -euo pipefail\n" + script], cwd=directory,
-                                        env={**os.environ, "TAGS": tags}, capture_output=True, text=True, check=False)
+        tags = "v19.116.0-rc.1\nv19.115.0\nv19.114.4\nv19.113.0\n"
+        cases = (
+            ("v19.115.0 # broken (#1)\n", "", ["19.114.4", "19.113.0"]),
+            ("# none\n", "", ["19.115.0", "19.114.4", "19.113.0"]),
+            ("# none\n", "v19.114.4 stop-start\n", ["19.115.0"]),
+        )
+        for contents, waivers, expected in cases:
+            with self.subTest(contents=contents, waivers=waivers), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory)
+                (path / ".github").mkdir()
+                (path / ".github/rolling-upgrade-unusable-releases.txt").write_text(contents)
+                (path / ".github/grain-compatibility-waivers.txt").write_text(waivers)
+                exported = path / "github-env"
+                calls = path / "candidates"
+                script = r'''
+ git() {
+     [[ "$*" == "tag --merged HEAD --sort=-version:refname --list v*" ]] || return 2
+     printf '%s' "$TAGS"
+ }
+ node() {
+     shift
+     printf '%s\n' "$@" > "$CANDIDATES"
+     printf '%s\n' "${@: -1}"
+ }
+ ''' + step["run"]
+                result = subprocess.run(["bash", "-c", script], cwd=directory,
+                                        env={**os.environ, "TAGS": tags, "GITHUB_ENV": str(exported),
+                                             "CANDIDATES": str(calls)},
+                                        capture_output=True, text=True, check=False)
                 self.assertEqual(0, result.returncode, result.stderr)
-                self.assertEqual(expected, result.stdout.strip().splitlines()[-1])
+                image_tags = [f"{tag}-development-slim" for tag in expected]
+                self.assertEqual(image_tags, calls.read_text().splitlines())
+                self.assertEqual(f"CRATIS_CHRONICLE_PREVIOUS_IMAGE=cratis/chronicle:{image_tags[-1]}\n",
+                                 exported.read_text())
 
     def test_declaration_is_visible_and_one_line_removal_reenables_the_job(self):
         for declarations in (exclusions.EXCLUDED_LANES.copy(), {}):
