@@ -120,7 +120,8 @@ public class EventSequencesStorageProvider(
     async Task<NamespaceIncarnationId> AdoptFirstIncarnation(EventSequenceKey key, EventSequenceState state)
     {
         var lifecycle = await namespaceIncarnations.GetStorage(key.EventStore).NamespaceLifecycles.Get(key.Namespace);
-        if (lifecycle is not { Status: NamespaceLifecycleStatus.Open, PreviousIncarnation: null })
+        if (lifecycle is not { Status: NamespaceLifecycleStatus.Open, PreviousIncarnation: null } ||
+            !string.Equals(lifecycle.Namespace.Value, key.Namespace.Value, StringComparison.Ordinal))
         {
             logger.RefusedStateWriteWithoutIncarnation(key.EventSequenceId, key.EventStore, key.Namespace, lifecycle?.Status.ToString() ?? "NoLifecycle");
             throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.IncarnationMismatch);

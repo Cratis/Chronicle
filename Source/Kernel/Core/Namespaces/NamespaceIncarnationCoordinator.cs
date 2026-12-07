@@ -53,13 +53,31 @@ public sealed partial class NamespaceIncarnationCoordinator(
         if (current?.Status == NamespaceLifecycleStatus.Open) return await VerifyOpen(current);
         if (current is null || current.Status == NamespaceLifecycleStatus.Removed) current = await Reserve(current, listed);
         else await effects.EnsureWake(current.Revision);
-        if (!await marker.TryOpen(current.Incarnation, current.PreviousIncarnation))
+        return await OpenPrepared(current);
+    }
+
+    /// <summary>Admits a legacy snapshot only if the namespace still has its first listed identity.</summary>
+    /// <param name="listed">Whether the owner found an exact durable listing in this turn.</param>
+    /// <returns>The acknowledged first incarnation.</returns>
+    /// <exception cref="NamespaceCommitRejected">The legacy identity cannot be opened or adopted.</exception>
+    public async Task<NamespaceLifecycle> OpenListedFirst(bool listed)
+    {
+        var current = await lifecycle.Get(name);
+        if (current is not null) return AdoptListedFirst(current, listed);
+        if (!listed) throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.Unavailable);
+
+        try
         {
-            await Save(current, current.RequireRecovery("NamespaceMarkerOpenNotAcknowledged"));
-            throw new NamespaceRecoveryRequired(current.Namespace);
+            return await OpenPrepared(await Reserve(null, listed: true));
         }
-        if (current.NotifyOnOpen) await effects.Create(current);
-        return await Save(current, current with { Revision = current.Revision + 1, Status = NamespaceLifecycleStatus.Open, NotifyOnOpen = false });
+        catch (NamespaceLifecycleChanged)
+        {
+            throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.IncarnationMismatch);
+        }
+        catch (NamespaceRecoveryRequired)
+        {
+            throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.Closing);
+        }
     }
 
     /// <summary>Closes admission before driving one bounded removal attempt, preserving terminal outcomes.</summary>
@@ -76,6 +94,25 @@ public sealed partial class NamespaceIncarnationCoordinator(
             await Save(current, current.BeginRemoval(Guid.NewGuid(), clock.GetUtcNow()));
         }
         return await _recovery.Tick(name) ?? throw new NamespaceLifecycleChanged(name);
+    }
+
+    NamespaceLifecycle AdoptListedFirst(NamespaceLifecycle current, bool listed) => current.Status switch
+    {
+        NamespaceLifecycleStatus.Closing or NamespaceLifecycleStatus.RecoveryRequired => throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.Closing),
+        NamespaceLifecycleStatus.Open when current.PreviousIncarnation is null && listed &&
+            string.Equals(current.Namespace.Value, name.Value, StringComparison.Ordinal) => current,
+        _ => throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.IncarnationMismatch)
+    };
+
+    async Task<NamespaceLifecycle> OpenPrepared(NamespaceLifecycle current)
+    {
+        if (!await marker.TryOpen(current.Incarnation, current.PreviousIncarnation))
+        {
+            await Save(current, current.RequireRecovery("NamespaceMarkerOpenNotAcknowledged"));
+            throw new NamespaceRecoveryRequired(current.Namespace);
+        }
+        if (current.NotifyOnOpen) await effects.Create(current);
+        return await Save(current, current with { Revision = current.Revision + 1, Status = NamespaceLifecycleStatus.Open, NotifyOnOpen = false });
     }
 
     async Task<NamespaceLifecycle> Reserve(NamespaceLifecycle? previous, bool listed)

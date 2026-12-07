@@ -7,13 +7,18 @@ using Orleans.CodeGeneration;
 namespace Cratis.Chronicle.Namespaces;
 
 /// <summary>Owns serialized creation and removal for one canonical store/namespace address.</summary>
-[Version(1)]
+[Version(2)]
 public interface INamespaceIncarnation : IGrainWithStringKey
 {
     /// <summary>Ensures and opens the namespace, preserving a prepared identity across recovery.</summary>
     /// <param name="namespace">The requested display name; must belong to this owner.</param>
     /// <returns>The acknowledged canonical name.</returns>
     Task<EventStoreNamespaceName> Ensure(EventStoreNamespaceName @namespace);
+
+    /// <summary>Opens only the first incarnation of an exactly listed legacy namespace.</summary>
+    /// <param name="namespace">The exact durable listing name.</param>
+    /// <returns>The acknowledged opening, without a creation notification.</returns>
+    Task TryOpenListedFirstIncarnation(EventStoreNamespaceName @namespace);
 
     /// <summary>Removes this namespace; pending or terminal recovery is reported as an error.</summary>
     /// <returns>Acknowledged deletion.</returns>

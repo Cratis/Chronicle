@@ -35,7 +35,6 @@ public sealed class NamespaceIncarnation(
     EventStoreNamespaceName _name = null!;
     IEventStoreStorage _store = null!;
     IHaveNamespaceIncarnations _capability = null!;
-    NamespaceIncarnationCoordinator? _coordinator;
     IGrainTimer? _timer;
 
     /// <inheritdoc/>
@@ -74,6 +73,19 @@ public sealed class NamespaceIncarnation(
     }
 
     /// <inheritdoc/>
+    /// <exception cref="NamespaceCommitRejected">The name or first listed identity cannot be adopted.</exception>
+    public async Task TryOpenListedFirstIncarnation(EventStoreNamespaceName @namespace)
+    {
+        if (!_name.Value.Equals(@namespace.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.IncarnationMismatch);
+        }
+        var listed = (await _store.Namespaces.GetAll()).Any(_ => _.Name.Value.Equals(@namespace.Value, StringComparison.Ordinal));
+        var opened = await Coordinator(@namespace).OpenListedFirst(listed);
+        await ClearTerminalWake(opened);
+    }
+
+    /// <inheritdoc/>
     /// <exception cref="NamespaceCannotBeRemoved">The default namespace cannot be removed.</exception>
     /// <exception cref="NamespaceIncarnationUnavailable">No initialized lifecycle exists for this owner.</exception>
     /// <exception cref="NamespaceClosing">Removal is pending, not acknowledged deletion.</exception>
@@ -81,7 +93,13 @@ public sealed class NamespaceIncarnation(
     public async Task Remove()
     {
         GuardDefaultNamespace();
-        var current = await _capability.NamespaceLifecycles.Get(_name) ?? throw new NamespaceIncarnationUnavailable(_eventStore);
+        var current = await _capability.NamespaceLifecycles.Get(_name);
+        if (current is null)
+        {
+            var listed = (await _store.Namespaces.GetAll()).FirstOrDefault(_ => _.Name.Value.Equals(_name.Value, StringComparison.OrdinalIgnoreCase))
+                ?? throw new NamespaceIncarnationUnavailable(_eventStore);
+            current = await Coordinator(listed.Name).OpenListedFirst(listed: true);
+        }
         var result = await Coordinator(current.Namespace).Remove();
         await ClearTerminalWake(result);
         if (result.Status == NamespaceLifecycleStatus.RecoveryRequired) throw new NamespaceRecoveryRequired(result.Namespace);
@@ -155,7 +173,7 @@ public sealed class NamespaceIncarnation(
             ? revision
             : null;
 
-    NamespaceIncarnationCoordinator Coordinator(EventStoreNamespaceName name) => _coordinator ??= new(
+    NamespaceIncarnationCoordinator Coordinator(EventStoreNamespaceName name) => new(
         name, _capability.NamespaceLifecycles, _capability.GetNamespaceMarker(name), this, _clock);
 
     void GuardDefaultNamespace()

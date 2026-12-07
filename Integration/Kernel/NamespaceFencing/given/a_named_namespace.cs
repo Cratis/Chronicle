@@ -10,6 +10,7 @@ using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
+using Orleans.Hosting;
 
 using Client = global::Cratis.Chronicle;
 using KernelConfiguration = KernelCore::Cratis.Chronicle.Configuration;
@@ -36,6 +37,8 @@ public abstract class a_named_namespace(NamespaceFenceFixture fixture) : Cratis.
     readonly Lazy<string> _sqlDirectory = new(fixture.CreateSqliteDirectory);
 
     protected virtual bool UseSqlite => false;
+    protected virtual bool StartWithBoundWriter => true;
+    protected virtual Task FilterOutgoingGrainCall(IOutgoingGrainCallContext call) => call.Invoke();
     public override bool AutoDiscoverArtifacts => false;
     public override IEnumerable<Type> EventTypes => [typeof(NamespaceFenceValue)];
 
@@ -66,8 +69,9 @@ public abstract class a_named_namespace(NamespaceFenceFixture fixture) : Cratis.
         }
         else
         {
-            builder.WithMongoDB($"mongodb://localhost:{MongoDBContainer.GetMappedPublicPort(27017)}/?directConnection=true", Constants.EventStore);
+            builder.WithMongoDB($"mongodb://localhost:{MongoDBContainer.GetMappedPublicPort(27017)}/?directConnection=true", Constants.EventStore, databaseNamePrefix: DatabaseNamePrefix);
         }
+        if (!StartWithBoundWriter) builder.SiloBuilder.AddOutgoingGrainCallFilter(FilterOutgoingGrainCall);
         builder.SiloBuilder.ConfigureServices(services => services.PostConfigure<KernelConfiguration.ChronicleOptions>(options =>
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -110,19 +114,20 @@ public abstract class a_named_namespace(NamespaceFenceFixture fixture) : Cratis.
         Namespace = Tenant
     }).EnsureSuccess();
 
-    protected async Task<ulong> NamespaceNotifications() => (await Services.GetRequiredService<IStorage>().GetEventStore(NativeStoreName.System)
+    protected async Task<ulong> NamespaceNotifications(string tenant = Tenant) => (await Services.GetRequiredService<IStorage>().GetEventStore(NativeStoreName.System)
         .GetNamespace(NativeNamespaceName.Default).GetEventSequence(NativeEventSequenceId.System)
-        .GetCountMatching(new(EventSourceId: $"{_storeName}/{Tenant}"))).Value;
+        .GetCountMatching(new(EventSourceId: $"{_storeName}/{tenant}"))).Value;
 
     async Task Establish()
     {
         // A namespace comes into being with its first append, and lookup never ensures one. Bring it into being through
         // its owner before anything activates its event sequence, so that activation captures the open lifetime.
         _owners = Services.GetRequiredService<INamespaceIncarnations>();
+        _capability = _owners.GetStorage(_storeName);
+        if (!StartWithBoundWriter) return;
         await _owners.Ensure(_storeName, Tenant);
         _store = await Services.GetRequiredService<Client.IChronicleClient>().GetEventStore(_storeName, Tenant);
         await _store.RegisterAll();
-        _capability = _owners.GetStorage(_storeName);
         _services = (IChronicleServicesAccessor)_store.Connection;
         var captured = await Capture();
         _oldIdentity = captured.Identity;

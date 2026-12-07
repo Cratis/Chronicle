@@ -11,7 +11,7 @@ For a working client pattern, see [Bind a .NET writer to a namespace incarnation
 
 ## Enable the coordinated mode
 
-The kernel option `ChronicleOptions.Features.NamespaceIncarnations` defaults to `false`. Enable it only after every silo and namespace administration endpoint has upgraded and the storage provider supports supplied-token commit fencing. Configure the mode consistently across those upgraded endpoints. Mixed-version removal, mixed enabled/disabled administration paths, or rolling back to code that ignores the lifecycle records does not preserve this guarantee.
+The kernel option `ChronicleOptions.Features.NamespaceIncarnations` defaults to `false`. Enable it only after every silo and namespace administration endpoint has upgraded and the storage provider supports supplied-token commit fencing. Configure the mode consistently across those upgraded endpoints. Mixed-version removal, mixed enabled/disabled administration paths, or rolling back to code that ignores the lifecycle records does not preserve this guarantee. For listed-legacy snapshot adoption, this means all silos must support the version 2 namespace owner before enabling fencing. A snapshot can open a durably listed first incarnation without sending another creation notification. It cannot recreate a removed namespace.
 
 Protected appends require both the new kernel routes and a compatible storage provider. MongoDB requires a transaction-capable replica set or mongos; a standalone server is refused. SQL uses a transaction containing the namespace marker fence and event/receipt work. A missing provider capability or uninitialized marker is a refusal, not permission to use an unfenced write.
 

@@ -52,9 +52,8 @@ public partial class EventSequence
     }
 
     /// <summary>
-    /// An activation that loaded before its namespace had a lifecycle holds no incarnation to fence its write on. When the
-    /// namespace is listed it is provisioned through the append path first, so the write can adopt the incarnation. A
-    /// namespace that was never created is not created by a state write: the storage provider refuses that write.
+    /// An unbound activation may open only a durably listed first incarnation before the provider fences its snapshot.
+    /// The owner rechecks the listing and lifecycle in its serialized turn; a snapshot never uses creation admission.
     /// </summary>
     /// <returns>Awaitable task.</returns>
     async Task EnsureIncarnationForWrite()
@@ -65,7 +64,8 @@ public partial class EventSequence
         if (await incarnations.NamespaceLifecycles.Get(_eventSequenceKey.Namespace) is not null) return;
         var canonical = await GrainFactory.GetGrain<INamespaces>(_eventSequenceKey.EventStore).GetCanonical(_eventSequenceKey.Namespace);
         if (canonical is not { } listed || !string.Equals(listed.Value, _eventSequenceKey.Namespace.Value, StringComparison.Ordinal)) return;
-        await EnsureNamespaceForAppend();
+        var ownerKey = new NamespaceIncarnationKey(_eventSequenceKey.EventStore.Value, listed.Value);
+        await GrainFactory.GetGrain<INamespaceIncarnation>(ownerKey.ToString()).TryOpenListedFirstIncarnation(listed);
     }
 
     async Task PersistCatchUpState(CancellationToken token)

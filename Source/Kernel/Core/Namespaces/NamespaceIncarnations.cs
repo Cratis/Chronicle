@@ -36,17 +36,11 @@ public sealed class NamespaceIncarnations(IStorage storage, IGrainFactory grains
     /// <inheritdoc/>
     /// <exception cref="NamespaceCannotBeRemoved">The default namespace cannot be removed.</exception>
     /// <exception cref="NamespaceIncarnationUnavailable">An unknown namespace has no lifecycle to remove.</exception>
-    public async Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    public Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
         if (@namespace.Value.Equals(EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase)) throw new NamespaceCannotBeRemoved(eventStore, @namespace);
-        var capability = GetStorage(eventStore);
-        var current = await capability.NamespaceLifecycles.Get(@namespace);
-        if (current is null)
-        {
-            var canonical = await GetCanonical(eventStore, @namespace) ?? throw new NamespaceIncarnationUnavailable(eventStore);
-            await Ensure(eventStore, canonical);
-        }
-        await Owner(eventStore, @namespace).Remove();
+        GetStorage(eventStore);
+        return Owner(eventStore, @namespace).Remove();
     }
 
     /// <inheritdoc/>
