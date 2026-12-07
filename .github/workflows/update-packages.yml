@@ -8,5 +8,9 @@ on:
 jobs:
   update:
     uses: Cratis/Workflows/.github/workflows/update-packages.yml@main
+    with:
+      # Castle.Core stays at 5.1.1: 5.2.1 breaks NSubstitute class proxies (#5414).
+      # Setting this input replaces the default, so StyleCop.Analyzers is listed again.
+      nuget-package-exclusions: StyleCop.Analyzers,Castle.Core
     secrets:
       PAT_WORKFLOWS: ${{ secrets.PAT_WORKFLOWS }}
