@@ -94,16 +94,10 @@ public partial class Observer
         }
         else if (HoldsCursorAheadOfTail)
         {
-            // A legacy quarantine can already be in progress without an episode id.
-            if (_quarantineEpisodeId is null)
-            {
-                _quarantineEpisodeId = Guid.NewGuid();
-                ChangeAlertState();
-            }
-
+            // Legacy quarantines get their episode id from alert reconciliation.
             State = State with
             {
-                QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail,
+                QuarantineReason = _quarantineEpisodeId is null ? ObserverQuarantineReason.None : ObserverQuarantineReason.CursorAheadOfTail,
                 QuarantineReasonEpisodeId = _quarantineEpisodeId
             };
         }
