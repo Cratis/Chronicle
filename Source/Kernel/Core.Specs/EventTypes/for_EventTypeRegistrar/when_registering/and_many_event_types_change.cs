@@ -9,10 +9,10 @@ using MemoryStorage = Cratis.Chronicle.Storage.InMemory.Events.EventTypes.EventT
 
 namespace Cratis.Chronicle.EventTypes.for_EventTypeRegistrar.when_registering;
 
-// Every invalidation makes the next registry read reload all event types, so reading the changed definitions one at a
-// time reloaded the whole registry once per changed type - minutes for an application with thousands of event types.
 public class and_many_event_types_change : given.all_dependencies
 {
+    // Every invalidation makes the next registry read reload all event types, so reading the changed definitions one at
+    // a time reloaded the whole registry once per changed type - minutes for an application with thousands of them.
     const int Count = 50;
     MemoryStorage _memory;
 
