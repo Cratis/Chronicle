@@ -14,8 +14,10 @@
     <PackageVersion Include="System.Private.Uri" Version="4.3.2" />
     <!-- Aspire -->
     <PackageVersion Include="Aspire.Hosting" Version="17.0.1" />
-    <!-- Pin MessagePack, pulled in transitively by Aspire.Hosting at 2.5.302, to a patched build (GHSA-qhrr-8q5h-9q3h affects < 2.5.303). -->
-    <PackageVersion Include="MessagePack" Version="4.0.0" />
+    <!-- Pin MessagePack, pulled in transitively by Aspire.Hosting, to a patched build (GHSA-qhrr-8q5h-9q3h affects < 2.5.303).
+         Stay on 3.x: 4.0 removes APIs that StreamJsonRpc (used by Aspire.Hosting) is compiled against, so
+         .github/workflows/update-packages.yml excludes it from automated updates. -->
+    <PackageVersion Include="MessagePack" Version="3.1.12" />
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting.Yarp" Version="17.0.0" />
