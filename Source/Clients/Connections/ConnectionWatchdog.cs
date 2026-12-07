@@ -51,6 +51,11 @@ public class ConnectionWatchdog(
     internal Func<string> DiagnosticContext { get; set; } = static () => "no connect context available";
 
     /// <summary>
+    /// Gets a callback that consumes a pending keep-alive stream end for the current attempt.
+    /// </summary>
+    internal Func<bool> TryConsumeKeepAliveEnd { get; init; } = static () => false;
+
+    /// <summary>
     /// Gets or sets the source of jitter values for reconnect delays. Defaults to values in [0, 1).
     /// </summary>
     internal Func<double> Jitter { get; set; } = Random.Shared.NextDouble;
@@ -106,7 +111,8 @@ public class ConnectionWatchdog(
             {
                 await tasks.Delay(MonitorIntervalMilliseconds, cancellationToken);
                 var requested = Interlocked.Exchange(ref _reconnectRequested, 0) == 1;
-                if (!requested && _timeProvider.GetUtcNow() - _lastKeepAlive <= _keepAliveStaleAfter)
+                var streamEnded = TryConsumeKeepAliveEnd();
+                if (!requested && !streamEnded && _timeProvider.GetUtcNow() - _lastKeepAlive <= _keepAliveStaleAfter)
                 {
                     continue;
                 }

@@ -291,6 +291,8 @@ public partial class Observer(
 
         if (_observerExists)
         {
+            await DetectCursorAheadOfTail();
+            ActivationCheckpoint("check cursor against tail", cancellationToken);
             await RestoreFromDurableSubscription();
         }
 
@@ -325,12 +327,22 @@ public partial class Observer(
     /// <inheritdoc/>
     public async Task ResetForDevelopment()
     {
+        if (ServiceProvider.GetService<ObserverDevelopmentResetPermission>() != ObserverDevelopmentResetPermission.Granted)
+        {
+            throw new DevelopmentToolsNotAvailable();
+        }
+
         if (_removed)
         {
             return;
         }
 
-        await Unsubscribe();
+        // A fixture can wipe storage before this activation is drained. Disconnect live delivery,
+        // but do not publish its discarded snapshot (or recreate a deleted observer).
+        using (new WriteSuspension(this))
+        {
+            await Unsubscribe();
+        }
 
         // DeactivateOnIdle only schedules deactivation. Seal first so late callbacks and OnDeactivateAsync cannot
         // re-persist the old cursor after the resetter wipes storage. This uses the same seal as observer removal,
@@ -382,6 +394,7 @@ public partial class Observer(
         ThrowIfSealed();
         await ThrowIfKeyDoesNotOwnDefinition();
         await CancelWebhookProbe();
+        await AcknowledgeCursorAheadOfTail();
         if (IsQuarantined)
         {
             await ReviveFromQuarantine();
@@ -411,6 +424,8 @@ public partial class Observer(
             throw new ObserverRemovalNotAllowed(_observerKey);
         }
 
+        var namespaceStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace);
+        var recommendations = await namespaceStorage.Recommendations.GetAll();
         if (_observerExists)
         {
             await CommitRetired();
@@ -429,7 +444,6 @@ public partial class Observer(
         try
         {
             await RemoveFailedPartitionReminders();
-            var namespaceStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace);
             await namespaceStorage.FailedPartitions.RemoveAllFor(_observerId);
             await namespaceStorage.ObserverHandledCounts.RemoveAllFor(_observerId);
             foreach (var inFlight in await namespaceStorage.InFlightEvents.GetFor(_observerId))
@@ -437,7 +451,7 @@ public partial class Observer(
                 await namespaceStorage.InFlightEvents.Remove(_observerId, inFlight.Partition, inFlight.EventSequenceNumber);
             }
 
-            var pruned = await Recommendations.IgnoredRecommendations.Remove(namespaceStorage.Recommendations, Recommendations.IgnoredRecommendations.ForRemovedObserver(await namespaceStorage.Recommendations.GetAll(), _observerId, _observerKey.EventSequenceId));
+            var pruned = await Recommendations.IgnoredRecommendations.Remove(namespaceStorage.Recommendations, Recommendations.IgnoredRecommendations.ForRemovedObserver(recommendations, _observerId, _observerKey.EventSequenceId));
             if (pruned > 0)
             {
                 logger.PrunedIgnoredRecommendations(pruned);
@@ -535,7 +549,7 @@ public partial class Observer(
         PublishFailedPartitionsGauge();
         await ApplyPendingStartAtTail(storageWasReset);
         await BeginAlertLifecycle();
-        if (!await LeaveEntryStrandedByFailedSetup())
+        if (!HoldsCursorAheadOfTail && !await LeaveEntryStrandedByFailedSetup())
         {
             await LeaveQuarantineForSubscription();
         }
@@ -544,7 +558,7 @@ public partial class Observer(
         try
         {
             await SetUpAllEventsSubscription<TObserverSubscriber>(type, siloAddress, subscriberArgs, isReplayable);
-            await RecoverAfterSubscribing(leavesQuarantine: true);
+            await RecoverAfterSubscribing(leavesQuarantine: !HoldsCursorAheadOfTail);
             _subscriptionSetupFailed = await GetCurrentState() is CatchingUpInFlight;
         }
         catch
@@ -688,6 +702,11 @@ public partial class Observer(
             await ReceiveWebhookProbeReminder();
             return;
         }
+        if (reminderName == FailedPartitionWakeupReminderName)
+        {
+            await ReceiveFailedPartitionWakeup();
+            return;
+        }
         if (reminderName == AlertReminderName)
         {
             // The reminder is the heal path for a report lost with a previous activation, which a healthy-looking
@@ -788,6 +807,12 @@ public partial class Observer(
     /// <returns>The type of the state to enter.</returns>
     protected override Type ResolveActivationState()
     {
+        if (HoldsCursorAheadOfTail)
+        {
+            _resumingQuarantine = State.RunningState == ObserverRunningState.Quarantined;
+            return typeof(QuarantinedObserver);
+        }
+
         if (State.RunningState != ObserverRunningState.Quarantined)
         {
             return !_observerExists || IsRetired ? typeof(Disconnected) : base.ResolveActivationState();
@@ -904,7 +929,7 @@ public partial class Observer(
         try
         {
             WithdrawLagGauge();
-            if (_removed || !_observerExists)
+            if (_removed || !HasWritableSnapshot)
             {
                 await base.OnDeactivateAsync(reason, cancellationToken);
                 return;
@@ -917,7 +942,7 @@ public partial class Observer(
 
             await DrainWebhookProbe();
             await FlushDebouncedProgressState();
-            if (!_observerExists)
+            if (!HasWritableSnapshot)
             {
                 await base.OnDeactivateAsync(reason, cancellationToken);
                 return;
@@ -945,7 +970,7 @@ public partial class Observer(
         }
     }
 
-    bool CannotWriteState() => _disposed || _stateWritingSuspended || !_observerExists || !KeyOwnsDefinition;
+    bool CannotWriteState() => _disposed || _stateWritingSuspended || !HasWritableSnapshot || !KeyOwnsDefinition;
 
     bool CannotRecoverFromReminder() => IsRetired || _removed || IsQuarantined || !_subscription.IsSubscribed;
 
@@ -1044,7 +1069,7 @@ public partial class Observer(
         if (recovering && !await NeedsSubscriptionRecovery(EventTypeSet.From(eventTypes))) return;
 
         // Only a subscription that may end quarantine supersedes recovery owed by an earlier clearance.
-        var leavesQuarantine = !automatic && !recovering;
+        var leavesQuarantine = !automatic && !recovering && !HoldsCursorAheadOfTail;
         if (leavesQuarantine)
         {
             await CancelWebhookProbe();
@@ -1114,7 +1139,7 @@ public partial class Observer(
                 _subscriptionSetupFailed = true;
                 await TransitionTo<Disconnected>();
             }
-            else if (!await LeaveEntryStrandedByFailedSetup() && !automatic)
+            else if (!await LeaveEntryStrandedByFailedSetup() && !automatic && !HoldsCursorAheadOfTail)
             {
                 await LeaveQuarantineForSubscription();
             }
@@ -1155,6 +1180,7 @@ public partial class Observer(
         _subscription = ObserverSubscription.Unsubscribed;
         InvalidateLagGauge();
         ForgetDurableSubscription();
+        AbandonStaleRecord();
         ForgetSupersededRegistrations();
     }
 
@@ -1519,7 +1545,7 @@ public partial class Observer(
     async Task RemoveReminder(FailedPartition partition)
     {
         await UnregisterReminderNamed(PartitionReminderName(partition.Id));
-        if (partition.Partition.ToString() != AlertReminderName)
+        if (partition.Partition.ToString() != AlertReminderName && partition.Partition.ToString() != FailedPartitionWakeupReminderName)
         {
             await UnregisterReminderNamed(partition.Partition.ToString());
         }

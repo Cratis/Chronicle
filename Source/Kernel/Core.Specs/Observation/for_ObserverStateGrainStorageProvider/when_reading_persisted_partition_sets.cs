@@ -20,7 +20,7 @@ public class when_reading_persisted_partition_sets : given.the_provider
             ReplayingPartitions = new HashSet<Key> { "replaying" },
             InFlightPartitions = new HashSet<Key> { "in-flight" }
         };
-        observerStateStorage.Get(Arg.Any<ObserverId>()).Returns(_persisted);
+        observerStateStorage.GetVersioned(Arg.Any<ObserverId>()).Returns(new VersionedObserverState(_persisted, ObserverStateRevision.Unversioned));
         _state = new() { State = new() };
     }
 

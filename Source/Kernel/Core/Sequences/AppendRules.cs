@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.EventTypes;
 using FluentValidation;
 
 namespace Cratis.Chronicle.Sequences;
@@ -109,7 +110,7 @@ internal static class AppendRules
     /// </remarks>
     public static IRuleBuilderOptions<T, EventType> RequiredEventTypeIdentifier<T>(this IRuleBuilder<T, EventType> rule) =>
         rule.Must(eventType => eventType is null || !string.IsNullOrEmpty(eventType.Id))
-            .WithMessage("Event type identifier is required.");
+            .WithMessage(EventTypeIdCharacters.Required);
 
     /// <summary>
     /// Requires an event type identifier on the identifier member itself. Used for per-event child rules.
@@ -118,7 +119,7 @@ internal static class AppendRules
     /// <param name="rule">The rule builder.</param>
     /// <returns>The rule builder options for continuation.</returns>
     public static IRuleBuilderOptions<T, string> RequiredEventTypeId<T>(this IRuleBuilder<T, string> rule) =>
-        rule.NotEmpty().WithMessage("Event type identifier is required.");
+        rule.NotEmpty().WithMessage(EventTypeIdCharacters.Required);
 
     /// <summary>
     /// Requires event content.

@@ -29,33 +29,33 @@ public abstract class ObserverStorageCompatibilityContract : Specification
 
     [Fact] public async Task should_stamp_and_round_trip_the_owner()
     {
-        (await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 42 }, EventSequenceId.Log)).ShouldBeTrue();
+        (await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 42 }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         (await OpenObservers().Get("observer")).Owner.ShouldEqual(EventSequenceId.Log);
         (await OpenObservers().Get("observer")).LastHandledEventSequenceNumber.ShouldEqual((Concepts.Events.EventSequenceNumber)42);
     }
     [Fact] public async Task should_accept_the_same_owner()
     {
-        await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log);
-        (await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 43 }, EventSequenceId.Log)).ShouldBeTrue();
+        (await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
+        (await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 43 }, EventSequenceId.Log, (await OpenObservers().GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         (await OpenObservers().Get("observer")).LastHandledEventSequenceNumber.ShouldEqual((Concepts.Events.EventSequenceNumber)43);
     }
     [Fact] public async Task should_refuse_another_owner_without_changing_progress()
     {
-        await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 42 }, EventSequenceId.Log);
-        (await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 99 }, "another-sequence")).ShouldBeFalse();
+        (await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 42 }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
+        (await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 99 }, "another-sequence", (await OpenObservers().GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.OwnedByAnotherSequence);
         var stored = await OpenObservers().Get("observer");
         stored.Owner.ShouldEqual(EventSequenceId.Log);
         stored.LastHandledEventSequenceNumber.ShouldEqual((Concepts.Events.EventSequenceNumber)42);
     }
     [Fact] public async Task should_only_change_the_owner_when_claiming()
     {
-        await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 42 }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 42 }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await OpenObservers().ClaimOwnership("observer", "another-sequence");
         var stored = await OpenObservers().Get("observer");
         stored.Owner.ShouldEqual((EventSequenceId)"another-sequence");
         stored.LastHandledEventSequenceNumber.ShouldEqual((Concepts.Events.EventSequenceNumber)42);
-        (await OpenObservers().Save(stored with { LastHandledEventSequenceNumber = 99 }, EventSequenceId.Log)).ShouldBeFalse();
-        (await OpenObservers().Save(stored with { LastHandledEventSequenceNumber = 43 }, "another-sequence")).ShouldBeTrue();
+        (await OpenObservers().Save(stored with { LastHandledEventSequenceNumber = 99 }, EventSequenceId.Log, (await OpenObservers().GetVersioned(stored.Identifier)).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.OwnedByAnotherSequence);
+        (await OpenObservers().Save(stored with { LastHandledEventSequenceNumber = 43 }, "another-sequence", (await OpenObservers().GetVersioned(stored.Identifier)).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
     }
     [Fact] public async Task should_not_create_state_when_claiming_a_missing_observer()
     {
@@ -64,42 +64,42 @@ public abstract class ObserverStorageCompatibilityContract : Specification
     }
     [Fact] public async Task should_round_trip_a_running_state_timestamp()
     {
-        await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         (await OpenObservers().SaveRunningStateChangedAt("observer", _changedAt, EventSequenceId.Log)).ShouldBeTrue();
         (await OpenObservers().GetRunningStateChangedAt("observer")).ShouldEqual(_changedAt);
         (await OpenObservers().GetRunningStatesChangedAt())["observer"].ShouldEqual(_changedAt);
     }
     [Fact] public async Task should_keep_the_running_state_timestamp_when_saving_progress()
     {
-        await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await OpenObservers().SaveRunningStateChangedAt("observer", _changedAt, EventSequenceId.Log);
-        await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 43 }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer", LastHandledEventSequenceNumber = 43 }, EventSequenceId.Log, (await OpenObservers().GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         (await OpenObservers().GetRunningStateChangedAt("observer")).ShouldEqual(_changedAt);
         (await OpenObservers().Get("observer")).LastHandledEventSequenceNumber.ShouldEqual((Concepts.Events.EventSequenceNumber)43);
     }
     [Fact] public async Task should_keep_the_running_state_timestamp_when_claiming_ownership()
     {
-        await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await OpenObservers().SaveRunningStateChangedAt("observer", _changedAt, EventSequenceId.Log);
         await OpenObservers().ClaimOwnership("observer", "another-sequence");
         (await OpenObservers().GetRunningStateChangedAt("observer")).ShouldEqual(_changedAt);
     }
     [Fact] public async Task should_refuse_a_running_state_timestamp_from_another_owner()
     {
-        await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await OpenObservers().SaveRunningStateChangedAt("observer", _changedAt, EventSequenceId.Log);
         (await OpenObservers().SaveRunningStateChangedAt("observer", _changedAt.AddHours(1), "another-sequence")).ShouldBeFalse();
         (await OpenObservers().GetRunningStateChangedAt("observer")).ShouldEqual(_changedAt);
     }
     [Fact] public async Task should_read_an_unknown_running_state_timestamp_as_null()
     {
-        await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         (await OpenObservers().GetRunningStateChangedAt("observer")).ShouldBeNull();
         (await OpenObservers().GetRunningStatesChangedAt()).ContainsKey("observer").ShouldBeFalse();
     }
     [Fact] public async Task should_clear_the_running_state_timestamp_when_writing_null()
     {
-        await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await OpenObservers().SaveRunningStateChangedAt("observer", _changedAt, EventSequenceId.Log);
         (await OpenObservers().SaveRunningStateChangedAt("observer", null, EventSequenceId.Log)).ShouldBeTrue();
         (await OpenObservers().GetRunningStateChangedAt("observer")).ShouldBeNull();
@@ -107,7 +107,7 @@ public abstract class ObserverStorageCompatibilityContract : Specification
     }
     [Fact] public async Task should_move_the_running_state_timestamp_when_renaming()
     {
-        await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await OpenObservers().SaveRunningStateChangedAt("observer", _changedAt, EventSequenceId.Log);
         await OpenObservers().Rename("observer", "renamed");
         (await OpenObservers().GetRunningStateChangedAt("renamed")).ShouldEqual(_changedAt);
@@ -115,7 +115,7 @@ public abstract class ObserverStorageCompatibilityContract : Specification
     }
     [Fact] public async Task should_remove_the_running_state_timestamp_when_deleting()
     {
-        await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer" }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await OpenObservers().SaveRunningStateChangedAt("observer", _changedAt, EventSequenceId.Log);
         await OpenObservers().Delete("observer");
         (await OpenObservers().GetRunningStateChangedAt("observer")).ShouldBeNull();
@@ -130,7 +130,7 @@ public abstract class ObserverStorageCompatibilityContract : Specification
     [Fact] public async Task should_allow_a_missing_legacy_observer() => (await Check()).ShouldBeNull();
     [Fact] public async Task should_not_treat_shadow_claims_as_a_downgrade_floor()
     {
-        await OpenObservers().Save(
+        (await OpenObservers().Save(
             new()
             {
                 Identifier = "observer",
@@ -138,7 +138,8 @@ public abstract class ObserverStorageCompatibilityContract : Specification
                 ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, null, new(7), 50, []),
                 OwnershipRevision = new(7)
             },
-            EventSequenceId.Log);
+            EventSequenceId.Log,
+            ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         (await Check()).ShouldBeNull();
         var stored = await OpenObservers().Get("observer");
         stored.PartitionClaims.Single().Epoch.ShouldEqual(new ClaimEpoch(3));
@@ -147,7 +148,7 @@ public abstract class ObserverStorageCompatibilityContract : Specification
     }
     [Fact] public async Task should_preserve_shadow_claims_when_claiming_the_sequence_owner()
     {
-        await OpenObservers().Save(
+        (await OpenObservers().Save(
             new()
             {
                 Identifier = "observer",
@@ -155,7 +156,8 @@ public abstract class ObserverStorageCompatibilityContract : Specification
                 ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, null, new(7), 50, []),
                 OwnershipRevision = new(7)
             },
-            EventSequenceId.Log);
+            EventSequenceId.Log,
+            ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await OpenObservers().ClaimOwnership("observer", "another-sequence");
         var stored = await OpenObservers().Get("observer");
         stored.PartitionClaims.Single().Epoch.ShouldEqual(new ClaimEpoch(3));
@@ -169,12 +171,12 @@ public abstract class ObserverStorageCompatibilityContract : Specification
     }
     [Fact] public async Task should_allow_a_refused_initialization_attempt()
     {
-        await OpenObservers().Save(new() { Identifier = "observer", Initialization = new(ObserverInitializationState.NotInitialized, ["unfinished job"]) }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer", Initialization = new(ObserverInitializationState.NotInitialized, ["unfinished job"]) }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         (await Check()).ShouldBeNull();
     }
     [Fact] public async Task should_allow_an_observer_awaiting_registration()
     {
-        await OpenObservers().Save(new() { Identifier = "observer", Initialization = new(ObserverInitializationState.AwaitingRegistration, []) }, EventSequenceId.Log);
+        (await OpenObservers().Save(new() { Identifier = "observer", Initialization = new(ObserverInitializationState.AwaitingRegistration, []) }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         (await Check()).ShouldBeNull();
     }
     [Fact] public async Task should_refuse_an_initialized_store_without_a_control_record()
@@ -232,21 +234,23 @@ public abstract class ObserverStorageCompatibilityContract : Specification
         (await OpenObservers().Get("observer")).TypeSetControl!.Revision.Value.ShouldEqual(1L);
     }
 
-    Task SaveInitialization(ObserverInitializationState state) => OpenObservers().Save(
+    async Task SaveInitialization(ObserverInitializationState state) => (await OpenObservers().Save(
         new()
         {
             Identifier = "observer",
             Initialization = new(state, [])
         },
-        EventSequenceId.Log);
+        EventSequenceId.Log,
+        (await OpenObservers().GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
-    Task SaveControl() => OpenObservers().Save(
+    async Task SaveControl() => (await OpenObservers().Save(
         new()
         {
             Identifier = "observer",
             TypeSetControl = new(new(1), new("reactor", ObserverFilters.None), new Dictionary<Concepts.Events.EventTypeId, ObserverTypeSetMember>(), [])
         },
-        EventSequenceId.Log);
+        EventSequenceId.Log,
+        (await OpenObservers().GetVersioned("observer")).Revision)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
     async Task<Exception?> Check(bool supportsInitializedObservers = false)
     {

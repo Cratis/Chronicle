@@ -57,6 +57,7 @@ Every convention suffix in this table has the prefix `cratis.chronicle.`. Legacy
 | `webhook.circuit_rejections` | `{delivery}` | `chronicle-webhook-circuit-rejected` |
 | `event_sequence.appended_events` | `{event}` | `chronicle-event-sequences-appended-events` |
 | `event_sequence.duplicate_sequence_numbers` | `{event}` | `chronicle-event-sequences-duplicate-event-sequence-numbers` |
+| `event_sequence.sequence_number_collisions_exhausted` | `{append}` | `chronicle-event-sequences-sequence-number-collisions-exhausted` |
 | `event_sequence.append_failures` | `{event}` | `chronicle-event-sequences-failed-appended-events` |
 | `event_sequence.constraint_violations` | `{violation}` | `chronicle-event-sequences-constraint-violations` |
 | `event_sequence.unknown_append_outcomes` | `{append}` | `chronicle-event-sequences-append-outcomes-unknown` |
@@ -121,11 +122,24 @@ These instruments were added after the convention. They have no legacy name and 
 | `job.running` | `{job}` |
 | `grain.calls.running` | `{call}` |
 | `grain.calls.pending` | `{call}` |
+| `grain.calls.pending_by_operation` | `{call}` |
 | `grain.calls.oldest_pending_age` | `s` |
 | `kernel.load_status` | `1` |
 | `grpc.streams.open` | `{stream}` |
 | `registration.pending` | `{registration}` |
 | `registration.oldest_pending_age` | `s` |
+| `registration.received` | `{registration}` |
+| `registration.definitions_received` | `{definition}` |
+| `registration.outcomes` | `{registration}` |
+| `registration.deferred_completions` | `{registration}` |
+| `registration.duration` | `s` |
+| `registration.detecting.duration` | `s` |
+| `registration.engine.duration` | `s` |
+| `registration.subscribing.duration` | `s` |
+| `registration.retiring.duration` | `s` |
+| `registration.validating.duration` | `s` |
+| `registration.applying.duration` | `s` |
+| `registration.admitting.duration` | `s` |
 | `job.failed` | `{job}` |
 | `observer.job.handled_steps` | `{step}` |
 | `observer.job.total_steps` | `{step}` |
@@ -208,7 +222,7 @@ The convention series use only the shared keys below, not both sets of keys on e
 | `operation` | `cratis.chronicle.sql.upsert.operation` |
 | `grain_type` | `cratis.chronicle.grain.type` |
 
-The keys `cratis.replay`, `cratis.observer.type`, `cratis.chronicle.observer.subscriber_call.outcome`, `cratis.chronicle.observer.state`, `cratis.chronicle.job.type` and `cratis.chronicle.grain.type` have no legacy key. Instruments with a legacy name never carry them on their legacy series.
+The keys `cratis.replay`, `cratis.observer.type`, `cratis.chronicle.observer.subscriber_call.outcome`, `cratis.chronicle.observer.state`, `cratis.chronicle.job.type`, `cratis.chronicle.grain.type`, `cratis.chronicle.grain.method` and `cratis.chronicle.grain.caller` have no legacy key. Instruments with a legacy name never carry them on their legacy series.
 
 ## Span names and attributes
 

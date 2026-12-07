@@ -30,9 +30,30 @@ public record ProjectionFuture(
     object ParentKey,
     DateTimeOffset Created)
 {
+    /// <summary>The <see cref="State"/> value of a parked future.</summary>
+    public const int ParkedState = 1;
+
     /// <summary>
     /// Gets the full event context. Absent in documents stored before context was preserved.
     /// </summary>
     [BsonIgnoreIfNull]
     public BsonDocument? Context { get; init; }
+
+    /// <summary>Gets the schema-typed key of the awaited parent, when known.</summary>
+    [BsonIgnoreIfNull]
+    public string? CanonicalParentKey { get; init; }
+
+    /// <summary>
+    /// Gets the lifecycle state of the future. Absent for pending futures, including those stored before parking existed.
+    /// </summary>
+    [BsonIgnoreIfNull]
+    public int? State { get; init; }
+
+    /// <summary>Gets when the future was parked, when it is parked.</summary>
+    [BsonIgnoreIfNull]
+    public DateTimeOffset? ParkedAt { get; init; }
+
+    /// <summary>Gets why the future was parked, when it is parked.</summary>
+    [BsonIgnoreIfNull]
+    public string? ParkReason { get; init; }
 }

@@ -171,6 +171,12 @@ public interface IEventStoreNamespaceStorage
     Task<bool> HasPersistedState();
 
     /// <summary>
+    /// Prepares jobs storage during startup before the namespace's jobs manager activates.
+    /// </summary>
+    /// <returns>The preparation task.</returns>
+    Task PrepareJobsStorage() => Task.CompletedTask;
+
+    /// <summary>
     /// Get the <see cref="IEventSequenceStorage"/> for a specific <see cref="EventSequenceId"/>.
     /// </summary>
     /// <param name="eventSequenceId"><see cref="EventSequenceId"/> to get for.</param>

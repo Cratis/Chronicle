@@ -1,5 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
+using Cratis.Chronicle.Storage.Observation;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -13,7 +14,7 @@ public class with_legacy_type_set_control : given.an_observer_state_storage
 
     async Task Establish()
     {
-        await _storage.Save(new() { Identifier = "observer" }, Concepts.EventSequences.EventSequenceId.Log);
+        (await _storage.Save(new() { Identifier = "observer" }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         await using var context = CreateContext();
         const string control = """
             {"Revision":7,"Contract":{"SubscriberType":"reactor-subscriber","Filters":{"Tags":[],"EventSourceType":"","EventStreamType":""}},"Members":{"event-a":{"Incarnation":3,"JoinFence":42}},"Registrations":[]}

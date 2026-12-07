@@ -13,7 +13,7 @@ public class when_reading_states_for_two_missing_observers : given.the_provider
     readonly IGrainState<ObserverState> _second = new GrainState<ObserverState> { State = new() };
     readonly Key _partition = "first-observer-partition";
 
-    void Establish() => observerStateStorage.Get(Arg.Any<ObserverId>()).Returns(ObserverState.Empty);
+    void Establish() => observerStateStorage.GetVersioned(Arg.Any<ObserverId>()).Returns(new VersionedObserverState(ObserverState.Empty, ObserverStateRevision.Absent));
 
     async Task Because()
     {

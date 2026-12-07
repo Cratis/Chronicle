@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Projections.Generations;
+using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Generations.Bindings;
 using Cratis.Chronicle.Storage.Sinks;
 using MongoDB.Bson;
@@ -19,6 +20,25 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// </remarks>
 public static class SinkCollectionGuards
 {
+    /// <summary>Refuses a replay that would touch another read model's live or replay collections.</summary>
+    /// <param name="names">The collections this sink owns.</param>
+    /// <param name="readModel">The read model being replayed.</param>
+    /// <param name="registered">The registered definitions in the event store.</param>
+    /// <exception cref="SinkCollectionOperationRefused">A replay name overlaps another read model's collections.</exception>
+    public static void ThrowIfReplayNamesBelongToAnotherReadModel(SinkCollectionNames names, ReadModelIdentifier readModel, IEnumerable<ReadModelDefinition> registered)
+    {
+        foreach (var other in registered.Where(definition => definition.Identifier != readModel))
+        {
+            if (ReplayContainerNames.SharedName(names.Primary, other.ContainerName.Value) is { } shared)
+            {
+                throw new SinkCollectionOperationRefused(
+                    SinkCollectionOperation.Replay,
+                    shared,
+                    $"it is a collection of read model '{other.Identifier}' (container '{other.ContainerName}'), and replaying read model '{readModel}' would delete or replace its data. Give one of them another container with UpdateDefinition before replaying.");
+            }
+        }
+    }
+
     /// <summary>Refuses operations that could destroy a claimed generation.</summary>
     /// <param name="operation">The collection operation.</param>
     /// <param name="collection">The physical collection being mutated.</param>

@@ -73,7 +73,7 @@ public partial class EventSequenceStorage
             await _collection.InsertOneAsync(document).ConfigureAwait(false);
             return new EventPublicationReceipt(@event.SequenceNumber);
         }
-        catch (MongoWriteException exception) when (exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        catch (MongoWriteException exception) when (SequenceNumberCollisions.IsDefinitiveDuplicateKey(exception))
         {
             // The unique publication index may have won at a DIFFERENT sequence slot. Resolve it
             // first; a sequence-slot collision alone is not evidence of successful publication.
@@ -82,9 +82,7 @@ public partial class EventSequenceStorage
                 return receipt;
             }
 
-            // Neither a publication nor a slot collision: some other unique violation. Retrying with a
-            // new slot would loop forever, so surface it.
-            if (!await _collection.Find(Builders<Event>.Filter.Eq(_ => _.SequenceNumber, @event.SequenceNumber)).AnyAsync().ConfigureAwait(false))
+            if (!SequenceNumberCollisions.IsSequenceNumberCollision(exception))
             {
                 throw;
             }

@@ -20,4 +20,10 @@ internal static partial class UnseenObserverRemovalLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Sweeping for unseen observers failed in event store '{EventStore}'")]
     internal static partial void SweepFailed(this ILogger<UnseenObserverRemoval> logger, EventStoreName eventStore, Exception exception);
+
+    [LoggerMessage(LogLevel.Information, "Observer {ObserverId} in event store {EventStore} and namespace {Namespace} has a durable subscription that names no connected client; the observer is asked to repair it")]
+    internal static partial void StaleDurableSubscriptionFound(this ILogger<UnseenObserverRemoval> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Debug, "Observer {ObserverId} in event store {EventStore} and namespace {Namespace} could not be checked for connected clients; it is left for the next sweep")]
+    internal static partial void UnseenObserverDeferred(this ILogger<UnseenObserverRemoval> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, ObserverId observerId, Exception? exception = null);
 }

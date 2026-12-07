@@ -81,6 +81,25 @@ public partial class Database
     }
 
     /// <summary>
+    /// Prewarms the jobs schema on the runtime target before activating the jobs manager.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="namespace">The namespace.</param>
+    /// <returns>The preparation task.</returns>
+    internal async Task PrepareJobsStorage(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        if (VerifySchema)
+        {
+            return;
+        }
+
+        var identity = new DatabaseIdentity(DatabaseKind.Namespace, eventStore.Value, @namespace.Value);
+        var target = await JobsTarget(identity, KnownJobsConnectionStringAsync);
+        await using var context = new JobsDbContext(JobsOptions(identity, target));
+        await MigrateWithLock(context, target, $"jobs:{target.Schema}");
+    }
+
+    /// <summary>
     /// Prepares or verifies the read-model database and its sink cycle receipts without creating dynamic tables.
     /// </summary>
     /// <param name="identity">The namespace identity.</param>
@@ -128,16 +147,16 @@ public partial class Database
         }
     }
 
-    async Task VerifyDatabase(DbContext context, Connections.SqlTarget target)
+    async Task VerifyDatabase(DbContext context, Connections.SqlTarget target, CancellationToken cancellationToken = default)
     {
-        if (!await context.Database.GetInfrastructure().GetRequiredService<IRelationalDatabaseCreator>().ExistsAsync())
+        if (!await context.Database.GetInfrastructure().GetRequiredService<IRelationalDatabaseCreator>().ExistsAsync(cancellationToken))
         {
             throw new SchemaNotCurrent(context.Database.GetDbConnection().Database, context.GetType().Name, ["database missing"]);
         }
 
         try
         {
-            await EnsureSchema(context, target, target.ConnectionString.GetDatabaseType(), true);
+            await EnsureSchema(context, target, target.ConnectionString.GetDatabaseType(), true, cancellationToken);
         }
         catch (SchemaDoesNotExist)
         {

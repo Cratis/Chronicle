@@ -25,6 +25,7 @@ public class when_classifying_failures : Specification
     [Fact] void should_retry_postgres_cannot_connect_now() => _classifier.IsTransient(Postgres("57P03")).ShouldBeTrue();
     [Fact] void should_not_retry_postgres_unique_violation() => _classifier.IsTransient(Postgres("23505")).ShouldBeFalse();
     [Fact] void should_retry_sql_server_timeout() => SqlStorageErrorClassifier.IsTransientSqlServerNumber(-2).ShouldBeTrue();
+    [Fact] void should_retry_sql_server_pre_login_handshake_timeout() => SqlStorageErrorClassifier.IsTransientSqlServerNumber(258).ShouldBeTrue();
     [Fact] void should_retry_sql_server_deadlock() => SqlStorageErrorClassifier.IsTransientSqlServerNumber(1205).ShouldBeTrue();
     [Fact] void should_retry_sql_server_unavailable_database() => SqlStorageErrorClassifier.IsTransientSqlServerNumber(40613).ShouldBeTrue();
     [Fact] void should_retry_sql_server_throttling() => SqlStorageErrorClassifier.IsTransientSqlServerNumber(40501).ShouldBeTrue();

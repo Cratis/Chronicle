@@ -38,15 +38,19 @@ public static class StorageProviderExtensions
             builder.Configuration.GetSection(ConfigurationPath.Combine("Chronicle", "ResilientStorage")));
         builder.Services.AddResiliencePipeline(ResilientGrainStorage.ResiliencePipelineKey, static (builder, context) =>
         {
-            context.EnableReloads<ResilientStorageOptions>();
-            var options = context.GetOptions<ResilientStorageOptions>();
+            context.EnableReloads<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
+            var options = context.GetOptions<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
 
-            // The downgrade floor, observer-key ownership and namespace fence refusals are deterministic refusals or unknown outcomes; retrying cannot change them.
+            // Do not retry deterministic storage refusals or a save that might already have committed.
             options.Retry.ShouldHandle = new PredicateBuilder().Handle<Exception>(exception =>
                 exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition
+                    and not InconsistentStateException and not ObserverStateSaveOutcomeUnknown
                     and not NamespaceCommitRejected and not NamespaceCommitOutcomeUnknown and not NamespaceIncarnationRequiresReactivation
                     and not NamespaceCommitNotSupported and not NamespaceClosing and not NamespaceRecoveryRequired);
             builder.AddRetry(options.Retry);
+
+            // Admission is per attempt and does not consume its timeout.
+            builder.AddStrategy(_ => new StorageConcurrencyStrategy(context.ServiceProvider.GetRequiredService<StorageConcurrencyGate>()));
             builder.AddTimeout(options.Timeout);
 
             var telemetryOptions = new TelemetryOptions(context.GetOptions<TelemetryOptions>())
@@ -105,5 +109,8 @@ public static class StorageProviderExtensions
     static IGrainStorage CreateResilientStorageFor<TStorage>(IServiceProvider serviceProvider, object? context)
 #pragma warning restore CA1859
         where TStorage : class, IGrainStorage
-        => new ResilientGrainStorage(serviceProvider.GetRequiredService<TStorage>(), serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>(), serviceProvider.GetRequiredService<StorageConcurrencyGate>());
+        => new ResilientGrainStorage(
+            serviceProvider.GetRequiredService<TStorage>(),
+            serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>(),
+            serviceProvider.GetRequiredService<StorageConcurrencyGate>());
 }

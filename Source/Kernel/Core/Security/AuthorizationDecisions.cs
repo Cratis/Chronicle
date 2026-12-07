@@ -27,7 +27,6 @@ public class AuthorizationDecisions(
     IHttpContextAccessor? httpContextAccessor = null) : IAuthorizationDecisions
 {
     static readonly HashSet<string> _internalClientClaims = ["name"];
-    static readonly HashSet<string> _externalClientClaims = ["client_id", "azp"];
     static StoreDecisionInputs? _fallbackInputs;
 
     /// <summary>Gets immutable inputs for the current snapshot.</summary>
@@ -89,6 +88,12 @@ public class AuthorizationDecisions(
         claimTypes.Contains(claim.Type) && !string.IsNullOrEmpty(claim.Value) &&
         configured.Any(_ => string.Equals(_, claim.Value, StringComparison.Ordinal));
 
+    static bool IsExternalAdministrator(PrincipalKey holder, ClaimsPrincipal principal, Authentication authentication) =>
+        holder.Issuer != PrincipalKey.LocalIssuer && ExternalAdministratorClaims.Grants(principal, authentication.ExternalAdministratorClaim);
+
+    static Task<AuthorizationDecision> AllowAsExternalAdministrator(Capability capability, AuthorizationScope scope) =>
+        Task.FromResult(AuthorizationDecision.Allow(AuthorizationReason.Granted, capability, scope) with { ByExternalAdministrator = true });
+
     static bool CanAccessUnenrolledStore(ClaimsPrincipal principal, Authentication authentication) =>
         PrincipalKey.IsLocalUser(principal, authentication) || IsTrustedProxyUser(principal, authentication);
 
@@ -114,7 +119,10 @@ public class AuthorizationDecisions(
     /// <remarks>
     /// Decided from the already-validated claims and the configuration alone: no I/O and no cached result. A principal that carries
     /// a user marker is never an application. With the internal authority the client id is the name claim Chronicle itself minted
-    /// into the token; with an external authority it is the client id or authorized-party claim of that authority's token.
+    /// into the token, and an identity validated by an external authority never counts for it. With an external authority the
+    /// client id is the client id or authorized-party claim, and it counts only
+    /// on an identity validated by that authority that also carries <c language="text">Authentication:ExternalApplicationClaim</c>.
+    /// Without that setting the lists grant nothing with an external authority.
     /// </remarks>
     /// <param name="principal">The authenticated caller.</param>
     /// <param name="configured">The client ids of the configured applications.</param>
@@ -132,8 +140,10 @@ public class AuthorizationDecisions(
             return false;
         }
 
-        var claimTypes = options.Value.Authentication.UseInternalAuthority ? _internalClientClaims : _externalClientClaims;
-        return principal.Claims.Any(claim => IsConfiguredClientClaim(claim, claimTypes, configured));
+        var authentication = options.Value.Authentication;
+        return authentication.UseInternalAuthority
+            ? principal.Identities.Where(_ => !ExternalAuthority.Validated(_)).SelectMany(_ => _.Claims).Any(claim => IsConfiguredClientClaim(claim, _internalClientClaims, configured))
+            : ExternalApplicationClaims.IsApplication(principal, authentication.ExternalApplicationClaim, configured);
     }
 
     void LogFailure(Exception exception, Capability? capability) => logger.AuthorizationDecisionFailed(exception, capability?.Value ?? string.Empty);
@@ -152,7 +162,8 @@ public class AuthorizationDecisions(
                 : DecideAdministrator(principal, capability, scope, services);
         }
         if (authentication.EnforceStoreEntitlements && cache?.IsFresh is not true) return Deny(AuthorizationReason.Failed, capability, scope);
-        if (HasGrant(holder, principal, capability, scope)) return Allow(AuthorizationReason.Granted, capability, scope);
+        if (HasCachedGrant(holder, capability, scope)) return Allow(AuthorizationReason.Granted, capability, scope);
+        if (IsExternalAdministrator(holder, principal, authentication)) return AllowAsExternalAdministrator(capability, scope);
         if (!IsOrdinaryCapability(capability)) return DecideAdministrator(principal, capability, scope, services);
         return CanAccessUnenrolledStore(principal, authentication)
             ? Allow(AuthorizationReason.NotEnrolled, capability, scope)
@@ -165,12 +176,6 @@ public class AuthorizationDecisions(
         if (snapshot is null || !cache!.IsFresh) return false;
         if (!snapshot.Allows(holder, scope.EventStore!, scope.Namespace, WellKnownCapabilities.AccessOf(capability))) return false;
         return ReferenceEquals(snapshot, cache.Snapshot) && cache.IsFresh;
-    }
-
-    bool HasGrant(PrincipalKey holder, ClaimsPrincipal principal, Capability capability, AuthorizationScope scope)
-    {
-        if (HasCachedGrant(holder, capability, scope)) return true;
-        return holder.Issuer != PrincipalKey.LocalIssuer && ExternalAdministratorClaims.Grants(principal, options.Value.Authentication.ExternalAdministratorClaim);
     }
 
     async Task<AuthorizationDecision> DecideAdministrator(ClaimsPrincipal principal, Capability capability, AuthorizationScope scope, IServiceProvider? services)

@@ -13,7 +13,9 @@ public partial class EventSequence
 {
     async Task StoreKeyedBatch(List<KeyedAppend> requests, List<EventToAppendToStorage> batch, List<ConstraintValidationContext> contexts, CorrelationId correlationId, ConcurrencyScopes scopes)
     {
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var retriedNonCommit = false;
+        var collisions = 0;
         while (batch.Count > 0)
         {
             var remainingScopes = RemainingScopes(requests, scopes);
@@ -50,6 +52,11 @@ public partial class EventSequence
             if (failure.IsT0)
             {
                 HandleAppendedDuplicateEventForMany(batch, failure.AsT0.NextAvailableSequenceNumber);
+                if (SequenceNumberCollisionsExhausted(++collisions))
+                {
+                    FinishAbsentKeys(requests, AppendResult.Failed(correlationId, [AppendError.SequenceNumberCollisionsPersisted]).ReportingConcurrencyCheck(concurrencyChecked));
+                    return;
+                }
                 if (await ValidateAppendManyRetry(correlationId) is { } violation)
                 {
                     await SettleConcurrencyFailure(requests, correlationId, violation.ConcurrencyViolations, concurrencyChecked);

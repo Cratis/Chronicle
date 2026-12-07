@@ -29,7 +29,7 @@ public class when_reading_state_for_two_observers_without_stored_state : given.t
         _reactorState = new GrainState<ObserverState> { State = new() };
         _projectionState = new GrainState<ObserverState> { State = new() };
 
-        observerStateStorage.Get(Arg.Any<ObserverId>()).Returns(Task.FromResult(ObserverState.Empty));
+        observerStateStorage.GetVersioned(Arg.Any<ObserverId>()).Returns(new VersionedObserverState(ObserverState.Empty, ObserverStateRevision.Absent));
     }
 
     async Task Because()

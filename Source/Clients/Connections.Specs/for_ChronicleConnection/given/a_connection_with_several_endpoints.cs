@@ -41,6 +41,7 @@ public class a_connection_with_several_endpoints : Specification
     protected int _disconnectedCalls;
     protected int _keepAlivesAnswered;
     protected Action _onChannelCreated = static () => { };
+    protected Func<Task> _keepAliveAnswer = static () => Task.CompletedTask;
     readonly Channel<TaskCompletionSource> _watchdogDelays = Channel.CreateUnbounded<TaskCompletionSource>();
     readonly object _changeGate = new();
     readonly object _handlersGate = new();
@@ -50,8 +51,10 @@ public class a_connection_with_several_endpoints : Specification
     protected virtual ChronicleConnectionString ConnectionString => ChronicleConnectionString.Default;
     protected virtual IReadOnlyList<ChronicleServerAddress> Servers => [_a, _b];
     protected virtual bool WatchdogTicksQuickly => false;
+    protected virtual bool RotateIdOnDisconnect => false;
     protected virtual bool SkipCompatibilityCheck => true;
     protected virtual bool SkipKeepAlive => false;
+    protected virtual ITokenProvider? TokenProvider => null;
     protected virtual TimeSpan ConnectedHandlersTimeout => TimeSpan.FromMinutes(5);
 
     void Establish()
@@ -91,6 +94,10 @@ public class a_connection_with_several_endpoints : Specification
         {
             _isConnected = false;
             _disconnectedCalls++;
+            if (RotateIdOnDisconnect)
+            {
+                _lifecycle.ConnectionId.Returns(ConnectionId.New());
+            }
             SignalChange();
             return Task.CompletedTask;
         });
@@ -153,6 +160,7 @@ public class a_connection_with_several_endpoints : Specification
             _cancellation.Token,
             _logger,
             skipTlsValidation: true,
+            tokenProvider: TokenProvider,
             skipCompatibilityCheck: SkipCompatibilityCheck,
             skipKeepAlive: SkipKeepAlive,
             serverAddressResolver: resolver,
@@ -183,7 +191,8 @@ public class a_connection_with_several_endpoints : Specification
                     .Returns(_ =>
                     {
                         Interlocked.Increment(ref _keepAlivesAnswered);
-                        return Task.CompletedTask;
+                        SignalChange();
+                        return _keepAliveAnswer();
                     });
                 service.Connect(Arg.Any<ConnectRequest>(), Arg.Any<ProtoBuf.Grpc.CallContext>())
                     .Returns(_ =>

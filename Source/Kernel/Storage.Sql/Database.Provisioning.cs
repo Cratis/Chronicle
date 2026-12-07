@@ -21,16 +21,16 @@ namespace Cratis.Chronicle.Storage.Sql;
 /// </content>
 public partial class Database
 {
-    static async Task Execute(System.Data.Common.DbConnection connection, string sql)
+    static async Task Execute(System.Data.Common.DbConnection connection, string sql, CancellationToken cancellationToken = default)
     {
         await using var command = connection.CreateCommand();
 #pragma warning disable CA2100 // The only interpolated value is the configured schema name, quoted as an identifier.
         command.CommandText = sql;
 #pragma warning restore CA2100
-        await command.ExecuteNonQueryAsync();
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    static async Task<long> Scalar(System.Data.Common.DbConnection connection, string sql, string schema)
+    static async Task<long> Scalar(System.Data.Common.DbConnection connection, string sql, string schema, CancellationToken cancellationToken = default)
     {
         await using var command = connection.CreateCommand();
 #pragma warning disable CA2100 // Constant SQL; the schema is a parameter.
@@ -40,7 +40,7 @@ public partial class Database
         parameter.ParameterName = "schema";
         parameter.Value = schema;
         command.Parameters.Add(parameter);
-        return Convert.ToInt64(await command.ExecuteScalarAsync());
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
     }
 
     Task EnsureMigratedOnce(string key, SqlTarget target, DbContext context) => MigrateWithLock(context, target, key);
@@ -64,9 +64,10 @@ public partial class Database
     /// <param name="context">The <see cref="DbContext"/> to migrate.</param>
     /// <param name="target">The <see cref="SqlTarget"/> the context connects to.</param>
     /// <param name="key">The migration cache key for this context.</param>
+    /// <param name="cancellationToken">Cancels provisioning, lock waits, migration, or verification.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="DatabaseMigrationIncomplete">A duplicate object left migrations pending.</exception>
-    async Task MigrateWithLock(DbContext context, SqlTarget target, string key)
+    async Task MigrateWithLock(DbContext context, SqlTarget target, string key, CancellationToken cancellationToken = default)
     {
         // For SQLite the file is created automatically when EF Core opens a connection
         // to a non-existent path. PostgreSQL and SQL Server require the database to
@@ -84,19 +85,19 @@ public partial class Database
             }
 
             // The release-ordered migrator verifies instead of migrating; only a passing check is cached.
-            await EnsureDatabaseExists(context, target);
-            await context.Database.MigrateAsync();
+            await EnsureDatabaseExists(context, target, cancellationToken);
+            await context.Database.MigrateAsync(cancellationToken);
             _migratedKeys[cacheKey] = migrationLock.Generation;
             return;
         }
 
-        await EnsureDatabaseExists(context, target);
+        await EnsureDatabaseExists(context, target, cancellationToken);
         if (_migratedKeys.TryGetValue(cacheKey, out var generation) && generation == migrationLock.Generation)
         {
             return;
         }
 
-        await migrationLock.Semaphore.WaitAsync();
+        await migrationLock.Semaphore.WaitAsync(cancellationToken);
         try
         {
             RefreshMigrationCaches(migrationLock);
@@ -109,11 +110,11 @@ public partial class Database
             {
                 // EF Core takes its own migrations lock in the database as well; this one also covers the history
                 // table it creates before taking that lock, and keeps all of Chronicle's schema changes in one queue.
-                await DatabaseSchemaLock.Run(context, () => context.Database.MigrateAsync(), Telemetry);
+                await DatabaseSchemaLock.RunAfterProvisioning(context, () => context.Database.MigrateAsync(cancellationToken), Telemetry, cancellationToken);
             }
             catch (Exception ex) when (IsAlreadyExistsException(ex))
             {
-                var pending = (await context.Database.GetPendingMigrationsAsync()).FirstOrDefault();
+                var pending = (await context.Database.GetPendingMigrationsAsync(cancellationToken)).FirstOrDefault();
                 if (pending is not null)
                 {
                     throw new DatabaseMigrationIncomplete(context.Database.GetDbConnection().Database, pending, ex);
@@ -122,7 +123,7 @@ public partial class Database
                 // Only a complete migration history proves the concurrent migration succeeded.
             }
 
-            await ReportIdentifiersAwaitingReview(context, target);
+            await ReportIdentifiersAwaitingReview(context, target, cancellationToken);
             _migratedKeys[cacheKey] = migrationLock.Generation;
         }
         finally
@@ -136,13 +137,15 @@ public partial class Database
     /// </summary>
     /// <param name="context">The <see cref="DbContext"/>.</param>
     /// <param name="target">The <see cref="SqlTarget"/> it connects to.</param>
+    /// <param name="cancellationToken">Cancels database and schema provisioning or verification.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="DatabaseDoesNotExist">The database is missing and storage may not create it.</exception>
-    async Task EnsureDatabaseExists(DbContext context, SqlTarget target)
+    async Task EnsureDatabaseExists(DbContext context, SqlTarget target, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (VerifySchema)
         {
-            await VerifyDatabase(context, target);
+            await VerifyDatabase(context, target, cancellationToken);
             return;
         }
 
@@ -160,17 +163,17 @@ public partial class Database
         // ResetKernelState window on integration test boundaries.
         if (!_ensuredDatabaseKeys.ContainsKey(connectionString))
         {
-            await CreateDatabaseIfMissing(context, target, databaseType);
+            await CreateDatabaseIfMissing(context, target, databaseType, cancellationToken);
         }
 
-        await EnsureSchema(context, target, databaseType);
+        await EnsureSchema(context, target, databaseType, cancellationToken: cancellationToken);
     }
 
-    async Task CreateDatabaseIfMissing(DbContext context, SqlTarget target, DatabaseType databaseType)
+    async Task CreateDatabaseIfMissing(DbContext context, SqlTarget target, DatabaseType databaseType, CancellationToken cancellationToken = default)
     {
         var connectionString = target.ConnectionString;
         var migrationLock = DatabaseMigrationLock.For(connectionString).Semaphore;
-        await migrationLock.WaitAsync();
+        await migrationLock.WaitAsync(cancellationToken);
         try
         {
             if (_ensuredDatabaseKeys.ContainsKey(connectionString))
@@ -185,11 +188,12 @@ public partial class Database
                 await SqlServerDatabaseCreation.RunWithLock(
                     connectionString,
                     _resolution.PrepareRawConnection,
-                    holdsLock => CreateDatabase(context, target, databaseType, holdsLock));
+                    holdsLock => CreateDatabase(context, target, databaseType, holdsLock, cancellationToken),
+                    cancellationToken);
             }
             else
             {
-                await CreateDatabase(context, target, databaseType, false);
+                await CreateDatabase(context, target, databaseType, false, cancellationToken);
             }
 
             _ensuredDatabaseKeys.TryAdd(connectionString, true);
@@ -200,15 +204,15 @@ public partial class Database
         }
     }
 
-    async Task CreateDatabase(DbContext context, SqlTarget target, DatabaseType databaseType, bool holdsLock)
+    async Task CreateDatabase(DbContext context, SqlTarget target, DatabaseType databaseType, bool holdsLock, CancellationToken cancellationToken)
     {
         var creator = context.Database.GetInfrastructure().GetRequiredService<IRelationalDatabaseCreator>();
-        if (await creator.ExistsAsync())
+        if (await creator.ExistsAsync(cancellationToken))
         {
             if (databaseType == DatabaseType.SqlServer && holdsLock)
             {
                 // Never evict sessions from an existing database, even if a prior start left it apparently empty.
-                await SqlServerReadCommittedSnapshot.WarnIfOff(target.ConnectionString, _resolution.PrepareRawConnection, _readCommittedSnapshotLogger.Value);
+                await SqlServerReadCommittedSnapshot.WarnIfOff(target.ConnectionString, _resolution.PrepareRawConnection, _readCommittedSnapshotLogger.Value, cancellationToken);
             }
         }
         else
@@ -220,25 +224,25 @@ public partial class Database
 
             if (databaseType == DatabaseType.SqlServer)
             {
-                if (await UsesHandWrittenCreation(target, context.Database.GetDbConnection().Database))
+                if (await UsesHandWrittenCreation(target, context.Database.GetDbConnection().Database, cancellationToken))
                 {
                     // Used for long names, where SQL Server's default logical log filename (name + _log) would exceed the
                     // sysname limit, and wherever EF would enable read-committed snapshot without bounding the wait for
                     // sessions holding the new database. Azure SQL Database has the setting on, so EF keeps its readiness retry there.
-                    await SqlServerDatabaseCreation.Create(target.ConnectionString, _readCommittedSnapshotLogger.Value, _resolution.PrepareRawConnection);
+                    await SqlServerDatabaseCreation.Create(target.ConnectionString, _readCommittedSnapshotLogger.Value, _resolution.PrepareRawConnection, cancellationToken);
                 }
                 else
                 {
                     // Retain EF's Azure readiness retry and the master-unavailable fallback. Do not catch duplicates
                     // around EF's combined operation: the fallback may include ALTER, whose failures must escape.
-                    await creator.CreateAsync();
+                    await creator.CreateAsync(cancellationToken);
                 }
             }
             else
             {
                 try
                 {
-                    await creator.CreateAsync();
+                    await creator.CreateAsync(cancellationToken);
                 }
                 catch (Exception ex) when (IsAlreadyExistsException(ex))
                 {
@@ -256,7 +260,7 @@ public partial class Database
         }
     }
 
-    async Task<bool> UsesHandWrittenCreation(SqlTarget target, string database)
+    async Task<bool> UsesHandWrittenCreation(SqlTarget target, string database, CancellationToken cancellationToken)
     {
         if (database.Length > 124)
         {
@@ -268,10 +272,10 @@ public partial class Database
         try
         {
             await _resolution.PrepareRawConnection(connection);
-            await connection.OpenAsync();
+            await SqlConnectionOpenRetry.Open(connection, cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT CONVERT(int, SERVERPROPERTY('EngineEdition'))";
-            return Convert.ToInt32(await command.ExecuteScalarAsync()) != SqlServerReadCommittedSnapshot.AzureSqlDatabaseEdition;
+            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != SqlServerReadCommittedSnapshot.AzureSqlDatabaseEdition;
         }
         catch (SqlException)
         {
@@ -287,10 +291,11 @@ public partial class Database
     /// <param name="target">The <see cref="SqlTarget"/> it connects to.</param>
     /// <param name="databaseType">The <see cref="DatabaseType"/>.</param>
     /// <param name="verify">Whether schema creation must be refused.</param>
+    /// <param name="cancellationToken">Cancels opening the connection or ensuring the schema.</param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="SchemaDoesNotExist">The schema is missing and storage may not create it.</exception>
     /// <exception cref="DefaultSchemaMismatch">The SQL Server user does not have the schema as its default schema.</exception>
-    async Task EnsureSchema(DbContext context, SqlTarget target, DatabaseType databaseType, bool verify = false)
+    async Task EnsureSchema(DbContext context, SqlTarget target, DatabaseType databaseType, bool verify = false, CancellationToken cancellationToken = default)
     {
         var key = $"{target.ConnectionString}|{target.Schema}";
         if (string.IsNullOrEmpty(target.Schema) || _ensuredSchemaKeys.ContainsKey(key))
@@ -300,16 +305,16 @@ public partial class Database
 
         var database = context.Database.GetDbConnection().Database;
         var connection = context.Database.GetDbConnection();
-        await context.Database.OpenConnectionAsync();
+        await SqlConnectionOpenRetry.Open(context.Database, cancellationToken: cancellationToken);
         try
         {
             if (databaseType == DatabaseType.PostgreSql)
             {
-                await EnsurePostgreSqlSchema(connection, database, target.Schema, verify);
+                await EnsurePostgreSqlSchema(connection, database, target.Schema, verify, cancellationToken);
             }
             else
             {
-                await EnsureSqlServerSchema(connection, database, target.Schema, verify);
+                await EnsureSqlServerSchema(connection, database, target.Schema, verify, cancellationToken);
             }
         }
         finally
@@ -320,13 +325,13 @@ public partial class Database
         _ensuredSchemaKeys.TryAdd(key, true);
     }
 
-    async Task EnsurePostgreSqlSchema(System.Data.Common.DbConnection connection, string database, string schema, bool verify)
+    async Task EnsurePostgreSqlSchema(System.Data.Common.DbConnection connection, string database, string schema, bool verify, CancellationToken cancellationToken = default)
     {
         if (CanCreateSchema && !verify)
         {
             try
             {
-                await Execute(connection, $"CREATE SCHEMA IF NOT EXISTS \"{schema.Replace("\"", "\"\"", StringComparison.Ordinal)}\"");
+                await Execute(connection, $"CREATE SCHEMA IF NOT EXISTS \"{schema.Replace("\"", "\"\"", StringComparison.Ordinal)}\"", cancellationToken);
             }
             catch (Exception ex) when (IsAlreadyExistsException(ex))
             {
@@ -336,15 +341,15 @@ public partial class Database
             return;
         }
 
-        if (await Scalar(connection, "SELECT COUNT(*) FROM pg_namespace WHERE nspname = @schema", schema) == 0)
+        if (await Scalar(connection, "SELECT COUNT(*) FROM pg_namespace WHERE nspname = @schema", schema, cancellationToken) == 0)
         {
             throw new SchemaDoesNotExist(database, schema);
         }
     }
 
-    async Task EnsureSqlServerSchema(System.Data.Common.DbConnection connection, string database, string schema, bool verify)
+    async Task EnsureSqlServerSchema(System.Data.Common.DbConnection connection, string database, string schema, bool verify, CancellationToken cancellationToken = default)
     {
-        if (await Scalar(connection, "SELECT COUNT(*) FROM sys.schemas WHERE name = @schema", schema) == 0)
+        if (await Scalar(connection, "SELECT COUNT(*) FROM sys.schemas WHERE name = @schema", schema, cancellationToken) == 0)
         {
             if (!CanCreateSchema || verify)
             {
@@ -353,7 +358,7 @@ public partial class Database
 
             try
             {
-                await Execute(connection, $"CREATE SCHEMA [{schema.Replace("]", "]]", StringComparison.Ordinal)}]");
+                await Execute(connection, $"CREATE SCHEMA [{schema.Replace("]", "]]", StringComparison.Ordinal)}]", cancellationToken);
             }
             catch (Exception ex) when (IsAlreadyExistsException(ex))
             {
@@ -363,7 +368,7 @@ public partial class Database
 
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT SCHEMA_NAME()";
-        var actual = Convert.ToString(await command.ExecuteScalarAsync()) ?? string.Empty;
+        var actual = Convert.ToString(await command.ExecuteScalarAsync(cancellationToken)) ?? string.Empty;
         if (!string.Equals(actual, schema, StringComparison.OrdinalIgnoreCase))
         {
             throw new DefaultSchemaMismatch(database, schema, actual);

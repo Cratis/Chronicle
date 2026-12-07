@@ -50,7 +50,7 @@ public class when_checking_the_downgrade_floor(ReplicaSetMongoDBFixture fixture)
     {
         var collection = _client.GetDatabase(_databaseName).GetCollection<BsonDocument>(WellKnownCollectionNames.Observers);
         await collection.InsertOneAsync(new BsonDocument { ["_id"] = "legacy" });
-        (await OpenObservers().Save(new() { Identifier = "legacy", LastHandledEventSequenceNumber = 42 }, Concepts.EventSequences.EventSequenceId.Inbox)).ShouldBeTrue();
+        (await OpenObservers().Save(new() { Identifier = "legacy", LastHandledEventSequenceNumber = 42 }, Concepts.EventSequences.EventSequenceId.Inbox, ObserverStateRevision.Unversioned)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         var stored = await OpenObservers().Get("legacy");
         stored.Owner.ShouldEqual(Concepts.EventSequences.EventSequenceId.Inbox);
         stored.LastHandledEventSequenceNumber.ShouldEqual((Concepts.Events.EventSequenceNumber)42);

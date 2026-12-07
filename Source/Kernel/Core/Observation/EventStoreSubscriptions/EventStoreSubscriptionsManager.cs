@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans.BroadcastChannel;
 using Orleans.Providers;
@@ -22,7 +23,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// <param name="durableRecords">The <see cref="IDurableSubscriptionRecords"/> the health check reads instead of asking observers; without them every check asks the observer.</param>
 [ImplicitChannelSubscription]
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.EventStoreSubscriptionsManager)]
-public class EventStoreSubscriptionsManager(
+public partial class EventStoreSubscriptionsManager(
     ILocalSiloDetails localSiloDetails,
     ILogger<EventStoreSubscriptionsManager> logger,
     IStorage storage,
@@ -55,40 +56,16 @@ public class EventStoreSubscriptionsManager(
     /// <inheritdoc/>
     public async Task Add(EventStoreSubscriptionDefinition definition)
     {
-        var subscriptions = State.Subscriptions.ToList();
-        subscriptions.RemoveAll(s => s.Identifier == definition.Identifier);
-        subscriptions.Add(definition);
-        State.Subscriptions = subscriptions;
-        await WriteStateAsync();
-
-        await ScheduleSubscriptionReminder(definition.Identifier);
-
-        // The state is written first, so a concurrent reminder already filters by the new restriction.
-        // Sweep even on the first Add to revoke legacy observers; reminders retry only failed revocations.
-        var targetNamespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-        await RevokeUnobserved(definition, targetNamespaces);
+        // A committed registration supersedes every pending reservation of the subscription.
+        _reservations.Remove(definition.Identifier);
+        await Apply(definition);
     }
 
     /// <inheritdoc/>
-    public async Task Remove(EventStoreSubscriptionId subscriptionId)
+    public Task Remove(EventStoreSubscriptionId subscriptionId)
     {
-        var definition = State.Subscriptions.FirstOrDefault(s => s.Identifier == subscriptionId);
-        if (definition is null)
-        {
-            return;
-        }
-
-        var subscriptions = State.Subscriptions.ToList();
-        subscriptions.RemoveAll(s => s.Identifier == subscriptionId);
-        State.Subscriptions = subscriptions;
-        await WriteStateAsync();
-
-        await RemoveReminder(GetSubscriptionReminderName(subscriptionId));
-
-        var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-        await Unsubscribe(namespaces, definition);
-        await RevokeUnobserved(definition, namespaces);
-        _pendingRevocations.Remove(subscriptionId);
+        _reservations.Remove(subscriptionId);
+        return RemoveDefinition(subscriptionId);
     }
 
     /// <inheritdoc/>
@@ -245,6 +222,43 @@ public class EventStoreSubscriptionsManager(
         return true;
     }
 
+    async Task Apply(EventStoreSubscriptionDefinition definition)
+    {
+        var subscriptions = State.Subscriptions.ToList();
+        subscriptions.RemoveAll(s => s.Identifier == definition.Identifier);
+        subscriptions.Add(definition);
+        State.Subscriptions = subscriptions;
+        await WriteStateAsync();
+
+        await ScheduleSubscriptionReminder(definition.Identifier);
+
+        // The state is written first, so a concurrent reminder already filters by the new restriction.
+        // Sweep even on the first Add to revoke legacy observers; reminders retry only failed revocations.
+        var targetNamespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
+        await RevokeUnobserved(definition, targetNamespaces);
+    }
+
+    async Task RemoveDefinition(EventStoreSubscriptionId subscriptionId)
+    {
+        var definition = State.Subscriptions.FirstOrDefault(s => s.Identifier == subscriptionId);
+        if (definition is null)
+        {
+            return;
+        }
+
+        var subscriptions = State.Subscriptions.ToList();
+        subscriptions.RemoveAll(s => s.Identifier == subscriptionId);
+        State.Subscriptions = subscriptions;
+        await WriteStateAsync();
+
+        await RemoveReminder(GetSubscriptionReminderName(subscriptionId));
+
+        var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
+        await Unsubscribe(namespaces, definition);
+        await RevokeUnobserved(definition, namespaces);
+        _pendingRevocations.Remove(subscriptionId);
+    }
+
     async Task<bool> HasCurrentEventTypesWithoutFailing(EventStoreSubscriptionDefinition definition)
     {
         try
@@ -301,8 +315,7 @@ public class EventStoreSubscriptionsManager(
         // subscribe to each other would otherwise wait for one another.
         _ = NotifyTargetsOfSourceNamespace(_targetEventStoreName);
 
-        var tasks = State.Subscriptions.ToList().Select(definition => SubscribeIfNotSubscribed(definition, added.Namespace));
-        await Task.WhenAll(tasks);
+        await NamespaceSubscriptionSetup.Run(State.Subscriptions, ServiceProvider.GetService<ISubscriptionAdmission>(), definition => SubscribeIfNotSubscribed(definition, added.Namespace));
     }
 
     async Task EnsureSubscriptionOnActivation(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)

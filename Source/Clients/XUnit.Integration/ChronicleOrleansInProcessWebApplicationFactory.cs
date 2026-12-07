@@ -192,6 +192,8 @@ public class ChronicleOrleansInProcessWebApplicationFactory<TStartup>(
 
                 silo.ConfigureServices(services =>
                 {
+                    services.AddSingleton(KernelCore::Cratis.Chronicle.DevelopmentTools.ObserverDevelopmentResetPermission.Granted);
+
                     // The ChronicleServerStartupTask deadlocks during test silo startup because
                     // PatchManager grain activation hangs while other test infrastructure is
                     // initializing concurrently. Tests handle their own setup via the fixture.

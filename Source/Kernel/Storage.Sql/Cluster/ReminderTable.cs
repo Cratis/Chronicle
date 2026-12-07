@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,6 +13,9 @@ namespace Cratis.Chronicle.Storage.Sql.Cluster;
 /// <remarks>
 /// Uses the migration-aware cluster scope so reminder access during re-bootstrap recreates the schema
 /// after a development reset, just like the other cluster storage operations.
+/// Reads retry transient connection failures within a bounded deadline: Orleans' reminder service waits a full
+/// refresh period (five minutes by default) after a failed initial load, which would leave a starting silo not ready
+/// long after a short storage outage has ended. Writes are not retried, because they are conditional on an ETag.
 /// </remarks>
 /// <param name="database">The <see cref="IDatabase"/> to use for storage operations.</param>
 public class ReminderTable(IDatabase database) : IReminderTable
@@ -21,44 +25,59 @@ public class ReminderTable(IDatabase database) : IReminderTable
     /// Reminders written by earlier versions were stored under a hash that is randomized per process, which range
     /// reads can never match. Store them under the stable hash before the reminder service starts reading ranges.
     /// </remarks>
-    public async Task StartAsync(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        await using var scope = await database.Cluster();
-        var dbContext = scope.DbContext;
-        var reminders = await dbContext.Reminders.ToListAsync(cancellationToken);
-        var remindersWithStaleHash = reminders
-            .Select(reminder => (Reminder: reminder, GrainHash: ReminderEntryConverters.GetGrainHash(GrainId.Parse(reminder.GrainId))))
-            .Where(_ => _.Reminder.GrainHash != _.GrainHash);
+    public Task StartAsync(CancellationToken cancellationToken = default) =>
+        SqlConnectionOpenRetry.Read(
+            async token =>
+            {
+                token.ThrowIfCancellationRequested();
+                await using var scope = await Cluster(token);
+                var dbContext = scope.DbContext;
+                var reminders = await dbContext.Reminders.ToListAsync(token);
+                var remindersWithStaleHash = reminders
+                    .Select(reminder => (Reminder: reminder, GrainHash: ReminderEntryConverters.GetGrainHash(GrainId.Parse(reminder.GrainId))))
+                    .Where(_ => _.Reminder.GrainHash != _.GrainHash);
 
-        foreach (var (reminder, grainHash) in remindersWithStaleHash)
-        {
-            reminder.GrainHash = grainHash;
-        }
+                foreach (var (reminder, grainHash) in remindersWithStaleHash)
+                {
+                    reminder.GrainHash = grainHash;
+                }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    /// <inheritdoc/>
-    public async Task<ReminderEntry?> ReadRow(GrainId grainId, string reminderName)
-    {
-        await using var scope = await database.Cluster();
-        var dbContext = scope.DbContext;
-        var reminder = await FindReminder(dbContext, grainId, reminderName);
-        return reminder?.ToOrleans();
-    }
+                // Recomputing the stable hash is idempotent, so an attempt that failed after saving is safe to repeat.
+                return await dbContext.SaveChangesAsync(token);
+            },
+            cancellationToken: cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<ReminderTableData> ReadRows(GrainId grainId)
-    {
-        await using var scope = await database.Cluster();
-        var dbContext = scope.DbContext;
-        var reminders = await dbContext.Reminders
-            .WhereExact(dbContext, r => r.GrainId, grainId.ToString())
-            .ToListAsync();
+    public Task<ReminderEntry?> ReadRow(GrainId grainId, string reminderName) => ReadRow(grainId, reminderName, CancellationToken.None);
 
-        return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
-    }
+    /// <inheritdoc/>
+    public Task<ReminderEntry?> ReadRow(GrainId grainId, string reminderName, CancellationToken cancellationToken) =>
+        SqlConnectionOpenRetry.Read(
+            async token =>
+            {
+                await using var scope = await Cluster(token);
+                var reminder = await FindReminder(scope.DbContext, grainId, reminderName, token);
+                return reminder?.ToOrleans();
+            },
+            cancellationToken: cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<ReminderTableData> ReadRows(GrainId grainId) => ReadRows(grainId, CancellationToken.None);
+
+    /// <inheritdoc/>
+    public Task<ReminderTableData> ReadRows(GrainId grainId, CancellationToken cancellationToken) =>
+        SqlConnectionOpenRetry.Read(
+            async token =>
+            {
+                await using var scope = await Cluster(token);
+                var dbContext = scope.DbContext;
+                var reminders = await dbContext.Reminders
+                    .WhereExact(dbContext, r => r.GrainId, grainId.ToString())
+                    .ToListAsync(token);
+
+                return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
+            },
+            cancellationToken: cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -66,17 +85,23 @@ public class ReminderTable(IDatabase database) : IReminderTable
     /// <paramref name="begin"/> is greater than or equal to <paramref name="end"/> the range wraps around the ring,
     /// so a range where both are equal covers every reminder.
     /// </remarks>
-    public async Task<ReminderTableData> ReadRows(uint begin, uint end)
-    {
-        await using var scope = await database.Cluster();
-        var dbContext = scope.DbContext;
-        var query = begin < end
-            ? dbContext.Reminders.Where(r => r.GrainHash > begin && r.GrainHash <= end)
-            : dbContext.Reminders.Where(r => r.GrainHash > begin || r.GrainHash <= end);
-        var reminders = await query.ToListAsync();
+    public Task<ReminderTableData> ReadRows(uint begin, uint end) => ReadRows(begin, end, CancellationToken.None);
 
-        return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
-    }
+    /// <inheritdoc/>
+    public Task<ReminderTableData> ReadRows(uint begin, uint end, CancellationToken cancellationToken) =>
+        SqlConnectionOpenRetry.Read(
+            async token =>
+            {
+                await using var scope = await Cluster(token);
+                var dbContext = scope.DbContext;
+                var query = begin < end
+                    ? dbContext.Reminders.Where(r => r.GrainHash > begin && r.GrainHash <= end)
+                    : dbContext.Reminders.Where(r => r.GrainHash > begin || r.GrainHash <= end);
+                var reminders = await query.ToListAsync(token);
+
+                return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
+            },
+            cancellationToken: cancellationToken);
 
     /// <inheritdoc/>
     public async Task<bool> RemoveRow(GrainId grainId, string reminderName, string eTag)
@@ -123,14 +148,14 @@ public class ReminderTable(IDatabase database) : IReminderTable
         return entity.ETag;
     }
 
-    static async Task<Reminder?> FindReminder(ClusterDbContext dbContext, GrainId grainId, string reminderName)
+    static async Task<Reminder?> FindReminder(ClusterDbContext dbContext, GrainId grainId, string reminderName, CancellationToken cancellationToken = default)
     {
         var key = ReminderEntryConverters.GetRowKey(grainId, reminderName);
-        var reminder = await dbContext.Reminders.FindAsync(key);
+        var reminder = await dbContext.Reminders.FindAsync([key], cancellationToken);
         var legacyKey = ReminderEntryConverters.GetLegacyRowKey(grainId, reminderName);
         if (reminder is null && key != legacyKey)
         {
-            reminder = await dbContext.Reminders.FindAsync(legacyKey);
+            reminder = await dbContext.Reminders.FindAsync([legacyKey], cancellationToken);
             if (reminder is not null && (reminder.GrainId != grainId.ToString() || reminder.ReminderName != reminderName))
             {
                 // The old delimiter-based key can belong to a different pair. Never adopt that row.
@@ -139,5 +164,19 @@ public class ReminderTable(IDatabase database) : IReminderTable
         }
 
         return reminder;
+    }
+
+    /// <summary>
+    /// Prepares the built-in cluster scope without pre-opening so the read retries the open and query together.
+    /// Custom <see cref="IDatabase"/> implementations keep their own scope acquisition.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels preparing the built-in cluster database.</param>
+    /// <returns>The cluster scope.</returns>
+    Task<DbContextScope<ClusterDbContext>> Cluster(CancellationToken cancellationToken)
+    {
+        // Scope ownership transfers to the caller, which disposes it.
+#pragma warning disable CA2000
+        return database is Database sql ? sql.ClusterForRetriedRead(cancellationToken) : database.Cluster();
+#pragma warning restore CA2000
     }
 }

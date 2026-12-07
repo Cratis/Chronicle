@@ -30,7 +30,7 @@ public class and_the_observer_has_no_recorded_last_seen_time(context context) : 
         async Task Because()
         {
             await StoreStorage.Observers.Save(new ObserverDefinition(ObserverId, [], EventSequenceId.Log, ObserverType.Reactor, ObserverOwner.Client, true));
-            await States().Save(new ObserverState { Identifier = ObserverId, RunningState = ObserverRunningState.Disconnected }, EventSequenceId.Log);
+            await States().Save(new ObserverState { Identifier = ObserverId, RunningState = ObserverRunningState.Disconnected }, EventSequenceId.Log, ObserverStateRevision.Absent);
 
             FirstSweepStarted = DateTimeOffset.UtcNow;
             RemovedByTheFirstSweep = await Sweeper.Sweep();

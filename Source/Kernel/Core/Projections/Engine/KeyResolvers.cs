@@ -11,6 +11,7 @@ using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -23,6 +24,8 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// <param name="futuresMetrics">The futures metrics recorder.</param>
 public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuturesMetrics? futuresMetrics) : IKeyResolvers
 {
+    static readonly TypeFormats _typeFormats = new();
+
     /// <summary>Initializes a new instance of the <see cref="KeyResolvers"/> class without kernel metrics.</summary>
     /// <param name="logger">The logger.</param>
     public KeyResolvers(ILogger<KeyResolvers> logger) : this(logger, null)
@@ -228,7 +231,7 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         var childKeyValue = key.Value;
         if (CanResolveExistingChildBySink(parentProjection, childKeyValue, @event))
         {
-            var childLocationPath = BuildFullParentChildPropertyPath(projection, identifiedByProperty);
+            var childLocationPath = projection.ChildrenPropertyPath + identifiedByProperty;
             var existingChildRoot = await sink.TryFindRootKeyByChildValueInRoot(childLocationPath, childKeyValue, parentKey);
             if (existingChildRoot.TryGetValue(out var existingChildRootKey) &&
                 Equals(existingChildRootKey.Value?.ToString(), parentKey.Value!.ToString()))
@@ -361,35 +364,6 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         return false;
     }
 
-    /// <summary>
-    /// Builds the full property path from the root document to the identified-by property of
-    /// <paramref name="projection"/>, walking up the parent chain to collect all intermediate
-    /// array segment names.
-    /// </summary>
-    /// <param name="projection">The projection whose chain is walked to build the full path.</param>
-    /// <param name="identifiedByProperty">The property that identifies items at the leaf level.</param>
-    /// <remarks>
-    /// For a 3-level hierarchy (Root → Feature → Slice), the Feature projection's
-    /// <c language="csharp">ChildrenPropertyPath</c> is already relative to root (e.g. "features"), so the path
-    /// is simply "features.id". For a 4-level hierarchy (Root → Feature → Slice → EventItem),
-    /// the Slice projection's <c language="csharp">ChildrenPropertyPath</c> is "slices" (relative to Feature),
-    /// not to root. Walking up the chain gives ["features", "slices"], yielding the correct
-    /// MongoDB path "features.slices.id" for a flat document query.
-    /// </remarks>
-    static PropertyPath BuildFullParentChildPropertyPath(IProjection projection, PropertyPath identifiedByProperty)
-    {
-        var segments = new List<string>();
-        var current = projection;
-        while (current?.ChildrenPropertyPath.IsSet == true)
-        {
-            segments.Insert(0, current.ChildrenPropertyPath.Path);
-            current = current.Parent;
-        }
-
-        segments.Add(identifiedByProperty.Path);
-        return new PropertyPath(string.Join('.', segments));
-    }
-
     static async Task<Option<Key>> FindParentRootInSink(Storage.Sinks.ISink sink, PropertyPath childIdentifierPath, object childKey, AppendedEvent @event)
     {
         var rootKey = new Key(@event.Context.EventSourceId.Value, ArrayIndexers.NoIndexers);
@@ -398,6 +372,11 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         // A matching root and child establish the event's root. A miss may instead be an event on a separate child stream.
         return scoped?.TryGetValue(out _) == true ? scoped : await sink.TryFindRootKeyByChildValue(childIdentifierPath, childKey);
     }
+
+    static ArrayIndexer[] DirectParentIndexers(IProjection parent, object parentKeyValue) =>
+        parent.ChildrenPropertyPath.IsSet && parent.IdentifiedByProperty.IsSet
+            ? [new ArrayIndexer(parent.ChildrenPropertyPath, parent.IdentifiedByProperty, parentKeyValue)]
+            : [];
 
     async Task<KeyResolverResult> ResolveParentKey(
         KeyResolver parentKeyResolver,
@@ -758,19 +737,15 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             return new ParentEventResult(null, KeyResolverResult.Deferred(deferredFuture));
         }
 
-        // Build the full path from root to the parent's identified-by property.
-        // For a 3-level hierarchy (Root → Feature → Slice), the parent's ChildrenPropertyPath
-        // is already relative to root (e.g. "features"), so "features.id" is correct.
-        // For a 4-level hierarchy (Root → Feature → Slice → EventItem), the parent (Slice) has
-        // ChildrenPropertyPath = "slices" which is relative to Feature, not to root. We need
-        // "features.slices.id" — so we must walk up the hierarchy to collect all segments.
-        // For a 2-level hierarchy (Root → Hub) where the parent is the root (ChildrenPropertyPath
-        // not set), the child's ChildrenPropertyPath ("hubs") provides the collection prefix, giving
-        // "hubs.id" so the sink can locate the root document containing the matching hub.
-        var childPropertyPath = BuildFullParentChildPropertyPath(parentProjection, parentIdentifiedByProperty);
-        if (!parentProjection.ChildrenPropertyPath.IsSet && projection.ChildrenPropertyPath.IsSet)
+        // ChildrenPropertyPath is already qualified from the root document.
+        var parentIdentifierPath = parentProjection.ChildrenPropertyPath + parentIdentifiedByProperty;
+        var childPropertyPath = parentIdentifierPath;
+        if (!parentProjection.ChildrenPropertyPath.IsSet)
         {
-            childPropertyPath = new PropertyPath($"{projection.ChildrenPropertyPath}.{childPropertyPath}");
+            // For a root parent, the child's collection may hold the matching identifier.
+            childPropertyPath = projection.ChildrenPropertyPath.IsSet
+                ? projection.ChildrenPropertyPath + parentIdentifiedByProperty
+                : parentIdentifiedByProperty;
         }
         logger.FromParentHierarchyLookupBySink(childPropertyPath.Path, parentKey.Value?.ToString() ?? "null");
 
@@ -780,23 +755,19 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         {
             logger.FromParentHierarchyFoundRootKeyBySink(rootKey.Value?.ToString() ?? "null");
 
-            var hierarchyResult = await ResolveParentHierarchyFromSink(
-                parentProjection,
-                rootKey,
-                sink,
-                parentKey.Value!,
-                projection.ChildrenPropertyPath,
-                identifiedByProperty,
-                childKey.Value);
-
-            return new ParentEventResult(null, KeyResolverResult.Resolved(hierarchyResult));
+            var leaf = new ArrayIndexer(projection.ChildrenPropertyPath, identifiedByProperty, childKey.Value);
+            var hierarchyResult = await ResolveParentHierarchyFromSink(parentProjection, rootKey, sink, parentKey.Value!, leaf);
+            if (hierarchyResult is not null)
+            {
+                return new ParentEventResult(null, KeyResolverResult.Resolved(hierarchyResult));
+            }
+        }
+        else
+        {
+            logger.FromParentHierarchySinkDidNotFindRoot(childPropertyPath.Path, parentKey.Value?.ToString() ?? "null");
         }
 
-        logger.FromParentHierarchySinkDidNotFindRoot(childPropertyPath.Path, parentKey.Value?.ToString() ?? "null");
-
-        // All resolution strategies failed — the parent does not yet exist in the event log or sink.
-        // This is a normal out-of-order scenario: the child event arrived before its parent was created.
-        // Create a deferred future so the event is re-processed once the parent materializes.
+        // No strategy located a writable path to the parent. Defer until the parent can be resolved.
         var parentIdentifierForFuture = parentProjection.HasParent
             ? parentProjection.IdentifiedByProperty
             : projection.IdentifiedByProperty;
@@ -807,7 +778,15 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
             parentProjection.ChildrenPropertyPath,
             identifiedByProperty,
             parentIdentifierForFuture,
-            parentKey);
+            parentKey) with
+        {
+            CanonicalParentKey = ProjectionFutureParentKey.Canonical(
+                parentKey,
+                parentProjection.ChildrenPropertyPath,
+                parentIdentifierPath,
+                projection.ReadModel,
+                _typeFormats)
+        };
 
         return new ParentEventResult(null, KeyResolverResult.Deferred(future));
     }
@@ -855,82 +834,27 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
         return await keyResolverForEventType(eventSequenceStorage, sink, parentEvent);
     }
 
-    async Task<Key> ResolveParentHierarchyFromSink(
-        IProjection projection,
-        Key currentKey,
+    async Task<Key?> ResolveParentHierarchyFromSink(
+        IProjection parent,
+        Key rootKey,
         Storage.Sinks.ISink sink,
-        object intermediateKeyValue,
-        PropertyPath leafChildrenProperty,
-        PropertyPath leafIdentifiedByProperty,
-        object leafKeyValue)
+        object parentKeyValue,
+        ArrayIndexer leaf)
     {
-        logger.ResolveParentHierarchyFromSinkStart(currentKey.Value, intermediateKeyValue, leafChildrenProperty.Path, leafIdentifiedByProperty.Path, leafKeyValue);
+        logger.ResolveParentHierarchyFromSinkStart(rootKey.Value, parentKeyValue, leaf.ArrayProperty.Path, leaf.IdentifierProperty.Path, leaf.Identifier);
 
-        // Build indexers from root down to leaf
-        var arrayIndexers = new List<ArrayIndexer>();
-
-        // Recursively walk up to collect all parent levels
-        await CollectParentIndexers(projection, currentKey, sink, arrayIndexers, intermediateKeyValue);
-
-        // Add the final leaf indexer
-        arrayIndexers.Add(new ArrayIndexer(leafChildrenProperty, leafIdentifiedByProperty, leafKeyValue));
-
-        logger.ResolveParentHierarchyFromSinkResult(arrayIndexers.Count, currentKey.Value);
-
-        return currentKey with { ArrayIndexers = new ArrayIndexers(arrayIndexers) };
-    }
-
-    async Task CollectParentIndexers(
-        IProjection projection,
-        Key currentKey,
-        Storage.Sinks.ISink sink,
-        List<ArrayIndexer> indexers,
-        object childKeyValue)
-    {
-        logger.CollectParentIndexersStart(projection.Path, currentKey.Value, childKeyValue);
-        logger.CollectParentIndexersProjectionInfo(projection.HasParent, projection.Parent?.ChildrenPropertyPath.IsSet ?? false);
-
-        // If this projection has a parent and is itself a nested child
-        if (projection.HasParent && projection.Parent!.ChildrenPropertyPath.IsSet)
+        // A root or direct parent needs no ancestor identifiers. For deeper paths, the matched root holds those identifiers.
+        var parents = parent.Parent?.HasParent == true || leaf.ArrayProperty.Segments.OfType<ArrayProperty>().Skip(2).Any()
+            ? SinkParentIndexers.Recover(await sink.FindOrDefault(rootKey), parent, leaf.ArrayProperty, parentKeyValue)
+            : DirectParentIndexers(parent, parentKeyValue);
+        if (parents is null)
         {
-            var parentProjection = projection.Parent!;
-            var parentIdentifiedByProperty = GetParentIdentifiedByProperty(parentProjection);
-
-            if (parentIdentifiedByProperty is not null)
-            {
-                // Use the full path from root to avoid missing intermediate array segments
-                // when the parent is itself nested more than one level below root.
-                var childPropertyPath = BuildFullParentChildPropertyPath(parentProjection, parentIdentifiedByProperty);
-                logger.CollectParentIndexersLookup(childPropertyPath.Path, childKeyValue);
-
-                var optionalRootKey = await sink.TryFindRootKeyByChildValue(childPropertyPath, childKeyValue);
-
-                if (optionalRootKey.TryGetValue(out var rootKey))
-                {
-                    logger.CollectParentIndexersFoundRoot(rootKey.Value);
-
-                    // Recursively collect parent's indexers first (to maintain root-to-leaf order)
-                    await CollectParentIndexers(parentProjection, rootKey, sink, indexers, currentKey.Value!);
-                }
-                else
-                {
-                    logger.CollectParentIndexersNoRootFound();
-                }
-            }
+            return null;
         }
 
-        // Add this level's indexer after collecting parents (maintains root-to-leaf order)
-        if (projection.ChildrenPropertyPath.IsSet)
-        {
-            var identifiedBy = projection.IdentifiedByProperty;
-            if (identifiedBy.IsSet)
-            {
-                logger.CollectParentIndexersAddingIndexer(projection.ChildrenPropertyPath.Path, identifiedBy.Path, childKeyValue);
-                indexers.Add(new ArrayIndexer(projection.ChildrenPropertyPath, identifiedBy, childKeyValue));
-            }
-        }
-
-        logger.CollectParentIndexersCompleted(indexers.Count);
+        var arrayIndexers = new ArrayIndexers(parents.Append(leaf));
+        logger.ResolveParentHierarchyFromSinkResult(arrayIndexers.Count, rootKey.Value);
+        return rootKey with { ArrayIndexers = arrayIndexers };
     }
 
     KeyResolver CreateKeyResolver(string keyResolverName, KeyResolver keyResolver) => async (eventSequenceStorage, sink, @event) =>

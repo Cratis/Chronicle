@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Reactive.Subjects;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.Observation;
 
@@ -15,7 +16,7 @@ namespace Cratis.Chronicle.Storage.InMemory.Observation;
 /// </summary>
 public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
 {
-    readonly ConcurrentDictionary<ObserverId, ObserverState> _states = new();
+    readonly ConcurrentDictionary<ObserverId, VersionedObserverState> _states = new();
     readonly ConcurrentDictionary<ObserverId, DateTimeOffset> _runningStatesChangedAt = new();
     readonly ConcurrentDictionary<ObserverId, DateTimeOffset> _lastSeenAt = new();
     readonly ReplaySubject<IEnumerable<ObserverState>> _allSubject = new(1);
@@ -32,8 +33,13 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
     public ISubject<IEnumerable<ObserverState>> ObserveAll() => _allSubject;
 
     /// <inheritdoc/>
-    public Task<ObserverState> Get(ObserverId observerId) =>
-        Task.FromResult(_states.TryGetValue(observerId, out var state) ? state : new ObserverState());
+    public async Task<ObserverState> Get(ObserverId observerId) => (await GetVersioned(observerId)).State;
+
+    /// <inheritdoc/>
+    public Task<VersionedObserverState> GetVersioned(ObserverId observerId) =>
+        Task.FromResult(_states.TryGetValue(observerId, out var record)
+            ? record with { State = CopyPartitionSets(record.State) }
+            : new(CopyPartitionSets(ObserverState.Empty), ObserverStateRevision.Absent));
 
     /// <inheritdoc/>
     public Task<IEnumerable<ObserverState>> GetAll() => Task.FromResult<IEnumerable<ObserverState>>(Snapshot());
@@ -41,35 +47,24 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
     /// <inheritdoc/>
     public Task<IEnumerable<ObserverId>> GetRetired(IEnumerable<ObserverId> observerIds) =>
         Task.FromResult<IEnumerable<ObserverId>>(observerIds.Distinct()
-            .Where(id => _states.TryGetValue(id, out var state) && state.AlertDisposition == AlertDisposition.Retired)
+            .Where(id => _states.TryGetValue(id, out var state) && state.State.AlertDisposition == AlertDisposition.Retired)
             .ToArray());
 
     /// <inheritdoc/>
-    public Task<bool> Save(ObserverState state, EventSequenceId owner)
+    public Task<ObserverStateSaveResult> Save(ObserverState state, EventSequenceId owner, ObserverStateRevision expectedRevision)
     {
+        var proposed = ObserverStateRevision.New();
         lock (_mutationLock)
         {
-            if (!_states.TryGetValue(state.Identifier, out var existing))
-            {
-                _states[state.Identifier] = state with { Owner = owner };
-            }
-            else
-            {
-                if (existing.Owner is not null && existing.Owner != owner) return Task.FromResult(false);
-                _states[state.Identifier] = state with
-                {
-                    Owner = owner,
-                    TypeSetControl = state.TypeSetControl is not null &&
-                        (existing.TypeSetControl is null || state.TypeSetControl.Revision.Value >= existing.TypeSetControl.Revision.Value)
-                            ? state.TypeSetControl
-                            : existing.TypeSetControl,
-                    Initialization = state.Initialization ?? existing.Initialization
-                };
-            }
+            var existing = _states.GetValueOrDefault(state.Identifier) ?? MissingRecord();
+            var refusal = ObserverStateSaveResolution.Resolve(existing.State.Owner, existing.Revision, owner, expectedRevision, proposed);
+            if (refusal is not null) return Task.FromResult(refusal);
+
+            _states[state.Identifier] = new(PreserveControl(CopyPartitionSets(state), existing.State) with { Owner = owner }, proposed);
         }
 
         _allSubject.OnNext(Snapshot());
-        return Task.FromResult(true);
+        return Task.FromResult(ObserverStateSaveResult.Saved(proposed));
     }
 
     /// <inheritdoc/>
@@ -78,7 +73,7 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
         lock (_mutationLock)
         {
             if (!_states.TryGetValue(observerId, out var existing)) return Task.CompletedTask;
-            _states[observerId] = existing with { Owner = owner };
+            _states[observerId] = existing with { State = existing.State with { Owner = owner } };
         }
 
         _allSubject.OnNext(Snapshot());
@@ -98,7 +93,7 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
     {
         lock (_mutationLock)
         {
-            if (!_states.TryGetValue(observerId, out var existing) || (existing.Owner is not null && existing.Owner != owner))
+            if (!CanWriteSideField(observerId, owner))
             {
                 return Task.FromResult(false);
             }
@@ -122,7 +117,7 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
     {
         lock (_mutationLock)
         {
-            if (!_states.TryGetValue(observerId, out var existing) || (existing.Owner is not null && existing.Owner != owner))
+            if (!CanWriteSideField(observerId, owner))
             {
                 return Task.FromResult(false);
             }
@@ -152,8 +147,8 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
     public Task<IReadOnlyDictionary<ObserverId, ObserverDurableSubscription>> GetDurableSubscriptions(EventSequenceId owner)
     {
         IReadOnlyDictionary<ObserverId, ObserverDurableSubscription> result = _states
-            .Where(entry => entry.Value.DurableSubscription is not null && entry.Value.Owner == owner)
-            .ToDictionary(entry => entry.Key, entry => entry.Value.DurableSubscription!);
+            .Where(entry => entry.Value.State.DurableSubscription is not null && entry.Value.State.Owner == owner)
+            .ToDictionary(entry => entry.Key, entry => entry.Value.State.DurableSubscription!);
         return Task.FromResult(result);
     }
 
@@ -161,8 +156,8 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
     public Task<IReadOnlyDictionary<ObserverId, EventSequenceNumber>> GetNextEventSequenceNumbers(EventSequenceId owner)
     {
         IReadOnlyDictionary<ObserverId, EventSequenceNumber> result = _states
-            .Where(entry => entry.Value.DurableSubscription is not null && entry.Value.Owner == owner)
-            .ToDictionary(entry => entry.Key, entry => entry.Value.NextEventSequenceNumber);
+            .Where(entry => entry.Value.State.DurableSubscription is not null && entry.Value.State.Owner == owner)
+            .ToDictionary(entry => entry.Key, entry => entry.Value.State.NextEventSequenceNumber);
         return Task.FromResult(result);
     }
 
@@ -186,7 +181,7 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
         lock (_mutationLock)
         {
             if (!_states.TryRemove(currentId, out var state)) return Task.CompletedTask;
-            _states[newId] = state with { Identifier = newId };
+            _states[newId] = state with { State = state.State with { Identifier = newId } };
             if (_runningStatesChangedAt.TryRemove(currentId, out var changedAt))
             {
                 _runningStatesChangedAt[newId] = changedAt;
@@ -205,5 +200,27 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
     /// <inheritdoc/>
     public void Dispose() => _allSubject.Dispose();
 
-    ObserverState[] Snapshot() => _states.Values.ToArray();
+    static ObserverState PreserveControl(ObserverState state, ObserverState existing) => state with
+    {
+        TypeSetControl = state.TypeSetControl is not null &&
+            (existing.TypeSetControl is null || state.TypeSetControl.Revision.Value >= existing.TypeSetControl.Revision.Value)
+                ? state.TypeSetControl
+                : existing.TypeSetControl,
+        Initialization = state.Initialization ?? existing.Initialization
+    };
+
+    static VersionedObserverState MissingRecord() => new(ObserverState.Empty, ObserverStateRevision.Absent);
+
+    static ObserverState CopyPartitionSets(ObserverState state) => state with
+    {
+        // Activations mutate these sets in place. Only a successful save may change the stored snapshot.
+        CatchingUpPartitions = new HashSet<Key>(state.CatchingUpPartitions),
+        ReplayingPartitions = new HashSet<Key>(state.ReplayingPartitions),
+        InFlightPartitions = new HashSet<Key>(state.InFlightPartitions)
+    };
+
+    ObserverState[] Snapshot() => _states.Values.Select(record => CopyPartitionSets(record.State)).ToArray();
+
+    bool CanWriteSideField(ObserverId observerId, EventSequenceId owner) =>
+        _states.TryGetValue(observerId, out var record) && (record.State.Owner is null || record.State.Owner == owner);
 }

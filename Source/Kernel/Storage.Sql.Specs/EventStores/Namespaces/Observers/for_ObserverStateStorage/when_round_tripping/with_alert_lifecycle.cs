@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 using KernelObserverState = Cratis.Chronicle.Storage.Observation.ObserverState;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.for_ObserverStateStorage.when_round_tripping;
@@ -23,7 +24,7 @@ public class with_alert_lifecycle : given.an_observer_state_storage
 
     async Task Because()
     {
-        await _storage.Save(_original, Concepts.EventSequences.EventSequenceId.Log);
+        (await _storage.Save(_original, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _saved = await _storage.Get(_original.Identifier);
         await _storage.Rename(_original.Identifier, "renamed");
         _renamed = await _storage.Get("renamed");

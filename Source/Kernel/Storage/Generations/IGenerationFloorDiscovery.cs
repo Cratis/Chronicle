@@ -15,4 +15,11 @@ public interface IGenerationFloorDiscovery
     /// </summary>
     /// <returns>The durable floors by store.</returns>
     Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors();
+
+    /// <summary>
+    /// Reads floor-bearing stores independently of the resettable registry, without provisioning storage.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read when supported by the provider.</param>
+    /// <returns>The durable floors by store.</returns>
+    Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) => ReadGenerationFloors();
 }

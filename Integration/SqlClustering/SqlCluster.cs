@@ -41,8 +41,25 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
         await _database.Start(timeout.Token);
         _ports.AddRange(Enumerable.Range(0, 3).Select(_ => FreePort()));
         _nodes.AddRange(Enumerable.Range(0, 3).Select(index => BuildNode(index, _image)));
-        await Task.WhenAll(_nodes.Select(node => node.StartAsync(timeout.Token)));
-        await WaitForMembership(entries => entries.Count(entry => entry.Status == (int)SiloStatus.Active) == 3, TimeSpan.FromMinutes(1));
+        try
+        {
+            await Task.WhenAll(_nodes.Select(node => node.StartAsync(timeout.Token)));
+            await WaitForMembership(entries => entries.Count(entry => entry.Status == (int)SiloStatus.Active) == 3, TimeSpan.FromMinutes(1));
+        }
+        catch
+        {
+            // A cluster that never becomes ready says why only in its node logs; reading them must not replace the failure.
+            try
+            {
+                await DumpLogs();
+            }
+            catch (Exception dumpFailure)
+            {
+                Console.WriteLine($"Node logs unavailable: {dumpFailure.Message}");
+            }
+
+            throw;
+        }
     }
 
     /// <summary>

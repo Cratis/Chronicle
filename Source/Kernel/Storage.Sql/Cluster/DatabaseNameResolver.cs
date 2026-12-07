@@ -47,19 +47,20 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
     /// Reserves the configured cluster database against derived-name collisions.
     /// </summary>
     /// <param name="context">The migrated cluster context.</param>
+    /// <param name="cancellationToken">Cancels the reservation.</param>
     /// <returns>The reservation operation.</returns>
     /// <exception cref="DatabaseNameBindingFailure">The reserved name disagrees with configuration.</exception>
-    internal async Task ReserveCluster(ClusterDbContext context)
+    internal async Task ReserveCluster(ClusterDbContext context, CancellationToken cancellationToken = default)
     {
         if (_bindings.ContainsKey(DatabaseIdentity.Cluster))
         {
             return;
         }
 
-        var existing = await Query(context, DatabaseIdentity.Cluster).SingleOrDefaultAsync();
+        var existing = await Query(context, DatabaseIdentity.Cluster).SingleOrDefaultAsync(cancellationToken);
         if (existing is not null)
         {
-            if (!await _catalog.Equal(existing.PhysicalName, _catalog.ClusterName))
+            if (!await _catalog.Equal(existing.PhysicalName, _catalog.ClusterName, cancellationToken))
             {
                 throw new DatabaseNameBindingFailure("The configured cluster database does not match its reserved DatabaseNames binding.");
             }
@@ -68,7 +69,7 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
             return;
         }
 
-        await Insert(context, DatabaseIdentity.Cluster, _catalog.ClusterName, hashed: true);
+        await Insert(context, DatabaseIdentity.Cluster, _catalog.ClusterName, hashed: true, cancellationToken);
     }
 
     /// <summary>
@@ -86,10 +87,24 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
         }
 
         using var cluster = createCluster();
-        var binding = Query(cluster, identity).SingleOrDefault() ?? throw new DatabaseNameBindingFailure($"DatabaseNames has no binding for {identity}. Create the namespace through NamespaceStorage.Ensure before resolving jobs storage.");
+        return CacheKnownBinding(identity, Query(cluster, identity).SingleOrDefault());
+    }
 
-        _bindings.TryAdd(identity, binding.PhysicalName);
-        return _catalog.ConnectionString(binding.PhysicalName);
+    /// <summary>
+    /// Loads an existing binding asynchronously without provisioning it.
+    /// </summary>
+    /// <param name="identity">The namespace identity.</param>
+    /// <param name="createCluster">Creates a cluster context without migrating it.</param>
+    /// <returns>The bound connection string.</returns>
+    internal async Task<string> KnownAsync(DatabaseIdentity identity, Func<Task<ClusterDbContext>> createCluster)
+    {
+        if (_bindings.TryGetValue(identity, out var known))
+        {
+            return _catalog.ConnectionString(known);
+        }
+
+        await using var cluster = await createCluster();
+        return CacheKnownBinding(identity, await Query(cluster, identity).SingleOrDefaultAsync());
     }
 
     /// <summary>
@@ -183,18 +198,29 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
         _ => false
     };
 
-    async Task<string?> Insert(ClusterDbContext context, DatabaseIdentity identity, string name, bool hashed)
+    string CacheKnownBinding(DatabaseIdentity identity, DatabaseNameBinding? binding)
+    {
+        if (binding is null)
+        {
+            throw new DatabaseNameBindingFailure($"DatabaseNames has no binding for {identity}. Create the namespace through NamespaceStorage.Ensure before resolving jobs storage.");
+        }
+
+        _bindings.TryAdd(identity, binding.PhysicalName);
+        return _catalog.ConnectionString(binding.PhysicalName);
+    }
+
+    async Task<string?> Insert(ClusterDbContext context, DatabaseIdentity identity, string name, bool hashed, CancellationToken cancellationToken = default)
     {
         var binding = new DatabaseNameBinding { Kind = identity.Kind, EventStore = identity.EventStore, Namespace = identity.Namespace, PhysicalName = name };
         context.DatabaseNames.Add(binding);
         try
         {
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception))
         {
             context.Entry(binding).State = EntityState.Detached;
-            var winner = await Query(context, identity).SingleOrDefaultAsync();
+            var winner = await Query(context, identity).SingleOrDefaultAsync(cancellationToken);
             if (winner is not null)
             {
                 name = winner.PhysicalName;

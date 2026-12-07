@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Arc.Commands;
+using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Sequences;
 using FluentValidation;
 
@@ -28,7 +29,10 @@ internal class AddImportChunkValidator : CommandValidator<AddImportChunk>
         RuleForEach(_ => _.Events).ChildRules(entry =>
         {
             entry.RuleFor(_ => _.EventType).RequiredEventType();
-            entry.RuleFor(_ => _.EventType.Id).RequiredEventTypeId().When(_ => _.EventType is not null);
+            entry.RuleFor(_ => _.EventType.Id)
+                .Must(EventTypeIdCharacters.IsValid)
+                .WithMessage(EventTypeIdCharacters.Required)
+                .When(_ => _.EventType is not null);
         });
     }
 }

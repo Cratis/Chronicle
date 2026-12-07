@@ -277,7 +277,9 @@ public class an_observer : Specification
         _failedPartitionsStorage = _silo.StorageManager.GetStorage<FailedPartitions>(nameof(FailedPartition));
         _failedPartitionsStorage.State = _failedPartitionsState;
         _eventStoreNamespaceStorage.Observers.Get(_observerId).Returns(_ => _stateStorage.State with { Identifier = _observerId });
-        _eventStoreNamespaceStorage.Observers.Save(Arg.Any<ObserverState>(), Arg.Any<EventSequenceId>()).Returns(true);
+        _eventStoreNamespaceStorage.Observers.GetVersioned(_observerId).Returns(_ => new VersionedObserverState(
+            _stateStorage.State with { Identifier = _observerId }, ObserverStateRevision.Unversioned));
+        _eventStoreNamespaceStorage.Observers.Save(Arg.Any<ObserverState>(), Arg.Any<EventSequenceId>(), Arg.Any<ObserverStateRevision>()).Returns(_ => ObserverStateSaveResult.Saved(ObserverStateRevision.New()));
         _eventStoreNamespaceStorage.Observers.GetRunningStateChangedAt(Arg.Any<ObserverId>()).Returns(_ => _persistedRunningStateChangedAt);
         _eventStoreNamespaceStorage.Observers.SaveRunningStateChangedAt(Arg.Any<ObserverId>(), Arg.Any<DateTimeOffset?>(), Arg.Any<EventSequenceId>()).Returns(call =>
         {
@@ -287,6 +289,7 @@ public class an_observer : Specification
         _eventStoreNamespaceStorage.FailedPartitions.GetFor(_observerId).Returns(_ => _failedPartitionsStorage.State);
 
         _eventSequence.GetTailSequenceNumber().Returns(EventSequenceNumber.Unavailable);
+        _eventSequenceStorage.GetTailSequenceNumber().Returns(EventSequenceNumber.Max);
         _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<EventType>>()).Returns(EventSequenceNumber.Unavailable);
         _eventSequence.GetNextSequenceNumberGreaterOrEqualTo(Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<EventSourceId>()).Returns(EventSequenceNumber.Unavailable);
 

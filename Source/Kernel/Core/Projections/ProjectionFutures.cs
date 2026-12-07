@@ -1,9 +1,15 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
+using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using Orleans.Providers;
 
 namespace Cratis.Chronicle.Projections;
@@ -15,13 +21,60 @@ namespace Cratis.Chronicle.Projections;
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ProjectionFutures)]
 public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain<ProjectionFuturesState>, IProjectionFutures
 {
+    readonly Guid _activation = Guid.NewGuid();
+    readonly Dictionary<ProjectionFutureId, ProjectionFuture> _byId = [];
+    readonly Dictionary<EventSequenceNumber, int> _bySequence = [];
+    readonly Dictionary<(EventSequenceNumber SequenceNumber, EventType EventType), int> _bySequenceAndType = [];
     ProjectionFuturesKey? _metricsKey;
+    IList<ProjectionFuture>? _indexed;
+    int _indexedCount;
+    long _version;
 
     ProjectionFuturesKey MetricsKey => _metricsKey ??= ProjectionFuturesKey.Parse(this.GetPrimaryKeyString());
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionFuture>> GetFutures() =>
         Task.FromResult<IEnumerable<ProjectionFuture>>(State.Futures);
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<ProjectionFuture>> GetFuturesAwaiting(PropertyPath parentPath, Key parentKey, string? canonicalParentKey)
+    {
+        var key = MetricsKey;
+        var storage = ServiceProvider.GetRequiredService<IStorage>();
+        var futures = storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).ProjectionFutures;
+        var persisted = canonicalParentKey is null
+            ? await futures.GetForProjection(key.ProjectionId)
+            : await futures.GetAwaiting(key.ProjectionId, parentPath, canonicalParentKey);
+
+        EnsureIndexes();
+        var adopted = false;
+        foreach (var future in persisted.Where(future => !_byId.ContainsKey(future.Id)))
+        {
+            // Persisted by another activation: hold it so ResolveFuture can remove it.
+            var withContext = WithKeyContext(future, key);
+            State.Futures.Add(withContext);
+            Index(withContext);
+            adopted = true;
+        }
+
+        if (adopted)
+        {
+            _version++;
+        }
+
+        return State.Futures
+            .Where(future => future.ParentPath.Path == parentPath.Path &&
+                KeyValueEquality.AreEqual(parentKey.Value, future.ParentKey.Value))
+            .ToArray();
+    }
+
+    /// <inheritdoc/>
+    public Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known)
+    {
+        var stamp = new ProjectionFuturesStamp(_activation, _version);
+        var futures = stamp == known ? null : (IEnumerable<ProjectionFuture>)State.Futures;
+        return Task.FromResult(new ProjectionFuturesSnapshot(stamp, futures, State.Futures.Count));
+    }
 
     /// <inheritdoc/>
     public Task<int> AddFuture(ProjectionFuture future) => AddFuture(future, pinned: false);
@@ -32,7 +85,8 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
     /// <inheritdoc/>
     public async Task ResolveFuture(ProjectionFutureId futureId)
     {
-        var future = State.Futures.FirstOrDefault(f => f.Id == futureId);
+        EnsureIndexes();
+        _byId.TryGetValue(futureId, out var future);
         var previousState = State;
         if (future is not null)
         {
@@ -45,6 +99,8 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
             if (future is not null)
             {
                 State.Futures.Remove(future);
+                Unindex(future);
+                _version++;
             }
         }
         catch
@@ -63,10 +119,43 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         }
     }
 
+    static ProjectionFuture WithKeyContext(ProjectionFuture future, ProjectionFuturesKey key) => future with
+    {
+        Event = future.Event with
+        {
+            Context = future.Event.Context with
+            {
+                EventStore = key.EventStore,
+                Namespace = key.Namespace
+            }
+        }
+    };
+
+    static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key)
+        where TKey : notnull
+    {
+        if (!counts.TryGetValue(key, out var count))
+        {
+            return;
+        }
+
+        if (count <= 1)
+        {
+            counts.Remove(key);
+            return;
+        }
+
+        counts[key] = count - 1;
+    }
+
     async Task<int> AddFuture(ProjectionFuture future, bool pinned)
     {
-        if (State.Futures.Any(f => f.Event.Context.SequenceNumber == future.Event.Context.SequenceNumber &&
-            (!pinned || f.Event.Context.EventType == future.Event.Context.EventType)))
+        EnsureIndexes();
+        var sequenceNumber = future.Event.Context.SequenceNumber;
+        var isDuplicate = pinned
+            ? _bySequenceAndType.ContainsKey((sequenceNumber, future.Event.Context.EventType))
+            : _bySequence.ContainsKey(sequenceNumber);
+        if (isDuplicate)
         {
             return State.Futures.Count;
         }
@@ -77,6 +166,8 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
         {
             await WriteStateAsync();
             State.Futures.Add(future);
+            Index(future);
+            _version++;
         }
         catch
         {
@@ -90,6 +181,48 @@ public class ProjectionFutures(ProjectionFuturesMetrics? metrics = null) : Grain
 
         Record(static (recorder, key, futures) => recorder.Stored(key, futures));
         return State.Futures.Count;
+    }
+
+    void EnsureIndexes()
+    {
+        if (ReferenceEquals(_indexed, State.Futures) && _indexedCount == State.Futures.Count)
+        {
+            return;
+        }
+
+        _byId.Clear();
+        _bySequence.Clear();
+        _bySequenceAndType.Clear();
+        foreach (var future in State.Futures)
+        {
+            AddToIndexes(future);
+        }
+
+        _indexed = State.Futures;
+        _indexedCount = State.Futures.Count;
+    }
+
+    void Index(ProjectionFuture future)
+    {
+        AddToIndexes(future);
+        _indexedCount = State.Futures.Count;
+    }
+
+    void Unindex(ProjectionFuture future)
+    {
+        _byId.Remove(future.Id);
+        Decrement(_bySequence, future.Event.Context.SequenceNumber);
+        Decrement(_bySequenceAndType, (future.Event.Context.SequenceNumber, future.Event.Context.EventType));
+        _indexedCount = State.Futures.Count;
+    }
+
+    void AddToIndexes(ProjectionFuture future)
+    {
+        _byId.TryAdd(future.Id, future);
+        var context = future.Event.Context;
+        _bySequence[context.SequenceNumber] = _bySequence.GetValueOrDefault(context.SequenceNumber) + 1;
+        var pair = (context.SequenceNumber, context.EventType);
+        _bySequenceAndType[pair] = _bySequenceAndType.GetValueOrDefault(pair) + 1;
     }
 
     void Record(Action<ProjectionFuturesMetrics, ProjectionFuturesKey, IEnumerable<ProjectionFuture>> record)

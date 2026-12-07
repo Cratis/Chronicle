@@ -206,6 +206,8 @@ internal sealed partial class ChronicleServerStartupTask(
         // Apply patches before other grains start
         await Step(nameof(IPatchRunner.ApplyPatches), () => ApplyPatches(cancellationToken));
         await Step("EnsureDefaultSystemNamespace", grainFactory.GetGrain<INamespaces>(EventStoreName.System).EnsureDefault);
+        await Step("PrepareSystemJobsStorage", () => storage.GetEventStore(EventStoreName.System)
+            .GetNamespace(EventStoreNamespaceName.Default).PrepareJobsStorage());
 
         // Register reactors for the system event store first, so ReactorsReactor can process EventStoreAdded/NamespaceAdded events
         await Step("DiscoverAndRegisterSystemReactors", () => reactors.DiscoverAndRegister(EventStoreName.System, EventStoreNamespaceName.Default, cancellationToken));
@@ -269,7 +271,13 @@ internal sealed partial class ChronicleServerStartupTask(
         // timeout - fails the namespace and is retried by the next pass with a backoff, rather than waiting
         // in place. Nothing here can hold up readiness or stop the host.
         var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(namespaceName);
-        var hasData = await namespaceStorage.HasPersistedState().WaitAsync(token);
+        var hasData = _namespacesWithPersistedState.ContainsKey((eventStore, namespaceName)) ||
+            await namespaceStorage.HasPersistedState().WaitAsync(token);
+        var needsJobRecovery = !_recoveredJobs.ContainsKey((eventStore, namespaceName));
+        if (needsJobRecovery)
+        {
+            await namespaceStorage.PrepareJobsStorage().WaitAsync(token);
+        }
 
         // Capture must be ready for the first append even in a namespace created before this restart.
         // There will be no new NamespaceAdded broadcast for an already registered namespace.
@@ -295,7 +303,7 @@ internal sealed partial class ChronicleServerStartupTask(
 
         await reactors.DiscoverAndRegister(eventStore, namespaceName, token).WaitAsync(token);
 
-        if (!_recoveredJobs.ContainsKey((eventStore, namespaceName)))
+        if (needsJobRecovery)
         {
             await grainFactory.GetJobsManager(eventStore, namespaceName).Rehydrate().WaitAsync(token);
         }

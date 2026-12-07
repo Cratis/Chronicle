@@ -28,10 +28,13 @@ public class the_futures_grain : Specification
 
     void Destroy() => _telemetry.Dispose();
 
-    protected static ProjectionFuture CreateFuture(EventSequenceNumber sequenceNumber) => new(
+    protected static ProjectionFuture CreateFuture(EventSequenceNumber sequenceNumber) =>
+        CreateFuture(sequenceNumber, new EventType("TestEvent", EventTypeGeneration.First));
+
+    protected static ProjectionFuture CreateFuture(EventSequenceNumber sequenceNumber, EventType eventType) => new(
         new ProjectionFutureId(Guid.NewGuid()),
         new ProjectionId("test-projection"),
-        AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(new EventType("TestEvent", EventTypeGeneration.First), sequenceNumber),
+        AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(eventType, sequenceNumber),
         PropertyPath.NotSet,
         new PropertyPath("Children"),
         PropertyPath.NotSet,

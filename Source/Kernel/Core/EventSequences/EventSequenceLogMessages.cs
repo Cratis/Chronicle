@@ -25,6 +25,12 @@ internal static partial class EventSequenceLogMessages
     [LoggerMessage(LogLevel.Warning, "Event sequence '{EventSequenceId}' for event store {EventStore} on namespace {Namespace} uses a reserved name; writes to it are refused. Rename or export it")]
     internal static partial void RefusedReservedEventSequenceName(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId);
 
+    [LoggerMessage(LogLevel.Warning, "Event sequence '{EventSequenceId}' for event store {EventStore} on namespace {Namespace} resolves to the built-in event sequence '{Destination}'; writes to it are refused")]
+    internal static partial void RefusedReservedDestination(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, EventSequenceId destination);
+
+    [LoggerMessage(LogLevel.Warning, "Could not verify that event sequence '{EventSequenceId}' for event store {EventStore} on namespace {Namespace} does not share storage with a built-in event sequence; the write is refused")]
+    internal static partial void FailedResolvingReservedDestination(this ILogger<EventSequence> logger, Exception exception, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId);
+
     [LoggerMessage(LogLevel.Warning, "Failed reconciling namespace subscriptions for event store {EventStore} in namespace {Namespace}. The next event-log timer tick will retry")]
     internal static partial void FailedReconcilingNamespaceSubscriptions(this ILogger<EventSequence> logger, Exception exception, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
@@ -72,6 +78,9 @@ internal static partial class EventSequenceLogMessages
 
     [LoggerMessage(LogLevel.Error, "Failed appending many events in event sequence {EventSequenceId} for event store '{EventStore}' on namespace {Namespace}")]
     internal static partial void ErrorAppendingMany(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Append to event sequence {EventSequenceId} gave up after {Attempts} sequence number collisions")]
+    internal static partial void SequenceNumberCollisionsExhausted(this ILogger<EventSequence> logger, EventSequenceId eventSequenceId, int attempts);
 
     [LoggerMessage(LogLevel.Error, "Append outcome unknown from slot {First} in event sequence {EventSequenceId} for event store {EventStore} on namespace {Namespace}. Check the correlation id before appending again")]
     internal static partial void AppendOutcomeUnknown(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, EventSequenceNumber first);

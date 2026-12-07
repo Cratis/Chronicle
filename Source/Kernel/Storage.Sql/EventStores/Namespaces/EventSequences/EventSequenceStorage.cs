@@ -13,11 +13,8 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Identities;
 using Cratis.Monads;
-using Microsoft.Data.SqlClient;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 
@@ -104,8 +101,8 @@ public partial class EventSequenceStorage(
 
         if (eventTypes?.Any() == true)
         {
-            var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
-            query = query.Where(e => eventTypeIds.Contains(e.Type));
+            var eventTypeIds = eventTypes.Select(et => et.Id).ToList();
+            query = query.WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds);
         }
 
         query = ApplyTagsFilter(query, tags);
@@ -225,9 +222,15 @@ public partial class EventSequenceStorage(
                 GenerationalHashes = contentHashes.ToDictionary(_ => (int)_.Key.Value, _ => _.Value)
             };
         }
-        catch (DbUpdateException error) when (IsAppendUniqueViolation(error))
+        catch (DbUpdateException error) when (error.IsUniqueViolation())
         {
-            return new DuplicateEventSequenceNumber((await GetTailSequenceNumber()).Next());
+            var collision = error.IsSequenceNumberUniqueViolation(eventSequenceId.Value);
+            if (collision == true || (collision is null && await HasEventAt(sequenceNumber)))
+            {
+                return new DuplicateEventSequenceNumber((await GetTailSequenceNumber()).Next());
+            }
+            logger.FailedToAppendEvent(error, sequenceNumber, eventSequenceId);
+            throw new EventsNotCommitted(error);
         }
         catch (Exception ex)
         {
@@ -379,8 +382,8 @@ public partial class EventSequenceStorage(
 
         if (eventTypes?.Any() == true)
         {
-            var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
-            query = query.Where(e => eventTypeIds.Contains(e.Type));
+            var eventTypeIds = eventTypes.Select(et => et.Id).ToList();
+            query = query.WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds);
         }
 
         var eventsToRedact = await query.ToListAsync();
@@ -429,8 +432,8 @@ public partial class EventSequenceStorage(
         var query = scope.DbContext.Events.AsQueryable();
         if (eventTypes?.Any() == true)
         {
-            var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
-            query = query.Where(e => eventTypeIds.Contains(e.Type));
+            var eventTypeIds = eventTypes.Select(et => et.Id).ToList();
+            query = query.WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds);
         }
 
         if (eventSourceId?.IsSpecified == true)
@@ -461,8 +464,8 @@ public partial class EventSequenceStorage(
 
         if (eventTypes?.Any() == true)
         {
-            var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
-            query = query.Where(e => eventTypeIds.Contains(e.Type));
+            var eventTypeIds = eventTypes.Select(et => et.Id).ToList();
+            query = query.WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds);
         }
 
         if (eventSourceId?.IsSpecified == true)
@@ -509,9 +512,9 @@ public partial class EventSequenceStorage(
             : EventSequenceNumber.Unavailable;
 
         // Get the tail for the specified event types
-        var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
+        var eventTypeIds = eventTypes.Select(et => et.Id).ToList();
         var tailForEventTypes = await scope.DbContext.Events
-            .Where(e => eventTypeIds.Contains(e.Type))
+            .WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds)
             .MaxAsync(e => (ulong?)e.SequenceNumber);
 
         var tailForEventTypesSequenceNumber = tailForEventTypes.HasValue
@@ -530,14 +533,11 @@ public partial class EventSequenceStorage(
     {
         await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
 
-        var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
         var eventTypeList = eventTypes.ToList();
-
-        // Query to get the max sequence number for each event type
-        var tailSequenceNumbers = await scope.DbContext.Events
-            .Where(e => eventTypeIds.Contains(e.Type))
-            .GroupBy(e => e.Type)
-            .Select(g => new { EventTypeId = g.Key, MaxSequenceNumber = g.Max(e => e.SequenceNumber) })
+        var eventTypeIds = eventTypeList.ConvertAll(et => et.Id);
+        var events = scope.DbContext.Events.WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds);
+        var tailSequenceNumbers = await events.GroupByExactEventType(scope.DbContext)
+            .Select(g => new { EventTypeId = g.Key.Id, MaxSequenceNumber = g.Max(e => e.SequenceNumber) })
             .ToListAsync();
 
         var result = new Dictionary<EventType, EventSequenceNumber>();
@@ -563,8 +563,8 @@ public partial class EventSequenceStorage(
 
         if (eventTypes?.Any() == true)
         {
-            var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
-            query = query.Where(e => eventTypeIds.Contains(e.Type));
+            var eventTypeIds = eventTypes.Select(et => et.Id).ToList();
+            query = query.WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds);
         }
 
         if (eventSourceId?.IsSpecified == true)
@@ -599,9 +599,8 @@ public partial class EventSequenceStorage(
             var currentSequenceNumberValue = currentSequenceNumber.Value;
             var eventEntry = await scope.DbContext.Events
                 .WhereEventSource(scope.DbContext, eventSourceId)
-                .Where(e =>
-                    e.Type == eventTypeId
-                    && e.SequenceNumber < currentSequenceNumberValue)
+                .WhereExact(scope.DbContext, e => e.Type, eventTypeId)
+                .Where(e => e.SequenceNumber < currentSequenceNumberValue)
                 .OrderByDescending(e => e.SequenceNumber)
                 .WithoutHistory()
                 .FirstOrDefaultAsync();
@@ -682,11 +681,11 @@ public partial class EventSequenceStorage(
     {
         await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
 
-        var eventTypeIds = eventTypes.ToArray();
+        var eventTypeIds = eventTypes.ToList();
 
         var eventEntry = await scope.DbContext.Events
             .WhereEventSource(scope.DbContext, eventSourceId)
-            .Where(e => eventTypeIds.Contains(e.Type))
+            .WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds)
             .OrderByDescending(e => e.SequenceNumber)
             .WithoutHistory()
             .FirstOrDefaultAsync();
@@ -752,8 +751,8 @@ public partial class EventSequenceStorage(
 
         if (eventTypes?.Any() == true)
         {
-            var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
-            query = query.Where(e => eventTypeIds.Contains(e.Type));
+            var eventTypeIds = eventTypes.Select(et => et.Id).ToList();
+            query = query.WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds);
         }
 
         query = ApplyTagsFilter(query, tags);
@@ -915,8 +914,8 @@ public partial class EventSequenceStorage(
 
         if (criteria.HasEventTypes)
         {
-            var eventTypeIds = criteria.EventTypes!.Select(_ => _.Id.Value).ToArray();
-            query = query.Where(e => eventTypeIds.Contains(e.Type));
+            var eventTypeIds = criteria.EventTypes!.Select(_ => _.Id).ToList();
+            query = query.WhereExactEventTypes(context, e => e.Type, eventTypeIds);
         }
 
         if (criteria.OccurredFrom is not null)
@@ -984,14 +983,6 @@ public partial class EventSequenceStorage(
             : EventSequenceNumber.First;
     }
 
-    static bool IsAppendUniqueViolation(DbUpdateException error) => error.InnerException switch
-    {
-        PostgresException postgres => postgres.SqlState == PostgresErrorCodes.UniqueViolation,
-        SqliteException sqlite => sqlite.SqliteErrorCode == 19 && sqlite.SqliteExtendedErrorCode is 1555 or 2067,
-        SqlException sqlServer => sqlServer.Number is 2627 or 2601,
-        _ => false
-    };
-
     static bool ClearLeftoverHistory(EventEntry eventEntry)
     {
         if (eventEntry.OriginalContent is null && eventEntry.Revisions is null)
@@ -1002,6 +993,12 @@ public partial class EventSequenceStorage(
         eventEntry.OriginalContent = null;
         eventEntry.Revisions = null;
         return true;
+    }
+
+    async Task<bool> HasEventAt(EventSequenceNumber sequenceNumber)
+    {
+        await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
+        return await scope.DbContext.Events.AnyAsync(row => row.SequenceNumber == sequenceNumber.Value);
     }
 
     async Task<IEventCursor> ReadFromSequenceNumber(EventSequenceNumber sequenceNumber, EventSourceId? eventSourceId, EventSourceType? eventSourceType, EventStreamType? eventStreamType, EventStreamId? eventStreamId, IEnumerable<EventType>? eventTypes, IEnumerable<Tag>? tags, bool includeHistory, CancellationToken cancellationToken)
@@ -1033,8 +1030,8 @@ public partial class EventSequenceStorage(
 
         if (eventTypes?.Any() == true)
         {
-            var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
-            query = query.Where(e => eventTypeIds.Contains(e.Type));
+            var eventTypeIds = eventTypes.Select(et => et.Id).ToList();
+            query = query.WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds);
         }
 
         query = ApplyTagsFilter(query, tags);
@@ -1076,8 +1073,8 @@ public partial class EventSequenceStorage(
 
         if (eventTypes?.Any() == true)
         {
-            var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
-            query = query.Where(e => eventTypeIds.Contains(e.Type));
+            var eventTypeIds = eventTypes.Select(et => et.Id).ToList();
+            query = query.WhereExactEventTypes(scope.DbContext, e => e.Type, eventTypeIds);
         }
 
         query = ApplyTagsFilter(query, tags);

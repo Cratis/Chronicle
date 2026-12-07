@@ -113,7 +113,7 @@ public class when_the_oldest_pending_call_has_a_subject : Specification
         entry["ObserverType"].ShouldEqual(subject.ObserverType);
         entry["EventStore"].ShouldEqual(subject.EventStore);
         entry["Namespace"].ShouldEqual(subject.Namespace);
-        entry.Keys.Order().ShouldEqual(new[] { "AgeSeconds", "EventStore", "Namespace", "ObserverId", "ObserverType", "{OriginalFormat}" });
+        entry.Keys.Order(StringComparer.Ordinal).ShouldEqual(new[] { "AgeSeconds", "EventStore", "Namespace", "ObserverId", "ObserverType", "{OriginalFormat}" });
     }
 
     List<Dictionary<string, object>> IdentityLogs() => _logger.Warnings

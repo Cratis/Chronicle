@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
@@ -35,7 +36,7 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="logger">The <see cref="ILogger{T}"/>.</param>
 /// <param name="meter">The Chronicle <see cref="IMeter{T}"/>.</param>
 /// <param name="timeProvider">The optional <see cref="TimeProvider"/>.</param>
-/// <param name="durableSubscriptionRecords">The optional <see cref="IDurableSubscriptionRecords"/>; an observer released while dormant is seen through its recorded subscription, never by waking it.</param>
+/// <param name="durableSubscriptionRecords">The optional <see cref="IDurableSubscriptionRecords"/>; a record is read once per pass, and an observer released while dormant is seen only when a client the record names is connected.</param>
 public sealed class UnseenObserverRemoval(
     IStorage storage,
     IGrainFactory grainFactory,
@@ -54,9 +55,28 @@ public sealed class UnseenObserverRemoval(
         "chronicle.observers.unseen_removed",
         "{observer}",
         "Client observers removed because no client had subscribed to them for the configured period");
+    readonly Counter<long>? _staleRecords = meter.ActualMeter?.CreateCounter<long>(
+        "chronicle.observers.unseen_stale_durable_subscriptions",
+        "{observer}",
+        "Durable subscriptions found naming no connected client by the unseen-observer sweep");
     readonly ConcurrentDictionary<(EventStoreName EventStore, ObserverId ObserverId), byte> _removing = new();
     CancellationTokenSource? _cancellation;
     Task _loop = Task.CompletedTask;
+
+    enum Removability
+    {
+        Removable = 0,
+        Kept = 1,
+        Repairing = 2
+    }
+
+    enum RecordVerdict
+    {
+        None = 0,
+        Held = 1,
+        Stale = 2,
+        Defer = 3
+    }
 
     /// <inheritdoc/>
     public void Dispose() => _cancellation?.Dispose();
@@ -93,6 +113,22 @@ public sealed class UnseenObserverRemoval(
         return removed;
     }
 
+    static async Task<RecordVerdict> VerdictFor(SweepPass pass, Storage.Observation.ObserverDurableSubscription record)
+    {
+        // A kernel-served record names no client to check, and a client kind that names none holds nothing.
+        if (!record.Kind.IsServedByClient() || record.Targets.Count == 0)
+        {
+            return RecordVerdict.None;
+        }
+
+        return await pass.Presence.Of(record) switch
+        {
+            NamedClientsState.Connected => RecordVerdict.Held,
+            NamedClientsState.Absent => RecordVerdict.Stale,
+            _ => RecordVerdict.Defer
+        };
+    }
+
     async Task<int> Sweep(EventStoreName eventStore, Observers settings)
     {
         var eventStoreStorage = storage.GetEventStore(eventStore);
@@ -110,6 +146,7 @@ public sealed class UnseenObserverRemoval(
         var period = settings.UnseenRemovalAfter > TimeSpan.Zero ? settings.UnseenRemovalAfter : Observers.DefaultUnseenRemovalAfter;
         var cutoff = now - period;
         var removed = 0;
+        var pass = new SweepPass(eventStore, now, cutoff, new NamedClientPresence(grainFactory), []);
 
         foreach (var batch in candidates.Chunk(batchSize))
         {
@@ -132,7 +169,7 @@ public sealed class UnseenObserverRemoval(
 
                 try
                 {
-                    if (await Remove(eventStore, definition, withState, now))
+                    if (await Remove(pass, definition, withState))
                     {
                         removed++;
                     }
@@ -147,11 +184,11 @@ public sealed class UnseenObserverRemoval(
         return removed;
     }
 
-    async Task<bool> Remove(EventStoreName eventStore, Storage.Observation.ObserverDefinition definition, EventStoreNamespaceName[] namespaces, DateTimeOffset now)
+    async Task<bool> Remove(SweepPass pass, Storage.Observation.ObserverDefinition definition, EventStoreNamespaceName[] namespaces)
     {
         // Two sweeps on a silo can reach the same candidate at the same time. The one that got there first removes it; the other leaves
         // it alone, so the removal is reported, logged and counted once. Sweeps on different silos are not coordinated by this.
-        var key = (eventStore, definition.Identifier);
+        var key = (pass.EventStore, definition.Identifier);
         if (!_removing.TryAdd(key, 0))
         {
             return false;
@@ -159,7 +196,7 @@ public sealed class UnseenObserverRemoval(
 
         try
         {
-            return await RemoveWhenRemovable(eventStore, definition, namespaces, now);
+            return await RemoveWhenRemovable(pass, definition, namespaces);
         }
         finally
         {
@@ -167,11 +204,38 @@ public sealed class UnseenObserverRemoval(
         }
     }
 
-    async Task<bool> RemoveWhenRemovable(EventStoreName eventStore, Storage.Observation.ObserverDefinition definition, EventStoreNamespaceName[] namespaces, DateTimeOffset now)
+    async Task<bool> RemoveWhenRemovable(SweepPass pass, Storage.Observation.ObserverDefinition definition, EventStoreNamespaceName[] namespaces)
     {
+        var eventStore = pass.EventStore;
+        var removable = true;
         foreach (var @namespace in namespaces)
         {
-            if (!await IsRemovableIn(eventStore, @namespace, definition, now))
+            var removability = await IsRemovableIn(pass, @namespace, definition);
+            if (removability == Removability.Removable)
+            {
+                continue;
+            }
+
+            // A namespace that is being repaired does not stop the pass: the others are asked too, so a stale record in each of them
+            // is repaired in this period rather than one period after the other. Any other reason to keep it ends the pass.
+            if (removability == Removability.Kept)
+            {
+                return false;
+            }
+
+            removable = false;
+        }
+
+        if (!removable)
+        {
+            return false;
+        }
+
+        // The snapshot is as old as the batch. An observer that was seen meanwhile has a fresh time, which wins.
+        foreach (var @namespace in namespaces)
+        {
+            var current = await storage.GetEventStore(eventStore).GetNamespace(@namespace).Observers.GetLastSeenAt([definition.Identifier], pass.Now);
+            if (current.TryGetValue(definition.Identifier, out var seenAt) && seenAt > pass.Cutoff)
             {
                 return false;
             }
@@ -192,59 +256,92 @@ public sealed class UnseenObserverRemoval(
         return true;
     }
 
-    async Task<bool> IsRemovableIn(EventStoreName eventStore, EventStoreNamespaceName @namespace, Storage.Observation.ObserverDefinition definition, DateTimeOffset now)
+    async Task<Removability> IsRemovableIn(SweepPass pass, EventStoreNamespaceName @namespace, Storage.Observation.ObserverDefinition definition)
     {
+        var eventStore = pass.EventStore;
+        var now = pass.Now;
         var observerKey = new ObserverKey(definition.Identifier, eventStore, @namespace, definition.EventSequenceId);
         var observer = grainFactory.GetGrain<IObserver>(observerKey);
         var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(@namespace);
 
-        // An observer released while dormant has a durable subscription, so a client holds it: it is seen, and asking it
-        // would wake it once every sweep. A record that outlived its client is dropped when the observer is next woken,
-        // by its queue's safety net, and the clock starts from that time.
-        if (await IsHeldByDurableSubscription(observerKey))
+        // A durable record is not proof that a client is alive: the sweep checks the clients it names itself, and does not wake
+        // an observer whose record is up to date. A record that names no connected client is stale; its observer is asked to
+        // repair it (it records the time itself once that is confirmed), and the sweep removes nothing in this pass.
+        switch (await RecordOf(pass, observerKey))
         {
-            await namespaceStorage.Observers.SaveLastSeenAt(definition.Identifier, now, definition.EventSequenceId);
-            return false;
+            case RecordVerdict.Held:
+                await namespaceStorage.Observers.SaveLastSeenAt(definition.Identifier, now, definition.EventSequenceId);
+                return Removability.Kept;
+            case RecordVerdict.Stale:
+                _staleRecords?.Add(1);
+                logger.StaleDurableSubscriptionFound(eventStore, @namespace, definition.Identifier);
+                await observer.CheckHealth();
+                return Removability.Repairing;
+            case RecordVerdict.Defer:
+                logger.UnseenObserverDeferred(eventStore, @namespace, definition.Identifier);
+                return Removability.Kept;
         }
 
         if (await observer.IsSubscribed())
         {
             // Seen right now: an observer subscribed through a node that does not record it must not be asked about every sweep.
             await namespaceStorage.Observers.SaveLastSeenAt(definition.Identifier, now, definition.EventSequenceId);
-            return false;
+            return Removability.Kept;
         }
 
         if ((await observer.GetState()).RunningState != ObserverRunningState.Disconnected)
         {
-            return false;
+            return Removability.Kept;
         }
 
         if ((await namespaceStorage.FailedPartitions.GetFor(definition.Identifier)).Partitions.Any())
         {
-            return false;
+            return Removability.Kept;
         }
 
         var jobs = await grainFactory.GetJobsManager(eventStore, @namespace).GetUnfinishedJobs();
-        return !jobs.Any(job => job.Request is IObserverJobRequest request && request.ObserverKey.ObserverId == definition.Identifier);
+        return jobs.Any(job => job.Request is IObserverJobRequest request && request.ObserverKey.ObserverId == definition.Identifier)
+            ? Removability.Kept
+            : Removability.Removable;
     }
 
-    async Task<bool> IsHeldByDurableSubscription(ObserverKey observerKey)
+    async Task<RecordVerdict> RecordOf(SweepPass pass, ObserverKey observerKey)
     {
         if (durableSubscriptionRecords?.CanBeRelied != true)
         {
-            return false;
+            return RecordVerdict.None;
         }
 
+        IReadOnlyDictionary<ObserverId, Storage.Observation.ObserverDurableSubscription> records;
         try
         {
-            return await durableSubscriptionRecords.Get(observerKey) is { Targets.Count: > 0 };
+            records = await ReadRecords(pass, observerKey);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Without the record the observer is asked, as it was before it could be released.
-            return false;
+            logger.UnseenObserverDeferred(observerKey.EventStore, observerKey.Namespace, observerKey.ObserverId, ex);
+            return RecordVerdict.Defer;
         }
+
+        return records.TryGetValue(observerKey.ObserverId, out var record)
+            ? await VerdictFor(pass, record)
+            : RecordVerdict.None;
     }
+
+    Task<IReadOnlyDictionary<ObserverId, Storage.Observation.ObserverDurableSubscription>> ReadRecords(SweepPass pass, ObserverKey observerKey)
+    {
+        var key = (observerKey.Namespace, observerKey.EventSequenceId);
+        if (!pass.Reads.TryGetValue(key, out var read))
+        {
+            read = ReadFresh(pass.EventStore, observerKey);
+            pass.Reads[key] = read;
+        }
+
+        return read;
+    }
+
+    async Task<IReadOnlyDictionary<ObserverId, Storage.Observation.ObserverDurableSubscription>> ReadFresh(EventStoreName eventStore, ObserverKey observerKey) =>
+        await durableSubscriptionRecords!.GetAll(eventStore, observerKey.Namespace, observerKey.EventSequenceId, fresh: true);
 
     Task Start(CancellationToken cancellationToken)
     {
@@ -299,4 +396,11 @@ public sealed class UnseenObserverRemoval(
             // Stopping.
         }
     }
+
+    sealed record SweepPass(
+        EventStoreName EventStore,
+        DateTimeOffset Now,
+        DateTimeOffset Cutoff,
+        NamedClientPresence Presence,
+        Dictionary<(EventStoreNamespaceName Namespace, EventSequenceId Sequence), Task<IReadOnlyDictionary<ObserverId, Storage.Observation.ObserverDurableSubscription>>> Reads);
 }

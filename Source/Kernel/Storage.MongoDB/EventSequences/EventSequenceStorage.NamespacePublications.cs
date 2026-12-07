@@ -38,7 +38,7 @@ public partial class EventSequenceStorage
                 return new EventPublicationReceipt(@event.SequenceNumber);
             });
         }
-        catch (MongoException error) when (transaction.HasRemainingAttempts && !error.HasErrorLabel("UnknownTransactionCommitResult") && IsReceiptUniqueViolation(error))
+        catch (MongoException error) when (transaction.HasRemainingAttempts && SequenceNumberCollisions.IsDefinitiveDuplicateKey(error))
         {
             var collision = await transaction.Execute(context, async (session, cancellationToken) =>
             {

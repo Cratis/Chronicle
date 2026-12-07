@@ -24,4 +24,7 @@ internal static partial class AuthenticationClientInterceptorLogMessages
 
     [LoggerMessage(LogLevel.Error, "Retry failed after token refresh for {Method} ({Category})")]
     internal static partial void RetryAfterTokenRefreshFailed(this ILogger<AuthenticationClientInterceptor> logger, string method, string category);
+
+    [LoggerMessage(LogLevel.Warning, "The token provider did not answer within {Seconds} seconds, making gRPC call without an authentication header: {Method}")]
+    internal static partial void TokenProviderTimedOut(this ILogger<AuthenticationClientInterceptor> logger, string method, double seconds);
 }

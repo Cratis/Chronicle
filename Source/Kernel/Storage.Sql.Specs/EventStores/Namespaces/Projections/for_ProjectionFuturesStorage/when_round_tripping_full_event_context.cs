@@ -4,20 +4,29 @@
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Identities;
+using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
+using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Projections.for_ProjectionFuturesStorage;
 
 public class when_round_tripping_full_event_context : given.a_futures_storage
 {
-    EventContext _read;
+    ProjectionFuture _restored;
+    string? _hash;
+    EventContext _read => _restored.Event.Context;
 
     async Task Because()
     {
-        await _storage.Save(_future.ProjectionId, _future);
+        await _storage.Save(_future.ProjectionId, _future with { ParentPath = "parents", CanonicalParentKey = "parent" });
         var reloadedStorage = new ProjectionFuturesStorage(_eventStore, _namespace, _database, _options);
-        _read = (await reloadedStorage.GetForProjection(_future.ProjectionId)).Single().Event.Context;
+        _restored = (await reloadedStorage.GetForProjection(_future.ProjectionId)).Single();
+        await using var context = CreateContext();
+        _hash = (await context.ProjectionFutures.SingleAsync()).ParentKeyHash;
     }
 
+    [Fact] void should_preserve_the_canonical_parent_key() => _restored.CanonicalParentKey.ShouldEqual("parent");
+    [Fact] void should_persist_the_lookup_hash() => _hash.ShouldEqual(ProjectionFutureParentKeyHash.Compute("parents", "parent"));
     [Fact] void should_preserve_the_event_type() => _read.EventType.ShouldEqual(new EventType("ChildCreated", 3, true));
     [Fact] void should_preserve_the_source_type() => _read.EventSourceType.ShouldEqual(new EventSourceType("order"));
     [Fact] void should_preserve_the_source_id() => _read.EventSourceId.ShouldEqual(new EventSourceId("child-42"));

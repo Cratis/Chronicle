@@ -33,7 +33,7 @@ public partial class EventSequenceStorage : INamespaceFencedEventSequenceStorage
                 return prepared.Appended[0];
             });
         }
-        catch (MongoException error) when (transaction.HasRemainingAttempts && !error.HasErrorLabel("UnknownTransactionCommitResult") && IsReceiptUniqueViolation(error))
+        catch (MongoException error) when (transaction.HasRemainingAttempts && SequenceNumberCollisions.IsDefinitiveDuplicateKey(error))
         {
             var collision = await transaction.Execute(context, (session, cancellationToken) => ResolveNamespaceCollision(session, prepared.Batch, false, cancellationToken));
             if (collision is { IsT0: true }) return collision.AsT0;
@@ -59,7 +59,7 @@ public partial class EventSequenceStorage : INamespaceFencedEventSequenceStorage
                 return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(prepared.Appended);
             });
         }
-        catch (MongoException error) when (transaction.HasRemainingAttempts && !error.HasErrorLabel("UnknownTransactionCommitResult") && IsReceiptUniqueViolation(error))
+        catch (MongoException error) when (transaction.HasRemainingAttempts && SequenceNumberCollisions.IsDefinitiveDuplicateKey(error))
         {
             var collision = await transaction.Execute(context, (session, cancellationToken) => ResolveNamespaceCollision(session, prepared.Batch, persistIdentities, cancellationToken));
             if (collision is not null) return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(collision);

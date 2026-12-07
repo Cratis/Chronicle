@@ -41,12 +41,15 @@ public class ClusterStorage(
     readonly Subject<IEnumerable<EventStoreName>> _eventStoresSubject = new();
 
     /// <inheritdoc/>
-    public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors() => database.ReadGenerationFloors();
+    public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors() => ReadGenerationFloors(CancellationToken.None);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) => database.ReadGenerationFloors(cancellationToken);
 
     /// <inheritdoc/>
     public async Task<IEnumerable<EventStoreName>> GetEventStores()
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         var names = await scope.DbContext.EventStores.Select(es => es.Name).ToListAsync();
         return names.Select(name => (EventStoreName)name);
     }
@@ -75,7 +78,7 @@ public class ClusterStorage(
     /// <inheritdoc/>
     public async Task SaveEventStore(EventStoreName eventStore)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await database.ClusterWithStartupRetry();
         await scope.DbContext.EventStores.Upsert(new EventStore { Name = eventStore });
         await PushEventStoresToSubjectAsync(_eventStoresSubject);
     }

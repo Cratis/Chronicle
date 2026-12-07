@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.MongoDB.Projections.Definitions;
@@ -17,6 +18,17 @@ namespace Cratis.Chronicle.Storage.MongoDB.Projections;
 public class ProjectionDefinitionsStorage(
     IEventStoreDatabase eventStoreDatabase) : IProjectionDefinitionsStorage
 {
+    static readonly TimeSpan _lookupBudget = TimeSpan.FromSeconds(2);
+    readonly ConcurrentDictionary<string, byte> _ensuredIndexes = new();
+
+    /// <summary>Gets the indexes for finding producers by read model identifier.</summary>
+    internal static IReadOnlyList<CreateIndexModel<Projection>> Indexes { get; } =
+    [
+        new(
+            Builders<Projection>.IndexKeys.Ascending(projection => projection.ReadModel.Identifier),
+            new CreateIndexOptions { Name = "readModelIdentifier" })
+    ];
+
     IMongoCollection<Projection> Collection => eventStoreDatabase.GetCollection<Projection>(WellKnownCollectionNames.ProjectionDefinitions);
 
     /// <inheritdoc/>
@@ -30,12 +42,14 @@ public class ProjectionDefinitionsStorage(
     /// <inheritdoc/>
     public async Task<IEnumerable<ProjectionDefinition>> GetProducersFor(ReadModelIdentifier readModel, ProjectionId? namedProjection)
     {
+        var collection = Collection;
+        await collection.EnsureIndexesOnceAsync(_ensuredIndexes, Indexes.ToArray());
         var filter = Builders<Projection>.Filter.Eq(projection => projection.ReadModel.Identifier, readModel);
         if (namedProjection is not null)
         {
             filter |= Builders<Projection>.Filter.Eq(projection => projection.Id, namedProjection);
         }
-        using var result = await Collection.FindAsync(filter);
+        using var result = await collection.FindAsync(filter);
         var projections = await result.ToListAsync();
         return projections.Select(projection => projection.Definitions.Last().Value.ToKernel()).ToArray();
     }
@@ -49,6 +63,20 @@ public class ProjectionDefinitionsStorage(
         using var result = await Collection.FindAsync(_ => _.Id == id);
         var projection = await result.SingleAsync();
         return projection.Definitions.Last().Value.ToKernel();
+    }
+
+    /// <inheritdoc/>
+    public async Task<ProjectionDefinition?> FindOrDefault(ProjectionId id)
+    {
+        // A skip decision must never rest on a lagging secondary or an uncommitted view: read the primary linearizably.
+        // The whole lookup, server selection and network included, has a short budget; running out throws so the caller writes.
+        using var budget = new CancellationTokenSource(_lookupBudget);
+        var linearizable = Collection
+            .WithReadPreference(ReadPreference.Primary)
+            .WithReadConcern(ReadConcern.Linearizable);
+        using var result = await linearizable.FindAsync(_ => _.Id == id, new FindOptions<Projection> { MaxTime = _lookupBudget }, budget.Token);
+        var projection = await result.SingleOrDefaultAsync(budget.Token);
+        return projection?.Definitions.Last().Value.ToKernel();
     }
 
     /// <inheritdoc/>

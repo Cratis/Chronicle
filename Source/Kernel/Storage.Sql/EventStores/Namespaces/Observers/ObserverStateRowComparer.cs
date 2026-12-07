@@ -47,6 +47,7 @@ public sealed class ObserverStateRowComparer : IEqualityComparer<ObserverState>,
         x.Id == y.Id &&
         x.Owner == y.Owner &&
         x.OwnershipRevision == y.OwnershipRevision &&
+        x.Revision == y.Revision &&
         x.RunningStateChangedAt == y.RunningStateChangedAt &&
         x.LastSeenAt == y.LastSeenAt;
 

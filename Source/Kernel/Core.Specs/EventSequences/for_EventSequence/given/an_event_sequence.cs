@@ -264,6 +264,7 @@ public class an_event_sequence : Specification
     /// <returns>The <see cref="EventSequence"/> to exercise.</returns>
     protected virtual async Task<EventSequence> CreateEventSequence()
     {
+        _reservedEventSequenceIds.WellKnownDestinationOf(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<EventSequenceId>()).Returns(Task.FromResult<EventSequenceId?>(null));
         ConfigureSequenceName();
         return await _silo.CreateGrainAsync<EventSequence>(_eventSequenceKey.ToString());
     }

@@ -20,6 +20,9 @@ public sealed class Storage(EventStoreStorages eventStoreStorages, ISystemStorag
     public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors() => eventStoreStorages.ReadGenerationFloors();
 
     /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) => eventStoreStorages.ReadGenerationFloors(cancellationToken);
+
+    /// <inheritdoc/>
     public Task<IEnumerable<EventStoreName>> GetEventStores() => Task.FromResult(eventStoreStorages.Names);
 
     /// <inheritdoc/>

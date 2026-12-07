@@ -13,6 +13,7 @@ public class provider_backed_storage<T>(IGrainStorage provider, GrainId grainId)
 
     public T State { get => _state.State!; set => _state.State = value; }
     public TestStorageStats Stats { get; } = new();
+    public int WriteAttempts { get; private set; }
     public string Etag => string.Empty;
     public bool RecordExists { get; private set; }
 
@@ -24,6 +25,7 @@ public class provider_backed_storage<T>(IGrainStorage provider, GrainId grainId)
 
     public async Task WriteStateAsync()
     {
+        WriteAttempts++;
         await provider.WriteStateAsync(typeof(T).Name, grainId, _state);
         RecordExists = true;
         Stats.Writes++;

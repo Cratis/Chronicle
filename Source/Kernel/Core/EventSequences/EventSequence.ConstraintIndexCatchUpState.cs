@@ -15,11 +15,11 @@ public partial class EventSequence
     Task? _catchUpSnapshotWrite;
 
     /// <inheritdoc/>
-    protected override Task WriteStateAsync()
+    protected override async Task WriteStateAsync()
     {
-        if (!_mayWriteSequence) return Task.CompletedTask;
+        if (!await MayWriteAsync()) return;
         var previous = _catchUpSnapshotWrite;
-        return _catchUpSnapshotWrite = WriteSnapshotAfter(previous);
+        await (_catchUpSnapshotWrite = WriteSnapshotAfter(previous));
     }
 
     async Task WriteSnapshotAfter(Task? previous)

@@ -42,7 +42,7 @@ public partial class EventSequenceStorage
         {
             return EffectReceiptWriteResult.TransactionConflicted;
         }
-        catch (MongoException error) when (transaction.HasRemainingAttempts && !error.HasErrorLabel("UnknownTransactionCommitResult") && IsReceiptUniqueViolation(error))
+        catch (MongoException error) when (transaction.HasRemainingAttempts && SequenceNumberCollisions.IsDefinitiveDuplicateKey(error))
         {
             var collision = await transaction.Execute<EffectReceiptWriteResult?>(context, async (session, cancellationToken) =>
             {

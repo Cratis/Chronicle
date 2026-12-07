@@ -28,6 +28,13 @@ public class ObserverState
     public EventSequenceId? Owner { get; set; }
 
     /// <summary>
+    /// Gets or sets the opaque revision of this snapshot, absent on legacy records.
+    /// </summary>
+    [BsonIgnoreIfNull]
+    [BsonGuidRepresentation(global::MongoDB.Bson.GuidRepresentation.Standard)]
+    public Guid? Revision { get; set; }
+
+    /// <summary>
     /// Gets or sets the shadow partition claims, absent on legacy state.
     /// </summary>
     [BsonIgnoreIfNull]

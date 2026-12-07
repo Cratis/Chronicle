@@ -12,6 +12,9 @@ public class a_registered_store : when_preparing_for_registration.given.an_expli
     async Task Establish()
     {
         _auto = true;
+
+        // Zero delays: these specifications assert on what is registered, and the one about waiting sets its own.
+        _options.RegistrationRetry = new() { InitialDelay = TimeSpan.Zero, MaximumDelay = TimeSpan.Zero };
         _store = CreateStore();
         await _connection.Lifecycle.Connected();
         _previous = _store.Registration;

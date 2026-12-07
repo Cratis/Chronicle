@@ -17,6 +17,13 @@ public interface IProjectionFuturesStore
     Task<IEnumerable<ProjectionFuture>> GetFutures();
 
     /// <summary>
+    /// Gets the pending futures only when they changed since the caller last saw them.
+    /// </summary>
+    /// <param name="known">The <see cref="ProjectionFuturesStamp"/> the caller last received, if any.</param>
+    /// <returns>A <see cref="ProjectionFuturesSnapshot"/> carrying the futures only when <paramref name="known"/> is not current.</returns>
+    Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known);
+
+    /// <summary>
     /// Adds a future, deduplicating by physical event sequence number.
     /// </summary>
     /// <param name="future">The future to add.</param>

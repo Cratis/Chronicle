@@ -8,6 +8,8 @@ using Cratis.Chronicle.Storage.MongoDB.Events.Constraints;
 using Cratis.Chronicle.Storage.MongoDB.EventSequences;
 using Cratis.Chronicle.Storage.MongoDB.Observation;
 using Cratis.Chronicle.Storage.MongoDB.Occurrences;
+using Cratis.Chronicle.Storage.MongoDB.Patterns;
+using Cratis.Chronicle.Storage.MongoDB.Projections;
 using Cratis.Compliance.MongoDB;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
@@ -27,7 +29,8 @@ internal static class MongoDBIndexCatalogue
     /// <returns>The index definitions.</returns>
     internal static IReadOnlyList<MongoDBIndexDefinition> ForEventStore(IMongoDatabase database) =>
     [
-        MongoDBIndexDefinition.For(database.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences), OccurrencesStorage.Indexes)
+        MongoDBIndexDefinition.For(database.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences), OccurrencesStorage.Indexes),
+        MongoDBIndexDefinition.For(database.GetCollection<Projection>(WellKnownCollectionNames.ProjectionDefinitions), ProjectionDefinitionsStorage.Indexes)
     ];
 
     /// <summary>
@@ -67,6 +70,9 @@ internal static class MongoDBIndexCatalogue
         {
             MongoDBIndexDefinition.For(database.GetCollection<AlertIncidentDocument>(WellKnownCollectionNames.AlertIncidents), AlertIncidentsStorage.Indexes),
             MongoDBIndexDefinition.For(database.GetCollection<FailedPartition>(WellKnownCollectionNames.FailedPartitions), FailedPartitionStorage.Indexes),
+            MongoDBIndexDefinition.For(database.GetCollection<ObserverPartitionCounts>(WellKnownCollectionNames.ObserverHandledCounts), ObserverHandledCountsStorage.Indexes),
+            MongoDBIndexDefinition.For(database.GetCollection<BehaviorPattern>(WellKnownCollectionNames.BehaviorPatterns), BehaviorPatternStorage.Indexes),
+            MongoDBIndexDefinition.For(database.GetCollection<ProjectionFuture>(WellKnownCollectionNames.ProjectionFutures), ProjectionFuturesStorage.Indexes),
             MongoDBIndexDefinition.For(database.GetCollection<InFlightEvent>(WellKnownCollectionNames.InFlightEvents), InFlightEventsStorage.Indexes),
             MongoDBIndexDefinition.For(database.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences), OccurrencesStorage.Indexes)
         };

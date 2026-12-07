@@ -11,6 +11,11 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Projections;
 public class ProjectionFutureEntity
 {
     /// <summary>
+    /// The <see cref="State"/> value of a parked future.
+    /// </summary>
+    public const int ParkedState = 1;
+
+    /// <summary>
     /// Gets or sets the unique identifier for the future.
     /// </summary>
     [Key]
@@ -76,8 +81,29 @@ public class ProjectionFutureEntity
     /// </summary>
     public string ParentKeyJson { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the schema-typed key for the awaited parent, when known.</summary>
+    public string? CanonicalParentKey { get; set; }
+
+    /// <summary>Gets or sets the bounded lookup hash of the parent path and canonical key.</summary>
+    public string? ParentKeyHash { get; set; }
+
     /// <summary>
     /// Gets or sets when this future was created.
     /// </summary>
     public DateTimeOffset Created { get; set; }
+
+    /// <summary>
+    /// Gets or sets the lifecycle state. Null for pending futures, including those stored before parking existed.
+    /// </summary>
+    public int? State { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the future was parked, when it is parked.
+    /// </summary>
+    public DateTimeOffset? ParkedAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets why the future was parked, when it is parked.
+    /// </summary>
+    public string? ParkReason { get; set; }
 }

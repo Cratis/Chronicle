@@ -233,7 +233,9 @@ Whether every reactor and reducer of the client is observed over one stream per 
 
 ### SessionReset
 
-Controls how the built-in .NET connection responds when the kernel refuses reactor or reducer registration for the current connection ID. A refused observer retries on the same ID. A reset takes a new ID and registers all artifacts again.
+Controls how the built-in .NET connection responds to reports of session loss or lasting refusal. A reset takes a new connection ID and registers all artifacts again.
+
+For reactor and reducer observation streams, the kernel's specific reservation denial (`PermissionDenied` with detail `The connection is not available to the caller.`) is treated as session loss. The reservation may be invalid; the denial does not prove the kernel restarted. These observers request a reset through the same pacing policy rather than reopening the stream with the rejected ID. Other authorization denials do not trigger this reset.
 
 | Setting | Type | Default |
 |---|---|---|
@@ -246,7 +248,7 @@ Client construction throws `ArgumentOutOfRangeException` if `InitialInterval` is
 
 A refusal counts as lasting when reports on the same ID span at least `RefusalThreshold`, with no gap between reports longer than twice the default observer reconnect ceiling (two minutes). A delivery between reports does not clear the window. The client logs a Warning once per ID when it detects a lasting refusal, even with resets disabled. The log counts reports in the window, not distinct observers.
 
-`ClientIsNotConnected` still requests the first reset immediately, even when `ResetOnLastingRefusal` is off. Later observer-reported resets wait until the pacing interval ends. The interval doubles after each reset up to `MaximumInterval`, and each wait is randomized between half and all of that interval. A ten-minute period with no accepted refusal or session-loss report on the current ID clears the reset history, even if that ID had earlier reports. There is no fixed limit on the number of resets.
+A session-loss report for the current ID can request a reset even when `ResetOnLastingRefusal` is off. The first reset in an episode is immediate. Later observer-reported resets wait until the pacing interval ends. The interval doubles after each reset up to `MaximumInterval`, and each wait is randomized between half and all of that interval. A ten-minute period with no accepted refusal or session-loss report on the current ID clears the reset history, even if that ID had earlier reports. There is no fixed limit on the number of resets.
 
 The client logs a reset request with its reason and the next pacing interval (Warning for the first request in an episode, Error for later ones). It logs at Information when pacing delays a request. This policy does not change reconnects triggered by the connection's keep-alive watchdog or apply to custom connections using the default `IChronicleConnection` methods.
 
@@ -308,6 +310,16 @@ In `appsettings.json`:
 ```json
 { "Cratis": { "Chronicle": { "RegistrationRetry": { "MaxAttempts": 10, "MaximumDelay": "00:01:00" } } } }
 ```
+
+### Observer start pacing
+
+The .NET client shares one start queue across all reactors and reducers on a connection. Pacing applies at startup, at runtime and on reconnect. It limits starts, not outstanding registrations in the kernel. `Register` completes when the streams have opened locally, or a failed start is under reconnect supervision. It does not wait for the kernel to acknowledge registration.
+
+| `ObserverStartPacing` setting | Default | Effect |
+|---|---|---|
+| `MaxConcurrentStarts` | `16` | Maximum concurrent start windows. Set it to `0` to disable pacing. |
+| `StartSettleTime` | `00:00:01` | How long to hold a slot after subscribing if the stream neither delivers nor ends. Must be positive. |
+| `MaxStartJitter` | `00:00:00.250` | Maximum random delay for a start that waited in the queue. Must be non-negative. |
 
 ### Reactors
 

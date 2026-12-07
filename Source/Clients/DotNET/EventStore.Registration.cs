@@ -12,6 +12,11 @@ namespace Cratis.Chronicle;
 
 public partial class EventStore
 {
+    /// <summary>
+    /// The most registration stages sent to the kernel at the same time. Up to five can be sent side by side.
+    /// </summary>
+    internal const int MaxConcurrentRegistrationStages = 4;
+
     object? _registrationSync;
     Task? _registrationTask;
     long _disconnectEpoch;
@@ -25,9 +30,20 @@ public partial class EventStore
     /// </summary>
     internal bool IsRetired { get; private set; }
 
+    /// <summary>
+    /// Gets or sets how the wait before registering again for a reconnect is carried out. Waits on the clock when not set.
+    /// </summary>
+    internal Func<TimeSpan, Task>? RegistrationRejoinDelay { get; set; }
+
     object BackgroundRegistrationRetrySync => LazyInitializer.EnsureInitialized(ref _backgroundRegistrationRetrySyncObject);
 
     object RegistrationSync => LazyInitializer.EnsureInitialized(ref _registrationSync);
+
+    /// <summary>
+    /// Gets the bound on how many registration stages are sent to the kernel at the same time. Registration shares
+    /// its channel with the keep-alive, which must not have to queue behind it.
+    /// </summary>
+    SemaphoreSlim RegistrationFanOut => LazyInitializer.EnsureInitialized(ref _registrationFanOut, () => new SemaphoreSlim(MaxConcurrentRegistrationStages));
 
     /// <summary>Records that a connected manual store still needs explicit registration.</summary>
     /// <returns>A completed notification task.</returns>
@@ -122,8 +138,12 @@ public partial class EventStore
         // Publish the shared task before any work can complete, including constructor-free specification stores.
         await Task.Yield();
         var flight = LazyInitializer.EnsureInitialized(ref _registerAllFlight, () => new SingleFlightRegistration(RegisterAllCore));
+        var rejoins = 0;
         while (true)
         {
+            // Nothing to wait for the first time around; a reconnect that joined a completed run waits out the backoff.
+            await WaitBeforeRegisteringAgain(rejoins);
+
             Exception? failure = null;
             try
             {
@@ -140,6 +160,7 @@ public partial class EventStore
                 // its task. Otherwise that caller joins a finished registration and leaves the flag stuck true.
                 if (_publishedDisconnectEpoch != _disconnectEpoch && Connection.Lifecycle.IsConnected)
                 {
+                    rejoins++;
                     continue;
                 }
 
@@ -165,6 +186,23 @@ public partial class EventStore
 
             return;
         }
+    }
+
+    /// <summary>
+    /// Wait out the registration backoff before registering again for a reconnect that joined a registration.
+    /// </summary>
+    /// <param name="rejoins">How many times in a row a reconnect joined the registration.</param>
+    /// <returns>Awaitable task.</returns>
+    Task WaitBeforeRegisteringAgain(int rejoins)
+    {
+        var delay = _registrationBackoff.NextDelay(rejoins);
+        if (delay <= TimeSpan.Zero)
+        {
+            return Task.CompletedTask;
+        }
+
+        _logger.WaitingBeforeRegisteringAgain(delay);
+        return RegistrationRejoinDelay is { } wait ? wait(delay) : Task.Delay(delay);
     }
 
     bool PublishRegistration(long epoch, long startupEpoch, IImmutableList<ArtifactIdentityDrift> drift, Exception? runFailure)

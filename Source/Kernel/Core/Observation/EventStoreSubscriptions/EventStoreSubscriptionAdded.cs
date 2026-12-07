@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Security;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 
@@ -26,4 +27,14 @@ public record EventStoreSubscriptionAdded(
     /// Gets the named-tag filter of the subscription. Empty means every event of the subscribed types.
     /// </summary>
     public IEnumerable<EventStoreSubscriptionTag> NamedTags { get; init; } = [];
+
+    /// <summary>
+    /// Gets the authenticated principal that created the subscription. Only honored when <see cref="Proof"/> verifies.
+    /// </summary>
+    public PrincipalKey? Creator { get; init; }
+
+    /// <summary>
+    /// Gets the kernel proof that binds this registration, including its creator, to its slot in the system event sequence.
+    /// </summary>
+    public string? Proof { get; init; }
 }

@@ -7,6 +7,8 @@ A Cratis Chronicle reactor handler receives an event and runs the work that foll
 
 The discovery and parameter-resolution rules below describe the .NET client. The examples include other clients where their handler APIs differ.
 
+See [Observer start pacing](../configuration/chronicle-options.mdx#observer-start-pacing) for how the .NET client opens reactor and reducer streams on a shared connection.
+
 ## Event Method Discovery
 
 In .NET, Chronicle matches a method to the event type of its first parameter, not to its name. Make the handler public so its purpose is clear. It can request further parameters, such as `EventContext`, read models, or services, and return `void`, `Task`, `Task<T>`, or a synchronous side-effect type.

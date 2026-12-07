@@ -32,7 +32,6 @@ using DnsClient;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
-using Grpc.Net.Client.Configuration;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc.Client;
 
@@ -47,8 +46,6 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// How many times in a row resolving the servers fails before it is logged as an error rather than a warning.
     /// </summary>
     internal const int ResolutionFailuresBeforeError = 10;
-
-    const long NoAttempt = -1;
 
     static readonly TimeSpan _startGracePeriod = TimeSpan.FromMilliseconds(100);
 
@@ -72,23 +69,29 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     readonly ConnectionWatchdog _watchDog;
     readonly SessionResetPolicy _sessionResetPolicy;
     readonly TimeProvider _timeProvider;
-    SemaphoreSlim _connectLock = new(1, 1);
+    readonly Lock _attemptGate = new();
+    readonly Lock _tokenRefreshGate = new();
+    ConnectGate _connectGate = new();
+    Task _tokenRefresh = Task.CompletedTask;
     ChronicleServerAddress? _currentServerAddress;
+#pragma warning disable CA2213 // Disposal uses local snapshots detached under _attemptGate.
     GrpcChannel? _channel;
-    IConnectionService? _connectionService;
+    IDisposable? _keepAliveSubscription;
+#pragma warning restore CA2213
     IServices _services;
     bool _servicesMatchCurrentChannel;
-    IDisposable? _keepAliveSubscription;
+    bool _stopping;
     TaskCompletionSource? _connectTcs;
+    KeepAliveEnd _keepAliveEnd;
+    ChronicleServerAddress? _establishedKeepAliveAddress;
     ChronicleServerAddress? _lastDroppedAddress;
     DateTimeOffset? _lastConnectFailure;
     int _consecutiveResolutionFailures;
-    int _kernelStatus;
+    KernelStatus _kernelStatus;
     bool _hasEverConnected;
     volatile string _attemptPhase = "idle";
     volatile string? _attemptEndpoint;
     volatile bool _runningConnectedHandlers;
-    long _attemptStarted = NoAttempt;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ChronicleConnection"/> class.
@@ -248,7 +251,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             cancellationToken,
             _timeProvider)
         {
-            DiagnosticContext = DescribeAttempt
+            DiagnosticContext = DescribeAttempt,
+            TryConsumeKeepAliveEnd = TryConsumeKeepAliveEnd
         };
 
         _sessionResetPolicy = new(
@@ -262,16 +266,17 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             _logger,
             _cancellationToken);
 
-        _cancellationToken.Register(() =>
-        {
-            _connectTcs?.TrySetCanceled();
-            _keepAliveSubscription?.Dispose();
-            _channel?.ShutdownAsync().GetAwaiter().GetResult();
-            _channel?.Dispose();
-        });
+        _cancellationToken.Register(() => DisposeCurrentAttempt(stopping: true, shutdownChannel: true));
     }
 #pragma warning restore CA1068 // CancellationToken parameters must come last
 #pragma warning restore CS8618
+
+    enum KeepAliveEnd
+    {
+        None = 0,
+        Pending = 1,
+        Consumed = 2
+    }
 
     /// <inheritdoc/>
     public IConnectionLifecycle Lifecycle { get; }
@@ -359,9 +364,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <inheritdoc/>
     public void Dispose()
     {
-        _connectLock.Dispose();
-        _channel?.Dispose();
-        _keepAliveSubscription?.Dispose();
+        _connectGate.Dispose();
+        DisposeCurrentAttempt(stopping: true);
         if (_tokenProvider is IDisposable disposableTokenProvider)
         {
             disposableTokenProvider.Dispose();
@@ -537,7 +541,46 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
     }
 
-    async Task Connect(bool respectFailureBackoff)
+    static void DisposeTransport((GrpcChannel? Channel, IDisposable? Subscription) transport, bool shutdownChannel = false)
+    {
+        if (shutdownChannel)
+        {
+            transport.Subscription?.Dispose();
+            transport.Channel?.ShutdownAsync().GetAwaiter().GetResult();
+        }
+
+        transport.Channel?.Dispose();
+        if (!shutdownChannel)
+        {
+            transport.Subscription?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Connects, moving to the thread pool first when the caller runs on a scheduler of its own.
+    /// </summary>
+    /// <param name="respectFailureBackoff">Whether to fail fast while the back-off after a failed attempt runs.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The rest of a connect is scheduled back onto the caller's scheduler. A caller that blocks on it - the synchronous
+    /// <see cref="IChronicleServicesAccessor.Services"/> from an Orleans grain turn, or from anything with a synchronization
+    /// context - blocks the very thread that continuation needs. When the connect lock was handed to such a caller, it
+    /// held the lock forever without ever starting an attempt, and every later connect, the watchdog's included, timed out
+    /// waiting for it (#6550).
+    /// </remarks>
+    Task Connect(bool respectFailureBackoff)
+    {
+        if (IsEstablished)
+        {
+            return Task.CompletedTask;
+        }
+
+        return SynchronizationContext.Current is not null || TaskScheduler.Current != TaskScheduler.Default
+            ? Task.Run(() => ConnectUnderLock(respectFailureBackoff))
+            : ConnectUnderLock(respectFailureBackoff);
+    }
+
+    async Task ConnectUnderLock(bool respectFailureBackoff)
     {
         if (IsEstablished)
         {
@@ -550,8 +593,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
 
         var connectTimeout = TimeSpan.FromSeconds(_connectTimeout);
-        var gate = _connectLock;
-        if (!await gate.WaitAsync(connectTimeout, _cancellationToken))
+        var gate = _connectGate;
+        if (!await gate.Semaphore.WaitAsync(connectTimeout, _cancellationToken))
         {
             RecordConnectFailure();
             _logger.WaitingForConnectAttemptTimedOut(DescribeAttempt(), _connectTimeout);
@@ -573,24 +616,32 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 ThrowIfWithinConnectFailureBackoff();
             }
 
-            Interlocked.Exchange(ref _attemptStarted, _timeProvider.GetTimestamp());
-            await ConnectInternal();
+            // Handed the lock but only run after it was retired as stuck: a newer attempt owns the connection now,
+            // and this caller's late wake-up says nothing about it, so it does not start the failure back-off either.
+            if (!gate.TryStartAttempt(_timeProvider))
+            {
+                throw new ConnectionTimedOut(DescribeCurrentEndpoint(), _connectTimeout);
+            }
+
+            await ConnectInternal(gate);
             _lastConnectFailure = null;
         }
-        catch
+        catch when (!gate.IsRetired)
         {
             RecordConnectFailure();
             throw;
         }
         finally
         {
-            // An abandoned attempt belongs to a lock nobody waits on any more; it must not clear the new attempt's clock.
-            if (ReferenceEquals(_connectLock, gate))
+            gate.FinishAttempt();
+
+            // A retired attempt's phase is not the current attempt's to reset.
+            if (!gate.IsRetired)
             {
-                Interlocked.Exchange(ref _attemptStarted, NoAttempt);
+                _attemptPhase = "idle";
             }
 
-            gate.Release();
+            gate.Semaphore.Release();
         }
     }
 
@@ -602,32 +653,37 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// Left alone it starves every later attempt, including the watchdog's, for as long as the process lives. The lock
     /// is replaced rather than waited for, so the next attempt starts clean; the hung attempt keeps its old lock and
     /// whatever it was waiting on, and its channel is torn down so it fails if it ever wakes up.
+    /// A lock held by a caller that never started its attempt - one that was handed the lock but never got to run - is
+    /// replaced after twice the connect timeout: no connected handlers can be running without an attempt (#6550).
     /// </remarks>
     void AbandonConnectAttemptIfStuck()
     {
-        var started = Interlocked.Read(ref _attemptStarted);
-        if (started == NoAttempt)
+        var stuck = _connectGate;
+        var elapsed = stuck.RetireIfStuck(
+            _timeProvider,
+            TimeSpan.FromSeconds(_connectTimeout * 2) + ConnectedHandlersTimeout,
+            TimeSpan.FromSeconds(_connectTimeout * 2));
+        if (elapsed is null)
         {
             return;
         }
 
-        var elapsed = _timeProvider.GetElapsedTime(started);
-        if (elapsed < TimeSpan.FromSeconds(_connectTimeout * 2) + ConnectedHandlersTimeout)
+        // Only the caller that retired the generation gets here. The replacement is published and the old attempt
+        // detached under one lock, so a new attempt never opens its channel into the old attempt's transport, and a
+        // retired gate is never left in place to refuse every later attempt.
+        var description = DescribeAttempt();
+        (GrpcChannel? Channel, IDisposable? Subscription) transport;
+        lock (_attemptGate)
         {
-            return;
+            Interlocked.CompareExchange(ref _connectGate, new ConnectGate(), stuck);
+            _attemptPhase = "idle";
+            _runningConnectedHandlers = false;
+            _lastConnectFailure = null;
+            transport = DetachCurrentAttempt();
         }
 
-        var stuck = _connectLock;
-        if (!ReferenceEquals(Interlocked.CompareExchange(ref _connectLock, new SemaphoreSlim(1, 1), stuck), stuck))
-        {
-            return;
-        }
-
-        _logger.AbandonedStuckConnectAttempt(DescribeAttempt(), (int)elapsed.TotalSeconds);
-        Interlocked.Exchange(ref _attemptStarted, NoAttempt);
-        _runningConnectedHandlers = false;
-        _lastConnectFailure = null;
-        DisposeCurrentAttempt();
+        _logger.AbandonedStuckConnectAttempt(description, (int)elapsed.Value.TotalSeconds);
+        DisposeTransport(transport);
     }
 
     /// <summary>
@@ -711,16 +767,16 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         _logger.NotAcceptingConnectionsYet(candidates, _connectTimeout);
     }
 
-    async Task ConnectInternal()
+    async Task ConnectInternal(ConnectGate gate)
     {
         _logger.Connecting(_connectionString.Redacted);
         _attemptEndpoint = null;
         _attemptPhase = "resolving servers";
-        DisposeCurrentAttempt();
+        DisposeCurrentAttempt(gate);
 
         var untried = await ResolveCandidates();
         var candidates = untried.Count == 0 ? _connectionString.Redacted : string.Join(", ", untried.Select(DescribeEndpoint));
-        var connected = untried.Count > 0 && await TryConnectToAnyCandidate(untried);
+        var connected = untried.Count > 0 && await TryConnectToAnyCandidate(untried, gate);
 
         if (_skipKeepAlive)
         {
@@ -793,8 +849,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// Tries the untried servers in turn until one completes its handshake or the connect budget is spent.
     /// </summary>
     /// <param name="untried">The servers not yet tried. Picked ones are removed.</param>
+    /// <param name="gate">The connect lock held by this attempt.</param>
     /// <returns>True if a server completed its handshake.</returns>
-    async Task<bool> TryConnectToAnyCandidate(List<ChronicleServerAddress> untried)
+    async Task<bool> TryConnectToAnyCandidate(List<ChronicleServerAddress> untried, ConnectGate gate)
     {
         var budget = TimeSpan.FromSeconds(_connectTimeout);
         var started = _timeProvider.GetUtcNow();
@@ -807,9 +864,18 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             var address = await TakeNextCandidate(untried);
             var remaining = budget - (_timeProvider.GetUtcNow() - started);
             var attemptBudget = untried.Count == 0 ? remaining : TimeSpan.FromTicks(Math.Min(EndpointHandshakeTimeout.Ticks, remaining.Ticks));
-            if (await TryConnectTo(address, attemptBudget))
+            try
             {
-                return true;
+                if (await TryConnectTo(address, attemptBudget, gate))
+                {
+                    return true;
+                }
+            }
+            catch (ObjectDisposedException) when (WasSuperseded(gate))
+            {
+                // The replacement disposed this attempt's channel before the attempt saw it was replaced, so gRPC
+                // reported the disposal first. Report the replacement as a timeout, which the watchdog retries.
+                throw AttemptEnded();
             }
 
             if (untried.Count == 0 || _timeProvider.GetUtcNow() - started >= budget)
@@ -817,7 +883,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 return false;
             }
 
-            DisposeCurrentAttempt();
+            DisposeCurrentAttempt(gate);
         }
     }
 
@@ -833,11 +899,100 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         await ExecutionContextDetached.Start(() => Task.Run(_watchDog.Start));
     }
 
-    void DisposeCurrentAttempt()
+    void DisposeCurrentAttempt(ConnectGate? gate = null, bool stopping = false, bool shutdownChannel = false)
     {
+        (GrpcChannel? Channel, IDisposable? Subscription) transport;
+        lock (_attemptGate)
+        {
+            if (gate is not null && !ReferenceEquals(gate, _connectGate))
+            {
+                return;
+            }
+
+            if (stopping)
+            {
+                _stopping = true;
+                _establishedKeepAliveAddress = null;
+                _connectTcs?.TrySetCanceled();
+            }
+
+            transport = DetachCurrentAttempt();
+        }
+
+        DisposeTransport(transport, shutdownChannel);
+    }
+
+    /// <summary>
+    /// Detaches the current transport under the caller's attempt gate so disposal can happen outside the gate.
+    /// </summary>
+    /// <returns>The resources to dispose.</returns>
+    (GrpcChannel? Channel, IDisposable? Subscription) DetachCurrentAttempt()
+    {
+        RetireKeepAlive();
         _servicesMatchCurrentChannel = false;
-        _channel?.Dispose();
-        _keepAliveSubscription?.Dispose();
+        var transport = (_channel, _keepAliveSubscription);
+        _channel = null;
+        _keepAliveSubscription = null;
+        return transport;
+    }
+
+    GrpcChannel OpenAttemptChannel(ChronicleServerAddress address, ConnectGate gate)
+    {
+        var channel = CreateGrpcChannel(address);
+        lock (_attemptGate)
+        {
+            if (!_stopping && ReferenceEquals(gate, _connectGate))
+            {
+                _channel = channel;
+                return channel;
+            }
+        }
+
+        channel.Dispose();
+        throw AttemptEnded();
+    }
+
+    /// <summary>
+    /// Checks that an attempt still owns the connection. Call under <see cref="_attemptGate"/>.
+    /// </summary>
+    /// <param name="gate">The connect lock generation of the attempt.</param>
+    /// <param name="channel">The channel the attempt opened.</param>
+    /// <returns>True if the connection is not stopping, the attempt was not replaced and its channel is still current.</returns>
+    bool OwnsAttempt(ConnectGate gate, GrpcChannel channel) =>
+        !_stopping && ReferenceEquals(gate, _connectGate) && ReferenceEquals(_channel, channel);
+
+    /// <summary>
+    /// Checks whether an attempt's connect lock generation was replaced while the connection keeps running.
+    /// </summary>
+    /// <param name="gate">The connect lock generation of the attempt.</param>
+    /// <returns>True if the attempt was replaced rather than ended by stopping or cancellation.</returns>
+    bool WasSuperseded(ConnectGate gate)
+    {
+        lock (_attemptGate)
+        {
+            return !_stopping && !_cancellationToken.IsCancellationRequested && !ReferenceEquals(gate, _connectGate);
+        }
+    }
+
+    /// <summary>
+    /// Creates the failure for an attempt that no longer owns the connection.
+    /// </summary>
+    /// <returns>The exception to throw.</returns>
+    /// <remarks>
+    /// Only stopping ends the caller: disposal or cancellation is what the watchdog exits on. An attempt that was
+    /// replaced reports a timeout, which the watchdog retries; otherwise a watchdog running a retired attempt would
+    /// stop, and if the replacement found it still running, later drops would go unmonitored.
+    /// </remarks>
+    Exception AttemptEnded()
+    {
+        if (_cancellationToken.IsCancellationRequested)
+        {
+            return new OperationCanceledException(_cancellationToken);
+        }
+
+        return _stopping
+            ? new ObjectDisposedException(nameof(ChronicleConnection))
+            : new ConnectionTimedOut(DescribeCurrentEndpoint(), _connectTimeout);
     }
 
     /// <summary>
@@ -877,18 +1032,26 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// </summary>
     /// <param name="address">The server to connect to.</param>
     /// <param name="budget">How long to wait for the server to complete its handshake.</param>
+    /// <param name="gate">The connect lock held by this attempt.</param>
     /// <returns>True if the connection was established, false if the handshake failed or ran out of time.</returns>
-    async Task<bool> TryConnectTo(ChronicleServerAddress address, TimeSpan budget)
+    async Task<bool> TryConnectTo(ChronicleServerAddress address, TimeSpan budget, ConnectGate gate)
     {
         var attemptStarted = _timeProvider.GetTimestamp();
         _currentServerAddress = address;
         _attemptEndpoint = DescribeEndpoint(address);
-        _attemptPhase = "creating the channel";
+        _attemptPhase = "acquiring the access token";
         _logger.AttemptingEndpoint(_attemptEndpoint);
-        _channel = CreateGrpcChannel(address);
+
+        if (!await TokenProviderAnswers(address, budget))
+        {
+            return false;
+        }
+
+        _attemptPhase = "creating the channel";
+        var channel = OpenAttemptChannel(address, gate);
         var clientFactory = new InProcessAwareGrpcClientProxiesClientFactory();
-        var callInvoker = _channel
-            .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _loggerFactory.CreateLogger<AuthenticationClientInterceptor>()))
+        var callInvoker = channel
+            .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _loggerFactory.CreateLogger<AuthenticationClientInterceptor>(), TimeSpan.FromSeconds(_connectTimeout)))
             .Intercept(new CorrelationIdClientInterceptor(_correlationIdAccessor));
 
         // Perform compatibility check before establishing connection
@@ -899,8 +1062,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 _attemptPhase = "checking compatibility";
                 var compatibilityBudget = budget - _timeProvider.GetElapsedTime(attemptStarted);
 
-                // Run off this thread: a token provider that blocks while the call starts would otherwise block before
-                // the wait below ever got a task to bound, and the connect lock would never be released.
+                // Include call creation in the endpoint budget, not just the time waiting for a response.
                 var check = Task.Run(() => CheckCompatibility(CreateConnectionService(address, callInvoker, clientFactory)));
                 await AllowToStart(check);
                 await check.WaitAsync(compatibilityBudget > TimeSpan.Zero ? compatibilityBudget : TimeSpan.Zero, _timeProvider);
@@ -912,8 +1074,19 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
         }
 
-        _services = CreateServices(callInvoker, clientFactory);
-        _servicesMatchCurrentChannel = true;
+        // Published only while the attempt still owns the connection: a replaced attempt must not swap a healthy
+        // replacement's services for proxies on its own, disposed channel - with keep-alive skipped nothing checks later.
+        var services = CreateServices(callInvoker, clientFactory);
+        lock (_attemptGate)
+        {
+            if (!OwnsAttempt(gate, channel))
+            {
+                throw AttemptEnded();
+            }
+
+            _services = services;
+            _servicesMatchCurrentChannel = true;
+        }
 
         if (_skipKeepAlive)
         {
@@ -923,9 +1096,45 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             return true;
         }
 
-        // The compatibility check and the handshake share one budget, so a slow check cannot double the time spent on an endpoint.
+        // Token acquisition, the compatibility check and the handshake share the endpoint budget.
         var remaining = budget - _timeProvider.GetElapsedTime(attemptStarted);
-        return await AwaitHandshake(address, callInvoker, clientFactory, remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+        return await AwaitHandshake(address, gate, channel, callInvoker, clientFactory, remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+    }
+
+    /// <summary>
+    /// Checks that the token provider answers before opening the channel, even when keep-alive is skipped.
+    /// </summary>
+    /// <param name="address">The server being connected to.</param>
+    /// <param name="budget">How long to wait for the token provider.</param>
+    /// <returns>True if the provider answered successfully within the budget.</returns>
+    async Task<bool> TokenProviderAnswers(ChronicleServerAddress address, TimeSpan budget)
+    {
+        if (_tokenProvider is NoOpTokenProvider)
+        {
+            // Nothing to fetch, and nothing that could block.
+            return true;
+        }
+
+        try
+        {
+            // A provider may block synchronously before it returns its task. Ask it from the thread pool so the endpoint
+            // budget bounds that too, and the connect lock is never held by a provider that does not answer.
+            await TokenRequests.WaitWithin(
+                token => Task.Run(() => _tokenProvider.GetAccessToken(token), token),
+                budget,
+                _timeProvider,
+                _cancellationToken,
+                AllowToStart);
+            return true;
+        }
+        catch (Exception ex) when (!_cancellationToken.IsCancellationRequested)
+        {
+            var reason = ex is TimeoutException
+                ? "the token provider did not answer in time"
+                : $"the token provider failed ({TokenDiagnostics.Label(TokenDiagnostics.Categorize(ex))})";
+            _logger.EndpointHandshakeFailed(DescribeEndpoint(address), reason);
+            return false;
+        }
     }
 
     IConnectionService CreateConnectionService(ChronicleServerAddress address, CallInvoker callInvoker, InProcessAwareGrpcClientProxiesClientFactory clientFactory) =>
@@ -979,18 +1188,28 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         };
     }
 
-    async Task<bool> AwaitHandshake(ChronicleServerAddress address, CallInvoker callInvoker, InProcessAwareGrpcClientProxiesClientFactory clientFactory, TimeSpan budget)
+    async Task<bool> AwaitHandshake(ChronicleServerAddress address, ConnectGate gate, GrpcChannel channel, CallInvoker callInvoker, InProcessAwareGrpcClientProxiesClientFactory clientFactory, TimeSpan budget)
     {
         _attemptPhase = "awaiting the handshake";
-        _connectionService = CreateConnectionService(address, callInvoker, clientFactory);
-        _watchDog.NotifyKeepAlive();
+        var service = CreateConnectionService(address, callInvoker, clientFactory);
         var handshake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _connectTcs = handshake;
+        lock (_attemptGate)
+        {
+            _cancellationToken.ThrowIfCancellationRequested();
+            if (!OwnsAttempt(gate, channel))
+            {
+                throw AttemptEnded();
+            }
 
-        var subscribing = ExecutionContextDetached.Start(() => Task.Run(() => SubscribeToKeepAlive(handshake, address, _connectionService.Connect(
+            _connectTcs = handshake;
+            _watchDog.NotifyKeepAlive();
+        }
+
+        var connectionId = Lifecycle.ConnectionId;
+        var subscribing = ExecutionContextDetached.Start(() => Task.Run(() => SubscribeToKeepAlive(handshake, address, service, service.Connect(
             new()
             {
-                ConnectionId = Lifecycle.ConnectionId,
+                ConnectionId = connectionId,
                 ClientVersion = ClientProcess.Version,
                 IsRunningWithDebugger = Debugger.IsAttached,
                 ProcessId = ClientProcess.Id,
@@ -1001,13 +1220,19 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
         try
         {
-            // Starting the call can block in the token provider, so it is bounded by the same budget as the handshake.
+            // Opening the stream and receiving its first keep-alive share the remaining endpoint budget.
             await AllowToStart(subscribing);
             await Task.WhenAll(subscribing, handshake.Task).WaitAsync(budget, _timeProvider);
         }
         catch (Exception ex) when (ex is TimeoutException or ConnectionUnavailable or RpcException)
         {
+            var owned = RetireFailedHandshake(handshake, gate, channel);
             _logger.EndpointHandshakeFailed(DescribeEndpoint(address), ex is RpcException rpc ? rpc.StatusCode.ToString() : ex.Message);
+            if (owned)
+            {
+                RefreshTokenAfterRefusal(address, ex);
+            }
+
             return false;
         }
 
@@ -1033,6 +1258,85 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             throw;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Retires a failed handshake and leaves a fresh connection identifier for the next one, if the attempt still owns the connection.
+    /// </summary>
+    /// <param name="handshake">The handshake that failed.</param>
+    /// <param name="gate">The connect lock generation of the attempt.</param>
+    /// <param name="channel">The channel the attempt opened.</param>
+    /// <returns>True if the attempt still owned the connection; false if it was replaced or the connection is stopping.</returns>
+    /// <remarks>
+    /// A kernel can keep the identifier of a connection whose handshake never completed, and refuse it on the next
+    /// attempt as belonging to someone else; a new identifier cannot collide with it (#6550). The ownership check and
+    /// the renewal are one step under the attempt gate: an attempt that resumes after it was replaced would otherwise
+    /// renew the identifier the replacement has already sent, and everything registered afterwards would carry an
+    /// identifier the kernel never saw.
+    /// </remarks>
+    bool RetireFailedHandshake(TaskCompletionSource handshake, ConnectGate gate, GrpcChannel channel)
+    {
+        lock (_attemptGate)
+        {
+            if (!ReferenceEquals(_connectTcs, handshake) || !OwnsAttempt(gate, channel))
+            {
+                return false;
+            }
+
+            RetireKeepAlive();
+            if (!Lifecycle.IsConnected)
+            {
+                Lifecycle.RenewConnectionId();
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the token when the kernel refused the credentials of a handshake.
+    /// </summary>
+    /// <param name="address">The server that did not complete the handshake.</param>
+    /// <param name="error">Why it did not.</param>
+    /// <remarks>
+    /// A refusal of the credentials is not fixed by asking again with the same token, and the keep-alive stream is not
+    /// retried by the authentication interceptor, so the token is refreshed. The refresh runs in the background, at most
+    /// one at a time: the next server is tried at once rather than after a slow token endpoint has spent the connect
+    /// budget, and a failed refresh is only logged - the next attempt reports whatever the kernel says then (#6550).
+    /// </remarks>
+    void RefreshTokenAfterRefusal(ChronicleServerAddress address, Exception error)
+    {
+        if (error is not RpcException { StatusCode: StatusCode.Unauthenticated or StatusCode.PermissionDenied } refused)
+        {
+            return;
+        }
+
+        lock (_tokenRefreshGate)
+        {
+            if (!_tokenRefresh.IsCompleted)
+            {
+                return;
+            }
+
+            _logger.RefreshingTokenAfterRefusedHandshake(DescribeEndpoint(address), refused.StatusCode.ToString());
+            _tokenRefresh = ExecutionContextDetached.Start(() => Task.Run(RefreshTokenAfterRefusedHandshake));
+        }
+    }
+
+    async Task RefreshTokenAfterRefusedHandshake()
+    {
+        try
+        {
+            await _tokenProvider.Refresh(_cancellationToken);
+        }
+        catch (Exception refreshError)
+        {
+            // Disposal cancels it; that is not a failure worth reporting.
+            if (!_cancellationToken.IsCancellationRequested)
+            {
+                _logger.TokenRefreshAfterRefusedHandshakeFailed(TokenDiagnostics.Label(TokenDiagnostics.Categorize(refreshError)));
+            }
+        }
     }
 
     /// <summary>
@@ -1146,24 +1450,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                     DisposeHttpClient = true,
                     MaxReceiveMessageSize = _maxReceiveMessageSize,
                     MaxSendMessageSize = _maxSendMessageSize,
-                    ServiceConfig = new ServiceConfig
-                    {
-                        MethodConfigs =
-                        {
-                            new MethodConfig
-                            {
-                                Names = { MethodName.Default },
-                                RetryPolicy = new RetryPolicy
-                                {
-                                    MaxAttempts = 5,
-                                    InitialBackoff = TimeSpan.FromSeconds(1),
-                                    MaxBackoff = TimeSpan.FromSeconds(10),
-                                    BackoffMultiplier = 1.5,
-                                    RetryableStatusCodes = { StatusCode.Unavailable }
-                                }
-                            }
-                        }
-                    }
+                    ServiceConfig = ChannelServiceConfig.Create()
                 });
 
             _logger.ChannelCreated(DescribeEndpoint(serverAddress));
@@ -1183,11 +1470,6 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <param name="status">The <see cref="KernelStatus"/> the keep-alive carried.</param>
     void ReportKernelStatus(KernelStatus status)
     {
-        if (Interlocked.Exchange(ref _kernelStatus, (int)status) == (int)status)
-        {
-            return;
-        }
-
         if (status == KernelStatus.Accepting)
         {
             _logger.KernelIsAccepting();
@@ -1236,40 +1518,80 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
     }
 
-    IDisposable SubscribeToKeepAlive(TaskCompletionSource handshake, ChronicleServerAddress address, IObservable<ConnectionKeepAlive> stream)
+    void SubscribeToKeepAlive(TaskCompletionSource handshake, ChronicleServerAddress address, IConnectionService service, IObservable<ConnectionKeepAlive> stream)
     {
         var subscription = stream.Subscribe(
-            keepAlive => HandleConnection(handshake, keepAlive),
+            keepAlive => HandleConnection(handshake, address, service, keepAlive),
             error => HandleStreamEnded(handshake, address, error),
             () => HandleStreamEnded(handshake, address, null));
 
         // Starting the call can outlive the attempt that began it; a replaced attempt must not keep its stream.
-        if (ReferenceEquals(_connectTcs, handshake))
+        lock (_attemptGate)
         {
-            _keepAliveSubscription = subscription;
-        }
-        else
-        {
-            subscription.Dispose();
+            if (ReferenceEquals(_connectTcs, handshake))
+            {
+                _keepAliveSubscription = subscription;
+                return;
+            }
         }
 
-        return subscription;
+        subscription.Dispose();
     }
 
-    void HandleConnection(TaskCompletionSource handshake, ConnectionKeepAlive keepAlive)
+    void HandleConnection(TaskCompletionSource handshake, ChronicleServerAddress address, IConnectionService service, ConnectionKeepAlive keepAlive)
     {
-        // A late callback from an attempt that has since been replaced must not touch the current one.
-        if (!ReferenceEquals(_connectTcs, handshake))
+        bool statusChanged;
+        lock (_attemptGate)
         {
-            return;
+            if (!ReferenceEquals(_connectTcs, handshake) || _keepAliveEnd != KeepAliveEnd.None)
+            {
+                return;
+            }
+
+            if (handshake.TrySetResult())
+            {
+                _establishedKeepAliveAddress = address;
+            }
+            else if (!handshake.Task.IsCompletedSuccessfully)
+            {
+                return;
+            }
+
+            _watchDog.NotifyKeepAlive();
+            statusChanged = _kernelStatus != keepAlive.Status;
+            _kernelStatus = keepAlive.Status;
         }
 
-        handshake.TrySetResult();
-        _watchDog.NotifyKeepAlive();
-        ReportKernelStatus(keepAlive.Status);
+        if (statusChanged)
+        {
+            ReportKernelStatus(keepAlive.Status);
+        }
 
         // Always answer, also with a debugger attached: the kernel drops a connection whose keep-alives go unanswered.
-        _connectionService?.ConnectionKeepAlive(keepAlive).GetAwaiter().GetResult();
+        // Never on this thread: it delivers the keep-alives, and a queued answer would delay the next delivery.
+        _ = Task.Run(() => AnswerKeepAlive(handshake, service, keepAlive));
+    }
+
+    async Task AnswerKeepAlive(TaskCompletionSource handshake, IConnectionService service, ConnectionKeepAlive keepAlive)
+    {
+        lock (_attemptGate)
+        {
+            if (!ReferenceEquals(_connectTcs, handshake))
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            // The authentication interceptor bounds both token acquisition and any token refresh for this call.
+            await service.ConnectionKeepAlive(keepAlive).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Nothing to do here: a kernel that misses the answers ends the stream, which is what reconnects.
+            _logger.KeepAliveAnswerFailed(ex);
+        }
     }
 
     /// <summary>
@@ -1285,21 +1607,64 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// </remarks>
     void HandleStreamEnded(TaskCompletionSource handshake, ChronicleServerAddress address, Exception? error)
     {
-        if (!ReferenceEquals(_connectTcs, handshake))
+        lock (_attemptGate)
         {
-            return;
-        }
+            if (!ReferenceEquals(_connectTcs, handshake) || _keepAliveEnd != KeepAliveEnd.None)
+            {
+                return;
+            }
 
-        if (handshake.TrySetException(error ?? new ConnectionUnavailable(_connectionString.Redacted)))
-        {
-            return;
-        }
+            if (!handshake.Task.IsCompletedSuccessfully)
+            {
+                handshake.TrySetException(error ?? new ConnectionUnavailable(_connectionString.Redacted));
+                return;
+            }
 
-        if (handshake.Task.IsCompletedSuccessfully)
-        {
             _lastDroppedAddress = address;
-            _logger.KeepAliveStreamEnded(DescribeEndpoint(address));
-            _watchDog.RequestReconnect();
+            _keepAliveEnd = KeepAliveEnd.Pending;
+        }
+
+        _logger.KeepAliveStreamEnded(DescribeEndpoint(address));
+    }
+
+    bool TryConsumeKeepAliveEnd()
+    {
+        lock (_attemptGate)
+        {
+            if (_keepAliveEnd != KeepAliveEnd.Pending)
+            {
+                return false;
+            }
+
+            _keepAliveEnd = KeepAliveEnd.Consumed;
+            return true;
+        }
+    }
+
+    void RetireKeepAlive()
+    {
+        _connectTcs = null;
+        _keepAliveEnd = KeepAliveEnd.None;
+    }
+
+    bool RetireEstablishedKeepAlive()
+    {
+        lock (_attemptGate)
+        {
+            // Starting a replacement can retire the stream before a drop is announced to the lifecycle.
+            if (_establishedKeepAliveAddress is not { } address)
+            {
+                return false;
+            }
+
+            _lastDroppedAddress = address;
+            _establishedKeepAliveAddress = null;
+            if (_connectTcs?.Task.IsCompletedSuccessfully == true)
+            {
+                RetireKeepAlive();
+            }
+
+            return true;
         }
     }
 
@@ -1308,11 +1673,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         var droppedId = Lifecycle.ConnectionId;
         try
         {
-            if (_connectTcs?.Task.IsCompletedSuccessfully == true)
+            if (RetireEstablishedKeepAlive())
             {
-                // The session went silent rather than ending, so the stream never reports it: remember the node here
-                // so the next connect tries the others first.
-                _lastDroppedAddress = _currentServerAddress;
                 _logger.Disconnected();
                 await Lifecycle.Disconnected();
             }

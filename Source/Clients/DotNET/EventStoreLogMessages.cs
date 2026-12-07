@@ -16,6 +16,9 @@ internal static partial class EventStoreLogMessages
     [LoggerMessage(LogLevel.Warning, "Registering all artifacts failed on attempt {Attempt} of {MaxAttempts}. Waiting {Delay} before trying again")]
     internal static partial void RetryingRegisterAllArtifacts(this ILogger logger, Exception exception, int attempt, int maxAttempts, TimeSpan delay);
 
+    [LoggerMessage(LogLevel.Information, "The connection was re-established while artifacts were being registered. Waiting {Delay} before registering them again")]
+    internal static partial void WaitingBeforeRegisteringAgain(this ILogger logger, TimeSpan delay);
+
     [LoggerMessage(LogLevel.Warning, "Registering all artifacts exhausted its retries while the connection stayed healthy. Some observers may be left unsubscribed - continuing to retry in the background until it succeeds or the connection drops")]
     internal static partial void EnteringBackgroundRegistrationRetry(this ILogger logger);
 

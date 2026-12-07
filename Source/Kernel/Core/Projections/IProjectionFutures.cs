@@ -1,14 +1,18 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Observation;
+using Cratis.Chronicle.Properties;
+using Orleans.CodeGeneration;
 
 namespace Cratis.Chronicle.Projections;
 
 /// <summary>
 /// Defines projection futures management.
 /// </summary>
+[Version(2)]
 public interface IProjectionFutures : IGrainWithStringKey
 {
     /// <summary>
@@ -16,6 +20,22 @@ public interface IProjectionFutures : IGrainWithStringKey
     /// </summary>
     /// <returns>Collection of <see cref="ProjectionFuture"/> instances.</returns>
     Task<IEnumerable<ProjectionFuture>> GetFutures();
+
+    /// <summary>
+    /// Get pending futures whose parent path and key match the awaited parent.
+    /// </summary>
+    /// <param name="parentPath">The stored parent path.</param>
+    /// <param name="parentKey">The key used to verify each candidate.</param>
+    /// <param name="canonicalParentKey">The key canonicalized against the read model schema, or <see langword="null"/> to search without an index.</param>
+    /// <returns>The matching futures, including any persisted by other activations.</returns>
+    Task<IEnumerable<ProjectionFuture>> GetFuturesAwaiting(PropertyPath parentPath, Key parentKey, string? canonicalParentKey);
+
+    /// <summary>
+    /// Get the pending futures only when they changed since the caller last saw them.
+    /// </summary>
+    /// <param name="known">The <see cref="ProjectionFuturesStamp"/> the caller last received, if any.</param>
+    /// <returns>A <see cref="ProjectionFuturesSnapshot"/> carrying the futures only when <paramref name="known"/> is not the current stamp.</returns>
+    Task<ProjectionFuturesSnapshot> GetFuturesIfChanged(ProjectionFuturesStamp? known);
 
     /// <summary>
     /// Add a future that needs resolution.

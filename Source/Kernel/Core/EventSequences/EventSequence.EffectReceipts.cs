@@ -22,7 +22,7 @@ public partial class EventSequence
     IEffectReceiptStorage EffectReceiptStorage => _namespaceAppendStorage is { } bound ? bound : EventSequenceStorage as IEffectReceiptStorage ?? throw new OccurrencesStorageNotSupported();
 
     /// <inheritdoc/>
-    public Task<AppendManyResult> AppendManyWithEffectReceipt(
+    public async Task<AppendManyResult> AppendManyWithEffectReceipt(
         IEnumerable<EventToAppend> events,
         CorrelationId correlationId,
         IEnumerable<Causation> causation,
@@ -30,14 +30,14 @@ public partial class EventSequence
         ConcurrencyScopes concurrencyScopes,
         EffectReceipt effectReceipt)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
-        return AppendManyValidated(events, correlationId, causation, causedBy, concurrencyScopes, effectReceipt);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        return await AppendManyValidated(events, correlationId, causation, causedBy, concurrencyScopes, effectReceipt);
     }
 
     /// <inheritdoc/>
     public async Task<RecordEffectReceiptResult> RecordEffectReceipt(EffectReceipt effectReceipt, EffectOutcome outcome, IReadOnlyList<string> reasons)
     {
-        if (!_mayWriteSequence) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var id = ReceiptId(effectReceipt);
         var existing = await EffectReceiptStorage.GetEffectReceipt(id);
         if (existing is not null) return new(EffectReceiptStatus.AlreadyRecorded, EffectReceiptConverters.ToDetails(existing));
@@ -128,6 +128,7 @@ public partial class EventSequence
         EffectReceipt effectReceipt,
         CorrelationId correlationId)
     {
+        var collisions = 0;
         while (true)
         {
             var result = await WriteEffectReceiptForSettlement(events, PrepareEffectReceipt(effectReceipt, events));
@@ -153,6 +154,10 @@ public partial class EventSequence
 
             var next = (await EventSequenceStorage.GetTailSequenceNumber()).Next();
             await RenumberAppendMany(events, new(next));
+            if (SequenceNumberCollisionsExhausted(++collisions))
+            {
+                return AppendManyResult.Failed(correlationId, [AppendError.EffectReceiptUnsettled]);
+            }
             if (await ValidateAppendManyRetry(correlationId) is { } failure) return failure;
         }
 
@@ -167,6 +172,7 @@ public partial class EventSequence
 
     async Task<EffectReceiptWriteResult> WriteEffectReceiptForSettlement(IEnumerable<EventToAppendToStorage> events, StoredEffectReceipt receipt)
     {
+        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         try
         {
             return await EffectReceiptStorage.AppendManyWithEffectReceipt(events, receipt);
