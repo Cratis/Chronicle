@@ -15,9 +15,14 @@ public sealed class GenerationFloorStorage(IMongoCollection<BsonDocument> collec
     static readonly FilterDefinition<BsonDocument> _id = Builders<BsonDocument>.Filter.Eq("_id", 1);
 
     /// <inheritdoc/>
-    public async Task<GenerationFloor?> Get()
+    public Task<GenerationFloor?> Get() => Get(CancellationToken.None);
+
+    /// <summary>Gets the current floor, cancelling the read itself when requested.</summary>
+    /// <param name="cancellationToken">Cancels the floor read.</param>
+    /// <returns>The current floor, or null when none has been advanced.</returns>
+    public async Task<GenerationFloor?> Get(CancellationToken cancellationToken)
     {
-        var document = await collection.Find(_id).FirstOrDefaultAsync();
+        var document = await collection.Find(_id).FirstOrDefaultAsync(cancellationToken);
         return document is null ? null : Decode(document);
     }
 

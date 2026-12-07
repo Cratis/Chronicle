@@ -52,7 +52,7 @@ public class ClusterStorage(
         {
             cancellationToken.ThrowIfCancellationRequested();
             var collection = database.GetEventStoreDatabase(store).GetCollection<BsonDocument>(WellKnownCollectionNames.GenerationFloor);
-            if (await new Generations.GenerationFloorStorage(collection).Get().WaitAsync(cancellationToken) is { } floor)
+            if (await new Generations.GenerationFloorStorage(collection).Get(cancellationToken) is { } floor)
             {
                 floors.Add(store, floor);
             }
