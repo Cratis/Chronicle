@@ -189,6 +189,7 @@ public class an_event_sequence : Specification
                         sequenceNumber,
                         CorrelationId.NotSet),
                     new ExpandoObject());
+                OnEventStored(appendedEvent);
                 return Task.FromResult<Result<AppendedEvent, DuplicateEventSequenceNumber>>(appendedEvent);
             });
 
@@ -250,6 +251,14 @@ public class an_event_sequence : Specification
         _silo.AddProbe(_ => _appendedEventsQueues);
         _silo.AddProbe(_ => _constraintsGrain);
         _silo.AddProbe(_ => _jobsManager);
+    }
+
+    /// <summary>
+    /// Records an event accepted by the storage substitute when a spec needs to read it back.
+    /// </summary>
+    /// <param name="appendedEvent">The event accepted by storage.</param>
+    protected virtual void OnEventStored(AppendedEvent appendedEvent)
+    {
     }
 
     /// <summary>

@@ -33,6 +33,7 @@ public class a_read_models_manager : Specification
     protected static readonly EventStoreName _eventStore = "some-event-store";
 
     protected virtual ISinkConfigurations SinkConfigurations => DefaultSinkConfigurations.Instance;
+    protected virtual IEnumerable<ReadModelDefinition> PersistedDefinitions => [];
 
     async Task Establish()
     {
@@ -66,6 +67,7 @@ public class a_read_models_manager : Specification
             .Returns(call => new SinkChangeReplay(call.ArgAt<EventStoreName>(0), call.ArgAt<ReadModelIdentifier>(1), []));
         _silo.AddService(_sinkChangeReplays);
 
+        _silo.StorageManager.GetStorage<ReadModelsManagerState>(typeof(ReadModelsManager).FullName!).State = new() { ReadModels = PersistedDefinitions };
         _manager = await _silo.CreateGrainAsync<ReadModelsManager>(_eventStore.Value);
     }
 

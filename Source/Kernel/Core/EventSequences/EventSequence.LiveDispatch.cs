@@ -27,12 +27,18 @@ namespace Cratis.Chronicle.EventSequences;
 public partial class EventSequence
 {
     /// <summary>
+    /// Bounds the batches retained behind a slow live hand-over; larger backlogs are read from storage instead.
+    /// </summary>
+    internal const int MaxPendingLiveDispatches = 64;
+
+    /// <summary>
     /// The longest the pump waits for one call to the queues before treating it as failed.
     /// </summary>
     internal static readonly TimeSpan LiveDispatchTimeout = TimeSpan.FromSeconds(5);
 
     readonly Queue<(List<AppendedEvent> Events, bool Import)> _pendingLiveDispatches = new();
     bool _spillRequested;
+    bool _spillInProgress;
     bool _dispatchPumpRunning;
     bool _dispatchStopped;
     Task _dispatchPump = Task.CompletedTask;
@@ -42,12 +48,15 @@ public partial class EventSequence
     /// </summary>
     internal Task LiveDispatchSettled => _dispatchPump;
 
+    bool SpillOutstanding => _spillRequested || _spillInProgress || _spillRetryTimer is not null;
+
     void HandOverToLiveDelivery(List<AppendedEvent> appendedEvents, bool import)
     {
         if (_appendedEventsQueues is null || appendedEvents.Count == 0) return;
 
-        // While a spill is outstanding the queues are not reachable, and the spill that lands reads these events too.
-        if (_spillRetryTimer is not null || _spillRequested)
+        // Use catch-up instead of adding to a full backlog or handing events over while the queues are spilling.
+        // A spill already in flight may have started catch-up before the new commit, so request another pass.
+        if (SpillOutstanding || _pendingLiveDispatches.Count >= MaxPendingLiveDispatches)
         {
             RequestSpillToCatchup();
             return;
@@ -82,7 +91,16 @@ public partial class EventSequence
                     // The spill covers every durable event, so the batches still waiting need no live delivery.
                     _spillRequested = false;
                     _pendingLiveDispatches.Clear();
-                    await SpillAppendedEventsQueuesToCatchup();
+                    _spillInProgress = true;
+                    try
+                    {
+                        await SpillAppendedEventsQueuesToCatchup();
+                    }
+                    finally
+                    {
+                        _spillInProgress = false;
+                    }
+
                     continue;
                 }
 

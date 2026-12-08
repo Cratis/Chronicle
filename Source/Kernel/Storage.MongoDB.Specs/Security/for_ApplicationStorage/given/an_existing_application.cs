@@ -6,6 +6,7 @@ using System.Text.Json;
 using Cratis.Chronicle.Concepts.Security;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using Cratis.Chronicle.Storage.Security;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using ApplicationId = Cratis.Chronicle.Concepts.Security.ApplicationId;
 
@@ -17,11 +18,14 @@ public class an_existing_application(MongoDBFixture fixture) : Specification
     MongoClient _client;
     protected ApplicationStorage _storage;
     protected Application _original;
+    protected IMongoCollection<BsonDocument> _documents;
 
     async Task Establish()
     {
         _client = new MongoClient(fixture.ConnectionString);
-        var collection = _client.GetDatabase(_databaseName).GetCollection<Application>(WellKnownCollectionNames.Applications);
+        var mongoDatabase = _client.GetDatabase(_databaseName);
+        var collection = mongoDatabase.GetCollection<Application>(WellKnownCollectionNames.Applications);
+        _documents = mongoDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Applications);
         var database = Substitute.For<IDatabase>();
         database.GetCollection<Application>(WellKnownCollectionNames.Applications).Returns(collection);
         _storage = new ApplicationStorage(database);
@@ -43,7 +47,16 @@ public class an_existing_application(MongoDBFixture fixture) : Specification
         Type = "confidential",
         ConsentType = "implicit",
         Permissions = ["ept:token", "gt:client_credentials", "gt:password", "gt:refresh_token"],
-        Properties = ImmutableDictionary<PropertyName, JsonElement>.Empty.Add("settings", JsonSerializer.Deserialize<JsonElement>("""{"enabled":true}""")),
+        Properties = JsonSerializer.Deserialize<JsonElement>("""
+            {
+                "settings": { "enabled": true, "label": "example" },
+                "items": [1, { "nested": [false, null] }],
+                "name": "example",
+                "amount": 1234567890.123456789012345678,
+                "enabled": true,
+                "none": null
+            }
+            """).EnumerateObject().ToImmutableDictionary(property => (PropertyName)property.Name, property => property.Value),
     };
 
     protected async Task AssertOnlyOriginalApplicationRemains()
@@ -55,6 +68,15 @@ public class an_existing_application(MongoDBFixture fixture) : Specification
         application.Type.ShouldEqual(_original.Type);
         application.ConsentType.ShouldEqual(_original.ConsentType);
         application.Permissions.SequenceEqual(_original.Permissions).ShouldBeTrue();
-        application.Properties.Keys.Single().ShouldEqual(_original.Properties.Keys.Single());
+        AssertOriginalProperties(application);
+    }
+
+    protected void AssertOriginalProperties(Application application)
+    {
+        application.Properties.Count.ShouldEqual(_original.Properties.Count);
+        foreach (var property in _original.Properties)
+        {
+            JsonElement.DeepEquals(application.Properties[property.Key], property.Value).ShouldBeTrue();
+        }
     }
 }

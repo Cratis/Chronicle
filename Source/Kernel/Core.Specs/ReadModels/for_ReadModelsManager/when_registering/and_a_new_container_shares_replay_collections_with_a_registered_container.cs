@@ -10,7 +10,7 @@ public class and_a_new_container_shares_replay_collections_with_a_registered_con
     static readonly ReadModelDefinition _stored = DefinitionFor("stored", "Stored") with { ContainerName = "orders" };
     Exception? _error;
 
-    void Establish() => _silo.StorageManager.GetStorage<ReadModelsManagerState>(typeof(ReadModelsManager).FullName).State.ReadModels = [_stored];
+    protected override IEnumerable<ReadModelDefinition> PersistedDefinitions => [_stored];
 
     async Task Because() => _error = await Catch.Exception(() => _manager.RegisterSingle(DefinitionFor("requested", "Requested") with { ContainerName = "orders-promoting" }));
 
