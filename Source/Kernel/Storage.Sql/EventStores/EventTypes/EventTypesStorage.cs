@@ -46,20 +46,8 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
     }
 
     /// <inheritdoc/>
-    public async Task<bool> Register(EventTypeDefinition definition)
-    {
-        await using var scope = await database.EventStore(eventStore);
-
-        var existing = await scope.DbContext.EventTypes.AsNoTracking().WhereExact(scope.DbContext, _ => _.Id, definition.Id).FirstOrDefaultAsync();
-        var eventType = PrepareDefinition(existing, definition);
-        if (eventType is null)
-        {
-            return false;
-        }
-
-        await SaveRegistration(scope.DbContext, existing, eventType);
-        return true;
-    }
+    public async Task<bool> Register(EventTypeDefinition definition) =>
+        (await Register([new EventTypeToRegister(definition, EventTypeSource.Code)])).Any();
 
     /// <inheritdoc/>
     public async Task<IEnumerable<EventTypeId>> Register(IEnumerable<EventTypeToRegister> eventTypes)
@@ -70,9 +58,14 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
             return [];
         }
 
-        var ids = registrations.Select(_ => _.Definition.Id).Distinct().ToList();
         await using var scope = await database.EventStore(eventStore);
         var context = scope.DbContext;
+        if (registrations.Count == 1)
+        {
+            return await RegisterBatchEntry(context, registrations[0]);
+        }
+
+        var ids = registrations.Select(_ => _.Definition.Id).Distinct().ToList();
         return await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             context.ChangeTracker.Clear();
@@ -244,7 +237,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
         var generations = definition.Generations.ToList();
         if (generations.Count != 1 || definition.Migrations.Any())
         {
-            return PrepareDefinition(existing, definition with { Generations = generations });
+            return PrepareDefinition(existing, registration, generations);
         }
 
         var generation = generations[0];
@@ -265,12 +258,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
             return candidate;
         }
 
-        // Unspecified means the client said nothing, which must not undo what a newer client declared.
-        if (candidate.Visibility == EventTypeVisibility.Unspecified)
-        {
-            candidate.Visibility = existing.Visibility;
-        }
-
+        candidate.Visibility = ResolveVisibility(existing, candidate.Visibility);
         if (HasSameMetadata(existing, candidate) && HasSameSchema(existing, candidate, schema.Type.Generation))
         {
             return null;
@@ -288,20 +276,22 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
         return incoming;
     }
 
-    static EventType? PrepareDefinition(EventType? existing, EventTypeDefinition definition)
+    static EventType? PrepareDefinition(EventType? existing, EventTypeToRegister registration, List<EventTypeGenerationDefinition> generations)
     {
+        var definition = registration.Definition;
+
         // Serialize the effective chain before ToSql's legacy fallback can turn a failed write into an empty list.
         var migrationsJson = PrepareMigrations(existing, definition.Migrations);
-        var candidate = (definition with { Migrations = [] }).ToSql();
+        var candidate = (definition with { Generations = generations, Migrations = [] }).ToSql();
         candidate.MigrationsJson = migrationsJson;
+        candidate.Source = registration.Source;
+        candidate.Visibility = ResolveVisibility(existing, registration.Visibility);
+        candidate.Origin = registration.Origin ?? string.Empty;
         if (existing is null)
         {
             return candidate;
         }
 
-        // The full definition carries no visibility or origin, so what is already stored is kept.
-        candidate.Visibility = existing.Visibility;
-        candidate.Origin = existing.Origin;
         candidate.MigrationVersionsJson = existing.MigrationVersionsJson;
         candidate.Schemas = MergeSchemas(existing.Schemas, candidate.Schemas);
 
@@ -310,6 +300,9 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
             candidate.Schemas.All(_ => existing.Schemas.TryGetValue(_.Key, out var storedSchema) && storedSchema == _.Value);
         return unchanged ? null : candidate;
     }
+
+    static EventTypeVisibility ResolveVisibility(EventType? existing, EventTypeVisibility requested) =>
+        requested == EventTypeVisibility.Unspecified && existing is not null ? existing.Visibility : requested;
 
     static bool HasSameSchema(EventType existing, EventType candidate, EventTypeGeneration generation) =>
         existing.Schemas.TryGetValue(generation, out var storedSchema) &&

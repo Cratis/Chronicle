@@ -7,5 +7,5 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.EventTypes.for_EventTypesStor
 
 public class when_changing_only_the_owner_through_a_batch : when_changing_only_the_owner
 {
-    protected override Task<bool> RegisterMetadata() => RegisterMetadataBatch(new(_chain with { Owner = EventTypeOwner.Server }, EventTypeSource.Unknown));
+    protected override Task<bool> RegisterMetadata() => RegisterMetadataBatch(new(_chain with { Owner = EventTypeOwner.Server }, EventTypeSource.Code));
 }

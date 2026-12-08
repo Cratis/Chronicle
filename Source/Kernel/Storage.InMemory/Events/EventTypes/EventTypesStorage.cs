@@ -52,17 +52,8 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
     }
 
     /// <inheritdoc/>
-    public Task<bool> Register(EventTypeDefinition definition)
-    {
-        bool changed;
-        lock (_publishing)
-        {
-            changed = ApplyDefinition(definition, false);
-            PublishIfChanged(changed);
-        }
-
-        return Task.FromResult(changed);
-    }
+    public async Task<bool> Register(EventTypeDefinition definition) =>
+        (await Register([new EventTypeToRegister(definition, EventTypeSource.Code)])).Any();
 
     /// <inheritdoc/>
     /// <remarks>
