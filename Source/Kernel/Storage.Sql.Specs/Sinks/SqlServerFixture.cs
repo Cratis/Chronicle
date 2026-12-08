@@ -21,6 +21,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
     const int DatabaseInUse = 3702;
     const int SessionNotActive = 6106;
     static readonly TimeSpan _prefetchTimeout = TimeSpan.FromSeconds(60);
+    static readonly TimeSpan _workerStopTimeout = TimeSpan.FromSeconds(15);
     const string Password = "Chronicle4476!Test";
     readonly Channel<(string? Name, TaskCompletionSource? Flush)> _drops = Channel.CreateUnbounded<(string? Name, TaskCompletionSource? Flush)>(new() { SingleReader = true });
     readonly Channel<string> _ready = Channel.CreateBounded<string>(2);
@@ -120,19 +121,12 @@ public sealed class SqlServerFixture : IAsyncLifetime
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
+        var stopped = false;
         try
         {
             _drops.Writer.TryComplete();
             _ready.Writer.TryComplete();
-            await _stop.CancelAsync();
-            try
-            {
-                await Task.WhenAll(_dropWorker, _producer);
-            }
-            catch (OperationCanceledException)
-            {
-                // Cancelled on purpose; the container is discarded with whatever was still queued.
-            }
+            await Timings.Run("sql-workers-stop", async () => stopped = await StopWorkers());
 
             await Console.Error.WriteLineAsync($"SqlServerFixture background drops: fallbacks={_dropFallbacks}, failures={_dropFailures}");
             if (_container is not null)
@@ -143,7 +137,13 @@ public sealed class SqlServerFixture : IAsyncLifetime
         finally
         {
             _commandTimings?.Dispose();
-            _stop.Dispose();
+
+            // After a timeout, leave the token source alive until process exit so workers can still read its token.
+            if (stopped)
+            {
+                _stop.Dispose();
+            }
+
             Timings.Complete();
         }
     }
@@ -162,6 +162,25 @@ public sealed class SqlServerFixture : IAsyncLifetime
         }
 
         return task;
+    }
+
+    async Task<bool> StopWorkers()
+    {
+        try
+        {
+            await Task.WhenAll(_stop.CancelAsync(), _dropWorker, _producer).WaitAsync(_workerStopTimeout);
+        }
+        catch (TimeoutException)
+        {
+            await Console.Error.WriteLineAsync($"SqlServerFixture workers did not stop within {_workerStopTimeout.TotalSeconds} s (producer={_producer.Status}, drops={_dropWorker.Status}); disposing the container anyway.");
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled on purpose; the container is discarded with whatever was still queued.
+        }
+
+        return true;
     }
 
     async Task<string> TakePrefetched()
