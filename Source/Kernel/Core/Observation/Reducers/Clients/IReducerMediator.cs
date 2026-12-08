@@ -25,6 +25,16 @@ public interface IReducerMediator
     void Subscribe(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, ReducerEventsObserver target);
 
     /// <summary>
+    /// Gets whether an events subscription is registered for a reducer and connection.
+    /// </summary>
+    /// <param name="reducerId"><see cref="ReducerId"/> of the reducer.</param>
+    /// <param name="connectionId"><see cref="ConnectionId"/> of the connection.</param>
+    /// <param name="eventStore"><see cref="EventStoreName"/> of the event store.</param>
+    /// <param name="namespace"><see cref="EventStoreNamespaceName"/> of the namespace.</param>
+    /// <returns>True when a subscription is registered; otherwise false.</returns>
+    bool HasSubscription(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
+
+    /// <summary>
     /// Subscribe to replay notifications for a specific <see cref="ConnectionId"/>.
     /// </summary>
     /// <param name="reducerId"><see cref="ReducerId"/> to subscribe for.</param>

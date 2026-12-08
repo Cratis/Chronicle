@@ -18,7 +18,7 @@ namespace Cratis.Chronicle.Clients;
 /// that silo, making the tracking local per silo. Use
 /// <see cref="ConnectedClientsGrainFactoryExtensions.GetConnectedClients"/> to get the grain for a silo.
 /// </remarks>
-[Version(3)]
+[Version(4)]
 public interface IConnectedClients : IGrainWithStringKey
 {
     /// <summary>
@@ -104,6 +104,18 @@ public interface IConnectedClients : IGrainWithStringKey
     /// because telling an observer about a connection it does not know changes nothing.
     /// </remarks>
     Task RecordObserver(ConnectionId connectionId, ObserverKey observer);
+
+    /// <summary>
+    /// Gets whether this silo holds a live, authorized delivery stream for an observer and connection.
+    /// </summary>
+    /// <param name="connectionId">The connection the stream was registered for.</param>
+    /// <param name="observer">The <see cref="ObserverKey"/> of the observer.</param>
+    /// <param name="observerType">The <see cref="ObserverType"/> of the observer.</param>
+    /// <returns>True when the stream is registered; otherwise false.</returns>
+    /// <remarks>
+    /// Answers from the delivery streams registered on the silo of this registry, whether or not this registry holds the connection.
+    /// </remarks>
+    Task<bool> HasObserverStream(ConnectionId connectionId, ObserverKey observer, ObserverType observerType);
 
     /// <summary>
     /// Records definition registration versions for projections declared by an existing connection.

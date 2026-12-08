@@ -44,12 +44,13 @@ class [GrainType("connectedclients")] Cratis.Chronicle.Clients.ConnectedClients
 
 class [GrainType("connectionreservation")] Cratis.Chronicle.Clients.ConnectionReservation
 
-interface [GrainInterfaceType("Cratis.Chronicle.Clients.IConnectedClients")] Cratis.Chronicle.Clients.IConnectedClients [Version(3)]
+interface [GrainInterfaceType("Cratis.Chronicle.Clients.IConnectedClients")] Cratis.Chronicle.Clients.IConnectedClients [Version(4)]
   AE0E91A3: DeclaresProjection(Cratis.Chronicle.Concepts.EventStoreName, Cratis.Chronicle.Concepts.Projections.ProjectionId) -> Task<bool>
   4317FD1C: GetAllConnectedClients() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Clients.ConnectedClient>>
   9372A2C1: GetConnectedClient(Cratis.Chronicle.Concepts.Clients.ConnectionId) -> Task<Cratis.Chronicle.Concepts.Clients.ConnectedClient>
   354EC105: GetConnectionCount() -> Task<int>
   CAFB033F: GetProjectionRegistrations(Cratis.Chronicle.Concepts.EventStoreName, Cratis.Chronicle.Concepts.Projections.ProjectionId) -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Projections.Generations.Deployment.ProjectionRegistration>>
+  DA1FB437: HasObserverStream(Cratis.Chronicle.Concepts.Clients.ConnectionId, Cratis.Chronicle.Concepts.Observation.ObserverKey, Cratis.Chronicle.Concepts.Observation.ObserverType) -> Task<bool>
   19F7F5BF: IsConnected(Cratis.Chronicle.Concepts.Clients.ConnectionId) -> Task<bool>
   D1506BD4: OnClientConnected(Cratis.Chronicle.Concepts.Clients.ConnectionId, string, bool, int, string, string, string) -> Task
   993657A2: OnClientDisconnected(Cratis.Chronicle.Concepts.Clients.ConnectionId, string) -> Task

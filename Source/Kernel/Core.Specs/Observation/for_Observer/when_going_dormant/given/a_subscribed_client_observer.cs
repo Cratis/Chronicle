@@ -54,6 +54,7 @@ public class a_subscribed_client_observer : for_Observer.given.an_observer_that_
     {
         _connectedClients = Substitute.For<IConnectedClients>();
         _connectedClients.IsConnected(Arg.Any<ConnectionId>()).Returns(true);
+        _connectedClients.HasObserverStream(Arg.Any<ConnectionId>(), Arg.Any<ObserverKey>(), Arg.Any<ObserverType>()).Returns(true);
         _connectedClients.GetConnectedClient(Arg.Any<ConnectionId>()).Returns(_client);
         _appendedEventsQueues.TryMarkDormant(Arg.Any<ObserverKey>()).Returns(true);
         await _observer.Subscribe<IReactorObserverSubscriber>(ObserverType.Reactor, [event_type], SiloAddress.Zero, _client);

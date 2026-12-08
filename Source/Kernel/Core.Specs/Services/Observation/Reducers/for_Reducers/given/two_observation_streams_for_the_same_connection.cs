@@ -160,6 +160,9 @@ public class two_observation_streams_for_the_same_connection : Specification
         public void OnEndReplayPartition(ReducerId reducerId, EventStoreName eventStore, EventStoreNamespaceName @namespace, Key partition) =>
             inner.OnEndReplayPartition(reducerId, eventStore, @namespace, partition);
 
+        public bool HasSubscription(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
+            inner.HasSubscription(reducerId, connectionId, eventStore, @namespace);
+
         public bool Disconnected(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, ReducerEventsObserver target, ReducerReplayObserver replayTarget)
         {
             var ownsRegistration = inner.Disconnected(reducerId, connectionId, eventStore, @namespace, target, replayTarget);
