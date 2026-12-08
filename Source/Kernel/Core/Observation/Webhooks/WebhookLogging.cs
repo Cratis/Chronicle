@@ -29,4 +29,7 @@ internal static partial class WebhookLogging
 
     [LoggerMessage(LogLevel.Error, "Failed to recommend a replay of webhook '{Identifier}' in namespace '{Namespace}' after its automatic replay failed")]
     internal static partial void FailedToRecommendReplay(this ILogger<Webhook> logger, WebhookId identifier, EventStoreNamespaceName @namespace, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Saving the definition of webhook '{Identifier}' reported a failure, but the definition was committed - finishing the definition change")]
+    internal static partial void DefinitionCommittedDespiteWriteFailure(this ILogger<Webhook> logger, WebhookId identifier, Exception exception);
 }
