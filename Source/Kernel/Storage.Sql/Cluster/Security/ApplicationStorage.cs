@@ -59,8 +59,9 @@ public class ApplicationStorage(IDatabase database) : IApplicationStorage, IDisp
         catch (DbUpdateException exception) when (exception.IsUniqueViolation())
         {
             // Read in a new scope so the failed insert cannot be returned from the change tracker.
-            var existing = await GetById(application.Id, cancellationToken);
-            if (!application.IsEquivalentTo(existing))
+            await using var scope = await database.Cluster();
+            var existing = await scope.DbContext.Applications.FindAsync([application.Id.Value], cancellationToken);
+            if (!IsEquivalent(application, existing))
             {
                 throw;
             }
@@ -141,6 +142,24 @@ public class ApplicationStorage(IDatabase database) : IApplicationStorage, IDisp
     /// <inheritdoc/>
     public void Dispose() => _subject.Dispose();
 
+    static bool IsEquivalent(Application application, ApplicationEntity? entity)
+    {
+        if (entity is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var properties = ParseProperties(entity.Properties);
+            return properties is not null && application.IsEquivalentTo(ToApplication(entity, properties));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     static Application ToApplication(ApplicationEntity entity)
     {
         ImmutableDictionary<PropertyName, JsonElement> properties = [];
@@ -148,20 +167,25 @@ public class ApplicationStorage(IDatabase database) : IApplicationStorage, IDisp
         {
             try
             {
-                var dict = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(entity.Properties);
-                if (dict is not null)
-                {
-                    properties = dict.ToImmutableDictionary(
-                        kvp => (PropertyName)kvp.Key,
-                        kvp => kvp.Value);
-                }
+                properties = ParseProperties(entity.Properties) ?? [];
             }
             catch
             {
-                // Ignore deserialization errors
+                // Ignore deserialization errors on ordinary reads.
             }
         }
 
+        return ToApplication(entity, properties);
+    }
+
+    static ImmutableDictionary<PropertyName, JsonElement>? ParseProperties(string? json) =>
+        json is null
+            ? ImmutableDictionary<PropertyName, JsonElement>.Empty
+            : JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)?
+                .ToImmutableDictionary(kvp => (PropertyName)kvp.Key, kvp => kvp.Value);
+
+    static Application ToApplication(ApplicationEntity entity, ImmutableDictionary<PropertyName, JsonElement> properties)
+    {
         return new Application
         {
             Id = (ApplicationId)entity.Id,

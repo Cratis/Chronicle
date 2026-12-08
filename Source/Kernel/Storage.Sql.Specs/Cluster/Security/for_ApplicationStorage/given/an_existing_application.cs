@@ -14,6 +14,7 @@ namespace Cratis.Chronicle.Storage.Sql.Cluster.Security.for_ApplicationStorage.g
 public class an_existing_application : Specification
 {
     SqliteConnection _connection;
+    protected DbContextOptions<ClusterDbContext> _options;
     protected ApplicationStorage _storage;
     protected Application _original;
 
@@ -21,15 +22,15 @@ public class an_existing_application : Specification
     {
         _connection = new SqliteConnection("DataSource=:memory:");
         await _connection.OpenAsync();
-        var options = new DbContextOptionsBuilder<ClusterDbContext>()
+        _options = new DbContextOptionsBuilder<ClusterDbContext>()
             .UseSqlite(_connection).AddConceptAsSupport().WithoutServiceProviderCaching().Options;
-        await using (var context = new ClusterDbContext(options))
+        await using (var context = new ClusterDbContext(_options))
         {
             await context.Database.EnsureCreatedAsync();
         }
 
         var database = Substitute.For<IDatabase>();
-        database.Cluster().Returns(_ => Task.FromResult(new DbContextScope<ClusterDbContext>(new ClusterDbContext(options), () => { })));
+        database.Cluster().Returns(_ => Task.FromResult(new DbContextScope<ClusterDbContext>(new ClusterDbContext(_options), () => { })));
         _storage = new ApplicationStorage(database);
         _original = new Application
         {

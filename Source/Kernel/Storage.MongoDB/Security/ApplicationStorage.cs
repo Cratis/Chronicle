@@ -5,6 +5,7 @@ using System.Reactive.Subjects;
 using Cratis.Chronicle.Concepts.Security;
 using Cratis.Chronicle.Storage.Security;
 using Cratis.Reactive;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using ApplicationId = Cratis.Chronicle.Concepts.Security.ApplicationId;
 
@@ -41,7 +42,7 @@ public class ApplicationStorage(IDatabase database) : IApplicationStorage
 
     /// <inheritdoc/>
     public Task Create(Application application, CancellationToken cancellationToken = default) =>
-        _collection.InsertOnce(application, _ => _.Id == application.Id, cancellationToken);
+        _collection.InsertOnce(application, _ => _.Id == application.Id, winner => IsEquivalent(application, winner), cancellationToken);
 
     /// <inheritdoc/>
     public Task Update(Application application, CancellationToken cancellationToken = default) =>
@@ -87,5 +88,24 @@ public class ApplicationStorage(IDatabase database) : IApplicationStorage
     {
         var cursor = await _collection.FindAsync(_ => _.PostLogoutRedirectUris.Contains(postLogoutRedirectUri), cancellationToken: cancellationToken);
         return await cursor.ToListAsync(cancellationToken);
+    }
+
+    bool IsEquivalent(Application application, Application winner)
+    {
+        var applicationFields = application with { Properties = [] };
+        var winnerFields = winner with { Properties = [] };
+        if (!applicationFields.IsEquivalentTo(winnerFields))
+        {
+            return false;
+        }
+
+        if (_collection.DocumentSerializer is not IBsonDocumentSerializer serializer ||
+            !serializer.TryGetMemberSerializationInfo(nameof(Application.Properties), out var properties))
+        {
+            return false;
+        }
+
+        // Preserve stored BSON equality for Properties until the lossy MongoDB serialization is fixed separately.
+        return properties.SerializeValue(application.Properties).Equals(properties.SerializeValue(winner.Properties));
     }
 }

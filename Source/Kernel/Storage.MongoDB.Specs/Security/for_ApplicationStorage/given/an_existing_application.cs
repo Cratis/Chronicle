@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
+using System.Text.Json;
 using Cratis.Chronicle.Concepts.Security;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
 using Cratis.Chronicle.Storage.Security;
@@ -41,6 +43,7 @@ public class an_existing_application(MongoDBFixture fixture) : Specification
         Type = "confidential",
         ConsentType = "implicit",
         Permissions = ["ept:token", "gt:client_credentials", "gt:password", "gt:refresh_token"],
+        Properties = ImmutableDictionary<PropertyName, JsonElement>.Empty.Add("settings", JsonSerializer.Deserialize<JsonElement>("""{"enabled":true}""")),
     };
 
     protected async Task AssertOnlyOriginalApplicationRemains()
@@ -52,6 +55,6 @@ public class an_existing_application(MongoDBFixture fixture) : Specification
         application.Type.ShouldEqual(_original.Type);
         application.ConsentType.ShouldEqual(_original.ConsentType);
         application.Permissions.SequenceEqual(_original.Permissions).ShouldBeTrue();
-        application.Properties.ShouldBeEmpty();
+        application.Properties.Keys.Single().ShouldEqual(_original.Properties.Keys.Single());
     }
 }
