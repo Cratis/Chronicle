@@ -11,6 +11,7 @@ using Cratis.Chronicle.Contracts.Compliance;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 using Cratis.Serialization;
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModelReleaser.given;
@@ -99,6 +100,8 @@ public class a_read_model_releaser : Specification
         _compliance = Substitute.For<ICompliance>();
         _services = Substitute.For<IServices>();
         _services.Compliance.Returns(_compliance);
+        _compliance.ReleaseMany(Arg.Any<ReleaseManyRequest>())
+            .Returns(Task.FromException<ReleaseManyResponse>(new RpcException(new Status(StatusCode.Unimplemented, string.Empty))));
         var connection = Substitute.For<IChronicleConnection, IChronicleServicesAccessor>();
         _servicesAccessor = connection as IChronicleServicesAccessor;
         _servicesAccessor.Services.Returns(_services);

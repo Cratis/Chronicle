@@ -19,6 +19,20 @@ message DeleteEncryptionKeyRequest {
 message DeleteEncryptionKeyResponse {
    repeated string NotCoveredEventStores = 1;
 }
+message ReleaseManyItem {
+   string Subject = 1;
+   string Payload = 2;
+}
+message ReleaseManyRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string Schema = 3;
+   repeated ReleaseManyItem Items = 4;
+   bool Strict = 5;
+}
+message ReleaseManyResponse {
+   repeated ReleaseResponse Results = 1;
+}
 message ReleaseRequest {
    string EventStore = 1;
    string Namespace = 2;
@@ -40,4 +54,5 @@ service Compliance {
    rpc DeleteEncryptionKey (DeleteEncryptionKeyRequest) returns (.google.protobuf.Empty);
    rpc DeleteEncryptionKeyWithCoverage (DeleteEncryptionKeyRequest) returns (DeleteEncryptionKeyResponse);
    rpc Release (ReleaseRequest) returns (ReleaseResponse);
+   rpc ReleaseMany (ReleaseManyRequest) returns (ReleaseManyResponse);
 }
