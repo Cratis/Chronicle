@@ -239,10 +239,12 @@ For reactor and reducer observation streams, the kernel's specific reservation d
 
 | Setting | Type | Default |
 |---|---|---|
-| `ResetOnLastingRefusal` | `bool` | `false` |
+| `ResetOnLastingRefusal` | `bool` | `true` |
 | `RefusalThreshold` | `TimeSpan` | `00:02:00` (minimum `00:00:30`) |
 | `InitialInterval` | `TimeSpan` | `00:01:00` |
 | `MaximumInterval` | `TimeSpan` | `00:30:00` |
+
+Set `SessionReset.ResetOnLastingRefusal` to `false` to log a lasting refusal without requesting a reset, as in previous versions.
 
 Client construction throws `ArgumentOutOfRangeException` if `InitialInterval` is zero or negative, or `MaximumInterval` is less than `InitialInterval`.
 
@@ -251,6 +253,8 @@ A refusal counts as lasting when reports on the same ID span at least `RefusalTh
 A session-loss report for the current ID can request a reset even when `ResetOnLastingRefusal` is off. The first reset in an episode is immediate. Later observer-reported resets wait until the pacing interval ends. The interval doubles after each reset up to `MaximumInterval`, and each wait is randomized between half and all of that interval. A ten-minute period with no accepted refusal or session-loss report on the current ID clears the reset history, even if that ID had earlier reports. There is no fixed limit on the number of resets.
 
 The client logs a reset request with its reason and the next pacing interval (Warning for the first request in an episode, Error for later ones). It logs at Information when pacing delays a request. This policy does not change reconnects triggered by the connection's keep-alive watchdog or apply to custom connections using the default `IChronicleConnection` methods.
+
+When reactors or reducers reopen their own streams after a failure, the client logs one Information summary per registry once that wave of reconnects finishes. It logs individual reconnect attempts at Debug.
 
 ### ProgramIdentifier
 
