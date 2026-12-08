@@ -27,9 +27,6 @@ internal static partial class WebhookLogging
     [LoggerMessage(LogLevel.Warning, "Automatic replay of webhook '{Identifier}' in namespace '{Namespace}' after a definition change failed - recommending a replay instead")]
     internal static partial void AutomaticReplayFailed(this ILogger<Webhook> logger, WebhookId identifier, EventStoreNamespaceName @namespace, Exception exception);
 
-    [LoggerMessage(LogLevel.Warning, "Automatic replay of webhook '{Identifier}' in namespace '{Namespace}' after a definition change did not start - recommending a replay instead")]
-    internal static partial void AutomaticReplayNotStarted(this ILogger<Webhook> logger, WebhookId identifier, EventStoreNamespaceName @namespace);
-
     [LoggerMessage(LogLevel.Error, "Failed to recommend a replay of webhook '{Identifier}' in namespace '{Namespace}' after its automatic replay failed")]
     internal static partial void FailedToRecommendReplay(this ILogger<Webhook> logger, WebhookId identifier, EventStoreNamespaceName @namespace, Exception exception);
 

@@ -53,7 +53,4 @@ internal static partial class ProjectionLogging
 
     [LoggerMessage(LogLevel.Warning, "Automatic replay of projection '{Identifier}' in namespace '{Namespace}' after a definition change failed - recommending a replay instead")]
     internal static partial void AutomaticReplayFailed(this ILogger<Projection> logger, ProjectionId identifier, EventStoreNamespaceName @namespace, Exception exception);
-
-    [LoggerMessage(LogLevel.Warning, "Automatic replay of projection '{Identifier}' in namespace '{Namespace}' after a definition change did not start - recommending a replay instead")]
-    internal static partial void AutomaticReplayNotStarted(this ILogger<Projection> logger, ProjectionId identifier, EventStoreNamespaceName @namespace);
 }
