@@ -22,6 +22,7 @@ namespace Cratis.Chronicle.Reactors.for_Reactors.given;
 
 public class all_dependencies : Specification
 {
+    protected readonly CancellationTokenSource _clientLifetime = new();
     protected IEventStore _eventStore;
     protected IEventTypes _eventTypes;
     protected IClientArtifactsProvider _clientArtifactsProvider;
@@ -136,6 +137,7 @@ public class all_dependencies : Specification
             _loggerFactory)
         {
             StartPacer = CreateStartPacer(connection),
+            ClientLifetime = _clientLifetime.Token,
             GenerationDelivery = GenerationDelivery,
             MaxConcurrentPartitions = MaxConcurrentPartitions,
             ReconnectDelay = ReconnectDelay,
@@ -153,5 +155,9 @@ public class all_dependencies : Specification
 
     protected virtual ILogger<Reactors> CreateLogger() => Substitute.For<ILogger<Reactors>>();
 
-    void Destroy() => _traceSource.Dispose();
+    void Destroy()
+    {
+        _clientLifetime.Dispose();
+        _traceSource.Dispose();
+    }
 }

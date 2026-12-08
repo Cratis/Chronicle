@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Connections;
 /// lock, so exactly one of them wins: a holder that resumes after its generation was retired does not start, and a
 /// generation whose holder has just started is never retired as one that never did (#6550).
 /// </remarks>
-internal sealed class ConnectGate : IDisposable
+internal sealed class ConnectGate
 {
     const long NotSeen = -1;
 
@@ -125,7 +125,4 @@ internal sealed class ConnectGate : IDisposable
             return elapsed;
         }
     }
-
-    /// <inheritdoc/>
-    public void Dispose() => Semaphore.Dispose();
 }

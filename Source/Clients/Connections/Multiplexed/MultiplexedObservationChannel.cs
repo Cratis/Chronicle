@@ -9,6 +9,7 @@ using Cratis.Chronicle.Contracts.Observation.Reactors;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
+using ProtoBuf.Grpc;
 
 namespace Cratis.Chronicle.Connections.Multiplexed;
 
@@ -46,6 +47,9 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
     /// Gets the most messages one write carries.
     /// </summary>
     public int MaxMessagesPerWrite { get; init; } = 500;
+
+    /// <summary>Gets the lifetime that bounds admission and the shared call.</summary>
+    internal CancellationToken Lifetime { get; init; }
 
     /// <summary>
     /// Opens a reactor stream.
@@ -98,6 +102,12 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
             ulong streamId;
             lock (_lock)
             {
+                if (Lifetime.IsCancellationRequested)
+                {
+                    stream.Fail(new OperationCanceledException(Lifetime));
+                    return Disposable.Empty;
+                }
+
                 streamId = ++_nextStreamId;
                 var existing = _current is { HasEnded: false } active ? active : null;
                 call = existing ?? (_current = new SharedCall(this, service, logger));
@@ -151,12 +161,9 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
 
     void Release(SharedCall call)
     {
-        lock (_lock)
+        if (ReferenceEquals(Volatile.Read(ref _current), call))
         {
-            if (ReferenceEquals(_current, call))
-            {
-                _current = null;
-            }
+            Interlocked.CompareExchange(ref _current, null, call);
         }
     }
 
@@ -240,7 +247,9 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
             _logger = logger;
             try
             {
-                var subscription = service.Observe(Writes()).Subscribe(Receive, End, () => End(null));
+                var lifetime = channel.Lifetime;
+                var context = lifetime.CanBeCanceled ? new CallContext(new CallOptions(cancellationToken: lifetime)) : default;
+                var subscription = service.Observe(Writes(), context).Subscribe(Receive, End, () => End(null));
                 bool ended;
                 lock (_lock)
                 {
