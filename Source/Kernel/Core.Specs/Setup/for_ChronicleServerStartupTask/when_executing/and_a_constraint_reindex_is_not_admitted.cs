@@ -9,7 +9,7 @@ namespace Orleans.Hosting.for_ChronicleServerStartupTask.when_executing;
 
 public class and_a_constraint_reindex_is_not_admitted : given.a_startup_task
 {
-    readonly ConstraintReindexNotAdmitted _refusal = new([new("store", "ns", "log", StartJobError.CouldNotPrepareJobSteps)]);
+    readonly ConstraintReindexNotAdmitted _refusal = new([new("store", "ns", "log", nameof(StartJobError.CouldNotPrepareJobSteps))]);
     Exception? _failure;
 
     void Establish() => _patchRunner.ApplyPatches(Arg.Any<CancellationToken>()).Returns(_ => Task.FromException(_refusal));

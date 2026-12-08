@@ -74,7 +74,7 @@ public class RecordSubjectsOnUniqueConstraintClaims(IStorage storage, IGrainFact
                     var result = await jobsManager.StartReindexUnlessCovered(new(eventSequenceId, changes));
                     if (result.TryGetError(out var error))
                     {
-                        logger.FailedRebuildingConstraintIndexes(eventStore, namespaceName, eventSequenceId, error.ToString());
+                        logger.FailedRebuildingConstraintIndexes(eventStore, namespaceName, eventSequenceId, error);
                         refusals.Add(new(eventStore, namespaceName, eventSequenceId, error));
                     }
                 }

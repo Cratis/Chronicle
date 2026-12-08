@@ -58,7 +58,7 @@ public class RebuildConstraintIndexes(IStorage storage, IGrainFactory grainFacto
                 var result = await jobsManager.StartReindexUnlessCovered(new(EventSequenceId.Log, changes));
                 if (result.TryGetError(out var error))
                 {
-                    logger.FailedRebuildingConstraintIndexes(eventStore, namespaceName, error.ToString());
+                    logger.FailedRebuildingConstraintIndexes(eventStore, namespaceName, error);
                     refusals.Add(new(eventStore, namespaceName, EventSequenceId.Log, error));
                 }
             }
