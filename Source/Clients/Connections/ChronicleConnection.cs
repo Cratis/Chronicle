@@ -322,6 +322,20 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     public bool MultiplexObservation { get; init; } = true;
 
     /// <summary>
+    /// Gets the default deadline for unary calls that do not supply one. Known long-running calls are exempt.
+    /// Use <see cref="Timeout.InfiniteTimeSpan"/> to disable the default.
+    /// </summary>
+    public TimeSpan DefaultCallDeadline
+    {
+        get;
+        init
+        {
+            CallDeadlineInterceptor.EnsureValid(value);
+            field = value;
+        }
+    } = CallDeadlineInterceptor.DefaultDeadline;
+
+    /// <summary>
     /// Gets the longest a connect attempt waits for one server to complete its handshake while another server is
     /// still untried. The last untried server gets whatever remains of the connect timeout.
     /// </summary>
@@ -1078,7 +1092,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         var clientFactory = new InProcessAwareGrpcClientProxiesClientFactory();
         var callInvoker = channel
             .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _loggerFactory.CreateLogger<AuthenticationClientInterceptor>(), TimeSpan.FromSeconds(_connectTimeout)))
-            .Intercept(new CorrelationIdClientInterceptor(_correlationIdAccessor));
+            .Intercept(new CorrelationIdClientInterceptor(_correlationIdAccessor))
+            .Intercept(new CallDeadlineInterceptor(DefaultCallDeadline, TimeProvider.System));
 
         // Perform compatibility check before establishing connection
         if (!_skipCompatibilityCheck)
