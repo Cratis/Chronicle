@@ -9,11 +9,9 @@ public class and_the_definition_was_loaded_from_storage : given.a_read_models_ma
 {
     static readonly ReadModelDefinition _definition = DefinitionFor("model", "Model");
 
-    void Establish()
-    {
-        _silo.StorageManager.GetStorage<ReadModelsManagerState>(typeof(ReadModelsManager).FullName).State.ReadModels = [_definition];
-        _projectionsManagerGrain.GetProjectionDefinitions().Returns([ProjectionTargeting("projection", _definition.Identifier)]);
-    }
+    protected override IEnumerable<ReadModelDefinition> PersistedDefinitions => [_definition];
+
+    void Establish() => _projectionsManagerGrain.GetProjectionDefinitions().Returns([ProjectionTargeting("projection", _definition.Identifier)]);
 
     async Task Because() => await _manager.Register([_definition with { Schemas = new Dictionary<ReadModelGeneration, Schemas.JsonSchema>(), Indexes = [] }]);
 

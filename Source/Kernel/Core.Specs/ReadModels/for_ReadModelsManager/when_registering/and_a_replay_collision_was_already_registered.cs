@@ -10,7 +10,7 @@ public class and_a_replay_collision_was_already_registered : given.a_read_models
     static readonly ReadModelDefinition _orders = DefinitionFor("orders", "Orders");
     static readonly ReadModelDefinition _victim = DefinitionFor("victim", "Victim") with { ContainerName = "replay-orders" };
 
-    void Establish() => _silo.StorageManager.GetStorage<ReadModelsManagerState>(typeof(ReadModelsManager).FullName).State.ReadModels = [_orders, _victim];
+    protected override IEnumerable<ReadModelDefinition> PersistedDefinitions => [_orders, _victim];
 
     Task Because() => _manager.Register([_orders, _victim]);
 
