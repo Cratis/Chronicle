@@ -33,7 +33,7 @@ public class and_the_version_changes_for_every_projection_in_many_namespaces : g
     [Fact] async Task should_write_the_manager_state_once() => await _stateStorage.Received(1).WriteStateAsync();
     [Fact] async Task should_not_register_anything_with_the_engine() => await _projectionsServiceClient.DidNotReceive().Register(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<ProjectionDefinition>>());
     [Fact] async Task should_not_build_a_projection_for_any_namespace() => await _projectionFactory.DidNotReceive().Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ProjectionDefinition>(), Arg.Any<ReadModelDefinition>());
-    [Fact] async Task should_set_each_definition_on_its_projection_grain_once() => await _projectionGrain.Received(ProjectionCount).SetDefinition(Arg.Any<ProjectionDefinition>());
+    [Fact] void should_not_wake_any_projection_grain() => _projectionGrain.DidNotReceiveWithAnyArgs().SetDefinition(default!);
 
     [Fact]
     void should_not_subscribe_any_observer() => _observerGrain.ReceivedCalls()

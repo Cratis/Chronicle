@@ -24,7 +24,7 @@ public class and_only_the_version_has_changed : given.a_projections_manager_grai
 
     [Fact] void should_persist_the_new_version() => _state.Projections.Single().Version.ShouldEqual("1.1.0");
     [Fact] async Task should_write_the_manager_state() => await _stateStorage.Received(1).WriteStateAsync();
-    [Fact] async Task should_update_the_projection_grain_with_the_version() => await _projectionGrain.Received(1).SetDefinition(Arg.Is<ProjectionDefinition>(definition => definition.Version == "1.1.0"));
+    [Fact] void should_not_wake_the_projection_grain() => _projectionGrain.DidNotReceiveWithAnyArgs().SetDefinition(default!);
     [Fact] async Task should_not_register_anything_with_the_engine() => await _projectionsServiceClient.DidNotReceive().Register(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<ProjectionDefinition>>());
     [Fact] async Task should_not_build_a_projection_for_any_namespace() => await _projectionFactory.DidNotReceive().Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ProjectionDefinition>(), Arg.Any<ReadModelDefinition>());
 }
