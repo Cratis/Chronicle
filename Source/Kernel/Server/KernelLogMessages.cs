@@ -22,6 +22,9 @@ internal static partial class KernelLogMessages
     [LoggerMessage(LogLevel.Warning, "Silo and gateway traffic is not encrypted because no TLS certificate file is configured (Tls:CertificatePath)")]
     internal static partial void ClusterTrafficNotEncrypted(this ILogger<Kernel> logger);
 
+    [LoggerMessage(LogLevel.Warning, "Could not load cluster certificate authorities from '{CertificatePath}': {Error}. Keeping the last successfully loaded bundle, if any")]
+    internal static partial void ClusterCertificateAuthoritiesLoadFailed(this ILogger<Kernel> logger, string? certificatePath, string error);
+
     [LoggerMessage(LogLevel.Information, "Silo and gateway traffic is not encrypted by Chronicle because Clustering:TlsEnabled is false")]
     internal static partial void ClusterTrafficTlsDisabled(this ILogger<Kernel> logger);
 
