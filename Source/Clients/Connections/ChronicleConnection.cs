@@ -364,7 +364,6 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <inheritdoc/>
     public void Dispose()
     {
-        _connectGate.Dispose();
         DisposeCurrentAttempt(stopping: true);
         if (_tokenProvider is IDisposable disposableTokenProvider)
         {
@@ -405,13 +404,15 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <param name="capabilities">The capabilities the kernel advertised.</param>
     /// <param name="multiplexedObservation">Creates the proxy of the kernel's multiplexed observation. Only called when it is used.</param>
     /// <param name="loggerFactory">The <see cref="ILoggerFactory"/> for the shared channel.</param>
+    /// <param name="lifetime">The lifetime that bounds the shared call.</param>
     /// <returns>The services to use.</returns>
     internal static Services ChooseObservation(
         Services perObserver,
         bool enabled,
         IReadOnlyCollection<string> capabilities,
         Func<Contracts.Observation.Multiplexed.IMultiplexedObservation> multiplexedObservation,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        CancellationToken lifetime = default)
     {
         if (!enabled || !capabilities.Contains(Contracts.Clients.KernelCapabilities.MultiplexedObservation))
         {
@@ -420,7 +421,10 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
         var channel = new Multiplexed.MultiplexedObservationChannel(
             multiplexedObservation(),
-            loggerFactory.CreateLogger<Multiplexed.MultiplexedObservationChannel>());
+            loggerFactory.CreateLogger<Multiplexed.MultiplexedObservationChannel>())
+        {
+            Lifetime = lifetime
+        };
         return perObserver with
         {
             Reactors = new Multiplexed.MultiplexedReactors(perObserver.Reactors, channel),
@@ -1146,7 +1150,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             MultiplexObservation,
             Capabilities,
             () => callInvoker.CreateGrpcService<Contracts.Observation.Multiplexed.IMultiplexedObservation>(clientFactory),
-            _loggerFactory);
+            _loggerFactory,
+            _cancellationToken);
 
     Services CreatePerObserverServices(CallInvoker callInvoker, InProcessAwareGrpcClientProxiesClientFactory clientFactory)
     {

@@ -205,6 +205,9 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     /// <summary>Gets the optional connection-wide start pacer.</summary>
     internal ObserverStartPacer? StartPacer { get; init; }
 
+    /// <summary>Gets the lifetime of the client that owns this registry.</summary>
+    internal CancellationToken ClientLifetime { get; init; }
+
     /// <inheritdoc/>
     public Task Discover()
     {
@@ -760,12 +763,15 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     bool IsCurrentHandler(ReactorHandler handler) =>
         _handlers.TryGetValue(handler.Id, out var current) && ReferenceEquals(current.Handler, handler);
 
+    bool IsEnded(CancellationToken handlerToken) => handlerToken.IsCancellationRequested || ClientLifetime.IsCancellationRequested;
+
     bool IsStaleReconnect(ReactorHandler handler, CancellationToken cancellationToken) =>
-        cancellationToken.IsCancellationRequested || _released || !IsCurrentHandler(handler);
+        IsEnded(cancellationToken) || _released || !IsCurrentHandler(handler);
 
     async Task<ObserverStartState> StartPaced(ReactorRegistration registration, bool initial, CancellationToken cancellationToken)
     {
         var handler = registration.Handler;
+        using var startCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ClientLifetime);
         ObserverStartLease? lease = null;
         try
         {
@@ -777,10 +783,10 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             cancellationToken.ThrowIfCancellationRequested();
             var services = initial && StartPacer is null
                 ? _servicesAccessor.Services
-                : await _servicesAccessor.GetServices(cancellationToken);
+                : await _servicesAccessor.GetServices(startCancellation.Token);
             if (StartPacer is { } pacer)
             {
-                lease = await pacer.Acquire(cancellationToken);
+                lease = await pacer.Acquire(startCancellation.Token);
             }
 
             lock (_registerLock)
@@ -801,7 +807,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                 return registration.StartState = ObserverStartState.Opened;
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (startCancellation.IsCancellationRequested)
         {
             lease?.Return();
             return ObserverStartState.Pending;
@@ -867,6 +873,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     async Task ReconnectUntilRegistered(ReactorRegistration registration, ObservationReconnectBackoff backoff, CancellationToken cancellationToken)
     {
         var handler = registration.Handler;
+        using var waits = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ClientLifetime);
         var reopened = false;
         _reconnectWave.Enter();
         try
@@ -875,11 +882,16 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             {
                 try
                 {
-                    await WaitBeforeReconnect(backoff.NextDelay(), cancellationToken);
+                    await WaitBeforeReconnect(backoff.NextDelay(), waits.Token);
+                    if (IsEnded(cancellationToken))
+                    {
+                        return;
+                    }
+
                     reopened = await StartPaced(registration, initial: false, cancellationToken) == ObserverStartState.Opened;
                     return;
                 }
-                catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+                catch (OperationCanceledException ex) when (waits.IsCancellationRequested)
                 {
                     _logger.RegisteringReactorStreamCancelled(handler.Id, ex);
                     return;
@@ -974,7 +986,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         // stranded). The delay avoids a hot loop if the stream keeps ending, and backs off while it does.
         void ScheduleReconnect()
         {
-            if (cancellationToken.IsCancellationRequested)
+            if (IsEnded(cancellationToken))
             {
                 return;
             }
@@ -1025,7 +1037,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                     lease?.Release();
                     if (start.DeferError(ex))
                     {
-                        if (!cancellationToken.IsCancellationRequested)
+                        if (!IsEnded(cancellationToken))
                         {
                             ObserverSubscriptionStart.ReportConnectionFailure(_eventStore.Connection, connectionId, ex);
                         }
@@ -1034,7 +1046,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                     }
 
                     scheduler.Stop();
-                    var errorKind = cancellationToken.IsCancellationRequested ? KernelConnectionErrorKind.Cancelled : ex.ClassifyStreamError();
+                    var errorKind = IsEnded(cancellationToken) ? KernelConnectionErrorKind.Cancelled : ex.ClassifyStreamError();
 #if CHRONICLE_ROLLING_DIAGNOSTICS
                     ReactorsDeliveryDiagnosticsLogging.StreamError(_logger, diagnostic.Stream, errorKind == KernelConnectionErrorKind.Cancelled);
 #endif
