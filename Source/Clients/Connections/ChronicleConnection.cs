@@ -330,7 +330,11 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <summary>
     /// Gets how long a keep-alive answer can run before the call is canceled.
     /// </summary>
-    internal TimeSpan KeepAliveAnswerTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    /// <remarks>
+    /// Shorter than the kernel's default staleness lapse (stale threshold minus the keep-alive interval, 4 seconds), so a
+    /// stalled answer is given up in time for the next keep-alive's answer to keep the session alive.
+    /// </remarks>
+    internal TimeSpan KeepAliveAnswerTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// Gets the scheduler for dispatching keep-alive answers off the receive thread.
@@ -1225,6 +1229,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
 
             _connectTcs = handshake;
+
+            // A replaced attempt's outstanding answer must not hold back this attempt's answers.
+            _keepAliveAnswer = null;
             _watchDog.NotifyKeepAlive();
         }
 
