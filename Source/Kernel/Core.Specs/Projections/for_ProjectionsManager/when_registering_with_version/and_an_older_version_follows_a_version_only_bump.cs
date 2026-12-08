@@ -30,12 +30,7 @@ public class and_an_older_version_follows_a_version_only_bump : given.a_projecti
 
     [Fact] void should_keep_the_newer_version() => _state.Projections.Single().Version.ShouldEqual("1.1.0");
 
-    [Fact]
-    async Task should_set_the_definition_on_the_grain_only_for_the_bump()
-    {
-        await _projectionGrain.Received(1).SetDefinition(Arg.Any<ProjectionDefinition>());
-        await _projectionGrain.Received(1).SetDefinition(Arg.Is<ProjectionDefinition>(definition => definition.Version == "1.1.0"));
-    }
+    [Fact] void should_not_wake_the_projection_grain_for_either() => _projectionGrain.DidNotReceiveWithAnyArgs().SetDefinition(default!);
 
     [Fact] async Task should_not_register_anything_with_the_engine() => await _projectionsServiceClient.DidNotReceive().Register(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<ProjectionDefinition>>());
 }
