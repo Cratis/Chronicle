@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Reactive.Subjects;
+using System.Threading.Channels;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Storage.Identities;
@@ -24,20 +25,28 @@ public class IdentityStorage(EventStoreName eventStore, EventStoreNamespaceName 
     /// </summary>
     const int IdentityReadBatchSize = 500;
 
-    Dictionary<IdentityId, Concepts.Identities.Identity> _identitiesByIdentityId = [];
-    Dictionary<string, IdentityId> _identityIdsBySubject = [];
-    Dictionary<string, IdentityId> _identityIdsByUserName = [];
+    readonly Channel<bool> _snapshotWrites = CreateSnapshotWriteGate();
+    volatile Snapshot _snapshot = new(
+        ImmutableDictionary<IdentityId, Concepts.Identities.Identity>.Empty,
+        ImmutableDictionary<string, IdentityId>.Empty,
+        ImmutableDictionary<string, IdentityId>.Empty);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// All rows are retained by ID. For duplicate subjects or case-insensitive usernames,
+    /// the corresponding lookup index uses the first row in ascending Guid value order.
+    /// </remarks>
     public async Task Populate()
     {
-        await using var scope = await database.Namespace(eventStore, @namespace);
-        var allIdentities = await scope.DbContext.Identities.ToListAsync();
-        _identitiesByIdentityId = allIdentities.ToDictionary(_ => (IdentityId)_.Id, _ => _.ToIdentity());
-        _identityIdsBySubject = _identitiesByIdentityId
-                                    .Where(_ => !string.IsNullOrEmpty(_.Value.Subject))
-                                    .ToDictionary(_ => _.Value.Subject, _ => _.Key);
-        _identityIdsByUserName = _identitiesByIdentityId.ToDictionary(_ => _.Value.UserName.ToLowerInvariant(), _ => _.Key);
+        await _snapshotWrites.Reader.ReadAsync();
+        try
+        {
+            await PopulateSnapshot();
+        }
+        finally
+        {
+            _snapshotWrites.Writer.TryWrite(true);
+        }
     }
 
     /// <inheritdoc/>
@@ -72,43 +81,45 @@ public class IdentityStorage(EventStoreName eventStore, EventStoreNamespaceName 
     }
 
     /// <inheritdoc/>
-    public async Task<Concepts.Identities.Identity> GetSingleFor(IdentityId identityId)
-    {
-        if (!await HasFor(identityId)) return Concepts.Identities.Identity.Unknown;
-
-        return _identitiesByIdentityId[identityId];
-    }
+    public async Task<Concepts.Identities.Identity> GetSingleFor(IdentityId identityId) =>
+        await FindCached(identityId) ?? Concepts.Identities.Identity.Unknown;
 
     /// <inheritdoc/>
     public async Task<IdentityId> GetSingleFor(Concepts.Identities.Identity identity)
     {
-        var userName = identity.UserName.ToLowerInvariant();
+        if (TryGetSingleFor(_snapshot, identity, out var identityId)) return identityId;
 
-        if (TryGetSingleFor(identity, out var identityId)) return identityId;
-        await Populate();
-        if (TryGetSingleFor(identity, out identityId)) return identityId;
+        await _snapshotWrites.Reader.ReadAsync();
+        try
+        {
+            if (TryGetSingleFor(_snapshot, identity, out identityId)) return identityId;
 
-        identityId = IdentityId.New();
-        _identityIdsByUserName[userName] = identityId;
-        _identitiesByIdentityId[identityId] = identity;
+            // Refresh before inserting so registrations by other silos can be found.
+            await PopulateSnapshot();
+            var snapshot = _snapshot;
+            if (TryGetSingleFor(snapshot, identity, out identityId)) return identityId;
 
-        await using var scope = await database.Namespace(eventStore, @namespace);
-        var entity = identity.ToEntity(identityId);
-        scope.DbContext.Identities.Add(entity);
-        await scope.DbContext.SaveChangesAsync();
+            identityId = IdentityId.New();
+            await using var scope = await database.Namespace(eventStore, @namespace);
+            scope.DbContext.Identities.Add(identity.ToEntity(identityId));
+            await scope.DbContext.SaveChangesAsync();
 
-        return identityId;
+            _snapshot = snapshot with
+            {
+                ById = snapshot.ById.Add(identityId, identity),
+                BySubject = string.IsNullOrEmpty(identity.Subject) ? snapshot.BySubject : snapshot.BySubject.Add(identity.Subject, identityId),
+                ByUserName = string.IsNullOrEmpty(identity.UserName) ? snapshot.ByUserName : snapshot.ByUserName.Add(identity.UserName.ToLowerInvariant(), identityId)
+            };
+            return identityId;
+        }
+        finally
+        {
+            _snapshotWrites.Writer.TryWrite(true);
+        }
     }
 
     /// <inheritdoc/>
-    public async Task<bool> HasFor(IdentityId identityId)
-    {
-        if (_identitiesByIdentityId.ContainsKey(identityId)) return true;
-
-        await Populate();
-
-        return _identitiesByIdentityId.ContainsKey(identityId);
-    }
+    public async Task<bool> HasFor(IdentityId identityId) => await FindCached(identityId) is not null;
 
     /// <inheritdoc/>
     public async Task<IReadOnlyDictionary<IdentityId, Concepts.Identities.Identity>> GetByIds(IEnumerable<IdentityId> identityIds)
@@ -136,18 +147,28 @@ public class IdentityStorage(EventStoreName eventStore, EventStoreNamespaceName 
     /// <inheritdoc/>
     public async Task Rename(string subject, string name)
     {
-        await using var scope = await database.Namespace(eventStore, @namespace);
-        var entity = await scope.DbContext.Identities.WhereExact(scope.DbContext, _ => _.Subject, subject).FirstOrDefaultAsync();
-        if (entity is not null)
+        await _snapshotWrites.Reader.ReadAsync();
+        try
         {
+            await using var scope = await database.Namespace(eventStore, @namespace);
+            var matches = await scope.DbContext.Identities.WhereExact(scope.DbContext, _ => _.Subject, subject).ToListAsync();
+
+            // Use the same Guid ordering as the subject index, irrespective of the SQL provider.
+            var entity = matches.MinBy(_ => _.Id);
+            if (entity is null) return;
+
             entity.Name = name;
             await scope.DbContext.SaveChangesAsync();
-        }
 
-        if (_identityIdsBySubject.TryGetValue(subject, out var identityId) &&
-            _identitiesByIdentityId.TryGetValue(identityId, out var existing))
+            var snapshot = _snapshot;
+            if (snapshot.ById.TryGetValue(entity.Id, out var existing))
+            {
+                _snapshot = snapshot with { ById = snapshot.ById.SetItem(entity.Id, existing with { Name = name }) };
+            }
+        }
+        finally
         {
-            _identitiesByIdentityId[identityId] = existing with { Name = name };
+            _snapshotWrites.Writer.TryWrite(true);
         }
     }
 
@@ -175,23 +196,67 @@ public class IdentityStorage(EventStoreName eventStore, EventStoreNamespaceName 
         return subject;
     }
 
-    bool TryGetSingleFor(Concepts.Identities.Identity identity, out IdentityId identityId)
+    static Channel<bool> CreateSnapshotWriteGate()
     {
-        var userName = identity.UserName.ToLowerInvariant();
+        // A single permit serializes database and snapshot writes without a disposable gate.
+        var gate = Channel.CreateBounded<bool>(1);
+        gate.Writer.TryWrite(true);
+        return gate;
+    }
 
-        if (!string.IsNullOrEmpty(identity.Subject) && _identityIdsBySubject.TryGetValue(identity.Subject, out var identityIdBySubject))
+    static bool TryGetSingleFor(Snapshot snapshot, Concepts.Identities.Identity identity, out IdentityId identityId)
+    {
+        if (!string.IsNullOrEmpty(identity.Subject) && snapshot.BySubject.TryGetValue(identity.Subject, out var identityIdBySubject))
         {
             identityId = identityIdBySubject;
             return true;
         }
 
-        if (!string.IsNullOrEmpty(identity.UserName) && _identityIdsByUserName.TryGetValue(userName, out var identityIdByUserName))
+        if (!string.IsNullOrEmpty(identity.UserName) && snapshot.ByUserName.TryGetValue(identity.UserName.ToLowerInvariant(), out var identityIdByUserName))
         {
             identityId = identityIdByUserName;
             return true;
         }
 
-        identityId = Guid.Empty;
+        identityId = IdentityId.NotSet;
         return false;
     }
+
+    async Task<Concepts.Identities.Identity?> FindCached(IdentityId identityId)
+    {
+        if (_snapshot.ById.TryGetValue(identityId, out var identity)) return identity;
+
+        await _snapshotWrites.Reader.ReadAsync();
+        try
+        {
+            if (_snapshot.ById.TryGetValue(identityId, out identity)) return identity;
+
+            await PopulateSnapshot();
+            return _snapshot.ById.GetValueOrDefault(identityId);
+        }
+        finally
+        {
+            _snapshotWrites.Writer.TryWrite(true);
+        }
+    }
+
+    async Task PopulateSnapshot()
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+        var allIdentities = await scope.DbContext.Identities.ToListAsync();
+        var ordered = allIdentities.OrderBy(_ => _.Id).ToArray();
+        var byId = allIdentities.ToImmutableDictionary(_ => (IdentityId)_.Id, _ => _.ToIdentity());
+        var bySubject = ordered.Where(_ => !string.IsNullOrEmpty(_.Subject))
+                               .GroupBy(_ => _.Subject)
+                               .ToImmutableDictionary(_ => _.Key, _ => (IdentityId)_.First().Id);
+        var byUserName = ordered.Where(_ => !string.IsNullOrEmpty(_.UserName))
+                                .GroupBy(_ => _.UserName.ToLowerInvariant())
+                                .ToImmutableDictionary(_ => _.Key, _ => (IdentityId)_.First().Id);
+        _snapshot = new(byId, bySubject, byUserName);
+    }
+
+    sealed record Snapshot(
+        ImmutableDictionary<IdentityId, Concepts.Identities.Identity> ById,
+        ImmutableDictionary<string, IdentityId> BySubject,
+        ImmutableDictionary<string, IdentityId> ByUserName);
 }
