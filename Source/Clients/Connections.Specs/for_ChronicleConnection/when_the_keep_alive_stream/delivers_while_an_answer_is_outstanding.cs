@@ -20,8 +20,8 @@ public class delivers_while_an_answer_is_outstanding : given.a_connection_with_s
 
     async Task Because()
     {
-        var session = new Subject<ConnectionKeepAlive>();
-        _keepAliveAnswer = () =>
+        using var session = new Subject<ConnectionKeepAlive>();
+        _keepAliveAnswer = _ =>
         {
             // Holds the calling thread itself, as a call that cannot get onto the channel does.
             _channelFreed.Wait(TimeSpan.FromSeconds(30));
@@ -29,15 +29,16 @@ public class delivers_while_an_answer_is_outstanding : given.a_connection_with_s
         };
         _streams[_a] = () => Observable.Return(new ConnectionKeepAlive()).Concat(session);
         await StartConnecting().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
+        _ = await NextKeepAliveAnswer();
+        await WaitUntil(() => _keepAlivesAnswered == 1);
 
         _delivery = Task.Run(() => session.OnNext(new ConnectionKeepAlive()));
         await _delivery.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
-        await WaitUntil(() => _keepAlivesAnswered == 2);
     }
 
     void Destroy() => _channelFreed.Set();
 
     [Fact] void should_connect() => _isConnected.ShouldBeTrue();
     [Fact] void should_take_the_next_keep_alive() => _delivery.IsCompletedSuccessfully.ShouldBeTrue();
-    [Fact] void should_answer_every_keep_alive() => _keepAlivesAnswered.ShouldEqual(2);
+    [Fact] void should_not_queue_another_answer() => HasPendingKeepAliveAnswer.ShouldBeFalse();
 }
