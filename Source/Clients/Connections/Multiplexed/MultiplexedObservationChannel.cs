@@ -7,6 +7,7 @@ using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Multiplexed;
 using Cratis.Chronicle.Contracts.Observation.Reactors;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Connections.Multiplexed;
@@ -97,10 +98,23 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
             ulong streamId;
             lock (_lock)
             {
-                _current ??= new SharedCall(this, service, logger);
-                call = _current;
                 streamId = ++_nextStreamId;
-                call.Add(streamId, stream);
+                var existing = _current is { HasEnded: false } active ? active : null;
+                call = existing ?? (_current = new SharedCall(this, service, logger));
+                var added = call.TryAdd(streamId, stream);
+                if (!added && existing is not null)
+                {
+                    // The previous call can end after the check above but before the stream joins it.
+                    call = _current = new SharedCall(this, service, logger);
+                    added = call.TryAdd(streamId, stream);
+                }
+
+                if (!added)
+                {
+                    _current = null;
+                    stream.Fail(call.EndError ?? new RpcException(new Status(StatusCode.Unavailable, "The multiplexed observation connection ended before the stream opened.")));
+                    return Disposable.Empty;
+                }
             }
 
             logger.OpeningStream(streamId, kind);
@@ -218,6 +232,7 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
         readonly System.Threading.Channels.Channel<MultiplexedStreamMessage> _outbound = System.Threading.Channels.Channel.CreateUnbounded<MultiplexedStreamMessage>(new() { SingleReader = true });
         readonly IDisposable? _subscription;
         bool _ended;
+        Exception? _endError;
 
         public SharedCall(MultiplexedObservationChannel channel, IMultiplexedObservation service, ILogger<MultiplexedObservationChannel> logger)
         {
@@ -244,18 +259,39 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
             }
         }
 
-        public void Add(ulong streamId, ClientStream stream)
+        public bool HasEnded
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _ended;
+                }
+            }
+        }
+
+        public Exception? EndError
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _endError;
+                }
+            }
+        }
+
+        public bool TryAdd(ulong streamId, ClientStream stream)
         {
             lock (_lock)
             {
                 if (_ended)
                 {
-                    // The call ended between the lookup and now; the stream sees what every stream of it saw.
-                    stream.Fail(new InvalidOperationException("The multiplexed observation connection ended before the stream opened."));
-                    return;
+                    return false;
                 }
 
                 _streams[streamId] = stream;
+                return true;
             }
         }
 
@@ -362,6 +398,7 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
                 }
 
                 _ended = true;
+                _endError = error;
                 streams = [.. _streams.Values];
                 _streams.Clear();
             }

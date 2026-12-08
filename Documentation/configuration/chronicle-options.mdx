@@ -229,7 +229,7 @@ Maximum gRPC message sizes in bytes. See [gRPC Message Size](grpc-message-size) 
 
 ### MultiplexObservation
 
-Whether every reactor and reducer of the client is observed over one stream per connection instead of one stream each. It defaults to `true` and takes effect only against a kernel that advertises the `multiplexed-observation` capability; against an older kernel every reactor and reducer keeps its own stream whatever this is set to. Turn it off to keep per-observer streams, for example when a proxy between the client and the kernel does not suit long-lived multiplexed streams.
+Whether every reactor and reducer of the client is observed over one stream per connection instead of one stream each. It defaults to `true` and takes effect only against a kernel that advertises the `multiplexed-observation` capability; against an older kernel every reactor and reducer keeps its own stream whatever this is set to. If the shared stream ends, the next reactor or reducer to start opens a new one. Turn it off to keep per-observer streams, for example when a proxy between the client and the kernel does not suit long-lived multiplexed streams.
 
 ### SessionReset
 
