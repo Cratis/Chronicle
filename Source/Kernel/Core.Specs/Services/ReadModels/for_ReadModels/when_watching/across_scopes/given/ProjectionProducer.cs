@@ -145,7 +145,6 @@ public class ProjectionProducer
         var pipelines = Substitute.For<IProjectionPipelineManager>();
         pipelines.GetFor(_key.EventStore, _key.Namespace, projection).Returns(pipeline);
         silo.AddService(pipelines);
-        silo.AddService<IProjectionWatchGates>(new ProjectionWatchGates());
 
         var referenceRuntime = Substitute.For<IGrainReferenceRuntime>();
         referenceRuntime.Cast(Arg.Any<IAddressable>(), typeof(INotifyProjectionDefinitionsChanged))

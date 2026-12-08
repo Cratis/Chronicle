@@ -25,5 +25,4 @@ public class when_the_ttl_has_expired : Specification
 
     [Fact] void should_be_open_until_the_ttl_has_elapsed() => _openJustBeforeExpiry.ShouldBeTrue();
     [Fact] void should_be_closed() => _gate.IsOpen.ShouldBeFalse();
-    [Fact] void should_not_be_known_closed() => _gate.IsKnownClosed.ShouldBeFalse();
 }

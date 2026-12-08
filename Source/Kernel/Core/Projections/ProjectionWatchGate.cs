@@ -14,7 +14,6 @@ namespace Cratis.Chronicle.Projections;
 /// </remarks>
 public sealed class ProjectionWatchGate(TimeProvider timeProvider)
 {
-    const long KnownClosedMarker = -1;
     readonly TimeProvider _timeProvider = timeProvider;
     long _openUntil;
 
@@ -26,13 +25,7 @@ public sealed class ProjectionWatchGate(TimeProvider timeProvider)
     /// <summary>
     /// Gets a value indicating whether the projection is currently watched.
     /// </summary>
-    public bool IsOpen => Volatile.Read(ref _openUntil) is var until && until > 0 && until > _timeProvider.GetTimestamp();
-
-    /// <summary>
-    /// Gets a value indicating whether the gate was explicitly closed and not opened since. True only after <see cref="Close"/> and before
-    /// the next <see cref="Open"/>; a lapsed or never-set gate is unknown, not closed.
-    /// </summary>
-    public bool IsKnownClosed => Volatile.Read(ref _openUntil) == KnownClosedMarker;
+    public bool IsOpen => Volatile.Read(ref _openUntil) is var until && until != 0 && until > _timeProvider.GetTimestamp();
 
     /// <summary>
     /// Opens the gate for the given period, replacing any earlier one.
@@ -52,13 +45,5 @@ public sealed class ProjectionWatchGate(TimeProvider timeProvider)
     /// <summary>
     /// Closes the gate.
     /// </summary>
-    public void Close()
-    {
-        if (this == Closed)
-        {
-            return;
-        }
-
-        Volatile.Write(ref _openUntil, KnownClosedMarker);
-    }
+    public void Close() => Volatile.Write(ref _openUntil, 0);
 }
