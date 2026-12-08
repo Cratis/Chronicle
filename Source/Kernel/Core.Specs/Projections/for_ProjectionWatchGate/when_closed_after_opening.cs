@@ -16,4 +16,5 @@ public class when_closed_after_opening : Specification
     void Because() => _gate.Close();
 
     [Fact] void should_be_closed() => _gate.IsOpen.ShouldBeFalse();
+    [Fact] void should_be_known_closed() => _gate.IsKnownClosed.ShouldBeTrue();
 }

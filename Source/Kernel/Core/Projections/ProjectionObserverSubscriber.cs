@@ -47,6 +47,7 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="expandoObjectConverter"><see cref="IExpandoObjectConverter"/> for converting to and from <see cref="ExpandoObject"/>.</param>
 /// <param name="storage"><see cref="IStorage"/> for accessing storage.</param>
 /// <param name="engineProjectionsManager">The silo-local engine <see cref="EngineProjectionsManager"/>, whose projection fingerprint reveals a definition change this subscriber was not notified about.</param>
+/// <param name="watchGates"><see cref="IProjectionWatchGates"/> that tell whether the read model is watched on this silo.</param>
 /// <param name="logger">The logger.</param>
 public class ProjectionObserverSubscriber(
     IProjectionFactory projectionFactory,
@@ -54,12 +55,14 @@ public class ProjectionObserverSubscriber(
     IExpandoObjectConverter expandoObjectConverter,
     IStorage storage,
     EngineProjectionsManager engineProjectionsManager,
+    IProjectionWatchGates watchGates,
     ILogger<ProjectionObserverSubscriber> logger) : Grain, IProjectionObserverSubscriber, ICollapsingProjectionObserverSubscriber, INotifyProjectionDefinitionsChanged
 {
     ObserverSubscriberKey _key = ObserverSubscriberKey.Unspecified;
     IProjectionPipeline? _pipeline;
     EngineProjection? _projection;
     IProjectionChangesetNotifier? _changesetNotifier;
+    ProjectionWatchGate _watchGate = ProjectionWatchGate.Closed;
     JsonSchema? _schema;
     Exception? _pipelineBuildFailure;
     ProjectionDefinition _definition = null!;
@@ -73,7 +76,9 @@ public class ProjectionObserverSubscriber(
         // Direct grain-to-observer notification — the previous Orleans MemoryStreams pub-sub
         // propagated subscribers to the producer's PullingAgent on a periodic refresh that
         // could lag the first publish and silently drop it under load.
-        _changesetNotifier = GrainFactory.GetGrain<IProjectionChangesetNotifier>(new ProjectionChangesetNotifierKey(_key.ObserverId, _key.EventStore, _key.Namespace));
+        var notifierKey = new ProjectionChangesetNotifierKey(_key.ObserverId, _key.EventStore, _key.Namespace);
+        _changesetNotifier = GrainFactory.GetGrain<IProjectionChangesetNotifier>(notifierKey);
+        _watchGate = watchGates.GateFor(notifierKey);
 
         var projection = GrainFactory.GetGrain<IProjection>(new ProjectionKey(_key.ObserverId, _key.EventStore));
         await projection.SubscribeDefinitionsChanged(this.AsReference<INotifyProjectionDefinitionsChanged>());
@@ -271,7 +276,8 @@ public class ProjectionObserverSubscriber(
     {
         try
         {
-            if (pipeline is null || schema is null)
+            // Known unwatched: skip reading the parents; an unknown gate keeps notifying.
+            if (pipeline is null || schema is null || _watchGate.IsKnownClosed)
             {
                 return;
             }
@@ -341,6 +347,12 @@ public class ProjectionObserverSubscriber(
 
     ReadModelChangeNotification? NotificationForOwnInstance(Key partition, ProjectionEventContext? context, bool isNewInstance, AppendedEvent lastEvent)
     {
+        // Known unwatched: skip serializing; an unknown gate keeps notifying.
+        if (_watchGate.IsKnownClosed)
+        {
+            return null;
+        }
+
         // We don't want to send changesets if the projection is not active.
         // A run that only removes children from every parent changes no instance of its own: the parents are notified
         // with their own state instead, so the removal event's partition never gets an empty model.

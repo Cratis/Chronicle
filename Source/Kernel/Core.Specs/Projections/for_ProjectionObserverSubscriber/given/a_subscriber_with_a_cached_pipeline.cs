@@ -30,6 +30,8 @@ public class a_subscriber_with_a_cached_pipeline : Specification
     protected ProjectionObserverSubscriber _subscriber;
     protected IObserver _observer;
     protected IProjectionChangesetNotifier _notifier;
+    protected SettableTimeProvider _time;
+    protected ProjectionWatchGates _watchGates;
     protected IExpandoObjectConverter _expandoObjectConverter;
     protected ProjectionDefinition _definition;
     protected IProjection _projectionGrain;
@@ -43,6 +45,8 @@ public class a_subscriber_with_a_cached_pipeline : Specification
     protected IProjectionPipeline _refreshedPipeline;
     protected IProjectionPipeline _returnedPipeline;
     protected readonly ObserverSubscriberKey _key = new("the-projection", "the-store", "the-namespace", EventSequenceId.Log, "the-partition", string.Empty);
+
+    protected ProjectionChangesetNotifierKey WatchKey => new(_key.ObserverId, _key.EventStore, _key.Namespace);
 
     async Task Establish()
     {
@@ -91,6 +95,9 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         silo.AddService(_factory);
         _engineProjections = Substitute.For<EngineProjectionsManager>();
         silo.AddService(_engineProjections);
+        _time = new SettableTimeProvider();
+        _watchGates = new ProjectionWatchGates(_time);
+        silo.AddService<IProjectionWatchGates>(_watchGates);
 
         _cachedPipeline = Substitute.For<IProjectionPipeline>();
         _refreshedPipeline = Substitute.For<IProjectionPipeline>();

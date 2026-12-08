@@ -10,4 +10,5 @@ public class when_it_was_never_opened : Specification
     void Establish() => _gate = new(new SettableTimeProvider());
 
     [Fact] void should_be_closed() => _gate.IsOpen.ShouldBeFalse();
+    [Fact] void should_not_be_known_closed() => _gate.IsKnownClosed.ShouldBeFalse();
 }
