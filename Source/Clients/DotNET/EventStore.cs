@@ -186,6 +186,7 @@ public partial class EventStore : IEventStore
     /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
     /// <param name="registrationMode">Registration mode captured for the lifetime of this handle.</param>
     /// <param name="startupTracker">Startup observation for the client cache entry, when owned by a client.</param>
+    /// <param name="clientLifetime">The lifetime of the client that created this store.</param>
     internal EventStore(
         EventStoreName eventStoreName,
         EventStoreNamespaceName @namespace,
@@ -207,9 +208,11 @@ public partial class EventStore : IEventStore
         IOptions<ChronicleOptions> options,
         ILoggerFactory loggerFactory,
         RegistrationMode registrationMode,
-        EventStoreStartupTracker? startupTracker = null)
+        EventStoreStartupTracker? startupTracker = null,
+        CancellationToken clientLifetime = default)
     {
         StartupTracker = startupTracker;
+        ClientLifetime = clientLifetime;
         _telemetry = options.Value.Telemetry;
         _logger = loggerFactory.CreateLogger<EventStore>();
         _registrationRetry = options.Value.RegistrationRetry;
@@ -326,6 +329,7 @@ public partial class EventStore : IEventStore
             GenerationDelivery = options.Value.EventGenerationDelivery,
             Deliveries = Deliveries,
             StartPacer = startPacer,
+            ClientLifetime = clientLifetime,
             MaxConcurrentPartitions = options.Value.Reactors.MaxConcurrentPartitions
         };
         Reactors = reactors;
@@ -353,6 +357,7 @@ public partial class EventStore : IEventStore
             GenerationDelivery = options.Value.EventGenerationDelivery,
             Deliveries = Deliveries,
             StartPacer = startPacer,
+            ClientLifetime = clientLifetime,
             MaxConcurrentPartitions = options.Value.Reducers.MaxConcurrentPartitions
         };
 
@@ -563,6 +568,9 @@ public partial class EventStore : IEventStore
 
     /// <summary>Gets the startup tracker when this store is owned by a client cache entry.</summary>
     internal EventStoreStartupTracker? StartupTracker { get; }
+
+    /// <summary>Gets the lifetime of the client that created this store.</summary>
+    internal CancellationToken ClientLifetime { get; }
 
     /// <summary>Gets the JSON serializer options used for decision reads.</summary>
     internal JsonSerializerOptions DecisionReadJsonOptions { get; }
@@ -801,7 +809,7 @@ public partial class EventStore : IEventStore
         }
 
         // Detaching the store cancels this source, so an abandoned store does not stay reachable through the loop.
-        var cancellation = new CancellationTokenSource();
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ClientLifetime);
         lock (BackgroundRegistrationRetrySync)
         {
             _backgroundRegistrationRetryCancellation = cancellation;

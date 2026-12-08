@@ -15,6 +15,7 @@ namespace Cratis.Chronicle.Reducers.for_Reducers.given;
 
 public class all_dependencies : Specification
 {
+    protected readonly CancellationTokenSource _clientLifetime = new();
     protected IEventStore _eventStore;
     protected IClientArtifactsProvider _clientArtifacts;
     protected IServiceProvider _serviceProvider;
@@ -101,6 +102,8 @@ public class all_dependencies : Specification
         _reducers = CreateReducers();
     }
 
+    void Destroy() => _clientLifetime.Dispose();
+
     protected Reducers CreateReducers()
     {
         var reducers = new Reducers(
@@ -117,6 +120,7 @@ public class all_dependencies : Specification
             _activitySource,
             _logger)
         {
+            ClientLifetime = _clientLifetime.Token,
             GenerationDelivery = GenerationDelivery,
             MaxConcurrentPartitions = MaxConcurrentPartitions,
             ReconnectDelay = ReconnectDelay,
