@@ -38,8 +38,9 @@ internal static class GrainDeferralExtensions
     /// <param name="work">The work to run.</param>
     /// <param name="dueTime">How long to wait before running the work.</param>
     /// <remarks>
-    /// Behaves like <see cref="ScheduleInSeparateTurn(IGrainBase, Func{Task})"/>. A delayed timer also keeps
-    /// the activation alive while it waits, so the grain is not collected before the work has run.
+    /// Behaves like <see cref="ScheduleInSeparateTurn(IGrainBase, Func{Task})"/>. Every pending deferral keeps
+    /// the activation alive until it has run, so the grain is not collected before the work has run. The helper
+    /// neither retries nor handles failures; callers own failure handling.
     /// </remarks>
     public static void ScheduleInSeparateTurn(this IGrainBase grain, Func<Task> work, TimeSpan dueTime)
     {
@@ -54,7 +55,7 @@ internal static class GrainDeferralExtensions
             {
                 DueTime = dueTime,
                 Period = Timeout.InfiniteTimeSpan,
-                KeepAlive = dueTime > TimeSpan.Zero
+                KeepAlive = true
             });
     }
 }

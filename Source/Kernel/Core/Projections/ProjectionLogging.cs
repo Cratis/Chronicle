@@ -50,4 +50,7 @@ internal static partial class ProjectionLogging
 
     [LoggerMessage(LogLevel.Warning, "Saving the definition of projection '{Identifier}' reported a failure, but the definition was committed - finishing the definition change")]
     internal static partial void DefinitionCommittedDespiteWriteFailure(this ILogger<Projection> logger, ProjectionId identifier, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Automatic replay of projection '{Identifier}' in namespace '{Namespace}' after a definition change failed - recommending a replay instead")]
+    internal static partial void AutomaticReplayFailed(this ILogger<Projection> logger, ProjectionId identifier, EventStoreNamespaceName @namespace, Exception exception);
 }

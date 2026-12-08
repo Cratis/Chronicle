@@ -701,7 +701,18 @@ public class Projection(
 
         // The replay job reads the event types the observer is subscribed with. The manager re-subscribes only after
         // SetDefinition has returned, so replaying right away would use the previous definition's event types.
-        if (!await ObserverIsSubscribedWithCurrentEventTypes(observer, @namespace))
+        bool subscribed;
+        try
+        {
+            subscribed = await ObserverIsSubscribedWithCurrentEventTypes(observer, @namespace);
+        }
+        catch (Exception exception)
+        {
+            await RecommendReplayAfterFailure(key, @namespace, exception);
+            return;
+        }
+
+        if (!subscribed)
         {
             if (attempt < MaxReplayAttempts)
             {
@@ -716,7 +727,20 @@ public class Projection(
         }
 
         logger.AutoReplayingProjection(key.ProjectionId, @namespace);
-        await observer.Replay();
+        try
+        {
+            await observer.Replay();
+        }
+        catch (Exception exception)
+        {
+            await RecommendReplayAfterFailure(key, @namespace, exception);
+        }
+    }
+
+    async Task RecommendReplayAfterFailure(ProjectionKey key, EventStoreNamespaceName @namespace, Exception exception)
+    {
+        logger.AutomaticReplayFailed(key.ProjectionId, @namespace, exception);
+        await AddReplayRecommendationAfterSubscriptionTimeout(key, @namespace, State);
     }
 
     async Task<bool> ObserverIsSubscribedWithCurrentEventTypes(IObserver observer, EventStoreNamespaceName @namespace)

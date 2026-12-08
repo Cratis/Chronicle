@@ -88,9 +88,29 @@ public class Webhook(
     {
         foreach (var @namespace in namespaces)
         {
-            logger.AutoReplayingWebhook(key.WebhookId, @namespace);
-            var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(key.WebhookId, key.EventStore, @namespace, State.EventSequenceId));
-            await observer.Replay();
+            try
+            {
+                logger.AutoReplayingWebhook(key.WebhookId, @namespace);
+                var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(key.WebhookId, key.EventStore, @namespace, State.EventSequenceId));
+                await observer.Replay();
+            }
+            catch (Exception exception)
+            {
+                logger.AutomaticReplayFailed(key.WebhookId, @namespace, exception);
+                await RecommendReplayAfterFailure(key, @namespace);
+            }
+        }
+    }
+
+    async Task RecommendReplayAfterFailure(WebhookKey key, EventStoreNamespaceName @namespace)
+    {
+        try
+        {
+            await AddReplayRecommendation(key, @namespace, State);
+        }
+        catch (Exception exception)
+        {
+            logger.FailedToRecommendReplay(key.WebhookId, @namespace, exception);
         }
     }
 
@@ -98,18 +118,23 @@ public class Webhook(
     {
         foreach (var @namespace in namespaces)
         {
-            var recommendations =
-                GrainFactory.GetRecommendationsManager(new EventStoreAndNamespace(key.EventStore, @namespace));
-
-            await recommendations.Add<IReplayCandidateRecommendation, ReplayCandidateRequest>(
-                "Webhook definition has changed.",
-                new()
-                {
-                    ObserverId = key.WebhookId,
-                    ObserverKey = new(key.WebhookId, key.EventStore, @namespace, State.EventSequenceId),
-                    ChangeId = DefinitionChangeIdentity.For(definition),
-                    Reasons = [new WebhookDefinitionChangedReplayCandidateReason()]
-                });
+            await AddReplayRecommendation(key, @namespace, definition);
         }
+    }
+
+    async Task AddReplayRecommendation(WebhookKey key, EventStoreNamespaceName @namespace, WebhookDefinition definition)
+    {
+        var recommendations =
+            GrainFactory.GetRecommendationsManager(new EventStoreAndNamespace(key.EventStore, @namespace));
+
+        await recommendations.Add<IReplayCandidateRecommendation, ReplayCandidateRequest>(
+            "Webhook definition has changed.",
+            new()
+            {
+                ObserverId = key.WebhookId,
+                ObserverKey = new(key.WebhookId, key.EventStore, @namespace, State.EventSequenceId),
+                ChangeId = DefinitionChangeIdentity.For(definition),
+                Reasons = [new WebhookDefinitionChangedReplayCandidateReason()]
+            });
     }
 }
