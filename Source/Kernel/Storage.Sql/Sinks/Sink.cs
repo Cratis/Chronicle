@@ -77,6 +77,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     readonly bool _needsLayout;
     readonly ReplayingTables _replayingTables;
     readonly ILogger<Sink> _logger;
+    readonly Func<Task<IEnumerable<ReadModelDefinition>>>? _registeredReadModels;
     readonly SqlStorageTelemetry _telemetry;
     readonly SqlCompositeKeyShadow _compositeKeyShadow;
     readonly ConcurrentDictionary<string, bool> _reportedKeyRebuildFailures = new();
@@ -125,9 +126,34 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         IExpandoObjectConverter expandoObjectConverter,
         ReplayingTables replayingTables,
         ILogger<Sink> logger)
+        : this(eventStoreName, @namespace, readModel, database, expandoObjectConverter, replayingTables, logger, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Sink"/> class with replay ownership checks.
+    /// </summary>
+    /// <param name="eventStoreName">The event store the sink is for.</param>
+    /// <param name="namespace">The namespace the sink is for.</param>
+    /// <param name="readModel">The read model definition.</param>
+    /// <param name="database">The database for accessing SQL storage.</param>
+    /// <param name="expandoObjectConverter">The schema-aware converter.</param>
+    /// <param name="replayingTables">The shared replay routing state.</param>
+    /// <param name="logger">The logger for replay recovery diagnostics.</param>
+    /// <param name="registeredReadModels">Reads the event store's registered definitions at a replay transition, if supplied.</param>
+    public Sink(
+        Concepts.EventStoreName eventStoreName,
+        Concepts.EventStoreNamespaceName @namespace,
+        ReadModelDefinition readModel,
+        IDatabase database,
+        IExpandoObjectConverter expandoObjectConverter,
+        ReplayingTables replayingTables,
+        ILogger<Sink> logger,
+        Func<Task<IEnumerable<ReadModelDefinition>>>? registeredReadModels)
     {
         SinkProvenanceNames.EnsureNotReserved(readModel.ContainerName);
         _logger = logger;
+        _registeredReadModels = registeredReadModels;
         _telemetry = SqlStorageTelemetry.For(database);
         _compositeKeyShadow = new(database is Database sql ? sql.MetricNames : MetricNames.Legacy);
         _replayingTables = replayingTables;
@@ -156,8 +182,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <summary>
     /// Gets the table name the projection pipeline currently reads and writes through the sink. Resolves to
     /// <c language="csharp">replay-{tableName}</c> while a replay is in progress, and to the primary table name
-    /// otherwise. EndReplay swaps the two so the running system observes the rebuilt state atomically. Whether a
-    /// replay is in progress is shared by every sink for the table, whichever of them began or ends it.
+    /// otherwise, unless replay was refused. EndReplay swaps the two so the running system observes the rebuilt
+    /// state atomically. Replay routing is shared by every sink for the table, whichever of them began or ends it.
     /// </summary>
     /// <remarks>
     /// Only the pipeline's own read-modify-write cycle follows the replay: <see cref="ApplyChanges(Key, IChangeset{AppendedEvent, ExpandoObject}, EventSequenceNumber, SinkWriteMode)"/>,
@@ -166,9 +192,13 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// and collections through <see cref="QueriedTableNameFor"/>, both from the primary table, so readers keep
     /// seeing the previous state until the replay is promoted.
     /// </remarks>
-    string ActiveTableName => IsReplaying ? ReplayTableNameFor(_tableName) : _tableName;
-
-    bool IsReplaying => _replayingTables.IsReplaying(_eventStoreName, _namespace, _tableName);
+    /// <exception cref="ReplayNotAdmitted">Replay routing was refused for the table.</exception>
+    string ActiveTableName => _replayingTables.StateFor(_eventStoreName, _namespace, _tableName) switch
+    {
+        ReplayingTables.ReplayState.Refused => throw new ReplayNotAdmitted(_tableName),
+        ReplayingTables.ReplayState.Replaying => ReplayTableNameFor(_tableName),
+        _ => _tableName
+    };
 
     /// <inheritdoc/>
     public async Task<ExpandoObject?> FindOrDefault(Key key)
@@ -370,6 +400,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task BeginReplay(ReplayContext context)
     {
+        await EnsureReplayEntryIsOwned();
+
         // Replay writes go to a shadow table (replay-{tableName}); the primary table is left
         // untouched so reads from the running system keep observing the previous state until
         // the swap in EndReplay. PrepareInitialRun routes through ActiveTableName, which now
@@ -384,6 +416,8 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <inheritdoc/>
     public async Task ResumeReplay(ReplayContext context)
     {
+        await EnsureReplayEntryIsOwned();
+
         // Re-enter replay mode after an interruption without wiping the replay table — it
         // already contains the work the previous run produced before it was paused.
         _replayingTables.Begin(_eventStoreName, _namespace, _tableName);
@@ -396,6 +430,20 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     /// <exception cref="UnverifiedReplayBackup">An existing backup cannot be distinguished from a legacy half-swap.</exception>
     public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
     {
+        try
+        {
+            await EnsureReplayTableIsOwned();
+        }
+        catch (ReplayTableBelongsToAnotherReadModel)
+        {
+            if (!_replayingTables.IsRefused(_eventStoreName, _namespace, _tableName))
+            {
+                _replayingTables.End(_eventStoreName, _namespace, _tableName);
+            }
+
+            throw;
+        }
+
         await EnsureDestinationAvailable(context.RevertContainerName);
         var failedPartitions = await EndBulk();
         try
@@ -454,6 +502,33 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         await using var scope = await OpenScope(ActiveTableName);
         scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
         await scope.DbContext.SaveChangesAsync();
+    }
+
+    async Task EnsureReplayEntryIsOwned()
+    {
+        try
+        {
+            await EnsureReplayTableIsOwned();
+        }
+        catch (ReplayTableBelongsToAnotherReadModel)
+        {
+            _replayingTables.Refuse(_eventStoreName, _namespace, _tableName);
+            throw;
+        }
+    }
+
+    async Task EnsureReplayTableIsOwned()
+    {
+        if (_registeredReadModels is null) return;
+
+        var registered = await _registeredReadModels();
+        var owner = ReplayContainerNames.OwnerOfReplayName(_tableName, _readModelIdentifier, registered);
+        if (owner is not null)
+        {
+            var replayTable = ReplayTableNameFor(_tableName);
+            _logger.RefusedReplayOfTableOwnedByAnotherReadModel(_readModelIdentifier, replayTable, owner.Identifier);
+            throw new ReplayTableBelongsToAnotherReadModel(replayTable, _readModelIdentifier, owner.Identifier, owner.ContainerName);
+        }
     }
 
     static string ReplayTableNameFor(string baseName) => ReplayContainerNames.ReplayFor(baseName);

@@ -11,7 +11,7 @@ public class SessionResetOptions
     /// <summary>
     /// Whether a lasting connection refusal requests a reset by default.
     /// </summary>
-    public const bool DefaultResetOnLastingRefusal = false;
+    public const bool DefaultResetOnLastingRefusal = true;
 
     /// <summary>
     /// The minimum supported span of a lasting refusal.
@@ -36,7 +36,7 @@ public class SessionResetOptions
     TimeSpan _refusalThreshold = DefaultRefusalThreshold;
 
     /// <summary>
-    /// Gets or sets whether a lasting refusal requests a reset. When false, it is only logged.
+    /// Gets or sets whether a lasting refusal requests a reset. Defaults to true; when false, a lasting refusal is only logged.
     /// </summary>
     public bool ResetOnLastingRefusal { get; set; } = DefaultResetOnLastingRefusal;
 

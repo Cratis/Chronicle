@@ -2,7 +2,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using Cratis.Chronicle.Configuration;
 using Cratis.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Neo4j.Driver;
 
 namespace Cratis.Chronicle.Storage.Neo4j;
@@ -22,6 +24,29 @@ public class Neo4jDriverFactory : INeo4jDriverFactory, IAsyncDisposable
     public Neo4jDriverFactory()
         : this(static (server, authentication) => GraphDatabase.Driver(server, authentication))
     {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Neo4jDriverFactory"/> class with the kernel's Neo4j options.
+    /// </summary>
+    /// <param name="options">The <see cref="IOptions{TOptions}"/> of <see cref="ChronicleOptions"/>.</param>
+    public Neo4jDriverFactory(IOptions<ChronicleOptions> options)
+    {
+        var neo4j = options.Value.Neo4j;
+        _createDriver = (server, authentication) => GraphDatabase.Driver(server, authentication, Configure);
+
+        void Configure(ConfigBuilder builder)
+        {
+            if (neo4j.MaxConnectionPoolSize is { } maxConnectionPoolSize)
+            {
+                builder.WithMaxConnectionPoolSize(maxConnectionPoolSize);
+            }
+
+            if (neo4j.ConnectionAcquisitionTimeout is { } connectionAcquisitionTimeout)
+            {
+                builder.WithConnectionAcquisitionTimeout(connectionAcquisitionTimeout);
+            }
+        }
     }
 
     /// <summary>

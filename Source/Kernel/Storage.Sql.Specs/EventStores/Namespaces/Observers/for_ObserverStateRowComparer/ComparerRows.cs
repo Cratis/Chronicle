@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.for_ObserverStateRowComparer;
 
@@ -26,6 +27,8 @@ public static class ComparerRows
         AlertRevision = 4,
         AlertDisposition = AlertDisposition.Active,
         QuarantineEpisodeId = Guid.Parse("22222222-2222-2222-2222-222222222222"),
+        QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail,
+        QuarantineReasonEpisodeId = Guid.Parse("22222222-2222-2222-2222-222222222222"),
         WebhookProbe = "probe",
         DurableSubscription = "durable",
         LastHandledEventSequenceNumber = 5,

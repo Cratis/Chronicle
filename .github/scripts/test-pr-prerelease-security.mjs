@@ -236,7 +236,8 @@ test('contracts reject interpolation, alternate run encodings and privilege regr
 });
 
 test('release semantics, build configurations and publication-safe concurrency remain intact', () => {
-    assert.match(workflow, /pull_request_target:\n    types: \[opened, synchronize, reopened\]/);
+    assert.match(workflow, /\n  pull_request:\n    types: \[opened, synchronize, reopened\]/);
+    assert.doesNotMatch(workflow, /^\s*pull_request_target\s*:/m);
     assert.match(workflow, /group: \$\{\{ github.workflow \}\}-\$\{\{ github.event.pull_request.number \|\| github.ref \}\}/);
     assert.match(workflow, /cancel-in-progress: false\n  queue: max/);
     assert.deepEqual(dependencies(all.get('build-nuget-packages')), ['release', 'workbench']);
@@ -491,4 +492,12 @@ test('the existing lightweight CI job runs this contract without new dependencie
     const lint = readFileSync(join(root, '.github/workflows/workflow-lint.yml'), 'utf8');
     assert.match(lint, /^      - \.github\/scripts\/test-pr-prerelease-security.mjs$/m);
     assert.match(lint, /run: node --test \.github\/scripts\/test-pr-prerelease-security.mjs/);
+});
+
+test('PR cache cleanup runs only for same-repository pull requests', () => {
+    const cleanup = readFileSync(join(root, '.github/workflows/cleanup-pr-caches.yml'), 'utf8');
+    assert.match(cleanup, /\n  pull_request:\n    types: \[closed\]/);
+    assert.doesNotMatch(cleanup, /^\s*pull_request_target\s*:/m);
+    assert.match(cleanup, /^  cleanup:\n    if: github\.event\.pull_request\.head\.repo\.full_name == github\.repository\n/m);
+    assert.match(cleanup, /^permissions:\n  actions: write\n/m);
 });

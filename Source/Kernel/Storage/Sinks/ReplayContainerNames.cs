@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.ReadModels;
+
 namespace Cratis.Chronicle.Storage.Sinks;
 
 /// <summary>
@@ -25,6 +27,21 @@ public static class ReplayContainerNames
     /// <param name="container">The container name.</param>
     /// <returns>Whether the prefix is reserved, regardless of case.</returns>
     public static bool HasReservedPrefix(string container) => container.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Finds another read model whose live container owns the replay name used by all sinks,
+    /// <c language="csharp">replay-&lt;container&gt;</c>. MongoDB's promoting names are only considered by <see cref="SharedName"/>.
+    /// </summary>
+    /// <param name="container">The container being replayed.</param>
+    /// <param name="readModel">The identifier of the read model being replayed.</param>
+    /// <param name="registered">The registered definitions in the event store.</param>
+    /// <returns>The first other read model owning the replay name, or null if none does.</returns>
+    public static ReadModelDefinition? OwnerOfReplayName(string container, ReadModelIdentifier readModel, IEnumerable<ReadModelDefinition> registered)
+    {
+        var replay = ReplayFor(container);
+        return registered.FirstOrDefault(definition =>
+            definition.Identifier != readModel && StringComparer.OrdinalIgnoreCase.Equals(definition.ContainerName.Value, replay));
+    }
 
     /// <summary>Finds the first replay name that overlaps another container or one of its replay names.</summary>
     /// <param name="container">The container being replayed.</param>

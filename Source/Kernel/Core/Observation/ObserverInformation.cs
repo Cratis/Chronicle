@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Grpc;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -42,6 +43,11 @@ public record ObserverInformation(
     bool IsSubscribed,
     bool IsReplayable)
 {
+    /// <summary>
+    /// Gets the recorded reason for the observer's quarantine.
+    /// </summary>
+    public ObserverQuarantineReason QuarantineReason { get; init; }
+
     /// <summary>
     /// Gets all observers for the given event store and namespace.
     /// </summary>

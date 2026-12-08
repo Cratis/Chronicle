@@ -41,6 +41,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     readonly IChronicleServicesAccessor _servicesAccessor;
     readonly List<(ReactorId Id, Action<IReactorBuilder> Define)> _pendingDefinitions = [];
     readonly ConditionalWeakTable<ReactorHandler, ObservationReconnectBackoff> _reconnectBackoffs = [];
+    readonly ObserverReconnectWave _reconnectWave = new();
     IReadOnlyDictionary<ReactorId, ReactorRegistration> _handlers = FrozenDictionary<ReactorId, ReactorRegistration>.Empty;
 
     TaskCompletionSource? _registrationPass;
@@ -866,26 +867,38 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     async Task ReconnectUntilRegistered(ReactorRegistration registration, ObservationReconnectBackoff backoff, CancellationToken cancellationToken)
     {
         var handler = registration.Handler;
-        while (true)
+        var reopened = false;
+        _reconnectWave.Enter();
+        try
         {
-            try
+            while (true)
             {
-                await WaitBeforeReconnect(backoff.NextDelay(), cancellationToken);
-                await StartPaced(registration, initial: false, cancellationToken);
-                return;
-            }
-            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
-            {
-                _logger.RegisteringReactorStreamCancelled(handler.Id, ex);
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.ReactorReconnectFailed(handler.Id, ex);
-                if (IsStaleReconnect(handler, cancellationToken))
+                try
                 {
+                    await WaitBeforeReconnect(backoff.NextDelay(), cancellationToken);
+                    reopened = await StartPaced(registration, initial: false, cancellationToken) == ObserverStartState.Opened;
                     return;
                 }
+                catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+                {
+                    _logger.RegisteringReactorStreamCancelled(handler.Id, ex);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.ReactorReconnectFailed(handler.Id, ex);
+                    if (IsStaleReconnect(handler, cancellationToken))
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (_reconnectWave.Leave(reopened) is { } count)
+            {
+                _logger.ReactorsReconnected(count);
             }
         }
     }

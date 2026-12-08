@@ -19,7 +19,19 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 /// </remarks>
 public class ReplayingTables
 {
-    readonly ConcurrentDictionary<TableKey, byte> _tables = new();
+    readonly ConcurrentDictionary<TableKey, ReplayState> _tables = new();
+
+    /// <summary>
+    /// The replay routing decision for a table.
+    /// </summary>
+    internal enum ReplayState
+    {
+        /// <summary>Route the pipeline to the replay table.</summary>
+        Replaying = 0,
+
+        /// <summary>Reject replay pipeline operations.</summary>
+        Refused = 1
+    }
 
     /// <summary>
     /// Marks a table as being rebuilt by a replay.
@@ -28,7 +40,16 @@ public class ReplayingTables
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the table belongs to.</param>
     /// <param name="table">The name of the read model table.</param>
     public void Begin(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
-        _tables[KeyFor(eventStore, @namespace, table)] = 0;
+        _tables[KeyFor(eventStore, @namespace, table)] = ReplayState.Replaying;
+
+    /// <summary>
+    /// Refuses replay routing for a table whose replay name is owned by another read model.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the table belongs to.</param>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the table belongs to.</param>
+    /// <param name="table">The name of the read model table.</param>
+    public void Refuse(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
+        _tables[KeyFor(eventStore, @namespace, table)] = ReplayState.Refused;
 
     /// <summary>
     /// Marks a table as no longer being rebuilt by a replay.
@@ -47,7 +68,27 @@ public class ReplayingTables
     /// <param name="table">The name of the read model table.</param>
     /// <returns>True if a replay is rebuilding the table, false if not.</returns>
     public bool IsReplaying(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
-        _tables.ContainsKey(KeyFor(eventStore, @namespace, table));
+        StateFor(eventStore, @namespace, table) is ReplayState.Replaying;
+
+    /// <summary>
+    /// Checks whether a replay was refused for a table.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the table belongs to.</param>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the table belongs to.</param>
+    /// <param name="table">The name of the read model table.</param>
+    /// <returns>True if replay routing was refused, false if not.</returns>
+    public bool IsRefused(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
+        StateFor(eventStore, @namespace, table) is ReplayState.Refused;
+
+    /// <summary>
+    /// Gets the replay routing decision in one lookup.
+    /// </summary>
+    /// <param name="eventStore">The event store the table belongs to.</param>
+    /// <param name="namespace">The namespace the table belongs to.</param>
+    /// <param name="table">The name of the read model table.</param>
+    /// <returns>The decision, or null if the table is not in replay.</returns>
+    internal ReplayState? StateFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
+        _tables.TryGetValue(KeyFor(eventStore, @namespace, table), out var state) ? state : null;
 
     static TableKey KeyFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, string table) =>
         new(eventStore.Value, @namespace.Value, table);

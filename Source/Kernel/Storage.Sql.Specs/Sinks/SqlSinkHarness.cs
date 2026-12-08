@@ -53,6 +53,9 @@ public class SqlSinkHarness : ISqlSinkHarness
     /// <inheritdoc/>
     public ReadActivity Reads { get; } = new();
 
+    /// <inheritdoc/>
+    public Func<Task<IEnumerable<ReadModelDefinition>>>? RegisteredReadModels { get; set; }
+
     /// <summary>
     /// Gets interceptors that let concurrency specs arrange an exact command interleaving.
     /// </summary>
@@ -112,7 +115,8 @@ public class SqlSinkHarness : ISqlSinkHarness
             database,
             new ExpandoObjectConverter(new TypeFormats()),
             _replayingTables,
-            Logger);
+            Logger,
+            RegisteredReadModels);
     }
 
     /// <summary>

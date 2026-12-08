@@ -45,6 +45,7 @@ public partial class Reducers : IReducers
     readonly ILogger<Reducers> _logger;
     readonly IReducerObservers _reducerObservers;
     readonly ConditionalWeakTable<IReducerHandler, ObservationReconnectBackoff> _reconnectBackoffs = [];
+    readonly ObserverReconnectWave _reconnectWave = new();
     readonly ConditionalWeakTable<IReducerHandler, ReducerStart> _starts = new();
     IReadOnlyDictionary<Type, IReducerHandler> _handlersByType = FrozenDictionary<Type, IReducerHandler>.Empty;
     IReadOnlyDictionary<Type, IReducerHandler> _handlersByModelType = FrozenDictionary<Type, IReducerHandler>.Empty;
@@ -940,31 +941,43 @@ public partial class Reducers : IReducers
     {
         var handler = start.Handler;
         var cancellationToken = start.Token;
-        while (true)
+        var reopened = false;
+        _reconnectWave.Enter();
+        try
         {
-            try
+            while (true)
             {
-                await WaitBeforeReconnect(backoff.NextDelay(), cancellationToken);
-                if (cancellationToken.IsCancellationRequested)
+                try
                 {
-                    return;
-                }
+                    await WaitBeforeReconnect(backoff.NextDelay(), cancellationToken);
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
 
-                _logger.ReconnectingReducer(handler.Id);
-                await StartPaced(start, initial: false);
-                return;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.ReducerReconnectFailed(handler.Id, ex);
-                if (!CanReconnect(handler, cancellationToken))
+                    _logger.ReconnectingReducer(handler.Id);
+                    reopened = await StartPaced(start, initial: false) == ObserverStartState.Opened;
+                    return;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
                     return;
                 }
+                catch (Exception ex)
+                {
+                    _logger.ReducerReconnectFailed(handler.Id, ex);
+                    if (!CanReconnect(handler, cancellationToken))
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (_reconnectWave.Leave(reopened) is { } count)
+            {
+                _logger.ReducersReconnected(count);
             }
         }
     }

@@ -835,6 +835,7 @@ public partial class Observer(
             {
                 TrackQuarantineAlertFor(observerState);
                 State = State with { RunningState = observerState.RunningState };
+                RecordCursorQuarantineReason();
                 ApplyRunningState(observerState.RunningState);
             }
         }

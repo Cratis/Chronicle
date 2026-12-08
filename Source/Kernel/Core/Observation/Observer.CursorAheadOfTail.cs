@@ -2,7 +2,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -76,10 +78,29 @@ public partial class Observer
         State = State with
         {
             NextEventSequenceNumber = hold.ExpectedNext,
-            TailEventSequenceNumber = hold.ConfirmedTail
+            TailEventSequenceNumber = hold.ConfirmedTail,
+            QuarantineReason = ObserverQuarantineReason.None,
+            QuarantineReasonEpisodeId = null
         };
         await WriteStateAsync();
         _cursorAheadOfTail = null;
+    }
+
+    void RecordCursorQuarantineReason()
+    {
+        if (State.RunningState != ObserverRunningState.Quarantined)
+        {
+            State = State with { QuarantineReason = ObserverQuarantineReason.None, QuarantineReasonEpisodeId = null };
+        }
+        else if (HoldsCursorAheadOfTail)
+        {
+            // Legacy quarantines get their episode id from alert reconciliation.
+            State = State with
+            {
+                QuarantineReason = _quarantineEpisodeId is null ? ObserverQuarantineReason.None : ObserverQuarantineReason.CursorAheadOfTail,
+                QuarantineReasonEpisodeId = _quarantineEpisodeId
+            };
+        }
     }
 
     sealed record CursorAheadOfTail(EventSequenceNumber Cursor, EventSequenceNumber ConfirmedTail, EventSequenceNumber ExpectedNext);
