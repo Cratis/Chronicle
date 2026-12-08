@@ -84,15 +84,16 @@ public class Projection(
         definition = ProjectionDefinitionNormalization.PreserveKnownStorageFields(definition, previousDefinition);
         var compareResult = await projectionDefinitionComparer.Compare(key, previousDefinition, definition);
 
-        await WriteDefinition(definition, previousDefinition);
+        var storageUpgraded = previousDefinition.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
+        var changeExpected = compareResult != ProjectionDefinitionCompareResult.Same || storageUpgraded;
+
+        await WriteDefinition(key, definition, previousDefinition, changeExpected);
 
         // Cache the identifier property name from the read model schema
         _identifierPropertyName = await IdentifierPropertyNameFor(storage.GetEventStore(key.EventStore), State.ReadModel);
 
-        var storageUpgraded = previousDefinition.HasLegacyStorageFields && !definition.HasLegacyStorageFields;
-
         // First writes, including re-writes after removal, must also reach subscribers that activated early.
-        if (compareResult != ProjectionDefinitionCompareResult.Same || storageUpgraded)
+        if (changeExpected)
         {
             _projectionsByNamespace.Clear();
             await _definitionObservers.Notify(notifier => notifier.OnProjectionDefinitionsChanged(definition));
@@ -749,32 +750,57 @@ public class Projection(
         }
     }
 
-    async Task WriteDefinition(ProjectionDefinition definition, ProjectionDefinition previousDefinition)
+    async Task WriteDefinition(ProjectionKey key, ProjectionDefinition definition, ProjectionDefinition previousDefinition, bool changeExpected)
     {
         State = definition;
         try
         {
             await WriteStateAsync();
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            await RestoreDefinitionAfterFailedWrite(previousDefinition);
+            if (await ReloadAfterFailedWrite(previousDefinition) && changeExpected && await HasCommitted(key, definition))
+            {
+                logger.DefinitionCommittedDespiteWriteFailure(key.ProjectionId, exception);
+                return; // continue SetDefinition as a successful write
+            }
+
             throw;
         }
     }
 
-    async Task RestoreDefinitionAfterFailedWrite(ProjectionDefinition previousDefinition)
+    async Task<bool> ReloadAfterFailedWrite(ProjectionDefinition previousDefinition)
     {
         State = previousDefinition;
         try
         {
             // The save may have committed before reporting failure. Reload before the next comparison.
+            // Engines are rebuilt lazily from the reloaded state, so clearing the cache is cheap.
             await ReadStateAsync();
+            _projectionsByNamespace.Clear();
+            return true;
         }
         catch (Exception)
         {
-            // Keep the original write error, but let a fresh activation reload the definition.
-            DeactivateOnIdle();
+            // Keep the previous definition in memory: it is the last definition whose effects ran and the
+            // manager's state still holds it, so a retry compares against it and finishes the change.
+            State = previousDefinition;
+            return false;
+        }
+    }
+
+    async Task<bool> HasCommitted(ProjectionKey key, ProjectionDefinition candidate)
+    {
+        // The reload makes a retry look unchanged, so a candidate that matches it committed and must be finished now.
+        try
+        {
+            return ProjectionDefinitionEquality.AreIdentical(State, candidate) ||
+                (State.HasLegacyStorageFields == candidate.HasLegacyStorageFields &&
+                 await projectionDefinitionComparer.Compare(key, State, candidate) == ProjectionDefinitionCompareResult.Same);
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
