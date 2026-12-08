@@ -233,6 +233,15 @@ public class Observers
     public TimeSpan StallWindow { get; init; } = DefaultStallWindow;
 
     /// <summary>
+    /// Gets how long an observer's stored cursor must stay unchanged with events waiting before the queue reports it.
+    /// </summary>
+    /// <remarks>
+    /// Defaults to 30 minutes. Zero or a negative value disables the ObserverStuckBehind warning and the
+    /// <c language="text">cratis.chronicle.observer.stuck_behind</c> counter. This check does not change delivery or wake an observer.
+    /// </remarks>
+    public TimeSpan StuckBehindAfter { get; init; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
     /// Gets how many seconds an observer that has no subscription and no pending work stays resident before it is released.
     /// </summary>
     /// <remarks>

@@ -22,7 +22,20 @@ namespace Cratis.Chronicle.Observation;
 public class ObserverBehindCheck(IStorage storage, IGrainFactory grainFactory) : IObserverBehindCheck
 {
     /// <inheritdoc/>
-    public async Task<ObserverBehindCheckResult> Check(EventSequenceKey eventSequence, IReadOnlyCollection<ObserverBehindCheckCandidate> candidates)
+    public Task<ObserverBehindCheckResult> Check(EventSequenceKey eventSequence, IReadOnlyCollection<ObserverBehindCheckCandidate> candidates) =>
+        Check(eventSequence, candidates, new TailReads());
+
+    /// <summary>
+    /// Checks the eligible stored cursors, sharing tail lookups with other checks in the pass.
+    /// </summary>
+    /// <param name="eventSequence">The event sequence being checked.</param>
+    /// <param name="candidates">The observers to check.</param>
+    /// <param name="reads">The tail lookups for this pass.</param>
+    /// <returns>Which observers are behind, unverified or up to date.</returns>
+    internal async Task<ObserverBehindCheckResult> Check(
+        EventSequenceKey eventSequence,
+        IReadOnlyCollection<ObserverBehindCheckCandidate> candidates,
+        TailReads reads)
     {
         if (candidates.Count == 0)
         {
@@ -34,10 +47,27 @@ public class ObserverBehindCheck(IStorage storage, IGrainFactory grainFactory) :
             .GetNamespace(eventSequence.Namespace)
             .Observers
             .GetNextEventSequenceNumbers(eventSequence.EventSequenceId);
+        return await Check(eventSequence, candidates, cursors, reads);
+    }
+
+    /// <summary>
+    /// Checks a supplied cursor snapshot, which can include observers with no durable subscription.
+    /// </summary>
+    /// <param name="eventSequence">The event sequence being checked.</param>
+    /// <param name="candidates">The observers to check.</param>
+    /// <param name="cursors">The stored cursors to compare.</param>
+    /// <param name="reads">The tail lookups for this pass.</param>
+    /// <returns>Which observers are behind, unverified or up to date.</returns>
+    internal async Task<ObserverBehindCheckResult> Check(
+        EventSequenceKey eventSequence,
+        IReadOnlyCollection<ObserverBehindCheckCandidate> candidates,
+        IReadOnlyDictionary<ObserverId, EventSequenceNumber> cursors,
+        TailReads reads)
+    {
         var comparable = candidates
             .Where(candidate => cursors.TryGetValue(candidate.ObserverKey.ObserverId, out var cursor) && cursor.IsActualValue)
             .ToArray();
-        var tails = await ReadTails(grainFactory.GetGrain<IEventSequence>(eventSequence), comparable);
+        var tails = await ReadTails(grainFactory.GetGrain<IEventSequence>(eventSequence), comparable, reads);
 
         var behind = new List<ObserverKey>();
         var unverified = new List<ObserverKey>();
@@ -61,7 +91,7 @@ public class ObserverBehindCheck(IStorage storage, IGrainFactory grainFactory) :
         return new(behind, unverified, upToDate);
     }
 
-    static async Task<Tails> ReadTails(IEventSequence eventSequence, ObserverBehindCheckCandidate[] candidates)
+    static async Task<Tails> ReadTails(IEventSequence eventSequence, ObserverBehindCheckCandidate[] candidates, TailReads reads)
     {
         if (candidates.Length == 0)
         {
@@ -77,17 +107,57 @@ public class ObserverBehindCheck(IStorage storage, IGrainFactory grainFactory) :
 
         var perType = candidates.All(candidate => candidate.AllEventTypes)
             ? new Dictionary<EventTypeId, EventSequenceNumber>()
-            : await ReadTailPerEventType(eventSequence, typeIds);
+            : await ReadTailPerEventType(eventSequence, typeIds, reads);
         var tail = candidates.Any(candidate => candidate.AllEventTypes)
-            ? await eventSequence.GetTailSequenceNumber()
+            ? await reads.WholeSequence(eventSequence)
             : EventSequenceNumber.Unavailable;
         return new(perType, tail);
     }
 
-    static async Task<Dictionary<EventTypeId, EventSequenceNumber>> ReadTailPerEventType(IEventSequence eventSequence, EventTypeId[] typeIds)
+    static async Task<Dictionary<EventTypeId, EventSequenceNumber>> ReadTailPerEventType(IEventSequence eventSequence, EventTypeId[] typeIds, TailReads reads)
     {
-        var tails = await Task.WhenAll(typeIds.Select(typeId => eventSequence.GetTailSequenceNumberForEventTypes([new EventType(typeId, EventTypeGeneration.First)])));
+        var tails = await Task.WhenAll(typeIds.Select(typeId => reads.ForEventType(eventSequence, typeId)));
         return typeIds.Zip(tails).ToDictionary(pair => pair.First, pair => pair.Second);
+    }
+
+    /// <summary>
+    /// Shares each tail read (including failures) between checks of one event sequence in the same pass.
+    /// </summary>
+    internal sealed class TailReads
+    {
+        readonly Dictionary<EventTypeId, Task<EventSequenceNumber>> _perType = [];
+        Task<EventSequenceNumber>? _wholeSequence;
+
+        /// <summary>
+        /// Gets the tail of the whole sequence, reading it at most once.
+        /// </summary>
+        /// <param name="eventSequence">The sequence to check.</param>
+        /// <returns>The task for the whole-sequence tail.</returns>
+        internal Task<EventSequenceNumber> WholeSequence(IEventSequence eventSequence) =>
+            _wholeSequence ??= ReadWholeSequence(eventSequence);
+
+        /// <summary>
+        /// Gets the tail for an event type, reading it at most once.
+        /// </summary>
+        /// <param name="eventSequence">The sequence to check.</param>
+        /// <param name="id">The event type.</param>
+        /// <returns>The task for the event type's tail.</returns>
+        internal Task<EventSequenceNumber> ForEventType(IEventSequence eventSequence, EventTypeId id)
+        {
+            if (!_perType.TryGetValue(id, out var read))
+            {
+                read = ReadForEventType(eventSequence, id);
+                _perType.Add(id, read);
+            }
+
+            return read;
+        }
+
+        static async Task<EventSequenceNumber> ReadWholeSequence(IEventSequence eventSequence) =>
+            await eventSequence.GetTailSequenceNumber();
+
+        static async Task<EventSequenceNumber> ReadForEventType(IEventSequence eventSequence, EventTypeId id) =>
+            await eventSequence.GetTailSequenceNumberForEventTypes([new EventType(id, EventTypeGeneration.First)]);
     }
 
     /// <summary>

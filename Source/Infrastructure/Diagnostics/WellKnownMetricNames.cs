@@ -362,6 +362,12 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="ObserverDormantSafetyNetChecks"/>.</summary>
     public const string ObserverDormantSafetyNetChecksUnit = "{check}";
 
+    /// <summary>Number of reports of observers whose stored cursor has stopped advancing with events waiting.</summary>
+    public const string ObserverStuckBehind = "cratis.chronicle.observer.stuck_behind";
+
+    /// <summary>Unit of <see cref="ObserverStuckBehind"/>.</summary>
+    public const string ObserverStuckBehindUnit = "{observer}";
+
     /// <summary>Number of woken observers that resumed from their cursor or fell back to catch-up, by outcome.</summary>
     public const string ObserverDormantResumes = "cratis.chronicle.observer.dormant_resumes";
 

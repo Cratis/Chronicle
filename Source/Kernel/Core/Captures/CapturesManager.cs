@@ -165,6 +165,7 @@ public partial class CapturesManager(
             }
 
             await Captures.Delete(captureId);
+            await Captures.Delete(CapturePendingCycle.IdFor(captureId));
         }
         catch
         {

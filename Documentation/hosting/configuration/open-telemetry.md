@@ -253,6 +253,8 @@ The three per-observer gauges report an observer only while it needs attention, 
 
 The dormant observer counters are published under their `Telemetry:MetricNames` names (see [Telemetry names](telemetry-names.md)): `observer.dormant_releases`, `observer.dormant_wakes` with `cratis.chronicle.observer.wake_cause` (`event` or `safety_net`), `observer.dormant_wakes_delayed`, `observer.dormant_safety_net_checks` with `cratis.chronicle.observer.safety_net_outcome` (`up_to_date`, `behind`, `unverified` or `full_wake`) and `observer.dormant_resumes` with `cratis.chronicle.observer.resume_outcome` (`cursor`, `catch_up` or `stale_record`). [Releasing dormant observers](observers.md#releasing-dormant-observers) says what to read from them.
 
+`cratis.chronicle.observer.stuck_behind` is a counter with unit `{observer}` and event store, namespace, event sequence and observer attributes. Each individual [stuck-behind report](observers.md#observers-that-stop-advancing) adds one. It records warnings, not the current number of stuck observers, and has no legacy name.
+
 #### How many series to expect
 
 With cumulative temporality, the OpenTelemetry SDK keeps a series' slot until the process stops, even after the series is no longer reported. The number of series an instrument holds is therefore the number of distinct series it has reported since the process started, not the number it reports now:
