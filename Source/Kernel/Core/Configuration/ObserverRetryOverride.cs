@@ -70,6 +70,7 @@ public class ObserverRetryOverride
         ReplayOnDefinitionChange = observers.ReplayOnDefinitionChange,
         WatchdogInterval = observers.WatchdogInterval,
         StallWindow = observers.StallWindow,
+        StuckBehindAfter = observers.StuckBehindAfter,
         IdleDeactivationAfter = observers.IdleDeactivationAfter,
         DurableSubscriptions = observers.DurableSubscriptions,
         DormantAfter = observers.DormantAfter,
