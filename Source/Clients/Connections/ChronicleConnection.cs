@@ -166,7 +166,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ChronicleConnection"/> class with already loaded certificate authorities.
+    /// Initializes a new instance of the <see cref="ChronicleConnection"/> class with already loaded certificate authorities
+    /// and the session reset settings the Chronicle client gives the connection it builds itself.
     /// </summary>
     /// <param name="connectionString"><see cref="ChronicleConnectionString"/> to connect with.</param>
     /// <param name="connectTimeout">Timeout when connecting in seconds.</param>
@@ -188,10 +189,15 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <param name="loadBalancerStrategy">Optional <see cref="ILoadBalancerStrategy"/> for selecting among multiple servers.</param>
     /// <param name="timeProvider">Optional <see cref="TimeProvider"/> used to time the back-off after a failed connect.</param>
     /// <param name="certificateAuthorities">Certificate authorities the server certificate must chain to when validation is enabled; <see langword="null"/> uses the system trust store.</param>
-    /// <param name="sessionResetOptions">Options for observer-reported session resets.</param>
-    /// <param name="maximumRefusalGap">Maximum gap between reports that count toward the same lasting refusal.</param>
+    /// <param name="sessionResetOptions">Options for observer-reported session resets; <see langword="null"/> uses the <see cref="SessionResetOptions"/> defaults.</param>
+    /// <param name="maximumRefusalGap">Maximum gap between reports that count toward the same lasting refusal; <see langword="null"/> uses two minutes.</param>
+    /// <remarks>
+    /// Use this constructor when registering an <see cref="IChronicleConnection"/> of your own, so the connection honours the configured
+    /// session reset settings and trusts the configured certificate authorities. The connection string's
+    /// <see cref="ChronicleConnectionString.CaCertificatePath"/> is not loaded here; load it with <see cref="CertificateLoader.LoadCertificateAuthorities"/> and pass the result in <paramref name="certificateAuthorities"/>.
+    /// </remarks>
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
-    internal ChronicleConnection(
+    public ChronicleConnection(
         ChronicleConnectionString connectionString,
         int connectTimeout,
         int? maxReceiveMessageSize,

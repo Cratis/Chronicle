@@ -254,6 +254,8 @@ A session-loss report for the current ID can request a reset even when `ResetOnL
 
 The client logs a reset request with its reason and the next pacing interval (Warning for the first request in an episode, Error for later ones). It logs at Information when pacing delays a request. This policy does not change reconnects triggered by the connection's keep-alive watchdog or apply to custom connections using the default `IChronicleConnection` methods.
 
+An application that registers its own `ChronicleConnection` in the service container gets these settings only if it passes them in. Use the constructor that takes `certificateAuthorities`, `sessionResetOptions` and `maximumRefusalGap`, and pass `options.SessionReset`; load a private CA bundle with `CertificateLoader.LoadCertificateAuthorities`. The shorter constructor uses the `SessionReset` defaults.
+
 When reactors or reducers reopen their own streams after a failure, the client logs one Information summary per registry once that wave of reconnects finishes. It logs individual reconnect attempts at Debug.
 
 ### ProgramIdentifier
