@@ -6,7 +6,6 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
-using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Occurrences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Supervision;
@@ -26,7 +25,6 @@ namespace Cratis.Chronicle.Clients;
 /// <param name="storage">The infrastructure storage for disconnected leases.</param>
 /// <param name="departureNotifier">The <see cref="IClientDepartureNotifier"/> telling observers a connection was dropped.</param>
 /// <param name="supervisor">The optional <see cref="ISiloSupervisor"/> that revises the clients on a schedule.</param>
-/// <param name="observerStreams">The optional <see cref="IClientObserverStreams"/> that knows the delivery streams registered on this silo.</param>
 [KeepAlive]
 [ConnectedClientsPlacement]
 public partial class ConnectedClients(
@@ -35,8 +33,7 @@ public partial class ConnectedClients(
     IOptions<ChronicleOptions> options,
     IStorage storage,
     IClientDepartureNotifier departureNotifier,
-    ISiloSupervisor? supervisor = null,
-    IClientObserverStreams? observerStreams = null) : Grain, IConnectedClients
+    ISiloSupervisor? supervisor = null) : Grain, IConnectedClients
 {
     readonly ConnectedClientsMetrics _metrics = new(meter, options.Value.Telemetry.MetricNames);
     readonly TimeSpan _reviseConnectedClientsPeriod = TimeSpan.FromSeconds(Math.Max(options.Value.ConnectedClients.ReviseIntervalSeconds, options.Value.ConnectedClients.StaleThresholdSeconds));

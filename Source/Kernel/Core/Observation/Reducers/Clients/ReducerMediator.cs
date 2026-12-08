@@ -40,10 +40,6 @@ public class ReducerMediator : IReducerMediator
     }
 
     /// <inheritdoc/>
-    public bool HasSubscription(ReducerId reducerId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
-        _observers.ContainsKey(new ReducerMediatorKey(reducerId, connectionId, eventStore, @namespace));
-
-    /// <inheritdoc/>
     public void SubscribePages(
         ReducerId reducerId,
         ConnectionId connectionId,

@@ -26,16 +26,6 @@ public interface IReactorMediator
     void Subscribe(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace, ReactorEventsObserver target);
 
     /// <summary>
-    /// Gets whether an events subscription is registered for a reactor and connection.
-    /// </summary>
-    /// <param name="reactorId"><see cref="ReactorId"/> of the reactor.</param>
-    /// <param name="connectionId"><see cref="ConnectionId"/> of the connection.</param>
-    /// <param name="eventStore"><see cref="EventStoreName"/> of the event store.</param>
-    /// <param name="namespace"><see cref="EventStoreNamespaceName"/> of the namespace.</param>
-    /// <returns>True when a subscription is registered; otherwise false.</returns>
-    bool HasSubscription(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace);
-
-    /// <summary>
     /// Subscribe to pages of events spanning partitions for a specific <see cref="ConnectionId"/>. A connection that does not subscribe
     /// to pages is given a page one partition at a time.
     /// </summary>

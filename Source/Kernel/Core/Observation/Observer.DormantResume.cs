@@ -122,10 +122,10 @@ public partial class Observer
         var filters = record.Filters?.ToObserverFilters();
         var restored = record.Kind switch
         {
-            ObserverSubscriptionKind.ClientReactor when record.DeliversPages => await RestoreClientTargets<IReactorPageObserverSubscriber>(record, ObserverType.Reactor, eventTypes, filters),
-            ObserverSubscriptionKind.ClientReactor => await RestoreClientTargets<IReactorObserverSubscriber>(record, ObserverType.Reactor, eventTypes, filters),
-            ObserverSubscriptionKind.ClientReducer when record.DeliversPages => await RestoreClientTargets<IReducerPageObserverSubscriber>(record, ObserverType.Reducer, eventTypes, filters),
-            ObserverSubscriptionKind.ClientReducer => await RestoreClientTargets<IReducerObserverSubscriber>(record, ObserverType.Reducer, eventTypes, filters),
+            ObserverSubscriptionKind.ClientReactor when record.DeliversPages => await RestoreClientTargets<IReactorPageObserverSubscriber>(record, eventTypes, filters),
+            ObserverSubscriptionKind.ClientReactor => await RestoreClientTargets<IReactorObserverSubscriber>(record, eventTypes, filters),
+            ObserverSubscriptionKind.ClientReducer when record.DeliversPages => await RestoreClientTargets<IReducerPageObserverSubscriber>(record, eventTypes, filters),
+            ObserverSubscriptionKind.ClientReducer => await RestoreClientTargets<IReducerObserverSubscriber>(record, eventTypes, filters),
             ObserverSubscriptionKind.CollapsingProjection => RestoreKernelSubscription<ICollapsingProjectionObserverSubscriber>(eventTypes, filters),
             ObserverSubscriptionKind.Projection => RestoreKernelSubscription<IProjectionObserverSubscriber>(eventTypes, filters),
             ObserverSubscriptionKind.EventStoreSubscription => RestoreEventStoreSubscription(eventTypes, filters),
@@ -142,7 +142,7 @@ public partial class Observer
         return true;
     }
 
-    async Task<bool> RestoreClientTargets<TSubscriber>(ObserverDurableSubscription record, ObserverType observerType, EventType[] eventTypes, ObserverFilters? filters)
+    async Task<bool> RestoreClientTargets<TSubscriber>(ObserverDurableSubscription record, EventType[] eventTypes, ObserverFilters? filters)
         where TSubscriber : IObserverSubscriber
     {
         var restored = false;
@@ -151,12 +151,6 @@ public partial class Observer
             var connectionId = new ConnectionId(target.ConnectionId);
             var silo = SiloAddress.FromParsableString(target.Silo);
             if (await ConnectedClientsLocator.Find(GrainFactory, silo, connectionId) is not { } owner)
-            {
-                continue;
-            }
-
-            // Connected is not enough: the record silo must hold this observer's authorized stream for the connection.
-            if (!await GrainFactory.GetConnectedClients(silo).HasObserverStream(connectionId, _observerKey, observerType))
             {
                 continue;
             }

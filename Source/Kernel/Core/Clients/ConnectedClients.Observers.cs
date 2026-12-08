@@ -18,8 +18,4 @@ public partial class ConnectedClients
 
         return Task.CompletedTask;
     }
-
-    /// <inheritdoc/>
-    public Task<bool> HasObserverStream(ConnectionId connectionId, ObserverKey observer, ObserverType observerType) =>
-        Task.FromResult(observerStreams?.IsLive(observer, observerType, connectionId) ?? false);
 }

@@ -40,10 +40,6 @@ public class ReactorMediator : IReactorMediator
     }
 
     /// <inheritdoc/>
-    public bool HasSubscription(ReactorId reactorId, ConnectionId connectionId, EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
-        _observers.ContainsKey(new ReactorMediatorKey(reactorId, connectionId, eventStore, @namespace));
-
-    /// <inheritdoc/>
     public void SubscribePages(
         ReactorId reactorId,
         ConnectionId connectionId,
