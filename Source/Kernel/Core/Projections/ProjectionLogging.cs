@@ -47,7 +47,4 @@ internal static partial class ProjectionLogging
 
     [LoggerMessage(LogLevel.Error, "Failed to complete the replay recommendation for projection '{Identifier}' in event store '{EventStore}', namespace '{Namespace}'")]
     internal static partial void FailedToCompleteReplayRecommendation(this ILogger<Projection> logger, ProjectionId identifier, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
-
-    [LoggerMessage(LogLevel.Warning, "Saving the definition of projection '{Identifier}' reported a failure, but the definition was committed - finishing the definition change")]
-    internal static partial void DefinitionCommittedDespiteWriteFailure(this ILogger<Projection> logger, ProjectionId identifier, Exception exception);
 }
