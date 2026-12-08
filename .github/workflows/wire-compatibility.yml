@@ -71,8 +71,9 @@ jobs:
     # Downloading a contracts package per released minor and building Contracts takes about a minute. The
     # default is six hours, and this job gates every pull request - so a run that hangs holds a
     # slot in the organization's shared concurrency pool for all of it, with everything downstream of it
-    # queued behind a check that is never going to answer.
-    timeout-minutes: 30
+    # queued behind a check that is never going to answer. The job checks every released minor in turn and each
+    # release adds about 20 seconds, so on 2026-12-08 it reached 19.216 when 30 minutes ran out.
+    timeout-minutes: 60
     permissions:
       contents: read
     outputs:
