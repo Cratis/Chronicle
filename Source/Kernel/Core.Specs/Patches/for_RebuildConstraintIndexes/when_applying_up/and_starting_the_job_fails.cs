@@ -4,6 +4,7 @@
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Events.Constraints;
+using Cratis.Chronicle.Patches;
 using Cratis.Monads;
 using Catch = Cratis.Specifications.Catch;
 
@@ -25,5 +26,5 @@ public class and_starting_the_job_fails : given.a_rebuild_constraint_indexes_pat
 
     async Task Because() => _error = await Catch.Exception(_patch.Up);
 
-    [Fact] void should_not_throw() => _error.ShouldBeNull();
+    [Fact] void should_fail_with_the_reindex_not_admitted() => _error.ShouldBeOfExactType<ConstraintReindexNotAdmitted>();
 }

@@ -419,6 +419,12 @@ internal sealed partial class ChronicleServerStartupTask(
         }
     }
 
+    /// <summary>
+    /// Applies pending patches. A refused constraint reindex leaves its index as it was before the patch;
+    /// retrying on the next start avoids a crash loop when the refusal persists.
+    /// </summary>
+    /// <param name="cancellationToken">The startup cancellation token.</param>
+    /// <returns>A task that completes when the patching attempt ends.</returns>
     async Task ApplyPatches(CancellationToken cancellationToken)
     {
         try
@@ -429,6 +435,10 @@ internal sealed partial class ChronicleServerStartupTask(
         {
             logger.PatchManagerCouldNotRelocate(Cratis.Chronicle.Sys.KernelVersion.Current.ToString(), clusterReleases.Summarize().ToString());
             throw;
+        }
+        catch (Cratis.Chronicle.Patches.ConstraintReindexNotAdmitted exception)
+        {
+            logger.PatchingLeftPending(exception);
         }
     }
 
