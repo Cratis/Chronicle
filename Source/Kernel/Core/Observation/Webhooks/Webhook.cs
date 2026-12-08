@@ -38,13 +38,12 @@ public class Webhook(
     {
         var key = WebhookKey.Parse(this.GetPrimaryKeyString());
         logger.SettingDefinition(key.WebhookId);
-        var previousDefinition = State;
-        var compareResult = await webhookDefinitionComparer.Compare(key, previousDefinition, definition);
-        var changeExpected = compareResult.Result == WebhookDefinitionCompareResult.Different;
+        var compareResult = await webhookDefinitionComparer.Compare(key, State, definition);
 
-        await WriteDefinition(key, definition, previousDefinition, changeExpected);
+        State = definition;
+        await WriteStateAsync();
 
-        if (changeExpected)
+        if (compareResult.Result == WebhookDefinitionCompareResult.Different)
         {
             logger.WebhookHasChanged(key.WebhookId);
             await _definitionObservers.Notify(notifier => notifier.OnWebhookDefinitionsChanged());
@@ -84,56 +83,6 @@ public class Webhook(
 
     /// <inheritdoc/>
     public Task Remove() => ClearStateAsync();
-
-    async Task WriteDefinition(WebhookKey key, WebhookDefinition definition, WebhookDefinition previousDefinition, bool changeExpected)
-    {
-        State = definition;
-        try
-        {
-            await WriteStateAsync();
-        }
-        catch (Exception exception)
-        {
-            if (await ReloadAfterFailedWrite(previousDefinition) && changeExpected && await HasCommitted(key, definition))
-            {
-                logger.DefinitionCommittedDespiteWriteFailure(key.WebhookId, exception);
-                return; // continue SetDefinition as a successful write
-            }
-
-            throw;
-        }
-    }
-
-    async Task<bool> ReloadAfterFailedWrite(WebhookDefinition previousDefinition)
-    {
-        State = previousDefinition;
-        try
-        {
-            // The save may have committed before reporting failure. Reload before the next comparison.
-            await ReadStateAsync();
-            return true;
-        }
-        catch (Exception)
-        {
-            // Keep the previous definition in memory: it is the last definition whose effects ran, so a
-            // retry compares against it and finishes the change.
-            State = previousDefinition;
-            return false;
-        }
-    }
-
-    async Task<bool> HasCommitted(WebhookKey key, WebhookDefinition candidate)
-    {
-        // The reload makes a retry look unchanged, so a candidate that matches it committed and must be finished now.
-        try
-        {
-            return (await webhookDefinitionComparer.Compare(key, State, candidate)).Result == WebhookDefinitionCompareResult.Same;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
 
     async Task ReplayForAllNamespaces(WebhookKey key, IEnumerable<EventStoreNamespaceName> namespaces)
     {

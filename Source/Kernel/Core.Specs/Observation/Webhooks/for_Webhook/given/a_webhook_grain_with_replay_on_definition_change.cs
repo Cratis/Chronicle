@@ -17,18 +17,16 @@ public class a_webhook_grain_with_replay_on_definition_change : Specification
     protected INamespaces _namespacesGrain;
     protected WebhookDefinition _definition;
     protected IOptions<ChronicleOptions> _options;
-    protected IWebhookDefinitionComparer _definitionComparer;
-    protected IStorage<WebhookDefinition> _storage;
 
     async Task Establish()
     {
         _silo = new TestKitSilo();
 
-        _definitionComparer = Substitute.For<IWebhookDefinitionComparer>();
-        _definitionComparer
+        var definitionComparer = Substitute.For<IWebhookDefinitionComparer>();
+        definitionComparer
             .Compare(Arg.Any<WebhookKey>(), Arg.Any<WebhookDefinition>(), Arg.Any<WebhookDefinition>())
             .Returns(new WebhookDefinitionComparisonResult(WebhookDefinitionCompareResult.Different, null));
-        _silo.AddService(_definitionComparer);
+        _silo.AddService(definitionComparer);
 
         _options = Substitute.For<IOptions<ChronicleOptions>>();
         _options.Value.Returns(new ChronicleOptions
@@ -45,9 +43,9 @@ public class a_webhook_grain_with_replay_on_definition_change : Specification
 
         // WebhookDefinition has no parameterless constructor, so the test silo cannot materialize an
         // initial state on its own. Seed the storage with the definition the grain starts out with.
-        _storage = Substitute.For<IStorage<WebhookDefinition>>();
-        _storage.State = CreateDefinition("https://example.com/previous");
-        _silo.Options.StorageFactory = _ => _storage;
+        var storage = Substitute.For<IStorage<WebhookDefinition>>();
+        storage.State = CreateDefinition("https://example.com/previous");
+        _silo.Options.StorageFactory = _ => storage;
 
         _grain = await _silo.CreateGrainAsync<Webhook>(new WebhookKey("test-webhook", "test-event-store").ToString());
     }
