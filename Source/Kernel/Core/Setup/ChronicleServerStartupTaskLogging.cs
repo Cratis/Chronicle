@@ -73,6 +73,9 @@ internal static partial class ChronicleServerStartupTaskLogging
     [LoggerMessage(LogLevel.Critical, "Patch manager could not relocate to a kernel at least as new as the caller. Local release: {LocalRelease}; cluster releases: {ClusterReleases}")]
     internal static partial void PatchManagerCouldNotRelocate(this ILogger<ChronicleServerStartupTask> logger, string localRelease, string clusterReleases);
 
+    [LoggerMessage(LogLevel.Error, "A constraint index rebuild was not admitted, so its patch and every later patch remain pending and are retried on the next start; startup continues")]
+    internal static partial void PatchingLeftPending(this ILogger<ChronicleServerStartupTask> logger, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "Skipping an event store registered without a name. Nothing can address it, so it is not started; remove the entry with an empty name from the cluster's event store registry")]
     internal static partial void SkippingEventStoreWithoutAName(this ILogger<ChronicleServerStartupTask> logger);
 

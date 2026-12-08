@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
@@ -73,4 +74,26 @@ internal static partial class AppendedEventsQueueLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Waking dormant observer {ObserverKey} for its safety net failed; it is tried again at the next interval")]
     internal static partial void SafetyNetWakeFailed(this ILogger<AppendedEventsQueue> logger, ObserverKey observerKey, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Observer {ObserverId} in {EventStore}/{Namespace}/{EventSequenceId} has not advanced from {Cursor} for {StuckFor} although events it observes are waiting; running state {RunningState}, live subscription on queue {LiveSubscribed}, durable subscription {HasDurableSubscription}, catching-up partitions {CatchingUp}, wakes without effect {Wakes}, outstanding jobs {Jobs}")]
+    internal static partial void ObserverStuckBehind(
+        this ILogger<AppendedEventsQueue> logger,
+        ObserverId observerId,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        EventSequenceId eventSequenceId,
+        EventSequenceNumber cursor,
+        TimeSpan stuckFor,
+        ObserverRunningState runningState,
+        bool liveSubscribed,
+        bool hasDurableSubscription,
+        int catchingUp,
+        long wakes,
+        string jobs);
+
+    [LoggerMessage(LogLevel.Warning, "{Count} further stuck-behind observer warnings for {EventSequence} were suppressed in this safety-net pass")]
+    internal static partial void StuckObserverReportsSuppressed(this ILogger<AppendedEventsQueue> logger, EventSequenceKey eventSequence, int count);
+
+    [LoggerMessage(LogLevel.Debug, "Could not check which observers of {EventSequence} have stopped advancing")]
+    internal static partial void StuckObserverCheckFailed(this ILogger<AppendedEventsQueue> logger, EventSequenceKey eventSequence, Exception exception);
 }

@@ -302,6 +302,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_ObserverProgressWatch.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_ObserverRemover.",
             "weight": 0.0007969488368730917
         },

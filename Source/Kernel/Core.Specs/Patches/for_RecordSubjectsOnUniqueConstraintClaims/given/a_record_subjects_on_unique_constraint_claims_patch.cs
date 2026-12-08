@@ -1,7 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.EventSequences;
@@ -40,6 +42,7 @@ public class a_record_subjects_on_unique_constraint_claims_patch : Specification
         _eventTypesStorage = Substitute.For<IEventTypesStorage>();
         _namespaces = Substitute.For<INamespaces>();
         _jobsManager = Substitute.For<IJobsManager>();
+        _jobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(ImmutableList<JobState>.Empty);
         _eventSequences = Substitute.For<IEventSequences>();
 
         _storage.GetEventStores().Returns(Task.FromResult<IEnumerable<EventStoreName>>([_eventStore]));

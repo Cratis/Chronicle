@@ -118,6 +118,7 @@ These instruments were added after the convention. They have no legacy name and 
 | `observer.resident` | `{observer}` |
 | `observer.lag_distance` | `{event}` |
 | `observer.stalled` | `1` |
+| `observer.stuck_behind` | `{observer}` |
 | `observer.dormant` | `{observer}` |
 | `job.running` | `{job}` |
 | `grain.calls.running` | `{call}` |
