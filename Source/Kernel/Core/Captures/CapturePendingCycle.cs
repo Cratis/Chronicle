@@ -28,34 +28,23 @@ internal static class CapturePendingCycle
     }
 
     /// <summary>
-    /// Fingerprints a baseline independently of the order in which storage returns its items.
-    /// </summary>
-    /// <param name="baseline">The observation the delta was computed against.</param>
-    /// <returns>The hex-encoded baseline fingerprint.</returns>
-    internal static string Fingerprint(CaptureObservation baseline)
-    {
-        var items = new StringBuilder();
-        foreach (var item in baseline.Items.OrderBy(item => item.Key, StringComparer.Ordinal))
-        {
-            items.Append(item.Key).Append('\n').Append(item.Content).Append('\n');
-        }
-
-        return Hash(items.ToString());
-    }
-
-    /// <summary>
     /// Creates a write-ahead observation for the target of a cycle before its events are appended.
     /// </summary>
-    /// <param name="captureId">The id of the capture.</param>
+    /// <param name="baseline">The observation before this cycle.</param>
     /// <param name="cycle">The identity of this cycle.</param>
-    /// <param name="baselineFingerprint">The fingerprint of the observation before this cycle.</param>
+    /// <param name="declaration">The capture declaration used to build the events.</param>
     /// <param name="target">The captured items to commit once the append settles.</param>
     /// <returns>The pending observation to save.</returns>
-    internal static CaptureObservation Create(CaptureId captureId, Guid cycle, string baselineFingerprint, IReadOnlyDictionary<string, JsonObject> target)
+    internal static CaptureObservation Create(CaptureObservation baseline, Guid cycle, CaptureDeclaration declaration, IReadOnlyDictionary<string, JsonObject> target)
     {
-        var metadata = new JsonObject { ["cycle"] = cycle.ToString("N"), ["baseline"] = baselineFingerprint };
+        var metadata = new JsonObject
+        {
+            ["cycle"] = cycle.ToString("N"),
+            ["baseline"] = Fingerprint(baseline),
+            ["declaration"] = Hash(declaration.Value)
+        };
         return new CaptureObservation(
-            IdFor(captureId),
+            IdFor(baseline.Id),
             [
                 new CaptureObservedItem(MetadataKey, metadata.ToJsonString()),
                 .. target.Select(item => new CaptureObservedItem(item.Key, item.Value.ToJsonString()))
@@ -63,33 +52,35 @@ internal static class CapturePendingCycle
     }
 
     /// <summary>
-    /// Reads the pending target and cycle identity if the baseline has not advanced.
+    /// Reads the pending target and cycle identity if the declaration and baseline are unchanged.
     /// </summary>
     /// <param name="pending">The stored pending observation.</param>
     /// <param name="baseline">The current baseline observation.</param>
-    /// <param name="cycle">The persisted cycle identity.</param>
-    /// <param name="target">The persisted target items.</param>
-    /// <returns>Whether the pending observation is for the current baseline.</returns>
-    internal static bool TryRead(CaptureObservation pending, CaptureObservation baseline, out Guid cycle, out Dictionary<string, JsonObject> target)
+    /// <param name="declaration">The current capture declaration.</param>
+    /// <returns>The stored cycle and target, or null if they cannot be replayed.</returns>
+    internal static (Guid Cycle, Dictionary<string, JsonObject> Target)? TryRead(CaptureObservation pending, CaptureObservation baseline, CaptureDeclaration declaration)
     {
-        cycle = default;
-        target = [];
         var metadata = pending.Items.FirstOrDefault(item => item.Key.Length == 0);
         if (metadata is null || JsonNode.Parse(metadata.Content) is not JsonObject data)
         {
-            return false;
+            return null;
         }
 
-        if (data["baseline"]?.GetValue<string>() != Fingerprint(baseline) ||
-            !Guid.TryParseExact(data["cycle"]?.GetValue<string>(), "N", out cycle))
+        if (data["declaration"]?.GetValue<string>() != Hash(declaration.Value) ||
+            data["baseline"]?.GetValue<string>() != Fingerprint(baseline))
         {
-            return false;
+            return null;
         }
 
-        target = pending.Items.Where(item => item.Key.Length > 0).ToDictionary(
+        if (!Guid.TryParseExact(data["cycle"]?.GetValue<string>(), "N", out var cycle))
+        {
+            return null;
+        }
+
+        var target = pending.Items.Where(item => item.Key.Length > 0).ToDictionary(
             item => item.Key,
             item => JsonNode.Parse(item.Content)!.AsObject());
-        return true;
+        return (cycle, target);
     }
 
     /// <summary>
@@ -102,6 +93,17 @@ internal static class CapturePendingCycle
     /// <returns>The event's durable idempotency key.</returns>
     internal static IdempotencyKey KeyFor(CaptureId captureId, Guid cycle, int appendIndex, string itemKey) =>
         new($"capture:{captureId.Value:N}:{cycle:N}:{appendIndex}:{Hash(itemKey)}");
+
+    static string Fingerprint(CaptureObservation baseline)
+    {
+        var items = new StringBuilder();
+        foreach (var item in baseline.Items.OrderBy(item => item.Key, StringComparer.Ordinal))
+        {
+            items.Append(item.Key).Append('\n').Append(item.Content).Append('\n');
+        }
+
+        return Hash(items.ToString());
+    }
 
     static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 }

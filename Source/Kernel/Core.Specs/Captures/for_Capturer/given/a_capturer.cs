@@ -46,6 +46,7 @@ public class a_capturer : Specification
     protected Dictionary<CaptureId, CaptureObservation> _observations;
     protected List<(EventToAppend[] Events, IdempotencyKey?[] Keys)> _appends;
     protected IdempotentAppendManyResult _appendResult;
+    protected Exception? _appendException;
     protected CaptureId _failSavingOnce;
     protected int _sourceReads;
 
@@ -108,7 +109,9 @@ public class a_capturer : Specification
             Arg.Any<ConcurrencyScopes>()).Returns(call =>
         {
             _appends.Add((call.Arg<IEnumerable<EventToAppend>>().ToArray(), call.Arg<IReadOnlyList<IdempotencyKey?>>().ToArray()));
-            return _appendResult;
+            return _appendException is { } exception
+                ? Task.FromException<IdempotentAppendManyResult>(exception)
+                : Task.FromResult(_appendResult);
         });
 
         var silo = new TestKitSilo();
@@ -135,6 +138,8 @@ public class a_capturer : Specification
         _observations[_capture.Id] = new CaptureObservation(_capture.Id, [new CaptureObservedItem(ItemKey, Item(status).ToJsonString())]);
 
     protected Task Start() => _capturer.Start(_capture);
+
+    protected Task Stop() => _capturer.Stop();
 
     protected Task Poll() => _capturer.ReceiveReminder("capture-cycle", default);
 }

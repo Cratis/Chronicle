@@ -158,8 +158,7 @@ public class Capturer(
                 ?? throw new UnsupportedCaptureCapability($"'{definition.Source.Type}' sources are not supported by the capturing engine yet");
 
             var baseline = await Captures.GetObservation(_captureId);
-            var pendingId = CapturePendingCycle.IdFor(_captureId);
-            var (cycle, target, replaying) = await ResolveCycle(reader, definition, baseline, pendingId);
+            var (cycle, target, replaying) = await ResolveCycle(reader, definition, baseline, capture.Declaration);
             var previous = baseline.Items.ToDictionary(
                 item => item.Key,
                 item => JsonNode.Parse(item.Content)!.AsObject());
@@ -170,7 +169,7 @@ public class Capturer(
             {
                 if (!replaying)
                 {
-                    var pending = CapturePendingCycle.Create(_captureId, cycle, CapturePendingCycle.Fingerprint(baseline), target);
+                    var pending = CapturePendingCycle.Create(baseline, cycle, capture.Declaration, target);
                     await Captures.SaveObservation(pending);
                 }
 
@@ -180,7 +179,7 @@ public class Capturer(
                 }
             }
 
-            await CommitCycle(target, pendingId, replaying || events.Count > 0);
+            await CommitCycle(target, replaying || events.Count > 0);
         }
         catch (Exception exception)
         {
@@ -192,20 +191,26 @@ public class Capturer(
         ICaptureSourceReader reader,
         CaptureDefinition definition,
         CaptureObservation baseline,
-        CaptureId pendingId)
+        CaptureDeclaration declaration)
     {
+        var pendingId = CapturePendingCycle.IdFor(_captureId);
         var pending = await Captures.GetObservation(pendingId);
-        if (CapturePendingCycle.TryRead(pending, baseline, out var cycle, out var target))
+        if (CapturePendingCycle.TryRead(pending, baseline, declaration) is { } replay)
         {
-            logger.ReplayingPendingCaptureCycle(_captureId, cycle);
-            return (cycle, target, true);
+            logger.ReplayingPendingCaptureCycle(_captureId, replay.Cycle);
+            return (replay.Cycle, replay.Target, true);
+        }
+
+        if (pending.Items.Count > 0)
+        {
+            await Captures.SaveObservation(CaptureObservation.Empty(pendingId));
         }
 
         var items = await reader.Read(_eventStoreName, definition.Source);
         return (Guid.NewGuid(), KeyItems(items, definition.KeyProperty), false);
     }
 
-    async Task CommitCycle(IReadOnlyDictionary<string, JsonObject> target, CaptureId pendingId, bool clearPending)
+    async Task CommitCycle(IReadOnlyDictionary<string, JsonObject> target, bool clearPending)
     {
         await Captures.SaveObservation(new CaptureObservation(
             _captureId,
@@ -213,7 +218,7 @@ public class Capturer(
 
         if (clearPending)
         {
-            await Captures.SaveObservation(CaptureObservation.Empty(pendingId));
+            await Captures.SaveObservation(CaptureObservation.Empty(CapturePendingCycle.IdFor(_captureId)));
         }
     }
 
