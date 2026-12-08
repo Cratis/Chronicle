@@ -45,8 +45,11 @@ internal static partial class ReactorsLogMessages
     [LoggerMessage(LogLevel.Warning, "Reactor observation stream for '{Id}' lost its connection to the kernel (stopping or unreachable) — reconnecting")]
     internal static partial void ReactorStreamLostConnection(this ILogger<Reactors> logger, ReactorId id, Exception exception);
 
-    [LoggerMessage(LogLevel.Information, "Reconnecting Reactor '{Id}' after stream failure")]
+    [LoggerMessage(LogLevel.Debug, "Reconnecting Reactor '{Id}' after stream failure")]
     internal static partial void ReconnectingReactor(this ILogger<Reactors> logger, ReactorId id);
+
+    [LoggerMessage(LogLevel.Information, "Reconnected {Count} reactor observation streams after stream failures")]
+    internal static partial void ReactorsReconnected(this ILogger<Reactors> logger, int count);
 
     [LoggerMessage(LogLevel.Debug, "Skipping reconnect of Reactor {Id} because its handler is no longer current or was cancelled")]
     internal static partial void SkippingStaleReactorReconnect(this ILogger<Reactors> logger, ReactorId id);

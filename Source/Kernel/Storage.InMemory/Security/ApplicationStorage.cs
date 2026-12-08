@@ -35,7 +35,17 @@ public sealed class ApplicationStorage : IApplicationStorage, IDisposable
     /// <inheritdoc/>
     public Task Create(Application application, CancellationToken cancellationToken = default)
     {
-        _applications[application.Id] = application;
+        var id = application.Id;
+        while (!_applications.TryAdd(id, application))
+        {
+            if (_applications.TryGetValue(id, out var existing))
+            {
+                return application.IsEquivalentTo(existing)
+                    ? Task.CompletedTask
+                    : Task.FromException(new ApplicationAlreadyExists(id));
+            }
+        }
+
         Publish();
         return Task.CompletedTask;
     }

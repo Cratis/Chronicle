@@ -35,7 +35,8 @@ public interface IApplicationStorage
     Task<Application?> GetByClientId(ClientId clientId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates a new application.
+    /// Creates a new application. If an application with the same ID and equivalent stored values already exists,
+    /// this succeeds without changing it. If the stored values differ, this fails without overwriting the application.
     /// </summary>
     /// <param name="application">The application to create.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

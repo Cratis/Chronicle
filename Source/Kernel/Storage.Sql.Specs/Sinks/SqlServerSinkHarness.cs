@@ -30,6 +30,9 @@ public class SqlServerSinkHarness : ISqlSinkHarness
     /// <inheritdoc/>
     public ReadActivity Reads { get; } = new();
 
+    /// <inheritdoc/>
+    public Func<Task<IEnumerable<ReadModelDefinition>>>? RegisteredReadModels { get; set; }
+
     /// <summary>
     /// Gets the container supplying isolated databases.
     /// </summary>
@@ -77,7 +80,8 @@ public class SqlServerSinkHarness : ISqlSinkHarness
             database,
             new ExpandoObjectConverter(new TypeFormats()),
             new ReplayingTables(),
-            Logger);
+            Logger,
+            RegisteredReadModels);
     }
 
     /// <inheritdoc/>

@@ -67,7 +67,7 @@ internal static class DuplicateKeyConvergence
         }
         catch (MongoWriteException exception) when (exception.IsDuplicateKey())
         {
-            using var cursor = await collection.FindAsync(isSameKey, cancellationToken: cancellationToken);
+            using var cursor = await collection.WithReadPreference(ReadPreference.Primary).FindAsync(isSameKey, cancellationToken: cancellationToken);
             var winner = await cursor.FirstOrDefaultAsync(cancellationToken);
             if (winner is null || !isEquivalent(winner))
             {
