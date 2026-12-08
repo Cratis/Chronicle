@@ -21,8 +21,8 @@ public class after_the_definition_changes_while_waiting_for_a_webhook : given.a_
 
     [Fact] void should_save_the_latest_definition() => _stateStorage.State.ShouldEqual(_latestDefinition);
     [Fact] Task should_persist_the_latest_registration() => _stateStorage.Received(1).WriteStateAsync();
-    [Fact] Task should_register_the_latest_definition() => _definitionComparer.Received(1).Compare(Arg.Any<ReactorKey>(), Arg.Any<ReactorDefinition>(), _latestDefinition);
-    [Fact] Task should_not_register_the_superseded_definition() => _definitionComparer.DidNotReceive().Compare(Arg.Any<ReactorKey>(), Arg.Any<ReactorDefinition>(), _connectionDefinition);
+    [Fact] void should_register_the_latest_definition() => _definitionComparer.Received(1).Compare(Arg.Any<ReactorDefinition?>(), _latestDefinition);
+    [Fact] void should_not_register_the_superseded_definition() => _definitionComparer.DidNotReceive().Compare(Arg.Any<ReactorDefinition?>(), _connectionDefinition);
     [Fact] Task should_subscribe_using_the_latest_definition() => WasSubscribed(_latestDefinition);
     [Fact] Task should_not_only_restore_the_subscription() => WasRestored(0);
 }

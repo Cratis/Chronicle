@@ -35,7 +35,7 @@ public class a_client_reactor_subscription_with_a_stored_definition : Specificat
     {
         _definitionComparer = Substitute.For<IReactorDefinitionComparer>();
         _definitionComparer
-            .Compare(Arg.Any<ReactorKey>(), Arg.Any<ReactorDefinition>(), Arg.Any<ReactorDefinition>())
+            .Compare(Arg.Any<ReactorDefinition?>(), Arg.Any<ReactorDefinition>())
             .Returns(ReactorDefinitionCompareResult.Same);
 
         var localSiloDetails = Substitute.For<ILocalSiloDetails>();

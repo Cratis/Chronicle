@@ -7,7 +7,7 @@ public class while_a_webhook_serves_the_observer : given.a_client_reducer_subscr
 {
     Task Because() => _subscription.SetDefinitionAndSubscribe(_connectionDefinition);
 
-    [Fact] void should_not_compare_definitions() => _definitionComparer.DidNotReceiveWithAnyArgs().Compare(default!, default!, default!);
+    [Fact] void should_not_compare_definitions() => _definitionComparer.DidNotReceiveWithAnyArgs().Compare(default, default!);
     [Fact] async Task should_not_replay() => await _observer.DidNotReceive().Replay();
     [Fact] async Task should_not_unsubscribe() => await _observer.DidNotReceive().Unsubscribe();
     [Fact] async Task should_not_subscribe() => await _observer.DidNotReceiveWithAnyArgs().Subscribe<IReducerObserverSubscriber>(default, default!, default!, default, default, default);

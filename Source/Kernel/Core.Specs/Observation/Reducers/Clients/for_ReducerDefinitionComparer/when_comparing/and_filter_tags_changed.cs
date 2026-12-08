@@ -9,7 +9,7 @@ public class and_filter_tags_changed : given.two_definitions
 {
     void Establish() => _current = _current with { Filters = new ObserverFilters(["different"], "source", "stream") };
 
-    async Task Because() => _result = await _comparer.Compare(_key, _previous, _current);
+    void Because() => _result = _comparer.Compare(_previous, _current);
 
     [Fact] void should_recognize_the_changed_definition() => _result.ShouldEqual(ReducerDefinitionCompareResult.Different);
 }
