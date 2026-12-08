@@ -38,9 +38,10 @@ internal static class GrainDeferralExtensions
     /// <param name="work">The work to run.</param>
     /// <param name="dueTime">How long to wait before running the work.</param>
     /// <remarks>
-    /// Behaves like <see cref="ScheduleInSeparateTurn(IGrainBase, Func{Task})"/>. Every pending deferral keeps
-    /// the activation alive until it has run, so the grain is not collected before the work has run. The helper
-    /// neither retries nor handles failures; callers own failure handling.
+    /// Behaves like <see cref="ScheduleInSeparateTurn(IGrainBase, Func{Task})"/>. The timer keeps the activation
+    /// busy only while its callback runs; it does not pin the activation while the tick is still pending, so use
+    /// <see cref="ScheduleInSeparateTurnWithLease"/> when losing the work to an idle deactivation is not acceptable.
+    /// The helper neither retries nor handles failures; callers own failure handling.
     /// </remarks>
     public static void ScheduleInSeparateTurn(this IGrainBase grain, Func<Task> work, TimeSpan dueTime)
     {
@@ -57,5 +58,23 @@ internal static class GrainDeferralExtensions
                 Period = Timeout.InfiniteTimeSpan,
                 KeepAlive = true
             });
+    }
+
+    /// <summary>
+    /// Schedule work to run exactly once in a separate grain turn, after a delay, and lease the activation until then.
+    /// </summary>
+    /// <param name="grain"><see cref="IGrainBase"/> to schedule the work on.</param>
+    /// <param name="work">The work to run.</param>
+    /// <param name="dueTime">How long to wait before running the work.</param>
+    /// <param name="delayDeactivation">The grain's own DelayDeactivation, which <see cref="IGrainBase"/> does not expose.</param>
+    /// <remarks>
+    /// Delays idle deactivation until one minute past the due time, so the pending work is not discarded by an idle
+    /// collection. The lease is bounded and replaces any earlier deactivation delay on the activation, so it is for
+    /// grains that set none. It does not survive a crash or a forced deactivation.
+    /// </remarks>
+    public static void ScheduleInSeparateTurnWithLease(this IGrainBase grain, Func<Task> work, TimeSpan dueTime, Action<TimeSpan> delayDeactivation)
+    {
+        grain.ScheduleInSeparateTurn(work, dueTime);
+        delayDeactivation(dueTime + TimeSpan.FromMinutes(1));
     }
 }

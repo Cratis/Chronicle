@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.Replaying;
@@ -32,13 +33,16 @@ public class Webhook(
     ILogger<Webhook> logger) : Grain<WebhookDefinition>, IWebhook
 {
     readonly ObserverManager<INotifyWebhookDefinitionsChanged> _definitionObservers = new(TimeSpan.FromDays(365 * 4), logger);
+    WebhookDefinition? _definitionBeforeUnfinishedChange;
 
     /// <inheritdoc/>
     public async Task SetDefinition(WebhookDefinition definition)
     {
         var key = WebhookKey.Parse(this.GetPrimaryKeyString());
         logger.SettingDefinition(key.WebhookId);
-        var previousDefinition = State;
+
+        // The definition whose effects last ran. A change that was written but not finished keeps it, so a retry still applies the effects.
+        var previousDefinition = _definitionBeforeUnfinishedChange ??= State;
         var compareResult = await webhookDefinitionComparer.Compare(key, previousDefinition, definition);
         var changeExpected = compareResult.Result == WebhookDefinitionCompareResult.Different;
 
@@ -56,13 +60,15 @@ public class Webhook(
             // keeping registration fast and replay as a separate concern.
             if (options.Value.Observers.ReplayOnDefinitionChange)
             {
-                this.ScheduleInSeparateTurn(() => ReplayForAllNamespaces(key, namespaceNames));
+                this.ScheduleInSeparateTurnWithLease(() => ReplayForAllNamespaces(key, namespaceNames), TimeSpan.Zero, DelayDeactivation);
             }
             else
             {
                 await AddReplayRecommendationForAllNamespaces(key, namespaceNames, definition);
             }
         }
+
+        _definitionBeforeUnfinishedChange = null;
     }
 
     /// <inheritdoc/>
@@ -83,7 +89,11 @@ public class Webhook(
     }
 
     /// <inheritdoc/>
-    public Task Remove() => ClearStateAsync();
+    public Task Remove()
+    {
+        _definitionBeforeUnfinishedChange = null;
+        return ClearStateAsync();
+    }
 
     async Task WriteDefinition(WebhookKey key, WebhookDefinition definition, WebhookDefinition previousDefinition, bool changeExpected)
     {
@@ -143,13 +153,19 @@ public class Webhook(
             {
                 logger.AutoReplayingWebhook(key.WebhookId, @namespace);
                 var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(key.WebhookId, key.EventStore, @namespace, State.EventSequenceId));
-                await observer.Replay();
+                if (await observer.Replay() != JobId.NotSet)
+                {
+                    continue;
+                }
+
+                logger.AutomaticReplayNotStarted(key.WebhookId, @namespace);
             }
             catch (Exception exception)
             {
                 logger.AutomaticReplayFailed(key.WebhookId, @namespace, exception);
-                await RecommendReplayAfterFailure(key, @namespace);
             }
+
+            await RecommendReplayAfterFailure(key, @namespace);
         }
     }
 

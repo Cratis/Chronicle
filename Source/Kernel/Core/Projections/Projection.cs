@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
@@ -58,12 +59,19 @@ public class Projection(
     /// </summary>
     const int MaxReplayAttempts = 20;
 
+    /// <summary>
+    /// How many times the grain tries to write the replay recommendation after an automatic replay failed.
+    /// </summary>
+    const int MaxRecommendationAttempts = 3;
+
     static readonly TimeSpan _initialReplayBackoff = TimeSpan.FromMilliseconds(250);
     static readonly TimeSpan _maxReplayBackoff = TimeSpan.FromSeconds(5);
 
     readonly ObserverManager<INotifyProjectionDefinitionsChanged> _definitionObservers = new(TimeSpan.FromDays(365 * 4), logger);
     readonly Dictionary<EventStoreNamespaceName, EngineProjection> _projectionsByNamespace = new();
     string _identifierPropertyName = "id";
+    ProjectionDefinition? _definitionBeforeUnfinishedChange;
+    ProjectionDefinition? _committedDefinitionWhileSaving;
 
     /// <inheritdoc/>
     public async Task SetDefinition(ProjectionDefinition definition)
@@ -77,7 +85,9 @@ public class Projection(
         ProjectionGenerationDeliveryValidation.Validate(definition);
         var key = ProjectionKey.Parse(this.GetPrimaryKeyString());
         logger.SettingDefinition(key.ProjectionId);
-        var previousDefinition = State;
+
+        // The definition whose effects last ran. A change that was written but not finished keeps it, so a retry still applies the effects.
+        var previousDefinition = _definitionBeforeUnfinishedChange ??= State;
 
         // A stale manager or another silo may still hold a legacy snapshot after this grain upgraded.
         // Never let its unknown defaults replace rules already supplied by a lossless registration.
@@ -106,15 +116,18 @@ public class Projection(
 
             await EvolveForAllNamespaces(key, namespaceNames, previousDefinition, definition);
         }
+
+        _definitionBeforeUnfinishedChange = null;
     }
 
     /// <inheritdoc/>
-    public Task<ProjectionDefinition> GetDefinition() => Task.FromResult(State);
+    public Task<ProjectionDefinition> GetDefinition() => Task.FromResult(_committedDefinitionWhileSaving ?? State);
 
     /// <inheritdoc/>
     public async Task Remove()
     {
         _projectionsByNamespace.Clear();
+        _definitionBeforeUnfinishedChange = null;
         await ClearStateAsync();
         DeactivateOnIdle();
     }
@@ -683,7 +696,7 @@ public class Projection(
                     logger.ProjectionEvolutionNeedsNoAction(key.ProjectionId, @namespace);
                     break;
                 case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global && initializationProgress == GenerationInitializationProgress.NotStarted:
-                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, 0));
+                    this.ScheduleInSeparateTurnWithLease(() => ReplayProjectionWhenSubscribed(key, @namespace, 0), TimeSpan.Zero, DelayDeactivation);
                     break;
                 case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global:
                     await AddReplayRecommendation(key, @namespace, currentDefinition, GenerationInitializationReplayNotSupported.StartRefusedReason);
@@ -717,7 +730,7 @@ public class Projection(
             if (attempt < MaxReplayAttempts)
             {
                 var delay = TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
-                this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, attempt + 1), delay);
+                this.ScheduleInSeparateTurnWithLease(() => ReplayProjectionWhenSubscribed(key, @namespace, attempt + 1), delay, DelayDeactivation);
                 return;
             }
 
@@ -729,18 +742,46 @@ public class Projection(
         logger.AutoReplayingProjection(key.ProjectionId, @namespace);
         try
         {
-            await observer.Replay();
+            if (await observer.Replay() != JobId.NotSet)
+            {
+                return;
+            }
+
+            logger.AutomaticReplayNotStarted(key.ProjectionId, @namespace);
         }
         catch (Exception exception)
         {
-            await RecommendReplayAfterFailure(key, @namespace, exception);
+            logger.AutomaticReplayFailed(key.ProjectionId, @namespace, exception);
         }
+
+        await RecommendReplayAfterFailure(key, @namespace);
     }
 
     async Task RecommendReplayAfterFailure(ProjectionKey key, EventStoreNamespaceName @namespace, Exception exception)
     {
         logger.AutomaticReplayFailed(key.ProjectionId, @namespace, exception);
-        await AddReplayRecommendationAfterSubscriptionTimeout(key, @namespace, State);
+        await RecommendReplayAfterFailure(key, @namespace);
+    }
+
+    async Task RecommendReplayAfterFailure(ProjectionKey key, EventStoreNamespaceName @namespace)
+    {
+        // The timer turn must complete: a recommendation that cannot be written is logged, never thrown into the timer.
+        for (var attempt = 1; attempt <= MaxRecommendationAttempts; attempt++)
+        {
+            try
+            {
+                await AddReplayRecommendationAfterSubscriptionTimeout(key, @namespace, State);
+                return;
+            }
+            catch (Exception) when (attempt < MaxRecommendationAttempts)
+            {
+                await Task.Delay(_initialReplayBackoff * attempt);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+        }
     }
 
     async Task<bool> ObserverIsSubscribedWithCurrentEventTypes(IObserver observer, EventStoreNamespaceName @namespace)
@@ -776,6 +817,8 @@ public class Projection(
 
     async Task WriteDefinition(ProjectionKey key, ProjectionDefinition definition, ProjectionDefinition previousDefinition, bool changeExpected)
     {
+        // Readers that interleave with the save must see the committed definition, never the candidate being written.
+        _committedDefinitionWhileSaving = previousDefinition;
         State = definition;
         try
         {
@@ -783,13 +826,23 @@ public class Projection(
         }
         catch (Exception exception)
         {
-            if (await ReloadAfterFailedWrite(previousDefinition) && changeExpected && await HasCommitted(key, definition))
+            var reloaded = await ReloadAfterFailedWrite(previousDefinition);
+            if (reloaded && changeExpected && await HasCommitted(key, definition))
             {
                 logger.DefinitionCommittedDespiteWriteFailure(key.ProjectionId, exception);
                 return; // continue SetDefinition as a successful write
             }
 
+            if (reloaded && !ProjectionDefinitionEquality.AreIdentical(State, previousDefinition))
+            {
+                _projectionsByNamespace.Clear();
+            }
+
             throw;
+        }
+        finally
+        {
+            _committedDefinitionWhileSaving = null;
         }
     }
 
@@ -799,9 +852,7 @@ public class Projection(
         try
         {
             // The save may have committed before reporting failure. Reload before the next comparison.
-            // Engines are rebuilt lazily from the reloaded state, so clearing the cache is cheap.
             await ReadStateAsync();
-            _projectionsByNamespace.Clear();
             return true;
         }
         catch (Exception)
@@ -815,12 +866,15 @@ public class Projection(
 
     async Task<bool> HasCommitted(ProjectionKey key, ProjectionDefinition candidate)
     {
-        // The reload makes a retry look unchanged, so a candidate that matches it committed and must be finished now.
+        // The reload makes a retry look unchanged, so a candidate that matches the stored row committed and must be
+        // finished now. Only a positive read of that row proves it: a missing row leaves the in-memory previous definition.
         try
         {
-            return ProjectionDefinitionEquality.AreIdentical(State, candidate) ||
-                (State.HasLegacyStorageFields == candidate.HasLegacyStorageFields &&
-                 await projectionDefinitionComparer.Compare(key, State, candidate) == ProjectionDefinitionCompareResult.Same);
+            var stored = await storage.GetEventStore(key.EventStore).Projections.FindOrDefault(key.ProjectionId);
+            return stored is not null &&
+                (ProjectionDefinitionEquality.AreIdentical(stored, candidate) ||
+                (stored.HasLegacyStorageFields == candidate.HasLegacyStorageFields &&
+                 await projectionDefinitionComparer.Compare(key, stored, candidate) == ProjectionDefinitionCompareResult.Same));
         }
         catch (Exception)
         {
