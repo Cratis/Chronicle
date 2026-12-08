@@ -122,9 +122,14 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
         var mutated = (await eventTypesStorage.Register(conditional.Remaining)).Concat(conditional.Mutated).Distinct().ToArray();
         LogAddedProtectionMetadata(registrationsWithSchemas, stored);
 
+        // Read the registered definitions once. Each invalidation below makes the next registry read reload every event
+        // type, so reading them one at a time reloaded the whole registry once per changed type.
+        var registered = mutated.Length == 0
+            ? new Dictionary<EventTypeId, EventTypeDefinition>()
+            : (await eventTypesStorage.GetAllDefinitions()).ToDictionary(_ => _.Id);
         foreach (var eventTypeId in mutated)
         {
-            var definition = await eventTypesStorage.GetDefinition(eventTypeId);
+            var definition = registered.TryGetValue(eventTypeId, out var known) ? known : await eventTypesStorage.GetDefinition(eventTypeId);
             await eventTypesStorage.RecordMigrationsVersion(eventTypeId, EventTypeMigrationsVersion.For(definition.Migrations), definition.Migrations);
             await eventTypesCacheClient.Invalidate(eventStore, eventTypeId);
         }
