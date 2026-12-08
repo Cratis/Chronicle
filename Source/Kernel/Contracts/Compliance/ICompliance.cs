@@ -19,6 +19,15 @@ public interface ICompliance
     Task<ReleaseResponse> Release(ReleaseRequest request, CallContext context = default);
 
     /// <summary>
+    /// Release (decrypt) PII-annotated properties in many JSON payloads that share one schema.
+    /// </summary>
+    /// <param name="request">The <see cref="ReleaseManyRequest"/>.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>A <see cref="ReleaseManyResponse"/> with one result per item in request order.</returns>
+    [Operation]
+    Task<ReleaseManyResponse> ReleaseMany(ReleaseManyRequest request, CallContext context = default);
+
+    /// <summary>
     /// Delete (crypto-shred) the encryption key for the given identifier, making all PII encrypted under it unreadable.
     /// </summary>
     /// <param name="request">The <see cref="DeleteEncryptionKeyRequest"/>.</param>

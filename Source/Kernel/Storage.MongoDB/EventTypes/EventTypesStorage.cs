@@ -135,29 +135,8 @@ public partial class EventTypesStorage(
     }
 
     /// <inheritdoc/>
-    public async Task<bool> Register(EventTypeDefinition definition)
-    {
-        logger.Registering(definition.Id, EventTypeGeneration.First, eventStore);
-
-        // The full definition carries no visibility, so what is already stored is kept.
-        using var existingCursor = await GetCollection().FindAsync(_ => _.Id == definition.Id).ConfigureAwait(false);
-        var existingDocument = await existingCursor.FirstOrDefaultAsync().ConfigureAwait(false);
-        var mongoEventType = Merge(existingDocument, definition.ToMongoDB(
-            visibility: existingDocument?.Visibility ?? EventTypeVisibility.Unspecified,
-            origin: existingDocument?.Origin ?? string.Empty));
-        if (!Changes(existingDocument, mongoEventType))
-        {
-            return false;
-        }
-
-        // Target only the current definition; immutable versions may have been recorded since the read.
-        var result = await GetCollection().UpdateOneAsync(
-            _ => _.Id == definition.Id,
-            BuildUpdate(existingDocument, mongoEventType),
-            new UpdateOptions { IsUpsert = true }).ConfigureAwait(false);
-
-        return result.ModifiedCount > 0 || result.UpsertedId is not null;
-    }
+    public async Task<bool> Register(EventTypeDefinition definition) =>
+        (await Register([new EventTypeToRegister(definition, EventTypeSource.Code)]).ConfigureAwait(false)).Any();
 
     /// <inheritdoc/>
     /// <remarks>

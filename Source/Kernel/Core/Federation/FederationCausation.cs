@@ -71,4 +71,16 @@ public static class FederationCausation
 
         return null;
     }
+
+    /// <summary>
+    /// Read the resume point from the federation causation for the binding's logical source.
+    /// </summary>
+    /// <param name="causation">The causation chain of the event.</param>
+    /// <param name="logicalSource">The logical source of the binding.</param>
+    /// <returns>The resume point, or null when the event has no matching federation causation.</returns>
+    public static FederationResumePoint? Read(IEnumerable<Causation> causation, string logicalSource) =>
+        Read(causation.Where(entry =>
+            entry.Type.Name == Type &&
+            entry.Properties.TryGetValue(LogicalSource, out var source) &&
+            string.Equals(source, logicalSource, StringComparison.Ordinal)));
 }

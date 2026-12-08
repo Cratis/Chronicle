@@ -8,5 +8,5 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.EventTypes.for_EventTypesStor
 
 public class when_registering_unchanged_metadata_through_a_batch : when_registering_unchanged_metadata
 {
-    protected override async Task<bool> RegisterUnchanged() => (await ((IEventTypesStorage)_storage).Register([new(_chain with { Generations = [_chain.Generations.First()], Migrations = [] }, EventTypeSource.Unknown)])).Any();
+    protected override async Task<bool> RegisterUnchanged() => (await ((IEventTypesStorage)_storage).Register([new(_chain with { Generations = [_chain.Generations.First()], Migrations = [] }, EventTypeSource.Code)])).Any();
 }

@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.EventTypes.for_EventTypesStor
 
 public class when_changing_only_the_owner : when_changing_only_metadata
 {
-    protected override Task<bool> RegisterMetadata() => _storage.Register(new(_chain.Id, 1), _chain.Generations.First().Schema, owner: EventTypeOwner.Server, source: EventTypeSource.Unknown);
+    protected override Task<bool> RegisterMetadata() => _storage.Register(new(_chain.Id, 1), _chain.Generations.First().Schema, owner: EventTypeOwner.Server, source: EventTypeSource.Code);
 
     [Fact] void should_store_the_owner() => _after.Owner.ShouldEqual(EventTypeOwner.Server);
 }

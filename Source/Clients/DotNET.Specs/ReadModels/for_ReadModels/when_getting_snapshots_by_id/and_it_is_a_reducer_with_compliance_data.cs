@@ -6,6 +6,7 @@ using Cratis.Chronicle.Contracts.ReadModelExplorer;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Reducers;
 using Cratis.Chronicle.Schemas;
+using Grpc.Core;
 
 namespace Cratis.Chronicle.ReadModels.for_ReadModels.when_getting_snapshots_by_id;
 
@@ -48,6 +49,8 @@ public class and_it_is_a_reducer_with_compliance_data : given.all_dependencies
 
         _compliance = Substitute.For<ICompliance>();
         _services.Compliance.Returns(_compliance);
+        _compliance.ReleaseMany(Arg.Any<ReleaseManyRequest>())
+            .Returns(Task.FromException<ReleaseManyResponse>(new RpcException(new Status(StatusCode.Unimplemented, string.Empty))));
         _compliance.Release(Arg.Any<ReleaseRequest>()).Returns(new ReleaseResponse
         {
             Payload = """{"Id":"test-id","Name":"Released Name"}"""

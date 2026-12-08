@@ -10,7 +10,7 @@ public class after_the_webhook_leaves : given.a_client_reducer_subscription_wait
     async Task Establish()
     {
         _stateStorage.State = _storedDefinition with { EventTypes = null! };
-        _definitionComparer.Compare(default!, default!, default!).ReturnsForAnyArgs(ReducerDefinitionCompareResult.New);
+        _definitionComparer.Compare(default, default!).ReturnsForAnyArgs(ReducerDefinitionCompareResult.New);
         await _subscription.SetDefinitionAndSubscribe(_connectionDefinition);
         _observer.ClearReceivedCalls();
         _observer.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
@@ -20,7 +20,7 @@ public class after_the_webhook_leaves : given.a_client_reducer_subscription_wait
 
     [Fact] void should_save_the_first_definition() => _stateStorage.State.ShouldEqual(_connectionDefinition);
     [Fact] Task should_persist_the_registration() => _stateStorage.Received(1).WriteStateAsync();
-    [Fact] Task should_register_the_definition() => _definitionComparer.Received(1).Compare(Arg.Any<ReducerKey>(), Arg.Any<ReducerDefinition>(), _connectionDefinition);
+    [Fact] void should_register_the_definition() => _definitionComparer.Received(1).Compare(Arg.Any<ReducerDefinition?>(), _connectionDefinition);
     [Fact] Task should_subscribe_the_client() => WasSubscribed(_connectionDefinition);
     [Fact] Task should_not_only_restore_the_subscription() => WasRestored(0);
 }

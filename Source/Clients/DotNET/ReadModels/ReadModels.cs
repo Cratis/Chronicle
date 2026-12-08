@@ -448,13 +448,9 @@ public partial class ReadModels(
 
     async Task<IEnumerable<ReadModelSnapshot<TReadModel>>> ReleaseSnapshotInstances<TReadModel>(IEnumerable<ReadModelSnapshot<TReadModel>> snapshots)
     {
-        var released = new List<ReadModelSnapshot<TReadModel>>();
-        foreach (var snapshot in snapshots)
-        {
-            released.Add(snapshot with { Instance = await Release(snapshot.Instance) });
-        }
-
-        return released;
+        var original = snapshots.ToArray();
+        var released = await _releaser.Release(original.Select(snapshot => snapshot.Instance));
+        return original.Zip(released, (snapshot, instance) => snapshot with { Instance = instance }).ToArray();
     }
 
     /// <summary>

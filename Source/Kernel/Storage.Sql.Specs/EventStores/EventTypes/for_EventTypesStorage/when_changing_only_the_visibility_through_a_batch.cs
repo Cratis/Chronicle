@@ -7,5 +7,5 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.EventTypes.for_EventTypesStor
 
 public class when_changing_only_the_visibility_through_a_batch : when_changing_only_the_visibility
 {
-    protected override Task<bool> RegisterMetadata() => RegisterMetadataBatch(new(_chain, EventTypeSource.Unknown, EventTypeVisibility.Private));
+    protected override Task<bool> RegisterMetadata() => RegisterMetadataBatch(new(_chain, EventTypeSource.Code, EventTypeVisibility.Private));
 }

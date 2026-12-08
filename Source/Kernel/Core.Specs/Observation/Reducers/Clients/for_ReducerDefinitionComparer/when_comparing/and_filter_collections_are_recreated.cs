@@ -5,7 +5,7 @@ namespace Cratis.Chronicle.Observation.Reducers.Clients.for_ReducerDefinitionCom
 
 public class and_filter_collections_are_recreated : given.two_definitions
 {
-    async Task Because() => _result = await _comparer.Compare(_key, _previous, _current);
+    void Because() => _result = _comparer.Compare(_previous, _current);
 
     [Fact] void should_recognize_the_same_definition() => _result.ShouldEqual(ReducerDefinitionCompareResult.Same);
 }
