@@ -44,12 +44,16 @@ public class AuthenticationClientInterceptor(ITokenProvider tokenProvider, ILogg
         ClientInterceptorContext<TRequest, TResponse> context,
         AsyncUnaryCallContinuation<TRequest, TResponse> continuation)
     {
+        if (context.Options.CancellationToken.IsCancellationRequested)
+        {
+            return DeferredUnaryCall<TResponse>.Failed(new Status(StatusCode.Cancelled, string.Empty));
+        }
+
         var authorizedContext = context;
         CancellationTokenSource? providerCancellation = null;
         DeferredUnaryCall<TResponse>? deferred = null;
         try
         {
-            context.Options.CancellationToken.ThrowIfCancellationRequested();
             providerCancellation = new CancellationTokenSource();
             var token = tokenProvider.GetAccessToken(providerCancellation.Token);
             if (!token.IsCompleted)

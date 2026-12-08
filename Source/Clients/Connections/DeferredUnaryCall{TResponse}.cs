@@ -21,8 +21,6 @@ sealed class DeferredUnaryCall<TResponse> : IDisposable
     /// </summary>
     internal CancellationToken DisposalToken => _disposal.Token;
 
-    AsyncUnaryCall<TResponse> Call => Volatile.Read(ref _call) ?? throw new InvalidOperationException("The call has not started.");
-
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -43,6 +41,23 @@ sealed class DeferredUnaryCall<TResponse> : IDisposable
     }
 
     /// <summary>
+    /// Creates an already failed call without starting an RPC.
+    /// </summary>
+    /// <param name="status">The status explaining why the call failed.</param>
+    /// <returns>The failed unary call.</returns>
+    internal static AsyncUnaryCall<TResponse> Failed(Status status)
+    {
+        var error = new RpcException(status);
+        return new AsyncUnaryCall<TResponse>(
+            Task.FromException<TResponse>(error),
+            static state => Task.FromException<Metadata>((RpcException)state),
+            static state => ((RpcException)state).Status,
+            static _ => new Metadata(),
+            static _ => { },
+            error);
+    }
+
+    /// <summary>
     /// Exposes the pending call through the gRPC unary call API.
     /// </summary>
     /// <param name="authorization">The authorization that must complete before starting the call.</param>
@@ -55,11 +70,27 @@ sealed class DeferredUnaryCall<TResponse> : IDisposable
         return new AsyncUnaryCall<TResponse>(
             AwaitResponse(),
             static state => ((DeferredUnaryCall<TResponse>)state).AwaitHeaders(),
-            static state => ((DeferredUnaryCall<TResponse>)state).Call.GetStatus(),
-            static state => ((DeferredUnaryCall<TResponse>)state).Call.GetTrailers(),
+            static state => ((DeferredUnaryCall<TResponse>)state).GetStatus(),
+            static state => ((DeferredUnaryCall<TResponse>)state).GetTrailers(),
             static state => ((DeferredUnaryCall<TResponse>)state).Dispose(),
             this);
     }
+
+    Status GetStatus() => Volatile.Read(ref _call)?.GetStatus() ?? GetPreStartFailure().Status;
+
+    Metadata GetTrailers()
+    {
+        if (Volatile.Read(ref _call) is { } call)
+        {
+            return call.GetTrailers();
+        }
+
+        _ = GetPreStartFailure();
+        return new Metadata();
+    }
+
+    RpcException GetPreStartFailure() =>
+        _started.Exception?.InnerException as RpcException ?? throw new InvalidOperationException("The call has not started.");
 
     async Task<AsyncUnaryCall<TResponse>> StartWhenAuthorized<TAuthorization>(Task<TAuthorization> authorization, Func<TAuthorization, AsyncUnaryCall<TResponse>> start)
     {
