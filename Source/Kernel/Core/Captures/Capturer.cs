@@ -157,29 +157,68 @@ public class Capturer(
             var reader = sourceReaders.FirstOrDefault(reader => reader.Type == definition.Source.Type)
                 ?? throw new UnsupportedCaptureCapability($"'{definition.Source.Type}' sources are not supported by the capturing engine yet");
 
-            var items = await reader.Read(_eventStoreName, definition.Source);
-            var current = KeyItems(items, definition.KeyProperty);
-
-            var observation = await Captures.GetObservation(_captureId);
-            var previous = observation.Items.ToDictionary(
+            var baseline = await Captures.GetObservation(_captureId);
+            var (cycle, target, replaying) = await ResolveCycle(reader, definition, baseline, capture.Declaration);
+            var previous = baseline.Items.ToDictionary(
                 item => item.Key,
                 item => JsonNode.Parse(item.Content)!.AsObject());
-
-            var changes = changeDetector.Detect(previous, current);
-            var events = await BuildEvents(definition, capture, changes);
+            var changes = changeDetector.Detect(previous, target);
+            var events = await BuildEvents(definition, capture, changes, cycle);
 
             if (events.Count > 0)
             {
-                await Append(capture, events);
+                if (!replaying)
+                {
+                    var pending = CapturePendingCycle.Create(baseline, cycle, capture.Declaration, target);
+                    await Captures.SaveObservation(pending);
+                }
+
+                if (!await Append(capture, events))
+                {
+                    return;
+                }
             }
 
-            await Captures.SaveObservation(new CaptureObservation(
-                _captureId,
-                current.Select(kvp => new CaptureObservedItem(kvp.Key, kvp.Value.ToJsonString())).ToList()));
+            await CommitCycle(target, replaying || events.Count > 0);
         }
         catch (Exception exception)
         {
             logger.CaptureCycleFailed(exception, _capture?.Name ?? CaptureName.NotSet, _captureId);
+        }
+    }
+
+    async Task<(Guid Cycle, Dictionary<string, JsonObject> Target, bool Replaying)> ResolveCycle(
+        ICaptureSourceReader reader,
+        CaptureDefinition definition,
+        CaptureObservation baseline,
+        CaptureDeclaration declaration)
+    {
+        var pendingId = CapturePendingCycle.IdFor(_captureId);
+        var pending = await Captures.GetObservation(pendingId);
+        if (CapturePendingCycle.TryRead(pending, baseline, declaration) is { } replay)
+        {
+            logger.ReplayingPendingCaptureCycle(_captureId, replay.Cycle);
+            return (replay.Cycle, replay.Target, true);
+        }
+
+        if (pending.Items.Count > 0)
+        {
+            await Captures.SaveObservation(CaptureObservation.Empty(pendingId));
+        }
+
+        var items = await reader.Read(_eventStoreName, definition.Source);
+        return (Guid.NewGuid(), KeyItems(items, definition.KeyProperty), false);
+    }
+
+    async Task CommitCycle(IReadOnlyDictionary<string, JsonObject> target, bool clearPending)
+    {
+        await Captures.SaveObservation(new CaptureObservation(
+            _captureId,
+            target.Select(kvp => new CaptureObservedItem(kvp.Key, kvp.Value.ToJsonString())).ToList()));
+
+        if (clearPending)
+        {
+            await Captures.SaveObservation(CaptureObservation.Empty(CapturePendingCycle.IdFor(_captureId)));
         }
     }
 
@@ -201,14 +240,14 @@ public class Capturer(
         return keyed;
     }
 
-    async Task<List<EventToAppend>> BuildEvents(CaptureDefinition definition, Capture capture, IEnumerable<CaptureChange> changes)
+    async Task<List<(EventToAppend Event, IdempotencyKey Key)>> BuildEvents(CaptureDefinition definition, Capture capture, IEnumerable<CaptureChange> changes, Guid cycle)
     {
-        var events = new List<EventToAppend>();
+        var events = new List<(EventToAppend Event, IdempotencyKey Key)>();
         var tags = CaptureTags.For(capture.Name).ToArray();
 
         foreach (var change in changes)
         {
-            foreach (var append in definition.Appends.Where(append => whenClauseEvaluator.Matches(append.When, change)))
+            foreach (var (append, index) in definition.Appends.Select((append, index) => (append, index)).Where(clause => whenClauseEvaluator.Matches(clause.append.When, change)))
             {
                 var eventType = await ResolveEventType(append.EventType);
                 if (eventType is null)
@@ -216,14 +255,15 @@ public class Capturer(
                     continue;
                 }
 
-                events.Add(new EventToAppend(
+                events.Add((new EventToAppend(
                     EventSourceType.Default,
                     change.Key,
                     EventStreamType.All,
                     EventStreamId.Default,
                     eventType,
                     tags,
-                    contentMapper.Map(append, change)));
+                    contentMapper.Map(append, change)),
+                    CapturePendingCycle.KeyFor(_captureId, cycle, index, change.Key)));
             }
         }
 
@@ -244,13 +284,14 @@ public class Capturer(
         return schema.Type;
     }
 
-    async Task Append(Capture capture, List<EventToAppend> events)
+    async Task<bool> Append(Capture capture, List<(EventToAppend Event, IdempotencyKey Key)> events)
     {
         var eventSequence = GrainFactory.GetGrain<IEventSequence>(
             new EventSequenceKey(EventSequenceId.Log, _eventStoreName, EventStoreNamespaceName.Default));
 
-        var result = await eventSequence.AppendMany(
-            events,
+        var result = await eventSequence.AppendManyWithIdempotencyKeys(
+            events.Select(item => item.Event).ToArray(),
+            events.Select(item => (IdempotencyKey?)item.Key).ToArray(),
             CorrelationId.New(),
             [CaptureCausation.For(capture)],
             Identity.System,
@@ -258,10 +299,12 @@ public class Capturer(
 
         if (!result.IsSuccess)
         {
-            logger.AppendingCapturedEventsFailed(
-                capture.Name,
-                _captureId,
-                string.Join(", ", result.Errors.Select(error => error.ToString())));
+            var reasons = result.Result.Errors.Select(error => error.ToString())
+                .Concat(result.Result.ConstraintViolations.Select(violation => $"constraint violation: {violation.Message}"))
+                .Concat(result.Result.ConcurrencyViolations.Select(_ => "concurrency violation"));
+            logger.AppendingCapturedEventsFailed(capture.Name, _captureId, string.Join(", ", reasons));
         }
+
+        return result.IsSuccess;
     }
 }

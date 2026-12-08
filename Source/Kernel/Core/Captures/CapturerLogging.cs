@@ -20,6 +20,9 @@ internal static partial class CapturerLogging
     [LoggerMessage(LogLevel.Error, "The declaration of capture '{Name}' ({CaptureId}) is invalid: {Errors}")]
     internal static partial void CaptureDeclarationInvalid(this ILogger<Capturer> logger, CaptureName name, CaptureId captureId, string errors);
 
+    [LoggerMessage(LogLevel.Debug, "Replaying pending capture cycle {Cycle} for capture {CaptureId}")]
+    internal static partial void ReplayingPendingCaptureCycle(this ILogger<Capturer> logger, CaptureId captureId, Guid cycle);
+
     [LoggerMessage(LogLevel.Error, "Capture cycle for '{Name}' ({CaptureId}) failed")]
     internal static partial void CaptureCycleFailed(this ILogger<Capturer> logger, Exception exception, CaptureName name, CaptureId captureId);
 
