@@ -74,6 +74,7 @@ The example shows the defaults of a production build. The `-development` image s
 | dormantAfter | number | 900 | Seconds a subscribed client reactor, client reducer or projection with nothing to do stays in memory before it is released. `0` keeps every subscribed observer in memory. Applies only while `durableSubscriptions` is `Release` and every silo of the cluster supports it. See [Releasing dormant observers](#releasing-dormant-observers) |
 | dormantKinds | array | empty (client reactors, client reducers, projections, collapsing projections, event store subscriptions and pattern capture) | The kinds of observer that are released when dormant. When set, only the listed kinds (`ClientReactor`, `ClientReducer`, `Projection`, `CollapsingProjection`, `EventStoreSubscription`, `PatternCapture`) are released and the others stay in memory. Kernel reactors and webhooks are never released. Applies only while `dormantAfter` is above `0`. |
 | dormantSafetyNet | number | 900 | Most seconds that pass before the safety net of an appended events queue looks at the observers it holds no live subscription for and wakes those that have an event waiting, which bounds how long a lost wake-up can delay delivery. Each queue's interval is jittered between 60% and 90% of this value. Values below `1` use the default |
+| stuckBehindAfter | timespan | `00:30:00` | How long a stored cursor must stay unchanged with events waiting for its observer before the queue reports it as stuck behind. Zero or negative disables reporting. See [Observers that stop advancing](#observers-that-stop-advancing). |
 | dormantSafetyNetFullWake | number | 3600 | Most seconds between two wake-ups of an observer that stays without a live subscription after it was woken, such as one whose client is gone. The first repeat waits a minute and each one after it waits twice as long, up to this value. Values below `1` use the default |
 | maxConcurrentWakes | number | 0 (automatic) | How many dormant observers one silo wakes at the same time. `0` or less selects two per processor, at least 4 and at most 16. The others wait for a place |
 | maxConcurrentCatchUpJobs | number | 16 | How many catch-up jobs run at the same time in one event store namespace. Past it, an observer that needs a catch-up job stays behind and tries again after a few seconds. `0` or less lifts the limit. See [Catch-up when clients return](#catch-up-when-clients-return) |
@@ -175,6 +176,14 @@ When a client application drops and returns, every observer it owns needs a catc
 
 Both are counted in `cratis.chronicle.observer.catch_up_deferrals`, by `cratis.chronicle.observer.catch_up_deferral_reason`: `no_client` or `capacity`. A persistently high `capacity` count means the limit is lower than your reconnect bursts need; `no_client` is expected while a client application is down.
 
+### Observers that stop advancing
+
+The appended-events queue warns when an observer's stored cursor has not moved for `Observers:StuckBehindAfter` (30 minutes by default) and an event of a type it observes is waiting at or past that cursor. This includes observers with no durable subscription, but excludes retired, quarantined and replaying observers and those with failed partitions. A queue that is deactivated loses its progress history and starts measuring again when it returns. Once the queue first samples an unchanged cursor, it checks for waiting events on the first safety-net pass at or after the threshold. With default scheduling, passes are spaced 9 to 13.5 minutes apart, rounded up to the next timer tick.
+
+This check only reports: it does not wake observers, restart jobs or change delivery. Each warning shows the observer's cursor, how long it has stayed there, and the subscription, wake and job context to start investigating. The queue reports at most 20 observers per pass and summarizes any additional warnings it suppressed. An observer can be reported again no sooner than the threshold. Set `Observers:StuckBehindAfter` to zero or a negative value to turn off both the warnings and the counter.
+
+While enabled, each active queue calls `GetAll` on namespace observer state storage at most once per `StuckBehindAfter`, then filters the result to the observers it serves in its event sequence. It uses the same per-type tail reads as the dormant safety net and shares overlapping reads within a pass.
+
 ### Metrics to watch
 
 | Metric | Reports |
@@ -184,6 +193,7 @@ Both are counted in `cratis.chronicle.observer.catch_up_deferrals`, by `cratis.c
 | `cratis.chronicle.observer.dormant_releases` | Observers released while dormant |
 | `cratis.chronicle.observer.dormant_wakes` | Dormant observers woken, by `cratis.chronicle.observer.wake_cause`: `event` or `safety_net` |
 | `cratis.chronicle.observer.dormant_safety_net_checks` | Dormant observers the safety net looked at, by `cratis.chronicle.observer.safety_net_outcome`: `up_to_date` (nothing waiting, not activated), `behind` (an event is waiting, woken), `unverified` (the cursor or tail could not be read, woken) or `full_wake` (due for the unconditional wake, woken). Most checks should be `up_to_date` |
+| `cratis.chronicle.observer.stuck_behind` | Individual stuck-behind warnings by observer; does not count suppressed warnings |
 | `cratis.chronicle.observer.dormant_wakes_delayed` | Wakes that had to wait for a place under `maxConcurrentWakes`. Persistently high means the limit is too low for your bursts |
 | `cratis.chronicle.observer.catch_up_deferrals` | Catch-ups that did not start a job, by `cratis.chronicle.observer.catch_up_deferral_reason`: `no_client` (the client is not connected) or `capacity` (`maxConcurrentCatchUpJobs` jobs are already running) |
 | `cratis.chronicle.observer.dormant_resumes` | Woken observers by `cratis.chronicle.observer.resume_outcome`: `cursor` (read and delivered by the observer), `catch_up` (the gap was larger than `dormantResumeMaxEvents`) or `stale_record` (the record named a client that is gone) |

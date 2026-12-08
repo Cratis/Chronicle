@@ -117,6 +117,7 @@ internal static class LegacyTelemetryNames
         WellKnownMetricNames.ObserverResident,
         WellKnownMetricNames.ObserverLagDistance,
         WellKnownMetricNames.ObserverStalled,
+        WellKnownMetricNames.ObserverStuckBehind,
         WellKnownMetricNames.ObserverDormant,
         WellKnownMetricNames.JobRunning,
         WellKnownMetricNames.GrainCallsRunning,
