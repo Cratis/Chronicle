@@ -95,6 +95,19 @@ Timeout in seconds when establishing a connection to Chronicle Server.
 | Type | `int` |
 | Default | `5` |
 
+### DefaultCallDeadline
+
+The .NET client's deadline for unary gRPC calls that don't supply one. It doesn't apply to streams or to known long-running calls such as startup registration, observer completion waits, full-history reads, and encryption key deletion.
+
+| | |
+|---|---|
+| Type | `TimeSpan` |
+| Default | `00:01:00` |
+
+In `appsettings.json`, set `Cratis:Chronicle:DefaultCallDeadline` to a duration such as `"00:02:00"`. An explicit per-call deadline takes precedence, and `DateTime.MaxValue` means no deadline for that call. To disable the default in .NET options, set it to `Timeout.InfiniteTimeSpan`. Very large `AppendMany` batches may need a larger `DefaultCallDeadline` or may need the default disabled.
+
+An expired unary call throws `CallDeadlineExceeded`, an `RpcException` with status `DeadlineExceeded`. The outcome is unknown: the kernel may have committed a write before the reply arrived. The client does not automatically retry an expired unkeyed append. Read back to verify the outcome before retrying.
+
 ### AutoDiscoverAndRegister
 
 Controls whether Chronicle automatically discovers event types, projections, reactors, reducers, and other artifacts from loaded assemblies on startup.
