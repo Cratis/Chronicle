@@ -37,6 +37,7 @@ public class RecordSubjectsOnUniqueConstraintClaims(IStorage storage, IGrainFact
     {
         logger.StartingPatch();
 
+        var refusals = new List<ConstraintReindexRefusal>();
         var eventStores = await storage.GetEventStores();
         foreach (var eventStore in eventStores)
         {
@@ -70,13 +71,19 @@ public class RecordSubjectsOnUniqueConstraintClaims(IStorage storage, IGrainFact
                     }
 
                     logger.RebuildingConstraintIndexes(eventStore, namespaceName, eventSequenceId);
-                    var result = await jobsManager.Start<IReindexConstraints, ReindexConstraintsRequest>(new(eventSequenceId, changes));
+                    var result = await jobsManager.StartReindexUnlessCovered(new(eventSequenceId, changes));
                     if (result.TryGetError(out var error))
                     {
                         logger.FailedRebuildingConstraintIndexes(eventStore, namespaceName, eventSequenceId, error.ToString());
+                        refusals.Add(new(eventStore, namespaceName, eventSequenceId, error));
                     }
                 }
             }
+        }
+
+        if (refusals.Count > 0)
+        {
+            throw new ConstraintReindexNotAdmitted(refusals);
         }
 
         logger.PatchCompleted();

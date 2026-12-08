@@ -28,6 +28,7 @@ public class RebuildConstraintIndexes(IStorage storage, IGrainFactory grainFacto
     {
         logger.StartingPatch();
 
+        var refusals = new List<ConstraintReindexRefusal>();
         var eventStores = await storage.GetEventStores();
         foreach (var eventStore in eventStores)
         {
@@ -54,12 +55,18 @@ public class RebuildConstraintIndexes(IStorage storage, IGrainFactory grainFacto
                 logger.RebuildingConstraintIndexes(eventStore, namespaceName);
 
                 var jobsManager = grainFactory.GetJobsManager(eventStore, namespaceName);
-                var result = await jobsManager.Start<IReindexConstraints, ReindexConstraintsRequest>(new(EventSequenceId.Log, changes));
+                var result = await jobsManager.StartReindexUnlessCovered(new(EventSequenceId.Log, changes));
                 if (result.TryGetError(out var error))
                 {
                     logger.FailedRebuildingConstraintIndexes(eventStore, namespaceName, error.ToString());
+                    refusals.Add(new(eventStore, namespaceName, EventSequenceId.Log, error));
                 }
             }
+        }
+
+        if (refusals.Count > 0)
+        {
+            throw new ConstraintReindexNotAdmitted(refusals);
         }
 
         logger.PatchCompleted();
