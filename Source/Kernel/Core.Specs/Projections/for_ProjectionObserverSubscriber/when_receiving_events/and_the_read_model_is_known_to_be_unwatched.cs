@@ -25,7 +25,6 @@ public class and_the_read_model_is_known_to_be_unwatched : given.a_pinned_subscr
         _expandoObjectConverter.ToJsonObject(Arg.Any<ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject());
         _cachedPipeline.Handle(_event).Returns(new ProjectionEventContext("the-partition", _event, changeset, ProjectionOperationType.From, false));
         _watchGates.Open(WatchKey);
-        _time.Seconds += 31;
         _watchGates.Close(WatchKey);
     }
 
