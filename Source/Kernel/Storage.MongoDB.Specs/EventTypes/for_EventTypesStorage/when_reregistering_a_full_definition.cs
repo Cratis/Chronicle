@@ -11,11 +11,12 @@ namespace Cratis.Chronicle.Storage.MongoDB.EventTypes.for_EventTypesStorage;
 public class when_reregistering_a_full_definition(MongoDBFixture fixture) : given.a_populated_migration_chain(fixture)
 {
     [Theory]
-    [InlineData(EventTypeVisibility.Private, EventTypeVisibility.Private)]
-    [InlineData(EventTypeVisibility.Unspecified, EventTypeVisibility.Public)]
-    async Task should_store_caller_metadata_and_keep_visibility_if_unspecified(EventTypeVisibility requested, EventTypeVisibility expected)
+    [InlineData(EventTypeVisibility.Public, EventTypeVisibility.Private, EventTypeVisibility.Private)]
+    [InlineData(EventTypeVisibility.Private, EventTypeVisibility.Public, EventTypeVisibility.Public)]
+    [InlineData(EventTypeVisibility.Public, EventTypeVisibility.Unspecified, EventTypeVisibility.Public)]
+    async Task should_store_caller_metadata_and_keep_visibility_if_unspecified(EventTypeVisibility initial, EventTypeVisibility requested, EventTypeVisibility expected)
     {
-        await _storage.Register([new(_chain, EventTypeSource.Code, EventTypeVisibility.Public, "previous-store")]);
+        await _storage.Register([new(_chain, EventTypeSource.Code, initial, "previous-store")]);
         var replacement = _chain with { Owner = EventTypeOwner.Server, Tombstone = true };
 
         await _storage.Register([new(replacement, EventTypeSource.User, requested, "current-store")]);

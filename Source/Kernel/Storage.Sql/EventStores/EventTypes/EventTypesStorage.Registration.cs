@@ -64,19 +64,18 @@ public partial class EventTypesStorage
                 .SetProperty(_ => _.MigrationsJson, registration.MigrationsJson)) > 0;
     }
 
-    async Task<IEnumerable<EventTypeId>> RegisterBatchEntry(EventStoreDbContext context, EventTypeToRegister registration)
+    async Task<bool> RegisterDefinition(EventStoreDbContext context, EventTypeToRegister registration)
     {
-        var id = registration.Definition.Id;
-        var existing = await context.EventTypes.AsNoTracking().WhereExact(context, _ => _.Id, id).FirstOrDefaultAsync();
-        var candidate = PrepareBatchEntry(existing, registration);
+        var existing = await context.EventTypes.AsNoTracking().WhereExact(context, _ => _.Id, registration.Definition.Id).FirstOrDefaultAsync();
+        var candidate = PrepareRegistration(existing, registration);
         if (candidate is null)
         {
-            return [];
+            return false;
         }
 
         // Retry only the schemas this registration changed, not every generation in its definition.
         await SaveRegistration(context, existing, candidate, registration);
-        return [id];
+        return true;
     }
 
     async Task SaveRegistration(EventStoreDbContext context, EventType? observed, EventType registration, EventTypeToRegister? fullDefinition = null)

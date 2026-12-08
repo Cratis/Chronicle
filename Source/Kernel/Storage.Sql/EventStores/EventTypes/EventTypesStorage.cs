@@ -46,8 +46,11 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
     }
 
     /// <inheritdoc/>
-    public async Task<bool> Register(EventTypeDefinition definition) =>
-        (await Register([new EventTypeToRegister(definition, EventTypeSource.Code)])).Any();
+    public async Task<bool> Register(EventTypeDefinition definition)
+    {
+        await using var scope = await database.EventStore(eventStore);
+        return await RegisterDefinition(scope.DbContext, new(definition, EventTypeSource.Code));
+    }
 
     /// <inheritdoc/>
     public async Task<IEnumerable<EventTypeId>> Register(IEnumerable<EventTypeToRegister> eventTypes)
@@ -58,14 +61,9 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
             return [];
         }
 
+        var ids = registrations.Select(_ => _.Definition.Id).Distinct().ToList();
         await using var scope = await database.EventStore(eventStore);
         var context = scope.DbContext;
-        if (registrations.Count == 1)
-        {
-            return await RegisterBatchEntry(context, registrations[0]);
-        }
-
-        var ids = registrations.Select(_ => _.Definition.Id).Distinct().ToList();
         return await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             context.ChangeTracker.Clear();
@@ -209,7 +207,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
             var definition = registration.Definition;
             var id = definition.Id;
             var existing = stored.GetValueOrDefault(id);
-            var candidate = PrepareBatchEntry(existing, registration);
+            var candidate = PrepareRegistration(existing, registration);
             if (candidate is null)
             {
                 continue;
@@ -231,7 +229,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
         return changed;
     }
 
-    static EventType? PrepareBatchEntry(EventType? existing, EventTypeToRegister registration)
+    static EventType? PrepareRegistration(EventType? existing, EventTypeToRegister registration)
     {
         var definition = registration.Definition;
         var generations = definition.Generations.ToList();
