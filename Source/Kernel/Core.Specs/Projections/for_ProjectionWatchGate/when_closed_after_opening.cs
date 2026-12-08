@@ -6,11 +6,14 @@ namespace Cratis.Chronicle.Projections.for_ProjectionWatchGate;
 public class when_closed_after_opening : Specification
 {
     ProjectionWatchGate _gate;
+    SettableTimeProvider _time;
 
     void Establish()
     {
-        _gate = new(new SettableTimeProvider());
+        _time = new SettableTimeProvider();
+        _gate = new(_time);
         _gate.Open(TimeSpan.FromSeconds(90));
+        _time.Seconds += 31;
     }
 
     void Because() => _gate.Close();

@@ -15,8 +15,10 @@ namespace Cratis.Chronicle.Projections;
 public sealed class ProjectionWatchGate(TimeProvider timeProvider)
 {
     const long KnownClosedMarker = -1;
+    const double CloseGraceSeconds = 30;
     readonly TimeProvider _timeProvider = timeProvider;
     long _openUntil;
+    long _lastOpened;
 
     /// <summary>
     /// Gets a gate that is never open.
@@ -46,12 +48,19 @@ public sealed class ProjectionWatchGate(TimeProvider timeProvider)
         }
 
         var ticks = (long)(timeToLive.TotalSeconds * _timeProvider.TimestampFrequency);
-        Volatile.Write(ref _openUntil, _timeProvider.GetTimestamp() + ticks);
+        var now = _timeProvider.GetTimestamp();
+        Volatile.Write(ref _lastOpened, now);
+        Volatile.Write(ref _openUntil, now + ticks);
     }
 
     /// <summary>
     /// Closes the gate.
     /// </summary>
+    /// <remarks>
+    /// A close arriving shortly after an open is ambiguous: it may be a delayed close from a previous watching activation that was
+    /// replaced, and the watch state carries no ordering between activations. Such a close leaves the gate unknown rather than known
+    /// closed, so updates keep being notified until the next open renews the watch.
+    /// </remarks>
     public void Close()
     {
         if (this == Closed)
@@ -59,6 +68,8 @@ public sealed class ProjectionWatchGate(TimeProvider timeProvider)
             return;
         }
 
-        Volatile.Write(ref _openUntil, KnownClosedMarker);
+        var lastOpened = Volatile.Read(ref _lastOpened);
+        var closedSoonAfterOpen = lastOpened != 0 && _timeProvider.GetElapsedTime(lastOpened, _timeProvider.GetTimestamp()).TotalSeconds < CloseGraceSeconds;
+        Volatile.Write(ref _openUntil, closedSoonAfterOpen ? 0 : KnownClosedMarker);
     }
 }
