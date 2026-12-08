@@ -81,7 +81,14 @@ class OAuthTokenProvider(
 
         val fetch = CompletableFuture<String>()
         inFlight = fetch
-        requestToken().whenComplete { token, failure ->
+        val request = try {
+            requestToken()
+        } catch (failure: Throwable) {
+            // A client that throws an Error or returns no future must not leave every later caller waiting on this fetch.
+            inFlight = null
+            throw failure
+        }
+        request.whenComplete { token, failure ->
             val error = synchronized(lock) { recordFetch(token, failure?.let(::unwrapCompletion)) }
             if (error != null) fetch.completeExceptionally(error) else fetch.complete(token.value)
         }

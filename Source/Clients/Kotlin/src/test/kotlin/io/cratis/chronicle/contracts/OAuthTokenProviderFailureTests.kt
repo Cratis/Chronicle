@@ -60,6 +60,17 @@ class OAuthTokenProviderFailureTests {
         }
     }
 
+    private fun failsWithoutLeak(provider: OAuthTokenProvider) =
+        assertNoLeak(assertFailsWith<IllegalStateException> { provider.getAccessToken() })
+
+    private fun pollUntil(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!condition()) {
+            assertTrue(System.nanoTime() < deadline, "Condition not met within 10 seconds")
+            Thread.sleep(50)
+        }
+    }
+
     @Test
     fun `response echoing the request does not leak the body`() {
         val body = """{"error":"invalid_client","error_description":"$marker client_secret=$secret"}"""
@@ -148,16 +159,23 @@ class OAuthTokenProviderFailureTests {
                 assertEquals(1, requests.get())
 
                 release.countDown()
-                Thread.sleep(600)
+                // Calls inside the window fail without a request; once it ends, the next call fetches again.
+                // Taken before the call that starts the second fetch, so its window ends at least one full window later.
+                var secondFetchStarted = 0L
+                pollUntil {
+                    secondFetchStarted = System.nanoTime()
+                    failsWithoutLeak(provider)
+                    requests.get() == 2
+                }
                 assertNoLeak(assertFailsWith<IllegalStateException> { provider.getAccessToken() })
                 assertEquals(2, requests.get())
 
-                // The second failure's window is longer than the first.
-                Thread.sleep(600)
-                assertNoLeak(assertFailsWith<IllegalStateException> { provider.getAccessToken() })
-                assertEquals(2, requests.get())
-                Thread.sleep(500)
-                assertTrue(provider.getAccessToken() == "replacement")
+                // The second failure's window is longer than the first. Only a lower bound on the wait is asserted,
+                // so a slow runner cannot make this fail.
+                var token: String? = null
+                pollUntil { token = runCatching { provider.getAccessToken() }.getOrNull(); token != null }
+                assertEquals("replacement", token)
+                assertTrue(System.nanoTime() - secondFetchStarted >= TimeUnit.SECONDS.toNanos(1))
                 assertEquals(3, requests.get())
             } finally {
                 release.countDown()
