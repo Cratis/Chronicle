@@ -22,9 +22,12 @@ import Cratis.Chronicle.Contracts.Seeding.EventSeedingGrpcKt
 import Cratis.Chronicle.Contracts.Sequences.EventSequencesGrpcKt
 import io.grpc.CallOptions
 import io.grpc.Channel
+import io.grpc.ClientCall
 import io.grpc.ClientInterceptor
 import io.grpc.ClientInterceptors
 import io.grpc.ConnectivityState
+import io.grpc.ForwardingClientCall
+import io.grpc.ForwardingClientCallListener
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Metadata
@@ -182,34 +185,7 @@ class ChronicleConnection(options: ChronicleConnectionOptions = ChronicleConnect
             return null
         }
 
-        val authorizationKey = Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER)
-        val apiKeyKey = Metadata.Key.of("api-key", Metadata.ASCII_STRING_MARSHALLER)
-
-        return object : ClientInterceptor {
-            override fun <ReqT : Any?, RespT : Any?> interceptCall(
-                method: MethodDescriptor<ReqT, RespT>,
-                callOptions: CallOptions,
-                next: io.grpc.Channel,
-            ): io.grpc.ClientCall<ReqT, RespT> {
-                val delegate = next.newCall(method, callOptions)
-                return object : io.grpc.ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(delegate) {
-                    override fun start(responseListener: Listener<RespT>, headers: Metadata) {
-                        val token = try {
-                            authTokenProvider.getAccessToken()
-                        } catch (_: Exception) {
-                            null
-                        }
-
-                        when {
-                            !token.isNullOrBlank() -> headers.put(authorizationKey, "Bearer $token")
-                            !apiKey.isNullOrBlank() -> headers.put(apiKeyKey, apiKey)
-                        }
-
-                        super.start(responseListener, headers)
-                    }
-                }
-            }
-        }
+        return AuthenticationInterceptor(authTokenProvider, apiKey)
     }
 
     private fun createTokenProvider(options: ChronicleConnectionOptions): TokenProvider {
@@ -241,4 +217,56 @@ class ChronicleConnection(options: ChronicleConnectionOptions = ChronicleConnect
         }
         return URI("$scheme://$host:$port/connect/token")
     }
+}
+
+internal class AuthenticationInterceptor(
+    private val authTokenProvider: TokenProvider,
+    private val apiKey: String?,
+) : ClientInterceptor {
+    private val authorizationKey = Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER)
+    private val apiKeyKey = Metadata.Key.of("api-key", Metadata.ASCII_STRING_MARSHALLER)
+
+    override fun <ReqT : Any?, RespT : Any?> interceptCall(
+        method: MethodDescriptor<ReqT, RespT>,
+        callOptions: CallOptions,
+        next: Channel,
+    ): ClientCall<ReqT, RespT> {
+        val delegate = next.newCall(method, callOptions)
+        return object : ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(delegate) {
+            override fun start(responseListener: Listener<RespT>, headers: Metadata) {
+                val token = try {
+                    authTokenProvider.getAccessToken()
+                } catch (_: Exception) {
+                    null
+                }
+
+                when {
+                    !token.isNullOrBlank() -> headers.put(authorizationKey, "Bearer $token")
+                    !apiKey.isNullOrBlank() -> headers.put(apiKeyKey, apiKey)
+                }
+
+                val oauthProvider = authTokenProvider as? OAuthTokenProvider
+                val listener = if (oauthProvider == null || token.isNullOrBlank()) {
+                    responseListener
+                } else {
+                    refreshingListener(responseListener, oauthProvider, token)
+                }
+                super.start(listener, headers)
+            }
+        }
+    }
+
+    private fun <RespT> refreshingListener(
+        listener: ClientCall.Listener<RespT>,
+        provider: OAuthTokenProvider,
+        token: String,
+    ): ClientCall.Listener<RespT> =
+        object : ForwardingClientCallListener.SimpleForwardingClientCallListener<RespT>(listener) {
+            override fun onClose(status: Status, trailers: Metadata) {
+                if (status.code == Status.Code.UNAUTHENTICATED) {
+                    provider.refreshRejectedToken(token)
+                }
+                super.onClose(status, trailers)
+            }
+        }
 }
