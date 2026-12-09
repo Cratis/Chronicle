@@ -164,6 +164,9 @@ public partial class Reducers : IReducers
     /// </summary>
     internal int MaxConcurrentPartitions { get; init; } = PartitionedDeliveryScheduler.DefaultMaxConcurrentPartitions;
 
+    /// <summary>Gets the most rejectable deliveries that can be running or queued for one observer.</summary>
+    internal int MaxPendingDeliveries { get; init; } = PartitionedDeliveryScheduler.DefaultMaxPendingDeliveries;
+
     /// <summary>
     /// Gets the delay before a reducer re-registers after its observation stream ended, once the stream had worked.
     /// </summary>
@@ -461,6 +464,11 @@ public partial class Reducers : IReducers
             snapshot.Occurred,
             snapshot.CorrelationId)).ToList();
     }
+
+    static DeliveryAttempt CreateDeliveryAttempt(ReduceOperationMessage events, DateTimeOffset receivedAt, Func<Task> deliver, Func<DeliveryRejection, Task> reject) => new(
+        deliver,
+        events.DeliveryId != 0 && events.ReplayState == ReplayState.None ? reject : null,
+        events.DeliverWithinMilliseconds > 0 ? receivedAt.AddMilliseconds(events.DeliverWithinMilliseconds) : null);
 
     async Task<IReducerHandler> RegisterRuntimeReducer(Type reducerType, Type modelType, bool isSelfReducing)
     {
@@ -816,7 +824,7 @@ public partial class Reducers : IReducers
 #pragma warning restore CA2000 // Dispose objects before losing scope
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
-        var scheduler = new PartitionedDeliveryScheduler(MaxConcurrentPartitions);
+        var scheduler = new PartitionedDeliveryScheduler(MaxConcurrentPartitions, MaxPendingDeliveries, TimeProvider.System);
 #pragma warning restore CA2000 // Dispose objects before losing scope
         var backoff = BackoffFor(handler);
         backoff.StreamOpened();
@@ -829,6 +837,7 @@ public partial class Reducers : IReducers
         var subscription = operationsToObserve
             .Select(events =>
             {
+                var receivedAt = TimeProvider.System.GetUtcNow();
                 lease?.Release();
                 backoff.StreamDelivered();
                 async Task Deliver()
@@ -839,7 +848,15 @@ public partial class Reducers : IReducers
 
                 var isBarrier = events.ReplayState is ReplayState.BeginReplay or ReplayState.EndReplay;
                 var partition = events.SchedulingPartition();
-                return (isBarrier || partition is null ? scheduler.ScheduleBarrier(Deliver) : scheduler.Schedule(partition, Deliver)).ToObservable();
+                var attempt = CreateDeliveryAttempt(events, receivedAt, Deliver, Reject);
+                return (isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt)).ToObservable();
+
+                Task Reject(DeliveryRejection rejection)
+                {
+                    _logger.DeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
+                    _dispatcher.Reject(handler, events, rejection, result => messages.Publish(new(new(result))));
+                    return Task.CompletedTask;
+                }
             })
             .Merge()
             .Subscribe(

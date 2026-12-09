@@ -10,7 +10,7 @@ public class and_the_previous_work_entered_a_delivery : Specification
     ObserverDeliveryContext? _contextSeenBySecond;
     string? _hookStateSeenBySecond;
 
-    void Establish() => _scheduler = new(2);
+    void Establish() => _scheduler = new(2, PartitionedDeliveryScheduler.DefaultMaxPendingDeliveries, TimeProvider.System);
 
     async Task Because()
     {

@@ -3,6 +3,7 @@
 
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
+using System.Threading.Channels;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Multiplexed;
 using Cratis.Chronicle.Contracts.Observation.Reactors;
@@ -51,6 +52,12 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
     /// <summary>Gets the lifetime that bounds admission and the shared call.</summary>
     internal CancellationToken Lifetime { get; init; }
 
+    /// <summary>Gets the maximum number of callback deliveries queued for one stream.</summary>
+    internal int MaxPendingDeliveriesPerStream { get; init; } = 1024;
+
+    /// <summary>Gets the maximum number of messages queued to write on a shared call.</summary>
+    internal int MaxPendingWrites { get; init; } = 16_384;
+
     /// <summary>
     /// Opens a reactor stream.
     /// </summary>
@@ -89,6 +96,7 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
         Observable.Create<TOut>(observer =>
         {
             var stream = new ClientStream(
+                MaxPendingDeliveriesPerStream,
                 observer.OnCompleted,
                 observer.OnError,
                 server =>
@@ -176,11 +184,15 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
         readonly Action _complete;
         readonly Action<Exception> _fail;
         readonly Action<MultiplexedServerMessage> _deliver;
-        readonly System.Threading.Channels.Channel<Action> _queue = System.Threading.Channels.Channel.CreateUnbounded<Action>(new() { SingleReader = true });
+        readonly Channel<MultiplexedServerMessage> _queue;
+        readonly Lock _lock = new();
+        Action? _terminal;
+        volatile bool _overflowed;
         ulong _sequence;
 
-        public ClientStream(Action complete, Action<Exception> fail, Action<MultiplexedServerMessage> deliver)
+        public ClientStream(int capacity, Action complete, Action<Exception> fail, Action<MultiplexedServerMessage> deliver)
         {
+            _queue = Channel.CreateBounded<MultiplexedServerMessage>(new BoundedChannelOptions(capacity) { SingleReader = true });
             _complete = complete;
             _fail = fail;
             _deliver = deliver;
@@ -198,35 +210,92 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
             return true;
         }
 
-        public void Deliver(MultiplexedServerMessage message) => _queue.Writer.TryWrite(() => _deliver(message));
-
-        public void Complete()
+        public bool Deliver(MultiplexedServerMessage message)
         {
-            _queue.Writer.TryWrite(_complete);
-            _queue.Writer.TryComplete();
+            lock (_lock)
+            {
+                if (_terminal is not null || _queue.Writer.TryWrite(message))
+                {
+                    return true;
+                }
+
+                // Stop the pump from taking another delivery while the shared call closes the stream.
+                _overflowed = true;
+                return false;
+            }
         }
 
-        public void Fail(Exception error)
+        public void Complete() => Finish(_complete);
+
+        public void Fail(Exception error) => Finish(() => _fail(error));
+
+        public void Overflow(Exception error)
         {
-            _queue.Writer.TryWrite(() => _fail(error));
+            lock (_lock)
+            {
+                CompleteQueue(() => _fail(error));
+            }
+        }
+
+        void Finish(Action terminal)
+        {
+            lock (_lock)
+            {
+                if (_terminal is not null || _overflowed)
+                {
+                    return;
+                }
+
+                CompleteQueue(terminal);
+            }
+        }
+
+        void CompleteQueue(Action terminal)
+        {
+            _terminal = terminal;
             _queue.Writer.TryComplete();
         }
 
         async Task Pump()
         {
-            await foreach (var action in _queue.Reader.ReadAllAsync())
+            await foreach (var message in _queue.Reader.ReadAllAsync())
             {
+                if (_overflowed)
+                {
+                    continue;
+                }
+
                 try
                 {
-                    action();
+                    _deliver(message);
                 }
                 catch (Exception ex)
                 {
-                    _queue.Writer.TryComplete();
-                    _fail(ex);
-                    return;
+                    if (FailCallback(ex))
+                    {
+                        return;
+                    }
                 }
             }
+
+            _terminal?.Invoke();
+        }
+
+        bool FailCallback(Exception error)
+        {
+            lock (_lock)
+            {
+                if (_overflowed)
+                {
+                    // Overflow owns the terminal error even if the callback in flight threw.
+                    return false;
+                }
+
+                CompleteQueue(() => _fail(error));
+            }
+
+            _fail(error);
+            return true;
         }
     }
 
@@ -236,7 +305,7 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
         readonly ILogger<MultiplexedObservationChannel> _logger;
         readonly Lock _lock = new();
         readonly Dictionary<ulong, ClientStream> _streams = [];
-        readonly System.Threading.Channels.Channel<MultiplexedStreamMessage> _outbound = System.Threading.Channels.Channel.CreateUnbounded<MultiplexedStreamMessage>(new() { SingleReader = true });
+        readonly Channel<MultiplexedStreamMessage> _outbound;
         readonly IDisposable? _subscription;
         bool _ended;
         Exception? _endError;
@@ -245,6 +314,7 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
         {
             _channel = channel;
             _logger = logger;
+            _outbound = Channel.CreateBounded<MultiplexedStreamMessage>(new BoundedChannelOptions(channel.MaxPendingWrites) { SingleReader = true });
             try
             {
                 var lifetime = channel.Lifetime;
@@ -307,7 +377,7 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
         public void Send(ulong streamId, MultiplexedStreamMessage message)
         {
             message.StreamId = streamId;
-            _outbound.Writer.TryWrite(message);
+            EnqueueWrite(message);
         }
 
         public void Close(ulong streamId)
@@ -323,10 +393,19 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
                 last = _streams.Count == 0;
             }
 
-            _outbound.Writer.TryWrite(new() { StreamId = streamId, Close = true });
+            EnqueueWrite(new() { StreamId = streamId, Close = true });
             if (last)
             {
                 End(null);
+            }
+        }
+
+        void EnqueueWrite(MultiplexedStreamMessage message)
+        {
+            if (!_outbound.Writer.TryWrite(message) && !HasEnded)
+            {
+                _logger.OutboundOverflowed(_outbound.Reader.Count);
+                End(new RpcException(new Status(StatusCode.ResourceExhausted, "The multiplexed observation write queue is full.")));
             }
         }
 
@@ -377,7 +456,19 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
 
             if (message.End is null)
             {
-                stream.Deliver(message);
+                if (!stream.Deliver(message))
+                {
+                    _logger.StreamOverflowed(message.StreamId);
+                    try
+                    {
+                        Close(message.StreamId);
+                    }
+                    finally
+                    {
+                        stream.Overflow(new RpcException(new Status(StatusCode.ResourceExhausted, "The multiplexed observation delivery queue is full.")));
+                    }
+                }
+
                 return;
             }
 

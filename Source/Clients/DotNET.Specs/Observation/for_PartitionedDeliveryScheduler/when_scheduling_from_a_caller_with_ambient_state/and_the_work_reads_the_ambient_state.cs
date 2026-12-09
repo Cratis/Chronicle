@@ -10,7 +10,7 @@ public class and_the_work_reads_the_ambient_state : Specification
     string? _seenByWork;
     string? _seenByBarrier;
 
-    void Establish() => _scheduler = new(2);
+    void Establish() => _scheduler = new(2, PartitionedDeliveryScheduler.DefaultMaxPendingDeliveries, TimeProvider.System);
 
     async Task Because()
     {
