@@ -40,6 +40,7 @@ public class AutoMapSameNamePropertyCollisionAnalyzer : DiagnosticAnalyzer
         "SetFromAttribute",
         "JoinAttribute",
         "SetFromContextAttribute",
+        "SetFromTemplateAttribute",
         "SetFromEventSourceIdAttribute",
         "AddFromAttribute",
         "SubtractFromAttribute",
@@ -59,6 +60,7 @@ public class AutoMapSameNamePropertyCollisionAnalyzer : DiagnosticAnalyzer
     {
         "SetFromAttribute",
         "SetFromContextAttribute",
+        "SetFromTemplateAttribute",
         "SetFromEventSourceIdAttribute",
         "SetValueAttribute",
         "AddFromAttribute",
