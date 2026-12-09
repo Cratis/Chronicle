@@ -34,7 +34,7 @@ public class MongoDBStorageConnections(
     readonly Dictionary<string, Scope> _scopes = [];
     readonly Dictionary<IMongoDatabase, Handle> _handles = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<IMongoDatabase, Retiring> _retiring = new(ReferenceEqualityComparer.Instance);
-    readonly Dictionary<PhysicalDatabase, Removal> _removals = [];
+    readonly List<Removal> _removals = [];
     readonly ConnectionPurpose _purpose = ConnectionPurpose.Runtime;
 
     /// <summary>
@@ -48,6 +48,13 @@ public class MongoDBStorageConnections(
         : this(mongoDBOptions, resolution, clientManager)
     {
         _purpose = purpose;
+    }
+
+    enum DeploymentMatch
+    {
+        Different = 0,
+        Same = 1,
+        Unknown = 2
     }
 
     /// <summary>
@@ -147,7 +154,7 @@ public class MongoDBStorageConnections(
             if (!drained.IsCompleted)
             {
                 // Scheduled here, once, so a drain that completes while the release callbacks run still retires the handle.
-                var retiring = new Retiring(handle.Database);
+                var retiring = new Retiring(handle);
                 _retiring.Add(database, retiring);
 
                 // The drain completes from the admission word, which outlives the disposed lifetime source.
@@ -174,7 +181,7 @@ public class MongoDBStorageConnections(
     /// <inheritdoc/>
     public Task Remove(IMongoDatabase database)
     {
-        Removal removal;
+        Removal? removal;
         lock (_gate)
         {
             if (!_handles.TryGetValue(database, out var handle))
@@ -183,22 +190,29 @@ public class MongoDBStorageConnections(
             }
 
             // One removal per physical database: a concurrent removal awaits the same outcome and never drops or reopens.
-            if (_removals.TryGetValue(handle.Database, out var running))
+            if (!TryFindRemoval(handle, out var running))
             {
-                if (!running.DropOutcomeUnknown)
-                {
-                    return running.Completion.Task;
-                }
+                return Task.FromException(new DatabaseDeploymentNotIdentified(handle.Name));
+            }
 
-                // An earlier drop may have been applied, so the handles stayed closed: the retry resumes at the drop.
-                removal = Removal.ResumingDropOf(running, handle);
-                _removals[handle.Database] = removal;
-            }
-            else
+            if (running is { DropOutcomeUnknown: false })
             {
-                removal = BeginRemoval(handle);
-                _removals.Add(handle.Database, removal);
+                return running.Completion.Task;
             }
+
+            // An earlier drop may have been applied, so the handles stayed closed: the retry resumes at the drop.
+            removal = running is null ? BeginRemoval(handle) : Removal.ResumingDropOf(running, handle);
+            if (removal is null)
+            {
+                return Task.FromException(new DatabaseDeploymentNotIdentified(handle.Name));
+            }
+
+            if (running is not null)
+            {
+                _removals.Remove(running);
+            }
+
+            _removals.Add(removal);
         }
 
         _ = Run(removal);
@@ -217,16 +231,80 @@ public class MongoDBStorageConnections(
         }
     }
 
-    Removal BeginRemoval(Handle handle)
+    static DeploymentMatch Match(Handle handle, Handle other)
     {
-        var removal = new Removal(handle.Database, handle.Client, handle.Name);
-
-        // Every handle on the physical database, including released ones whose admitted operations are still running.
-        var open = _handles.Where(_ => _.Value.Database == handle.Database).Select(_ => _.Key);
-        var retiring = _retiring.Where(_ => _.Value.Database == handle.Database).Select(_ => _.Key);
-        foreach (var tracked in open.Concat(retiring))
+        if (!string.Equals(handle.Name, other.Name, StringComparison.OrdinalIgnoreCase))
         {
-            var release = ((ReleasableMongoDatabase)tracked).Release;
+            return DeploymentMatch.Different;
+        }
+
+        // One client, or the same seeds, reach one deployment. Otherwise only the deployments themselves can tell.
+        if (ReferenceEquals(handle.Client, other.Client) || string.Equals(handle.Seeds, other.Seeds, StringComparison.Ordinal))
+        {
+            return DeploymentMatch.Same;
+        }
+
+        if (MongoDBDeployment.Of(handle.Client) is not { } deployment || MongoDBDeployment.Of(other.Client) is not { } otherDeployment)
+        {
+            return DeploymentMatch.Unknown;
+        }
+
+        return deployment.IsSameAs(otherDeployment) ? DeploymentMatch.Same : DeploymentMatch.Different;
+    }
+
+    static string SeedsOf(MongoClientSettings settings) =>
+        string.Join('#', settings.Servers.Select(server => $"{server.Host}:{server.Port}").Order(StringComparer.Ordinal));
+
+    /// <summary>
+    /// Finds the removal running for the handle's physical database.
+    /// </summary>
+    /// <param name="handle">The handle to remove the database of.</param>
+    /// <param name="running">The running removal, or null when there is none.</param>
+    /// <returns>False when a removal of the same name runs through a deployment that cannot be told apart.</returns>
+    bool TryFindRemoval(Handle handle, out Removal? running)
+    {
+        running = null;
+        foreach (var removal in _removals)
+        {
+            switch (Match(removal.Handle, handle))
+            {
+                case DeploymentMatch.Same:
+                    running = removal;
+                    return true;
+                case DeploymentMatch.Unknown:
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Closes every handle on the handle's physical database, including released ones whose admitted operations are still running.
+    /// </summary>
+    /// <param name="handle">The handle to remove the database of.</param>
+    /// <returns>The removal, or null, having closed nothing, when a handle of the same name is open through a deployment that cannot be told apart.</returns>
+    Removal? BeginRemoval(Handle handle)
+    {
+        var tracked = new List<IMongoDatabase>();
+        var open = _handles.Select(_ => (Database: _.Key, Handle: _.Value));
+        var retiring = _retiring.Select(_ => (Database: _.Key, _.Value.Handle));
+        foreach (var (database, other) in open.Concat(retiring))
+        {
+            switch (Match(handle, other))
+            {
+                case DeploymentMatch.Same:
+                    tracked.Add(database);
+                    break;
+                case DeploymentMatch.Unknown:
+                    return null;
+            }
+        }
+
+        var removal = new Removal(handle);
+        foreach (var database in tracked)
+        {
+            var release = ((ReleasableMongoDatabase)database).Release;
             removal.Releases.Add(release);
             removal.Drains.Add(release.Close());
         }
@@ -264,7 +342,7 @@ public class MongoDBStorageConnections(
             // A drop that may have been applied keeps its tombstone, so the database cannot be opened until a retry drops it.
             if (!removal.DropOutcomeUnknown)
             {
-                _removals.Remove(removal.Database);
+                _removals.Remove(removal);
             }
         }
     }
@@ -328,7 +406,7 @@ public class MongoDBStorageConnections(
         var client = clientManager.Acquire(settings);
         try
         {
-            return TrackDatabase(Open(client, kind, name), client, new(PhysicalDatabase.DeploymentOf(settings), name), scopeKey);
+            return TrackDatabase(Open(client, kind, name), client, SeedsOf(settings), name, scopeKey);
         }
         catch
         {
@@ -337,11 +415,11 @@ public class MongoDBStorageConnections(
         }
     }
 
-    ReleasableMongoDatabase TrackDatabase(IMongoDatabase native, IMongoClient client, PhysicalDatabase requested, string? scopeKey)
+    ReleasableMongoDatabase TrackDatabase(IMongoDatabase native, IMongoClient client, string seeds, string requestedName, string? scopeKey)
     {
         // Opening resolves the casing the database already has on the server; that is the database a removal drops.
-        var name = native.DatabaseNamespace?.DatabaseName ?? requested.Name;
-        var physical = requested with { Name = name };
+        var name = native.DatabaseNamespace?.DatabaseName ?? requestedName;
+        var handle = new Handle(client, scopeKey, seeds, name);
 #pragma warning disable CA2000 // Tracked by Release after registration; disposed on failure below.
         var release = new MongoDatabaseRelease(name);
 #pragma warning restore CA2000
@@ -350,12 +428,13 @@ public class MongoDBStorageConnections(
             var database = new ReleasableMongoDatabase(native, release);
             lock (_gate)
             {
-                if (_removals.ContainsKey(physical))
+                // Refused also when the deployment cannot be told apart from the one being removed.
+                if (_removals.Exists(_ => Match(_.Handle, handle) != DeploymentMatch.Different))
                 {
                     throw new ObjectDisposedException(name, "The MongoDB database is being removed.");
                 }
 
-                _handles.Add(database, new(client, scopeKey, physical, name));
+                _handles.Add(database, handle);
             }
             return database;
         }
@@ -392,25 +471,6 @@ public class MongoDBStorageConnections(
         return settings;
     }
 
-    /// <summary>
-    /// Identifies a database on a server: the deployment's endpoints and the database's name, which MongoDB keeps unique
-    /// regardless of casing.
-    /// </summary>
-    /// <param name="Deployment">The deployment's endpoints.</param>
-    /// <param name="Name">The database name as opened.</param>
-    readonly record struct PhysicalDatabase(string Deployment, string Name)
-    {
-        public static string DeploymentOf(MongoClientSettings settings) =>
-            string.Join('#', settings.Servers.Select(server => $"{server.Host}:{server.Port}").Order(StringComparer.Ordinal));
-
-        public bool Equals(PhysicalDatabase other) =>
-            string.Equals(Deployment, other.Deployment, StringComparison.Ordinal) &&
-            string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase);
-
-        public override int GetHashCode() =>
-            HashCode.Combine(StringComparer.Ordinal.GetHashCode(Deployment), StringComparer.OrdinalIgnoreCase.GetHashCode(Name));
-    }
-
     sealed class Scope(MongoDBConnectionResolutionHooks hooks)
     {
         public MongoDBConnectionResolutionHooks Hooks { get; } = hooks;
@@ -418,22 +478,22 @@ public class MongoDBStorageConnections(
         public int References { get; set; }
     }
 
-    sealed class Retiring(PhysicalDatabase database)
+    sealed class Retiring(Handle handle)
     {
-        public PhysicalDatabase Database { get; } = database;
+        public Handle Handle { get; } = handle;
 
         public Task? Cleanup { get; set; }
     }
 
-    sealed record Handle(IMongoClient Client, string? ScopeKey, PhysicalDatabase Database, string Name);
+    sealed record Handle(IMongoClient Client, string? ScopeKey, string Seeds, string Name);
 
-    sealed class Removal(PhysicalDatabase database, IMongoClient client, string name)
+    sealed class Removal(Handle handle)
     {
-        public PhysicalDatabase Database { get; } = database;
+        public Handle Handle { get; } = handle;
 
-        public IMongoClient Client { get; } = client;
+        public IMongoClient Client => Handle.Client;
 
-        public string Name { get; } = name;
+        public string Name => Handle.Name;
 
         public List<MongoDatabaseRelease> Releases { get; } = [];
 
@@ -460,7 +520,7 @@ public class MongoDBStorageConnections(
         /// <returns>The resumed removal.</returns>
         public static Removal ResumingDropOf(Removal unknown, Handle handle)
         {
-            var resumed = new Removal(unknown.Database, handle.Client, handle.Name) { Resumed = true };
+            var resumed = new Removal(handle) { Resumed = true };
             resumed.Releases.AddRange(unknown.Releases);
             return resumed;
         }
