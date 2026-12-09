@@ -15,10 +15,13 @@ public class and_sessions_were_obtained_from_its_client : mongodb_storage_connec
     Exception?[] _startSessionErrors;
     Exception?[] _openDatabaseErrors;
     Exception?[] _transactionErrors;
+    Exception?[] _abortErrors;
+    IClientSessionHandle _native;
 
     void Establish()
     {
-        var native = Substitute.For<IClientSessionHandle>();
+        var native = _native = Substitute.For<IClientSessionHandle>();
+        native.IsInTransaction.Returns(true);
         native.Client.Returns(_client);
         native.Fork().Returns(native);
         native.WithTransaction(Arg.Any<Func<IClientSessionHandle, CancellationToken, IClientSessionHandle>>(), null, default)
@@ -52,11 +55,19 @@ public class and_sessions_were_obtained_from_its_client : mongodb_storage_connec
         _startSessionErrors = [.. _sessionClients.Select(client => Catch.Exception(() => client.StartSession().Dispose()))];
         _openDatabaseErrors = [.. _sessionClients.Select(client => Catch.Exception(() => client.GetDatabase("orders+es+acme")))];
         _transactionErrors = [.. _sessions.Select(session => Catch.Exception(() => session.StartTransaction()))];
+        _abortErrors = [.. _sessions.Select(session => Catch.Exception(() => AbortIfInTransaction(session).GetAwaiter().GetResult()))];
     }
 
     [Fact] void should_reject_starting_sessions_from_captured_clients() => Assert.All(_startSessionErrors, error => error.ShouldBeOfExactType<ObjectDisposedException>());
     [Fact] void should_reject_reopening_a_database_from_captured_clients() => Assert.All(_openDatabaseErrors, error => error.ShouldBeOfExactType<ObjectDisposedException>());
     [Fact] void should_reject_session_operations() => Assert.All(_transactionErrors, error => error.ShouldBeOfExactType<ObjectDisposedException>());
+    [Fact] void should_still_allow_aborting_an_open_transaction() => Assert.All(_abortErrors, error => error.ShouldBeNull());
+    [Fact] void should_abort_on_the_native_session() => _native.ReceivedWithAnyArgs(_sessions.Length).AbortTransactionAsync();
+
+    static async Task AbortIfInTransaction(IClientSessionHandle session)
+    {
+        if (session.IsInTransaction) await session.AbortTransactionAsync();
+    }
 
     static IClientSessionHandle StartSyncSession(IMongoClient client) => client.StartSession();
 

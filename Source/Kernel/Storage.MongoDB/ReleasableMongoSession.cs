@@ -33,7 +33,8 @@ internal sealed class ReleasableMongoSession(IClientSessionHandle inner, Releasa
     public bool IsImplicit => Guarded().IsImplicit;
 
     /// <inheritdoc/>
-    public bool IsInTransaction => Guarded().IsInTransaction;
+    /// <remarks>Left unguarded so cleanup after a release can still tell whether a transaction needs aborting.</remarks>
+    public bool IsInTransaction => inner.IsInTransaction;
 
     /// <inheritdoc/>
     public BsonTimestamp OperationTime => Guarded().OperationTime;
@@ -48,10 +49,12 @@ internal sealed class ReleasableMongoSession(IClientSessionHandle inner, Releasa
     public ICoreSessionHandle WrappedCoreSession => Guarded().WrappedCoreSession;
 
     /// <inheritdoc/>
-    public void AbortTransaction(CancellationToken cancellationToken = default) => Guarded().AbortTransaction(cancellationToken);
+    /// <remarks>Left unguarded: aborting only discards work, and cleanup after a release must not replace the original error.</remarks>
+    public void AbortTransaction(CancellationToken cancellationToken = default) => inner.AbortTransaction(cancellationToken);
 
     /// <inheritdoc/>
-    public Task AbortTransactionAsync(CancellationToken cancellationToken = default) => Guarded().AbortTransactionAsync(cancellationToken);
+    /// <remarks>Left unguarded: aborting only discards work, and cleanup after a release must not replace the original error.</remarks>
+    public Task AbortTransactionAsync(CancellationToken cancellationToken = default) => inner.AbortTransactionAsync(cancellationToken);
 
     /// <inheritdoc/>
     public void AdvanceClusterTime(BsonDocument newClusterTime) => Guarded().AdvanceClusterTime(newClusterTime);
