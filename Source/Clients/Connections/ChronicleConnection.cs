@@ -446,7 +446,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         Services perObserver,
         bool enabled,
         IReadOnlyCollection<string> capabilities,
-        Func<Contracts.Observation.Multiplexed.IMultiplexedObservation> multiplexedObservation,
+        Func<Multiplexed.IMultiplexedObservationTransport> multiplexedObservation,
         ILoggerFactory loggerFactory,
         CancellationToken lifetime = default)
     {
@@ -1186,7 +1186,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             CreatePerObserverServices(callInvoker, clientFactory),
             MultiplexObservation,
             Capabilities,
-            () => callInvoker.CreateGrpcService<Contracts.Observation.Multiplexed.IMultiplexedObservation>(clientFactory),
+            () => new Multiplexed.GrpcMultiplexedObservationTransport(callInvoker, clientFactory.Configuration),
             _loggerFactory,
             _cancellationToken);
 
