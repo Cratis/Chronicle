@@ -42,8 +42,8 @@ public class when_disposing_with_a_previously_obtained_client : given.all_depend
         using var sessionAsync = await client.StartSessionAsync();
         databaseHandle.Dispose();
 
-        session.ShouldEqual(startingSession);
-        sessionAsync.ShouldEqual(startingSessionAsync);
+        Catch.Exception(() => session.StartTransaction()).ShouldBeOfExactType<ObjectDisposedException>();
+        Catch.Exception(() => sessionAsync.StartTransaction()).ShouldBeOfExactType<ObjectDisposedException>();
         Catch.Exception(() => client.StartSession()).ShouldBeOfExactType<ObjectDisposedException>();
         (await Catch.Exception(() => client.StartSessionAsync())).ShouldBeOfExactType<ObjectDisposedException>();
         Catch.Exception(() => client.GetDatabase("orders+es+acme")).ShouldBeOfExactType<ObjectDisposedException>();

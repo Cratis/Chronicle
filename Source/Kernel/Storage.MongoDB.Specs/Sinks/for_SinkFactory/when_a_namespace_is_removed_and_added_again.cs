@@ -91,6 +91,7 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
         var readsBeforePoll = Volatile.Read(ref _provenanceReads);
         _clock.ExpireObservation();
         _clock.Poll();
+
         // Join any refresh started by the poll before checking which commands reached MongoDB.
         await Catch.Exception(_oldLease.Ensure);
         _removedRouteReads = Volatile.Read(ref _provenanceReads) - readsBeforePoll;
@@ -104,7 +105,7 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
     }
 
     [Fact] void should_retire_the_old_route() => _oldRouteError.ShouldBeOfExactType<ObjectDisposedException>();
-    [Fact] void should_not_reopen_the_removed_namespace_when_polling() => _removedRouteReads.ShouldBe(0);
+    [Fact] void should_not_reopen_the_removed_namespace_when_polling() => _removedRouteReads.ShouldEqual(0);
     [Fact] void should_admit_a_new_sink_after_refresh() => _newSinkError.ShouldBeNull();
 
     async Task Destroy()

@@ -37,7 +37,7 @@ public class and_disposing_the_captured_clients_cluster : mongodb_storage_connec
             _connections.Release(_origin);
         }
         _siblingError = Catch.Exception(() => _siblingClient.ListDatabaseNames().Dispose());
-        _releasedClusterError = Catch.Exception(() => _originClient.Cluster);
+        _releasedClusterError = Catch.Exception(() => _ = _originClient.Cluster);
     }
 
     [Fact] void should_leave_the_sibling_client_usable() => _siblingError.ShouldBeNull();
