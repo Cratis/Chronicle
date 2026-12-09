@@ -70,11 +70,7 @@ Use `SetFromTemplate` on a string property or record parameter to combine event 
 property names in `${...}`. Chronicle applies the event serialization naming policy to those paths. Do not include enclosing
 backticks in the C# string.
 
-```csharp
-public record Person(
-    [Key] Guid Id,
-    [SetFromTemplate<PersonRegistered>("${FirstName} ${LastName}")] string FullName);
-```
+<ChronicleClientTabs snippet="projections/model-bound/basic-mapping/template" />
 
 The API requires Chronicle kernel 19.224.0 or later. Use `SetOnce = true` to assign the result only when the property has no value.
 

@@ -52,10 +52,7 @@ Choose the source that represents the fact you want to store. Event context is t
 Use `ToTemplate` to set a property from literal text and event values. Write CLR property names inside `${...}`;
 Chronicle applies the event serialization naming policy to those paths. Do not include enclosing backticks in the C# string.
 
-```csharp
-builder.From<PersonRegistered>(_ => _
-    .Set(m => m.FullName).ToTemplate("${FirstName} ${LastName}"));
-```
+<ChronicleClientTabs snippet="projections/declarative/set-properties/template" />
 
 The API requires Chronicle kernel 19.224.0 or later. A hole can also read the event source ID (`${$eventSourceId}`)
 or an event context property (`${$eventContext(SequenceNumber)}`).
