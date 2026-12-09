@@ -62,7 +62,8 @@ internal sealed class MaterializedReadModels(
     /// <inheritdoc/>
     public IObservable<ObserveInstancesResponse> ObserveInstances(ObserveInstancesRequest request, CallContext context = default)
     {
-        return SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace, request.ReadModel, request.Occurrence), StoreAccess.Read, () => ObserveGuardedInstances(request));
+        return SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace, request.ReadModel, request.Occurrence), StoreAccess.Read, () => ObserveGuardedInstances(request))
+            .TakeUntil(context.CancellationToken);
     }
 
     IObservable<ObserveInstancesResponse> ObserveGuardedInstances(ObserveInstancesRequest request)

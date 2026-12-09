@@ -75,6 +75,19 @@ MongoDB health checks read the driver's monitored cluster state without borrowin
 pool saturation alone therefore does not make the MongoDB check unhealthy. This is not an active query
 or a guarantee that an application operation can immediately acquire a connection.
 
+### One host list per database
+
+The kernel identifies a MongoDB database by the host list in its connection string and the
+database name. When a namespace is removed, it closes the connections it holds to that database
+before dropping it, and it finds them by that host list and name.
+
+Reach each database through the same host list for as long as the kernel runs, whether the
+connection string comes from `connectionDetails` or from a
+[connection resolver](storage-connection-resolution.md). If two host lists reach the same
+database, for example an IP address and a host name, or one host name spelled in different case, the
+kernel treats them as two databases. A removal then leaves the connections that use the other host
+list open, and writes through them can land in the database as it is dropped.
+
 ### Index provisioning
 
 Use `--migrate-only` to provision kernel-owned indexes before deployment and `--verify-schema` to check them without DDL. Both exit without starting the kernel. `storage.schemaMode: Verify` adds a warning-only MongoDB startup check of System/Default, its event-store level, and global encryption; it does not disable lazy runtime index creation. See [MongoDB Index Operations](mongodb-index-operations.md) for scope discovery, permissions, jobs routing, and exit codes.
