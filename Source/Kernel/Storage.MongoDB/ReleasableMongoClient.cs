@@ -23,39 +23,39 @@ internal sealed class ReleasableMongoClient(IMongoClient inner, MongoDatabaseRel
 
     /// <inheritdoc/>
     public ClientBulkWriteResult BulkWrite(IReadOnlyList<BulkWriteModel> models, ClientBulkWriteOptions? options = null, CancellationToken cancellationToken = default) =>
-        release.Run(inner, (models, options, cancellationToken), static (i, s) => i.BulkWrite(s.models, s.options, s.cancellationToken));
+        Serving(models).Run(inner, (models, options, cancellationToken), static (i, s) => i.BulkWrite(s.models, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public ClientBulkWriteResult BulkWrite(IClientSessionHandle session, IReadOnlyList<BulkWriteModel> models, ClientBulkWriteOptions? options = null, CancellationToken cancellationToken = default) =>
-        release.Run(inner, (session, models, options, cancellationToken), static (i, s) => i.BulkWrite(s.session, s.models, s.options, s.cancellationToken));
+        Serving(models).Run(inner, (session, models, options, cancellationToken), static (i, s) => i.BulkWrite(s.session, s.models, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<ClientBulkWriteResult> BulkWriteAsync(IReadOnlyList<BulkWriteModel> models, ClientBulkWriteOptions? options = null, CancellationToken cancellationToken = default) =>
-        release.RunAsync(inner, (models, options, cancellationToken), static (i, s) => i.BulkWriteAsync(s.models, s.options, s.cancellationToken));
+        Serving(models).RunAsync(inner, (models, options, cancellationToken), static (i, s) => i.BulkWriteAsync(s.models, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<ClientBulkWriteResult> BulkWriteAsync(IClientSessionHandle session, IReadOnlyList<BulkWriteModel> models, ClientBulkWriteOptions? options = null, CancellationToken cancellationToken = default) =>
-        release.RunAsync(inner, (session, models, options, cancellationToken), static (i, s) => i.BulkWriteAsync(s.session, s.models, s.options, s.cancellationToken));
+        Serving(models).RunAsync(inner, (session, models, options, cancellationToken), static (i, s) => i.BulkWriteAsync(s.session, s.models, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropDatabase(string name, CancellationToken cancellationToken = default) =>
-        release.RunVoid(inner, (name, cancellationToken), static (i, s) => i.DropDatabase(s.name, s.cancellationToken));
+        Serving(name).RunVoid(inner, (name, cancellationToken), static (i, s) => i.DropDatabase(s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropDatabase(IClientSessionHandle session, string name, CancellationToken cancellationToken = default) =>
-        release.RunVoid(inner, (session, name, cancellationToken), static (i, s) => i.DropDatabase(s.session, s.name, s.cancellationToken));
+        Serving(name).RunVoid(inner, (session, name, cancellationToken), static (i, s) => i.DropDatabase(s.session, s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropDatabaseAsync(string name, CancellationToken cancellationToken = default) =>
-        release.RunTask(inner, (name, cancellationToken), static (i, s) => i.DropDatabaseAsync(s.name, s.cancellationToken));
+        Serving(name).RunTask(inner, (name, cancellationToken), static (i, s) => i.DropDatabaseAsync(s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropDatabaseAsync(IClientSessionHandle session, string name, CancellationToken cancellationToken = default) =>
-        release.RunTask(inner, (session, name, cancellationToken), static (i, s) => i.DropDatabaseAsync(s.session, s.name, s.cancellationToken));
+        Serving(name).RunTask(inner, (session, name, cancellationToken), static (i, s) => i.DropDatabaseAsync(s.session, s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public IMongoDatabase GetDatabase(string name, MongoDatabaseSettings? settings = null) =>
-        new ReleasableMongoDatabase(Guarded().GetDatabase(name, settings), release);
+        new ReleasableMongoDatabase(Guarded(name).GetDatabase(name, settings), release);
 
     /// <inheritdoc/>
     public IAsyncCursor<string> ListDatabaseNames(CancellationToken cancellationToken = default) =>
@@ -180,5 +180,39 @@ internal sealed class ReleasableMongoClient(IMongoClient inner, MongoDatabaseRel
     {
         release.ThrowIfUnavailable();
         return inner;
+    }
+
+    IMongoClient Guarded(string name)
+    {
+        Serving(name);
+        return inner;
+    }
+
+    /// <summary>
+    /// Refuses another database than the originating one, because operations are admitted against the originating database.
+    /// </summary>
+    /// <param name="name">The database the operation reaches.</param>
+    /// <returns>The release state that admits the operation.</returns>
+    /// <exception cref="CrossDatabaseAccessRefused">The operation reaches another database.</exception>
+    MongoDatabaseRelease Serving(string name)
+    {
+        release.ThrowIfUnavailable();
+        if (!string.Equals(name, release.DatabaseName, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new CrossDatabaseAccessRefused(release.DatabaseName, name);
+        }
+
+        return release;
+    }
+
+    MongoDatabaseRelease Serving(IReadOnlyList<BulkWriteModel> models)
+    {
+        release.ThrowIfUnavailable();
+        foreach (var model in models ?? [])
+        {
+            Serving(model.Namespace.DatabaseNamespace.DatabaseName);
+        }
+
+        return release;
     }
 }

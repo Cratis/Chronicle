@@ -17,7 +17,7 @@ public class and_a_client_opened_databases_before_release : mongodb_storage_conn
     {
         _origin = _connections.GetDatabase(StorageConnectionKind.Namespace, "orders+es+acme", "orders", "acme");
         var client = _origin.Client;
-        _opened = [client.GetDatabase("orders+es+acme"), client.GetDatabase("other")];
+        _opened = [client.GetDatabase("orders+es+acme"), client.GetDatabase("Orders+es+Acme")];
     }
 
     async Task Because()

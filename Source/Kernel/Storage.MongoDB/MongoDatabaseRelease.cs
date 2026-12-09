@@ -10,12 +10,22 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// </summary>
 internal sealed class MongoDatabaseRelease : IDisposable
 {
+    const long CountMask = 0xFFFF_FFFFL;
+    const long ClosedBit = 1L << 32;
+    const long GenerationMask = ~(CountMask | ClosedBit);
+    const long GenerationUnit = 1L << 33;
+
     readonly CancellationTokenSource _lifetime = new();
+    readonly Lock _transitions = new();
     readonly Action _exit;
     int _released;
-    int _admitted;
-    int _closed;
-    TaskCompletionSource? _drained;
+
+    /// <summary>
+    /// Admission in one word, so the count and the closed state change together: the low 32 bits count admitted
+    /// operations, bit 32 is closed, and the bits above count how often admission has been reopened.
+    /// </summary>
+    long _state;
+    Drain? _drain;
 
     /// <summary>
     /// Initializes the release state of a database handle.
@@ -41,12 +51,17 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// <summary>
     /// Gets the number of operations currently admitted on the handle.
     /// </summary>
-    internal int Admitted => Volatile.Read(ref _admitted);
+    internal int Admitted => (int)(Volatile.Read(ref _state) & CountMask);
 
     /// <summary>
     /// Gets the signal used to retire routes that depend on the handle.
     /// </summary>
     internal CancellationToken Lifetime { get; }
+
+    /// <summary>
+    /// Gets or sets a seam that runs between an exit's decrement and its drain decision, so specs can interleave deterministically.
+    /// </summary>
+    internal Action? AfterExitDecrement { get; set; }
 
     /// <summary>
     /// Marks the handle as released.
@@ -74,9 +89,9 @@ internal sealed class MongoDatabaseRelease : IDisposable
             ThrowReleased();
         }
 
-        if (Volatile.Read(ref _closed) != 0)
+        if ((Volatile.Read(ref _state) & ClosedBit) != 0)
         {
-            ThrowClosed();
+            ThrowUnavailable();
         }
     }
 
@@ -86,20 +101,28 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// <returns>The admission scope.</returns>
     public MongoAdmission Admit()
     {
-        Interlocked.Increment(ref _admitted);
         if (IsReleased)
         {
-            Exit();
             ThrowReleased();
         }
 
-        if (Volatile.Read(ref _closed) != 0)
+        // Never counts while closed, so a closed handle's count only falls and reaches zero exactly once.
+        var state = Volatile.Read(ref _state);
+        while (true)
         {
-            Exit();
-            ThrowClosed();
-        }
+            if ((state & ClosedBit) != 0)
+            {
+                ThrowUnavailable();
+            }
 
-        return new MongoAdmission(this);
+            var seen = Interlocked.CompareExchange(ref _state, state + 1, state);
+            if (seen == state)
+            {
+                return new MongoAdmission(this);
+            }
+
+            state = seen;
+        }
     }
 
     /// <summary>
@@ -108,29 +131,51 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// <returns>The drain task.</returns>
     public Task Close()
     {
-        var drained = Volatile.Read(ref _drained);
-        if (drained is null)
+        lock (_transitions)
         {
-            var created = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            drained = Interlocked.CompareExchange(ref _drained, created, null) ?? created;
-        }
+            var state = Volatile.Read(ref _state);
+            var drain = Volatile.Read(ref _drain);
+            if (drain is null || drain.Generation != (state & GenerationMask))
+            {
+                drain = new(state & GenerationMask);
+                Volatile.Write(ref _drain, drain);
+            }
 
-        Interlocked.Exchange(ref _closed, 1);
-        if (Volatile.Read(ref _admitted) == 0)
-        {
-            drained.TrySetResult();
-        }
+            if ((state & ClosedBit) == 0 && (Interlocked.Or(ref _state, ClosedBit) & CountMask) == 0)
+            {
+                drain.Completion.TrySetResult();
+            }
 
-        return drained.Task;
+            return drain.Completion.Task;
+        }
     }
 
     /// <summary>
-    /// Reopens admission after a removal was abandoned.
+    /// Reopens admission after a removal was abandoned. A released handle stays closed.
     /// </summary>
     public void Reopen()
     {
-        Volatile.Write(ref _closed, 0);
-        Interlocked.Exchange(ref _drained, null);
+        lock (_transitions)
+        {
+            if (IsReleased)
+            {
+                return;
+            }
+
+            // A new generation, so an exit of the abandoned drain can never complete a later close's drain.
+            var state = Volatile.Read(ref _state);
+            while ((state & ClosedBit) != 0)
+            {
+                var reopened = (state & CountMask) | (unchecked((state & GenerationMask) + GenerationUnit) & GenerationMask);
+                var seen = Interlocked.CompareExchange(ref _state, reopened, state);
+                if (seen == state)
+                {
+                    return;
+                }
+
+                state = seen;
+            }
+        }
     }
 
     /// <summary>
@@ -251,9 +296,17 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// </summary>
     internal void Exit()
     {
-        if (Interlocked.Decrement(ref _admitted) == 0 && Volatile.Read(ref _closed) != 0)
+        var state = Interlocked.Decrement(ref _state);
+        AfterExitDecrement?.Invoke();
+
+        // Only the decrement that leaves the handle closed with nothing admitted drains it, decided from that one word.
+        if ((state & (ClosedBit | CountMask)) == ClosedBit)
         {
-            Volatile.Read(ref _drained)?.TrySetResult();
+            var drain = Volatile.Read(ref _drain);
+            if (drain is not null && drain.Generation == (state & GenerationMask))
+            {
+                drain.Completion.TrySetResult();
+            }
         }
     }
 
@@ -269,8 +322,26 @@ internal sealed class MongoDatabaseRelease : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    void ThrowUnavailable()
+    {
+        if (IsReleased)
+        {
+            ThrowReleased();
+        }
+
+        ThrowClosed();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     void ThrowClosed() => throw new ObjectDisposedException(DatabaseName, $"The MongoDB database '{DatabaseName}' is being removed; open a new handle after removal completes.");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     void ThrowReleased() => throw new ObjectDisposedException(DatabaseName, "The MongoDB database handle was released; open a new handle.");
+
+    sealed class Drain(long generation)
+    {
+        public long Generation { get; } = generation;
+
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 }
