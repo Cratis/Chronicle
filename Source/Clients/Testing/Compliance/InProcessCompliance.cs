@@ -1,8 +1,10 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+extern alias KernelConcepts;
 extern alias KernelCore;
 
+using System.Security.Cryptography;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Compliance;
@@ -27,15 +29,15 @@ namespace Cratis.Chronicle.Testing.Compliance;
 /// indistinguishable from a value that carries no compliance metadata. The real
 /// <see cref="KernelGDPR::PIICompliancePropertyValueHandler"/> and the three <see cref="KernelProtectedValues::ProtectedValueCodec"/>-based
 /// <c language="csharp">Encrypted*ValueHandler</c> scopes are all registered here, sharing one <see cref="KernelProtectedValues::ManagedEncryptionKeyProvisioner"/> exactly as
-/// production wiring does, so an in-process scenario encrypts at rest and releases on read exactly the way a
-/// deployed Chronicle does — including the two features never landing on the same stored key for the same subject.
+/// production wiring does, so an in-process scenario uses the same protection and release paths as a deployed
+/// Chronicle — including the two features using distinct key entries for the same subject.
 /// </para>
 /// <para>
 /// Every collaborator that needs compliance in one scenario shares this instance, because they have to
 /// share the <see cref="InMemoryEncryptionKeyStorage"/> behind it: the grain encrypts on append and the
-/// event sequences service releases on read, and a second key store would mint a second key that cannot
-/// decrypt what the first one wrote. The key store is scoped to the scenario rather than the process, so
-/// keys from one scenario are never reused by another. Scenario erasure is not supported.
+/// event sequences service releases on read, and release needs the key entry created on append. Key entries
+/// and erasure fences are scenario-local. Each new key entry gets its own wrapping key, so a key from
+/// another subject or scenario cannot decrypt ciphertext from an erased entry. The scenario API does not expose erasure.
 /// </para>
 /// <para>
 /// <see cref="InMemoryEncryptionKeyStorage"/> is chosen over the other in-memory store
@@ -46,6 +48,7 @@ namespace Cratis.Chronicle.Testing.Compliance;
 /// </remarks>
 internal sealed class InProcessCompliance
 {
+    const int TestingKeySize = 1024;
     readonly ExpandoObjectConverter _expandoObjectConverter = new(new TypeFormats());
 
     /// <summary>
@@ -55,7 +58,7 @@ internal sealed class InProcessCompliance
     {
         KeyStorage = new InMemoryEncryptionKeyStorage();
         var encryption = new KernelCompliance::Encryption();
-        var provisioner = new KernelProtectedValues::ManagedEncryptionKeyProvisioner(KeyStorage, encryption);
+        var provisioner = new KernelProtectedValues::ManagedEncryptionKeyProvisioner(KeyStorage, encryption, GenerateTestingKey);
         Manager = new KernelSchemas::JsonSchemaMetadataManager(
             new KnownInstancesOf<KernelSchemas::IJsonSchemaMetadataValueHandler>(
             [
@@ -89,4 +92,11 @@ internal sealed class InProcessCompliance
     /// </summary>
     /// <returns>A new <see cref="KernelReadModels::ReadModelsCompliance"/> over the shared manager.</returns>
     public KernelReadModels::ReadModelsCompliance CreateReadModelsCompliance() => new(Manager, _expandoObjectConverter);
+
+    static EncryptionKey GenerateTestingKey()
+    {
+        // Test-only RSA-1024 generates faster and OAEP-SHA256 still fits the 32-byte data key (62 bytes available).
+        using var rsa = RSA.Create(TestingKeySize);
+        return new(rsa.ExportRSAPublicKey(), rsa.ExportRSAPrivateKey());
+    }
 }

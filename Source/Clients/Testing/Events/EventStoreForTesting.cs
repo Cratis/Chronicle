@@ -25,6 +25,7 @@ using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Patterns;
 using Cratis.Chronicle.Projections;
+using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Reactors;
 using Cratis.Chronicle.Reactors.SideEffects;
 using Cratis.Chronicle.ReadModels;
@@ -83,6 +84,7 @@ public class EventStoreForTesting : IEventStore, IDisposable
     readonly Projections.Projections _projections;
     readonly Reducers.Reducers _reducers;
     readonly ICanProvideConstraints _constraintProvider;
+    readonly TestingArtifactCatalog? _attributeConstraintCatalog;
     readonly ClientArtifactsActivator _artifactActivator;
     readonly ConcurrentDictionary<EventSequenceId, IEventSequence> _sequences = new();
     readonly Lazy<IConstraints> _constraints;
@@ -188,9 +190,14 @@ public class EventStoreForTesting : IEventStore, IDisposable
         _namingPolicy = new CamelCaseNamingPolicy();
         var loggerFactory = new NullLoggerFactory();
         _artifactActivator = new ClientArtifactsActivator(ServiceProvider, loggerFactory);
-        var shareGenerator = ShareSchemaGenerator && ServiceProvider.GetType() == typeof(DefaultServiceProvider);
+        var ambientArtifacts = ReferenceEquals(ClientArtifactsProvider, clientArtifactsProvider)
+            && clientArtifactsProvider is not (StoreClientArtifactsProvider or ExplicitArtifactCatalog);
+        var shareGenerator = ShareSchemaGenerator && CanShareSchemas(ambientArtifacts);
+
+        // Use the same discovery snapshot for both cache lookups and for shared generator creation.
+        var universe = TypeUniverse.Current;
         var generator = shareGenerator
-            ? SchemaGeneratorsForTesting.GetOrCreate(_namingPolicy, ClientArtifactsProvider, CreateJsonSchemaGenerator)
+            ? SchemaGeneratorsForTesting.GetOrCreate(universe, _namingPolicy, ClientArtifactsProvider, () => CreateJsonSchemaGenerator(universe))
             : CreateJsonSchemaGenerator();
         JsonSchemaGenerator = new IsolatedJsonSchemaGenerator(generator);
 
@@ -198,18 +205,16 @@ public class EventStoreForTesting : IEventStore, IDisposable
         TestingStore = testingStore ?? new TestingEventStore(eventStore ?? new EventStoreName(DefaultEventStoreName), @namespace ?? new EventStoreNamespaceName(DefaultNamespaceName), () => _eventTypes!, time, capabilities);
         Connection = TestingStore.Connection;
 
-        // Custom providers, explicit artifacts and an unshared generator all fall back to discovering per store.
-        // A catalog that already carries explicit artifacts, from these options or from another store, is never shared.
-        var canShareMetadata = ShareApplicationMetadata && shareGenerator && ReferenceEquals(ClientArtifactsProvider, clientArtifactsProvider)
-            && clientArtifactsProvider is not (StoreClientArtifactsProvider or ExplicitArtifactCatalog);
-        Metadata = canShareMetadata
-            ? ApplicationMetadataForTesting.GetOrCreate(generator, _namingPolicy, TestingStore.Name.Value, ClientArtifactsProvider)
+        // Store-scoped recipes never enter the process-wide catalog. Service-dependent entries fall back separately.
+        Metadata = ShareApplicationMetadata && ShareSchemaGenerator && ambientArtifacts
+            ? TestingArtifactCatalogs.GetOrCreate(universe, _namingPolicy, TestingStore.Name.Value, ClientArtifactsProvider)
             : null;
+        SeedCatalog = shareGenerator ? Metadata : null;
 
         var eventTypeMigrators = new EventTypeMigrators(ClientArtifactsProvider, ServiceProvider);
         _eventTypes = new EventTypes(this, JsonSchemaGenerator, ClientArtifactsProvider, eventTypeMigrators, enableEventTypeGenerationValidation: false, namingPolicy: _namingPolicy);
         _eventTypes.UseMigrationServices(ServiceProvider);
-        if (Metadata is null)
+        if (!shareGenerator || Metadata is null)
         {
             _eventTypes.Discover().GetAwaiter().GetResult();
         }
@@ -222,7 +227,7 @@ public class EventStoreForTesting : IEventStore, IDisposable
 
         // The in-memory event log validates appends against the same definitions a real Kernel would hold.
         _eventSources = new EventSources.EventSources(this, ClientArtifactsProvider);
-        _eventSources.Discover().GetAwaiter().GetResult();
+        DiscoverEventSources(_eventSources);
 
         EventSerializer = new EventSerializer(ClientArtifactsProvider, _artifactActivator, _eventTypes, _jsonSerializerOptions);
 
@@ -239,9 +244,10 @@ public class EventStoreForTesting : IEventStore, IDisposable
         {
             Graphs = new(ClientArtifactsProvider, _artifactActivator, _namingPolicy, _eventTypes, JsonSchemaGenerator, Chronicle.Sinks.WellKnownSinkTypes.InMemoryGraph)
         };
-        if (Metadata is not null)
+        if (Metadata is { } catalog)
         {
-            _projections.ModelBoundSource = Metadata.ModelBoundSource;
+            _projections.ModelBoundSource = catalog.ModelBoundSource;
+            _projections.FluentArtifacts = catalog.GetFluentProjections(ClientArtifactsProvider);
         }
 
         ExplicitSnapshot.ApplyTo(_projections);
@@ -259,7 +265,10 @@ public class EventStoreForTesting : IEventStore, IDisposable
             new BaseIdentityProvider(),
             reducerObservers,
             new ActivitySource<Reducers.Reducers>(),
-            NullLogger<Reducers.Reducers>.Instance);
+            NullLogger<Reducers.Reducers>.Instance)
+        {
+            DiscoverDescriptors = Metadata is { } shared ? shared.GetReducerDescriptors : null
+        };
         _reducers.Discover().GetAwaiter().GetResult();
 
         var readModelWatcherManager = new ReadModelWatcherManager(new ReadModelWatcherFactory(this, _jsonSerializerOptions));
@@ -287,7 +296,8 @@ public class EventStoreForTesting : IEventStore, IDisposable
             materializedReadModels,
             NullLogger<Chronicle.ReadModels.ReadModels>.Instance);
 
-        _constraintProvider = TestingEventStore.DiscoverConstraints(ClientArtifactsProvider, _eventTypes, _artifactActivator);
+        _attributeConstraintCatalog = shareGenerator ? Metadata : null;
+        _constraintProvider = CreateConstraintProvider();
         _innerReadModels = realReadModels;
         _readModelsForTesting = CreateReadModelsForStorage(realReadModels, testingStore);
         ReadModels = _readModelsForTesting;
@@ -337,24 +347,23 @@ public class EventStoreForTesting : IEventStore, IDisposable
 #pragma warning restore CA2000 // Dispose objects before losing scope
 
     /// <summary>
-    /// Gets or sets whether newly constructed stores using the exact default service provider type share the process-wide schema generator. Defaults to true.
+    /// Gets or sets whether newly constructed stores with equivalent, service-independent schema providers share a schema generator. Defaults to true.
     /// Each store receives isolated copies of generated schemas regardless of this setting.
     /// </summary>
     /// <remarks>
-    /// Custom service providers, including subclasses of the default provider, always receive fresh schema generators.
+    /// Schema providers that may depend on store-specific services receive fresh schema generators.
     /// Changing this setting does not affect existing stores.
     /// </remarks>
     public static bool ShareSchemaGenerator { get; set; } = true;
 
     /// <summary>
     /// Gets or sets a value indicating whether newly constructed stores over equivalent artifact catalogs reuse the
-    /// discovered application metadata - event types, model-bound projection definitions and the seeded event type
-    /// definitions - instead of discovering them again. Each store receives its own copies of every mutable object
+    /// discovered application metadata instead of discovering it again. Each store receives its own copies of every mutable object
     /// regardless of this setting.
     /// </summary>
     /// <remarks>
-    /// Custom service providers, explicit artifacts and <see cref="ShareSchemaGenerator"/> set to <see langword="false"/>
-    /// always disable sharing. Changing this setting does not affect existing stores.
+    /// Service-dependent discovery, store-scoped artifact catalogs and <see cref="ShareSchemaGenerator"/> set to
+    /// <see langword="false"/> disable sharing for the affected artifacts. Changing this setting does not affect existing stores.
     /// </remarks>
     public static bool ShareApplicationMetadata { get; set; } = true;
 
@@ -460,7 +469,12 @@ public class EventStoreForTesting : IEventStore, IDisposable
     /// <summary>
     /// Gets the application metadata shared with equivalent stores, or <see langword="null"/> when this store discovers its own.
     /// </summary>
-    internal ApplicationMetadata? Metadata { get; }
+    internal TestingArtifactCatalog? Metadata { get; }
+
+    /// <summary>
+    /// Gets the catalog only when schema and migration seed discovery can be shared.
+    /// </summary>
+    internal TestingArtifactCatalog? SeedCatalog { get; }
 
     /// <summary>
     /// Gets the original immutable recipes for this scenario store.
@@ -571,6 +585,29 @@ public class EventStoreForTesting : IEventStore, IDisposable
         _readModelsForTesting.RegisterInstance(eventSourceId, instance);
 
     /// <summary>
+    /// Populates the event-source registry from this store's artifacts.
+    /// </summary>
+    /// <param name="sources">The registry to populate.</param>
+    internal void DiscoverEventSources(EventSources.EventSources sources)
+    {
+        if (Metadata is { } catalog)
+        {
+            catalog.DiscoverEventSources(sources);
+        }
+        else
+        {
+            sources.Discover().GetAwaiter().GetResult();
+        }
+    }
+
+    /// <summary>
+    /// Creates a constraint provider whose fluent builders run against this store and its services.
+    /// </summary>
+    /// <returns>The constraint provider.</returns>
+    internal ICanProvideConstraints CreateConstraintProvider() =>
+        TestingEventStore.DiscoverConstraints(ClientArtifactsProvider, _eventTypes, _artifactActivator, _attributeConstraintCatalog);
+
+    /// <summary>
     /// Creates a read model surface for one borrowing scenario, sharing nothing mutable with this store's own surface.
     /// </summary>
     /// <returns>A surface that refuses observation and does not read this store's event log.</returns>
@@ -593,7 +630,7 @@ public class EventStoreForTesting : IEventStore, IDisposable
     {
         if (scenarioStorage is null)
         {
-            TestingStore.Seed(_constraintProvider, JsonSchemaGenerator, EventTypeMigrators, _eventSources.All, Metadata).GetAwaiter().GetResult();
+            TestingStore.Seed(_constraintProvider, JsonSchemaGenerator, EventTypeMigrators, _eventSources.All, SeedCatalog).GetAwaiter().GetResult();
         }
 
         return new ReadModelsForTesting(inner, EventLog, this, foldReads: _scenarioEventLog is not null);
@@ -606,14 +643,30 @@ public class EventStoreForTesting : IEventStore, IDisposable
         return TestingStore.CreateSequence(id, EventSerializer, constraints, _eventSources);
     }
 
-    JsonSchemaGenerator CreateJsonSchemaGenerator() => new(
+    bool CanShareSchemas(bool ambientArtifacts)
+    {
+        var providers = ClientArtifactsProvider.ComplianceForTypesProviders
+            .Concat(ClientArtifactsProvider.ComplianceForPropertiesProviders)
+            .Concat(ClientArtifactsProvider.SecurityForTypesProviders)
+            .Concat(ClientArtifactsProvider.SecurityForPropertiesProviders)
+            .ToArray();
+
+        // Only the built-in, stateless implementations are known not to capture store-local state.
+        // A parameterless application provider can still read ambient configuration when activated.
+        return providers.All(type => type == typeof(PIIMetadataProvider) || type == typeof(EncryptedMetadataProvider)) &&
+            (ServiceProvider.GetType() == typeof(DefaultServiceProvider) ||
+             (ambientArtifacts && ArtifactSharing.IsIndependent(ServiceProvider, providers)));
+    }
+
+    JsonSchemaGenerator CreateJsonSchemaGenerator(ITypes? universe = null) => new(
         new ComplianceMetadataResolver(
             new KnownInstancesOf<ICanProvideComplianceMetadataForType>(Activate<ICanProvideComplianceMetadataForType>(ClientArtifactsProvider.ComplianceForTypesProviders)),
             new KnownInstancesOf<ICanProvideComplianceMetadataForProperty>(Activate<ICanProvideComplianceMetadataForProperty>(ClientArtifactsProvider.ComplianceForPropertiesProviders))),
         new SecurityMetadataResolver(
             new KnownInstancesOf<ICanProvideSecurityMetadataForType>(Activate<ICanProvideSecurityMetadataForType>(ClientArtifactsProvider.SecurityForTypesProviders)),
             new KnownInstancesOf<ICanProvideSecurityMetadataForProperty>(Activate<ICanProvideSecurityMetadataForProperty>(ClientArtifactsProvider.SecurityForPropertiesProviders))),
-        _namingPolicy);
+        _namingPolicy,
+        universe is null ? null : DerivedTypes.For(universe));
 
     T[] Activate<T>(IEnumerable<Type> artifactTypes)
         where T : class =>
