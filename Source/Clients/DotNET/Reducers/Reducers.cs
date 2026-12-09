@@ -150,6 +150,11 @@ public partial class Reducers : IReducers
     internal object ReadModelOwnershipSync { get; } = new();
 
     /// <summary>
+    /// Gets or sets store-independent discovery reuse for testing catalogs.
+    /// </summary>
+    internal Func<Func<IReadOnlyList<ReducerDescriptor>>, IReadOnlyList<ReducerDescriptor>>? DiscoverDescriptors { get; set; }
+
+    /// <summary>
     /// Gets the generation delivery policy supplied by the event store.
     /// </summary>
     internal Observation.EventGenerationDelivery GenerationDelivery { get; init; }
@@ -575,7 +580,10 @@ public partial class Reducers : IReducers
         DisconnectHandlers();
         _registered = false;
         _registrationPass = null;
-        _handlersByType = _clientArtifacts.Reducers
+        _handlersByType = DiscoverDescriptors is { } discover
+            ? discover(() => _clientArtifacts.Reducers.Where(IsDiscoverable).Select(Catalog.Get).ToArray())
+                .ToFrozenDictionary(descriptor => descriptor.ReducerType, descriptor => (IReducerHandler)CreateHandlerFor(descriptor))
+            : _clientArtifacts.Reducers
                             .Where(IsDiscoverable)
                             .ToFrozenDictionary(
                                 _ => _,
@@ -591,11 +599,14 @@ public partial class Reducers : IReducers
         return Task.CompletedTask;
     }
 
-    ReducerHandler CreateHandlerFor(Type reducerType, Type readModelType)
+    ReducerHandler CreateHandlerFor(Type reducerType, Type readModelType) =>
+        CreateHandlerFor(new ReducerDescriptor(reducerType, readModelType, ReducerCatalog.IsSelfReducer(reducerType)));
+
+    ReducerHandler CreateHandlerFor(ReducerDescriptor descriptor)
     {
+        var (reducerType, readModelType, _) = descriptor;
         EventStreamReadModel.RefuseReducer(readModelType);
         EventStreamReadModel.RefuseReducer(reducerType);
-        var descriptor = new ReducerDescriptor(reducerType, readModelType, ReducerCatalog.IsSelfReducer(reducerType));
         ReadModelBuilderOwnership.Validate(_eventStore, _clientArtifacts, Catalog, readModelType, reducerType, descriptor.IsSelfReducing);
 
         // Preserve classic metadata validation order; self inference instead needs its selected static event set.

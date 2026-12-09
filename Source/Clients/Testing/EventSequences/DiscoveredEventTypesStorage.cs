@@ -16,7 +16,7 @@ namespace Cratis.Chronicle.Testing.EventSequences;
 /// </summary>
 /// <param name="storage">The production event type storage.</param>
 /// <param name="eventTypes">The discovered client registry.</param>
-internal sealed class DiscoveredEventTypesStorage(IEventTypesStorage storage, Func<Cratis.Chronicle.Events.IEventTypes> eventTypes) : IEventTypesStorage
+internal sealed class DiscoveredEventTypesStorage(SeededEventTypesStorage storage, Func<Cratis.Chronicle.Events.IEventTypes> eventTypes) : IEventTypesStorage
 {
     /// <inheritdoc/>
     public Task<bool> Register(EventType type, JsonSchema schema, EventTypeOwner owner = EventTypeOwner.Client, EventTypeSource source = EventTypeSource.Code, EventTypeVisibility visibility = EventTypeVisibility.Unspecified, string origin = "") =>
@@ -94,7 +94,14 @@ internal sealed class DiscoveredEventTypesStorage(IEventTypesStorage storage, Fu
     }
 
     /// <inheritdoc/>
-    public void Invalidate(EventTypeId eventTypeId) => storage.Invalidate(eventTypeId);
+    public void Invalidate(EventTypeId eventTypeId) => ((IEventTypesStorage)storage).Invalidate(eventTypeId);
+
+    /// <summary>
+    /// Attaches a seed to this store without registering its definitions until they are needed.
+    /// </summary>
+    /// <param name="seed">The immutable schema seed.</param>
+    /// <param name="migrations">The store-local migration definitions.</param>
+    internal void Seed(EventTypeSeed seed, IReadOnlyDictionary<EventTypeId, EventTypeMigrationDefinition[]> migrations) => storage.Seed(seed, migrations);
 
     bool IsDiscovered(EventTypeId id, EventTypeGeneration? generation) =>
         eventTypes().All.Any(type => type.Id.Value == id.Value && (generation is null || type.Generation.Value == generation.Value));

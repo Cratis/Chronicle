@@ -88,6 +88,11 @@ public class Projections(
     internal IModelBoundProjectionsSource ModelBoundSource { get; set; } = ModelBoundProjectionsSource.Default;
 
     /// <summary>
+    /// Gets or sets the optional shared fluent projection type metadata.
+    /// </summary>
+    internal IReadOnlyList<FluentProjectionArtifact>? FluentArtifacts { get; set; }
+
+    /// <summary>
     /// Gets the software version of the application, sent with every registration so the kernel can ignore one that
     /// is older than what it has stored. Left unset, registrations carry no version and are never ignored.
     /// </summary>
@@ -392,11 +397,8 @@ public class Projections(
     {
         var (modelBoundDefinitions, modelBoundFailures) = ModelBoundSource.Discover(clientArtifacts, namingPolicy, eventTypes, logger, eventStore.Name?.Value);
         ApplyGenerationDelivery(modelBoundDefinitions, modelBoundFailures);
-        var (definitionsByType, failures, containerNames) = FindAllProjectionDefinitions(
-            eventTypes,
-            clientArtifacts,
-            artifactsActivator,
-            jsonSerializerOptions);
+        var fluentArtifacts = FluentArtifacts ?? clientArtifacts.Projections.Select(FluentProjectionArtifact.Discover);
+        var (definitionsByType, failures, containerNames) = FindAllProjectionDefinitions(eventTypes, fluentArtifacts, artifactsActivator, jsonSerializerOptions);
 
         foreach (var (projectionType, definition) in definitionsByType)
         {
@@ -791,7 +793,7 @@ public class Projections(
     /// Builds a definition for every declared fluent projection, isolating the ones that cannot be built.
     /// </summary>
     /// <param name="eventTypes">All the <see cref="IEventTypes"/>.</param>
-    /// <param name="clientArtifacts">The <see cref="IClientArtifactsProvider"/> holding the declared projections.</param>
+    /// <param name="fluentArtifacts">The declared fluent projections.</param>
     /// <param name="artifactsActivator"><see cref="IClientArtifactsActivator"/> for activating instances of projections.</param>
     /// <param name="jsonSerializerOptions">The <see cref="JsonSerializerOptions"/> to use for any JSON serialization.</param>
     /// <returns>The definitions that could be built, and the failure that stopped each one that could not.</returns>
@@ -801,7 +803,7 @@ public class Projections(
     /// </remarks>
     (Dictionary<Type, ProjectionDefinition> Definitions, Dictionary<Type, Exception> Failures, Dictionary<Type, string> ContainerNames) FindAllProjectionDefinitions(
         IEventTypes eventTypes,
-        IClientArtifactsProvider clientArtifacts,
+        IEnumerable<FluentProjectionArtifact> fluentArtifacts,
         IClientArtifactsActivator artifactsActivator,
         JsonSerializerOptions jsonSerializerOptions)
     {
@@ -809,10 +811,9 @@ public class Projections(
         var failures = new Dictionary<Type, Exception>();
         var variantDeclarations = new Dictionary<Type, FluentVariantDeclaration>();
         var declaredContainerNames = new Dictionary<Type, string>();
-        foreach (var projectionType in clientArtifacts.Projections)
+        foreach (var (projectionType, readModelType) in fluentArtifacts)
         {
-            var modelType = projectionType.GetInterface(typeof(IProjectionFor<>).Name)!.GetGenericArguments()[0]!;
-            var creatorType = typeof(ProjectionDefinitionCreator<>).MakeGenericType(modelType);
+            var creatorType = typeof(ProjectionDefinitionCreator<>).MakeGenericType(readModelType);
             var method = creatorType.GetMethod(nameof(ProjectionDefinitionCreator<object>.CreateAndDefine), BindingFlags.Public | BindingFlags.Static)!;
             var createProjectionDefinitionResult = (method.Invoke(
                 null,

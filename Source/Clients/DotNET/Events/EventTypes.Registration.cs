@@ -70,7 +70,8 @@ public partial class EventTypes
     internal EventTypesDiscovery CaptureDiscovery() => new(
         _descriptors,
         _typesByEventType,
-        _schemasByEventType.ToFrozenDictionary(_ => _.Key, _ => CloneSchema(_.Value)));
+        (_adoptedDiscovery?.Schemas ?? _schemasByEventType).ToFrozenDictionary(entry => entry.Key, entry =>
+            CloneSchema(_adoptedSchemaCopies?.GetValueOrDefault(entry.Key) ?? entry.Value)));
 
     /// <summary>
     /// Adopts a discovery captured from a registry over an equal catalog instead of discovering again.
@@ -87,7 +88,8 @@ public partial class EventTypes
         _descriptors = discovery.Descriptors;
         _typesByEventType = discovery.TypesByEventType;
         _storeMigrators = StoreEventTypeMigrators.Bind(_eventTypeMigrators, CurrentArtifacts, this, _migrationServices, _namingPolicy);
-        _schemasByEventType = discovery.Schemas.ToFrozenDictionary(_ => _.Key, _ => CloneSchema(_.Value));
+        _adoptedSchemaCopies = new();
+        _adoptedDiscovery = discovery;
     }
 
     void DiscoverLocal()
@@ -110,11 +112,15 @@ public partial class EventTypes
         _descriptors = eventTypes.ToFrozenDictionary(_ => _.ClrType);
         _typesByEventType = eventTypes.ToFrozenDictionary(_ => _.EventType, _ => _.ClrType);
         _storeMigrators = StoreEventTypeMigrators.Bind(_eventTypeMigrators, artifacts, this, _migrationServices, _namingPolicy);
+        _adoptedDiscovery = null;
+        _adoptedSchemaCopies = null;
         _schemasByEventType = eventTypes.ToFrozenDictionary(_ => _.EventType, _ => _jsonSchemaGenerator.Generate(_.ClrType, this));
     }
 
     RegisterEventTypesRequest BuildRegistrationPayload()
     {
+        _adoptedDiscovery = null;
+        _adoptedSchemaCopies = null;
         var precise = _eventStore.Connection is IKernelCapabilities capabilities &&
             capabilities.Capabilities.Contains(KernelCapabilities.PreciseEventTypeSchemas);
         _schemasByEventType = _typesByEventType.ToFrozenDictionary(entry => entry.Key, entry => precise
