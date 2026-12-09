@@ -50,7 +50,19 @@ data class ChronicleConnectionOptions(
     val maxSendMessageSize: Int? = null,
     val authority: String? = null,
     val managementPort: Int = 8080,
-)
+    /** Time without inbound traffic before sending an HTTP/2 keepalive ping. Must be positive; defaults to 60 seconds. */
+    val keepAliveTime: Duration = Duration.ofSeconds(60),
+    /** Time to wait for a keepalive ping acknowledgment. Must be positive; defaults to 30 seconds. */
+    val keepAliveTimeout: Duration = Duration.ofSeconds(30),
+    /** Whether to send keepalive pings with no RPCs in flight. Defaults to `true`. */
+    val keepAliveWithoutCalls: Boolean = true,
+    /** Deadline for ordinary unary RPCs without a caller deadline. Defaults to 60 seconds; [Duration.ZERO] disables it. */
+    val defaultCallDeadline: Duration = Duration.ofSeconds(60),
+) {
+    init {
+        require(!defaultCallDeadline.isNegative) { "defaultCallDeadline must not be negative" }
+    }
+}
 
 data class ChronicleServices(
     val eventStores: EventStoresGrpcKt.EventStoresCoroutineStub,
@@ -114,12 +126,20 @@ class ChronicleConnection internal constructor(
         }
 
         options.maxReceiveMessageSize?.let { builder.maxInboundMessageSize(it) }
+        builder.keepAliveTime(options.keepAliveTime.toNanos(), TimeUnit.NANOSECONDS)
+        builder.keepAliveTimeout(options.keepAliveTimeout.toNanos(), TimeUnit.NANOSECONDS)
+        builder.keepAliveWithoutCalls(options.keepAliveWithoutCalls)
 
         channel = builder.build()
 
         val interceptedChannel = ClientInterceptors.intercept(
             channel,
-            listOfNotNull(authenticationInterceptor(), options.maxSendMessageSize?.let(::OutboundMessageSizeInterceptor)),
+            listOfNotNull(
+                authenticationInterceptor(),
+                options.maxSendMessageSize?.let(::OutboundMessageSizeInterceptor),
+                // gRPC invokes the last interceptor first so authentication sees the original call budget.
+                options.defaultCallDeadline.takeUnless { it.isZero }?.let(::CallDeadlineInterceptor),
+            ),
         )
         connectionService = ConnectionServiceGrpcKt.ConnectionServiceCoroutineStub(interceptedChannel)
         services = ChronicleServices(
