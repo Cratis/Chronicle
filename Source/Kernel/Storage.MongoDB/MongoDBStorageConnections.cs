@@ -34,7 +34,7 @@ public class MongoDBStorageConnections(
     readonly Dictionary<string, Scope> _scopes = [];
     readonly Dictionary<IMongoDatabase, Handle> _handles = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<IMongoDatabase, Retiring> _retiring = new(ReferenceEqualityComparer.Instance);
-    readonly Dictionary<PhysicalDatabase, Removal> _removals = [];
+    readonly Dictionary<PhysicalDatabase, Task> _removals = [];
     readonly ConnectionPurpose _purpose = ConnectionPurpose.Runtime;
 
     /// <summary>
@@ -185,20 +185,11 @@ public class MongoDBStorageConnections(
             // One removal per physical database: a concurrent removal awaits the same outcome and never drops or reopens.
             if (_removals.TryGetValue(handle.Database, out var running))
             {
-                if (!running.DropOutcomeUnknown)
-                {
-                    return running.Completion.Task;
-                }
+                return running;
+            }
 
-                // An earlier drop may have been applied, so the handles stayed closed: the retry resumes at the drop.
-                removal = Removal.ResumingDropOf(running, handle);
-                _removals[handle.Database] = removal;
-            }
-            else
-            {
-                removal = BeginRemoval(handle);
-                _removals.Add(handle.Database, removal);
-            }
+            removal = BeginRemoval(handle);
+            _removals.Add(handle.Database, removal.Completion.Task);
         }
 
         _ = Run(removal);
@@ -260,12 +251,7 @@ public class MongoDBStorageConnections(
             }
 
             WhileSettlingRemoval?.Invoke();
-
-            // A drop that may have been applied keeps its tombstone, so the database cannot be opened until a retry drops it.
-            if (!removal.DropOutcomeUnknown)
-            {
-                _removals.Remove(removal.Database);
-            }
+            _removals.Remove(removal.Database);
         }
     }
 
@@ -287,18 +273,10 @@ public class MongoDBStorageConnections(
             // The wrapper client refuses while admission is closed; the native client performs the drop.
             await removal.Client.DropDatabaseAsync(removal.Name).ConfigureAwait(false);
         }
-        catch (Exception error) when (!removal.Resumed && DatabaseDropFailures.WasNotApplied(error))
+        catch
         {
             // Nothing was dropped, so the handles serve again and a retry reads through them before it drops.
             Reopen(removal);
-            throw;
-        }
-        catch (Exception error)
-        {
-            // All or part of the database may be gone: reopened handles could serve a partial database or recreate it.
-            // Once resumed, even a refused retry cannot tell whether the earlier drop was applied.
-            removal.DropOutcomeUnknown = true;
-            logger?.RemovalDropOutcomeUnknown(removal.Name, error);
             throw;
         }
     }
@@ -440,29 +418,5 @@ public class MongoDBStorageConnections(
         public List<Task> Drains { get; } = [];
 
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        /// <summary>
-        /// Gets whether the removal retries a drop whose earlier outcome is unknown.
-        /// </summary>
-        public bool Resumed { get; private init; }
-
-        /// <summary>
-        /// Gets or sets whether the drop failed after it may have been applied. Written before the removal settles and
-        /// read under the connections' gate.
-        /// </summary>
-        public bool DropOutcomeUnknown { get; set; }
-
-        /// <summary>
-        /// Starts a retry at the drop of a removal whose drop outcome is unknown; its handles are closed and drained.
-        /// </summary>
-        /// <param name="unknown">The removal whose drop outcome is unknown.</param>
-        /// <param name="handle">The handle the retry came through, whose client performs the drop.</param>
-        /// <returns>The resumed removal.</returns>
-        public static Removal ResumingDropOf(Removal unknown, Handle handle)
-        {
-            var resumed = new Removal(unknown.Database, handle.Client, handle.Name) { Resumed = true };
-            resumed.Releases.AddRange(unknown.Releases);
-            return resumed;
-        }
     }
 }
