@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Identities;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
@@ -1229,8 +1230,12 @@ public partial class EventSequenceStorage(
             : Builders<Event>.Filter.And([.. filters]);
     }
 
-    BsonDocument SerializeContent(ExpandoObject content, JsonSchema schema) =>
-        EventContentBson.FromJson(JsonSerializer.Serialize(expandoObjectConverter.ToJsonObject(content, schema), jsonSerializerOptions), schema);
+    BsonDocument SerializeContent(ExpandoObject content, JsonSchema schema)
+    {
+        var document = expandoObjectConverter.ToJsonObject(content, schema);
+        DefaultedJsonProperties.OmitFrom(document, content);
+        return EventContentBson.FromJson(JsonSerializer.Serialize(document, jsonSerializerOptions), schema);
+    }
 
     async Task<DuplicateEventSequenceNumber> AbortAndResolveNextAvailableSequenceNumber(IClientSessionHandle session)
     {

@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
+using Cratis.Chronicle.Concepts.Projections.Graphs;
 using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
 
 namespace Cratis.Chronicle.Projections.Engine.DeclarationLanguage.CodeGeneration;
@@ -21,6 +22,11 @@ internal static class TemplateCodeGeneration
     /// <exception cref="ProjectionCodeGenerationNotSupported">A template mapping has no corresponding API.</exception>
     internal static void EnsureSupported(ProjectionDefinition definition, ProjectionCodeLanguage language, ProjectionCodeStyle style)
     {
+        if (definition.Graph is { } graph && HasGraphTemplates(graph))
+        {
+            throw new ProjectionCodeGenerationNotSupported(language, style, "template mappings in graph nodes or edges");
+        }
+
         if (HasUnsupportedMappings(definition, language, style))
         {
             throw new ProjectionCodeGenerationNotSupported(language, style, "template mappings in this projection scope");
@@ -31,6 +37,10 @@ internal static class TemplateCodeGeneration
             EnsureSupported(child, language, style);
         }
     }
+
+    static bool HasGraphTemplates(GraphProjectionDefinition graph) =>
+        graph.Nodes.Values.SelectMany(node => node.From.Values).Any(from => from.Properties.Values.Any(IsTemplate)) ||
+        graph.Edges.Values.SelectMany(edge => edge.From.Values).Any(from => from.Properties.Values.Any(IsTemplate));
 
     static bool HasUnsupportedMappings(ProjectionDefinition definition, ProjectionCodeLanguage language, ProjectionCodeStyle style) =>
         definition.FromEvery.Properties.Values.Any(IsTemplate) ||

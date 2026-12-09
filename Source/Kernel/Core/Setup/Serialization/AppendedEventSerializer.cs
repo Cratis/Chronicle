@@ -89,7 +89,7 @@ internal sealed class AppendedEventSerializer(
 
         var envelope = new AppendedEventEnvelope(
             appendedEvent.Context,
-            JsonSerializer.Serialize(appendedEvent.Content, jsonSerializerOptions),
+            JsonSerializer.Serialize(DefaultedJsonProperties.ForPersistence(appendedEvent.Content), jsonSerializerOptions),
             schemaJson,
             appendedEvent.OriginalContent,
             [.. appendedEvent.Revisions],

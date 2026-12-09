@@ -18,7 +18,7 @@ public partial class IncrementExpressionResolver(ITypeFormats typeFormats) : IRe
 {
     readonly ITypeFormats _typeFormats = typeFormats;
 
-    [GeneratedRegex($"^\\{WellKnownExpressions.Increment}", RegexOptions.Compiled | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex($"^\\s*\\{WellKnownExpressions.Increment}", RegexOptions.Compiled | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     static partial Regex IncrementRegEx { get; }
 
     /// <inheritdoc/>

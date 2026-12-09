@@ -24,6 +24,7 @@ using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine.Expressions;
 using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
+using Cratis.Chronicle.Projections.Engine.Expressions.ReadModelProperties;
 using Cratis.Chronicle.Projections.Engine.Graphs;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
@@ -87,6 +88,8 @@ public class ProjectionFactory(
             new FingerprintEventDefinitionsConverter<RemovedWithJoinDefinition>()
         }
     };
+
+    static readonly TypeFormats _templateTypeFormats = new();
 
     readonly ProjectionPlanCache _plans = new();
 
@@ -1103,6 +1106,11 @@ public class ProjectionFactory(
     PropertyMapper<AppendedEvent, ExpandoObject> ResolvePropertyMapper(Projection projection, PropertyPath propertyPath, string expression, EventType? eventType = default, JsonSchema? eventSchema = default)
     {
         ValidateEventContentKey(propertyPath, eventType, eventSchema);
+        var valueExpression = SetOnceExpressionResolver.TryGetInnerExpression(expression, out var innerExpression) ? innerExpression : expression;
+        if (TemplateExpression.IsTemplate(valueExpression))
+        {
+            TemplateExpression.ValidateParts(valueExpression, eventSchema, _templateTypeFormats);
+        }
 
         // Check if this is a dynamic property path (dictionary with runtime-determined keys)
         // Pattern: propertyName.$eventContext... or propertyName.$causedBy...

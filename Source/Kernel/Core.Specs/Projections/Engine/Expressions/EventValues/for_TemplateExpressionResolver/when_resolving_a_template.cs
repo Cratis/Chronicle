@@ -18,7 +18,7 @@ public class when_resolving_a_template : given.an_appended_event
     [InlineData("`${$eventSourceId}#${$eventContext(sequenceNumber)}`", "2f005aaf-2f4e-4a47-92ea-63687ef74bd4#0")]
     [InlineData("`${\"text\"}|${true}|$count`", "text|true|$count")]
     [InlineData("`${\"$eventContext(sequenceNumber)\"}`", "$eventContext(sequenceNumber)")]
-    [InlineData("``", "")]
+    [InlineData("`${\"\"}`", "")]
     void should_concatenate_the_parts(string template, string expected) => _resolvers.Resolve(_target, template)(@event).ShouldEqual(expected);
 
     [Theory]
@@ -29,6 +29,13 @@ public class when_resolving_a_template : given.an_appended_event
     {
         var resolver = new TemplateExpressionResolver([new EventContentExpressionResolver()]);
         resolver.CanResolve(expression).ShouldEqual(expected);
+    }
+
+    [Fact]
+    void should_read_a_legacy_backtick_named_property()
+    {
+        ((IDictionary<string, object?>)@event.Content)["`name`"] = "Ada";
+        _resolvers.Resolve(_target, "`name`")(@event).ShouldEqual("Ada");
     }
 
     [Fact]
@@ -47,7 +54,9 @@ public class when_resolving_a_template : given.an_appended_event
     void should_refuse_an_invalid_template_when_resolving_the_mapping(string template) =>
         Catch.Exception(() => _resolvers.Resolve(_target, template)).ShouldBeOfExactType<InvalidTemplateExpression>();
 
-    [Fact]
-    void should_refuse_a_non_string_target() => Catch.Exception(() =>
-        _resolvers.Resolve(new JsonSchemaProperty { Type = JsonObjectType.Integer }, "`${Something}`")).ShouldBeOfExactType<InvalidTemplateExpression>();
+    [Theory]
+    [InlineData(JsonObjectType.Integer, "int32")]
+    [InlineData(JsonObjectType.String, "guid")]
+    void should_refuse_a_non_string_target(JsonObjectType type, string format) => Catch.Exception(() =>
+        _resolvers.Resolve(new JsonSchemaProperty { Type = type, Format = format }, "`${Something}`")).ShouldBeOfExactType<InvalidTemplateExpression>();
 }

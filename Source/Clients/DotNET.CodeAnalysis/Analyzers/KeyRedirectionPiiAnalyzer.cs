@@ -25,6 +25,7 @@ public class KeyRedirectionPiiAnalyzer : DiagnosticAnalyzer
     const string ModelBoundNamespace = "Cratis.Chronicle.Projections.ModelBound";
     const string FromEventAttributeName = "FromEventAttribute";
     const string ChildrenFromAttributeName = "ChildrenFromAttribute";
+    const string SetFromTemplateAttributeName = "SetFromTemplateAttribute";
     const string SetFromAttributeName = "SetFromAttribute";
     const string KeyParameterName = "key";
     const string ParentKeyParameterName = "parentKey";
@@ -131,9 +132,20 @@ public class KeyRedirectionPiiAnalyzer : DiagnosticAnalyzer
     static IEnumerable<(string TargetName, string EventPropertyName)> GetExplicitMappings(INamedTypeSymbol eventType, INamedTypeSymbol readModelType) =>
         CrossSubjectPiiJoin.GetMembers(readModelType)
             .SelectMany(member => member.Attributes
-                .Where(attribute => Is(attribute, SetFromAttributeName) &&
-                                    SymbolEqualityComparer.Default.Equals(GetEventType(attribute), eventType))
-                .Select(attribute => (member.Name, ReadArgument(attribute, EventPropertyNameParameterName) ?? member.Name)));
+                .Where(attribute => SymbolEqualityComparer.Default.Equals(GetEventType(attribute), eventType))
+                .SelectMany(attribute => SourcesOf(attribute, member.Name).Select(source => (member.Name, source))));
+
+    static IEnumerable<string> SourcesOf(AttributeData attribute, string memberName)
+    {
+        if (Is(attribute, SetFromTemplateAttributeName) && ReadArgument(attribute, "template") is { } template)
+        {
+            return TemplatePropertyReferences.Read(template);
+        }
+
+        return Is(attribute, SetFromAttributeName)
+            ? [ReadArgument(attribute, EventPropertyNameParameterName) ?? memberName]
+            : [];
+    }
 
     /// <summary>
     /// Describe the key a model-bound attribute redirects to, when it redirects at all.

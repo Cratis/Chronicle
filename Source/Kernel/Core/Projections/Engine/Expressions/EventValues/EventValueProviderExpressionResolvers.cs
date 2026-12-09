@@ -56,16 +56,6 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
         return e => Convert(targetSchemaProperty, resolver!.Resolve(expression)(e));
     }
 
-    static ValueProvider<AppendedEvent> ResolveTemplate(JsonSchemaProperty targetSchemaProperty, string expression)
-    {
-        if (!TemplateExpression.IsStringTarget(targetSchemaProperty))
-        {
-            throw new InvalidTemplateExpression("templates require a string target");
-        }
-
-        return _templateResolver.Resolve(expression);
-    }
-
     static bool TryGetWrappedScalarValue(IDictionary<string, object> input, JsonSchemaProperty schemaProperty, ITypeFormats typeFormats, out object? value)
     {
         value = null;
@@ -119,6 +109,16 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
             logger.UnsupportedEventValueExpression(expression, targetSchemaProperty.Type);
             throw new UnsupportedEventValueExpression(targetSchemaProperty, expression);
         }
+    }
+
+    ValueProvider<AppendedEvent> ResolveTemplate(JsonSchemaProperty targetSchemaProperty, string expression)
+    {
+        if (!TemplateExpression.IsStringTarget(targetSchemaProperty, typeFormats))
+        {
+            throw new InvalidTemplateExpression("templates require a string target");
+        }
+
+        return _templateResolver.Resolve(expression);
     }
 
     object Convert(JsonSchemaProperty schemaProperty, object input)

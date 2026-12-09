@@ -28,6 +28,8 @@ public class ProjectionValidator(
     IEnumerable<EventTypeSchema> eventTypeSchemas,
     EventGenerationDelivery generationDelivery = EventGenerationDelivery.Compatibility)
 {
+    static readonly TypeFormats _templateTypeFormats = new();
+
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _readModelLookup = readModelDefinitions.DistinctBy(_ => _.Identifier).ToDictionary(_ => _.Identifier);
     readonly ILookup<EventTypeId, EventTypeSchema> _eventTypeLookup = eventTypeSchemas.DistinctBy(_ => _.Type).ToLookup(_ => _.Type.Id);
 
@@ -119,6 +121,13 @@ public class ProjectionValidator(
     internal static void ValidateSupportedBlocks(IEnumerable<ProjectionBlockSyntax> blocks, CompilerErrors errors) =>
         ValidateSupportedBlocks(blocks, errors, ProjectionLevel.Root);
 
+    static ExpressionSyntax? SetSource(MappingSyntax mapping) => mapping switch
+    {
+        SetMappingSyntax set => set.Source,
+        SetOnceMappingSyntax setOnce => setOnce.Source,
+        _ => null
+    };
+
     static void ValidateSupportedBlocks(IEnumerable<ProjectionBlockSyntax> blocks, CompilerErrors errors, ProjectionLevel level)
     {
         var seenEvents = new HashSet<string>(StringComparer.Ordinal);
@@ -156,6 +165,15 @@ public class ProjectionValidator(
                         errors.Add("Only one 'every' or 'all' block is allowed at each level", block.Location.Line, block.Location.Column);
                     }
                     seenEveryOrAll = true;
+                    foreach (var mapping in block is EverySyntax every ? every.Mappings : ((AllSyntax)block).Mappings)
+                    {
+                        if (SetSource(mapping) is TemplateExpressionSyntax template &&
+                            template.Parts.OfType<TemplateInterpolationSyntax>().FirstOrDefault(part => part.Expression is PathExpressionSyntax) is { } part)
+                        {
+                            errors.Add("Template event properties require a specific event type", part.Location.Line, part.Location.Column);
+                        }
+                    }
+
                     break;
                 case FromSyntax from:
                     foreach (var eventSpec in from.Events)
@@ -251,7 +269,7 @@ public class ProjectionValidator(
 
     static void ValidateTemplateTarget(JsonSchemaProperty target, CompilerErrors errors, MappingSyntax set)
     {
-        if (!TemplateExpression.IsStringTarget(target))
+        if (!TemplateExpression.IsStringTarget(target, _templateTypeFormats))
         {
             errors.Add("Template expressions require a string target", set.Location.Line, set.Location.Column);
         }
@@ -516,6 +534,14 @@ public class ProjectionValidator(
             {
                 errors.Add("Nested template expressions are not supported", part.Location.Line, part.Location.Column);
             }
+            else if ((part.Expression is PathExpressionSyntax path &&
+                     TryResolveProperty(eventSchema, path.Path, out var property) &&
+                     !TemplateExpression.IsScalarProperty(property, _templateTypeFormats)) ||
+                     (part.Expression is EventContextExpressionSyntax context && !TemplateExpression.IsScalarContextPath(context.Path)) ||
+                     part.Expression is CausedByExpressionSyntax { Property: null })
+            {
+                errors.Add("Template parts must be scalar values", part.Location.Line, part.Location.Column);
+            }
             else
             {
                 ValidateEventPropertyExists(part.Expression, eventSchema, errors);
@@ -525,12 +551,7 @@ public class ProjectionValidator(
 
     void ValidateSetMapping(MappingSyntax set, JsonSchema targetSchema, JsonSchema eventSchema, CompilerErrors errors)
     {
-        var source = set switch
-        {
-            SetMappingSyntax mapping => mapping.Source,
-            SetOnceMappingSyntax mapping => mapping.Source,
-            _ => throw new UnsupportedProjectionSyntax(set)
-        };
+        var source = SetSource(set) ?? throw new UnsupportedProjectionSyntax(set);
         var targetPath = set.Property;
 
         if (!TryResolveProperty(targetSchema, targetPath, out var targetProperty))

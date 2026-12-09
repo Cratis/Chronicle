@@ -147,6 +147,7 @@ public class EventCompliance(
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var contentAsJson = expandoObjectConverter.ToJsonObject(@event.Content, schema);
+        DefaultedJsonProperties.OmitFrom(contentAsJson, @event.Content);
         var released = await complianceManager.ReleaseReportingErasedProperties(
             @event.Context.EventStore,
             @event.Context.Namespace,
@@ -174,6 +175,7 @@ public class EventCompliance(
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         var contentAsJson = expandoObjectConverter.ToJsonObject(@event.Content, schema);
+        DefaultedJsonProperties.OmitFrom(contentAsJson, @event.Content);
         var released = await complianceManager.Release(
             @event.Context.EventStore,
             @event.Context.Namespace,

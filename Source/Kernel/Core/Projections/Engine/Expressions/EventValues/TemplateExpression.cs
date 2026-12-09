@@ -1,7 +1,10 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
@@ -19,15 +22,54 @@ internal static class TemplateExpression
     internal static bool IsTemplate(string expression) =>
         expression.Length >= 2 &&
         expression[0] == WellKnownExpressions.TemplateDelimiter[0] &&
-        expression[^1] == WellKnownExpressions.TemplateDelimiter[0];
+        expression[^1] == WellKnownExpressions.TemplateDelimiter[0] &&
+        expression.Contains("${", StringComparison.Ordinal);
 
     /// <summary>
     /// Checks whether the target can store template text.
     /// </summary>
     /// <param name="target">The target schema property.</param>
+    /// <param name="typeFormats">The registered schema formats.</param>
     /// <returns>Whether the target is a string or nullable string.</returns>
-    internal static bool IsStringTarget(JsonSchemaProperty target) =>
-        (target.ActualSchema.Type & ~JsonObjectType.Null) == JsonObjectType.String;
+    internal static bool IsStringTarget(JsonSchemaProperty target, ITypeFormats typeFormats) =>
+        (target.ActualSchema.Type & ~JsonObjectType.Null) == JsonObjectType.String &&
+        IsTextFormat(target.Format, typeFormats) && IsTextFormat(target.ActualSchema.Format, typeFormats);
+
+    /// <summary>Checks whether a schema property produces a scalar hole value.</summary>
+    /// <param name="property">The schema for the source property.</param>
+    /// <param name="typeFormats">The registered schema formats.</param>
+    /// <returns>Whether the source property is scalar.</returns>
+    internal static bool IsScalarProperty(JsonSchemaProperty property, ITypeFormats typeFormats) =>
+        (property.ActualSchema.Type & ~JsonObjectType.Null) is JsonObjectType.String or JsonObjectType.Integer or JsonObjectType.Number or JsonObjectType.Boolean &&
+        IsScalarFormat(property.Format, typeFormats) && IsScalarFormat(property.ActualSchema.Format, typeFormats);
+
+    /// <summary>Checks whether a context property produces a scalar hole value.</summary>
+    /// <param name="path">The event context property path.</param>
+    /// <returns>Whether the context property is scalar.</returns>
+    internal static bool IsScalarContextPath(string path)
+    {
+        var propertyPath = new PropertyPath(path);
+        if (propertyPath.LastSegment is DerivedPropertyFunctionSegment)
+        {
+            return true;
+        }
+
+        try
+        {
+            var type = propertyPath.GetPropertyInfoFor<EventContext>().PropertyType;
+            while (type.IsConcept())
+            {
+                type = type.GetConceptValueType();
+            }
+
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            return CanFormatScalar(type);
+        }
+        catch (UnableToResolvePropertyPathOnType)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Rejects a template in a projection key.
@@ -83,6 +125,42 @@ internal static class TemplateExpression
 
         return parts;
     }
+
+    /// <summary>Validates the template hole types for a stored mapping before it can process events.</summary>
+    /// <param name="expression">The stored template.</param>
+    /// <param name="eventSchema">The schema for the source event, when available.</param>
+    /// <param name="typeFormats">The registered schema formats.</param>
+    /// <exception cref="InvalidTemplateExpression">The template or a part is invalid.</exception>
+    internal static void ValidateParts(string expression, JsonSchema? eventSchema, ITypeFormats typeFormats)
+    {
+        foreach (var hole in Parse(expression).OfType<Hole>().Select(part => part.Expression))
+        {
+            const string contextPrefix = $"{WellKnownExpressions.EventContext}(";
+            var scalar = hole switch
+            {
+                _ when hole.StartsWith(contextPrefix, StringComparison.Ordinal) && hole.EndsWith(')') => IsScalarContextPath(hole[contextPrefix.Length..^1]),
+                WellKnownExpressions.CausedBy => false,
+                _ when new EventContentExpressionResolver().CanResolve(hole) =>
+                    eventSchema?.GetSchemaPropertyForPropertyPath(new PropertyPath(hole)) is { } property && IsScalarProperty(property, typeFormats),
+                _ => true
+            };
+            if (!scalar)
+            {
+                throw new InvalidTemplateExpression($"part '{hole}' must be a scalar");
+            }
+        }
+    }
+
+    static bool IsScalarFormat(string? format, ITypeFormats typeFormats) =>
+        string.IsNullOrEmpty(format) || !typeFormats.IsKnown(format) ||
+        CanFormatScalar(typeFormats.GetTypeForFormat(format));
+
+    static bool CanFormatScalar(Type type) =>
+        type == typeof(string) || type == typeof(bool) || type == typeof(char) ||
+        (!typeof(IEnumerable).IsAssignableFrom(type) && typeof(IFormattable).IsAssignableFrom(type));
+
+    static bool IsTextFormat(string? format, ITypeFormats typeFormats) =>
+        string.IsNullOrEmpty(format) || !typeFormats.IsKnown(format) || typeFormats.GetTypeForFormat(format) == typeof(string);
 
     static int FindEnd(string text, int start)
     {

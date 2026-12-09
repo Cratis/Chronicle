@@ -2,7 +2,12 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
+using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Projections;
+using Cratis.Chronicle.Json;
+using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
+using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.Projections.Engine.DeclarationLanguage.for_LanguageService;
 
@@ -13,7 +18,7 @@ public class when_projecting_a_template : given.a_runtime_language_service
     [Fact]
     async Task should_join_two_properties_and_a_literal()
     {
-        await Compile(Mapping);
+        await Compile(Mapping, includeEventSchemas: true);
         var state = (IDictionary<string, object?>)Project(new { name = "Ada", entry = "x" }, new ExpandoObject()).CurrentState;
         state["name"].ShouldEqual("Ada (x)");
     }
@@ -23,14 +28,57 @@ public class when_projecting_a_template : given.a_runtime_language_service
     [InlineData(false)]
     async Task should_use_empty_text_for_an_absent_or_null_part(bool absent)
     {
-        await Compile(Mapping);
+        await Compile(Mapping, includeEventSchemas: true);
         object payload = absent ? new { name = "Ada" } : new { name = "Ada", entry = (string?)null };
         var state = (IDictionary<string, object?>)Project(payload, new ExpandoObject()).CurrentState;
         state["name"].ShouldEqual("Ada ()");
     }
 
     [Theory]
+    [InlineData("{}", "Age: ")]
+    [InlineData("{\"age\":null}", "Age: ")]
+    [InlineData("{\"age\":0}", "Age: 0")]
+    async Task should_distinguish_defaulted_event_content_from_zero(string payload, string expected)
+    {
+        await Compile("from Changed\n  name = `Age: ${age}`", includeEventSchemas: true);
+        var content = new ExpandoObjectConverter(new TypeFormats()).ToExpandoObject(JsonNode.Parse(payload)!.AsObject(), _schemas[0].Schema);
+        var state = (IDictionary<string, object?>)Project(content, new ExpandoObject()).CurrentState;
+        state["name"].ShouldEqual(expected);
+    }
+
+    [Fact]
+    async Task should_project_template_text_without_holes()
+    {
+        await Compile("from Changed\n  name = `fixed text`");
+        var state = (IDictionary<string, object?>)Project(new { name = "Ada" }, new ExpandoObject()).CurrentState;
+        state["name"].ShouldEqual("fixed text");
+    }
+
+    [Theory]
+    [InlineData("`${details}`")]
+    [InlineData("$setOnce(`${tags}`)")]
+    async Task should_refuse_non_scalar_holes_in_stored_definitions_when_constructing_the_projection(string mapping)
+    {
+        await Compile(Mapping, includeEventSchemas: true);
+        var from = _definition.From.ToDictionary();
+        var type = _schemas[0].Type;
+        from[type] = from[type] with { Properties = new Dictionary<PropertyPath, string> { ["name"] = mapping } };
+        var error = await Catch.Exception(() => _factory.Create(_eventStore, _namespace, _definition with { From = from }, _readModel, _schemas));
+        error.ShouldBeOfExactType<InvalidTemplateExpression>();
+    }
+
+    [Theory]
+    [InlineData("all")]
+    [InlineData("every")]
+    void should_refuse_event_content_holes_without_a_specific_event_type(string block) => _language.Compile(
+        $"projection Alerts => Alert\n  {block}\n    name = `${{age}}`", ProjectionOwner.Client, [_readModel], _schemas)
+        .Match(_ => false, errors => errors.Errors.Count > 0).ShouldBeTrue();
+
+    [Theory]
     [InlineData("age", "name")]
+    [InlineData("token", "name")]
+    [InlineData("name", "details")]
+    [InlineData("name", "tags")]
     [InlineData("name", "unknown")]
     void should_refuse_an_invalid_mapping(string target, string source) => _language.Compile(
         $"projection Alerts => Alert\n  from Changed\n    {target} = `${{{source}}}`", ProjectionOwner.Client, [_readModel], _schemas)

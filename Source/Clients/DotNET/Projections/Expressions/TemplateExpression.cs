@@ -51,7 +51,13 @@ public class TemplateExpression(string template, INamingPolicy namingPolicy) : I
             start = end + 1;
         }
 
-        return builder.Append(template.AsSpan(start)).Append(WellKnownExpressions.TemplateDelimiter[0]).ToString();
+        builder.Append(template.AsSpan(start));
+        if (start == 0)
+        {
+            builder.Append("${\"\"}");
+        }
+
+        return builder.Append(WellKnownExpressions.TemplateDelimiter[0]).ToString();
     }
 
     static bool IsUnchanged(string hole) => _unchangedHoles.Contains(hole) || IsLiteral(hole);

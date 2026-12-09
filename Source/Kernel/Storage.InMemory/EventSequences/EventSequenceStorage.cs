@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Identities;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Identities;
@@ -296,7 +297,7 @@ public partial class EventSequenceStorage(
     /// </remarks>
     /// <param name="content">The content to render.</param>
     /// <returns>The content as a JSON string.</returns>
-    static string Serialize(ExpandoObject content) => JsonSerializer.Serialize(content, _serializerOptions);
+    static string Serialize(ExpandoObject content) => JsonSerializer.Serialize(DefaultedJsonProperties.ForPersistence(content), _serializerOptions);
 
     static string FirstGenerationContent(AppendedEvent appended) =>
         appended.GenerationalContent.TryGetValue((int)EventTypeGeneration.First.Value, out var first) ? first : string.Empty;

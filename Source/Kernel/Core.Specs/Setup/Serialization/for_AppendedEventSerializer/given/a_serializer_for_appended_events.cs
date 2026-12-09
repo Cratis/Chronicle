@@ -48,7 +48,7 @@ public class a_serializer_for_appended_events : Specification
         var services = new ServiceCollection();
         services.AddKeyedSingleton<IMeter<AppendedEventSerializerMetrics>>(WellKnown.MeterName, new Meter<AppendedEventSerializerMetrics>(_meter));
         services.AddSingleton(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-        services.AddSingleton(Substitute.For<IExpandoObjectConverter>());
+        services.AddSingleton<IExpandoObjectConverter>(new ExpandoObjectConverter(new TypeFormats()));
         services.AddSingleton(storage);
         services.AddSerializer(builder =>
         {

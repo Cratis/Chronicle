@@ -101,6 +101,10 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
             if (value is not null)
             {
                 expandoObjectAsDictionary[property.Name] = value;
+                if (sourceValue is null)
+                {
+                    DefaultedJsonProperties.Record(expandoObject, property.Name);
+                }
             }
         }
 

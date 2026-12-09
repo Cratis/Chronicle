@@ -13,6 +13,9 @@ public class when_resolving_existing_counter_expressions : Specification
     [InlineData(WellKnownExpressions.Increment, WellKnownExpressions.Increment)]
     [InlineData(WellKnownExpressions.Decrement, WellKnownExpressions.Decrement)]
     [InlineData("$increment(count)", WellKnownExpressions.Increment)]
+    [InlineData(" $count", WellKnownExpressions.Count)]
+    [InlineData(" \t$increment", WellKnownExpressions.Increment)]
+    [InlineData(" $decrement", WellKnownExpressions.Decrement)]
     void should_recognize_the_existing_counter_forms(string expression, string operation)
     {
         var typeFormats = new TypeFormats();

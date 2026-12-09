@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Identities;
+using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Storage.Identities;
 using Cratis.Json;
 
@@ -74,7 +75,7 @@ public static class EventEntryConverter
     {
         var contentDict = new Dictionary<string, object>
         {
-            { eventType.Generation.ToString(), content }
+            { eventType.Generation.ToString(), DefaultedJsonProperties.ForPersistence(content) }
         };
 
         var contentHashesJson = hash is not null && !string.IsNullOrEmpty(hash.Value)
@@ -140,7 +141,7 @@ public static class EventEntryConverter
     {
         var contentDict = content.ToDictionary(
             kvp => ((uint)kvp.Key).ToString(),
-            kvp => (object)kvp.Value);
+            kvp => (object)DefaultedJsonProperties.ForPersistence(kvp.Value));
 
         var contentHashesJson = contentHashes is { Count: > 0 }
             ? JsonSerializer.Serialize(
@@ -174,7 +175,7 @@ public static class EventEntryConverter
     /// </summary>
     /// <param name="content">The generation content.</param>
     /// <returns>The stored JSON.</returns>
-    public static string SerializeContent(ExpandoObject content) => JsonSerializer.Serialize(content, _jsonSerializerOptions);
+    public static string SerializeContent(ExpandoObject content) => JsonSerializer.Serialize(DefaultedJsonProperties.ForPersistence(content), _jsonSerializerOptions);
 
     /// <summary>
     /// Serialize a collection of <see cref="Tag">tags</see> to the JSON array form stored on an <see cref="EventEntry"/>.
@@ -217,7 +218,7 @@ public static class EventEntryConverter
             ? new Dictionary<string, JsonElement>()
             : JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(entry.Content, _jsonSerializerOptions) ?? [];
 
-        contentDict[((uint)generation).ToString()] = JsonSerializer.SerializeToElement(content, _jsonSerializerOptions);
+        contentDict[((uint)generation).ToString()] = JsonSerializer.SerializeToElement(DefaultedJsonProperties.ForPersistence(content), _jsonSerializerOptions);
         entry.Content = JsonSerializer.Serialize(contentDict, _jsonSerializerOptions);
     }
 
@@ -246,7 +247,7 @@ public static class EventEntryConverter
     {
         var contentDict = content.ToDictionary(
             kvp => ((uint)kvp.Key).ToString(),
-            kvp => (object)kvp.Value);
+            kvp => (object)DefaultedJsonProperties.ForPersistence(kvp.Value));
 
         entry.Content = JsonSerializer.Serialize(contentDict, _jsonSerializerOptions);
     }
@@ -326,7 +327,7 @@ public static class EventEntryConverter
         var result = new Dictionary<int, string>();
         foreach (var (generation, expandoContent) in content)
         {
-            result[(int)generation.Value] = JsonSerializer.Serialize(expandoContent, _jsonSerializerOptions);
+            result[(int)generation.Value] = SerializeContent(expandoContent);
         }
 
         return result;
