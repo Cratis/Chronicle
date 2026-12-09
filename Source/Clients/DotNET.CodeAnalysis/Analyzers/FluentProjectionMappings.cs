@@ -29,6 +29,7 @@ static class FluentProjectionMappings
     const string SetOnceMethodName = "SetOnce";
     const string SetThisValueMethodName = "SetThisValue";
     const string SubtractMethodName = "Subtract";
+    const string ToTemplateMethodName = "ToTemplate";
     const string ToMethodName = "To";
     const string WithMethodName = "With";
 
@@ -61,12 +62,28 @@ static class FluentProjectionMappings
                 continue;
             }
 
-            if (method.Name == ToMethodName &&
+            if ((method.Name == ToMethodName || method.Name == ToTemplateMethodName) &&
                 (FluentProjectionSymbols.IsMethodOn(method, symbols.SetBuilder) ||
                  FluentProjectionSymbols.IsMethodOn(method, symbols.TypedSetBuilder)) &&
-                TryGetSetMapping(semanticModel, invocation, symbols, readModelType, eventType, out var setMapping))
+                TryGetSetTarget(semanticModel, invocation, symbols, readModelType, eventType, out var target))
             {
-                yield return setMapping;
+                var argument = invocation.ArgumentList.Arguments[0].Expression;
+                if (method.Name == ToTemplateMethodName)
+                {
+                    var constant = semanticModel.GetConstantValue(argument);
+                    if (constant.HasValue && constant.Value is string template)
+                    {
+                        foreach (var source in TemplatePropertyReferences.Read(template))
+                        {
+                            yield return (target, source);
+                        }
+                    }
+                }
+                else if (TryGetPropertyPath(semanticModel, argument, out var source))
+                {
+                    yield return (target, source);
+                }
+
                 continue;
             }
 
@@ -328,27 +345,25 @@ static class FluentProjectionMappings
         FluentProjectionCallback? resolvedCallback = null) =>
         GetAddChildMappingsCore(semanticModel, invocation, symbols, eventType, autoMapIsOn, resolvedCallback);
 
-    static bool TryGetSetMapping(
+    static bool TryGetSetTarget(
         SemanticModel semanticModel,
         InvocationExpressionSyntax toInvocation,
         FluentProjectionSymbols symbols,
         INamedTypeSymbol readModelType,
         INamedTypeSymbol eventType,
-        out (string TargetName, string EventPropertyName) mapping)
+        out string target)
     {
-        mapping = default;
+        target = string.Empty;
 
         if (toInvocation.ArgumentList.Arguments.Count != 1 ||
             toInvocation.Expression is not MemberAccessExpressionSyntax { Expression: InvocationExpressionSyntax setInvocation } ||
             semanticModel.GetSymbolInfo(setInvocation).Symbol is not IMethodSymbol setMethod ||
             !FluentProjectionSymbols.IsMethodOn(setMethod, symbols.ReadModelPropertiesBuilder) ||
-            !BuilderMatches(setMethod.ContainingType, readModelType, eventType) ||
-            !TryGetPropertyPath(semanticModel, toInvocation.ArgumentList.Arguments[0].Expression, out var source))
+            !BuilderMatches(setMethod.ContainingType, readModelType, eventType))
         {
             return false;
         }
 
-        string target;
         if (setMethod.Name == SetThisValueMethodName)
         {
             target = readModelType.Name;
@@ -360,7 +375,6 @@ static class FluentProjectionMappings
             return false;
         }
 
-        mapping = (target, source);
         return true;
     }
 

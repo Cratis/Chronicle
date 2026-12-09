@@ -29,6 +29,7 @@ public class ChildrenCollectionPropertyAutoMapAnalyzer : DiagnosticAnalyzer
     [
         "SetFromAttribute",
         "SetFromContextAttribute",
+        "SetFromTemplateAttribute",
         "SetFromEventSourceIdAttribute",
         "SetValueAttribute",
         "AddFromAttribute",

@@ -29,6 +29,7 @@ public class KotlinProjectionCodeGenerator : IProjectionCodeGenerator
     /// <inheritdoc/>
     public string GenerateDeclarative(ProjectionDefinition definition, ReadModelDefinition readModelDefinition)
     {
+        TemplateCodeGeneration.EnsureSupported(definition, Language, ProjectionCodeStyle.Declarative);
         var readModelName = readModelDefinition.GetSchemaForLatestGeneration().Title ?? string.Empty;
         var projectionName = ProjectionNaming.TypeNameFor(definition.Identifier.Value, readModelName);
 

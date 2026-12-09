@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
+using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 
@@ -20,6 +21,18 @@ static class CSharpDefinitionSupport
         [JsonObjectType.Number] = "decimal",
         [JsonObjectType.Boolean] = "bool"
     };
+
+    /// <summary>
+    /// Renders template paths as CLR members for generated C#.
+    /// </summary>
+    /// <param name="expression">The stored template expression.</param>
+    /// <returns>The unwrapped C# client template text.</returns>
+    internal static string Template(string expression) => string.Concat(TemplateExpression.Parse(expression).Select(part => part switch
+    {
+        TemplateExpression.Text text => text.Value,
+        TemplateExpression.Hole hole => $"${{{TemplateHole(hole.Expression)}}}",
+        _ => throw new InvalidTemplateExpression("unknown template part")
+    }));
 
     /// <summary>
     /// Converts context property paths to C# member casing.
@@ -122,4 +135,15 @@ static class CSharpDefinitionSupport
         "uuid" or "guid" => "System.Guid",
         _ => "string"
     };
+
+    static string TemplateHole(string expression)
+    {
+        var source = ProjectionExpressions.ReadValue(expression);
+        return source.Kind switch
+        {
+            ProjectionValueKind.EventContextProperty => $"{WellKnownExpressions.EventContext}({ContextPath(source.Value)})",
+            ProjectionValueKind.EventProperty when !expression.StartsWith('$') => ContextPath(source.Value),
+            _ => expression
+        };
+    }
 }
