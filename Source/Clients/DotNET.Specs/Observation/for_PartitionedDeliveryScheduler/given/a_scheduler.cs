@@ -23,22 +23,19 @@ public class a_scheduler : Specification
 
     protected DateTimeOffset Now => _clock.GetUtcNow();
 
+    protected int LinkedDeliveryCount => _scheduler.LinkedDeliveryCount;
+
     void Establish() => _scheduler = new(MaxConcurrentPartitions, MaxPendingDeliveries, _clock);
 
     protected void Advance(TimeSpan elapsed) => _clock.Advance(elapsed);
 
     private protected IEnumerable<DeliveryRejection> RejectedWith(string name) => _rejections.Where(_ => _.Name == name).Select(_ => _.Reason);
 
-    protected Task ScheduleRejectable(string partition, string name, DateTimeOffset? staleAt = null)
-    {
-        return _scheduler.Schedule(partition, new DeliveryAttempt(() => Work(name), Reject, staleAt));
+    protected Task ScheduleRejectable(string partition, string name, DateTimeOffset? staleAt = null, Func<Task>? onRejected = null) =>
+        _scheduler.Schedule(partition, RejectableAttempt(name, staleAt, onRejected));
 
-        Task Reject(DeliveryRejection reason)
-        {
-            _rejections.Enqueue((name, reason));
-            return Task.CompletedTask;
-        }
-    }
+    protected Task ScheduleRejectableBarrier(string name, DateTimeOffset staleAt, Func<Task> onRejected) =>
+        _scheduler.ScheduleBarrier(RejectableAttempt(name, staleAt, onRejected));
 
     protected Task ScheduleUnrejectable(string partition, string name, DateTimeOffset staleAt) =>
         _scheduler.Schedule(partition, new DeliveryAttempt(() => Work(name), null, staleAt));
@@ -51,6 +48,8 @@ public class a_scheduler : Specification
 
     protected Task Drain() => _scheduler.Drain();
 
+    protected Task DrainAndDispose() => _scheduler.DrainAndDispose();
+
     protected Task Started(string name) => StartedFor(name).Task.WaitAsync(_deadline, TimeProvider.System);
 
     protected void Release(string name) => GateFor(name).TrySetResult();
@@ -58,6 +57,16 @@ public class a_scheduler : Specification
     protected void Fail(string name) => GateFor(name).TrySetException(new WorkFailed(name));
 
     protected int IndexOf(string entry) => Array.IndexOf(_log.ToArray(), entry);
+
+    DeliveryAttempt RejectableAttempt(string name, DateTimeOffset? staleAt, Func<Task>? onRejected) =>
+        new(
+            () => Work(name),
+            rejection =>
+            {
+                _rejections.Enqueue((name, rejection));
+                return onRejected?.Invoke() ?? Task.CompletedTask;
+            },
+            staleAt);
 
     async Task Work(string name)
     {

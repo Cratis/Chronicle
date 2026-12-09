@@ -497,6 +497,19 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         ObserverFastForwarder.FastForward(_servicesAccessor.Services.Observers, _eventStore.Name, _eventStore.Namespace, reactorId);
 
     /// <summary>
+    /// Creates a scheduled attempt using the delivery's receipt time and eligibility for early rejection.
+    /// </summary>
+    /// <param name="events">The received delivery.</param>
+    /// <param name="receivedAt">When the delivery reached the client scheduler.</param>
+    /// <param name="deliver">The handler for the delivery.</param>
+    /// <param name="reject">The response to early rejection.</param>
+    /// <returns>The attempt to schedule.</returns>
+    internal static DeliveryAttempt CreateDeliveryAttempt(EventsToObserve events, DateTimeOffset receivedAt, Func<Task> deliver, Func<DeliveryRejection, Task> reject) => new(
+        deliver,
+        events.DeliveryId != 0 && events.ReplayState == ReplayState.None ? reject : null,
+        events.DeliverWithinMilliseconds > 0 ? receivedAt.AddMilliseconds(events.DeliverWithinMilliseconds) : null);
+
+    /// <summary>
     /// Add a fluent reactor definition that is built and registered by the next <see cref="Discover"/>.
     /// </summary>
     /// <param name="id">The stable reactor identifier.</param>
@@ -535,11 +548,6 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             throw new UnknownReactorId(reactorId);
         }
     }
-
-    static DeliveryAttempt CreateDeliveryAttempt(EventsToObserve events, DateTimeOffset receivedAt, Func<Task> deliver, Func<DeliveryRejection, Task> reject) => new(
-        deliver,
-        events.DeliveryId != 0 && events.ReplayState == ReplayState.None ? reject : null,
-        events.DeliverWithinMilliseconds > 0 ? receivedAt.AddMilliseconds(events.DeliverWithinMilliseconds) : null);
 
     HasReactorRequest CreateHasReactorRequest(ReactorId id) => new()
     {
@@ -1071,7 +1079,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
                 Task Reject(DeliveryRejection rejection)
                 {
-                    _logger.DeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
+                    _logger.ReactorDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
                     _dispatcher.Reject(events, rejection, result => messages.Publish(new(new(result))));
                     return Task.CompletedTask;
                 }
