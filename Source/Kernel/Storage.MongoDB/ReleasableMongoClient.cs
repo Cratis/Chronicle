@@ -16,7 +16,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 internal sealed class ReleasableMongoClient(IMongoClient inner, MongoDatabaseRelease release, bool ownsClient = false) : IMongoClient
 {
     /// <inheritdoc/>
-    public ICluster Cluster => inner.Cluster;
+    public ICluster Cluster => new ReleasableMongoCluster(Guarded().Cluster, release);
 
     /// <inheritdoc/>
     public MongoClientSettings Settings => inner.Settings;
@@ -123,11 +123,11 @@ internal sealed class ReleasableMongoClient(IMongoClient inner, MongoDatabaseRel
 
     /// <inheritdoc/>
     public IClientSessionHandle StartSession(ClientSessionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().StartSession(options, cancellationToken);
+        new ReleasableMongoSession(Guarded().StartSession(options, cancellationToken), this, release);
 
     /// <inheritdoc/>
-    public Task<IClientSessionHandle> StartSessionAsync(ClientSessionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().StartSessionAsync(options, cancellationToken);
+    public async Task<IClientSessionHandle> StartSessionAsync(ClientSessionOptions? options = null, CancellationToken cancellationToken = default) =>
+        new ReleasableMongoSession(await Guarded().StartSessionAsync(options, cancellationToken).ConfigureAwait(false), this, release);
 
     /// <inheritdoc/>
     public IChangeStreamCursor<TResult> Watch<TResult>(PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>

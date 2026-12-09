@@ -52,7 +52,7 @@ public class and_calling_operations_on_the_released_handle : mongodb_storage_con
 
     [Fact]
     async Task should_refuse_each_operation_on_the_previously_obtained_client() =>
-        await CheckOperations(_capturedClient, ["get_Cluster", "get_Settings"]);
+        await CheckOperations(_capturedClient, ["get_Settings"]);
 
     static async Task CheckOperations<THandle>(THandle handle, string[] metadata)
     {
