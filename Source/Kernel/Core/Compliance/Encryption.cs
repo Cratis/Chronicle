@@ -152,6 +152,16 @@ public class Encryption : IEncryption
         }
     }
 
+    /// <summary>
+    /// Generates an RSA wrapping key directly, without drawing from or refilling the production reserve.
+    /// </summary>
+    /// <returns>A new RSA key pair.</returns>
+    internal static EncryptionKey GenerateKeyPair()
+    {
+        using var rsa = RSA.Create(KeySize);
+        return new(rsa.ExportRSAPublicKey(), rsa.ExportRSAPrivateKey());
+    }
+
     static byte[] WrapDataKey(byte[] dataKey, EncryptionKey key)
     {
         using var rsa = RSA.Create();
@@ -173,12 +183,6 @@ public class Encryption : IEncryption
         {
             throw new EncryptionKeyUnwrapFailed(ex);
         }
-    }
-
-    static EncryptionKey GenerateKeyPair()
-    {
-        using var rsa = RSA.Create(KeySize);
-        return new(rsa.ExportRSAPublicKey(), rsa.ExportRSAPrivateKey());
     }
 
     byte[] EncryptSigned(byte[] bytes, EncryptionKeyAtRevision pair, ProtectedValueAddress address, ProtectedValueKind? kind = null)

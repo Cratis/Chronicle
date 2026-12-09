@@ -19,7 +19,7 @@ namespace Cratis.Chronicle.Testing.EventSequences;
 /// Create a new scenario per specification. Events start at sequence number zero and accumulate on that instance.
 /// Constraints, serialization, migrations and PII compliance use the kernel implementations; observers do not run.
 /// Waiting for observer completion throws <see cref="Observation.CannotWaitForObserverCompletion"/>.
-/// PII keys are scenario-local. Erasure and production read-model sink encryption are not supported.
+/// PII key entries are scenario-local. Erasure is not exposed by this scenario API, and production read-model sink encryption is not supported.
 /// </remarks>
 /// <param name="eventSequenceId">The event sequence identifier.</param>
 /// <param name="eventStoreName">The event store name.</param>
