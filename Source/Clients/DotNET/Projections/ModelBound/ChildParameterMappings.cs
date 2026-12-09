@@ -14,6 +14,7 @@ static class ChildParameterMappings
     static readonly Type[] _explicitMappingAttributes =
     [
         typeof(SetFromContextAttribute<>),
+        typeof(SetFromTemplateAttribute<>),
         typeof(SetFromEventSourceIdAttribute<>),
         typeof(SetFromAttribute<>),
         typeof(AddFromAttribute<>),
@@ -32,6 +33,7 @@ static class ChildParameterMappings
 
         ApplyFromEvery(scope, parameter, propertyName);
         ApplySetFromContext(scope, parameter, propertyName);
+        ApplySetFromTemplate(scope, parameter, propertyName);
         ApplySetFromEventSourceId(scope, parameter, propertyName);
 
         // [SetValue] is applied twice on purpose: first for every event, then again for the propagated events, so
@@ -90,6 +92,14 @@ static class ChildParameterMappings
                 propertyName,
                 contextPropertyName,
                 attribute is ISetFromContextAttribute { SetOnce: true });
+        }
+    }
+
+    static void ApplySetFromTemplate(ChildMappingScope scope, ParameterInfo parameter, string propertyName)
+    {
+        foreach (var (attribute, eventType) in parameter.GetAttributesOfGenericType<SetFromTemplateAttribute<object>>())
+        {
+            scope.ChildrenDefinition.From.AddTemplateMapping(scope.Context.GetOrCreateEventType, scope.Context.NamingPolicy, eventType, propertyName, (ISetFromTemplateAttribute)attribute);
         }
     }
 

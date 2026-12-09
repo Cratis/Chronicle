@@ -35,6 +35,9 @@ BODY_SNIPPETS = {
     "hosting/client-tracing/identifier-tracing": """
         string[] args = [];
     """,
+    "projections/declarative/set-properties/template": """
+        IProjectionBuilderFor<Person> builder = default!;
+    """,
     "projections/projection-declaration-language/adhoc-querying/inferred-vs-explicit": """
         IProjections projections = default!;
     """,
@@ -405,6 +408,8 @@ def generate_source() -> str:
         # interface it compiles, and that generated code cannot name a type only reachable through the extern alias.
         "namespace Cratis.Chronicle.Contributing.GrainInterfaces\n{\n    public record ProjectionDefinition;\n    public record ProjectionOwner;\n}",
         "public record MyEvent(string Name);",
+        # The declarative and model-bound text template excerpts share this event.
+        "public record PersonRegistered(string FirstName, string LastName);",
         "public class MyReadModel { public string Name { get; set; } = string.Empty; }",
         "public class InvitationMailReactor : Cratis.Chronicle.Reactors.IReactor;",
         """

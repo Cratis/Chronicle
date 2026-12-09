@@ -29,7 +29,7 @@ public class a_runtime_language_service : for_ProjectionFactory.when_creating.gi
         _readModel.Schemas[ReadModelGeneration.First] = JsonSchema.FromJson("""
             {"type":"object","properties":{
               "id":{"type":"string"}, "name":{"type":["string","null"]},
-              "age":{"type":"integer","format":"int32"}, "active":{"type":"boolean"},
+              "age":{"type":"integer","format":"int32"}, "active":{"type":"boolean"}, "token":{"type":"string","format":"guid"},
               "total":{"type":"number","format":"decimal"},
               "profile":{"type":"object","properties":{"name":{"type":["string","null"]}}},
               "entries":{"type":"object","additionalProperties":{"type":"string"}},
@@ -45,12 +45,14 @@ public class a_runtime_language_service : for_ProjectionFactory.when_creating.gi
               "id":{"type":"integer"}, "name":{"type":"string"},
               "age":{"type":"integer"}, "active":{"type":"boolean"},
               "left":{"type":"number"}, "right":{"type":"number"},
-              "rank":{"type":["number","null"]}, "entry":{"type":"string"}
+              "rank":{"type":["number","null"]}, "entry":{"type":"string"},
+              "details":{"type":"object","properties":{"name":{"type":"string"}}},
+              "tags":{"type":"array","items":{"type":"string"}}
             }}
             """))];
     }
 
-    protected async Task Compile(string body)
+    protected async Task Compile(string body, bool includeEventSchemas = false)
     {
         var source = "projection Alerts => Alert\n  no automap\n" + string.Join('\n', body.Split('\n').Select(line => "  " + line));
         var definition = _language.Compile(source, ProjectionOwner.Client, [_readModel], _schemas)
@@ -58,7 +60,7 @@ public class a_runtime_language_service : for_ProjectionFactory.when_creating.gi
         _generated = _language.Generate(definition, _readModel);
         _definition = _language.Compile(_generated, ProjectionOwner.Client, [_readModel], _schemas)
             .Match(value => value, errors => throw new InvalidOperationException(string.Join("; ", errors.Errors)));
-        _projection = await _factory.Create(_eventStore, _namespace, _definition, _readModel, []);
+        _projection = await _factory.Create(_eventStore, _namespace, _definition, _readModel, includeEventSchemas ? _schemas : []);
     }
 
     protected async Task<Changeset<AppendedEvent, ExpandoObject>> ProjectChild(object content, ExpandoObject state)

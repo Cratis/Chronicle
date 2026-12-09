@@ -340,6 +340,11 @@ public partial class ProjectionDefinitionSyntaxVisitor(ProjectionOwner owner, IE
             }
         }
 
+        if (!template.Parts.OfType<TemplateInterpolationSyntax>().Any())
+        {
+            builder.Append("${\"\"}");
+        }
+
         return $"`{builder}`";
     }
 

@@ -189,6 +189,11 @@ public static class WellKnownTypes
     public const string SetFromContextAttributeName = "Cratis.Chronicle.Projections.ModelBound.SetFromContextAttribute<TEvent>";
 
     /// <summary>
+    /// The full name of the open generic SetFromTemplate attribute.
+    /// </summary>
+    public const string SetFromTemplateAttributeName = "Cratis.Chronicle.Projections.ModelBound.SetFromTemplateAttribute<TEvent>";
+
+    /// <summary>
     /// The full name of the open generic SetFromEventSourceId attribute.
     /// </summary>
     public const string SetFromEventSourceIdAttributeName = "Cratis.Chronicle.Projections.ModelBound.SetFromEventSourceIdAttribute<TEvent>";
