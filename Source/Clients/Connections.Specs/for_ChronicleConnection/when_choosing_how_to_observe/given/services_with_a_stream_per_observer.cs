@@ -1,8 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Connections.Multiplexed;
 using Cratis.Chronicle.Contracts;
-using Cratis.Chronicle.Contracts.Observation.Multiplexed;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Connections.for_ChronicleConnection.when_choosing_how_to_observe.given;
@@ -30,7 +30,7 @@ public class services_with_a_stream_per_observer : Specification
             () =>
             {
                 _multiplexedRequested++;
-                return Substitute.For<IMultiplexedObservation>();
+                return Substitute.For<IMultiplexedObservationTransport>();
             },
             NullLoggerFactory.Instance);
 }

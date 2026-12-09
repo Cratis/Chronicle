@@ -22,6 +22,7 @@ internal sealed class ObserverSubscriptionStart(ObserverStartLease? lease, IDisp
     {
         if (!_opened)
         {
+            scheduler.Stop();
             messages.Dispose();
             _ = scheduler.DrainAndDispose();
         }
