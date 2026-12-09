@@ -19,7 +19,9 @@ using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Reactors.SideEffects;
 using Cratis.Chronicle.Serverless;
 using Cratis.Traces;
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
+using ProtoBuf.Grpc;
 
 namespace Cratis.Chronicle.Reactors;
 
@@ -385,26 +387,30 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             return registration.Handler;
         }
 
-        var request = new HasReactorRequest
+        var response = _servicesAccessor.Services.Reactors.HasReactor(CreateHasReactorRequest(id)).GetAwaiter().GetResult();
+        return CreateRemoteHandler(id, response);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReactorHandler> GetHandlerById(ReactorId id, CancellationToken cancellationToken)
+    {
+        if (_handlers.TryGetValue(id, out var registration))
         {
-            EventStore = _eventStore.Name,
-            Namespace = _eventStore.Namespace,
-            ReactorId = id.Value
-        };
-        var response = _servicesAccessor.Services.Reactors.HasReactor(request).GetAwaiter().GetResult();
-        if (!response.Exists)
-        {
-            ThrowIfUnknownReactorId(null, id);
+            return registration.Handler;
         }
 
-        return new ReactorHandler(
-            _eventStore,
-            id,
-            typeof(object),
-            new(response.EventSequenceId!),
-            [],
-            _causationManager,
-            _identityProvider);
+        var services = await _servicesAccessor.GetServices(cancellationToken);
+        try
+        {
+            var response = await services.Reactors.HasReactor(
+                CreateHasReactorRequest(id),
+                new CallContext(new CallOptions(cancellationToken: cancellationToken)));
+            return CreateRemoteHandler(id, response);
+        }
+        catch (RpcException exception) when (cancellationToken.IsCancellationRequested && exception.StatusCode is StatusCode.Cancelled or StatusCode.DeadlineExceeded)
+        {
+            throw new OperationCanceledException(exception.Message, exception, cancellationToken);
+        }
     }
 
     /// <inheritdoc/>
@@ -534,6 +540,30 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         deliver,
         events.DeliveryId != 0 && events.ReplayState == ReplayState.None ? reject : null,
         events.DeliverWithinMilliseconds > 0 ? receivedAt.AddMilliseconds(events.DeliverWithinMilliseconds) : null);
+
+    HasReactorRequest CreateHasReactorRequest(ReactorId id) => new()
+    {
+        EventStore = _eventStore.Name,
+        Namespace = _eventStore.Namespace,
+        ReactorId = id.Value
+    };
+
+    ReactorHandler CreateRemoteHandler(ReactorId id, HasReactorResponse response)
+    {
+        if (!response.Exists)
+        {
+            ThrowIfUnknownReactorId(null, id);
+        }
+
+        return new ReactorHandler(
+            _eventStore,
+            id,
+            typeof(object),
+            new(response.EventSequenceId!),
+            [],
+            _causationManager,
+            _identityProvider);
+    }
 
     ReactorRegistration CreateRegistrationFor(Type reactorType)
     {

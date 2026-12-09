@@ -32,7 +32,7 @@ public static class ReactorWaitExtensions
         {
             try
             {
-                return reactors.GetHandlerById(reactorId);
+                return await reactors.GetHandlerById(reactorId, cts.Token);
             }
             catch (UnknownReactorId)
             {
