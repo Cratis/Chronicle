@@ -35,15 +35,14 @@ public class when_projecting_a_template : given.a_runtime_language_service
     }
 
     [Theory]
-    [InlineData("{}", "Age: ")]
-    [InlineData("{\"age\":null}", "Age: ")]
-    [InlineData("{\"age\":0}", "Age: 0")]
-    async Task should_distinguish_defaulted_event_content_from_zero(string payload, string expected)
+    [InlineData("{}")]
+    [InlineData("{\"age\":0}")]
+    async Task should_write_zero_for_an_explicit_or_defaulted_number(string payload)
     {
         await Compile("from Changed\n  name = `Age: ${age}`", includeEventSchemas: true);
         var content = new ExpandoObjectConverter(new TypeFormats()).ToExpandoObject(JsonNode.Parse(payload)!.AsObject(), _schemas[0].Schema);
         var state = (IDictionary<string, object?>)Project(content, new ExpandoObject()).CurrentState;
-        state["name"].ShouldEqual(expected);
+        state["name"].ShouldEqual("Age: 0");
     }
 
     [Fact]
@@ -68,11 +67,22 @@ public class when_projecting_a_template : given.a_runtime_language_service
     }
 
     [Theory]
-    [InlineData("all")]
-    [InlineData("every")]
-    void should_refuse_event_content_holes_without_a_specific_event_type(string block) => _language.Compile(
-        $"projection Alerts => Alert\n  {block}\n    name = `${{age}}`", ProjectionOwner.Client, [_readModel], _schemas)
-        .Match(_ => false, errors => errors.Errors.Count > 0).ShouldBeTrue();
+    [InlineData("all", "name = `fixed text`")]
+    [InlineData("every", "set once name = `${$eventSourceId}`")]
+    void should_refuse_templates_in_blocks_that_apply_to_every_event(string block, string mapping) => _language.Compile(
+        $"projection Alerts => Alert\n  {block}\n    {mapping}", ProjectionOwner.Client, [], [])
+        .Match(_ => false, errors => errors.Errors.Count == 1).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("`${$eventSourceId}`")]
+    [InlineData("$setOnce(`${$eventSourceId}`)")]
+    async Task should_refuse_templates_in_stored_every_event_mappings(string mapping)
+    {
+        await Compile(Mapping, includeEventSchemas: true);
+        var every = _definition.FromEvery with { Properties = new Dictionary<PropertyPath, string> { ["name"] = mapping } };
+        var error = await Catch.Exception(() => _factory.GetPlan(_eventStore, _definition with { FromEvery = every }, _readModel));
+        error.ShouldBeOfExactType<InvalidTemplateExpression>();
+    }
 
     [Theory]
     [InlineData("age", "name")]

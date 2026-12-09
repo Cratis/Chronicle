@@ -3,7 +3,6 @@
 
 using System.Globalization;
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
@@ -54,12 +53,6 @@ internal class TemplateExpressionResolver(IEventValueProviderExpressionResolver[
         var hole = ((TemplateExpression.Hole)part).Expression;
         var resolver = FindResolver(hole) ?? throw new InvalidTemplateExpression($"unsupported part '{hole}'");
         var provider = resolver.Resolve(hole);
-        if (resolver is EventContentExpressionResolver)
-        {
-            var path = new PropertyPath(hole);
-            return @event => DefaultedJsonProperties.Contains(@event.Content, path) ? string.Empty : Format(provider(@event), hole);
-        }
-
         return @event => Format(provider(@event), hole);
     }
 

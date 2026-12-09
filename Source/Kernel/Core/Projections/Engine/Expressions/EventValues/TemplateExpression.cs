@@ -14,6 +14,9 @@ namespace Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
 /// </summary>
 internal static class TemplateExpression
 {
+    /// <summary>The reason templates are refused in mappings shared by all events.</summary>
+    internal const string EveryOrAllNotSupported = "templates are not supported in 'every' or 'all' blocks";
+
     /// <summary>
     /// Determines whether the stored value is delimited as a template.
     /// </summary>

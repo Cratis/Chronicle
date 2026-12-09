@@ -128,6 +128,13 @@ public class ProjectionValidator(
         _ => null
     };
 
+    static TemplateExpressionSyntax? FindTemplate(MappingSyntax mapping) => mapping switch
+    {
+        AddMappingSyntax add => add.Value as TemplateExpressionSyntax ?? add.Factor as TemplateExpressionSyntax,
+        SubtractMappingSyntax subtract => subtract.Value as TemplateExpressionSyntax ?? subtract.Factor as TemplateExpressionSyntax,
+        _ => SetSource(mapping) as TemplateExpressionSyntax
+    };
+
     static void ValidateSupportedBlocks(IEnumerable<ProjectionBlockSyntax> blocks, CompilerErrors errors, ProjectionLevel level)
     {
         var seenEvents = new HashSet<string>(StringComparer.Ordinal);
@@ -167,10 +174,9 @@ public class ProjectionValidator(
                     seenEveryOrAll = true;
                     foreach (var mapping in block is EverySyntax every ? every.Mappings : ((AllSyntax)block).Mappings)
                     {
-                        if (SetSource(mapping) is TemplateExpressionSyntax template &&
-                            template.Parts.OfType<TemplateInterpolationSyntax>().FirstOrDefault(part => part.Expression is PathExpressionSyntax) is { } part)
+                        if (FindTemplate(mapping) is { } template)
                         {
-                            errors.Add("Template event properties require a specific event type", part.Location.Line, part.Location.Column);
+                            errors.Add(TemplateExpression.EveryOrAllNotSupported, template.Location.Line, template.Location.Column);
                         }
                     }
 

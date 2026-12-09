@@ -166,13 +166,15 @@ A hole can also read the event source ID (`${$eventSourceId}`) or an event conte
 Chronicle kernel 19.224.0 or later evaluates these expressions. An older kernel treats a stored template as a property path.
 
 The target must be a string or nullable string, not a formatted type such as a GUID. Templates are not supported in projection
-keys or in graph node and edge mappings. Event property holes need a specific event type; `every` and `all` can only
-interpolate metadata and literals. There are no escape sequences: a
+keys, graph node and edge mappings, or `every` and `all` blocks. There are no escape sequences: a
 lone `$` is literal, but a backtick or `${` cannot be included as literal text.
+
+A hole renders the value the projection receives. A non-nullable number omitted from an older event renders as its
+default (for example, `0`), not as empty text.
 
 | Part value | Text in the result |
 | --- | --- |
-| Missing or null | Empty text; the rest of the template is still written. |
+| Null, including an absent value read as null | Empty text; the rest of the template is still written. |
 | String | Unchanged. |
 | Boolean | `true` or `false`. |
 | Number or GUID | Invariant text, independent of the locale. |

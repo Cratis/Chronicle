@@ -63,9 +63,12 @@ or an event context property (`${$eventContext(SequenceNumber)}`).
 The target must be a string or nullable string. A template is not valid in a projection key. There are no escape sequences: a
 lone `$` is literal, but a backtick or `${` cannot be included as literal text.
 
+A hole renders the value the projection receives. A non-nullable number omitted from an older event renders as its
+default (for example, `0`), not as empty text.
+
 | Part value | Text in the result |
 | --- | --- |
-| Missing or null | Empty text; the rest of the template is still written. |
+| Null, including an absent value read as null | Empty text; the rest of the template is still written. |
 | String | Unchanged. |
 | Boolean | `true` or `false`. |
 | Number or GUID | Invariant text, independent of the locale. |
