@@ -32,7 +32,7 @@ public class and_the_write_completes_while_release_callbacks_run : a_namespace_w
     {
         _connections.Release(_database);
         await _pending;
-        await _connections.WhenRetired().WaitAsync(TimeSpan.FromSeconds(10));
+        await _connections.WhenRetired().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
     }
 
     [Fact] void should_not_keep_the_drained_handle_retiring() => _connections.RetiringCount.ShouldEqual(0);
