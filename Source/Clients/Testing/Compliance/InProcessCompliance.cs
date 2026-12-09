@@ -4,13 +4,12 @@
 extern alias KernelConcepts;
 extern alias KernelCore;
 
+using System.Security.Cryptography;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Compliance;
 using Cratis.Types;
-using KernelConcepts::Cratis.Chronicle.Compliance;
 using KernelCompliance = KernelCore::Cratis.Chronicle.Compliance;
-using KernelConceptsNs = KernelConcepts::Cratis.Chronicle.Concepts;
 using KernelEvents = KernelCore::Cratis.Chronicle.Events;
 using KernelGDPR = KernelCore::Cratis.Chronicle.Compliance.GDPR;
 using KernelProtectedValues = KernelCore::Cratis.Chronicle.ProtectedValues;
@@ -37,9 +36,8 @@ namespace Cratis.Chronicle.Testing.Compliance;
 /// Every collaborator that needs compliance in one scenario shares this instance, because they have to
 /// share the <see cref="InMemoryEncryptionKeyStorage"/> behind it: the grain encrypts on append and the
 /// event sequences service releases on read, and release needs the key entry created on append. Key entries
-/// and erasure fences are scenario-local, but initial key material is reused across the testing process.
-/// This preserves observable erasure through the store, not cryptographic destruction of the shared material.
-/// The scenario API does not expose erasure.
+/// and erasure fences are scenario-local. Each new key entry gets its own wrapping key, so a key from
+/// another subject or scenario cannot decrypt ciphertext from an erased entry. The scenario API does not expose erasure.
 /// </para>
 /// <para>
 /// <see cref="InMemoryEncryptionKeyStorage"/> is chosen over the other in-memory store
@@ -50,7 +48,7 @@ namespace Cratis.Chronicle.Testing.Compliance;
 /// </remarks>
 internal sealed class InProcessCompliance
 {
-    static readonly Lazy<EncryptionKey> _sharedKey = new(KernelCompliance::Encryption.GenerateKeyPair);
+    const int TestingKeySize = 1024;
     readonly ExpandoObjectConverter _expandoObjectConverter = new(new TypeFormats());
 
     /// <summary>
@@ -60,7 +58,7 @@ internal sealed class InProcessCompliance
     {
         KeyStorage = new InMemoryEncryptionKeyStorage();
         var encryption = new KernelCompliance::Encryption();
-        var provisioner = new KernelProtectedValues::ManagedEncryptionKeyProvisioner(KeyStorage, encryption, GetTestingKey);
+        var provisioner = new KernelProtectedValues::ManagedEncryptionKeyProvisioner(KeyStorage, encryption, GenerateTestingKey);
         Manager = new KernelSchemas::JsonSchemaMetadataManager(
             new KnownInstancesOf<KernelSchemas::IJsonSchemaMetadataValueHandler>(
             [
@@ -95,19 +93,10 @@ internal sealed class InProcessCompliance
     /// <returns>A new <see cref="KernelReadModels::ReadModelsCompliance"/> over the shared manager.</returns>
     public KernelReadModels::ReadModelsCompliance CreateReadModelsCompliance() => new(Manager, _expandoObjectConverter);
 
-    async Task<EncryptionKey> GetTestingKey(
-        KernelConceptsNs::EventStoreName eventStore,
-        KernelConceptsNs::EventStoreNamespaceName eventStoreNamespace,
-        EncryptionKeyIdentifier identifier)
+    static EncryptionKey GenerateTestingKey()
     {
-        // Even a bare deletion leaves a fence. Never restore the shared material to an address that lost its key.
-        if (await KeyStorage.GetFenceFor(eventStore, eventStoreNamespace, identifier) is null)
-        {
-            return _sharedKey.Value;
-        }
-
-        // Another write may have provisioned the key while this one waited for the gate.
-        var existing = await KeyStorage.TryGetLatestFor(eventStore, eventStoreNamespace, identifier);
-        return existing?.Key ?? KernelCompliance::Encryption.GenerateKeyPair();
+        // Test-only RSA-1024 generates faster and OAEP-SHA256 still fits the 32-byte data key (62 bytes available).
+        using var rsa = RSA.Create(TestingKeySize);
+        return new(rsa.ExportRSAPublicKey(), rsa.ExportRSAPrivateKey());
     }
 }

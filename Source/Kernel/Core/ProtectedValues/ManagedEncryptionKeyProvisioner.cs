@@ -25,18 +25,18 @@ namespace Cratis.Chronicle.ProtectedValues;
 public class ManagedEncryptionKeyProvisioner(IEncryptionKeyStorage encryptionKeyStore, IEncryption encryption) : IManagedEncryptionKeyProvisioner
 {
     static readonly ConcurrentDictionary<string, SemaphoreSlim> _keyCreationGates = new();
-    readonly Func<EventStoreName, EventStoreNamespaceName, EncryptionKeyIdentifier, Task<EncryptionKey>>? _generateKey;
+    readonly Func<EncryptionKey>? _generateKey;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ManagedEncryptionKeyProvisioner"/> with a custom key source.
     /// </summary>
     /// <param name="encryptionKeyStore">The store to provision keys in.</param>
     /// <param name="encryption">The default encryption implementation.</param>
-    /// <param name="generateKey">The key source for the requested address.</param>
+    /// <param name="generateKey">Generates a fresh key pair.</param>
     internal ManagedEncryptionKeyProvisioner(
         IEncryptionKeyStorage encryptionKeyStore,
         IEncryption encryption,
-        Func<EventStoreName, EventStoreNamespaceName, EncryptionKeyIdentifier, Task<EncryptionKey>> generateKey)
+        Func<EncryptionKey> generateKey)
         : this(encryptionKeyStore, encryption)
     {
         _generateKey = generateKey;
@@ -75,7 +75,7 @@ public class ManagedEncryptionKeyProvisioner(IEncryptionKeyStorage encryptionKey
                 throw new EncryptionKeyErased(identifier, fence);
             }
 
-            var key = _generateKey is null ? encryption.GenerateKey() : await _generateKey(eventStore, eventStoreNamespace, identifier);
+            var key = _generateKey is null ? encryption.GenerateKey() : _generateKey();
             fence.EnsureCanProvision(identifier, key);
             var provisioned = await encryptionKeyStore.GetOrAddWithRevisionFor(eventStore, eventStoreNamespace, identifier, key);
             fence = await ReleaseKeys.GetErasureForRelease(encryptionKeyStore, eventStore, eventStoreNamespace, identifier);
