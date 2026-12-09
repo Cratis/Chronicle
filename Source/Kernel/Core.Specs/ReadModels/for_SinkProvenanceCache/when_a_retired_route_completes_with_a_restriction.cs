@@ -24,7 +24,7 @@ public class when_a_retired_route_completes_with_a_restriction : given.a_cached_
         var retiring = Substitute.For<ISinkProvenanceStorage>();
         retiring.ReadState().Returns(clean);
         retiring.CompleteInventory(true).Returns(_ => _committed.Task);
-        var handle = _cache.Bind(given.ReleasableRoute.Create("retiring", _lifetime.Token, () => Volatile.Read(ref _releaseStarted) != 0), () => retiring);
+        var handle = _cache.Bind(given.ReleasableRoute.Create("retiring", () => Volatile.Read(ref _releaseStarted) != 0, _lifetime.Token), () => retiring);
         await handle.GetLease();
         _registration = _lease.Revoked.Register(() => _revoked.TrySetResult());
         _completion = handle.CompleteInventory(true);

@@ -12,6 +12,8 @@ internal static class ReleasableRoute
 {
     static readonly Type _routeType = typeof(SinkProvenanceCache).Assembly.GetType("Cratis.Chronicle.Storage.Sinks.SinkProvenanceRoute", throwOnError: true)!;
 
-    internal static object Create(string key, CancellationToken lifetime, Func<bool>? releaseStarted = null) =>
-        Activator.CreateInstance(_routeType, key, lifetime, releaseStarted)!;
+    internal static object Create(string key, CancellationToken lifetime) => Create(key, null, lifetime);
+
+    internal static object Create(string key, Func<bool>? releaseStarted, CancellationToken lifetime) =>
+        Activator.CreateInstance(_routeType, key, releaseStarted, lifetime)!;
 }

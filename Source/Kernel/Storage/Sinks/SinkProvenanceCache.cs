@@ -138,6 +138,12 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
         return entry;
     }
 
+    /// <summary>
+    /// Initializes a bound route and exposes it as cached provenance storage.
+    /// </summary>
+    /// <param name="owner">The owning cache.</param>
+    /// <param name="raw">The durable metadata access.</param>
+    /// <param name="route">The retirement signal, if the provider supplies one.</param>
     internal sealed class Handle(SinkProvenanceCache owner, ISinkProvenanceStorage raw, SinkProvenanceRoute? route) : ISinkProvenanceStorage
     {
         readonly Lock _gate = new();
@@ -175,10 +181,13 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
             }
         }
 
+        /// <inheritdoc/>
         public async Task<SinkProvenanceState> ReadState() => await (await GetEntry()).ReadState();
 
+        /// <inheritdoc/>
         public async Task<SinkProvenanceLease> GetLease() => (await GetEntry()).Lease;
 
+        /// <inheritdoc/>
         public async Task<bool> IsQuarantined()
         {
             var entry = await GetEntry();
@@ -187,6 +196,7 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
             return false;
         }
 
+        /// <inheritdoc/>
         public async Task MarkQuarantined()
         {
             var entry = await GetEntry();
@@ -194,6 +204,7 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
             await Raw.MarkQuarantined();
         }
 
+        /// <inheritdoc/>
         public async Task<SinkProvenanceState> CompleteInventory(bool restrictedEvidence)
         {
             var entry = await GetEntry();

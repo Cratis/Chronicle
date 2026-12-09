@@ -245,6 +245,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
             _standaloneClientRelease?.Release();
+            _standaloneClientRelease?.Dispose();
             _connections?.Release(_database);
             GC.SuppressFinalize(this);
         }
