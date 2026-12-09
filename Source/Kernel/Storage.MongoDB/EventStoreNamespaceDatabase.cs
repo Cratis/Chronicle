@@ -103,7 +103,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         {
             _connections = connections;
             _database = connections.GetDatabase(StorageConnectionKind.Namespace, databaseName, eventStore.Value, @namespace.Value);
-            _client = _database.Client;
+            _client = _database.GetNativeClient();
             return;
         }
 

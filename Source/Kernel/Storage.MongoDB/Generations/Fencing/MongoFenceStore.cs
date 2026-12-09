@@ -31,7 +31,7 @@ public class MongoFenceStore(IMongoDatabase database, FenceRetryPolicy retryPoli
     /// <inheritdoc/>
     public async Task<IFenceTransaction> Begin(CancellationToken cancellationToken)
     {
-        var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken);
+        var session = await database.GetNativeClient().StartSessionAsync(cancellationToken: cancellationToken);
         session.StartTransaction(TransactionOptions);
         return new MongoFenceTransaction(database, session);
     }
@@ -84,7 +84,7 @@ public class MongoFenceStore(IMongoDatabase database, FenceRetryPolicy retryPoli
 
     async Task<UnknownCommitResolution> ResolveOnce(FenceToken token, FenceBatchId batchId, CancellationToken cancellationToken)
     {
-        using var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken);
+        using var session = await database.GetNativeClient().StartSessionAsync(cancellationToken: cancellationToken);
         session.StartTransaction(TransactionOptions);
         var gate = await database.GetCollection<BsonDocument>(FenceCollections.Gates).FindOneAndUpdateAsync(
             session,

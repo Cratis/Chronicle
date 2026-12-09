@@ -107,7 +107,7 @@ public class when_releasing_databases : Specification
         ReferenceEquals(failure, error).ShouldBeTrue();
         failedClient.Received(1).Dispose();
         credentials[0].Equals(credentials[1]).ShouldBeFalse();
-        ReferenceEquals(opened.Client, replacement).ShouldBeTrue();
+        ReferenceEquals(opened.GetNativeClient(), replacement).ShouldBeTrue();
         connections.Release(opened);
     }
 

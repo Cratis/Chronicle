@@ -106,20 +106,21 @@ public class MongoDBStorageConnections(
                 return;
             }
 
+            // Invalidate handed-out collections even if another handle keeps the shared client alive.
+            ((ReleasableMongoDatabase)database).Release.Release();
             (client, var scopeKey) = handle;
             ReleaseScope(scopeKey);
         }
 
-        // Raw collections handed out before release remain usable while another handle keeps the shared client alive.
         clientManager.Release(client);
     }
 
-    IMongoDatabase Acquire(StorageConnectionKind kind, string name, MongoClientSettings settings, string? scopeKey)
+    ReleasableMongoDatabase Acquire(StorageConnectionKind kind, string name, MongoClientSettings settings, string? scopeKey)
     {
         var client = clientManager.Acquire(settings);
         try
         {
-            var database = Open(client, kind, name);
+            var database = new ReleasableMongoDatabase(Open(client, kind, name), new MongoDatabaseRelease(name));
             lock (_gate)
             {
                 _handles.Add(database, (client, scopeKey));

@@ -62,9 +62,11 @@ public class SinkFactory(
 
     /// <inheritdoc/>
     public ISinkProvenanceStorage GetProvenance(EventStoreName eventStore, EventStoreNamespaceName @namespace, SinkName sink, ReadModelContainerName? containerName = null) =>
-        _provenance.Value.Bind((typeof(SinkFactory), eventStore, @namespace, sink), () => new SinkProvenanceStorage(sink.IsDefault
-            ? serviceProvider.GetRequiredService<IDatabase>().GetReadModelDatabase(eventStore, @namespace)
-            : _namedDatabases.Value.GetReadModelDatabase(sink, eventStore, @namespace)));
+        _provenance.Value.Bind(
+            (typeof(SinkFactory), eventStore, @namespace, sink),
+            () => new SinkProvenanceStorage(() => sink.IsDefault
+                ? serviceProvider.GetRequiredService<IDatabase>().GetReadModelDatabase(eventStore, @namespace)
+                : _namedDatabases.Value.GetReadModelDatabase(sink, eventStore, @namespace)));
 
     Sink Create(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase, SinkName sink)
     {

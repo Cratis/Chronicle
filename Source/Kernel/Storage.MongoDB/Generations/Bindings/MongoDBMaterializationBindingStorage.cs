@@ -121,7 +121,7 @@ public sealed class MongoDBMaterializationBindingStorage(IDatabase database, IGe
         var db = await Prepared(store, request.Key);
         for (var attempt = 0; ; attempt++)
         {
-            using var session = await db.Client.StartSessionAsync();
+            using var session = await db.GetNativeClient().StartSessionAsync();
             try
             {
                 session.StartTransaction(new(ReadConcern.Snapshot, ReadPreference.Primary, WriteConcern.WMajority));
