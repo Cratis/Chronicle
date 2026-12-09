@@ -403,6 +403,19 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
 
     async Task<bool> TryAcquireSlot(ScheduledDelivery delivery)
     {
+        try
+        {
+            return await AcquireSlot(delivery);
+        }
+        catch (ObjectDisposedException)
+        {
+            // A pruned delivery can still be finishing after the scheduler drained and disposed; it has nothing to run.
+            return false;
+        }
+    }
+
+    async Task<bool> AcquireSlot(ScheduledDelivery delivery)
+    {
         if (_slots.Wait(0))
         {
             return true;
