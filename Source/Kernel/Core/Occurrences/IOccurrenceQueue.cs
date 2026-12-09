@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Storage.Occurrences;
+using Orleans.CodeGeneration;
 using Orleans.Concurrency;
 
 namespace Cratis.Chronicle.Occurrences;
@@ -9,6 +10,7 @@ namespace Cratis.Chronicle.Occurrences;
 /// <summary>
 /// Defines one non-reentrant, storage-fenced occurrence queue. Snapshots are JSON infrastructure facts.
 /// </summary>
+[Version(1)]
 public interface IOccurrenceQueue : IGrainWithStringKey
 {
     /// <summary>
@@ -72,11 +74,20 @@ public interface IOccurrenceQueue : IGrainWithStringKey
     Task<string?> Get(string id);
 
     /// <summary>
-    /// Reads the queue's durable snapshots, also acting as a worker wake signal.
+    /// Reads the first page of the queue's durable snapshots.
     /// </summary>
     /// <returns>The snapshots.</returns>
     [AlwaysInterleave]
     Task<string> GetAll();
+
+    /// <summary>
+    /// Reads one bounded page of the queue's durable snapshots; <paramref name="after"/> is the last identity of the previous page.
+    /// </summary>
+    /// <param name="after">The last identity of the previous page, or null for the first page.</param>
+    /// <param name="pageSize">The requested page size.</param>
+    /// <returns>The snapshots on the page.</returns>
+    [AlwaysInterleave]
+    Task<string> GetPage(string? after, int pageSize);
 
     /// <summary>
     /// Restores reminder and timer wake-ups from durable work.

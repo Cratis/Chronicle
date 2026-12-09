@@ -9,6 +9,7 @@ using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Graphs;
 using Cratis.Chronicle.Projections.Engine.Expressions;
 using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
+using Cratis.Chronicle.Projections.Engine.Expressions.ReadModelProperties;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.DependencyInjection;
@@ -124,7 +125,9 @@ public class GraphProjectionPlanFactory(
     ValueProvider<AppendedEvent> Key(JsonSchema schema, string property, PropertyExpression expression)
     {
         var propertySchema = schema.Properties.TryGetValue(property, out var found) ? found : new JsonSchemaProperty { Type = JsonObjectType.String };
-        return eventValueProviderExpressionResolvers.Resolve(propertySchema, expression.IsSet() ? expression.Value : WellKnownExpressions.EventSourceId);
+        var value = expression.IsSet() ? expression.Value : WellKnownExpressions.EventSourceId;
+        TemplateExpression.RefuseAsKey(value);
+        return eventValueProviderExpressionResolvers.Resolve(propertySchema, value);
     }
 
     (IReadOnlyList<string> Names, IReadOnlyList<PropertyMapper<AppendedEvent, ExpandoObject>> Mappers) Properties(
@@ -151,6 +154,12 @@ public class GraphProjectionPlanFactory(
             if (propertySchema.ActualSchema.Type.HasFlag(JsonObjectType.Object))
             {
                 throw new InvalidGraphProjection(projection.Value, $"'{element}.{name}' is an object. A graph stores primitives and arrays of primitives only.");
+            }
+
+            if (TemplateExpression.IsTemplate(expression) ||
+                (SetOnceExpressionResolver.TryGetInnerExpression(expression, out var inner) && TemplateExpression.IsTemplate(inner)))
+            {
+                throw new InvalidGraphProjection(projection.Value, "Template mappings in graph nodes or edges are not supported.");
             }
 
             names.Add(name);

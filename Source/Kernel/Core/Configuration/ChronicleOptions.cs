@@ -321,7 +321,8 @@ public class ChronicleOptions : IValidatableObject
             ValidateSinksAsEnumerable,
             ValidateStartup,
             ValidateCrashDumps,
-            ValidateWebhooks
+            ValidateWebhooks,
+            ValidateNeo4j
         }.SelectMany(_ => _());
 
     IEnumerable<ValidationResult> ValidateConstraintIndexRepair() => ConstraintIndexRepair.Validate();
@@ -395,6 +396,23 @@ public class ChronicleOptions : IValidatableObject
         if (!Webhooks.Probe.HasValidTiming)
         {
             yield return new ValidationResult("Invalid webhook probe timing settings.", [$"{nameof(Webhooks)}.{nameof(Configuration.Webhooks.Probe)}"]);
+        }
+    }
+
+    IEnumerable<ValidationResult> ValidateNeo4j()
+    {
+        if (Neo4j.MaxConnectionPoolSize is { } poolSize && poolSize <= 0 && poolSize != -1)
+        {
+            yield return new ValidationResult(
+                "Neo4j.MaxConnectionPoolSize must be greater than zero, or -1 for an unlimited pool.",
+                [$"{nameof(Neo4j)}.{nameof(Neo4jOptions.MaxConnectionPoolSize)}"]);
+        }
+
+        if (Neo4j.ConnectionAcquisitionTimeout is { } timeout && timeout <= TimeSpan.Zero)
+        {
+            yield return new ValidationResult(
+                "Neo4j.ConnectionAcquisitionTimeout must be greater than zero.",
+                [$"{nameof(Neo4j)}.{nameof(Neo4jOptions.ConnectionAcquisitionTimeout)}"]);
         }
     }
 

@@ -55,6 +55,23 @@ public class Neo4jOptions
     public string? PasswordFile { get; init; }
 
     /// <summary>
+    /// Gets the optional maximum connection pool size for Neo4j drivers in the kernel. If unset, the driver default is used.
+    /// </summary>
+    /// <remarks>
+    /// Must be greater than zero, or -1 for an unlimited pool; any other value stops startup. The budget applies kernel-wide,
+    /// including to named graph sinks.
+    /// </remarks>
+    public int? MaxConnectionPoolSize { get; init; }
+
+    /// <summary>
+    /// Gets the optional timeout for acquiring a connection from a Neo4j driver in the kernel. If unset, the driver default is used.
+    /// </summary>
+    /// <remarks>
+    /// Must be greater than zero; any other value stops startup.
+    /// </remarks>
+    public TimeSpan? ConnectionAcquisitionTimeout { get; init; }
+
+    /// <summary>
     /// Gets the optional prefix of the database names, for sharing one Neo4j server between applications.
     /// </summary>
     public string? DatabasePrefix { get; init; }

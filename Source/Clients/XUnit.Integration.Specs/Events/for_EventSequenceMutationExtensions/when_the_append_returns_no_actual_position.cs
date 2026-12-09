@@ -24,5 +24,5 @@ public class when_the_append_returns_no_actual_position : Specification
 
     [Fact] void should_reject_the_missing_checkpoint() => _missingPosition.ShouldNotBeNull();
     [Fact] void should_report_an_append_rejection() => _rejectedAppend.ShouldNotBeNull();
-    [Fact] void should_not_look_up_the_handler() => _reactors.DidNotReceive().GetHandlerById(Arg.Any<ReactorId>());
+    [Fact] Task should_not_look_up_the_handler() => _reactors.DidNotReceive().GetHandlerById(Arg.Any<ReactorId>(), Arg.Any<CancellationToken>());
 }

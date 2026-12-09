@@ -571,12 +571,13 @@ interface [GrainInterfaceType("Cratis.Chronicle.Occurrences.ILifecycleOccurrence
   615C1719: Ensure() -> Task
   712934FA: Record(Cratis.Chronicle.Storage.Occurrences.OccurrenceKind, string, bool) -> Task<string>
 
-interface [GrainInterfaceType("Cratis.Chronicle.Occurrences.IOccurrenceQueue")] Cratis.Chronicle.Occurrences.IOccurrenceQueue [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Occurrences.IOccurrenceQueue")] Cratis.Chronicle.Occurrences.IOccurrenceQueue [Version(1)]
   4865005B: Claim(string, int, int) -> Task<string>
   D3C024FA: Complete(string, long) -> Task<Cratis.Chronicle.Storage.Occurrences.OccurrenceLeaseResult>
   03CE3310: Fail(string, long, string) -> Task<Cratis.Chronicle.Storage.Occurrences.OccurrenceLeaseResult>
   B47648AF: Get(string) -> Task<string?>
   8B45419B: GetAll() -> Task<string>
+  55FD13A9: GetPage(string?, int) -> Task<string>
   2309F89A: Prepare() -> Task
   AD66F029: Record(string, string, Cratis.Chronicle.Storage.Occurrences.OccurrenceKind) -> Task<Cratis.Chronicle.Occurrences.OccurrenceIngressResult>
   9A3746D3: Renew(string, long, int) -> Task<Cratis.Chronicle.Storage.Occurrences.OccurrenceLeaseResult>

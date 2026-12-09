@@ -19,7 +19,7 @@ namespace Cratis.Chronicle.Testing.EventSequences;
 /// Create a new scenario per specification. Events start at sequence number zero and accumulate on that instance.
 /// Constraints, serialization, migrations and PII compliance use the kernel implementations; observers do not run.
 /// Waiting for observer completion throws <see cref="Observation.CannotWaitForObserverCompletion"/>.
-/// PII keys are scenario-local. Erasure and production read-model sink encryption are not supported.
+/// PII key entries are scenario-local. Erasure is not exposed by this scenario API, and production read-model sink encryption is not supported.
 /// </remarks>
 /// <param name="eventSequenceId">The event sequence identifier.</param>
 /// <param name="eventStoreName">The event store name.</param>
@@ -167,15 +167,16 @@ public class EventScenario(
     static (IEventLog Log, TestingEventStore Root, Lazy<IReadModels> ReadModels) Create(EventSequenceId sequence, EventStoreName store, EventStoreNamespaceName ns, ICanProvideConstraints? provider, Defaults defaults)
     {
         var root = new TestingEventStore(store, ns, () => defaults.EventTypes, defaults.ScenarioTime);
+        var defaultStore = (EventStoreForTesting)defaults.EventStore;
         var eventSources = new EventSources.EventSources(null, defaults.ClientArtifactsProvider);
-        eventSources.Discover().GetAwaiter().GetResult();
-        root.Seed(provider, defaults.JsonSchemaGenerator, ((EventStoreForTesting)defaults.EventStore).EventTypeMigrators, eventSources.All, ((EventStoreForTesting)defaults.EventStore).Metadata).GetAwaiter().GetResult();
+        defaultStore.DiscoverEventSources(eventSources);
+        root.Seed(provider, defaults.JsonSchemaGenerator, defaultStore.EventTypeMigrators, eventSources.All, defaultStore.SeedCatalog).GetAwaiter().GetResult();
         var constraints = new InProcessConstraints(provider ?? new EmptyConstraintProvider());
         constraints.Discover().GetAwaiter().GetResult();
         var clientSequence = root.CreateSequence(sequence, defaults.EventSerializer, constraints, eventSources);
         var log = clientSequence as IEventLog ?? EventLogForSequence.Create(clientSequence);
         var readModels = new Lazy<IReadModels>(() => new EventStoreForTesting(
-            ((EventStoreForTesting)defaults.EventStore).ServiceProvider,
+            defaultStore.ServiceProvider,
             defaults.ClientArtifactsProvider,
             defaults.Options,
             root,
@@ -183,11 +184,8 @@ public class EventScenario(
         return (log, root, readModels);
     }
 
-    static ICanProvideConstraints DiscoverConstraints(Defaults defaults)
-    {
-        using var loggers = new NullLoggerFactory();
-        return TestingEventStore.DiscoverConstraints(defaults.ClientArtifactsProvider, defaults.EventTypes, new ClientArtifactsActivator(((EventStoreForTesting)defaults.EventStore).ServiceProvider, loggers));
-    }
+    static ICanProvideConstraints DiscoverConstraints(Defaults defaults) =>
+        ((EventStoreForTesting)defaults.EventStore).CreateConstraintProvider();
 
     sealed class EmptyConstraintProvider : ICanProvideConstraints
     {

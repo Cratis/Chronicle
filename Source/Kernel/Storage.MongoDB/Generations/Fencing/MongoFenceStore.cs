@@ -31,9 +31,21 @@ public class MongoFenceStore(IMongoDatabase database, FenceRetryPolicy retryPoli
     /// <inheritdoc/>
     public async Task<IFenceTransaction> Begin(CancellationToken cancellationToken)
     {
-        var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken);
-        session.StartTransaction(TransactionOptions);
-        return new MongoFenceTransaction(database, session);
+        // The returned transaction outlives this call, so it owns the admission until it is disposed.
+        var admission = database.Admit();
+        try
+        {
+            var session = await database.GetNativeClient().StartSessionAsync(cancellationToken: cancellationToken);
+            session.StartTransaction(TransactionOptions);
+#pragma warning disable CA2000 // Owned by the returned transaction, which disposes it.
+            return new AdmittedFenceTransaction(new MongoFenceTransaction(database, session), admission);
+#pragma warning restore CA2000
+        }
+        catch
+        {
+            admission.Dispose();
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -84,7 +96,8 @@ public class MongoFenceStore(IMongoDatabase database, FenceRetryPolicy retryPoli
 
     async Task<UnknownCommitResolution> ResolveOnce(FenceToken token, FenceBatchId batchId, CancellationToken cancellationToken)
     {
-        using var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken);
+        using var admission = database.Admit();
+        using var session = await database.GetNativeClient().StartSessionAsync(cancellationToken: cancellationToken);
         session.StartTransaction(TransactionOptions);
         var gate = await database.GetCollection<BsonDocument>(FenceCollections.Gates).FindOneAndUpdateAsync(
             session,
@@ -100,5 +113,30 @@ public class MongoFenceStore(IMongoDatabase database, FenceRetryPolicy retryPoli
         await session.CommitTransactionAsync(cancellationToken);
 
         return Decide(receipt is not null, gate?[FenceCollections.Epoch].ToInt64(), token.Epoch);
+    }
+
+    sealed class AdmittedFenceTransaction(IFenceTransaction inner, MongoAdmission admission) : IFenceTransaction
+    {
+        public IClientSessionHandle Session => inner.Session;
+
+        public Task<bool> Admit(FenceToken token, FenceBatchId batchId, CancellationToken cancellationToken) => inner.Admit(token, batchId, cancellationToken);
+
+        public Task WriteReceipt(FenceToken token, FenceBatchId batchId, CancellationToken cancellationToken) => inner.WriteReceipt(token, batchId, cancellationToken);
+
+        public Task Commit(CancellationToken cancellationToken) => inner.Commit(cancellationToken);
+
+        public Task Abort() => inner.Abort();
+
+        public void Dispose()
+        {
+            try
+            {
+                inner.Dispose();
+            }
+            finally
+            {
+                admission.Dispose();
+            }
+        }
     }
 }

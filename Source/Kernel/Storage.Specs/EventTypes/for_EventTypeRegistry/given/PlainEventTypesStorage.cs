@@ -26,6 +26,16 @@ public class PlainEventTypesStorage : IEventTypesStorage
     public int Reads => Volatile.Read(ref _reads);
 
     /// <summary>
+    /// Gets the number of batch registrations storage has received.
+    /// </summary>
+    public int BatchRegistrations { get; private set; }
+
+    /// <summary>
+    /// Gets the ids supplied in the last batch, in registration order.
+    /// </summary>
+    public IReadOnlyList<EventTypeId> LastBatchIds { get; private set; } = [];
+
+    /// <summary>
     /// Gets or sets a gate that reads wait for when set. Used to hold a load in flight.
     /// </summary>
     public TaskCompletionSource? ReadGate { get; set; }
@@ -117,6 +127,36 @@ public class PlainEventTypesStorage : IEventTypesStorage
         _definitions[definition.Id] = definition;
         _metadata.TryAdd(definition.Id, (EventTypeSource.Code, EventTypeVisibility.Unspecified));
         return Task.FromResult(changed);
+    }
+
+    public async Task<IEnumerable<EventTypeId>> Register(IEnumerable<EventTypeToRegister> eventTypes)
+    {
+        var batch = eventTypes.ToList();
+        BatchRegistrations++;
+        LastBatchIds = batch.ConvertAll(_ => _.Definition.Id);
+
+        var mutated = new List<EventTypeId>();
+        foreach (var eventType in batch)
+        {
+            var definition = eventType.Definition;
+            var generations = definition.Generations.ToList();
+            var changed = generations.Count == 1 && !definition.Migrations.Any()
+                ? await Register(
+                    new EventType(definition.Id, generations[0].Generation, definition.Tombstone),
+                    generations[0].Schema,
+                    definition.Owner,
+                    eventType.Source,
+                    eventType.Visibility,
+                    eventType.Origin)
+                : await Register(definition);
+
+            if (changed)
+            {
+                mutated.Add(definition.Id);
+            }
+        }
+
+        return mutated;
     }
 
     public async Task<EventTypeRegistrationResult> RegisterIfAbsent(EventTypeToRegister eventType)

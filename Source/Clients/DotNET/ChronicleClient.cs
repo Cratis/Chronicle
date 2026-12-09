@@ -61,7 +61,9 @@ public class ChronicleClient : IChronicleClient, IDisposable
     readonly ILoggerFactory _loggerFactory;
     readonly IEventTypeMigrators _eventTypeMigrators;
     readonly INamingPolicy _namingPolicy;
-    readonly CancellationTokenSource? _ownedConnectionCancellation;
+#pragma warning disable CA2213 // Never disposed: the stores, registries, connection and channel keep observing its token after Dispose; cancelling it is the release.
+    readonly CancellationTokenSource _lifetime = new();
+#pragma warning restore CA2213
     readonly GlobalSeedRegistration _globalSeedRegistration = new();
 
     /// <summary>
@@ -168,7 +170,6 @@ public class ChronicleClient : IChronicleClient, IDisposable
         var certificateAuthorities = string.IsNullOrEmpty(caCertificatePath) ? null : CertificateLoader.LoadCertificateAuthorities(caCertificatePath);
 
         var tokenProvider = CreateTokenProvider(options, skipTlsValidation, certificateAuthorities);
-        _ownedConnectionCancellation = new();
 
         _connection = new ChronicleConnection(
             options.ConnectionString,
@@ -179,7 +180,7 @@ public class ChronicleClient : IChronicleClient, IDisposable
             new Tasks.TaskFactory(),
             _correlationIdAccessor,
             _loggerFactory,
-            _ownedConnectionCancellation.Token,
+            _lifetime.Token,
             _loggerFactory.CreateLogger<ChronicleConnection>(),
             skipTlsValidation,
             certificatePath,
@@ -194,7 +195,8 @@ public class ChronicleClient : IChronicleClient, IDisposable
             sessionResetOptions: options.SessionReset,
             maximumRefusalGap: 2 * ObservationReconnectBackoff.DefaultMaxDelay)
         {
-            MultiplexObservation = options.MultiplexObservation
+            MultiplexObservation = options.MultiplexObservation,
+            DefaultCallDeadline = options.DefaultCallDeadline
         };
         _servicesAccessor = (_connection as IChronicleServicesAccessor)!;
         _connection.Lifecycle.OnDisconnected += _globalSeedRegistration.Reset;
@@ -292,9 +294,9 @@ public class ChronicleClient : IChronicleClient, IDisposable
     public global::Cratis.Chronicle.Federation.IFederationPolicies FederationPolicies => _federationPolicies ??= new global::Cratis.Chronicle.Federation.FederationPolicies(_connection);
 
     /// <summary>
-    /// Gets the cancellation token used for the owned connection lifetime.
+    /// Gets the client lifetime token, cancelled once by <see cref="Dispose"/> and backed by a source that is never disposed.
     /// </summary>
-    internal CancellationToken OwnedConnectionCancellationToken => _ownedConnectionCancellation?.Token ?? CancellationToken.None;
+    internal CancellationToken ClientLifetime => _lifetime.Token;
 
     /// <inheritdoc/>
     public void Dispose()
@@ -304,6 +306,7 @@ public class ChronicleClient : IChronicleClient, IDisposable
             return;
         }
 
+        _lifetime.Cancel();
         CancelDeploymentFingerprintChecks();
         foreach (var eventStore in CreatedEventStores())
         {
@@ -314,14 +317,6 @@ public class ChronicleClient : IChronicleClient, IDisposable
             if (eventStore.Occurrences is IDisposable occurrences) occurrences.Dispose();
         }
 
-        try
-        {
-            _ownedConnectionCancellation?.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        _ownedConnectionCancellation?.Dispose();
         _connection.Lifecycle.OnDisconnected -= _globalSeedRegistration.Reset;
         _connection.Dispose();
     }
@@ -558,7 +553,9 @@ public class ChronicleClient : IChronicleClient, IDisposable
     EventStoreEntry CreateStoreEntry(EventStoreKey key)
     {
         var tracker = new EventStoreStartupTracker(_startupTimeProvider);
-        return new(tracker, new(() => CreateEventStore(key, tracker), LazyThreadSafetyMode.ExecutionAndPublication));
+
+        // Publish the task without running synchronous construction or discovery under the Lazy lock.
+        return new(tracker, new(() => Task.Run(() => CreateEventStore(key, tracker)), LazyThreadSafetyMode.ExecutionAndPublication));
     }
 
     async Task<IEventStore> CreateEventStore(EventStoreKey key, EventStoreStartupTracker tracker)
@@ -587,7 +584,8 @@ public class ChronicleClient : IChronicleClient, IDisposable
             Microsoft.Extensions.Options.Options.Create(Options),
             _loggerFactory,
             key.RegistrationMode,
-            tracker);
+            tracker,
+            clientLifetime: _lifetime.Token);
         eventStore.UseGlobalSeedRegistration(_globalSeedRegistration);
 
         try

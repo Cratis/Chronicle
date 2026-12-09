@@ -93,7 +93,7 @@ internal static class MongoDatabaseMove
     {
         try
         {
-            await database.Client.DropDatabaseAsync(database.DatabaseNamespace.DatabaseName);
+            await database.GetNativeClient().DropDatabaseAsync(database.DatabaseNamespace.DatabaseName);
             return true;
         }
         catch (Exception exception) when (MongoDBAuthorizationErrors.IsUnauthorized(exception, out _))

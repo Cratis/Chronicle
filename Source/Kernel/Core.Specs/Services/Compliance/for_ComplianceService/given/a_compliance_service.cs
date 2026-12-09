@@ -34,7 +34,7 @@ public class a_compliance_service : Specification
         var handler = new PIICompliancePropertyValueHandler(provisioner, storage, encryption);
         var manager = new JsonSchemaMetadataManager(new KnownInstancesOf<IJsonSchemaMetadataValueHandler>(handler), NullLogger<JsonSchemaMetadataManager>.Instance);
         var schema = await JsonSchema.FromJsonAsync("""
-            {"type":"object","properties":{"name":{"type":"string","compliance":[{"metadataType":"PII","details":""}]}}}
+            {"type":"object","properties":{"name":{"type":"string","compliance":[{"metadataType":"PII","details":""}]},"position":{"type":"integer"}}}
             """);
         var content = await manager.Apply(event_store, event_store_namespace, schema, identifier, new JsonObject { ["name"] = SensitiveValue });
         request = new ReleaseRequest

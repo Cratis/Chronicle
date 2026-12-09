@@ -73,6 +73,7 @@ Grants are changed at runtime through the `SetFederationGrant` and `RevokeFedera
 ## Set up a consumer binding
 
 A binding maps the logical source name your code uses to a physical peer.
+Chronicle refuses a second binding for the same logical source, target event store, and target namespace.
 
 ```json
 {

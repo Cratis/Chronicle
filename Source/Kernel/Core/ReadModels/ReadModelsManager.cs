@@ -45,13 +45,15 @@ public class ReadModelsManager(
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _completed = new();
     readonly HashSet<ReadModelIdentifier> _pendingEvictions = new();
     HashSet<NamespaceState> _completedNamespaces = [];
+    IEnumerable<ReadModelDefinition> _committedDefinitions = [];
 
     /// <inheritdoc/>
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
+        _committedDefinitions = State.ReadModels;
         if (_logger.IsEnabled(LogLevel.Warning))
         {
-            ReportExisting(ReplayContainerCollisions.FindExisting(State.ReadModels));
+            ReportExisting(ReplayContainerCollisions.FindExisting(_committedDefinitions));
         }
 
         return base.OnActivateAsync(cancellationToken);
@@ -125,7 +127,7 @@ public class ReadModelsManager(
     }
 
     /// <inheritdoc/>
-    public Task<IEnumerable<ReadModelDefinition>> GetDefinitions() => Task.FromResult(State.ReadModels);
+    public Task<IEnumerable<ReadModelDefinition>> GetDefinitions() => Task.FromResult(_committedDefinitions);
 
     /// <summary>
     /// Compares the sinks two definitions store to. A definition stored before sinks had names stores to the default sink.
@@ -305,6 +307,8 @@ public class ReadModelsManager(
             State.Modified = [];
             throw;
         }
+
+        _committedDefinitions = readModels;
     }
 
     /// <summary>

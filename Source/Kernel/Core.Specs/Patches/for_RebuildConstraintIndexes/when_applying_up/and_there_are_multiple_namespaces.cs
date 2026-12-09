@@ -1,7 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Events.Constraints;
@@ -18,6 +20,7 @@ public class and_there_are_multiple_namespaces : given.a_rebuild_constraint_inde
     {
         _otherNamespace = "other-namespace";
         _otherJobsManager = Substitute.For<IJobsManager>();
+        _otherJobsManager.GetJobs(Arg.Any<JobQuery>()).Returns(ImmutableList<JobState>.Empty);
 
         _namespaces.GetAll().Returns(Task.FromResult<IEnumerable<EventStoreNamespaceName>>([_namespace, _otherNamespace]));
         _grainFactory.GetGrain<IJobsManager>(0, new JobsManagerKey(_eventStore, _otherNamespace)).Returns(_otherJobsManager);

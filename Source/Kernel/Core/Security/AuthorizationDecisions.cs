@@ -118,7 +118,7 @@ public class AuthorizationDecisions(
     /// </summary>
     /// <remarks>
     /// Decided from the already-validated claims and the configuration alone: no I/O and no cached result. A principal that carries
-    /// a user marker is never an application. With the internal authority the client id is the name claim Chronicle itself minted
+    /// a user marker, or that a trusted proxy authenticated, is never an application. With the internal authority the client id is the name claim Chronicle itself minted
     /// into the token, and an identity validated by an external authority never counts for it. With an external authority the
     /// client id is the client id or authorized-party claim, and it counts only
     /// on an identity validated by that authority that also carries <c language="text">Authentication:ExternalApplicationClaim</c>.
@@ -135,7 +135,8 @@ public class AuthorizationDecisions(
         }
 
         if (principal.HasClaim(ChronicleClaimTypes.Principal, ChronicleClaimTypes.User)
-            || principal.Claims.Any(_ => _.Type == ChronicleClaims.PrincipalKind))
+            || principal.Claims.Any(_ => _.Type == ChronicleClaims.PrincipalKind)
+            || TrustedProxyUsers.Is(principal))
         {
             return false;
         }

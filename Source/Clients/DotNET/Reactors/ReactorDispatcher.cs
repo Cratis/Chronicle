@@ -44,6 +44,11 @@ internal sealed class ReactorDispatcher(
     ILogger<Reactors> logger,
     ILoggerFactory loggerFactory)
 {
+    const string StaleReason = "The delivery deadline passed before the handler started; the kernel redelivers it.";
+    const string QueueFullReason = "The client already holds the maximum number of pending deliveries for this observer; the kernel redelivers it.";
+    static readonly TimeSpan _staleRetryAfter = TimeSpan.Zero;
+    static readonly TimeSpan _queueFullRetryAfter = TimeSpan.FromSeconds(1);
+
     /// <summary>
     /// Gets or sets the client span naming convention.
     /// </summary>
@@ -438,6 +443,39 @@ internal sealed class ReactorDispatcher(
             publish(result);
 #endif
         }
+    }
+
+    /// <summary>
+    /// Answers a delivery that was rejected before its handler could start.
+    /// </summary>
+    /// <param name="events">The rejected delivery.</param>
+    /// <param name="rejection">Why the delivery did not start.</param>
+    /// <param name="publish">Callback for publishing the result.</param>
+    public void Reject(EventsToObserve events, DeliveryRejection rejection, Action<ReactorResult> publish)
+    {
+        var reason = rejection == DeliveryRejection.Stale ? StaleReason : QueueFullReason;
+        var retryAfter = rejection == DeliveryRejection.Stale ? _staleRetryAfter : _queueFullRetryAfter;
+        var partitions = events.PartitionsOf();
+        publish(events.Partitions.Count > 0
+            ? new ReactorResult
+            {
+                DeliveryId = events.DeliveryId,
+                Partitions = [.. partitions.Select(partition => new PartitionOutcome(
+                    partition.Partition ?? string.Empty,
+                    ObservationState.Deferred,
+                    EventSequenceNumber.Unavailable,
+                    [reason],
+                    string.Empty) { RetryAfter = retryAfter }.ToContract())]
+            }
+            : new ReactorResult
+            {
+                Partition = events.Partition,
+                DeliveryId = events.DeliveryId,
+                State = ObservationState.Failed,
+                LastSuccessfulObservation = EventSequenceNumber.Unavailable,
+                ExceptionMessages = [reason],
+                ExceptionStackTrace = string.Empty
+            });
     }
 
     ObserverDeliveryContext DeliveryContextFor(ReactorHandler handler, EventStoreNamespaceName @namespace) =>

@@ -118,6 +118,7 @@ These instruments were added after the convention. They have no legacy name and 
 | `observer.resident` | `{observer}` |
 | `observer.lag_distance` | `{event}` |
 | `observer.stalled` | `1` |
+| `observer.stuck_behind` | `{observer}` |
 | `observer.dormant` | `{observer}` |
 | `job.running` | `{job}` |
 | `grain.calls.running` | `{call}` |
@@ -161,6 +162,7 @@ These instruments were added after the convention. They have no legacy name and 
 | `mongodb.command.tracking_overflow` | `{command}` |
 | `mongodb.pool.checkout_duration` | `ms` |
 | `mongodb.pool.checkout_failures` | `{checkout}` |
+| `mongodb.client.retained` | `{client}` |
 
 See [MongoDB commands and connection pools](open-telemetry.md#mongodb-commands-and-connection-pools) for the bounded attributes and how to enable these instruments.
 

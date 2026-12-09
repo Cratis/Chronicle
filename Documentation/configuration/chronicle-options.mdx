@@ -95,6 +95,19 @@ Timeout in seconds when establishing a connection to Chronicle Server.
 | Type | `int` |
 | Default | `5` |
 
+### DefaultCallDeadline
+
+The .NET client's deadline for unary gRPC calls that don't supply one. It doesn't apply to streams or to known long-running calls such as startup registration, observer completion waits, full-history reads, and encryption key deletion.
+
+| | |
+|---|---|
+| Type | `TimeSpan` |
+| Default | `00:01:00` |
+
+In `appsettings.json`, set `Cratis:Chronicle:DefaultCallDeadline` to a duration such as `"00:02:00"`. An explicit per-call deadline takes precedence, and `DateTime.MaxValue` means no deadline for that call. To disable the default in .NET options, set it to `Timeout.InfiniteTimeSpan`. Very large `AppendMany` batches may need a larger `DefaultCallDeadline` or may need the default disabled.
+
+An expired unary call throws `CallDeadlineExceeded`, an `RpcException` with status `DeadlineExceeded`. The outcome is unknown: the kernel may have committed a write before the reply arrived. The client does not automatically retry an expired unkeyed append. Read back to verify the outcome before retrying.
+
 ### AutoDiscoverAndRegister
 
 Controls whether Chronicle automatically discovers event types, projections, reactors, reducers, and other artifacts from loaded assemblies on startup.
@@ -229,7 +242,7 @@ Maximum gRPC message sizes in bytes. See [gRPC Message Size](grpc-message-size) 
 
 ### MultiplexObservation
 
-Whether every reactor and reducer of the client is observed over one stream per connection instead of one stream each. It defaults to `true` and takes effect only against a kernel that advertises the `multiplexed-observation` capability; against an older kernel every reactor and reducer keeps its own stream whatever this is set to. Turn it off to keep per-observer streams, for example when a proxy between the client and the kernel does not suit long-lived multiplexed streams.
+Whether every reactor and reducer of the client is observed over one stream per connection instead of one stream each. It defaults to `true` and takes effect only against a kernel that advertises the `multiplexed-observation` capability; against an older kernel every reactor and reducer keeps its own stream whatever this is set to. If the shared stream ends, the next reactor or reducer to start opens a new one. Turn it off to keep per-observer streams, for example when a proxy between the client and the kernel does not suit long-lived multiplexed streams.
 
 ### SessionReset
 
@@ -239,10 +252,12 @@ For reactor and reducer observation streams, the kernel's specific reservation d
 
 | Setting | Type | Default |
 |---|---|---|
-| `ResetOnLastingRefusal` | `bool` | `false` |
+| `ResetOnLastingRefusal` | `bool` | `true` |
 | `RefusalThreshold` | `TimeSpan` | `00:02:00` (minimum `00:00:30`) |
 | `InitialInterval` | `TimeSpan` | `00:01:00` |
 | `MaximumInterval` | `TimeSpan` | `00:30:00` |
+
+Set `SessionReset.ResetOnLastingRefusal` to `false` to log a lasting refusal without requesting a reset, as in previous versions.
 
 Client construction throws `ArgumentOutOfRangeException` if `InitialInterval` is zero or negative, or `MaximumInterval` is less than `InitialInterval`.
 
@@ -251,6 +266,10 @@ A refusal counts as lasting when reports on the same ID span at least `RefusalTh
 A session-loss report for the current ID can request a reset even when `ResetOnLastingRefusal` is off. The first reset in an episode is immediate. Later observer-reported resets wait until the pacing interval ends. The interval doubles after each reset up to `MaximumInterval`, and each wait is randomized between half and all of that interval. A ten-minute period with no accepted refusal or session-loss report on the current ID clears the reset history, even if that ID had earlier reports. There is no fixed limit on the number of resets.
 
 The client logs a reset request with its reason and the next pacing interval (Warning for the first request in an episode, Error for later ones). It logs at Information when pacing delays a request. This policy does not change reconnects triggered by the connection's keep-alive watchdog or apply to custom connections using the default `IChronicleConnection` methods.
+
+An application that registers its own `ChronicleConnection` in the service container gets these settings only if it passes them in. Use the constructor that takes `certificateAuthorities`, `sessionResetOptions` and `maximumRefusalGap`, and pass `options.SessionReset`; load a private CA bundle with `CertificateLoader.LoadCertificateAuthorities`. The shorter constructor uses the `SessionReset` defaults.
+
+When reactors or reducers reopen their own streams after a failure, the client logs one Information summary per registry once that wave of reconnects finishes. It logs individual reconnect attempts at Debug.
 
 ### ProgramIdentifier
 

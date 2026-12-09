@@ -20,7 +20,7 @@ internal static partial class RebuildConstraintIndexesForDecryptedValuesLogMessa
     [LoggerMessage(LogLevel.Debug, "Rebuilding constraint indexes for event store {EventStore}, namespace {Namespace}")]
     internal static partial void RebuildingConstraintIndexes(this ILogger<RebuildConstraintIndexesForDecryptedValues> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
-    [LoggerMessage(LogLevel.Warning, "Failed to start constraint index rebuild for event store {EventStore}, namespace {Namespace}: {Error}")]
+    [LoggerMessage(LogLevel.Error, "Constraint index rebuild was not admitted for event store {EventStore}, namespace {Namespace}: {Error}; the patch stays pending")]
     internal static partial void FailedRebuildingConstraintIndexes(this ILogger<RebuildConstraintIndexesForDecryptedValues> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, string error);
 
     [LoggerMessage(LogLevel.Debug, "Completed RebuildConstraintIndexesForDecryptedValues patch")]

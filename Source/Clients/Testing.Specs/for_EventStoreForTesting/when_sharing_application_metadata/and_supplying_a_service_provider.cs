@@ -7,5 +7,5 @@ public class and_supplying_a_service_provider : given.application_metadata_shari
 {
     void Because() => _other = new(Substitute.For<IServiceProvider>(), _artifacts);
 
-    [Fact] void should_not_give_the_store_metadata() => _other.Metadata.ShouldBeNull();
+    [Fact] void should_share_metadata_for_service_independent_artifacts() => _other.Metadata.ShouldBeSame(_store.Metadata);
 }

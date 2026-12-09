@@ -20,4 +20,19 @@ public interface IMongoDBStorageConnections
     /// <param name="namespace">The namespace, empty for the cluster and an event store.</param>
     /// <returns>The <see cref="IMongoDatabase"/>.</returns>
     IMongoDatabase GetDatabase(StorageConnectionKind kind, string derivedName, string eventStore = "", string @namespace = "");
+
+    /// <summary>
+    /// Releases a database handle previously opened by these connections.
+    /// Collections and databases obtained through the handle throw <see cref="ObjectDisposedException"/> on subsequent operations.
+    /// </summary>
+    /// <param name="database">The handle to release.</param>
+    void Release(IMongoDatabase database);
+
+    /// <summary>
+    /// Closes admission on every handle of the database, waits for admitted operations to drain, then drops it.
+    /// </summary>
+    /// <param name="database">The handle of the database to remove.</param>
+    /// <returns>An awaitable task.</returns>
+    /// <exception cref="DatabaseRemovalTimedOut">Thrown, without dropping anything, when admitted operations do not finish in time.</exception>
+    Task Remove(IMongoDatabase database);
 }

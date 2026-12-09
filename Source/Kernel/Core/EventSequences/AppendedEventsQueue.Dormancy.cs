@@ -275,35 +275,37 @@ public partial class AppendedEventsQueue
                 .Select(route => new ObserverBehindCheckCandidate(KeyOf(route.ObserverId), route.EventTypes, route.AllEventTypes))];
         }
 
-        if (candidates.Length == 0)
+        var tails = new ObserverBehindCheck.TailReads();
+        if (candidates.Length > 0)
         {
-            return;
+            var (behind, unverified, upToDate) = await FindObserversThatAreBehind(candidates, tails);
+            Observe(() => _metrics?.DormantSafetyNetChecked(SafetyNetOutcomes.Behind, behind.Count));
+            Observe(() => _metrics?.DormantSafetyNetChecked(SafetyNetOutcomes.Unverified, unverified.Count));
+            Observe(() => _metrics?.DormantSafetyNetChecked(SafetyNetOutcomes.UpToDate, upToDate));
+            foreach (var observerKey in behind.Concat(unverified))
+            {
+                Ring(observerKey.ObserverId, WakeCauses.SafetyNet);
+            }
         }
 
-        var (behind, unverified, upToDate) = await FindObserversThatAreBehind(candidates);
-        Observe(() => _metrics?.DormantSafetyNetChecked(SafetyNetOutcomes.Behind, behind.Count));
-        Observe(() => _metrics?.DormantSafetyNetChecked(SafetyNetOutcomes.Unverified, unverified.Count));
-        Observe(() => _metrics?.DormantSafetyNetChecked(SafetyNetOutcomes.UpToDate, upToDate));
-        foreach (var observerKey in behind.Concat(unverified))
-        {
-            Ring(observerKey.ObserverId, WakeCauses.SafetyNet);
-        }
+        await TrackStuckObservers(table, now, tails);
     }
 
     /// <summary>
     /// Compares the cursor of each observer with the tail of the event types it observes.
     /// </summary>
     /// <param name="candidates">The observers to compare.</param>
+    /// <param name="tails">Tail reads shared with the diagnostic check for this pass.</param>
     /// <returns>The observers with an event waiting, the ones that could not be compared, and how many are up to date.</returns>
     /// <remarks>
     /// The comparison is the shared <see cref="IObserverBehindCheck"/>. A check that cannot read errs toward delivery and
     /// reports every observer as unverified. An event appended after the tail was read rings the observer as it arrives.
     /// </remarks>
-    async Task<(List<ObserverKey> Behind, List<ObserverKey> Unverified, int UpToDate)> FindObserversThatAreBehind(ObserverBehindCheckCandidate[] candidates)
+    async Task<(List<ObserverKey> Behind, List<ObserverKey> Unverified, int UpToDate)> FindObserversThatAreBehind(ObserverBehindCheckCandidate[] candidates, ObserverBehindCheck.TailReads tails)
     {
         try
         {
-            var result = await new ObserverBehindCheck(_storage!, _grainFactory).Check(_eventSequenceKey, candidates);
+            var result = await new ObserverBehindCheck(_storage!, _grainFactory).Check(_eventSequenceKey, candidates, tails);
             return ([.. result.Behind], [.. result.Unverified], result.UpToDate);
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
@@ -372,7 +374,7 @@ public partial class AppendedEventsQueue
             var backoff = _rings.TryGetValue(observerId, out var previous)
                 ? TimeSpan.FromTicks(Math.Min(previous.Backoff.Ticks * 2, MaximumRingBackoff.Ticks))
                 : MinimumRingBackoff;
-            _rings[observerId] = new(now + backoff, backoff);
+            _rings[observerId] = new(now + backoff, backoff, previous.Wakes + 1);
         }
 
         Interlocked.Increment(ref _ringsInFlight);
@@ -444,6 +446,7 @@ public partial class AppendedEventsQueue
     /// </summary>
     /// <param name="NotBefore">When the observer may be rung next.</param>
     /// <param name="Backoff">The backoff the next ring is scheduled with.</param>
+    /// <param name="Wakes">The wake attempts since the observer last subscribed here.</param>
     [StructLayout(LayoutKind.Auto)]
-    readonly record struct RingBackoff(DateTimeOffset NotBefore, TimeSpan Backoff);
+    readonly record struct RingBackoff(DateTimeOffset NotBefore, TimeSpan Backoff, long Wakes);
 }

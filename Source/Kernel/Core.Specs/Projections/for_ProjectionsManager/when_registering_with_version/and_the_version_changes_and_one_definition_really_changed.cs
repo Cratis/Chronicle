@@ -28,5 +28,5 @@ public class and_the_version_changes_and_one_definition_really_changed : given.a
 
     [Fact] void should_record_the_new_version_on_both() => _state.Projections.ShouldEachConformTo(definition => definition.Version == "1.1.0");
     [Fact] async Task should_register_only_the_changed_definition_with_the_engine() => await _projectionsServiceClient.Received(1).Register(Arg.Any<EventStoreName>(), Arg.Is<IEnumerable<ProjectionDefinition>>(definitions => definitions.Select(definition => definition.Identifier.Value).SequenceEqual(new[] { "the-different-projection" })));
-    [Fact] async Task should_set_the_unchanged_definition_on_its_grain_once() => await _projectionGrain.Received(1).SetDefinition(Arg.Is<ProjectionDefinition>(definition => definition.Identifier == _same.Identifier && definition.Version == "1.1.0"));
+    [Fact] async Task should_wake_only_the_grain_of_the_changed_definition() => await _projectionGrain.Received(1).SetDefinition(Arg.Is<ProjectionDefinition>(definition => definition.Identifier != _same.Identifier));
 }

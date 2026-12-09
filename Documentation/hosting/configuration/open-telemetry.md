@@ -118,9 +118,10 @@ Set `Cratis__Chronicle__Telemetry__MongoDBCommandMetrics=true` to enable these m
 | `command.oldest_in_flight_age` | Age in milliseconds of the oldest tracked command, or zero when none are tracked. |
 | `command.tracking_overflow` | Command starts not tracked because the silo's 4,096-entry tracker was full. |
 | `pool.checkout_duration` | Time in milliseconds reported by the driver for each successful connection checkout. |
+| `client.retained` | Kernel storage clients held by open database handles or kept for the lifetime of the silo. |
 | `pool.checkout_failures` | Failed connection checkouts, with `cratis.chronicle.mongodb.pool.checkout_failure_reason`: `pool-closed`, `timeout`, `connection-error` or `other`. |
 
-Command completions carry `cratis.chronicle.mongodb.command.name` and `cratis.chronicle.mongodb.collection.class`. Command names are limited to `find`, `getMore`, `insert`, `update`, `delete`, `findAndModify`, `aggregate`, `count`, `distinct`, `createIndexes` and `other`. Collection classes are fixed Chronicle collection names, `event-sequence`, `read-model` or `other`. No instrument includes database names, user-defined collection names, command or reply contents, or connection details.
+Command completions carry `cratis.chronicle.mongodb.command.name` and `cratis.chronicle.mongodb.collection.class`. Command names are limited to `find`, `getMore`, `insert`, `update`, `delete`, `findAndModify`, `aggregate`, `count`, `distinct`, `createIndexes` and `other`. Collection classes are fixed Chronicle collection names, `event-sequence`, `read-model` or `other`. The retained-client gauge carries `cratis.chronicle.mongodb.client.authentication`: `none`, `scram`, `oidc`, `x509` or `other`. No instrument includes database names, user-defined collection names, command or reply contents, or connection details.
 
 A command without a driver completion produces no duration or failure sample. Watch in-flight count and oldest age together. The tracker keeps old entries when full and counts new untracked starts as overflow; the in-flight gauge is then a lower bound, not the true count. If an untracked command does complete, it still contributes a sample under collection class `other`. Driver timing does not include event conversion after completion.
 
@@ -252,6 +253,8 @@ The three per-observer gauges report an observer only while it needs attention, 
 `cratis.chronicle.observer.resident` and `cratis.chronicle.job.running` report `0` for a combination of event store, namespace, type and state they have reported before, rather than leaving it out once it empties.
 
 The dormant observer counters are published under their `Telemetry:MetricNames` names (see [Telemetry names](telemetry-names.md)): `observer.dormant_releases`, `observer.dormant_wakes` with `cratis.chronicle.observer.wake_cause` (`event` or `safety_net`), `observer.dormant_wakes_delayed`, `observer.dormant_safety_net_checks` with `cratis.chronicle.observer.safety_net_outcome` (`up_to_date`, `behind`, `unverified` or `full_wake`) and `observer.dormant_resumes` with `cratis.chronicle.observer.resume_outcome` (`cursor`, `catch_up` or `stale_record`). [Releasing dormant observers](observers.md#releasing-dormant-observers) says what to read from them.
+
+`cratis.chronicle.observer.stuck_behind` is a counter with unit `{observer}` and event store, namespace, event sequence and observer attributes. Each individual [stuck-behind report](observers.md#observers-that-stop-advancing) adds one. It records warnings, not the current number of stuck observers, and has no legacy name.
 
 #### How many series to expect
 

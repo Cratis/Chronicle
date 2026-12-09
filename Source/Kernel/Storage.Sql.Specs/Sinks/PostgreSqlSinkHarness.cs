@@ -45,6 +45,9 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
     /// <inheritdoc/>
     public ReadActivity Reads { get; } = new();
 
+    /// <inheritdoc/>
+    public Func<Task<IEnumerable<ReadModelDefinition>>>? RegisteredReadModels { get; set; }
+
     /// <summary>
     /// Gets interceptors for deterministic faults during replay promotion.
     /// </summary>
@@ -88,7 +91,8 @@ public class PostgreSqlSinkHarness : ISqlSinkHarness
             database,
             new ExpandoObjectConverter(new TypeFormats()),
             new ReplayingTables(),
-            Logger);
+            Logger,
+            RegisteredReadModels);
     }
 
     /// <inheritdoc/>

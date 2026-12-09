@@ -58,7 +58,8 @@ public class FenceGates(IMongoDatabase database, FenceRetryPolicy retryPolicy) :
         return await retryPolicy.RetryTransient(
             async () =>
             {
-                using var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken);
+                using var admission = database.Admit();
+                using var session = await database.GetNativeClient().StartSessionAsync(cancellationToken: cancellationToken);
                 session.StartTransaction(_transactionOptions);
                 var epoch = await _gateWrites.Revoke(database, session, gateId, cancellationToken);
                 await session.CommitTransactionAsync(cancellationToken);

@@ -476,7 +476,7 @@ public partial class ProjectionsManager(
             logger.AllDefinitionsUnchanged();
             if (versionOnlyDefinitions.Count > 0)
             {
-                await RecordVersionOnlyDefinitions(versionOnlyDefinitions, failures);
+                await RecordVersionOnlyDefinitions(versionOnlyDefinitions);
             }
             else if (registrantsChanged)
             {
@@ -488,7 +488,7 @@ public partial class ProjectionsManager(
             await RegisterChangedDefinitions(changedDefinitions, failures, timing);
             if (versionOnlyDefinitions.Count > 0)
             {
-                await RecordVersionOnlyDefinitions(versionOnlyDefinitions, failures);
+                await RecordVersionOnlyDefinitions(versionOnlyDefinitions);
             }
         }
 
@@ -524,45 +524,24 @@ public partial class ProjectionsManager(
 
     /// <summary>
     /// Records a new software version on definitions that are otherwise identical to what is registered. The version is
-    /// metadata: it never changes what a projection does, so nothing is registered with the engine and nothing is
-    /// subscribed in any namespace. Each owning projection grain stores the version, which keeps its own
-    /// older-registration guard right, and the manager state is written once for all of them.
+    /// metadata: it never changes what a projection does, so nothing is registered with the engine, nothing is
+    /// subscribed in any namespace and no projection grain is touched. The manager's own state is the record of which
+    /// version registered each definition, and it is written once for all of them. Waking every projection grain to
+    /// store the same unchanged definition with a new version number cost a storage read, comparison and write each, for
+    /// hundreds of projections on every release.
     /// </summary>
     /// <param name="definitions">The definitions whose only difference is the version.</param>
-    /// <param name="failures">The failures of the registration, which this adds to.</param>
     /// <returns>Awaitable task.</returns>
-    async Task RecordVersionOnlyDefinitions(List<ProjectionDefinition> definitions, Dictionary<ProjectionId, Exception> failures)
+    async Task RecordVersionOnlyDefinitions(List<ProjectionDefinition> definitions)
     {
-        using var gate = new SemaphoreSlim(ChangeDetectionConcurrency);
-        var results = await Task.WhenAll(definitions.Select(async definition =>
+        foreach (var definition in definitions)
         {
-            await gate.WaitAsync();
-            try
-            {
-                // The cached setup holds the definition set before, with the version it had.
-                _projectionDefinitions.TryRemove(definition.Identifier, out _);
-                await SetProjectionDefinition(definition);
-                return (Definition: definition, Failure: default(Exception));
-            }
-            catch (Exception exception)
-            {
-                logger.FailedSettingDefinitionAndSubscribing(exception, definition.Identifier);
-                return (Definition: definition, Failure: exception);
-            }
-            finally
-            {
-                gate.Release();
-            }
-        }));
-
-        foreach (var (definition, failure) in results.Where(result => result.Failure is not null))
-        {
-            failures[definition.Identifier] = failure!;
+            // The cached setup holds the definition with the version it had.
+            _projectionDefinitions.TryRemove(definition.Identifier, out _);
         }
 
-        var recorded = results.Where(result => result.Failure is null).Select(result => result.Definition).ToList();
-        logger.RecordedVersionWithoutRegistering(recorded.Count);
-        MergeIntoState(recorded);
+        MergeIntoState(definitions);
+        logger.RecordedVersionWithoutRegistering(definitions.Count);
         await WriteStateAsync();
     }
 

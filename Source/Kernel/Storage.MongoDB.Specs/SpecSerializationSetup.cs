@@ -4,6 +4,7 @@
 using Cratis.Arc;
 using Cratis.Arc.MongoDB;
 using Cratis.Chronicle.Storage.MongoDB.Events.Constraints;
+using Cratis.Chronicle.Storage.MongoDB.Serializers;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson.Serialization;
 
@@ -18,9 +19,9 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// composition APIs can therefore initialize the process-wide type universe, derived types, conventions, providers,
 /// and class maps from the complete generated discovery graph rather than freezing a hand-built subset.
 /// <para>
-/// The same holds for <see cref="ConstraintDefinitionSerializationProvider"/>, which is what decides whether a
-/// constraint definition persisted by an older kernel is upgraded on read. It is Chronicle-specific and therefore
-/// remains registered in addition to Arc's canonical MongoDB initialization.
+/// The kernel's Chronicle-specific providers are registered in addition to Arc's canonical initialization.
+/// <see cref="ConstraintDefinitionSerializationProvider"/> upgrades older constraint definitions and
+/// <see cref="JsonElementSerializationProvider"/> preserves JSON property values.
 /// </para>
 /// </remarks>
 internal static class SpecSerializationSetup
@@ -49,6 +50,7 @@ internal static class SpecSerializationSetup
         services.AddCratisArcCore();
         services.AddCratisMongoDB(configureMongoDB: ConfigureLikeTheServer);
         BsonSerializer.RegisterSerializationProvider(new ConstraintDefinitionSerializationProvider());
+        BsonSerializer.RegisterSerializationProvider(new JsonElementSerializationProvider());
         return true;
     }
 }

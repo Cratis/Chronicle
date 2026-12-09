@@ -21,7 +21,7 @@ internal static partial class RecordSubjectsOnUniqueConstraintClaimsLogMessages
     [LoggerMessage(LogLevel.Debug, "Rebuilding constraint indexes for event store {EventStore}, namespace {Namespace}, event sequence {EventSequenceId}")]
     internal static partial void RebuildingConstraintIndexes(this ILogger<RecordSubjectsOnUniqueConstraintClaims> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId);
 
-    [LoggerMessage(LogLevel.Warning, "Failed to start constraint index rebuild for event store {EventStore}, namespace {Namespace}, event sequence {EventSequenceId}: {Error}")]
+    [LoggerMessage(LogLevel.Error, "Constraint index rebuild was not admitted for event store {EventStore}, namespace {Namespace}, event sequence {EventSequenceId}: {Error}; the patch stays pending")]
     internal static partial void FailedRebuildingConstraintIndexes(this ILogger<RecordSubjectsOnUniqueConstraintClaims> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, string error);
 
     [LoggerMessage(LogLevel.Debug, "Completed RecordSubjectsOnUniqueConstraintClaims patch")]

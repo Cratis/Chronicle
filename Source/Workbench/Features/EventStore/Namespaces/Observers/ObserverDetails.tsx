@@ -5,7 +5,8 @@ import { Column } from '@cratis/components/DataTables';
 import { DataTableCore } from '@cratis/components/DataTables';
 import { Tabs, TabPanel } from 'Components/Tabs';
 import { ObserverInformation } from 'Features/Observation';
-import { ObserverOwner } from 'Features/Contracts/Observation';
+import { ObserverOwner, ObserverRunningState } from 'Features/Contracts/Observation';
+import { ObserverQuarantineReason } from 'Features/Storage/Observation';
 import { ConnectedClientDetails, ConnectedClientsForObserver } from 'Features/Clients';
 import strings from 'Strings';
 import { getObserverRunningStateAsText } from './getObserverRunningStateAsText';
@@ -65,6 +66,7 @@ export const ObserverDetails = ({ observer, eventStore, namespace, lag, isLagLoa
         { label: detailStrings.observerType, value: getObserverTypeAsText(observer.type) },
         { label: detailStrings.owner, value: getObserverOwnerAsText(observer.owner) },
         { label: detailStrings.state, value: getObserverRunningStateAsText(observer.runningState) },
+        ...quarantineReasonRows(observer),
         { label: detailStrings.nextEventSequenceNumber, value: formatPosition(observer.nextEventSequenceNumber) ?? lagStrings.notShown },
         { label: detailStrings.lastHandledEventSequenceNumber, value: formatPosition(observer.lastHandledEventSequenceNumber) ?? lagStrings.notShown },
         { label: detailStrings.handledEventCount, value: observer.handledEventCount.toString() }
@@ -134,3 +136,16 @@ export const ObserverDetails = ({ observer, eventStore, namespace, lag, isLagLoa
         </div>
     );
 };
+
+function quarantineReasonRows(observer: ObserverInformation) {
+    const reason = observer.quarantineReason ?? ObserverQuarantineReason.none;
+    if (observer.runningState !== ObserverRunningState.quarantined || reason === ObserverQuarantineReason.none) {
+        return [];
+    }
+
+    const { details, lag } = strings.eventStore.namespaces.observers;
+    return [{
+        label: details.quarantineReason,
+        value: reason === ObserverQuarantineReason.cursorAheadOfTail ? details.cursorAheadOfTail : lag.notShown
+    }];
+}

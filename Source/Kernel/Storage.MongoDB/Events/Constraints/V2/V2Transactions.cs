@@ -48,7 +48,8 @@ internal sealed class V2Transactions(IMongoDatabase database, ReadConcern readCo
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken);
+            using var admission = database.Admit();
+            using var session = await database.GetNativeClient().StartSessionAsync(cancellationToken: cancellationToken);
             session.StartTransaction(new TransactionOptions(readConcern, ReadPreference.Primary, WriteConcern.WMajority));
             try
             {

@@ -16,7 +16,7 @@ public class template_expression : given.a_language_service_with_schemas<given.U
             fullName = `${firstName} ${lastName}`
         """;
 
-    protected override IEnumerable<Type> EventTypes => [typeof(given.UserCreated)];
+    protected override IEnumerable<Type> EventTypes => [typeof(UserCreated)];
 
     ProjectionDefinition _result;
 
@@ -24,5 +24,7 @@ public class template_expression : given.a_language_service_with_schemas<given.U
 
     [Fact] void should_have_from_user_created() => _result.From.ContainsKey((EventType)"UserCreated").ShouldBeTrue();
     [Fact] void should_have_full_name_property() => _result.From[(EventType)"UserCreated"].Properties.ContainsKey(new PropertyPath("fullName")).ShouldBeTrue();
-    [Fact] void should_have_template_expression() => _result.From[(EventType)"UserCreated"].Properties[new PropertyPath("fullName")].ShouldContain("firstName");
+    [Fact] void should_have_template_expression() => _result.From[(EventType)"UserCreated"].Properties[new PropertyPath("fullName")].ShouldEqual("`${firstName} ${lastName}`");
+
+    record UserCreated(string UserId, string FirstName, string LastName);
 }

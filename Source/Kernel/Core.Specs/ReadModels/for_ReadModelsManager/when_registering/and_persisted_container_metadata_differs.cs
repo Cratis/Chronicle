@@ -10,7 +10,7 @@ public class and_persisted_container_metadata_differs : given.a_read_models_mana
     static readonly ReadModelDefinition _persisted = DefinitionFor("model", "Model");
     Exception _error;
 
-    void Establish() => _silo.StorageManager.GetStorage<ReadModelsManagerState>(typeof(ReadModelsManager).FullName).State.ReadModels = [_persisted];
+    protected override IEnumerable<ReadModelDefinition> PersistedDefinitions => [_persisted];
 
     async Task Because() => _error = await Catch.Exception(() => _manager.RegisterSingle(_persisted with { ContainerName = "another-container" }));
 

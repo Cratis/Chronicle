@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.Patches;
 using Cratis.Chronicle.Storage;
 using Cratis.DependencyInjection;
 using Cratis.Monads;
@@ -122,13 +123,15 @@ public class ConstraintIndexes(IGrainFactory grainFactory, IStorage storage, ILo
         }
     }
 
-    async Task<Result<JobId, StartJobError>> StartReindex(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, IReadOnlyCollection<ConstraintDefinitionChange> changes, IJobsManager jobsManager)
+    async Task<Result<JobId, string>> StartReindex(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, IReadOnlyCollection<ConstraintDefinitionChange> changes, IJobsManager jobsManager)
     {
         logger.StartingReindex(eventStore, @namespace, eventSequenceId);
-        var result = await jobsManager.Start<IReindexConstraints, ReindexConstraintsRequest>(new(eventSequenceId, changes));
+
+        // Two reindexes of one constraint must not run at once: the first to finish reopens appends while the second is still rebuilding.
+        var result = await jobsManager.StartReindexUnlessCovered(new(eventSequenceId, changes));
         if (result.TryGetError(out var error))
         {
-            logger.FailedStartingReindex(eventStore, @namespace, eventSequenceId, error.ToString());
+            logger.FailedStartingReindex(eventStore, @namespace, eventSequenceId, error);
         }
         return result;
     }

@@ -29,7 +29,7 @@ public class a_client_reactor_subscription_with_replay_on_definition_change : Sp
     {
         var definitionComparer = Substitute.For<IReactorDefinitionComparer>();
         definitionComparer
-            .Compare(Arg.Any<ReactorKey>(), Arg.Any<ReactorDefinition>(), Arg.Any<ReactorDefinition>())
+            .Compare(Arg.Any<ReactorDefinition?>(), Arg.Any<ReactorDefinition>())
             .Returns(ReactorDefinitionCompareResult.Different);
 
         var localSiloDetails = Substitute.For<ILocalSiloDetails>();

@@ -11,11 +11,10 @@ namespace Cratis.Chronicle.Observation.Reactors;
 public interface IReactorDefinitionComparer
 {
     /// <summary>
-    /// Compare two <see cref="ReactorDefinition">ReducerDefinition definitions</see>.
+    /// Compare the stored <see cref="ReactorDefinition"/> with the incoming one, without any storage access.
     /// </summary>
-    /// <param name="reactorKey">The <see cref="ReactorKey"/>.</param>
-    /// <param name="first">The first <see cref="ReactorDefinition"/>.</param>
-    /// <param name="second">The second <see cref="ReactorDefinition"/>.</param>
+    /// <param name="stored">The stored <see cref="ReactorDefinition"/>, or null when none is stored.</param>
+    /// <param name="incoming">The incoming <see cref="ReactorDefinition"/>.</param>
     /// <returns>The <see cref="ReactorDefinitionCompareResult"/>.</returns>
-    Task<ReactorDefinitionCompareResult> Compare(ReactorKey reactorKey, ReactorDefinition first, ReactorDefinition second);
+    ReactorDefinitionCompareResult Compare(ReactorDefinition? stored, ReactorDefinition incoming);
 }

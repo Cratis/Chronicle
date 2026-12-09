@@ -88,19 +88,7 @@ internal static class ChronicleClientServiceCollectionExtensions
             sp.GetRequiredService<ILogger<ChronicleClientStartup>>(),
             () => true));
 
-        services.AddScoped(sp =>
-        {
-            var options = sp.GetRequiredService<IOptions<ChronicleClientOptions>>().Value;
-            var namespaceName = ObserverDeliveryContext.NamespaceFor(options.EventStore) ?? sp.GetRequiredService<IEventStoreNamespaceResolver>().Resolve();
-
-            // The client keys its own event stores on both the name and the namespace and builds each at most once,
-            // so a second cache here only added a worse key: it left out the event store name, and being static it
-            // was shared by every container in the process - so two containers resolving the same namespace got one
-            // event store built from whichever of them resolved first. Passing the namespace rather than letting the
-            // client resolve it again also stops the two from being able to disagree about which one this is. While an observer
-            // delivery is running for this event store, the delivered namespace is used instead of the resolver answer.
-            return sp.GetRequiredService<IChronicleClient>().GetEventStore(options.EventStore, namespaceName).GetAwaiter().GetResult();
-        });
+        services.AddScopedEventStore(sp => sp.GetRequiredService<IOptions<ChronicleClientOptions>>().Value.EventStore);
 
         services.AddScoped(sp => sp.GetRequiredService<IEventStore>().Constraints);
         services.AddScoped(sp => sp.GetRequiredService<IEventStore>().EventLog);
@@ -132,6 +120,32 @@ internal static class ChronicleClientServiceCollectionExtensions
         services.AddKeyedSingleton(typeof(IActivitySource<>), ClientActivity.SourceName, typeof(KeyedActivitySource<>));
 
         return services.ConfigureChronicleClientServices();
+    }
+
+    /// <summary>
+    /// Registers awaitable and synchronous access to the configured event store in the current scope.
+    /// </summary>
+    /// <param name="services">The service collection to add to.</param>
+    /// <param name="eventStoreName">Resolves the configured event store name.</param>
+    /// <returns>The service collection for continuation.</returns>
+    internal static IServiceCollection AddScopedEventStore(this IServiceCollection services, Func<IServiceProvider, EventStoreName> eventStoreName)
+    {
+        services.AddScoped<IEventStoreAccessor>(sp =>
+        {
+            var name = eventStoreName(sp);
+            var namespaceName = ObserverDeliveryContext.NamespaceFor(name) ?? sp.GetRequiredService<IEventStoreNamespaceResolver>().Resolve();
+
+            // The client keys its own event stores on both the name and the namespace and builds each at most once,
+            // so a second cache here only added a worse key: it left out the event store name, and being static it
+            // was shared by every container in the process - so two containers resolving the same namespace got one
+            // event store built from whichever of them resolved first. Passing the namespace rather than letting the
+            // client resolve it again also stops the two from being able to disagree about which one this is. While an observer
+            // delivery is running for this event store, the delivered namespace is used instead of the resolver answer.
+            return new EventStoreAccessor(sp.GetRequiredService<IChronicleClient>(), name, namespaceName);
+        });
+
+        // Completes synchronously when warm; blocks only on a cold open, which callers can avoid by awaiting IEventStoreAccessor.GetEventStore().
+        return services.AddScoped<IEventStore>(sp => sp.GetRequiredService<IEventStoreAccessor>().GetEventStore().GetAwaiter().GetResult());
     }
 
     static void RegisterDefaultDependencies(IServiceCollection services)

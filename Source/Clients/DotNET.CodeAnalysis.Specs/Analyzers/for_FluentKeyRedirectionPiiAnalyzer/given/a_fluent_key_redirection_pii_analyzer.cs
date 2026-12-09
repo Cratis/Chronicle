@@ -68,6 +68,7 @@ public class a_fluent_key_redirection_pii_analyzer : Specification
             "    public interface ISetBuilder<TReadModel, TEvent, TParentBuilder>",
             "    {",
             "        TParentBuilder To(PropertyPath path);",
+            "        TParentBuilder ToTemplate(string template);",
             "    }",
             "",
             "    public interface ISetBuilder<TReadModel, TEvent, TProperty, TParentBuilder> : ISetBuilder<TReadModel, TEvent, TParentBuilder>",

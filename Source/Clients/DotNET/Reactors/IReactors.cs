@@ -126,6 +126,25 @@ public interface IReactors
     IReactorHandler GetHandlerById(ReactorId id);
 
     /// <summary>
+    /// Gets the local handler immediately if available. Otherwise, asynchronously waits for the connection and
+    /// asks the kernel whether the reactor exists, honoring the cancellation token.
+    /// </summary>
+    /// <param name="id">The <see cref="ReactorId"/> to look up.</param>
+    /// <param name="cancellationToken">A token that cancels waiting for the connection or the kernel response.</param>
+    /// <returns>The <see cref="IReactorHandler"/> for the specified reactor.</returns>
+    /// <exception cref="UnknownReactorId">Neither the local registry nor the kernel knows the reactor.</exception>
+    /// <remarks>
+    /// The default implementation checks for cancellation and delegates to the synchronous overload.
+    /// </remarks>
+    Task<IReactorHandler> GetHandlerById(ReactorId id, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+#pragma warning disable MA0042 // The default implementation must delegate to the synchronous overload for existing implementations.
+        return Task.FromResult(GetHandlerById(id));
+#pragma warning restore MA0042
+    }
+
+    /// <summary>
     /// Get any failed partitions for a specific reactor.
     /// </summary>
     /// <typeparam name="TReactor">Type of reducer.</typeparam>

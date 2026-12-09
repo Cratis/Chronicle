@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using Grpc.Core;
@@ -20,6 +21,7 @@ public class a_channel : Specification
     protected CallInvoker _callInvoker;
     protected Server _server;
     GrpcChannel _channel;
+    int _forwardedCalls;
 
     protected static Method<TestRequest, TestResponse> ServerStreaming { get; } = new(
         MethodType.ServerStreaming,
@@ -27,6 +29,15 @@ public class a_channel : Specification
         "TestMethod",
         Marshallers.Create(_ => [], _ => new TestRequest()),
         Marshallers.Create(_ => [], _ => new TestResponse()));
+
+    protected static Method<TestRequest, TestResponse> Unary { get; } = new(
+        MethodType.Unary,
+        "TestService",
+        "TestMethod",
+        Marshallers.Create(_ => [], _ => new TestRequest()),
+        Marshallers.Create(_ => [], _ => new TestResponse()));
+
+    protected int ForwardedCalls => Volatile.Read(ref _forwardedCalls);
 
     protected virtual TimeSpan TokenTimeout => TimeSpan.FromSeconds(10);
 
@@ -39,7 +50,13 @@ public class a_channel : Specification
         {
             HttpHandler = _server
         });
-        _callInvoker = _channel.Intercept(new AuthenticationClientInterceptor(_tokenProvider, _logger, TokenTimeout));
+        _callInvoker = _channel
+            .Intercept(headers =>
+            {
+                Interlocked.Increment(ref _forwardedCalls);
+                return headers;
+            })
+            .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _logger, TokenTimeout));
     }
 
     void Destroy() => _channel.Dispose();
@@ -50,14 +67,17 @@ public class a_channel : Specification
 
     protected sealed class Server : HttpMessageHandler
     {
-        public int Calls { get; private set; }
+        readonly ConcurrentQueue<IReadOnlyList<string>> _authorization = new();
 
-        public IReadOnlyList<string> Authorization { get; private set; } = [];
+        public int Calls => _authorization.Count;
+
+        public IReadOnlyList<string> Authorization => _authorization.LastOrDefault() ?? [];
+
+        public IReadOnlyList<IReadOnlyList<string>> AuthorizationByCall => _authorization.ToArray();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Calls++;
-            Authorization = request.Headers.TryGetValues("authorization", out var values) ? [.. values] : [];
+            _authorization.Enqueue(request.Headers.TryGetValues("authorization", out var values) ? [.. values] : []);
 
             // One length-prefixed, uncompressed, empty message.
             var response = new HttpResponseMessage(HttpStatusCode.OK)

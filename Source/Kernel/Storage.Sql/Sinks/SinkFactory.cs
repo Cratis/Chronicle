@@ -41,7 +41,7 @@ public class SinkFactory(IServiceProvider serviceProvider, IExpandoObjectConvert
     {
         var database = serviceProvider.GetRequiredService<IDatabase>();
         var replayingTables = serviceProvider.GetRequiredService<ReplayingTables>();
-        return Bind(new Sink(eventStore, @namespace, readModel, database, expandoObjectConverter, replayingTables, serviceProvider.GetRequiredService<ILogger<Sink>>()), eventStore, @namespace, SinkName.Default, readModel.ContainerName);
+        return CreateBoundSink(eventStore, @namespace, readModel, SinkName.Default, database, replayingTables);
     }
 
     /// <inheritdoc/>
@@ -49,12 +49,21 @@ public class SinkFactory(IServiceProvider serviceProvider, IExpandoObjectConvert
     {
         if (sink.IsDefault) return CreateFor(eventStore, @namespace, readModel);
         var (database, replayingTables) = _namedDatabases.Value.Get(sink);
-        return Bind(new Sink(eventStore, @namespace, readModel, database, expandoObjectConverter, replayingTables, serviceProvider.GetRequiredService<ILogger<Sink>>()), eventStore, @namespace, sink, readModel.ContainerName);
+        return CreateBoundSink(eventStore, @namespace, readModel, sink, database, replayingTables);
     }
 
-    Sink Bind(Sink instance, EventStoreName eventStore, EventStoreNamespaceName @namespace, SinkName sink, ReadModelContainerName container)
+    Sink CreateBoundSink(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, SinkName sink, IDatabase database, ReplayingTables replayingTables)
     {
-        var provenance = Provenance(eventStore, @namespace, sink, container);
+        var instance = new Sink(
+            eventStore,
+            @namespace,
+            readModel,
+            database,
+            expandoObjectConverter,
+            replayingTables,
+            serviceProvider.GetRequiredService<ILogger<Sink>>(),
+            () => serviceProvider.GetRequiredService<IStorage>().GetEventStore(eventStore).ReadModels.GetAll());
+        var provenance = Provenance(eventStore, @namespace, sink, readModel.ContainerName);
         instance.BindProvenance(provenance.Cached, provenance.Raw);
         return instance;
     }

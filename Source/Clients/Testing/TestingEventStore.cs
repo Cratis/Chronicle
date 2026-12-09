@@ -22,7 +22,6 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences.Mutations;
 using Cratis.Chronicle.Storage.InMemory;
-using Cratis.Chronicle.Storage.InMemory.Events.EventTypes;
 using Cratis.Chronicle.Storage.InMemory.Sinks;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Chronicle.Testing.Compliance;
@@ -69,7 +68,7 @@ internal sealed class TestingEventStore : IDisposable
         _storages = new EventStoreStorages(
             new KnownInstancesOf<ISinkFactory>([new InMemorySinkFactory(new TypeFormats())]),
             new InMemoryJobsStorage(new NoJobTypes()),
-            _ => new DiscoveredEventTypesStorage(new EventTypesStorage(), eventTypes),
+            _ => new DiscoveredEventTypesStorage(new SeededEventTypesStorage(), eventTypes),
             new EventSequenceMutationDigestKeys(Compliance.KeyStorage, NullLogger<EventSequenceMutationDigestKeys>.Instance));
         Storage = new Storage.InMemory.Storage(_storages, new SystemStorage());
         Time = time ?? new ScenarioTime();
@@ -147,15 +146,18 @@ internal sealed class TestingEventStore : IDisposable
     /// <param name="artifacts">The client artifacts.</param>
     /// <param name="types">The discovered event types.</param>
     /// <param name="activator">The artifact activator.</param>
+    /// <param name="catalog">The catalog of service-independent constraint declarations, if available.</param>
     /// <returns>The constraint provider.</returns>
-    internal static ICanProvideConstraints DiscoverConstraints(IClientArtifactsProvider artifacts, IEventTypes types, IClientArtifactsActivator activator)
+    internal static ICanProvideConstraints DiscoverConstraints(IClientArtifactsProvider artifacts, IEventTypes types, IClientArtifactsActivator activator, TestingArtifactCatalog? catalog)
     {
         var naming = new CamelCaseNamingPolicy();
-        return new CompositeConstraintProvider(
-            new ConstraintsByBuilderProvider(artifacts, types, naming, activator, NullLogger<ConstraintsByBuilderProvider>.Instance),
+        var attributed = new CompositeConstraintProvider(
             new UniqueConstraintProvider(artifacts, types, naming),
             new UniqueEventTypeConstraintsProvider(artifacts, types),
             new ClosesStreamConstraintsProvider(artifacts, types, naming));
+        return new CompositeConstraintProvider(
+            new ConstraintsByBuilderProvider(artifacts, types, naming, activator, NullLogger<ConstraintsByBuilderProvider>.Instance),
+            catalog is null ? attributed : new CachedAttributeConstraints(catalog, attributed));
     }
 
     /// <summary>
@@ -167,7 +169,7 @@ internal sealed class TestingEventStore : IDisposable
     /// <param name="eventSources">The discovered event sources.</param>
     /// <param name="metadata">The shared application metadata, or <see langword="null"/> to compute the seed from the inputs.</param>
     /// <returns>Awaitable task.</returns>
-    internal async Task Seed(ICanProvideConstraints? constraints, IJsonSchemaGenerator schemas, IEventTypeMigrators migrators, IEnumerable<EventSources.EventSourceDefinition> eventSources, ApplicationMetadata? metadata = null)
+    internal async Task Seed(ICanProvideConstraints? constraints, IJsonSchemaGenerator schemas, IEventTypeMigrators migrators, IEnumerable<EventSources.EventSourceDefinition> eventSources, TestingArtifactCatalog? metadata = null)
     {
         foreach (var definition in ClosesStreamDeclarations.Merge(constraints?.Provide() ?? []))
         {

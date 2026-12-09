@@ -22,42 +22,60 @@ namespace Cratis.Chronicle.Services.Compliance;
 /// <param name="authorization">The compliance capability boundary.</param>
 internal sealed class ComplianceService(IGrainFactory grainFactory, IJsonSchemaMetadataManager schemaMetadataManager, ILogger<ComplianceService> logger, ComplianceAuthorization authorization) : ICompliance
 {
+    const int MaxBatchItems = 1000;
+
     /// <inheritdoc/>
     public async Task<ReleaseResponse> Release(ReleaseRequest request, CallContext context = default)
     {
         await SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace));
         await authorization.Release(request.EventStore, request.Namespace, context);
+
+        JsonSchema schema;
         try
         {
-            var schema = await JsonSchema.FromJsonAsync(request.Schema);
-            var json = JsonNode.Parse(request.Payload)?.AsObject();
+            schema = await JsonSchema.FromJsonAsync(request.Schema);
+        }
+        catch (Exception ex) when (request.Strict || ex is JsonException or InvalidOperationException)
+        {
+            return ReleaseFailure(request.EventStore, request.Namespace, request.Strict, ex);
+        }
 
-            if (json is null)
-            {
-                return new ReleaseResponse { HasError = true, Error = "Invalid JSON payload.", Strict = request.Strict };
-            }
+        return await ReleaseOne(request.EventStore, request.Namespace, schema, request.Subject, request.Payload, request.Strict);
+    }
 
-            var released = await ReleaseContent(request, schema, json);
-            return new ReleaseResponse { Payload = released.ToJsonString(), Strict = request.Strict };
-        }
-        catch (SchemaMetadataActionFailed ex) when (request.Strict)
+    /// <inheritdoc/>
+    public async Task<ReleaseManyResponse> ReleaseMany(ReleaseManyRequest request, CallContext context = default)
+    {
+        await SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace));
+        await authorization.Release(request.EventStore, request.Namespace, context);
+        if (request.Items.Count > MaxBatchItems)
         {
-            return StrictFailure(ex, ex.PropertyPath);
+            throw new RpcException(new Status(StatusCode.InvalidArgument, $"A release batch cannot contain more than {MaxBatchItems} items."));
         }
-        catch (Exception ex) when (request.Strict)
+
+        if (request.Items.Count == 0)
         {
-            return StrictFailure(ex);
+            return new();
         }
-        catch (JsonException ex)
+
+        JsonSchema schema;
+        try
         {
-            logger.FailedToRelease(request.EventStore, request.Namespace, ex.GetType().Name);
-            return new ReleaseResponse { HasError = true, Error = ex.Message };
+            schema = await JsonSchema.FromJsonAsync(request.Schema);
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (request.Strict || ex is JsonException or InvalidOperationException)
         {
-            logger.FailedToRelease(request.EventStore, request.Namespace, ex.GetType().Name);
-            return new ReleaseResponse { HasError = true, Error = ex.Message };
+            var failures = request.Items.Select(_ => ReleaseFailure(request.EventStore, request.Namespace, request.Strict, ex)).ToArray();
+            return new() { Results = failures };
         }
+
+        var results = new List<ReleaseResponse>(request.Items.Count);
+        foreach (var item in request.Items)
+        {
+            results.Add(await ReleaseOne(request.EventStore, request.Namespace, schema, item.Subject, item.Payload, request.Strict));
+        }
+
+        return new() { Results = results };
     }
 
     /// <inheritdoc/>
@@ -158,10 +176,40 @@ internal sealed class ComplianceService(IGrainFactory grainFactory, IJsonSchemaM
         return manager.DeleteEncryptionKeyInWithRequest(request.Identifier, eventStores, request.RequestId);
     }
 
-    Task<JsonObject> ReleaseContent(ReleaseRequest request, JsonSchema schema, JsonObject json) =>
-        request.Strict
-            ? schemaMetadataManager.ReleaseStrict((EventStoreName)request.EventStore, (EventStoreNamespaceName)request.Namespace, schema, request.Subject, json)
-            : schemaMetadataManager.Release((EventStoreName)request.EventStore, (EventStoreNamespaceName)request.Namespace, schema, request.Subject, json);
+    async Task<ReleaseResponse> ReleaseOne(string eventStore, string @namespace, JsonSchema schema, string subject, string payload, bool strict)
+    {
+        try
+        {
+            var json = JsonNode.Parse(payload)?.AsObject();
+            if (json is null)
+            {
+                return new() { HasError = true, Error = "Invalid JSON payload.", Strict = strict };
+            }
+
+            var released = await ReleaseContent(eventStore, @namespace, schema, subject, json, strict);
+            return new() { Payload = released.ToJsonString(), Strict = strict };
+        }
+        catch (Exception ex) when (strict || ex is JsonException or InvalidOperationException)
+        {
+            return ReleaseFailure(eventStore, @namespace, strict, ex);
+        }
+    }
+
+    Task<JsonObject> ReleaseContent(EventStoreName eventStore, EventStoreNamespaceName @namespace, JsonSchema schema, string subject, JsonObject json, bool strict) =>
+        strict
+            ? schemaMetadataManager.ReleaseStrict(eventStore, @namespace, schema, subject, json)
+            : schemaMetadataManager.Release(eventStore, @namespace, schema, subject, json);
+
+    ReleaseResponse ReleaseFailure(string eventStore, string @namespace, bool strict, Exception exception)
+    {
+        if (strict)
+        {
+            return StrictFailure(exception, (exception as SchemaMetadataActionFailed)?.PropertyPath);
+        }
+
+        logger.FailedToRelease(eventStore, @namespace, exception.GetType().Name);
+        return new() { HasError = true, Error = exception.Message };
+    }
 
     ReleaseResponse StrictFailure(Exception exception, string? propertyPath = null)
     {

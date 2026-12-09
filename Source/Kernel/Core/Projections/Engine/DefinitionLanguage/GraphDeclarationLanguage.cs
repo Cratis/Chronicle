@@ -82,7 +82,7 @@ internal static partial class GraphDeclarationLanguage
             return (null, errors);
         }
 
-        new ProjectionSyntaxSupport(errors).VisitGraphProjection(projection);
+        new ProjectionSyntaxSupport(errors, allowTemplates: false).VisitGraphProjection(projection);
         if (errors.HasErrors)
         {
             return (null, errors);

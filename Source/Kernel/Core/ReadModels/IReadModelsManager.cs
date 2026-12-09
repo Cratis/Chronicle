@@ -60,8 +60,9 @@ public interface IReadModelsManager : IGrainWithStringKey
     Task UpdateDefinition(ReadModelDefinition definition);
 
     /// <summary>
-    /// Get all registered read model definitions.
+    /// Get the last committed set of read model definitions without waiting for an ongoing registration.
     /// </summary>
     /// <returns>Collection of <see cref="ReadModelDefinition"/>.</returns>
+    [AlwaysInterleave]
     Task<IEnumerable<ReadModelDefinition>> GetDefinitions();
 }

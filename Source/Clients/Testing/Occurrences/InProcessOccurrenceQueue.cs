@@ -63,7 +63,11 @@ internal sealed class InProcessOccurrenceQueue : KernelOccurrences::IOccurrenceQ
     }
 
     /// <inheritdoc/>
-    public async Task<string> GetAll() => JsonSerializer.Serialize(await _storage.GetForTrigger(_trigger));
+    public Task<string> GetAll() => GetPage(null, KernelOccurrences::OccurrenceQueue.DefaultPageSize);
+
+    /// <inheritdoc/>
+    public async Task<string> GetPage(string? after, int pageSize) =>
+        JsonSerializer.Serialize(await _storage.GetPageForTrigger(_trigger, after is null ? null : new(after), Math.Clamp(pageSize, 1, 1000)));
 
     /// <inheritdoc/>
     public Task Wake() => Turn(async () =>

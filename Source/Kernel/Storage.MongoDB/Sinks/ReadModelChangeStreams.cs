@@ -144,7 +144,7 @@ public class ReadModelChangeStreams(ILogger<ReadModelChangeStreams> logger, Time
 
     ContainerChangeStream Join(IMongoDatabase database, string containerName, ChannelWriter<bool> subscriber)
     {
-        var key = new ContainerKey(database.Client, database.DatabaseNamespace.DatabaseName, containerName);
+        var key = new ContainerKey(database.GetNativeClient(), database.DatabaseNamespace.DatabaseName, containerName);
         lock (_lock)
         {
             // A stream that has given up stays registered until its observers have left, but is not joined.

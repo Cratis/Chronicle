@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
@@ -27,6 +28,8 @@ public class ProjectionValidator(
     IEnumerable<EventTypeSchema> eventTypeSchemas,
     EventGenerationDelivery generationDelivery = EventGenerationDelivery.Compatibility)
 {
+    static readonly TypeFormats _templateTypeFormats = new();
+
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _readModelLookup = readModelDefinitions.DistinctBy(_ => _.Identifier).ToDictionary(_ => _.Identifier);
     readonly ILookup<EventTypeId, EventTypeSchema> _eventTypeLookup = eventTypeSchemas.DistinctBy(_ => _.Type).ToLookup(_ => _.Type.Id);
 
@@ -118,6 +121,20 @@ public class ProjectionValidator(
     internal static void ValidateSupportedBlocks(IEnumerable<ProjectionBlockSyntax> blocks, CompilerErrors errors) =>
         ValidateSupportedBlocks(blocks, errors, ProjectionLevel.Root);
 
+    static ExpressionSyntax? SetSource(MappingSyntax mapping) => mapping switch
+    {
+        SetMappingSyntax set => set.Source,
+        SetOnceMappingSyntax setOnce => setOnce.Source,
+        _ => null
+    };
+
+    static TemplateExpressionSyntax? FindTemplate(MappingSyntax mapping) => mapping switch
+    {
+        AddMappingSyntax add => add.Value as TemplateExpressionSyntax ?? add.Factor as TemplateExpressionSyntax,
+        SubtractMappingSyntax subtract => subtract.Value as TemplateExpressionSyntax ?? subtract.Factor as TemplateExpressionSyntax,
+        _ => SetSource(mapping) as TemplateExpressionSyntax
+    };
+
     static void ValidateSupportedBlocks(IEnumerable<ProjectionBlockSyntax> blocks, CompilerErrors errors, ProjectionLevel level)
     {
         var seenEvents = new HashSet<string>(StringComparer.Ordinal);
@@ -155,6 +172,14 @@ public class ProjectionValidator(
                         errors.Add("Only one 'every' or 'all' block is allowed at each level", block.Location.Line, block.Location.Column);
                     }
                     seenEveryOrAll = true;
+                    foreach (var mapping in block is EverySyntax every ? every.Mappings : ((AllSyntax)block).Mappings)
+                    {
+                        if (FindTemplate(mapping) is { } template)
+                        {
+                            errors.Add(TemplateExpression.EveryOrAllNotSupported, template.Location.Line, template.Location.Column);
+                        }
+                    }
+
                     break;
                 case FromSyntax from:
                     foreach (var eventSpec in from.Events)
@@ -245,6 +270,14 @@ public class ProjectionValidator(
         if (!seenEvents.Add(eventName))
         {
             errors.Add($"Duplicate event type '{eventName}' - event types can only be used once at each level", location.Line, location.Column);
+        }
+    }
+
+    static void ValidateTemplateTarget(JsonSchemaProperty target, CompilerErrors errors, MappingSyntax set)
+    {
+        if (!TemplateExpression.IsStringTarget(target, _templateTypeFormats))
+        {
+            errors.Add("Template expressions require a string target", set.Location.Line, set.Location.Column);
         }
     }
 
@@ -499,14 +532,32 @@ public class ProjectionValidator(
         }
     }
 
+    void ValidateTemplateParts(TemplateExpressionSyntax template, JsonSchema eventSchema, CompilerErrors errors)
+    {
+        foreach (var part in template.Parts.OfType<TemplateInterpolationSyntax>())
+        {
+            if (part.Expression is TemplateExpressionSyntax)
+            {
+                errors.Add("Nested template expressions are not supported", part.Location.Line, part.Location.Column);
+            }
+            else if ((part.Expression is PathExpressionSyntax path &&
+                     TryResolveProperty(eventSchema, path.Path, out var property) &&
+                     !TemplateExpression.IsScalarProperty(property, _templateTypeFormats)) ||
+                     (part.Expression is EventContextExpressionSyntax context && !TemplateExpression.IsScalarContextPath(context.Path)) ||
+                     part.Expression is CausedByExpressionSyntax { Property: null })
+            {
+                errors.Add("Template parts must be scalar values", part.Location.Line, part.Location.Column);
+            }
+            else
+            {
+                ValidateEventPropertyExists(part.Expression, eventSchema, errors);
+            }
+        }
+    }
+
     void ValidateSetMapping(MappingSyntax set, JsonSchema targetSchema, JsonSchema eventSchema, CompilerErrors errors)
     {
-        var source = set switch
-        {
-            SetMappingSyntax mapping => mapping.Source,
-            SetOnceMappingSyntax mapping => mapping.Source,
-            _ => throw new UnsupportedProjectionSyntax(set)
-        };
+        var source = SetSource(set) ?? throw new UnsupportedProjectionSyntax(set);
         var targetPath = set.Property;
 
         if (!TryResolveProperty(targetSchema, targetPath, out var targetProperty))
@@ -515,21 +566,31 @@ public class ProjectionValidator(
             return;
         }
 
-        // Validate the source expression and type compatibility
+        if (source is TemplateExpressionSyntax template)
+        {
+            ValidateTemplateTarget(targetProperty, errors, set);
+            ValidateTemplateParts(template, eventSchema, errors);
+            return;
+        }
+
         if (source is PathExpressionSyntax path)
         {
-            var sourcePath = path.Path;
+            ValidateSetPath(path, targetProperty, eventSchema, errors, set);
+        }
+    }
 
-            if (!TryResolveProperty(eventSchema, sourcePath, out var sourceProperty))
-            {
-                errors.Add($"Event property '{sourcePath}' not found{CompilerErrorSuggestions.ForProperty(sourcePath, eventSchema)}", set.Location.Line, set.Location.Column);
-                return;
-            }
+    void ValidateSetPath(PathExpressionSyntax path, JsonSchemaProperty targetProperty, JsonSchema eventSchema, CompilerErrors errors, MappingSyntax set)
+    {
+        var sourcePath = path.Path;
+        if (!TryResolveProperty(eventSchema, sourcePath, out var sourceProperty))
+        {
+            errors.Add($"Event property '{sourcePath}' not found{CompilerErrorSuggestions.ForProperty(sourcePath, eventSchema)}", set.Location.Line, set.Location.Column);
+            return;
+        }
 
-            if (!AreTypesCompatible(targetProperty.ActualSchema.Type, sourceProperty.ActualSchema.Type))
-            {
-                errors.Add($"Type mismatch: Cannot assign '{sourcePath}' of type '{sourceProperty.Type}' to '{targetPath}' of type '{targetProperty.Type}'", set.Location.Line, set.Location.Column);
-            }
+        if (!AreTypesCompatible(targetProperty.ActualSchema.Type, sourceProperty.ActualSchema.Type))
+        {
+            errors.Add($"Type mismatch: Cannot assign '{sourcePath}' of type '{sourceProperty.Type}' to '{set.Property}' of type '{targetProperty.Type}'", set.Location.Line, set.Location.Column);
         }
     }
 

@@ -33,6 +33,7 @@ public static class SurfaceInventory
         ["gRPC:Clients.IConnectionService.GetConnectedClients"] = new(SystemOnlyOrAdmin, "Cluster-wide connection listing."),
         ["gRPC:Clients.IConnectionService.ObserveConnectedClients"] = new(SystemOnlyOrAdmin),
         ["gRPC:Compliance.ICompliance.Release"] = new(StoreRead, "Returns released content."),
+        ["gRPC:Compliance.ICompliance.ReleaseMany"] = new(StoreRead, "Returns released content."),
         ["gRPC:Compliance.ICompliance.DeleteEncryptionKey"] = new(StoreManage),
         ["gRPC:Compliance.ICompliance.AllowNewEncryptionKey"] = new(StoreManage),
         ["gRPC:Compliance.ICompliance.DeleteEncryptionKeyWithCoverage"] = new(StoreManage),

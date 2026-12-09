@@ -27,7 +27,7 @@ public class when_a_case_variant_of_a_namespace_database_exists : Specification
     void Establish()
     {
         _client = Substitute.For<IMongoClient>();
-        _client.GetDatabase(Arg.Any<string>(), Arg.Any<MongoDatabaseSettings>()).Returns(Substitute.For<IMongoDatabase>());
+        _client.GetDatabase(Arg.Any<string>(), Arg.Any<MongoDatabaseSettings>()).Returns(_ => Substitute.For<IMongoDatabase>());
         _client.ListDatabaseNames(Arg.Any<CancellationToken>()).Returns(_ =>
         {
             var cursor = Substitute.For<IAsyncCursor<string>>();
@@ -37,6 +37,7 @@ public class when_a_case_variant_of_a_namespace_database_exists : Specification
         });
         var clientManager = Substitute.For<IMongoDBClientManager>();
         clientManager.GetClientFor(Arg.Any<MongoClientSettings>()).Returns(_client);
+        clientManager.Acquire(Arg.Any<MongoClientSettings>()).Returns(_client);
         _builder = Host.CreateDefaultBuilder()
             .UseDefaultServiceProvider(options => options.ValidateOnBuild = false)
             .AddCratisMongoDB(

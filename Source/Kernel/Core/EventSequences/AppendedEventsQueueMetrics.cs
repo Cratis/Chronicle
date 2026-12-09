@@ -26,6 +26,7 @@ internal sealed class AppendedEventsQueueMetrics(MetricSet metrics) : IDisposabl
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _dormantReleases = metrics.Counter<int>(WellKnownMetricNames.ObserverDormantReleases, WellKnownMetricNames.ObserverDormantReleasesUnit, "Number of observers released while dormant");
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _dormantWakes = metrics.Counter<int>(WellKnownMetricNames.ObserverDormantWakes, WellKnownMetricNames.ObserverDormantWakesUnit, "Number of dormant observers woken, by what woke them", WellKnownTelemetryAttributes.ObserverWakeCause);
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _dormantSafetyNetChecks = metrics.Counter<int>(WellKnownMetricNames.ObserverDormantSafetyNetChecks, WellKnownMetricNames.ObserverDormantSafetyNetChecksUnit, "Number of dormant observers the safety net looked at, by what it found", WellKnownTelemetryAttributes.ObserverSafetyNetOutcome);
+    readonly MetricInstrument<int, CounterMetricRecorder<int>> _stuckBehind = metrics.ConventionOnlyCounter<int>(WellKnownMetricNames.ObserverStuckBehind, WellKnownMetricNames.ObserverStuckBehindUnit, "Number of reports of observers whose stored cursor has stopped advancing with events waiting", WellKnownTelemetryAttributes.ObserverId);
     readonly MetricInstrument<int, CounterMetricRecorder<int>> _dormantWakesDelayed = metrics.Counter<int>(WellKnownMetricNames.ObserverDormantWakesDelayed, WellKnownMetricNames.ObserverDormantWakesDelayedUnit, "Number of dormant observer wakes that waited for a place under the wake admission of the silo");
 
     public void Dispose()
@@ -60,6 +61,8 @@ internal sealed class AppendedEventsQueueMetrics(MetricSet metrics) : IDisposabl
             _dormantSafetyNetChecks.Record(count, outcome);
         }
     }
+
+    internal void ObserverStuckBehind(ObserverId observerId) => _stuckBehind.Record(1, observerId);
 
     internal void DormantWakeDelayed() => _dormantWakesDelayed.Record(1);
 }

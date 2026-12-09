@@ -45,6 +45,7 @@ public partial class Reducers : IReducers
     readonly ILogger<Reducers> _logger;
     readonly IReducerObservers _reducerObservers;
     readonly ConditionalWeakTable<IReducerHandler, ObservationReconnectBackoff> _reconnectBackoffs = [];
+    readonly ObserverReconnectWave _reconnectWave = new();
     readonly ConditionalWeakTable<IReducerHandler, ReducerStart> _starts = new();
     IReadOnlyDictionary<Type, IReducerHandler> _handlersByType = FrozenDictionary<Type, IReducerHandler>.Empty;
     IReadOnlyDictionary<Type, IReducerHandler> _handlersByModelType = FrozenDictionary<Type, IReducerHandler>.Empty;
@@ -149,6 +150,11 @@ public partial class Reducers : IReducers
     internal object ReadModelOwnershipSync { get; } = new();
 
     /// <summary>
+    /// Gets or sets store-independent discovery reuse for testing catalogs.
+    /// </summary>
+    internal Func<Func<IReadOnlyList<ReducerDescriptor>>, IReadOnlyList<ReducerDescriptor>>? DiscoverDescriptors { get; set; }
+
+    /// <summary>
     /// Gets the generation delivery policy supplied by the event store.
     /// </summary>
     internal Observation.EventGenerationDelivery GenerationDelivery { get; init; }
@@ -162,6 +168,9 @@ public partial class Reducers : IReducers
     /// Gets how many partitions of one reducer are handled at the same time.
     /// </summary>
     internal int MaxConcurrentPartitions { get; init; } = PartitionedDeliveryScheduler.DefaultMaxConcurrentPartitions;
+
+    /// <summary>Gets the most rejectable deliveries that can be running or queued for one observer.</summary>
+    internal int MaxPendingDeliveries { get; init; } = PartitionedDeliveryScheduler.DefaultMaxPendingDeliveries;
 
     /// <summary>
     /// Gets the delay before a reducer re-registers after its observation stream ended, once the stream had worked.
@@ -196,6 +205,9 @@ public partial class Reducers : IReducers
 
     /// <summary>Gets the optional connection-wide start pacer.</summary>
     internal ObserverStartPacer? StartPacer { get; init; }
+
+    /// <summary>Gets the lifetime of the client that owns this registry.</summary>
+    internal CancellationToken ClientLifetime { get; init; }
 
     /// <inheritdoc/>
     public Task Discover()
@@ -416,6 +428,19 @@ public partial class Reducers : IReducers
     }
 
     /// <summary>
+    /// Creates a scheduled attempt using the delivery's receipt time and eligibility for early rejection.
+    /// </summary>
+    /// <param name="events">The received delivery.</param>
+    /// <param name="receivedAt">When the delivery reached the client scheduler.</param>
+    /// <param name="deliver">The handler for the delivery.</param>
+    /// <param name="reject">The response to early rejection.</param>
+    /// <returns>The attempt to schedule.</returns>
+    internal static DeliveryAttempt CreateDeliveryAttempt(ReduceOperationMessage events, DateTimeOffset receivedAt, Func<Task> deliver, Func<DeliveryRejection, Task> reject) => new(
+        deliver,
+        events.DeliveryId != 0 && events.ReplayState == ReplayState.None ? reject : null,
+        events.DeliverWithinMilliseconds > 0 ? receivedAt.AddMilliseconds(events.DeliverWithinMilliseconds) : null);
+
+    /// <summary>
     /// Releases the reducers of an event store whose creation failed and that no caller holds: stops reacting to the
     /// connection lifecycle, closes the observe streams and makes a registration that is still in flight a no-op.
     /// </summary>
@@ -555,7 +580,10 @@ public partial class Reducers : IReducers
         DisconnectHandlers();
         _registered = false;
         _registrationPass = null;
-        _handlersByType = _clientArtifacts.Reducers
+        _handlersByType = DiscoverDescriptors is { } discover
+            ? discover(() => _clientArtifacts.Reducers.Where(IsDiscoverable).Select(Catalog.Get).ToArray())
+                .ToFrozenDictionary(descriptor => descriptor.ReducerType, descriptor => (IReducerHandler)CreateHandlerFor(descriptor))
+            : _clientArtifacts.Reducers
                             .Where(IsDiscoverable)
                             .ToFrozenDictionary(
                                 _ => _,
@@ -571,11 +599,14 @@ public partial class Reducers : IReducers
         return Task.CompletedTask;
     }
 
-    ReducerHandler CreateHandlerFor(Type reducerType, Type readModelType)
+    ReducerHandler CreateHandlerFor(Type reducerType, Type readModelType) =>
+        CreateHandlerFor(new ReducerDescriptor(reducerType, readModelType, ReducerCatalog.IsSelfReducer(reducerType)));
+
+    ReducerHandler CreateHandlerFor(ReducerDescriptor descriptor)
     {
+        var (reducerType, readModelType, _) = descriptor;
         EventStreamReadModel.RefuseReducer(readModelType);
         EventStreamReadModel.RefuseReducer(reducerType);
-        var descriptor = new ReducerDescriptor(reducerType, readModelType, ReducerCatalog.IsSelfReducer(reducerType));
         ReadModelBuilderOwnership.Validate(_eventStore, _clientArtifacts, Catalog, readModelType, reducerType, descriptor.IsSelfReducing);
 
         // Preserve classic metadata validation order; self inference instead needs its selected static event set.
@@ -703,6 +734,7 @@ public partial class Reducers : IReducers
         var handler = start.Handler;
         var cancellationToken = start.Token;
         var sync = ReadModelBuilderOwnership.SyncFor(_eventStore, ReadModelOwnershipSync);
+        using var startCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ClientLifetime);
         ObserverStartLease? lease = null;
         try
         {
@@ -714,10 +746,10 @@ public partial class Reducers : IReducers
             cancellationToken.ThrowIfCancellationRequested();
             var services = initial && StartPacer is null
                 ? _servicesAccessor.Services
-                : await _servicesAccessor.GetServices(cancellationToken);
+                : await _servicesAccessor.GetServices(startCancellation.Token);
             if (StartPacer is { } pacer)
             {
-                lease = await pacer.Acquire(cancellationToken);
+                lease = await pacer.Acquire(startCancellation.Token);
             }
 
             lock (sync)
@@ -732,7 +764,7 @@ public partial class Reducers : IReducers
                 return start.State = ObserverStartState.Opened;
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (startCancellation.IsCancellationRequested)
         {
             lease?.Return();
             return ObserverStartState.Pending;
@@ -785,8 +817,10 @@ public partial class Reducers : IReducers
         }
     }
 
+    bool IsEnded(CancellationToken handlerToken) => handlerToken.IsCancellationRequested || ClientLifetime.IsCancellationRequested;
+
     bool CanReconnect(IReducerHandler handler, CancellationToken cancellationToken) =>
-        !_released && !cancellationToken.IsCancellationRequested && IsCurrent(handler);
+        !_released && !IsEnded(cancellationToken) && IsCurrent(handler);
 
     bool IsCurrent(IReducerHandler handler) =>
         (_handlersByType.TryGetValue(handler.ReducerType, out var current) || _handlersByModelType.TryGetValue(handler.ReadModelType, out current)) &&
@@ -809,7 +843,7 @@ public partial class Reducers : IReducers
 #pragma warning restore CA2000 // Dispose objects before losing scope
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
-        var scheduler = new PartitionedDeliveryScheduler(MaxConcurrentPartitions);
+        var scheduler = new PartitionedDeliveryScheduler(MaxConcurrentPartitions, MaxPendingDeliveries, TimeProvider.System);
 #pragma warning restore CA2000 // Dispose objects before losing scope
         var backoff = BackoffFor(handler);
         backoff.StreamOpened();
@@ -822,6 +856,7 @@ public partial class Reducers : IReducers
         var subscription = operationsToObserve
             .Select(events =>
             {
+                var receivedAt = TimeProvider.System.GetUtcNow();
                 lease?.Release();
                 backoff.StreamDelivered();
                 async Task Deliver()
@@ -832,7 +867,15 @@ public partial class Reducers : IReducers
 
                 var isBarrier = events.ReplayState is ReplayState.BeginReplay or ReplayState.EndReplay;
                 var partition = events.SchedulingPartition();
-                return (isBarrier || partition is null ? scheduler.ScheduleBarrier(Deliver) : scheduler.Schedule(partition, Deliver)).ToObservable();
+                var attempt = CreateDeliveryAttempt(events, receivedAt, Deliver, Reject);
+                return (isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt)).ToObservable();
+
+                Task Reject(DeliveryRejection rejection)
+                {
+                    _logger.ReducerDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
+                    _dispatcher.Reject(handler, events, rejection, result => messages.Publish(new(new(result))));
+                    return Task.CompletedTask;
+                }
             })
             .Merge()
             .Subscribe(
@@ -842,7 +885,7 @@ public partial class Reducers : IReducers
                     lease?.Release();
                     if (start.DeferError(ex))
                     {
-                        if (!cancellationToken.IsCancellationRequested)
+                        if (!IsEnded(cancellationToken))
                         {
                             ObserverSubscriptionStart.ReportConnectionFailure(_eventStore.Connection, connectionId, ex);
                         }
@@ -906,9 +949,9 @@ public partial class Reducers : IReducers
     {
         // Re-establish the observation after the stream ends or fails. The kernel can end a reducer's stream without
         // an error; without re-subscribing then, the reducer silently stops observing until the whole client
-        // reconnects. Only the reducer's own cancellation stops it, and the delay avoids a hot loop, backing off while
-        // the stream keeps ending.
-        if (start.Token.IsCancellationRequested)
+        // reconnects. The reducer's or client's cancellation stops it, and the delay avoids a hot loop, backing off
+        // while the stream keeps ending.
+        if (IsEnded(start.Token))
         {
             _ = scheduler.DrainAndDispose();
             return;
@@ -940,31 +983,44 @@ public partial class Reducers : IReducers
     {
         var handler = start.Handler;
         var cancellationToken = start.Token;
-        while (true)
+        using var waits = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ClientLifetime);
+        var reopened = false;
+        _reconnectWave.Enter();
+        try
         {
-            try
+            while (true)
             {
-                await WaitBeforeReconnect(backoff.NextDelay(), cancellationToken);
-                if (cancellationToken.IsCancellationRequested)
+                try
                 {
-                    return;
-                }
+                    await WaitBeforeReconnect(backoff.NextDelay(), waits.Token);
+                    if (IsEnded(cancellationToken))
+                    {
+                        return;
+                    }
 
-                _logger.ReconnectingReducer(handler.Id);
-                await StartPaced(start, initial: false);
-                return;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.ReducerReconnectFailed(handler.Id, ex);
-                if (!CanReconnect(handler, cancellationToken))
+                    _logger.ReconnectingReducer(handler.Id);
+                    reopened = await StartPaced(start, initial: false) == ObserverStartState.Opened;
+                    return;
+                }
+                catch (OperationCanceledException) when (waits.IsCancellationRequested)
                 {
                     return;
                 }
+                catch (Exception ex)
+                {
+                    _logger.ReducerReconnectFailed(handler.Id, ex);
+                    if (!CanReconnect(handler, cancellationToken))
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (_reconnectWave.Leave(reopened) is { } count)
+            {
+                _logger.ReducersReconnected(count);
             }
         }
     }
@@ -975,7 +1031,7 @@ public partial class Reducers : IReducers
         Exception exception,
         CancellationToken cancellationToken)
     {
-        if (!cancellationToken.IsCancellationRequested)
+        if (!IsEnded(cancellationToken))
         {
             return false;
         }

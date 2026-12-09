@@ -33,6 +33,7 @@ using Grpc.Core;
 using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
 using Microsoft.Extensions.Logging;
+using ProtoBuf.Grpc;
 using ProtoBuf.Grpc.Client;
 
 namespace Cratis.Chronicle.Connections;
@@ -82,6 +83,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     bool _servicesMatchCurrentChannel;
     bool _stopping;
     TaskCompletionSource? _connectTcs;
+    Task? _keepAliveAnswer;
     KeepAliveEnd _keepAliveEnd;
     ChronicleServerAddress? _establishedKeepAliveAddress;
     ChronicleServerAddress? _lastDroppedAddress;
@@ -166,7 +168,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ChronicleConnection"/> class with already loaded certificate authorities.
+    /// Initializes a new instance of the <see cref="ChronicleConnection"/> class with already loaded certificate authorities
+    /// and the session reset settings the Chronicle client gives the connection it builds itself.
     /// </summary>
     /// <param name="connectionString"><see cref="ChronicleConnectionString"/> to connect with.</param>
     /// <param name="connectTimeout">Timeout when connecting in seconds.</param>
@@ -188,10 +191,15 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <param name="loadBalancerStrategy">Optional <see cref="ILoadBalancerStrategy"/> for selecting among multiple servers.</param>
     /// <param name="timeProvider">Optional <see cref="TimeProvider"/> used to time the back-off after a failed connect.</param>
     /// <param name="certificateAuthorities">Certificate authorities the server certificate must chain to when validation is enabled; <see langword="null"/> uses the system trust store.</param>
-    /// <param name="sessionResetOptions">Options for observer-reported session resets.</param>
-    /// <param name="maximumRefusalGap">Maximum gap between reports that count toward the same lasting refusal.</param>
+    /// <param name="sessionResetOptions">Options for observer-reported session resets; <see langword="null"/> uses the <see cref="SessionResetOptions"/> defaults.</param>
+    /// <param name="maximumRefusalGap">Maximum gap between reports that count toward the same lasting refusal; <see langword="null"/> uses two minutes.</param>
+    /// <remarks>
+    /// Use this constructor when registering an <see cref="IChronicleConnection"/> of your own, so the connection honours the configured
+    /// session reset settings and trusts the configured certificate authorities. The connection string's
+    /// <see cref="ChronicleConnectionString.CaCertificatePath"/> is not loaded here; load it with <see cref="CertificateLoader.LoadCertificateAuthorities"/> and pass the result in <paramref name="certificateAuthorities"/>.
+    /// </remarks>
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
-    internal ChronicleConnection(
+    public ChronicleConnection(
         ChronicleConnectionString connectionString,
         int connectTimeout,
         int? maxReceiveMessageSize,
@@ -314,10 +322,38 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     public bool MultiplexObservation { get; init; } = true;
 
     /// <summary>
+    /// Gets the default deadline for unary calls that do not supply one. Known long-running calls are exempt.
+    /// Use <see cref="Timeout.InfiniteTimeSpan"/> to disable the default.
+    /// </summary>
+    public TimeSpan DefaultCallDeadline
+    {
+        get;
+        init
+        {
+            CallDeadlineInterceptor.EnsureValid(value);
+            field = value;
+        }
+    } = CallDeadlineInterceptor.DefaultDeadline;
+
+    /// <summary>
     /// Gets the longest a connect attempt waits for one server to complete its handshake while another server is
     /// still untried. The last untried server gets whatever remains of the connect timeout.
     /// </summary>
     internal TimeSpan EndpointHandshakeTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Gets how long a keep-alive answer can run before the call is canceled.
+    /// </summary>
+    /// <remarks>
+    /// Shorter than the kernel's default staleness lapse (stale threshold minus the keep-alive interval, 4 seconds), so a
+    /// stalled answer is given up in time for the next keep-alive's answer to keep the session alive.
+    /// </remarks>
+    internal TimeSpan KeepAliveAnswerTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Gets the scheduler for dispatching keep-alive answers off the receive thread.
+    /// </summary>
+    internal Func<Func<Task>, Task> RunKeepAliveAnswer { get; init; } = Task.Run;
 
     /// <summary>
     /// Gets the longest a connect attempt holds the connect lock while the connected handlers run. Registration of the
@@ -364,7 +400,6 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <inheritdoc/>
     public void Dispose()
     {
-        _connectGate.Dispose();
         DisposeCurrentAttempt(stopping: true);
         if (_tokenProvider is IDisposable disposableTokenProvider)
         {
@@ -405,13 +440,15 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// <param name="capabilities">The capabilities the kernel advertised.</param>
     /// <param name="multiplexedObservation">Creates the proxy of the kernel's multiplexed observation. Only called when it is used.</param>
     /// <param name="loggerFactory">The <see cref="ILoggerFactory"/> for the shared channel.</param>
+    /// <param name="lifetime">The lifetime that bounds the shared call.</param>
     /// <returns>The services to use.</returns>
     internal static Services ChooseObservation(
         Services perObserver,
         bool enabled,
         IReadOnlyCollection<string> capabilities,
-        Func<Contracts.Observation.Multiplexed.IMultiplexedObservation> multiplexedObservation,
-        ILoggerFactory loggerFactory)
+        Func<Multiplexed.IMultiplexedObservationTransport> multiplexedObservation,
+        ILoggerFactory loggerFactory,
+        CancellationToken lifetime = default)
     {
         if (!enabled || !capabilities.Contains(Contracts.Clients.KernelCapabilities.MultiplexedObservation))
         {
@@ -420,7 +457,10 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
         var channel = new Multiplexed.MultiplexedObservationChannel(
             multiplexedObservation(),
-            loggerFactory.CreateLogger<Multiplexed.MultiplexedObservationChannel>());
+            loggerFactory.CreateLogger<Multiplexed.MultiplexedObservationChannel>())
+        {
+            Lifetime = lifetime
+        };
         return perObserver with
         {
             Reactors = new Multiplexed.MultiplexedReactors(perObserver.Reactors, channel),
@@ -1052,7 +1092,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         var clientFactory = new InProcessAwareGrpcClientProxiesClientFactory();
         var callInvoker = channel
             .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _loggerFactory.CreateLogger<AuthenticationClientInterceptor>(), TimeSpan.FromSeconds(_connectTimeout)))
-            .Intercept(new CorrelationIdClientInterceptor(_correlationIdAccessor));
+            .Intercept(new CorrelationIdClientInterceptor(_correlationIdAccessor))
+            .Intercept(new CallDeadlineInterceptor(DefaultCallDeadline, TimeProvider.System));
 
         // Perform compatibility check before establishing connection
         if (!_skipCompatibilityCheck)
@@ -1145,8 +1186,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             CreatePerObserverServices(callInvoker, clientFactory),
             MultiplexObservation,
             Capabilities,
-            () => callInvoker.CreateGrpcService<Contracts.Observation.Multiplexed.IMultiplexedObservation>(clientFactory),
-            _loggerFactory);
+            () => new Multiplexed.GrpcMultiplexedObservationTransport(callInvoker, clientFactory.Configuration),
+            _loggerFactory,
+            _cancellationToken);
 
     Services CreatePerObserverServices(CallInvoker callInvoker, InProcessAwareGrpcClientProxiesClientFactory clientFactory)
     {
@@ -1202,6 +1244,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
 
             _connectTcs = handshake;
+
+            // A replaced attempt's outstanding answer must not hold back this attempt's answers.
+            _keepAliveAnswer = null;
             _watchDog.NotifyKeepAlive();
         }
 
@@ -1567,9 +1612,16 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             ReportKernelStatus(keepAlive.Status);
         }
 
-        // Always answer, also with a debugger attached: the kernel drops a connection whose keep-alives go unanswered.
-        // Never on this thread: it delivers the keep-alives, and a queued answer would delay the next delivery.
-        _ = Task.Run(() => AnswerKeepAlive(handshake, service, keepAlive));
+        lock (_attemptGate)
+        {
+            if (!ReferenceEquals(_connectTcs, handshake) || _keepAliveAnswer is { IsCompleted: false })
+            {
+                return;
+            }
+
+            // Answer off the receive thread, and skip (rather than queue) if this attempt already has a pending answer.
+            _keepAliveAnswer = RunKeepAliveAnswer(() => AnswerKeepAlive(handshake, service, keepAlive));
+        }
     }
 
     async Task AnswerKeepAlive(TaskCompletionSource handshake, IConnectionService service, ConnectionKeepAlive keepAlive)
@@ -1584,8 +1636,12 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
         try
         {
-            // The authentication interceptor bounds both token acquisition and any token refresh for this call.
-            await service.ConnectionKeepAlive(keepAlive).ConfigureAwait(false);
+            // Bound the whole answer, including token acquisition and any refresh in the authentication interceptor.
+            using var timeout = KeepAliveAnswerTimeout == Timeout.InfiniteTimeSpan
+                ? null
+                : new CancellationTokenSource(KeepAliveAnswerTimeout, _timeProvider);
+            var context = new CallContext(new CallOptions(cancellationToken: timeout?.Token ?? CancellationToken.None));
+            await service.ConnectionKeepAlive(keepAlive, context).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1644,6 +1700,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     void RetireKeepAlive()
     {
         _connectTcs = null;
+        _keepAliveAnswer = null;
         _keepAliveEnd = KeepAliveEnd.None;
     }
 
