@@ -75,7 +75,7 @@ public class SinkFactory(
         if (database is ReleasableMongoDatabase handle)
         {
             handle.Release.ThrowIfReleased();
-            route = new SinkProvenanceRoute(route, handle.Release.Lifetime);
+            route = (route, handle.Release);
         }
         return _provenance.Value.Bind(route, () => new SinkProvenanceStorage(database));
     }

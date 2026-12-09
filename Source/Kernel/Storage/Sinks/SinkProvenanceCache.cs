@@ -33,18 +33,7 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             _timer ??= _time.CreateTimer(Poll, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-            var lifetime = (route as SinkProvenanceRoute)?.Lifetime ?? default;
-            ObjectDisposedException.ThrowIf(lifetime.IsCancellationRequested, this);
-            if (_routes.TryGetValue(route, out var cached)) return cached;
-
-            var handle = new Handle(this, create(), lifetime);
-            _routes[route] = handle;
-            if (lifetime.CanBeCanceled)
-            {
-                handle.Registration = lifetime.UnsafeRegister(_ => RetireRoute(route, handle), null);
-                handle.ThrowIfRetired();
-            }
-            return handle;
+            return _routes.GetOrAdd(route, static (_, context) => new(context.Owner, context.Create()), (Owner: this, Create: create));
         }
     }
 
@@ -66,23 +55,9 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
             _disposed = true;
             _timer?.Dispose();
             foreach (var entry in _entries.Values) entry.Dispose();
-            foreach (var handle in _routes.Values) handle.Registration.Unregister();
         }
         var draining = _entries.Values.Select(_ => _.InFlight).Concat(_routes.Values.Select(_ => _.InFlight)).ToArray();
         _ = DrainAndDispose(draining);
-    }
-
-    void RetireRoute(object route, Handle handle)
-    {
-        lock (_lifetime) handle.Entry?.Unregister(handle.Raw);
-        _ = RemoveRetiredRoute(route, handle);
-    }
-
-    async Task RemoveRetiredRoute(object route, Handle handle)
-    {
-        // Keep pending initializations visible to shutdown until they have released their refresh slot.
-        await handle.InFlight.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        _routes.TryRemove(KeyValuePair.Create(route, handle));
     }
 
     async Task DrainAndDispose(Task[] draining)
@@ -107,7 +82,7 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
         foreach (var entry in _entries.Values) entry.ScheduleRefresh();
     }
 
-    async Task<Entry> Initialize(Handle handle)
+    async Task<Entry> Initialize(ISinkProvenanceStorage storage)
     {
         SinkProvenanceState state;
         long started;
@@ -115,43 +90,27 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
-            handle.ThrowIfRetired();
             started = _time.GetTimestamp();
-            state = (await handle.Raw.ReadState().ConfigureAwait(false)).Validate();
+            state = (await storage.ReadState().ConfigureAwait(false)).Validate();
         }
         finally
         {
             _refreshSlots.Release();
         }
+        Entry entry;
         lock (_lifetime)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            handle.ThrowIfRetired();
-            var entry = _entries.GetOrAdd(state.DatabaseId, static (id, owner) => new(owner, id), this);
-            entry.Register(handle.Raw, state, started);
-            return handle.Entry = entry;
+            entry = _entries.GetOrAdd(state.DatabaseId, static (id, owner) => new(owner, id), this);
         }
+        entry.Register(storage, state, started);
+        return entry;
     }
 
-    sealed class Handle(SinkProvenanceCache owner, ISinkProvenanceStorage raw, CancellationToken lifetime) : ISinkProvenanceStorage
+    sealed class Handle(SinkProvenanceCache owner, ISinkProvenanceStorage raw) : ISinkProvenanceStorage
     {
         readonly Lock _gate = new();
         Task<Entry>? _entry;
-
-        /// <summary>
-        /// Gets the durable route behind this binding.
-        /// </summary>
-        internal ISinkProvenanceStorage Raw { get; } = raw;
-
-        /// <summary>
-        /// Gets or sets the physical database entry under the owner's lifetime lock.
-        /// </summary>
-        internal Entry? Entry { get; set; }
-
-        /// <summary>
-        /// Gets or sets the callback registration for the provider's release signal.
-        /// </summary>
-        internal CancellationTokenRegistration Registration { get; set; }
 
         /// <summary>
         /// Gets the initialization work that must drain before refresh resources are disposed.
@@ -180,22 +139,17 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
         {
             var entry = await GetEntry();
             entry.Deny();
-            await Raw.MarkQuarantined();
+            await raw.MarkQuarantined();
         }
 
         public async Task<SinkProvenanceState> CompleteInventory(bool restrictedEvidence)
         {
             var entry = await GetEntry();
             var started = owner._time.GetTimestamp();
-            var state = (await Raw.CompleteInventory(restrictedEvidence)).Validate();
-            entry.ObserveCompletion(Raw, state, started);
+            var state = (await raw.CompleteInventory(restrictedEvidence)).Validate();
+            entry.ObserveCompletion(state, started);
             return state;
         }
-
-        /// <summary>
-        /// Rejects access after the provider released the route.
-        /// </summary>
-        internal void ThrowIfRetired() => ObjectDisposedException.ThrowIf(lifetime.IsCancellationRequested, this);
 
         Task<Entry> GetEntry()
         {
@@ -203,8 +157,7 @@ public sealed partial class SinkProvenanceCache(TimeProvider? timeProvider = nul
             {
                 ObjectDisposedException.ThrowIf(Volatile.Read(ref owner._disposed), owner);
                 if (_entry?.IsCompleted == true && !_entry.IsCompletedSuccessfully) _entry = null;
-                ThrowIfRetired();
-                return _entry ??= owner.Initialize(this);
+                return _entry ??= owner.Initialize(raw);
             }
         }
     }

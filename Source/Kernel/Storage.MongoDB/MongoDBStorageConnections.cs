@@ -99,7 +99,6 @@ public class MongoDBStorageConnections(
     public void Release(IMongoDatabase database)
     {
         IMongoClient client;
-        MongoDatabaseRelease release;
         lock (_gate)
         {
             if (!_handles.Remove(database, out var handle))
@@ -108,21 +107,12 @@ public class MongoDBStorageConnections(
             }
 
             // Invalidate handed-out collections even if another handle keeps the shared client alive.
-            release = ((ReleasableMongoDatabase)database).Release;
-            release.Release();
+            ((ReleasableMongoDatabase)database).Release.Release();
             (client, var scopeKey) = handle;
             ReleaseScope(scopeKey);
         }
 
-        try
-        {
-            release.NotifyReleased();
-        }
-        finally
-        {
-            release.Dispose();
-            clientManager.Release(client);
-        }
+        clientManager.Release(client);
     }
 
     ReleasableMongoDatabase Acquire(StorageConnectionKind kind, string name, MongoClientSettings settings, string? scopeKey)
@@ -130,32 +120,17 @@ public class MongoDBStorageConnections(
         var client = clientManager.Acquire(settings);
         try
         {
-            return TrackDatabase(Open(client, kind, name), client, name, scopeKey);
-        }
-        catch
-        {
-            clientManager.Release(client);
-            throw;
-        }
-    }
-
-    ReleasableMongoDatabase TrackDatabase(IMongoDatabase native, IMongoClient client, string name, string? scopeKey)
-    {
-#pragma warning disable CA2000 // Tracked by Release after registration; disposed on failure below.
-        var release = new MongoDatabaseRelease(name);
-#pragma warning restore CA2000
-        try
-        {
-            var database = new ReleasableMongoDatabase(native, release);
+            var database = new ReleasableMongoDatabase(Open(client, kind, name), new MongoDatabaseRelease(name));
             lock (_gate)
             {
                 _handles.Add(database, (client, scopeKey));
             }
+
             return database;
         }
         catch
         {
-            release.Dispose();
+            clientManager.Release(client);
             throw;
         }
     }

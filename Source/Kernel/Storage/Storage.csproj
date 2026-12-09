@@ -12,7 +12,6 @@
     <ItemGroup>
         <InternalsVisibleTo Include="Cratis.Chronicle.Storage.Specs" />
         <InternalsVisibleTo Include="Cratis.Chronicle.Storage.InMemory.Specs" />
-        <InternalsVisibleTo Include="Cratis.Chronicle.Storage.MongoDB" />
         <InternalsVisibleTo Include="Cratis.Chronicle.Storage.MongoDB.Specs" />
         <InternalsVisibleTo Include="Cratis.Chronicle.Storage.Sql.Specs" />
     </ItemGroup>

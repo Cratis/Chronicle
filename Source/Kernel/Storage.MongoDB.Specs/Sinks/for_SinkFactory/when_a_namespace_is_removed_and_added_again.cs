@@ -26,8 +26,6 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
     ServiceProvider _services;
     SinkFactory _factory;
     IEventStoreDatabase _store;
-    ISinkProvenanceStorage _oldRoute;
-    Exception? _oldRouteError;
     Exception? _newSinkError;
     ReadModelDefinition _readModel;
 
@@ -52,8 +50,8 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
         _store = database.GetEventStoreDatabase("store");
         var @namespace = _store.GetNamespaceDatabase("reused");
         await @namespace.GetCollection<BsonDocument>("events").InsertOneAsync(new BsonDocument("_id", 1));
-        _oldRoute = _factory.GetProvenance("store", "reused", SinkName.Default);
-        await _oldRoute.CompleteInventory(false);
+        var oldRoute = _factory.GetProvenance("store", "reused", SinkName.Default);
+        await oldRoute.CompleteInventory(false);
         _readModel = new(
             "orders",
             "orders",
@@ -71,7 +69,6 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
     {
         await _store.GetNamespaceDatabase("reused").Drop();
         _store.ForgetNamespace("reused");
-        _oldRouteError = await Catch.Exception(_oldRoute.GetLease);
         _store.GetNamespaceDatabase("reused");
         var sink = _factory.CreateFor("store", "reused", _readModel);
 
@@ -81,7 +78,6 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
         _newSinkError = await Catch.Exception(sink.EnsureProvenance);
     }
 
-    [Fact] void should_retire_the_old_route() => _oldRouteError.ShouldBeOfExactType<ObjectDisposedException>();
     [Fact] void should_admit_a_new_sink_after_refresh() => _newSinkError.ShouldBeNull();
 
     async Task Destroy()
