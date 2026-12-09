@@ -6,6 +6,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.MongoDB.for_MongoDBStorageConnections.given;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Search;
 
 namespace Cratis.Chronicle.Storage.MongoDB.for_MongoDBStorageConnections.when_releasing_a_database_with_handed_out_collections;
 
@@ -13,21 +14,44 @@ public class and_calling_operations_on_the_released_handle : mongodb_storage_con
 {
     IMongoDatabase _database;
     IMongoCollection<BsonDocument> _collection;
+    IMongoCollection<BsonDocument> _filtered;
+    IMongoIndexManager<BsonDocument> _indexes;
+    IMongoSearchIndexManager _searchIndexes;
+    Exception? _clientAccess;
 
     void Establish()
     {
         _database = _connections.GetDatabase(StorageConnectionKind.Namespace, "orders+es+acme", "orders", "acme");
         _collection = _database.GetCollection<BsonDocument>("events");
+        _filtered = _collection.OfType<BsonDocument>();
+        _indexes = _collection.Indexes;
+        _searchIndexes = _collection.SearchIndexes;
+        _clientAccess = Catch.Exception(() => _ = _database.Client);
         _connections.Release(_database);
     }
 
     [Fact]
     async Task should_refuse_each_database_operation() =>
-        await CheckOperations(_database, ["get_Client", "get_DatabaseNamespace", "get_Settings"]);
+        await CheckOperations(_database, ["get_DatabaseNamespace", "get_Settings"]);
 
     [Fact]
     async Task should_refuse_each_collection_operation() =>
         await CheckOperations(_collection, ["get_CollectionNamespace", "get_Database", "get_DocumentSerializer", "get_Settings"]);
+
+    [Fact]
+    async Task should_refuse_each_operation_on_the_previously_obtained_filtered_collection() =>
+        await CheckOperations(_filtered, ["get_CollectionNamespace", "get_Database", "get_DocumentSerializer", "get_Settings"]);
+
+    [Fact]
+    async Task should_refuse_each_operation_on_the_previously_obtained_index_manager() =>
+        await CheckOperations(_indexes, ["get_CollectionNamespace", "get_DocumentSerializer", "get_Settings"]);
+
+    [Fact]
+    async Task should_refuse_each_operation_on_the_previously_obtained_search_index_manager() =>
+        await CheckOperations(_searchIndexes, []);
+
+    [Fact]
+    void should_not_expose_the_shared_client_even_before_release() => _clientAccess.ShouldBeOfExactType<NotSupportedException>();
 
     static async Task CheckOperations<THandle>(THandle handle, string[] metadata)
     {

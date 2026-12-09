@@ -5,7 +5,7 @@ using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB;
 
-internal sealed partial class ReleasableMongoCollection<TDocument>
+internal partial class ReleasableMongoCollection<TDocument>
 {
     /// <inheritdoc/>
     public IAsyncCursor<TResult> Aggregate<TResult>(PipelineDefinition<TDocument, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>

@@ -25,7 +25,7 @@ public static class MongoTopology
     public static async Task RequireTransactions(IMongoDatabase database, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var cache = _verified.GetValue(database.Client, static _ => new());
+        var cache = _verified.GetValue(database.GetNativeClient(), static _ => new());
         var name = database.DatabaseNamespace.DatabaseName;
         var verification = cache.GetOrAdd(name, static (_, destination) => new(() => Probe(destination)), database);
         try

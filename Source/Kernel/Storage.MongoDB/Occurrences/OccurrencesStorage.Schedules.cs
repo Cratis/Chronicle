@@ -57,7 +57,7 @@ public partial class OccurrencesStorage
         }
 
         await EnsureIndexes();
-        using var session = await database.Client.StartSessionAsync();
+        using var session = await database.GetNativeClient().StartSessionAsync();
         try
         {
             session.StartTransaction();

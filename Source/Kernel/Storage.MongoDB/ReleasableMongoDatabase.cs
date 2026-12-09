@@ -14,7 +14,14 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 internal sealed class ReleasableMongoDatabase(IMongoDatabase inner, MongoDatabaseRelease release) : IMongoDatabase
 {
     /// <inheritdoc/>
-    public IMongoClient Client => inner.Client;
+    public IMongoClient Client
+    {
+        get
+        {
+            Release.ThrowIfReleased();
+            throw new NotSupportedException("A releasable MongoDB database does not expose its shared client.");
+        }
+    }
 
     /// <inheritdoc/>
     public DatabaseNamespace DatabaseNamespace => inner.DatabaseNamespace;
@@ -26,6 +33,11 @@ internal sealed class ReleasableMongoDatabase(IMongoDatabase inner, MongoDatabas
     /// Gets the release state shared by this handle and its derivatives.
     /// </summary>
     internal MongoDatabaseRelease Release { get; } = release;
+
+    /// <summary>
+    /// Gets the shared client for provider internals, such as transaction setup and physical database identity.
+    /// </summary>
+    internal IMongoClient NativeClient => Guarded().Client;
 
     /// <inheritdoc/>
     public IAsyncCursor<TResult> Aggregate<TResult>(PipelineDefinition<NoPipelineInput, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>

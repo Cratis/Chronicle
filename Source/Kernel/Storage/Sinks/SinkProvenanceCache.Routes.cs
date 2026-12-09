@@ -40,20 +40,37 @@ public sealed partial class SinkProvenanceCache
         }
 
         /// <summary>
+        /// Removes a retired route without forgetting observations of the physical database.
+        /// </summary>
+        /// <param name="store">The retired route's durable metadata access.</param>
+        internal void Unregister(ISinkProvenanceStorage store)
+        {
+            lock (_gate)
+            {
+                if (!_stores.Remove(store)) return;
+                _revision++;
+                InvalidateLocked();
+            }
+        }
+
+        /// <summary>
         /// Applies a validated completion observation from an individual route.
         /// </summary>
+        /// <param name="store">The route that performed the write.</param>
         /// <param name="state">The committed state.</param>
         /// <param name="started">The monotonic start of the operation.</param>
         /// <exception cref="InvalidOperationException">The observation changed database identity or lost completion.</exception>
-        internal void ObserveCompletion(SinkProvenanceState state, long started)
+        internal void ObserveCompletion(ISinkProvenanceStorage store, SinkProvenanceState state, long started)
         {
+            var restricted = state.DatabaseId == _databaseId && state.Restricted;
             bool accepted;
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                accepted = ApplyRouteObservation(state, started);
+                accepted = _stores.Contains(store) && ApplyRouteObservation(state, started);
+                if (!accepted && restricted) LatchRestriction();
             }
-            if (state.DatabaseId == _databaseId && state.Restricted) PublishRevocation();
+            if (restricted) PublishRevocation();
             if (!accepted) throw SinkProvenanceLease.UnavailableError();
         }
 
@@ -79,8 +96,15 @@ public sealed partial class SinkProvenanceCache
             for (var attempt = 0; attempt < MaximumRefreshAttempts; attempt++)
             {
                 var snapshot = SnapshotRoutes(owner._time);
-                var state = await ReadRoutes(snapshot).ConfigureAwait(false);
-                if (PublishRefresh(snapshot, state)) return;
+                try
+                {
+                    var state = await ReadRoutes(snapshot).ConfigureAwait(false);
+                    if (PublishRefresh(snapshot, state)) return;
+                }
+                catch (ObjectDisposedException) when (RoutesChanged(snapshot))
+                {
+                    // A released route may have been read by this pass before it was retired.
+                }
             }
 
             throw SinkProvenanceLease.UnavailableError();
@@ -148,6 +172,11 @@ public sealed partial class SinkProvenanceCache
         void Invalidate()
         {
             lock (_gate) InvalidateLocked();
+        }
+
+        bool RoutesChanged(RefreshSnapshot snapshot)
+        {
+            lock (_gate) return !_disposed && _revision != snapshot.Revision;
         }
 
         bool IsCurrent(long revision) => !_disposed && _revision == revision;

@@ -122,7 +122,7 @@ public class ClusterStorage(
 
         // The cluster name is always the configured prefix followed by the well-known cluster name.
         var prefix = cluster.DatabaseNamespace.DatabaseName[..^WellKnownDatabaseNames.Chronicle.Length];
-        using var cursor = await cluster.Client.ListDatabaseNamesAsync(cancellationToken);
+        using var cursor = await cluster.GetNativeClient().ListDatabaseNamesAsync(cancellationToken);
         return (await cursor.ToListAsync(cancellationToken))
             .Where(_ => _.StartsWith(prefix, StringComparison.Ordinal) && _.EndsWith("+es", StringComparison.Ordinal))
             .Select(_ => _[prefix.Length..^3])

@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// <typeparam name="TDocument">The document type.</typeparam>
 /// <param name="database">The database handle.</param>
 /// <param name="inner">The native collection.</param>
-internal sealed partial class ReleasableMongoCollection<TDocument>(ReleasableMongoDatabase database, IMongoCollection<TDocument> inner) : IMongoCollection<TDocument>
+internal partial class ReleasableMongoCollection<TDocument>(ReleasableMongoDatabase database, IMongoCollection<TDocument> inner) : IMongoCollection<TDocument>
 {
     /// <inheritdoc/>
     public CollectionNamespace CollectionNamespace => inner.CollectionNamespace;
@@ -26,19 +26,17 @@ internal sealed partial class ReleasableMongoCollection<TDocument>(ReleasableMon
     public IBsonSerializer<TDocument> DocumentSerializer => inner.DocumentSerializer;
 
     /// <inheritdoc/>
-    public IMongoIndexManager<TDocument> Indexes => Guarded().Indexes;
+    public IMongoIndexManager<TDocument> Indexes => new ReleasableMongoIndexes<TDocument>(Guarded().Indexes, database.Release);
 
     /// <inheritdoc/>
-    public IMongoSearchIndexManager SearchIndexes => Guarded().SearchIndexes;
+    public IMongoSearchIndexManager SearchIndexes => new ReleasableMongoSearchIndexes(Guarded().SearchIndexes, database.Release);
 
     /// <inheritdoc/>
     public MongoCollectionSettings Settings => inner.Settings;
 
-    // The kernel does not use filtered collections; only obtaining one is guarded.
-
     /// <inheritdoc/>
     public IFilteredMongoCollection<TDerivedDocument> OfType<TDerivedDocument>()
-        where TDerivedDocument : TDocument => Guarded().OfType<TDerivedDocument>();
+        where TDerivedDocument : TDocument => new ReleasableFilteredMongoCollection<TDerivedDocument>(database, Guarded().OfType<TDerivedDocument>());
 
     /// <inheritdoc/>
     public IMongoCollection<TDocument> WithReadConcern(ReadConcern readConcern) => new ReleasableMongoCollection<TDocument>(database, Guarded().WithReadConcern(readConcern));

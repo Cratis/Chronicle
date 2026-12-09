@@ -153,7 +153,7 @@ public class SystemEventStoreRelocation(
         // A namespace database can exist without a registration, for instance when it was created before the
         // namespace was registered, so the database names on the server are consulted as well.
         var namespacePrefix = DatabaseNames.ForEventStoreNamespace(EventStoreName.System, "x", prefix, from)[..^1];
-        var discovered = await (await eventStore.Client.ListDatabaseNamesAsync()).ToListAsync();
+        var discovered = await (await eventStore.GetNativeClient().ListDatabaseNamesAsync()).ToListAsync();
 
         return registered.Select(_ => _.Name)
             .Concat(discovered.Where(_ => _.StartsWith(namespacePrefix, StringComparison.Ordinal)).Select(_ => _[namespacePrefix.Length..]))

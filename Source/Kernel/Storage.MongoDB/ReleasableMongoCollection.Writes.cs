@@ -5,7 +5,7 @@ using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB;
 
-internal sealed partial class ReleasableMongoCollection<TDocument>
+internal partial class ReleasableMongoCollection<TDocument>
 {
     /// <inheritdoc/>
     public BulkWriteResult<TDocument> BulkWrite(IEnumerable<WriteModel<TDocument>> requests, BulkWriteOptions? options = null, CancellationToken cancellationToken = default) =>
