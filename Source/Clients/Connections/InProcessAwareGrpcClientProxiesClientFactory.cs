@@ -12,6 +12,11 @@ namespace Cratis.Chronicle.Connections;
 /// </summary>
 public class InProcessAwareGrpcClientProxiesClientFactory : ClientFactory
 {
+    /// <summary>
+    /// Gets the protobuf-net.Grpc configuration used by this factory.
+    /// </summary>
+    internal BinderConfiguration Configuration => BinderConfiguration;
+
     /// <inheritdoc/>
     protected override BinderConfiguration BinderConfiguration => BinderConfiguration.Default;
 
