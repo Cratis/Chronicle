@@ -5,6 +5,8 @@ description: "Configure Cratis Chronicle namespace resolution in ASP.NET Core to
 
 The Cratis Chronicle ASP.NET Core client selects a namespace from the current request when the scoped event store is first resolved. Use a header, subdomain, or custom resolver to route tenant operations to that namespace. Your application must authorize the caller for the selected tenant; choosing a namespace does not grant access to it.
 
+Inject `IEventStoreAccessor` and await `GetEventStore(cancellationToken)` to get the same scoped store and request namespace without blocking a thread while the first open for that namespace connects and registers.
+
 If you already use Cratis Arc tenancy, use its tenant-to-namespace mapping rather than introducing a second tenant selection rule. See [Arc tenancy](/arc/backend/csharp/tenancy/).
 
 ## Built-in resolvers
