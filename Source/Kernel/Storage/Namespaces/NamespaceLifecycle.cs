@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
 
 namespace Cratis.Chronicle.Storage.Namespaces;
 
@@ -64,6 +65,12 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
     /// <summary>Gets the last stable diagnostic code, never an exception message.</summary>
     public string LastFailure { get; init; } = string.Empty;
 
+    /// <summary>
+    /// Gets the system event sequence's tail when removal began. Reactions to notifications up to it must have run
+    /// before the namespace is dropped; null when removal began before this was recorded.
+    /// </summary>
+    public EventSequenceNumber? ReactionsSettleThrough { get; init; }
+
     /// <summary>Creates an already initialized lifecycle.</summary>
     /// <param name="name">The canonical name.</param>
     /// <param name="incarnation">The installed marker identity.</param>
@@ -75,9 +82,10 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
     /// <summary>Closes admission before any removal effect is issued.</summary>
     /// <param name="operationId">The new removal operation.</param>
     /// <param name="now">The operation start time.</param>
+    /// <param name="reactionsSettleThrough">The system event sequence's tail, whose reactions must run before the drop.</param>
     /// <returns>The next control state.</returns>
     /// <exception cref="InvalidOperationException">The incarnation is not open or the operation identity is unspecified.</exception>
-    public NamespaceLifecycle BeginRemoval(Guid operationId, DateTimeOffset now)
+    public NamespaceLifecycle BeginRemoval(Guid operationId, DateTimeOffset now, EventSequenceNumber? reactionsSettleThrough = null)
     {
         if (Status != NamespaceLifecycleStatus.Open || operationId == Guid.Empty)
         {
@@ -89,7 +97,8 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
             Status = NamespaceLifecycleStatus.Closing,
             OperationId = operationId,
             Stage = NamespaceRemovalStage.CloseMarker,
-            RetryAt = now
+            RetryAt = now,
+            ReactionsSettleThrough = reactionsSettleThrough
         };
     }
 
@@ -116,8 +125,8 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
             Deadline = now.AddSeconds(30),
             RetryAt = null,
             AttemptInProgress = true,
-            DestructiveActionIssued = DestructiveActionIssued || Stage >= NamespaceRemovalStage.Forget,
-            DestructiveAttemptOutstanding = Stage >= NamespaceRemovalStage.Forget
+            DestructiveActionIssued = DestructiveActionIssued || NamespaceRemovalStages.IsDestructive(Stage),
+            DestructiveAttemptOutstanding = NamespaceRemovalStages.IsDestructive(Stage)
         };
     }
 
@@ -133,8 +142,8 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
         return this with
         {
             Revision = Revision + 1,
-            DestructiveActionIssued = DestructiveActionIssued || Stage >= NamespaceRemovalStage.Forget,
-            DestructiveAttemptOutstanding = Stage >= NamespaceRemovalStage.Forget
+            DestructiveActionIssued = DestructiveActionIssued || NamespaceRemovalStages.IsDestructive(Stage),
+            DestructiveAttemptOutstanding = NamespaceRemovalStages.IsDestructive(Stage)
         };
     }
 
@@ -148,7 +157,7 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
         {
             throw new InvalidOperationException("Only an outstanding attempt may complete.");
         }
-        var next = Stage + 1;
+        var next = NamespaceRemovalStages.Next(Stage);
         return this with
         {
             Revision = Revision + 1,
@@ -159,6 +168,55 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
             DestructiveAttemptOutstanding = false,
             RetryAt = now,
             LastFailure = string.Empty
+        };
+    }
+
+    /// <summary>
+    /// Records that the current checkpoint's effect is still waiting for something outside the owner's turn, such as
+    /// grains to deactivate. The attempt stays open until its deadline; a later wake reissues the checkpoint.
+    /// </summary>
+    /// <param name="code">The stable diagnostic code saying what is awaited.</param>
+    /// <returns>The control state with nothing outstanding.</returns>
+    /// <exception cref="InvalidOperationException">The checkpoint may not be reissued, or there is no open attempt.</exception>
+    public NamespaceLifecycle DeferStage(string code)
+    {
+        if (Status != NamespaceLifecycleStatus.Closing || !AttemptInProgress || !NamespaceRemovalStages.IsReissuable(Stage))
+        {
+            throw new InvalidOperationException("Only an open attempt at a reissuable checkpoint may wait.");
+        }
+        return this with { Revision = Revision + 1, DestructiveAttemptOutstanding = false, LastFailure = code };
+    }
+
+    /// <summary>Issues the current checkpoint again within its open attempt, after an unknown or deferred outcome.</summary>
+    /// <returns>The state which must be acknowledged by compare-and-swap before issuing the effect again.</returns>
+    /// <exception cref="InvalidOperationException">The checkpoint may not be reissued, or there is no open attempt.</exception>
+    public NamespaceLifecycle ReissueStage()
+    {
+        if (Status != NamespaceLifecycleStatus.Closing || !AttemptInProgress || !NamespaceRemovalStages.IsReissuable(Stage))
+        {
+            throw new InvalidOperationException("Only an open attempt at a reissuable checkpoint may be reissued.");
+        }
+        return this with { Revision = Revision + 1, DestructiveActionIssued = true, DestructiveAttemptOutstanding = true };
+    }
+
+    /// <summary>Returns to an earlier checkpoint within the current attempt, keeping the consumed budget.</summary>
+    /// <param name="stage">The checkpoint to run again.</param>
+    /// <param name="code">The stable diagnostic code saying why.</param>
+    /// <returns>The control state at the earlier checkpoint.</returns>
+    /// <exception cref="InvalidOperationException">There is no open attempt, or the checkpoint may not be reissued.</exception>
+    public NamespaceLifecycle ReturnToStage(NamespaceRemovalStage stage, string code)
+    {
+        if (Status != NamespaceLifecycleStatus.Closing || !AttemptInProgress || !NamespaceRemovalStages.IsReissuable(stage))
+        {
+            throw new InvalidOperationException("Only an open attempt may return to a reissuable checkpoint.");
+        }
+        return this with
+        {
+            Revision = Revision + 1,
+            Stage = stage,
+            StageAttempts = 0,
+            DestructiveAttemptOutstanding = false,
+            LastFailure = code
         };
     }
 
@@ -181,13 +239,16 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
             : failed;
     }
 
-    /// <summary>Recovers activation without reissuing an unknown destructive operation.</summary>
+    /// <summary>
+    /// Recovers activation. An unknown outcome is reissued by the next attempt only for a reissuable checkpoint; any
+    /// other unknown destructive outcome requires an operator.
+    /// </summary>
     /// <param name="now">The recovery time.</param>
     /// <returns>The recovered control state with consumed budgets preserved.</returns>
     public NamespaceLifecycle RecoverOutstandingAttempt(DateTimeOffset now)
     {
         if (!AttemptInProgress) return this;
-        if (DestructiveAttemptOutstanding) return RequireRecovery("NamespaceRemovalOutcomeUnknown");
+        if (DestructiveAttemptOutstanding && !NamespaceRemovalStages.IsReissuable(Stage)) return RequireRecovery("NamespaceRemovalOutcomeUnknown");
         return this with { Revision = Revision + 1, AttemptInProgress = false, RetryAt = now };
     }
 

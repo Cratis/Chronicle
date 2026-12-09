@@ -2,8 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation;
+using Cratis.Chronicle.Observation.Reactors.Kernel;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging;
@@ -19,7 +22,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="logger">The <see cref="ILogger{TCategoryName}"/>.</param>
 /// <param name="namespaceCasing">The namespace casing cache.</param>
 /// <param name="grainDeactivation">The service for deactivating the namespace's grains across the cluster.</param>
-/// <param name="incarnations">The optional opt-in lifecycle routing.</param>
+/// <param name="incarnations">The optional lifecycle routing, used whenever the event store's storage supports it.</param>
 /// <param name="clock">The clock for the lifecycle attempt deadline.</param>
 public class NamespaceRemover(
     IGrainFactory grainFactory,
@@ -36,13 +39,21 @@ public class NamespaceRemover(
     static readonly TimeSpan _removalRetryDelay = TimeSpan.FromSeconds(1);
     static readonly TimeSpan _maximumGrainRelease = TimeSpan.FromSeconds(30);
     static readonly TimeSpan _minimumGrainRelease = TimeSpan.FromSeconds(1);
+    static readonly ObserverId[] _namespaceReactors =
+    [
+        $"$system.{typeof(NamespacesReactor).GetReactorId()}",
+        $"$system.{typeof(ReactorsReactor).GetReactorId()}"
+    ];
+
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    IEventStoreStorage SystemStore => storage.GetEventStore(EventStoreName.System);
 
     /// <inheritdoc/>
     public async Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
         GuardDefaultNamespace(eventStore, @namespace);
-        if (incarnations?.Enabled == true)
+        if (incarnations?.SupportsLifecycle(eventStore) == true)
         {
             await incarnations.Remove(eventStore, @namespace);
             return;
@@ -74,8 +85,24 @@ public class NamespaceRemover(
         Execute(eventStore, @namespace, stage, deadline: null);
 
     /// <inheritdoc/>
-    public Task ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state) =>
-        Execute(eventStore, state.Namespace, state.Stage, state.Deadline);
+    public Task<NamespaceRemovalStageOutcome> ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state)
+    {
+        GuardDefaultNamespace(eventStore, state.Namespace);
+        return state.Stage switch
+        {
+            NamespaceRemovalStage.SettleReactions => SettleReactions(state.ReactionsSettleThrough),
+            NamespaceRemovalStage.Deactivate => Deactivate(eventStore, state.Namespace, state.Deadline),
+            NamespaceRemovalStage.VerifyDropped => VerifyDropped(eventStore, state.Namespace, state.Deadline),
+            _ => Completed(Execute(eventStore, state.Namespace, state.Stage, state.Deadline))
+        };
+    }
+
+    /// <inheritdoc/>
+    public async Task<EventSequenceNumber?> GetReactionsSettleThrough()
+    {
+        var tail = await SystemStore.GetNamespace(EventStoreNamespaceName.Default).GetEventSequence(EventSequenceId.System).GetTailSequenceNumber();
+        return tail.IsActualValue ? tail : null;
+    }
 
     /// <inheritdoc/>
     public async Task ForgetForIncarnation(EventStoreName eventStore, NamespaceLifecycle state)
@@ -136,6 +163,12 @@ public class NamespaceRemover(
     static bool IsFatal(Exception exception) =>
         exception is OutOfMemoryException or InsufficientExecutionStackException or AccessViolationException;
 
+    static async Task<NamespaceRemovalStageOutcome> Completed(Task stage)
+    {
+        await stage;
+        return NamespaceRemovalStageOutcome.Completed;
+    }
+
     Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage, DateTimeOffset? deadline)
     {
         GuardDefaultNamespace(eventStore, @namespace);
@@ -143,7 +176,7 @@ public class NamespaceRemover(
         {
             NamespaceRemovalStage.Forget => Forget(eventStore, @namespace),
             NamespaceRemovalStage.Cleanup => Cleanup(eventStore, @namespace),
-            NamespaceRemovalStage.Drop => Drop(eventStore, @namespace, deadline),
+            NamespaceRemovalStage.Drop => storage.GetEventStore(eventStore).DropNamespace(@namespace),
             NamespaceRemovalStage.DeleteListing => DeleteListing(eventStore, @namespace, deadline),
             _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "The lifecycle owner must handle this checkpoint.")
         };
@@ -169,13 +202,41 @@ public class NamespaceRemover(
             : RemoveObservers(eventStore, @namespace);
     }
 
-    async Task Drop(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    async Task<NamespaceRemovalStageOutcome> SettleReactions(EventSequenceNumber? settleThrough)
     {
-        // Only the lifecycle owner runs this checkpoint, inside its own grain call. A deactivation request queues
-        // behind a grain's running call, which may need the owner, so the acknowledgements are not awaited. The closed
-        // marker refuses the fenced writes those grains would still make.
-        await ReleaseGrains(eventStore, @namespace, deadline);
-        await storage.GetEventStore(eventStore).DropNamespace(@namespace);
+        // The reactors to a namespace notification write into the namespace (seeding) or register its observers.
+        // Reacting after the drop would recreate its data, so removal waits until they have passed removal's start.
+        if (settleThrough is null) return NamespaceRemovalStageOutcome.Completed;
+        var observers = SystemStore.GetNamespace(EventStoreNamespaceName.Default).Observers;
+        foreach (var reactor in _namespaceReactors)
+        {
+            var state = await observers.Get(reactor);
+            if (state.NextEventSequenceNumber <= settleThrough.Value) return NamespaceRemovalStageOutcome.Waiting;
+        }
+        return NamespaceRemovalStageOutcome.Completed;
+    }
+
+    async Task<NamespaceRemovalStageOutcome> Deactivate(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    {
+        // Only the lifecycle owner runs this checkpoint, inside its own grain call. A grain deactivating may flush its
+        // state from its deactivation callback, a write the closed marker does not fence, and may need the owner while
+        // doing so. The owner therefore never waits for it here: it requests deactivation and is woken again until the
+        // cluster-wide inventory is empty. Only then may the namespace be dropped.
+        var budget = GrainReleaseBudget(deadline);
+        if (budget < _minimumGrainRelease) return NamespaceRemovalStageOutcome.Waiting;
+        return await grainDeactivation.TryDrain(eventStore, @namespace, budget)
+            ? NamespaceRemovalStageOutcome.Completed
+            : NamespaceRemovalStageOutcome.Waiting;
+    }
+
+    async Task<NamespaceRemovalStageOutcome> VerifyDropped(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    {
+        // A grain activated by a call that raced removal, or a late flush, may have recreated the namespace's data.
+        // Either sends removal back to deactivating the namespace's grains and dropping it again.
+        if (await storage.GetEventStore(eventStore).NamespaceDataRemains(@namespace)) return NamespaceRemovalStageOutcome.RequiresDeactivation;
+        return await Deactivate(eventStore, @namespace, deadline) == NamespaceRemovalStageOutcome.Completed
+            ? NamespaceRemovalStageOutcome.Completed
+            : NamespaceRemovalStageOutcome.RequiresDeactivation;
     }
 
     async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)

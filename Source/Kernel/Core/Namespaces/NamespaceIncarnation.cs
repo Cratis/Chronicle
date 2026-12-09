@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
@@ -168,9 +169,15 @@ public sealed class NamespaceIncarnation(
     }
 
     /// <inheritdoc/>
-    Task INamespaceIncarnationEffects.Remove(NamespaceLifecycle state) => state.Stage == NamespaceRemovalStage.Forget
-        ? steps.ForgetForIncarnation(_eventStore, state)
-        : steps.ExecuteForIncarnation(_eventStore, state);
+    async Task<NamespaceRemovalStageOutcome> INamespaceIncarnationEffects.Remove(NamespaceLifecycle state)
+    {
+        if (state.Stage != NamespaceRemovalStage.Forget) return await steps.ExecuteForIncarnation(_eventStore, state);
+        await steps.ForgetForIncarnation(_eventStore, state);
+        return NamespaceRemovalStageOutcome.Completed;
+    }
+
+    /// <inheritdoc/>
+    Task<EventSequenceNumber?> INamespaceIncarnationEffects.GetReactionsSettleThrough() => steps.GetReactionsSettleThrough();
 
     static long? WakeRevision(string name) =>
         name.StartsWith(WakeReminderPrefix, StringComparison.Ordinal) &&

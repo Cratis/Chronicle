@@ -11,16 +11,19 @@ namespace Cratis.Chronicle.Namespaces;
 /// The owner must install its durable wake before persisting Closing and call this driver on activation and wake.
 /// </summary>
 /// <param name="storage">The lifecycle storage outside the namespace database.</param>
-/// <param name="execute">The effect for one checkpoint; success must acknowledge the underlying operation, not just its dispatch.</param>
+/// <param name="execute">The effect for one checkpoint; completion must acknowledge the underlying operation, not just its dispatch.</param>
 /// <param name="clock">The clock used for the persisted, whole-attempt deadline.</param>
 /// <remarks>
-/// A deadline bounds observation, not the underlying operation. A timeout or destructive failure preserves the outstanding
-/// intent and stops automatic recovery. Neither a late reply nor reactivation is permission to retry or recreate the namespace;
-/// an operator must reconcile the provider's outcome first. This driver does not authorize resume or abort.
+/// A deadline bounds observation, not the underlying operation. For a checkpoint that is not reissuable, a timeout or
+/// destructive failure preserves the outstanding intent and stops automatic recovery: neither a late reply nor reactivation
+/// is permission to retry, and an operator must reconcile the provider's outcome first. A reissuable checkpoint is idempotent
+/// and acts only on the incarnation recorded with the operation, so a failure or unknown outcome fails the attempt and the
+/// checkpoint is issued again within the attempt budget. Every issue is preceded by a compare-and-swap on the lifecycle,
+/// so an issue never acts on a record that has since changed. This driver does not authorize resume or abort.
 /// </remarks>
 public sealed class NamespaceRemovalRecovery(
     INamespaceLifecycleStorage storage,
-    Func<NamespaceLifecycle, Task> execute,
+    Func<NamespaceLifecycle, Task<NamespaceRemovalStageOutcome>> execute,
     TimeProvider clock)
 {
     bool _running;
@@ -36,6 +39,11 @@ public sealed class NamespaceRemovalRecovery(
         {
             var current = await storage.Get(name);
             if (current?.Status != NamespaceLifecycleStatus.Closing) return current;
+            if (IsWaiting(current))
+            {
+                await ContinueWaitingAttempt(current);
+                return await storage.Get(name);
+            }
             current = await RecoverInterruptedAttempt(current);
             if (current is null) return await storage.Get(name);
             if (current.Status != NamespaceLifecycleStatus.Closing || current.RetryAt > clock.GetUtcNow()) return current;
@@ -49,6 +57,27 @@ public sealed class NamespaceRemovalRecovery(
         }
     }
 
+    static bool IsWaiting(NamespaceLifecycle current) =>
+        current.AttemptInProgress && !current.DestructiveAttemptOutstanding && NamespaceRemovalStages.IsReissuable(current.Stage);
+
+    static string WaitingCode(NamespaceRemovalStage stage) => stage == NamespaceRemovalStage.SettleReactions
+        ? "NamespaceReactionsNotSettled"
+        : "NamespaceGrainsStillActive";
+
+    async Task ContinueWaitingAttempt(NamespaceLifecycle current)
+    {
+        // A checkpoint that waited for work outside the owner's turn is issued again within its attempt, until the
+        // attempt's deadline. The reissue is a compare-and-swap, binding it to this exact operation and incarnation.
+        if (current.Deadline is null || current.Deadline <= clock.GetUtcNow())
+        {
+            var code = current.LastFailure.Length > 0 ? current.LastFailure : "NamespaceRemovalDeadlineExceeded";
+            await Write(current, current.FailAttempt(code, clock.GetUtcNow()));
+            return;
+        }
+        var reissued = await Write(current, current.ReissueStage());
+        if (reissued is not null) await RunAttempt(reissued);
+    }
+
     async Task<NamespaceLifecycle?> RecoverInterruptedAttempt(NamespaceLifecycle current) => current.AttemptInProgress
         ? await Write(current, current.RecoverOutstandingAttempt(clock.GetUtcNow()))
         : current;
@@ -60,9 +89,15 @@ public sealed class NamespaceRemovalRecovery(
             var issued = await PrepareStage(current);
             if (issued is null) return;
             current = issued;
-            if (!await ExecuteStage(current)) return;
-            var completed = await Write(current, current.CompleteStage(clock.GetUtcNow()));
-            if (completed is null) return;
+            var outcome = await ExecuteStage(current);
+            if (outcome is null) return;
+            var completed = outcome switch
+            {
+                NamespaceRemovalStageOutcome.Waiting => await Write(current, current.DeferStage(WaitingCode(current.Stage))),
+                NamespaceRemovalStageOutcome.RequiresDeactivation => await Write(current, current.ReturnToStage(NamespaceRemovalStage.Deactivate, "NamespaceDataRemainsAfterDrop")),
+                _ => await Write(current, current.CompleteStage(clock.GetUtcNow()))
+            };
+            if (completed is null || outcome == NamespaceRemovalStageOutcome.Waiting) return;
             current = completed;
         }
     }
@@ -71,48 +106,52 @@ public sealed class NamespaceRemovalRecovery(
     {
         if (current.Deadline is null || current.Deadline <= clock.GetUtcNow())
         {
-            await Write(current, current.RequireRecovery("NamespaceRemovalDeadlineExceeded"));
+            await Write(current, Unfinished(current, "NamespaceRemovalDeadlineExceeded"));
             return null;
         }
-        return current.StageAttempts == 0 ? await Write(current, current.IssueStage()) : current;
+        return current.StageAttempts == 0 && !current.DestructiveAttemptOutstanding ? await Write(current, current.IssueStage()) : current;
     }
 
-    async Task<bool> ExecuteStage(NamespaceLifecycle current)
+    async Task<NamespaceRemovalStageOutcome?> ExecuteStage(NamespaceLifecycle current)
     {
         var remaining = (current.Deadline ?? clock.GetUtcNow()) - clock.GetUtcNow();
         if (remaining <= TimeSpan.Zero)
         {
-            await Write(current, current.RequireRecovery("NamespaceRemovalDeadlineExceeded"));
-            return false;
+            await Write(current, Unfinished(current, "NamespaceRemovalDeadlineExceeded"));
+            return null;
         }
         try
         {
-            var error = await ObserveEffect(current).WaitAsync(remaining, clock);
-            if (error is null) return true;
-            var failed = current.DestructiveAttemptOutstanding
+            var (outcome, error) = await ObserveEffect(current).WaitAsync(remaining, clock);
+            if (error is null) return outcome;
+            var failed = current.DestructiveAttemptOutstanding && !NamespaceRemovalStages.IsReissuable(current.Stage)
                 ? current.RequireRecovery("NamespaceRemovalOutcomeUnknown")
                 : current.FailAttempt("NamespaceRemovalFailed", clock.GetUtcNow());
             await Write(current, failed);
         }
         catch (TimeoutException)
         {
-            // WaitAsync never cancels the provider task. Preserve intent; a new tick must not overlap it.
-            await Write(current, current.RequireRecovery("NamespaceRemovalOutcomeUnknown"));
+            // WaitAsync never cancels the provider task. A checkpoint that is not reissuable preserves its intent, and a
+            // new tick must not overlap it; a reissuable one is retried only after the failed attempt's retry delay.
+            await Write(current, Unfinished(current, "NamespaceRemovalOutcomeUnknown"));
         }
-        return false;
+        return null;
     }
 
-    async Task<Exception?> ObserveEffect(NamespaceLifecycle current)
+    NamespaceLifecycle Unfinished(NamespaceLifecycle current, string code) => NamespaceRemovalStages.IsReissuable(current.Stage)
+        ? current.FailAttempt(code, clock.GetUtcNow())
+        : current.RequireRecovery(code);
+
+    async Task<(NamespaceRemovalStageOutcome Outcome, Exception? Error)> ObserveEffect(NamespaceLifecycle current)
     {
         try
         {
-            await execute(current);
-            return null;
+            return (await execute(current), null);
         }
         catch (Exception error)
         {
             // Also observe failures arriving after the observation deadline, without advancing a stale checkpoint.
-            return error;
+            return (NamespaceRemovalStageOutcome.Completed, error);
         }
     }
 

@@ -12,7 +12,6 @@ namespace Cratis.Chronicle.Namespaces.for_NamespaceRemovalRecovery;
 public class when_the_grain_inventory_hangs_during_removal : given.a_removal
 {
     static readonly EventStoreName _eventStore = "store";
-    static readonly TimeSpan[] _sweepBudgets = [TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(7.5)];
     readonly Channel<bool> _inventoryRequested = Channel.CreateUnbounded<bool>();
     IEventStoreStorage _eventStoreStorage;
 
@@ -41,7 +40,7 @@ public class when_the_grain_inventory_hangs_during_removal : given.a_removal
             deactivation,
             clock: _clock);
 
-        _execute = state => state.Stage is NamespaceRemovalStage.Drop or NamespaceRemovalStage.DeleteListing
+        _execute = state => state.Stage is NamespaceRemovalStage.Deactivate or NamespaceRemovalStage.Drop or NamespaceRemovalStage.VerifyDropped or NamespaceRemovalStage.DeleteListing
             ? remover.ExecuteForIncarnation(_eventStore, state)
             : Task.CompletedTask;
     }
@@ -50,17 +49,14 @@ public class when_the_grain_inventory_hangs_during_removal : given.a_removal
     {
         var running = _recovery.Tick(_name);
 
-        // Drop and DeleteListing each release grains through an inventory that never answers. Each sweep may use half of
-        // the attempt time left, so advance past each sweep budget in turn.
-        foreach (var budget in _sweepBudgets)
-        {
-            await _inventoryRequested.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
-            _clock.Advance(budget);
-        }
+        // Deactivate takes an inventory that never answers, within half of the attempt time left.
+        await _inventoryRequested.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
+        _clock.Advance(TimeSpan.FromSeconds(15));
 
         await running.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
     }
 
-    [Fact] void should_finish_removed() => _state.Status.ShouldEqual(NamespaceLifecycleStatus.Removed);
-    [Fact] async Task should_drop_the_namespace() => await _eventStoreStorage.Received(1).DropNamespace(_name);
+    [Fact] async Task should_not_drop_the_namespace() => await _eventStoreStorage.DidNotReceive().DropNamespace(_name);
+    [Fact] void should_fail_the_attempt_for_a_later_retry() => _state.AttemptInProgress.ShouldBeFalse();
+    [Fact] void should_keep_the_removal_going() => _state.Status.ShouldEqual(NamespaceLifecycleStatus.Closing);
 }

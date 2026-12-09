@@ -30,8 +30,8 @@ public class when_a_drop_outlives_the_deadline : given.a_removal
         await CreateRecovery().Tick(_name);
     }
 
-    [Fact] void should_preserve_the_outstanding_drop_intent() => _state.DestructiveAttemptOutstanding.ShouldBeTrue();
-    [Fact] void should_require_reconciliation_even_after_a_late_reply() => _state.Status.ShouldEqual(NamespaceLifecycleStatus.RecoveryRequired);
-    [Fact] void should_never_overlap_or_repeat_the_drop() => _effects.Count(_ => _ == NamespaceRemovalStage.Drop).ShouldEqual(1);
+    [Fact] void should_fail_the_attempt_for_a_later_retry() => _state.AttemptInProgress.ShouldBeFalse();
+    [Fact] void should_keep_the_removal_going() => _state.Status.ShouldEqual(NamespaceLifecycleStatus.Closing);
+    [Fact] void should_not_overlap_the_drop_before_the_retry_delay() => _effects.Count(_ => _ == NamespaceRemovalStage.Drop).ShouldEqual(1);
     [Fact] void should_not_advance_on_a_late_reply() => _state.Stage.ShouldEqual(NamespaceRemovalStage.Drop);
 }

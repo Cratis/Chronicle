@@ -28,14 +28,9 @@ public sealed partial class NamespaceIncarnationCoordinator(
         lifecycle,
         async state =>
         {
-            if (state.Stage == NamespaceRemovalStage.CloseMarker)
-            {
-                if (!await marker.TryClose(state.Incarnation)) throw new NamespaceRecoveryRequired(state.Namespace);
-            }
-            else
-            {
-                await effects.Remove(state);
-            }
+            if (state.Stage != NamespaceRemovalStage.CloseMarker) return await effects.Remove(state);
+            if (!await marker.TryClose(state.Incarnation)) throw new NamespaceRecoveryRequired(state.Namespace);
+            return NamespaceRemovalStageOutcome.Completed;
         },
         clock);
 
@@ -91,7 +86,10 @@ public sealed partial class NamespaceIncarnationCoordinator(
         await effects.EnsureWake(current.Status == NamespaceLifecycleStatus.Open ? current.Revision + 1 : current.Revision);
         if (current.Status == NamespaceLifecycleStatus.Open)
         {
-            await Save(current, current.BeginRemoval(Guid.NewGuid(), clock.GetUtcNow()));
+            // Notifications recorded before admission closed must have been reacted to before the drop, so a late
+            // reaction cannot recreate the namespace's data afterwards.
+            var reactionsSettleThrough = await effects.GetReactionsSettleThrough();
+            await Save(current, current.BeginRemoval(Guid.NewGuid(), clock.GetUtcNow(), reactionsSettleThrough));
         }
         return await _recovery.Tick(name) ?? throw new NamespaceLifecycleChanged(name);
     }
