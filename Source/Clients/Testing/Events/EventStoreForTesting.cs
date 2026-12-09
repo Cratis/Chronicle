@@ -193,8 +193,11 @@ public class EventStoreForTesting : IEventStore, IDisposable
         var ambientArtifacts = ReferenceEquals(ClientArtifactsProvider, clientArtifactsProvider)
             && clientArtifactsProvider is not (StoreClientArtifactsProvider or ExplicitArtifactCatalog);
         var shareGenerator = ShareSchemaGenerator && CanShareSchemas(ambientArtifacts);
+
+        // Use the same discovery snapshot for both cache lookups and for shared generator creation.
+        var universe = TypeUniverse.Current;
         var generator = shareGenerator
-            ? SchemaGeneratorsForTesting.GetOrCreate(_namingPolicy, ClientArtifactsProvider, CreateJsonSchemaGenerator)
+            ? SchemaGeneratorsForTesting.GetOrCreate(universe, _namingPolicy, ClientArtifactsProvider, () => CreateJsonSchemaGenerator(universe))
             : CreateJsonSchemaGenerator();
         JsonSchemaGenerator = new IsolatedJsonSchemaGenerator(generator);
 
@@ -204,11 +207,9 @@ public class EventStoreForTesting : IEventStore, IDisposable
 
         // Store-scoped recipes never enter the process-wide catalog. Service-dependent entries fall back separately.
         Metadata = ShareApplicationMetadata && ShareSchemaGenerator && ambientArtifacts
-            ? TestingArtifactCatalogs.GetOrCreate(_namingPolicy, TestingStore.Name.Value, ClientArtifactsProvider)
+            ? TestingArtifactCatalogs.GetOrCreate(universe, _namingPolicy, TestingStore.Name.Value, ClientArtifactsProvider)
             : null;
-        SeedCatalog = shareGenerator && Metadata is not null && ArtifactSharing.IsIndependent(ServiceProvider, ClientArtifactsProvider.EventTypeMigrators)
-            ? Metadata
-            : null;
+        SeedCatalog = shareGenerator ? Metadata : null;
 
         var eventTypeMigrators = new EventTypeMigrators(ClientArtifactsProvider, ServiceProvider);
         _eventTypes = new EventTypes(this, JsonSchemaGenerator, ClientArtifactsProvider, eventTypeMigrators, enableEventTypeGenerationValidation: false, namingPolicy: _namingPolicy);
@@ -657,14 +658,15 @@ public class EventStoreForTesting : IEventStore, IDisposable
              (ambientArtifacts && ArtifactSharing.IsIndependent(ServiceProvider, providers)));
     }
 
-    JsonSchemaGenerator CreateJsonSchemaGenerator() => new(
+    JsonSchemaGenerator CreateJsonSchemaGenerator(ITypes? universe = null) => new(
         new ComplianceMetadataResolver(
             new KnownInstancesOf<ICanProvideComplianceMetadataForType>(Activate<ICanProvideComplianceMetadataForType>(ClientArtifactsProvider.ComplianceForTypesProviders)),
             new KnownInstancesOf<ICanProvideComplianceMetadataForProperty>(Activate<ICanProvideComplianceMetadataForProperty>(ClientArtifactsProvider.ComplianceForPropertiesProviders))),
         new SecurityMetadataResolver(
             new KnownInstancesOf<ICanProvideSecurityMetadataForType>(Activate<ICanProvideSecurityMetadataForType>(ClientArtifactsProvider.SecurityForTypesProviders)),
             new KnownInstancesOf<ICanProvideSecurityMetadataForProperty>(Activate<ICanProvideSecurityMetadataForProperty>(ClientArtifactsProvider.SecurityForPropertiesProviders))),
-        _namingPolicy);
+        _namingPolicy,
+        universe is null ? null : DerivedTypes.For(universe));
 
     T[] Activate<T>(IEnumerable<Type> artifactTypes)
         where T : class =>

@@ -2,9 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Registrations;
 using Cratis.Serialization;
+using Cratis.Types;
 
 namespace Cratis.Chronicle.Testing.Events;
 
@@ -13,17 +15,19 @@ namespace Cratis.Chronicle.Testing.Events;
 /// </summary>
 internal static class TestingArtifactCatalogs
 {
-    static readonly ConcurrentDictionary<TestingArtifactCatalogKey, Lazy<CatalogsByStore>> _catalogs = new();
+    static readonly ConditionalWeakTable<ITypes, ConcurrentDictionary<TestingArtifactCatalogKey, Lazy<CatalogsByStore>>> _catalogsByUniverse = [];
 
     /// <summary>
     /// Gets the catalog for equivalent artifact lists scoped to the effective store.
     /// </summary>
+    /// <param name="universe">The discovery snapshot the cached schemas are built from.</param>
     /// <param name="namingPolicy">The naming policy.</param>
     /// <param name="eventStoreName">The name of the event store.</param>
     /// <param name="artifacts">The artifact lists.</param>
     /// <returns>The shared catalog.</returns>
-    internal static TestingArtifactCatalog GetOrCreate(INamingPolicy namingPolicy, string eventStoreName, IClientArtifactsProvider artifacts) =>
-        _catalogs.GetOrAdd(new TestingArtifactCatalogKey(namingPolicy, artifacts), static (_, provider) => new Lazy<CatalogsByStore>(() => new(provider)), artifacts)
+    internal static TestingArtifactCatalog GetOrCreate(ITypes universe, INamingPolicy namingPolicy, string eventStoreName, IClientArtifactsProvider artifacts) =>
+        _catalogsByUniverse.GetOrCreateValue(universe)
+            .GetOrAdd(new TestingArtifactCatalogKey(namingPolicy, artifacts), static (_, provider) => new Lazy<CatalogsByStore>(() => new(provider)), artifacts)
             .Value.Get(eventStoreName);
 
     sealed class CatalogsByStore

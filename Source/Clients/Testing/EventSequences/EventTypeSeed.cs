@@ -5,14 +5,13 @@ extern alias KernelConcepts;
 
 using System.Collections.Frozen;
 using System.Collections.Immutable;
-using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
 using KernelConcepts::Cratis.Chronicle.Concepts.Events;
 
 namespace Cratis.Chronicle.Testing.EventSequences;
 
 /// <summary>
-/// Stores a kernel seed as immutable values; no JSON node or definition escapes into another store.
+/// Stores kernel schema and registration metadata as immutable values, without store-local migrations.
 /// </summary>
 internal sealed class EventTypeSeed
 {
@@ -30,8 +29,7 @@ internal sealed class EventTypeSeed
             item.Source,
             item.Visibility,
             item.Origin,
-            item.Definition.Generations.Select(generation => new Generation(generation.Generation, generation.Schema.ToJson())).ToImmutableArray(),
-            item.Definition.Migrations.Select(migration => new Migration(migration.FromGeneration, migration.ToGeneration, migration.UpcastJmesPath.ToJsonString(), migration.DowncastJmesPath.ToJsonString())).ToImmutableArray()));
+            item.Definition.Generations.Select(generation => new Generation(generation.Generation, generation.Schema.ToJson())).ToImmutableArray()));
 
     /// <summary>
     /// Gets the identifiers in the seed.
@@ -56,11 +54,9 @@ internal sealed class EventTypeSeed
     {
         var definition = _definitions[id];
         var generations = definition.Generations.Select(generation => new EventTypeGenerationDefinition(generation.Number, JsonSchema.FromJson(generation.Schema))).ToArray();
-        var migrations = definition.Migrations.Select(migration => new EventTypeMigrationDefinition(migration.From, migration.To, [], JsonNode.Parse(migration.Upcast)!.AsObject(), JsonNode.Parse(migration.Downcast)!.AsObject())).ToArray();
-        return new(new EventTypeDefinition(id, definition.Owner, definition.Tombstone, generations, migrations), definition.Source, definition.Visibility, definition.Origin);
+        return new(new EventTypeDefinition(id, definition.Owner, definition.Tombstone, generations, []), definition.Source, definition.Visibility, definition.Origin);
     }
 
-    sealed record Definition(EventTypeId Id, EventTypeOwner Owner, bool Tombstone, EventTypeSource Source, EventTypeVisibility Visibility, string Origin, ImmutableArray<Generation> Generations, ImmutableArray<Migration> Migrations);
+    sealed record Definition(EventTypeId Id, EventTypeOwner Owner, bool Tombstone, EventTypeSource Source, EventTypeVisibility Visibility, string Origin, ImmutableArray<Generation> Generations);
     sealed record Generation(EventTypeGeneration Number, string Schema);
-    sealed record Migration(EventTypeGeneration From, EventTypeGeneration To, string Upcast, string Downcast);
 }

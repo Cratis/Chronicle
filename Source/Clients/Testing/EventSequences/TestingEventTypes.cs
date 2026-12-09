@@ -38,7 +38,17 @@ internal static class TestingEventTypes
     {
         if (metadata is not null && storage is DiscoveredEventTypesStorage discovered)
         {
-            discovered.Seed(metadata.GetSeed(() => new EventTypeSeed(CreateRegistrations(eventTypes, schemas, migrators))));
+            var seed = metadata.GetSeed(() => new EventTypeSeed(CreateRegistrations(eventTypes, schemas)));
+            var migrations = new Dictionary<KernelEvents::EventTypeId, KernelEvents::EventTypeMigrationDefinition[]>();
+            foreach (var group in eventTypes.All.GroupBy(type => type.Id))
+            {
+                var definitions = CreateMigrations(group, eventTypes, migrators);
+                if (definitions.Length > 0)
+                {
+                    migrations.Add(new(group.Key.Value), definitions);
+                }
+            }
+            discovered.Seed(seed, migrations);
             return;
         }
 
@@ -50,7 +60,25 @@ internal static class TestingEventTypes
         }
     }
 
-    static IEnumerable<KernelEvents::EventTypeToRegister> CreateRegistrations(IEventTypes eventTypes, IJsonSchemaGenerator schemas, IEventTypeMigrators migrators)
+    /// <summary>
+    /// Attaches store-local migrations and fills in any generations that have no CLR event type.
+    /// </summary>
+    /// <param name="definition">The schema-only definition.</param>
+    /// <param name="migrations">The store-local migrations.</param>
+    /// <returns>The complete definition.</returns>
+    internal static KernelEvents::EventTypeDefinition WithMigrations(KernelEvents::EventTypeDefinition definition, KernelEvents::EventTypeMigrationDefinition[] migrations)
+    {
+        var generations = definition.Generations.ToList();
+        foreach (var generation in migrations.SelectMany(migration => new[] { migration.FromGeneration, migration.ToGeneration }).Distinct()
+            .Where(generation => generations.TrueForAll(existing => existing.Generation != generation)))
+        {
+            generations.Add(new(generation, new JsonSchema()));
+        }
+
+        return definition with { Generations = generations, Migrations = migrations };
+    }
+
+    static IEnumerable<KernelEvents::EventTypeToRegister> CreateRegistrations(IEventTypes eventTypes, IJsonSchemaGenerator schemas, IEventTypeMigrators? migrators = null)
     {
         var latestById = eventTypes.All.GroupBy(type => type.Id.Value).ToDictionary(group => group.Key, group => group.MaxBy(type => type.Generation.Value)!);
         return CreateDefinitions(eventTypes, schemas, migrators)
@@ -66,24 +94,16 @@ internal static class TestingEventTypes
             ? (KernelEvents::EventTypeVisibility)(int)registry.GetDescriptorFor(eventTypes.GetClrTypeFor(type.Id, type.Generation)).RegistrationVisibility
             : KernelEvents::EventTypeVisibility.Unspecified;
 
-    static List<KernelEvents::EventTypeDefinition> CreateDefinitions(IEventTypes eventTypes, IJsonSchemaGenerator schemas, IEventTypeMigrators migrators)
+    static List<KernelEvents::EventTypeDefinition> CreateDefinitions(IEventTypes eventTypes, IJsonSchemaGenerator schemas, IEventTypeMigrators? migrators)
     {
         var definitions = new List<KernelEvents::EventTypeDefinition>();
         foreach (var group in eventTypes.All.GroupBy(type => type.Id))
         {
             var generations = group.Select(type => new KernelEvents::EventTypeGenerationDefinition(
                 new KernelEvents::EventTypeGeneration(type.Generation.Value),
-                schemas.Generate(eventTypes.GetClrTypeFor(type.Id, type.Generation), eventTypes))).ToList();
-            var migrations = group.SelectMany(type => migrators.GetMigratorsFor(eventTypes.GetClrTypeFor(type.Id, type.Generation)))
-                .Select(CreateMigration).ToArray();
-            foreach (var generation in migrations.SelectMany(migration => new[] { migration.FromGeneration, migration.ToGeneration }).Distinct()
-                .Where(generation => generations.TrueForAll(existing => existing.Generation != generation)))
-            {
-                generations.Add(new(generation, new JsonSchema()));
-            }
-
-            definitions.Add(new KernelEvents::EventTypeDefinition(
-                new KernelEvents::EventTypeId(group.Key.Value), KernelEvents::EventTypeOwner.Client, false, generations, migrations));
+                schemas.Generate(eventTypes.GetClrTypeFor(type.Id, type.Generation), eventTypes))).ToArray();
+            var definition = new KernelEvents::EventTypeDefinition(new(group.Key.Value), KernelEvents::EventTypeOwner.Client, false, generations, []);
+            definitions.Add(migrators is null ? definition : WithMigrations(definition, CreateMigrations(group, eventTypes, migrators)));
         }
 
         return definitions;
@@ -101,6 +121,10 @@ internal static class TestingEventTypes
             DowncastJmesPath = migration.DowncastJmesPath.DeepClone().AsObject()
         }).ToArray()
     };
+
+    static KernelEvents::EventTypeMigrationDefinition[] CreateMigrations(IEnumerable<EventType> types, IEventTypes eventTypes, IEventTypeMigrators migrators) =>
+        types.SelectMany(type => migrators.GetMigratorsFor(eventTypes.GetClrTypeFor(type.Id, type.Generation)))
+            .Select(CreateMigration).ToArray();
 
     static KernelEvents::EventTypeMigrationDefinition CreateMigration(IEventTypeMigration migration)
     {
