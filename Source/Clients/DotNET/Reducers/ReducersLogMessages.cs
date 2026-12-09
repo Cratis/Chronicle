@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Observation;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Reducers;
@@ -63,4 +64,7 @@ internal static partial class ReducersLogMessages
 
     [LoggerMessage(LogLevel.Error, "Reducer {ObserverId} was refused store entitlement for event store {EventStore}. Observation will retry with backoff.")]
     internal static partial void ReducerStoreAccessRefused(this ILogger<Reducers> logger, string observerId, string eventStore);
+
+    [LoggerMessage(1, LogLevel.Warning, "Reducer {ObserverId} rejected delivery for partition {Partition}: {Rejection}")]
+    internal static partial void DeliveryRejected(this ILogger<Reducers> logger, ReducerId observerId, string partition, DeliveryRejection rejection);
 }

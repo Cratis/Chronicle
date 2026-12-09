@@ -13,19 +13,27 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
     const string SerialKey = "";
 
     readonly SemaphoreSlim _slots;
+    readonly int _maxPendingDeliveries;
+    readonly TimeProvider _timeProvider;
     readonly Dictionary<string, Task> _tails = [];
     readonly Lock _lock = new();
     Task _barrier = Task.CompletedTask;
     volatile bool _stopped;
+    int _pending;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PartitionedDeliveryScheduler"/> class.
     /// </summary>
     /// <param name="maxConcurrentPartitions">The maximum number of partitions handled at the same time. One is serial.</param>
-    public PartitionedDeliveryScheduler(int maxConcurrentPartitions)
+    /// <param name="maxPendingDeliveries">The maximum number of admitted deliveries that can be rejected.</param>
+    /// <param name="timeProvider">The clock for checking delivery deadlines.</param>
+    public PartitionedDeliveryScheduler(int maxConcurrentPartitions, int maxPendingDeliveries, TimeProvider timeProvider)
     {
         InvalidMaxConcurrentPartitions.ThrowIfInvalid(maxConcurrentPartitions);
+        InvalidMaxConcurrentPartitions.ThrowIfInvalid(maxPendingDeliveries);
         MaxConcurrentPartitions = maxConcurrentPartitions;
+        _maxPendingDeliveries = maxPendingDeliveries;
+        _timeProvider = timeProvider;
         _slots = new(maxConcurrentPartitions, maxConcurrentPartitions);
     }
 
@@ -33,6 +41,11 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
     /// Gets the default bound: the processor count, capped at eight.
     /// </summary>
     public static int DefaultMaxConcurrentPartitions => Math.Min(Environment.ProcessorCount, 8);
+
+    /// <summary>
+    /// Gets the default limit on running and queued rejectable deliveries per observer.
+    /// </summary>
+    public static int DefaultMaxPendingDeliveries => 256;
 
     /// <summary>
     /// Gets the maximum number of partitions handled at the same time.
@@ -45,13 +58,26 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
     /// <param name="partition">The partition the work belongs to.</param>
     /// <param name="work">The work to run.</param>
     /// <returns>A task that completes when the work has run or was skipped.</returns>
-    public Task Schedule(string partition, Func<Task> work)
+    public Task Schedule(string partition, Func<Task> work) => Schedule(partition, new DeliveryAttempt(work, null, null));
+
+    /// <summary>
+    /// Schedules a delivery after earlier work for its partition and after any barrier, if it can be admitted.
+    /// </summary>
+    /// <param name="partition">The partition the delivery belongs to.</param>
+    /// <param name="attempt">The delivery to admit.</param>
+    /// <returns>A task that completes when the delivery has run, was rejected, or was skipped.</returns>
+    public Task Schedule(string partition, DeliveryAttempt attempt)
     {
         lock (_lock)
         {
+            if (RejectionAtAdmission(attempt) is { } rejection)
+            {
+                return StartDetached(() => Reject(attempt, rejection));
+            }
+
             var key = MaxConcurrentPartitions == 1 ? SerialKey : partition;
             var previous = _tails.TryGetValue(key, out var tail) ? tail : _barrier;
-            var task = StartDetached(() => Run(previous, work, useSlot: true));
+            var task = StartDetached(() => Run(previous, attempt, useSlot: true));
             _tails[key] = task;
             _ = task.ContinueWith(
                 _ =>
@@ -76,12 +102,24 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
     /// </summary>
     /// <param name="work">The work to run.</param>
     /// <returns>A task that completes when the work has run or was skipped.</returns>
-    public Task ScheduleBarrier(Func<Task> work)
+    public Task ScheduleBarrier(Func<Task> work) => ScheduleBarrier(new DeliveryAttempt(work, null, null));
+
+    /// <summary>
+    /// Schedules a delivery as a barrier if it can be admitted.
+    /// </summary>
+    /// <param name="attempt">The delivery to admit.</param>
+    /// <returns>A task that completes when the delivery has run, was rejected, or was skipped.</returns>
+    public Task ScheduleBarrier(DeliveryAttempt attempt)
     {
         lock (_lock)
         {
+            if (RejectionAtAdmission(attempt) is { } rejection)
+            {
+                return StartDetached(() => Reject(attempt, rejection));
+            }
+
             var drain = Task.WhenAll(_tails.Values.Append(_barrier).ToArray());
-            var task = StartDetached(() => Run(drain, work, useSlot: false));
+            var task = StartDetached(() => Run(drain, attempt, useSlot: false));
             _barrier = task;
             _tails.Clear();
             return task;
@@ -160,27 +198,72 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
         return started;
     }
 
-    async Task Run(Task previous, Func<Task> work, bool useSlot)
+    DeliveryRejection? RejectionAtAdmission(DeliveryAttempt attempt)
     {
-        await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (attempt.Reject is null)
+        {
+            return null;
+        }
+
+        if (_pending >= _maxPendingDeliveries)
+        {
+            return DeliveryRejection.QueueFull;
+        }
+
+        if (IsStale(attempt))
+        {
+            return DeliveryRejection.Stale;
+        }
+
+        _pending++;
+        return null;
+    }
+
+    bool IsStale(DeliveryAttempt attempt) =>
+        attempt.Reject is not null && attempt.StaleAt is { } staleAt && staleAt <= _timeProvider.GetUtcNow();
+
+    async Task Reject(DeliveryAttempt attempt, DeliveryRejection rejection)
+    {
         if (_stopped)
         {
             return;
         }
 
-        if (useSlot)
-        {
-            await _slots.WaitAsync();
-        }
-
         try
         {
+            await attempt.Reject!(rejection);
+        }
+        catch
+        {
+            _stopped = true;
+            throw;
+        }
+    }
+
+    async Task Run(Task previous, DeliveryAttempt attempt, bool useSlot)
+    {
+        var hasSlot = false;
+        try
+        {
+            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (_stopped)
             {
                 return;
             }
 
-            await work();
+            if (IsStale(attempt))
+            {
+                await Reject(attempt, DeliveryRejection.Stale);
+                return;
+            }
+
+            if (useSlot)
+            {
+                await _slots.WaitAsync();
+                hasSlot = true;
+            }
+
+            await RunOrReject(attempt);
         }
         catch
         {
@@ -189,11 +272,34 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
         }
         finally
         {
-            if (useSlot)
+            if (hasSlot)
             {
                 ReleaseSlot();
             }
+
+            ReleasePending(attempt);
         }
+    }
+
+    void ReleasePending(DeliveryAttempt attempt)
+    {
+        if (attempt.Reject is not null)
+        {
+            lock (_lock)
+            {
+                _pending--;
+            }
+        }
+    }
+
+    Task RunOrReject(DeliveryAttempt attempt)
+    {
+        if (_stopped)
+        {
+            return Task.CompletedTask;
+        }
+
+        return IsStale(attempt) ? attempt.Reject!(DeliveryRejection.Stale) : attempt.Work();
     }
 
     void ReleaseSlot()

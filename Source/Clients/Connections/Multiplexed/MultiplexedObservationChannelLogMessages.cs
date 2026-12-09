@@ -22,4 +22,10 @@ internal static partial class MultiplexedObservationChannelLogMessages
 
     [LoggerMessage(LogLevel.Debug, "Multiplexed observation connection ended with {Streams} streams still open")]
     internal static partial void ConnectionEnded(this ILogger<MultiplexedObservationChannel> logger, int streams, Exception? error);
+
+    [LoggerMessage(LogLevel.Warning, "Multiplexed observation stream {StreamId} exceeded its pending delivery limit")]
+    internal static partial void StreamOverflowed(this ILogger<MultiplexedObservationChannel> logger, ulong streamId);
+
+    [LoggerMessage(LogLevel.Warning, "Multiplexed observation connection exceeded its pending write limit with {Count} messages queued")]
+    internal static partial void OutboundOverflowed(this ILogger<MultiplexedObservationChannel> logger, int count);
 }

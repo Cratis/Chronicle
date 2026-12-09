@@ -19,6 +19,10 @@ public class a_channel_over_a_scripted_kernel : Specification
     protected List<MultiplexedClientMessage> _writes;
     readonly Lock _writesLock = new();
 
+    protected virtual bool ReadWrites => true;
+    protected virtual int MaxPendingWrites => 16_384;
+    protected virtual int MaxPendingDeliveriesPerStream => 1024;
+
     void Establish()
     {
         _calls = [];
@@ -29,17 +33,28 @@ public class a_channel_over_a_scripted_kernel : Specification
             var messages = call.Arg<IObservable<MultiplexedClientMessage>>();
             var server = new Subject<MultiplexedServerMessage>();
             _calls.Add(server);
-            messages.Subscribe(write =>
+            if (ReadWrites)
             {
-                lock (_writesLock)
+                messages.Subscribe(write =>
                 {
-                    _writes.Add(write);
-                }
-            });
+                    lock (_writesLock)
+                    {
+                        _writes.Add(write);
+                    }
+                    OnWrite(write);
+                });
+            }
             return server;
         });
-        _channel = new(_kernel, NullLogger<MultiplexedObservationChannel>.Instance) { CoalesceDelay = TimeSpan.Zero };
+        _channel = new(_kernel, NullLogger<MultiplexedObservationChannel>.Instance)
+        {
+            CoalesceDelay = TimeSpan.Zero,
+            MaxPendingWrites = MaxPendingWrites,
+            MaxPendingDeliveriesPerStream = MaxPendingDeliveriesPerStream
+        };
     }
+
+    protected virtual void OnWrite(MultiplexedClientMessage write) { }
 
     protected static ReactorMessage Register(string id) => new(new(new RegisterReactor { Reactor = new Contracts.Observation.Reactors.ReactorDefinition { ReactorId = id } }));
 

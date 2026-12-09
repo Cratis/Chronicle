@@ -11,13 +11,37 @@ public class a_scheduler : Specification
     protected readonly ConcurrentQueue<string> _log = new();
     protected readonly ConcurrentDictionary<string, TaskCompletionSource> _started = new();
     protected readonly ConcurrentDictionary<string, TaskCompletionSource> _gates = new();
+    readonly ManualClock _clock = new();
+    readonly ConcurrentQueue<(string Name, DeliveryRejection Reason)> _rejections = new();
     PartitionedDeliveryScheduler _scheduler;
     protected int _maxRunning;
     int _running;
 
     protected virtual int MaxConcurrentPartitions => 2;
 
-    void Establish() => _scheduler = new(MaxConcurrentPartitions);
+    protected virtual int MaxPendingDeliveries => 1000;
+
+    protected DateTimeOffset Now => _clock.GetUtcNow();
+
+    void Establish() => _scheduler = new(MaxConcurrentPartitions, MaxPendingDeliveries, _clock);
+
+    protected void Advance(TimeSpan elapsed) => _clock.Advance(elapsed);
+
+    private protected IEnumerable<DeliveryRejection> RejectedWith(string name) => _rejections.Where(_ => _.Name == name).Select(_ => _.Reason);
+
+    protected Task ScheduleRejectable(string partition, string name, DateTimeOffset? staleAt = null)
+    {
+        return _scheduler.Schedule(partition, new DeliveryAttempt(() => Work(name), Reject, staleAt));
+
+        Task Reject(DeliveryRejection reason)
+        {
+            _rejections.Enqueue((name, reason));
+            return Task.CompletedTask;
+        }
+    }
+
+    protected Task ScheduleUnrejectable(string partition, string name, DateTimeOffset staleAt) =>
+        _scheduler.Schedule(partition, new DeliveryAttempt(() => Work(name), null, staleAt));
 
     protected Task Schedule(string partition, string name) => _scheduler.Schedule(partition, () => Work(name));
 
@@ -27,7 +51,7 @@ public class a_scheduler : Specification
 
     protected Task Drain() => _scheduler.Drain();
 
-    protected Task Started(string name) => StartedFor(name).Task.WaitAsync(_deadline);
+    protected Task Started(string name) => StartedFor(name).Task.WaitAsync(_deadline, TimeProvider.System);
 
     protected void Release(string name) => GateFor(name).TrySetResult();
 
@@ -69,6 +93,15 @@ public class a_scheduler : Specification
 
             current = observed;
         }
+    }
+
+    sealed class ManualClock : TimeProvider
+    {
+        long _ticks;
+
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(Interlocked.Read(ref _ticks));
+
+        public void Advance(TimeSpan elapsed) => Interlocked.Add(ref _ticks, elapsed.Ticks);
     }
 
     public class WorkFailed(string name) : Exception($"Work '{name}' failed");

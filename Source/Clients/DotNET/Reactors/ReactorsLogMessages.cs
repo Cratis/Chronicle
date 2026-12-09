@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Observation;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Reactors;
@@ -68,4 +69,7 @@ internal static partial class ReactorsLogMessages
 
     [LoggerMessage(LogLevel.Error, "Reactor {ObserverId} was refused store entitlement for event store {EventStore}. Observation will retry with backoff.")]
     internal static partial void ReactorStoreAccessRefused(this ILogger<Reactors> logger, string observerId, string eventStore);
+
+    [LoggerMessage(1, LogLevel.Warning, "Reactor {ObserverId} rejected delivery for partition {Partition}: {Rejection}")]
+    internal static partial void DeliveryRejected(this ILogger<Reactors> logger, ReactorId observerId, string partition, DeliveryRejection rejection);
 }
