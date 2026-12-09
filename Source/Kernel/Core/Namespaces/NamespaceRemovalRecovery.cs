@@ -91,16 +91,18 @@ public sealed class NamespaceRemovalRecovery(
             current = issued;
             var outcome = await ExecuteStage(current);
             if (outcome is null) return;
-            var completed = outcome switch
-            {
-                NamespaceRemovalStageOutcome.Waiting => await Write(current, current.DeferStage(WaitingCode(current.Stage))),
-                NamespaceRemovalStageOutcome.RequiresDeactivation => await Write(current, current.ReturnToStage(NamespaceRemovalStage.Deactivate, "NamespaceDataRemainsAfterDrop")),
-                _ => await Write(current, current.CompleteStage(clock.GetUtcNow()))
-            };
+            var completed = await Write(current, AfterStage(current, outcome.Value));
             if (completed is null || outcome == NamespaceRemovalStageOutcome.Waiting) return;
             current = completed;
         }
     }
+
+    NamespaceLifecycle AfterStage(NamespaceLifecycle current, NamespaceRemovalStageOutcome outcome) => outcome switch
+    {
+        NamespaceRemovalStageOutcome.Waiting => current.DeferStage(WaitingCode(current.Stage)),
+        NamespaceRemovalStageOutcome.RequiresDeactivation => current.ReturnToStage(NamespaceRemovalStage.Deactivate, "NamespaceDataRemainsAfterDrop"),
+        _ => current.CompleteStage(clock.GetUtcNow())
+    };
 
     async Task<NamespaceLifecycle?> PrepareStage(NamespaceLifecycle current)
     {

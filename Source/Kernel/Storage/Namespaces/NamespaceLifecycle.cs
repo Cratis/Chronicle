@@ -180,7 +180,7 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
     /// <exception cref="InvalidOperationException">The checkpoint may not be reissued, or there is no open attempt.</exception>
     public NamespaceLifecycle DeferStage(string code)
     {
-        if (Status != NamespaceLifecycleStatus.Closing || !AttemptInProgress || !NamespaceRemovalStages.IsReissuable(Stage))
+        if (!IsOpenAttemptAt(Stage))
         {
             throw new InvalidOperationException("Only an open attempt at a reissuable checkpoint may wait.");
         }
@@ -192,7 +192,7 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
     /// <exception cref="InvalidOperationException">The checkpoint may not be reissued, or there is no open attempt.</exception>
     public NamespaceLifecycle ReissueStage()
     {
-        if (Status != NamespaceLifecycleStatus.Closing || !AttemptInProgress || !NamespaceRemovalStages.IsReissuable(Stage))
+        if (!IsOpenAttemptAt(Stage))
         {
             throw new InvalidOperationException("Only an open attempt at a reissuable checkpoint may be reissued.");
         }
@@ -206,7 +206,7 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
     /// <exception cref="InvalidOperationException">There is no open attempt, or the checkpoint may not be reissued.</exception>
     public NamespaceLifecycle ReturnToStage(NamespaceRemovalStage stage, string code)
     {
-        if (Status != NamespaceLifecycleStatus.Closing || !AttemptInProgress || !NamespaceRemovalStages.IsReissuable(stage))
+        if (!IsOpenAttemptAt(stage))
         {
             throw new InvalidOperationException("Only an open attempt may return to a reissuable checkpoint.");
         }
@@ -261,4 +261,7 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
         Status = NamespaceLifecycleStatus.RecoveryRequired,
         LastFailure = code
     };
+
+    bool IsOpenAttemptAt(NamespaceRemovalStage stage) =>
+        Status == NamespaceLifecycleStatus.Closing && AttemptInProgress && NamespaceRemovalStages.IsReissuable(stage);
 }
