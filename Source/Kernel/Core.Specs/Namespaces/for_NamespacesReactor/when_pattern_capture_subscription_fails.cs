@@ -28,7 +28,7 @@ public class when_pattern_capture_subscription_fails : Seeding.for_EventSeeding.
             new Dictionary<EventSourceId, IEnumerable<SeededEventEntry>> { [entry.EventSourceId] = [entry] }));
         _grainFactory.GetGrain<IResultAwareEventSeeding>(EventSeedingKey.ForGlobal(_key.EventStore).ToString(), default).Returns(global);
         _grainFactory.GetGrain<IResultAwareEventSeeding>(EventSeedingKey.ForNamespace(_key.EventStore, _key.Namespace).ToString(), default).Returns(_grain);
-        _reactor = new NamespacesReactor(_grainFactory, capture, NullLogger<NamespacesReactor>.Instance);
+        _reactor = new NamespacesReactor(_grainFactory, capture, AdmittedNamespaces.All(), NullLogger<NamespacesReactor>.Instance);
     }
 
     async Task Because() => _error = await Catch.Exception(() => _reactor.Added(new NamespaceAdded(_key.EventStore, _key.Namespace), null!));

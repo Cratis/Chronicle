@@ -22,7 +22,7 @@ public class when_a_namespace_is_added_after_replacement : given.an_owned_global
         _futureGrain = Substitute.For<IResultAwareEventSeeding>();
         _futureGrain.SeedWithResult(Arg.Any<IEnumerable<SeedingEntry>>()).Returns(Task.FromResult(SeedingResult.Complete));
         _grainFactory.GetGrain<IResultAwareEventSeeding>(EventSeedingKey.ForNamespace("TestEventStore", "future").ToString()).Returns(_futureGrain);
-        _reactor = new(_grainFactory, Substitute.For<IPatternCapture>(), NullLogger<NamespacesReactor>.Instance);
+        _reactor = new(_grainFactory, Substitute.For<IPatternCapture>(), AdmittedNamespaces.All(), NullLogger<NamespacesReactor>.Instance);
     }
 
     Task Because() => _reactor.Added(new NamespaceAdded("TestEventStore", "future"), null!);
