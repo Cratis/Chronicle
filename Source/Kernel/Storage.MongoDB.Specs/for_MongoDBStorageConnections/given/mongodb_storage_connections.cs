@@ -30,6 +30,7 @@ public class mongodb_storage_connections : Specification
         _client.GetDatabase(Arg.Any<string>(), Arg.Any<MongoDatabaseSettings>()).Returns(call =>
         {
             var database = Substitute.For<IMongoDatabase>();
+            database.Client.Returns(_client);
             database.DatabaseNamespace.Returns(new DatabaseNamespace(call.Arg<string>()));
             return database;
         });

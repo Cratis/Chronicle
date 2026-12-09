@@ -103,6 +103,7 @@
 1 Source/Kernel/Core.Specs/Observation/for_ObserverSubscriberExtensions/when_calling_an_unpartitioned_subscriber/and_two_partitions_deliver_at_once.cs  # knob: a subscriber that is slow on purpose, so overlapping deliveries would be observed
 1 Source/Kernel/Core.Specs/Observation/for_UnpartitionedGates/when_two_callers_share_a_gate.cs  # interleave: lets the second caller queue behind the first before the lease is released
 1 Source/Kernel/Core.Specs/Projections/for_ProjectionsManager/when_registering_shared/and_every_caller_leaves_before_the_registration_gets_its_turn.cs  # deadline: the timeout arm of a Task.WhenAny
+1 Source/Kernel/Core.Specs/ReadModels/for_SinkProvenanceCache/when_delivery_binds_during_route_retirement.cs  # lets the retirement thread reach its blocked state on the entry lock held by the delivery before the callback re-enters Bind; there is no signal for lock contention
 1 Source/Kernel/Core.Specs/Registrations/for_RegistrationInbox/given/an_inbox.cs  # readiness: bounded poll for a condition in one wait helper
 1 Source/Kernel/Core.Specs/Registrations/for_RegistrationInbox/when_the_projections_manager_is_saturated.cs  # deadline: the timeout arm of a Task.WhenAny
 2 Source/Kernel/Core.Specs/Registrations/for_RegistrationQueue/when_every_caller_of_a_running_registration_leaves.cs  # knob: work parked until cancellation (infinite delay), and a bounded poll for the queue to drain

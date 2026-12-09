@@ -74,8 +74,9 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
 
     readonly IMongoDatabase _database;
     readonly IMongoDBStorageConnections? _connections;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "The client manager owns the client; this wrapper only releases its database handle.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "The client wrapper shares the database release state and does not own the client.")]
     readonly IMongoClient _client;
+    readonly MongoDatabaseRelease? _standaloneClientRelease;
     readonly string _requestedDatabaseName;
     readonly ConcurrentDictionary<EventSequenceId, bool> _indexedEventSequences = [];
     int _disposed;
@@ -103,7 +104,15 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         {
             _connections = connections;
             _database = connections.GetDatabase(StorageConnectionKind.Namespace, databaseName, eventStore.Value, @namespace.Value);
-            _client = _database.GetNativeClient();
+            if (_database is ReleasableMongoDatabase)
+            {
+                _client = _database.Client;
+            }
+            else
+            {
+                _standaloneClientRelease = new(databaseName);
+                _client = new ReleasableMongoClient(_database.Client, _standaloneClientRelease);
+            }
             return;
         }
 
@@ -115,8 +124,10 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
 
         // TODO: Performance optimization - separate reads from writes in a clustered setup. Read from secondary.
         // settings.ReadPreference = ReadPreference.SecondaryPreferred;
-        _client = clientManager.GetClientFor(settings);
-        _database = _client.GetDatabaseByExistingCasing(databaseName);
+        var client = clientManager.GetClientFor(settings);
+        _database = client.GetDatabaseByExistingCasing(databaseName);
+        _standaloneClientRelease = new(databaseName);
+        _client = new ReleasableMongoClient(client, _standaloneClientRelease);
     }
 
     /// <inheritdoc/>
@@ -233,6 +244,8 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
+            _standaloneClientRelease?.Release();
+            _standaloneClientRelease?.Dispose();
             _connections?.Release(_database);
             GC.SuppressFinalize(this);
         }

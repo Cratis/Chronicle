@@ -1,0 +1,178 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using MongoDB.Bson;
+using MongoDB.Driver;
+using MongoDB.Driver.Core.Clusters;
+
+namespace Cratis.Chronicle.Storage.MongoDB;
+
+/// <summary>
+/// Provides access to a MongoDB client while its originating database handle remains valid.
+/// </summary>
+/// <param name="inner">The native client.</param>
+/// <param name="release">The release state of the originating database handle.</param>
+/// <param name="ownsClient">Whether the native client was created by a With operation rather than shared by the provider.</param>
+internal sealed class ReleasableMongoClient(IMongoClient inner, MongoDatabaseRelease release, bool ownsClient = false) : IMongoClient
+{
+    /// <inheritdoc/>
+    public ICluster Cluster => new ReleasableMongoCluster(Guarded().Cluster, release);
+
+    /// <inheritdoc/>
+    public MongoClientSettings Settings => inner.Settings;
+
+    /// <inheritdoc/>
+    public ClientBulkWriteResult BulkWrite(IReadOnlyList<BulkWriteModel> models, ClientBulkWriteOptions? options = null, CancellationToken cancellationToken = default) =>
+        Guarded().BulkWrite(models, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public ClientBulkWriteResult BulkWrite(IClientSessionHandle session, IReadOnlyList<BulkWriteModel> models, ClientBulkWriteOptions? options = null, CancellationToken cancellationToken = default) =>
+        Guarded().BulkWrite(session, models, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<ClientBulkWriteResult> BulkWriteAsync(IReadOnlyList<BulkWriteModel> models, ClientBulkWriteOptions? options = null, CancellationToken cancellationToken = default) =>
+        Guarded().BulkWriteAsync(models, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<ClientBulkWriteResult> BulkWriteAsync(IClientSessionHandle session, IReadOnlyList<BulkWriteModel> models, ClientBulkWriteOptions? options = null, CancellationToken cancellationToken = default) =>
+        Guarded().BulkWriteAsync(session, models, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public void DropDatabase(string name, CancellationToken cancellationToken = default) =>
+        Guarded().DropDatabase(name, cancellationToken);
+
+    /// <inheritdoc/>
+    public void DropDatabase(IClientSessionHandle session, string name, CancellationToken cancellationToken = default) =>
+        Guarded().DropDatabase(session, name, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task DropDatabaseAsync(string name, CancellationToken cancellationToken = default) =>
+        Guarded().DropDatabaseAsync(name, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task DropDatabaseAsync(IClientSessionHandle session, string name, CancellationToken cancellationToken = default) =>
+        Guarded().DropDatabaseAsync(session, name, cancellationToken);
+
+    /// <inheritdoc/>
+    public IMongoDatabase GetDatabase(string name, MongoDatabaseSettings? settings = null) =>
+        new ReleasableMongoDatabase(Guarded().GetDatabase(name, settings), release);
+
+    /// <inheritdoc/>
+    public IAsyncCursor<string> ListDatabaseNames(CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabaseNames(cancellationToken);
+
+    /// <inheritdoc/>
+    public IAsyncCursor<string> ListDatabaseNames(ListDatabaseNamesOptions options, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabaseNames(options, cancellationToken);
+
+    /// <inheritdoc/>
+    public IAsyncCursor<string> ListDatabaseNames(IClientSessionHandle session, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabaseNames(session, cancellationToken);
+
+    /// <inheritdoc/>
+    public IAsyncCursor<string> ListDatabaseNames(IClientSessionHandle session, ListDatabaseNamesOptions options, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabaseNames(session, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IAsyncCursor<string>> ListDatabaseNamesAsync(CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabaseNamesAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IAsyncCursor<string>> ListDatabaseNamesAsync(ListDatabaseNamesOptions options, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabaseNamesAsync(options, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IAsyncCursor<string>> ListDatabaseNamesAsync(IClientSessionHandle session, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabaseNamesAsync(session, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IAsyncCursor<string>> ListDatabaseNamesAsync(IClientSessionHandle session, ListDatabaseNamesOptions options, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabaseNamesAsync(session, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public IAsyncCursor<BsonDocument> ListDatabases(CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabases(cancellationToken);
+
+    /// <inheritdoc/>
+    public IAsyncCursor<BsonDocument> ListDatabases(ListDatabasesOptions options, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabases(options, cancellationToken);
+
+    /// <inheritdoc/>
+    public IAsyncCursor<BsonDocument> ListDatabases(IClientSessionHandle session, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabases(session, cancellationToken);
+
+    /// <inheritdoc/>
+    public IAsyncCursor<BsonDocument> ListDatabases(IClientSessionHandle session, ListDatabasesOptions options, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabases(session, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IAsyncCursor<BsonDocument>> ListDatabasesAsync(CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabasesAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IAsyncCursor<BsonDocument>> ListDatabasesAsync(ListDatabasesOptions options, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabasesAsync(options, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IAsyncCursor<BsonDocument>> ListDatabasesAsync(IClientSessionHandle session, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabasesAsync(session, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IAsyncCursor<BsonDocument>> ListDatabasesAsync(IClientSessionHandle session, ListDatabasesOptions options, CancellationToken cancellationToken = default) =>
+        Guarded().ListDatabasesAsync(session, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public IClientSessionHandle StartSession(ClientSessionOptions? options = null, CancellationToken cancellationToken = default) =>
+        new ReleasableMongoSession(Guarded().StartSession(options, cancellationToken), this, release);
+
+    /// <inheritdoc/>
+    public Task<IClientSessionHandle> StartSessionAsync(ClientSessionOptions? options = null, CancellationToken cancellationToken = default) =>
+        WrapSession(Guarded().StartSessionAsync(options, cancellationToken));
+
+    /// <inheritdoc/>
+    public IChangeStreamCursor<TResult> Watch<TResult>(PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>
+        Guarded().Watch(pipeline, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public IChangeStreamCursor<TResult> Watch<TResult>(IClientSessionHandle session, PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>
+        Guarded().Watch(session, pipeline, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IChangeStreamCursor<TResult>> WatchAsync<TResult>(PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>
+        Guarded().WatchAsync(pipeline, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IChangeStreamCursor<TResult>> WatchAsync<TResult>(IClientSessionHandle session, PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>
+        Guarded().WatchAsync(session, pipeline, options, cancellationToken);
+
+    /// <inheritdoc/>
+    public IMongoClient WithReadConcern(ReadConcern readConcern) =>
+        new ReleasableMongoClient(Guarded().WithReadConcern(readConcern), release, ownsClient: true);
+
+    /// <inheritdoc/>
+    public IMongoClient WithReadPreference(ReadPreference readPreference) =>
+        new ReleasableMongoClient(Guarded().WithReadPreference(readPreference), release, ownsClient: true);
+
+    /// <inheritdoc/>
+    public IMongoClient WithWriteConcern(WriteConcern writeConcern) =>
+        new ReleasableMongoClient(Guarded().WithWriteConcern(writeConcern), release, ownsClient: true);
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        // The connection manager owns shared clients; only dispose driver clones created for this wrapper.
+        if (ownsClient)
+        {
+            inner.Dispose();
+        }
+    }
+
+    async Task<IClientSessionHandle> WrapSession(Task<IClientSessionHandle> session) =>
+        new ReleasableMongoSession(await session.ConfigureAwait(false), this, release);
+
+    IMongoClient Guarded()
+    {
+        release.ThrowIfReleased();
+        return inner;
+    }
+}

@@ -9,7 +9,7 @@ public sealed partial class SinkProvenanceCache
     {
         const int MaximumRefreshAttempts = 3;
 
-        readonly HashSet<ISinkProvenanceStorage> _stores = new(ReferenceEqualityComparer.Instance);
+        readonly Dictionary<object, Handle> _stores = new(ReferenceEqualityComparer.Instance);
         long _revision;
 
         /// <summary>
@@ -28,32 +28,52 @@ public sealed partial class SinkProvenanceCache
         /// <param name="store">The route's durable metadata access.</param>
         /// <param name="state">The observed state.</param>
         /// <param name="started">The monotonic start of the observation.</param>
-        internal void Register(ISinkProvenanceStorage store, SinkProvenanceState state, long started)
+        internal void Register(Handle store, SinkProvenanceState state, long started)
         {
+            bool retired;
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_stores.Add(store)) ApplyRouteObservation(state, started);
-                else if (state.Restricted) LatchRestriction();
+                retired = store.IsRetired;
+                if (state.Restricted) LatchRestriction();
+                if (!retired && _stores.TryAdd(store.StoreKey, store)) ApplyRouteObservation(state, started);
             }
             if (state.Restricted) PublishRevocation();
+            ObjectDisposedException.ThrowIf(retired, store);
+        }
+
+        /// <summary>
+        /// Removes a retired route without forgetting observations of the physical database.
+        /// </summary>
+        /// <param name="store">The retired route's durable metadata access.</param>
+        internal void Unregister(Handle store)
+        {
+            lock (_gate)
+            {
+                if (!_stores.Remove(store.StoreKey)) return;
+                _revision++;
+                InvalidateLocked();
+            }
         }
 
         /// <summary>
         /// Applies a validated completion observation from an individual route.
         /// </summary>
+        /// <param name="store">The route that performed the write.</param>
         /// <param name="state">The committed state.</param>
         /// <param name="started">The monotonic start of the operation.</param>
         /// <exception cref="InvalidOperationException">The observation changed database identity or lost completion.</exception>
-        internal void ObserveCompletion(SinkProvenanceState state, long started)
+        internal void ObserveCompletion(Handle store, SinkProvenanceState state, long started)
         {
+            var restricted = state.DatabaseId == _databaseId && state.Restricted;
             bool accepted;
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                accepted = ApplyRouteObservation(state, started);
+                accepted = !store.IsRetired && _stores.ContainsKey(store.StoreKey) && ApplyRouteObservation(state, started);
+                if (!accepted && restricted) LatchRestriction();
             }
-            if (state.DatabaseId == _databaseId && state.Restricted) PublishRevocation();
+            if (restricted) PublishRevocation();
             if (!accepted) throw SinkProvenanceLease.UnavailableError();
         }
 
@@ -79,8 +99,15 @@ public sealed partial class SinkProvenanceCache
             for (var attempt = 0; attempt < MaximumRefreshAttempts; attempt++)
             {
                 var snapshot = SnapshotRoutes(owner._time);
-                var state = await ReadRoutes(snapshot).ConfigureAwait(false);
-                if (PublishRefresh(snapshot, state)) return;
+                try
+                {
+                    var state = await ReadRoutes(snapshot).ConfigureAwait(false);
+                    if (PublishRefresh(snapshot, state)) return;
+                }
+                catch (ObjectDisposedException) when (RoutesChanged(snapshot))
+                {
+                    // A released route may have been read by this pass before it was retired.
+                }
             }
 
             throw SinkProvenanceLease.UnavailableError();
@@ -91,7 +118,7 @@ public sealed partial class SinkProvenanceCache
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                return new([.. _stores], _revision, clock.GetTimestamp(), _state.InventoryVersion);
+                return new([.. _stores.Values.Where(_ => !_.IsRetired)], _revision, clock.GetTimestamp(), _state.InventoryVersion);
             }
         }
 
@@ -127,9 +154,10 @@ public sealed partial class SinkProvenanceCache
             return observation ?? throw SinkProvenanceLease.UnavailableError();
         }
 
-        async Task<SinkProvenanceState> ReadRoute(ISinkProvenanceStorage store)
+        async Task<SinkProvenanceState> ReadRoute(Handle store)
         {
-            var state = (await store.ReadState().ConfigureAwait(false)).Validate();
+            store.ThrowIfRetired();
+            var state = (await store.Raw.ReadState().ConfigureAwait(false)).Validate();
             if (state.DatabaseId != _databaseId) throw SinkProvenanceLease.UnavailableError();
             if (state.Restricted) Deny();
             return state;
@@ -139,7 +167,7 @@ public sealed partial class SinkProvenanceCache
         {
             lock (_gate)
             {
-                if (!IsCurrent(snapshot.Revision)) return false;
+                if (RoutesChangedLocked(snapshot)) return false;
                 PublishState(state, snapshot.Started);
                 return true;
             }
@@ -150,7 +178,12 @@ public sealed partial class SinkProvenanceCache
             lock (_gate) InvalidateLocked();
         }
 
-        bool IsCurrent(long revision) => !_disposed && _revision == revision;
+        bool RoutesChanged(RefreshSnapshot snapshot)
+        {
+            lock (_gate) return RoutesChangedLocked(snapshot);
+        }
+
+        bool RoutesChangedLocked(RefreshSnapshot snapshot) => _disposed || _revision != snapshot.Revision || snapshot.Stores.Any(_ => _.IsRetired);
 
         void PublishState(SinkProvenanceState state, long started)
         {
@@ -173,6 +206,6 @@ public sealed partial class SinkProvenanceCache
             Pulse();
         }
 
-        sealed record RefreshSnapshot(ISinkProvenanceStorage[] Stores, long Revision, long Started, int InventoryVersion);
+        sealed record RefreshSnapshot(Handle[] Stores, long Revision, long Started, int InventoryVersion);
     }
 }

@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_SinkFactory;
 
@@ -23,15 +24,30 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
     readonly string _prefix = $"sinkrebind_{Guid.NewGuid().ToString("N")[..8]}_";
     readonly ManualClock _clock = new();
     MongoClient _client;
+    int _provenanceReads;
+    int _removedRouteReads;
     ServiceProvider _services;
     SinkFactory _factory;
     IEventStoreDatabase _store;
+    ISinkProvenanceStorage _oldRoute;
+    SinkProvenanceLease _oldLease;
+    Exception? _oldRouteError;
     Exception? _newSinkError;
     ReadModelDefinition _readModel;
 
     async Task Establish()
     {
-        _client = new MongoClient(fixture.ConnectionString);
+        var readModels = DatabaseNames.ForReadModels("store", "reused", _prefix);
+        var settings = MongoClientSettings.FromConnectionString(fixture.ConnectionString);
+        settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(command =>
+        {
+            if (command.DatabaseNamespace.DatabaseName == readModels &&
+                command.CommandName == "find" && command.Command["find"] == SinkProvenanceNames.Metadata)
+            {
+                Interlocked.Increment(ref _provenanceReads);
+            }
+        });
+        _client = new MongoClient(settings);
         var clients = Substitute.For<IMongoDBClientManager>();
         clients.Acquire(Arg.Any<MongoClientSettings>()).Returns(_client);
         var options = Options.Create(new MongoDBOptions { Server = fixture.ConnectionString, Database = "chronicle" });
@@ -50,8 +66,9 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
         _store = database.GetEventStoreDatabase("store");
         var @namespace = _store.GetNamespaceDatabase("reused");
         await @namespace.GetCollection<BsonDocument>("events").InsertOneAsync(new BsonDocument("_id", 1));
-        var oldRoute = _factory.GetProvenance("store", "reused", SinkName.Default);
-        await oldRoute.CompleteInventory(false);
+        _oldRoute = _factory.GetProvenance("store", "reused", SinkName.Default);
+        await _oldRoute.CompleteInventory(false);
+        _oldLease = await _oldRoute.GetLease();
         _readModel = new(
             "orders",
             "orders",
@@ -69,6 +86,16 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
     {
         await _store.GetNamespaceDatabase("reused").Drop();
         _store.ForgetNamespace("reused");
+        _oldRouteError = await Catch.Exception(_oldRoute.GetLease);
+
+        var readsBeforePoll = Volatile.Read(ref _provenanceReads);
+        _clock.ExpireObservation();
+        _clock.Poll();
+
+        // Join any refresh started by the poll before checking which commands reached MongoDB.
+        await Catch.Exception(_oldLease.Ensure);
+        _removedRouteReads = Volatile.Read(ref _provenanceReads) - readsBeforePoll;
+
         _store.GetNamespaceDatabase("reused");
         var sink = _factory.CreateFor("store", "reused", _readModel);
 
@@ -77,6 +104,8 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
         _newSinkError = await Catch.Exception(sink.EnsureProvenance);
     }
 
+    [Fact] void should_retire_the_old_route() => _oldRouteError.ShouldBeOfExactType<ObjectDisposedException>();
+    [Fact] void should_not_reopen_the_removed_namespace_when_polling() => _removedRouteReads.ShouldEqual(0);
     [Fact] void should_admit_a_new_sink_after_refresh() => _newSinkError.ShouldBeNull();
 
     async Task Destroy()
@@ -92,9 +121,19 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
 
     sealed class ManualClock : TimeProvider
     {
+        readonly ITimer _timer = Substitute.For<ITimer>();
+        TimerCallback? _poll;
         long _offset;
 
         public override long GetTimestamp() => base.GetTimestamp() + Interlocked.Read(ref _offset);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _poll = callback;
+            return _timer;
+        }
+
+        internal void Poll() => _poll!(null);
 
         internal void ExpireObservation() => Interlocked.Add(ref _offset, 3 * TimestampFrequency);
     }
