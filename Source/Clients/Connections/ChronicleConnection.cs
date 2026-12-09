@@ -33,6 +33,7 @@ using Grpc.Core;
 using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
 using Microsoft.Extensions.Logging;
+using ProtoBuf.Grpc;
 using ProtoBuf.Grpc.Client;
 
 namespace Cratis.Chronicle.Connections;
@@ -82,6 +83,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     bool _servicesMatchCurrentChannel;
     bool _stopping;
     TaskCompletionSource? _connectTcs;
+    Task? _keepAliveAnswer;
     KeepAliveEnd _keepAliveEnd;
     ChronicleServerAddress? _establishedKeepAliveAddress;
     ChronicleServerAddress? _lastDroppedAddress;
@@ -320,10 +322,38 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     public bool MultiplexObservation { get; init; } = true;
 
     /// <summary>
+    /// Gets the default deadline for unary calls that do not supply one. Known long-running calls are exempt.
+    /// Use <see cref="Timeout.InfiniteTimeSpan"/> to disable the default.
+    /// </summary>
+    public TimeSpan DefaultCallDeadline
+    {
+        get;
+        init
+        {
+            CallDeadlineInterceptor.EnsureValid(value);
+            field = value;
+        }
+    } = CallDeadlineInterceptor.DefaultDeadline;
+
+    /// <summary>
     /// Gets the longest a connect attempt waits for one server to complete its handshake while another server is
     /// still untried. The last untried server gets whatever remains of the connect timeout.
     /// </summary>
     internal TimeSpan EndpointHandshakeTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Gets how long a keep-alive answer can run before the call is canceled.
+    /// </summary>
+    /// <remarks>
+    /// Shorter than the kernel's default staleness lapse (stale threshold minus the keep-alive interval, 4 seconds), so a
+    /// stalled answer is given up in time for the next keep-alive's answer to keep the session alive.
+    /// </remarks>
+    internal TimeSpan KeepAliveAnswerTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Gets the scheduler for dispatching keep-alive answers off the receive thread.
+    /// </summary>
+    internal Func<Func<Task>, Task> RunKeepAliveAnswer { get; init; } = Task.Run;
 
     /// <summary>
     /// Gets the longest a connect attempt holds the connect lock while the connected handlers run. Registration of the
@@ -1062,7 +1092,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         var clientFactory = new InProcessAwareGrpcClientProxiesClientFactory();
         var callInvoker = channel
             .Intercept(new AuthenticationClientInterceptor(_tokenProvider, _loggerFactory.CreateLogger<AuthenticationClientInterceptor>(), TimeSpan.FromSeconds(_connectTimeout)))
-            .Intercept(new CorrelationIdClientInterceptor(_correlationIdAccessor));
+            .Intercept(new CorrelationIdClientInterceptor(_correlationIdAccessor))
+            .Intercept(new CallDeadlineInterceptor(DefaultCallDeadline, TimeProvider.System));
 
         // Perform compatibility check before establishing connection
         if (!_skipCompatibilityCheck)
@@ -1213,6 +1244,9 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
 
             _connectTcs = handshake;
+
+            // A replaced attempt's outstanding answer must not hold back this attempt's answers.
+            _keepAliveAnswer = null;
             _watchDog.NotifyKeepAlive();
         }
 
@@ -1578,9 +1612,16 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             ReportKernelStatus(keepAlive.Status);
         }
 
-        // Always answer, also with a debugger attached: the kernel drops a connection whose keep-alives go unanswered.
-        // Never on this thread: it delivers the keep-alives, and a queued answer would delay the next delivery.
-        _ = Task.Run(() => AnswerKeepAlive(handshake, service, keepAlive));
+        lock (_attemptGate)
+        {
+            if (!ReferenceEquals(_connectTcs, handshake) || _keepAliveAnswer is { IsCompleted: false })
+            {
+                return;
+            }
+
+            // Answer off the receive thread, and skip (rather than queue) if this attempt already has a pending answer.
+            _keepAliveAnswer = RunKeepAliveAnswer(() => AnswerKeepAlive(handshake, service, keepAlive));
+        }
     }
 
     async Task AnswerKeepAlive(TaskCompletionSource handshake, IConnectionService service, ConnectionKeepAlive keepAlive)
@@ -1595,8 +1636,12 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
         try
         {
-            // The authentication interceptor bounds both token acquisition and any token refresh for this call.
-            await service.ConnectionKeepAlive(keepAlive).ConfigureAwait(false);
+            // Bound the whole answer, including token acquisition and any refresh in the authentication interceptor.
+            using var timeout = KeepAliveAnswerTimeout == Timeout.InfiniteTimeSpan
+                ? null
+                : new CancellationTokenSource(KeepAliveAnswerTimeout, _timeProvider);
+            var context = new CallContext(new CallOptions(cancellationToken: timeout?.Token ?? CancellationToken.None));
+            await service.ConnectionKeepAlive(keepAlive, context).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1655,6 +1700,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     void RetireKeepAlive()
     {
         _connectTcs = null;
+        _keepAliveAnswer = null;
         _keepAliveEnd = KeepAliveEnd.None;
     }
 
