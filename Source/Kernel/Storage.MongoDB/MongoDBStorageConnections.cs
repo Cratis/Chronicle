@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Collections.Concurrent;
 using Cratis.Arc.Connections;
 using Cratis.Arc.MongoDB;
 using Cratis.Chronicle.Configuration;
@@ -31,7 +30,9 @@ public class MongoDBStorageConnections(
     IMongoDBClientManager clientManager,
     ILogger<MongoDBStorageConnections>? logger = null) : IMongoDBStorageConnections
 {
-    readonly ConcurrentDictionary<string, MongoDBConnectionResolutionHooks> _hooks = new();
+    readonly Lock _gate = new();
+    readonly Dictionary<string, Scope> _scopes = [];
+    readonly Dictionary<IMongoDatabase, (IMongoClient Client, string? ScopeKey)> _handles = new(ReferenceEqualityComparer.Instance);
     readonly ConnectionPurpose _purpose = ConnectionPurpose.Runtime;
 
     /// <summary>
@@ -53,7 +54,7 @@ public class MongoDBStorageConnections(
         var configured = new MongoUrl(mongoDBOptions.Value.Server);
         if (!resolution.IsConfigured)
         {
-            return Open(clientManager.GetClientFor(WithDirectConnection(MongoClientSettings.FromUrl(configured))), kind, derivedName);
+            return Acquire(kind, derivedName, WithDirectConnection(MongoClientSettings.FromUrl(configured)), scopeKey: null);
         }
 
         var resolver = resolution.Resolver;
@@ -63,11 +64,82 @@ public class MongoDBStorageConnections(
         // make opens single-flight per cached handle.
         var resolved = resolution.Resolve(_purpose, kind, eventStore, @namespace).GetAwaiter().GetResult();
 
-        var hooks = _hooks.GetOrAdd(request.ToKey(), static (_, state) => new(state.Resolver, state.Request, TimeProvider.System), (Resolver: resolver, Request: request));
-        var settings = WithDirectConnection(resolved.ToMongoClientSettings(configured, hooks));
-        settings.ClusterConfigurator = hooks.ConfigureCluster;
+        var key = request.ToKey();
+        MongoDBConnectionResolutionHooks hooks;
+        lock (_gate)
+        {
+            if (!_scopes.TryGetValue(key, out var scope))
+            {
+                scope = new(new(resolver, request, TimeProvider.System));
+                _scopes.Add(key, scope);
+            }
 
-        return Open(clientManager.GetClientFor(settings), kind, resolved.Database ?? derivedName);
+            scope.References++;
+            hooks = scope.Hooks;
+        }
+
+        try
+        {
+            var settings = WithDirectConnection(resolved.ToMongoClientSettings(configured, hooks));
+            settings.ClusterConfigurator = hooks.ConfigureCluster;
+            return Acquire(kind, resolved.Database ?? derivedName, settings, key);
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                ReleaseScope(key);
+            }
+
+            throw;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Release(IMongoDatabase database)
+    {
+        IMongoClient client;
+        lock (_gate)
+        {
+            if (!_handles.Remove(database, out var handle))
+            {
+                return;
+            }
+
+            (client, var scopeKey) = handle;
+            ReleaseScope(scopeKey);
+        }
+
+        // Raw collections handed out before release remain usable while another handle keeps the shared client alive.
+        clientManager.Release(client);
+    }
+
+    IMongoDatabase Acquire(StorageConnectionKind kind, string name, MongoClientSettings settings, string? scopeKey)
+    {
+        var client = clientManager.Acquire(settings);
+        try
+        {
+            var database = Open(client, kind, name);
+            lock (_gate)
+            {
+                _handles.Add(database, (client, scopeKey));
+            }
+
+            return database;
+        }
+        catch
+        {
+            clientManager.Release(client);
+            throw;
+        }
+    }
+
+    void ReleaseScope(string? key)
+    {
+        if (key is not null && --_scopes[key].References == 0)
+        {
+            _scopes.Remove(key);
+        }
     }
 
     IMongoDatabase Open(IMongoClient client, StorageConnectionKind kind, string name) =>
@@ -86,5 +158,12 @@ public class MongoDBStorageConnections(
         }
 
         return settings;
+    }
+
+    sealed class Scope(MongoDBConnectionResolutionHooks hooks)
+    {
+        public MongoDBConnectionResolutionHooks Hooks { get; } = hooks;
+
+        public int References { get; set; }
     }
 }

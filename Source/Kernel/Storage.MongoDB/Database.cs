@@ -80,7 +80,10 @@ public class Database : IDatabase
         var database = _eventStoreDatabases.GetOrAdd(
             eventStore,
             static (name, owner) => new Lazy<IEventStoreDatabase>(
-                () => new EventStoreDatabase(name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections),
+                () => new EventStoreDatabase(name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections)
+                {
+                    ReleaseReadModels = owner.ForgetReadModels
+                },
                 LazyThreadSafetyMode.ExecutionAndPublication),
             this);
         try
@@ -106,12 +109,31 @@ public class Database : IDatabase
             this);
         try
         {
-            return database.Value;
+            var value = database.Value;
+            if (!_readModelDatabases.TryGetValue(key, out var current) || !ReferenceEquals(database, current))
+            {
+                // A removal can evict the Lazy while the connection is opening, before it has a value to release.
+                _connections?.Release(value);
+                throw new ObjectDisposedException(nameof(IMongoDatabase));
+            }
+
+            return value;
         }
         catch
         {
             _readModelDatabases.TryRemove(KeyValuePair.Create(key, database));
             throw;
+        }
+    }
+
+    /// <summary>Releases the cached read-model database of a removed namespace.</summary>
+    /// <param name="eventStore">The event store of the namespace.</param>
+    /// <param name="namespace">The removed namespace.</param>
+    internal void ForgetReadModels(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        if (_readModelDatabases.TryRemove((eventStore, @namespace), out var database) && database.IsValueCreated)
+        {
+            _connections?.Release(database.Value);
         }
     }
 

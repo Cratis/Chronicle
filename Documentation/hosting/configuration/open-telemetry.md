@@ -118,9 +118,10 @@ Set `Cratis__Chronicle__Telemetry__MongoDBCommandMetrics=true` to enable these m
 | `command.oldest_in_flight_age` | Age in milliseconds of the oldest tracked command, or zero when none are tracked. |
 | `command.tracking_overflow` | Command starts not tracked because the silo's 4,096-entry tracker was full. |
 | `pool.checkout_duration` | Time in milliseconds reported by the driver for each successful connection checkout. |
+| `client.retained` | Kernel storage clients held by open database handles or kept for the lifetime of the silo. |
 | `pool.checkout_failures` | Failed connection checkouts, with `cratis.chronicle.mongodb.pool.checkout_failure_reason`: `pool-closed`, `timeout`, `connection-error` or `other`. |
 
-Command completions carry `cratis.chronicle.mongodb.command.name` and `cratis.chronicle.mongodb.collection.class`. Command names are limited to `find`, `getMore`, `insert`, `update`, `delete`, `findAndModify`, `aggregate`, `count`, `distinct`, `createIndexes` and `other`. Collection classes are fixed Chronicle collection names, `event-sequence`, `read-model` or `other`. No instrument includes database names, user-defined collection names, command or reply contents, or connection details.
+Command completions carry `cratis.chronicle.mongodb.command.name` and `cratis.chronicle.mongodb.collection.class`. Command names are limited to `find`, `getMore`, `insert`, `update`, `delete`, `findAndModify`, `aggregate`, `count`, `distinct`, `createIndexes` and `other`. Collection classes are fixed Chronicle collection names, `event-sequence`, `read-model` or `other`. The retained-client gauge carries `cratis.chronicle.mongodb.client.authentication`: `none`, `scram`, `oidc`, `x509` or `other`. No instrument includes database names, user-defined collection names, command or reply contents, or connection details.
 
 A command without a driver completion produces no duration or failure sample. Watch in-flight count and oldest age together. The tracker keeps old entries when full and counts new untracked starts as overflow; the in-flight gauge is then a lower bound, not the true count. If an untracked command does complete, it still contributes a sample under collection class `other`. Driver timing does not include event conversion after completion.
 

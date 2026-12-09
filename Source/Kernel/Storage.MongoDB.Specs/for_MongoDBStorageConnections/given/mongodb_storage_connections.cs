@@ -34,7 +34,7 @@ public class mongodb_storage_connections : Specification
             return database;
         });
         _clientManager = Substitute.For<IMongoDBClientManager>();
-        _clientManager.GetClientFor(Arg.Do<MongoClientSettings>(_ => _settings = _)).Returns(_client);
+        _clientManager.Acquire(Arg.Do<MongoClientSettings>(_ => _settings = _)).Returns(_client);
         _connections = new(
             Options.Create(new MongoDBOptions { Server = "mongodb://configured:27017", Database = "chronicle" }),
             new StorageConnectionResolution(WellKnownConnectionStorage.MongoDB, _resolutionOptions, _resolverFactory),

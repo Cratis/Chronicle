@@ -209,5 +209,6 @@ public class EventStoreStorage(
     {
         await eventStoreDatabase.GetNamespaceDatabase(@namespace).Drop();
         _namespaces.TryRemove(@namespace, out _);
+        eventStoreDatabase.ForgetNamespace(@namespace);
     }
 }

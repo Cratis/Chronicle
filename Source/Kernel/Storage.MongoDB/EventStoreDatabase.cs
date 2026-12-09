@@ -62,6 +62,9 @@ public class EventStoreDatabase : IEventStoreDatabase
         _database = client.GetDatabaseByExistingCasing(databaseName);
     }
 
+    /// <summary>Gets an optional callback that releases the read-model database of a removed namespace.</summary>
+    internal Action<EventStoreName, EventStoreNamespaceName>? ReleaseReadModels { get; init; }
+
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? collectionName = null)
     {
@@ -84,12 +87,35 @@ public class EventStoreDatabase : IEventStoreDatabase
             this);
         try
         {
-            return database.Value;
+            var value = database.Value;
+            if (!_eventStoreNamespaceDatabases.TryGetValue(@namespace, out var current) || !ReferenceEquals(database, current))
+            {
+                (value as IDisposable)?.Dispose();
+                throw new ObjectDisposedException(nameof(EventStoreNamespaceDatabase));
+            }
+
+            return value;
         }
         catch
         {
             _eventStoreNamespaceDatabases.TryRemove(KeyValuePair.Create(@namespace, database));
             throw;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void ForgetNamespace(EventStoreNamespaceName @namespace)
+    {
+        try
+        {
+            if (_eventStoreNamespaceDatabases.TryRemove(@namespace, out var database) && database.IsValueCreated)
+            {
+                (database.Value as IDisposable)?.Dispose();
+            }
+        }
+        finally
+        {
+            ReleaseReadModels?.Invoke(_eventStore, @namespace);
         }
     }
 }
