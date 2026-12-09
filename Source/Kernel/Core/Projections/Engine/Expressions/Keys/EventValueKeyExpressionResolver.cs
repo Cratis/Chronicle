@@ -19,11 +19,12 @@ namespace Cratis.Chronicle.Projections.Engine.Expressions.Keys;
 public class EventValueKeyExpressionResolver(IEventValueProviderExpressionResolvers resolvers, IKeyResolvers keyResolvers) : IKeyExpressionResolver
 {
     /// <inheritdoc/>
-    public bool CanResolve(string expression) => resolvers.CanResolve(expression);
+    public bool CanResolve(string expression) => !TemplateExpression.IsTemplate(expression) && resolvers.CanResolve(expression);
 
     /// <inheritdoc/>
     public KeyResolver Resolve(IProjection projection, string expression, PropertyPath identifiedByProperty)
     {
+        TemplateExpression.RefuseAsKey(expression);
         var schemaProperty = projection.TargetReadModelSchema.GetSchemaPropertyForPropertyPath(identifiedByProperty);
         schemaProperty ??= new JsonSchemaProperty
         {

@@ -49,6 +49,19 @@ public class SetBuilder<TReadModel, TEvent, TParentBuilder>(TParentBuilder paren
     }
 
     /// <inheritdoc/>
+    public TParentBuilder ToTemplate(string template)
+    {
+        if (parent is ICompositeKeyBuilder<TReadModel, TEvent>)
+        {
+            throw new NotSupportedException("Templates are not supported in keys");
+        }
+
+        ThrowIfOnlyEventPropertyIsSupported();
+        _expression = new TemplateExpression(template, namingPolicy);
+        return parent;
+    }
+
+    /// <inheritdoc/>
     public virtual string Build()
     {
         ThrowIfMissingToExpression();

@@ -27,6 +27,14 @@ public interface ISetBuilder<TReadModel, TEvent, TParentBuilder> : IPropertyExpr
     /// </summary>
     /// <returns>Builder continuation.</returns>
     TParentBuilder ToEventSourceId();
+
+    /// <summary>
+    /// Set the string property to literal text with interpolated event values.
+    /// </summary>
+    /// <param name="template">The text template, without enclosing backticks.</param>
+    /// <returns>Builder continuation.</returns>
+    /// <exception cref="NotSupportedException">This builder does not support templates.</exception>
+    TParentBuilder ToTemplate(string template) => throw new NotSupportedException("This builder does not support template mappings");
 }
 
 /// <summary>

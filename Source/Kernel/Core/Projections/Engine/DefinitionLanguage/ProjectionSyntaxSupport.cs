@@ -10,7 +10,8 @@ namespace Cratis.Chronicle.Projections.Engine.DeclarationLanguage;
 /// Checks the keys, mappings and expressions before the definition visitor lowers them, even without schemas.
 /// </summary>
 /// <param name="errors">The compiler errors to report unsupported syntax to.</param>
-internal sealed class ProjectionSyntaxSupport(CompilerErrors errors) : ScreenplaySyntaxWalker
+/// <param name="allowTemplates">Whether this projection kind supports property templates.</param>
+internal sealed class ProjectionSyntaxSupport(CompilerErrors errors, bool allowTemplates = true) : ScreenplaySyntaxWalker
 {
     /// <summary>
     /// Gets the exhaustive classification of the pinned Screenplay nodes. A null reason means the
@@ -62,6 +63,12 @@ internal sealed class ProjectionSyntaxSupport(CompilerErrors errors) : Screenpla
 
         if (node is not (MappingSyntax or KeySyntax or ExpressionSyntax or TemplatePartSyntax))
         {
+            return;
+        }
+
+        if (!allowTemplates && node is TemplateExpressionSyntax)
+        {
+            errors.Add("Template mappings in graph nodes or edges are not supported", node.Location.Line, node.Location.Column);
             return;
         }
 

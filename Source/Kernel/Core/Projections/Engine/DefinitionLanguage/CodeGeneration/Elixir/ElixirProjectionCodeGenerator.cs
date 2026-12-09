@@ -30,6 +30,7 @@ public class ElixirProjectionCodeGenerator : IProjectionCodeGenerator
     /// <inheritdoc/>
     public string GenerateDeclarative(ProjectionDefinition definition, ReadModelDefinition readModelDefinition)
     {
+        TemplateCodeGeneration.EnsureSupported(definition, Language, ProjectionCodeStyle.Declarative);
         var readModelName = readModelDefinition.GetSchemaForLatestGeneration().Title ?? string.Empty;
         var projectionName = ProjectionNaming.TypeNameFor(definition.Identifier.Value, readModelName);
 
@@ -49,6 +50,7 @@ public class ElixirProjectionCodeGenerator : IProjectionCodeGenerator
     /// <inheritdoc/>
     public string GenerateModelBound(ProjectionDefinition definition, ReadModelDefinition readModelDefinition)
     {
+        TemplateCodeGeneration.EnsureSupported(definition, Language, ProjectionCodeStyle.ModelBound);
         var schema = readModelDefinition.GetSchemaForLatestGeneration();
         var readModelName = schema.Title ?? string.Empty;
 

@@ -43,6 +43,7 @@ public class CompositeKeyExpressionResolver(IEventValueProviderExpressionResolve
 
         var propertiesWithKeyValueProviders = parsed.Mappings.Select(mapping =>
         {
+            TemplateExpression.RefuseAsKey(mapping.Expression);
             var actualProperty = identifiedByProperty + mapping.Property;
 
             var schemaProperty = projection.ReadModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(actualProperty);

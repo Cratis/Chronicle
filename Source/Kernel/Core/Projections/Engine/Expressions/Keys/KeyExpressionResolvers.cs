@@ -28,11 +28,12 @@ public partial class KeyExpressionResolvers(IEventValueProviderExpressionResolve
         ];
 
     /// <inheritdoc/>
-    public bool CanResolve(string expression) => _resolvers.Any(_ => _.CanResolve(expression));
+    public bool CanResolve(string expression) => !TemplateExpression.IsTemplate(expression) && _resolvers.Any(_ => _.CanResolve(expression));
 
     /// <inheritdoc/>
     public KeyResolver Resolve(IProjection projection, string expression, PropertyPath identifiedByProperty)
     {
+        TemplateExpression.RefuseAsKey(expression);
         var resolver = Array.Find(_resolvers, _ => _.CanResolve(expression));
         ThrowIfUnsupportedKeyExpression(expression, resolver);
         return resolver!.Resolve(projection, expression, identifiedByProperty);
@@ -41,6 +42,7 @@ public partial class KeyExpressionResolvers(IEventValueProviderExpressionResolve
     /// <inheritdoc/>
     public KeyResolver ResolveWithFallbackToEventSourceId(IProjection projection, string expression, PropertyPath identifiedByProperty, IKeyResolvers keyResolvers)
     {
+        TemplateExpression.RefuseAsKey(expression);
         var resolver = Array.Find(_resolvers, _ => _.CanResolve(expression));
         ThrowIfUnsupportedKeyExpression(expression, resolver);
 

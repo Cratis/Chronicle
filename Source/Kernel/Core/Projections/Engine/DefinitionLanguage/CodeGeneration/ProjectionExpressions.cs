@@ -92,6 +92,24 @@ public static class ProjectionExpressions
             return ReadConstant(constant);
         }
 
+        return ReadTextOrProperty(expression, normalized);
+    }
+
+    /// <summary>
+    /// Unwraps a template used as the operand of set once.
+    /// </summary>
+    /// <param name="expression">The stored mapping expression.</param>
+    /// <returns>The template, or null if the mapping is not a set-once template.</returns>
+    internal static string? OnceTemplate(string expression) =>
+        TryReadCall(expression, WellKnownExpressions.SetOnce, out var inner) && TemplateExpression.IsTemplate(inner) ? inner : null;
+
+    static ProjectionValueSource ReadTextOrProperty(string expression, string normalized)
+    {
+        if (TemplateExpression.IsTemplate(normalized))
+        {
+            return new(ProjectionValueKind.Template, normalized);
+        }
+
         // Classify only stored literal forms, without trimming: whitespace is not part of a literal.
         if (LiteralExpressionResolver.TryRead(expression, out var literal))
         {
