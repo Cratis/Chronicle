@@ -65,6 +65,40 @@ public partial class OccurrencesStorage<TContext>(Func<Task<DbContextScope<TCont
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<Occurrence>> GetExhaustedLeases(TriggerId trigger, DateTimeOffset now, int maxAttempts, int limit)
+    {
+        if (limit <= 0)
+        {
+            return [];
+        }
+
+        await using var scope = await open();
+        var hash = StorageIdentity.Hash(trigger.Value);
+        var cutoff = now.UtcTicks;
+        var rows = await scope.DbContext.Set<OccurrenceEntry>().AsNoTracking()
+            .Where(row => row.Trigger == hash && row.State == OccurrenceState.Leased && row.Expiry <= cutoff && row.Attempts >= maxAttempts)
+            .OrderBy(row => row.Expiry).ThenBy(row => row.Id).Take(limit).ToListAsync();
+        return rows.Select(row => row.ToOccurrence()).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<Occurrence>> GetPageForTrigger(TriggerId trigger, OccurrenceId? after, int pageSize)
+    {
+        if (pageSize <= 0)
+        {
+            return [];
+        }
+
+        await using var scope = await open();
+        var hash = StorageIdentity.Hash(trigger.Value);
+        var afterHash = after is null ? null : StorageIdentity.Hash(after.Value);
+        var rows = await scope.DbContext.Set<OccurrenceEntry>().AsNoTracking()
+            .Where(row => row.Trigger == hash && (afterHash == null || string.Compare(row.Id, afterHash) > 0))
+            .OrderBy(row => row.Id).Take(pageSize).ToListAsync();
+        return rows.Select(row => row.ToOccurrence()).ToArray();
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<Occurrence>> Claim(TriggerId trigger, string worker, DateTimeOffset now, TimeSpan duration, int max, int maxInFlight)
     {
         // A claim whose reply is lost is not detected here: the commit stands, the occurrence stays Leased

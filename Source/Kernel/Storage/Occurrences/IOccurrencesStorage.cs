@@ -30,6 +30,38 @@ public interface IOccurrencesStorage
     Task<IEnumerable<Occurrence>> GetForTrigger(TriggerId trigger);
 
     /// <summary>
+    /// Reads exhausted, expired leases in ascending expiry order, with ties in a stable provider order.
+    /// </summary>
+    /// <param name="trigger">The trigger identity.</param>
+    /// <param name="now">The inclusive lease expiry cutoff.</param>
+    /// <param name="maxAttempts">The positive attempt threshold for exhaustion.</param>
+    /// <param name="limit">The maximum candidates, or a nonpositive value for an empty result.</param>
+    /// <returns>The exhausted leases.</returns>
+    async Task<IEnumerable<Occurrence>> GetExhaustedLeases(TriggerId trigger, DateTimeOffset now, int maxAttempts, int limit) => limit <= 0
+        ? []
+        : (await GetForTrigger(trigger))
+            .Where(occurrence => occurrence.State == OccurrenceState.Leased && occurrence.LeaseExpiry <= now && occurrence.Attempts >= maxAttempts)
+            .OrderBy(occurrence => occurrence.LeaseExpiry)
+            .ThenBy(occurrence => occurrence.Id.Value, StringComparer.Ordinal)
+            .Take(limit)
+            .ToArray();
+
+    /// <summary>
+    /// Reads one page of occurrences in any state, in a stable provider-defined identity order.
+    /// </summary>
+    /// <param name="trigger">The trigger identity.</param>
+    /// <param name="after">The last identity of the previous page, or null to start from the first.</param>
+    /// <param name="pageSize">The maximum occurrences per page.</param>
+    /// <returns>The occurrences on the page.</returns>
+    async Task<IEnumerable<Occurrence>> GetPageForTrigger(TriggerId trigger, OccurrenceId? after, int pageSize) => pageSize <= 0
+        ? []
+        : (await GetForTrigger(trigger))
+            .Where(occurrence => after is null || StringComparer.Ordinal.Compare(occurrence.Id.Value, after.Value) > 0)
+            .OrderBy(occurrence => occurrence.Id.Value, StringComparer.Ordinal)
+            .Take(pageSize)
+            .ToArray();
+
+    /// <summary>
     /// Atomically claims due work in due or recording order, incrementing epoch and attempts.
     /// </summary>
     /// <param name="trigger">The trigger identity.</param>
