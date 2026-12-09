@@ -32,7 +32,9 @@ public class MongoDBStorageConnections(
 {
     readonly Lock _gate = new();
     readonly Dictionary<string, Scope> _scopes = [];
-    readonly Dictionary<IMongoDatabase, (IMongoClient Client, string? ScopeKey)> _handles = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<IMongoDatabase, Handle> _handles = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<IMongoDatabase, PhysicalDatabase> _retiring = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<PhysicalDatabase, Task> _removals = [];
     readonly ConnectionPurpose _purpose = ConnectionPurpose.Runtime;
 
     /// <summary>
@@ -47,6 +49,16 @@ public class MongoDBStorageConnections(
     {
         _purpose = purpose;
     }
+
+    /// <summary>
+    /// Gets how long a removal waits for admitted operations to finish before it gives up.
+    /// </summary>
+    internal TimeSpan RemovalDrainTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Gets the time provider that measures the drain timeout.
+    /// </summary>
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <inheritdoc/>
     public IMongoDatabase GetDatabase(StorageConnectionKind kind, string derivedName, string eventStore = "", string @namespace = "")
@@ -100,6 +112,7 @@ public class MongoDBStorageConnections(
     {
         IMongoClient client;
         MongoDatabaseRelease release;
+        Task drained;
         lock (_gate)
         {
             if (!_handles.Remove(database, out var handle))
@@ -110,8 +123,16 @@ public class MongoDBStorageConnections(
             // Invalidate handed-out collections even if another handle keeps the shared client alive.
             release = ((ReleasableMongoDatabase)database).Release;
             release.Release();
-            (client, var scopeKey) = handle;
-            ReleaseScope(scopeKey);
+
+            // Operations admitted before the release may still be running; a removal of the database must wait for them.
+            drained = release.Close();
+            if (!drained.IsCompleted)
+            {
+                _retiring.Add(database, handle.Database);
+            }
+
+            client = handle.Client;
+            ReleaseScope(handle.ScopeKey);
         }
 
         try
@@ -123,6 +144,130 @@ public class MongoDBStorageConnections(
             release.Dispose();
             clientManager.Release(client);
         }
+
+        // The drain completes from the admission word, which outlives the disposed lifetime source.
+#pragma warning disable CA2025
+        if (!drained.IsCompleted)
+        {
+            _ = Retire(database, drained);
+        }
+#pragma warning restore CA2025
+    }
+
+    /// <inheritdoc/>
+    public Task Remove(IMongoDatabase database)
+    {
+        Removal removal;
+        lock (_gate)
+        {
+            if (!_handles.TryGetValue(database, out var handle))
+            {
+                return Task.FromException(new ObjectDisposedException(nameof(database), "The MongoDB database handle is not open on these connections."));
+            }
+
+            // One removal per physical database: a concurrent removal awaits the same outcome and never drops or reopens.
+            if (_removals.TryGetValue(handle.Database, out var running))
+            {
+                return running;
+            }
+
+            removal = BeginRemoval(handle);
+            _removals.Add(handle.Database, removal.Completion.Task);
+        }
+
+        _ = Run(removal);
+        return removal.Completion.Task;
+    }
+
+    Removal BeginRemoval(Handle handle)
+    {
+        var removal = new Removal(handle.Database, handle.Client, handle.Name);
+
+        // Every handle on the physical database, including released ones whose admitted operations are still running.
+        var open = _handles.Where(_ => _.Value.Database == handle.Database).Select(_ => _.Key);
+        var retiring = _retiring.Where(_ => _.Value == handle.Database).Select(_ => _.Key);
+        foreach (var tracked in open.Concat(retiring))
+        {
+            var release = ((ReleasableMongoDatabase)tracked).Release;
+            removal.Releases.Add(release);
+            removal.Drains.Add(release.Close());
+        }
+
+        return removal;
+    }
+
+    async Task Run(Removal removal)
+    {
+        Exception? failure = null;
+        try
+        {
+            await DrainAndDrop(removal).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+
+        // The tombstone clears before anyone observes the outcome, so the database can be opened again right after.
+        lock (_gate)
+        {
+            _removals.Remove(removal.Database);
+        }
+
+        if (failure is null)
+        {
+            removal.Completion.SetResult();
+        }
+        else
+        {
+            removal.Completion.SetException(failure);
+        }
+    }
+
+    async Task DrainAndDrop(Removal removal)
+    {
+        try
+        {
+            await Task.WhenAll(removal.Drains).WaitAsync(RemovalDrainTimeout, Time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Reopen(removal);
+            logger?.RemovalDrainTimedOut(removal.Name, RemovalDrainTimeout, removal.Releases.Sum(_ => _.Admitted));
+            throw new DatabaseRemovalTimedOut(removal.Name, RemovalDrainTimeout);
+        }
+
+        try
+        {
+            // The wrapper client refuses while admission is closed; the native client performs the drop.
+            await removal.Client.DropDatabaseAsync(removal.Name).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Nothing was dropped, so the handles serve again and a retry reads through them before it drops.
+            Reopen(removal);
+            throw;
+        }
+    }
+
+    void Reopen(Removal removal)
+    {
+        lock (_gate)
+        {
+            foreach (var release in removal.Releases)
+            {
+                release.Reopen();
+            }
+        }
+    }
+
+    async Task Retire(IMongoDatabase database, Task drained)
+    {
+        await drained.ConfigureAwait(false);
+        lock (_gate)
+        {
+            _retiring.Remove(database);
+        }
     }
 
     ReleasableMongoDatabase Acquire(StorageConnectionKind kind, string name, MongoClientSettings settings, string? scopeKey)
@@ -130,7 +275,7 @@ public class MongoDBStorageConnections(
         var client = clientManager.Acquire(settings);
         try
         {
-            return TrackDatabase(Open(client, kind, name), client, name, scopeKey);
+            return TrackDatabase(Open(client, kind, name), client, new(PhysicalDatabase.DeploymentOf(settings), name), scopeKey);
         }
         catch
         {
@@ -139,8 +284,11 @@ public class MongoDBStorageConnections(
         }
     }
 
-    ReleasableMongoDatabase TrackDatabase(IMongoDatabase native, IMongoClient client, string name, string? scopeKey)
+    ReleasableMongoDatabase TrackDatabase(IMongoDatabase native, IMongoClient client, PhysicalDatabase requested, string? scopeKey)
     {
+        // Opening resolves the casing the database already has on the server; that is the database a removal drops.
+        var name = native.DatabaseNamespace?.DatabaseName ?? requested.Name;
+        var physical = requested with { Name = name };
 #pragma warning disable CA2000 // Tracked by Release after registration; disposed on failure below.
         var release = new MongoDatabaseRelease(name);
 #pragma warning restore CA2000
@@ -149,7 +297,12 @@ public class MongoDBStorageConnections(
             var database = new ReleasableMongoDatabase(native, release);
             lock (_gate)
             {
-                _handles.Add(database, (client, scopeKey));
+                if (_removals.ContainsKey(physical))
+                {
+                    throw new ObjectDisposedException(name, "The MongoDB database is being removed.");
+                }
+
+                _handles.Add(database, new(client, scopeKey, physical, name));
             }
             return database;
         }
@@ -186,10 +339,46 @@ public class MongoDBStorageConnections(
         return settings;
     }
 
+    /// <summary>
+    /// Identifies a database on a server: the deployment's endpoints and the database's name, which MongoDB keeps unique
+    /// regardless of casing.
+    /// </summary>
+    /// <param name="Deployment">The deployment's endpoints.</param>
+    /// <param name="Name">The database name as opened.</param>
+    readonly record struct PhysicalDatabase(string Deployment, string Name)
+    {
+        public static string DeploymentOf(MongoClientSettings settings) =>
+            string.Join('#', settings.Servers.Select(server => $"{server.Host}:{server.Port}").Order(StringComparer.Ordinal));
+
+        public bool Equals(PhysicalDatabase other) =>
+            string.Equals(Deployment, other.Deployment, StringComparison.Ordinal) &&
+            string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase);
+
+        public override int GetHashCode() =>
+            HashCode.Combine(StringComparer.Ordinal.GetHashCode(Deployment), StringComparer.OrdinalIgnoreCase.GetHashCode(Name));
+    }
+
     sealed class Scope(MongoDBConnectionResolutionHooks hooks)
     {
         public MongoDBConnectionResolutionHooks Hooks { get; } = hooks;
 
         public int References { get; set; }
+    }
+
+    sealed record Handle(IMongoClient Client, string? ScopeKey, PhysicalDatabase Database, string Name);
+
+    sealed class Removal(PhysicalDatabase database, IMongoClient client, string name)
+    {
+        public PhysicalDatabase Database { get; } = database;
+
+        public IMongoClient Client { get; } = client;
+
+        public string Name { get; } = name;
+
+        public List<MongoDatabaseRelease> Releases { get; } = [];
+
+        public List<Task> Drains { get; } = [];
+
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

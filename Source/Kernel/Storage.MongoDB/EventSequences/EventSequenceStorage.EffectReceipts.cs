@@ -51,6 +51,7 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
             documents.Add(await ReceiptEvent(item));
         }
 
+        using var admission = database.Client.Admit();
         using var session = await database.Client.StartSessionAsync();
         var insertingEvents = false;
         try

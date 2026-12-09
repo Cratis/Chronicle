@@ -50,60 +50,60 @@ internal partial class ReleasableMongoCollection<TDocument>(ReleasableMongoDatab
 #pragma warning disable CS0618 // Forward the driver's obsolete members unchanged.
     /// <inheritdoc/>
     public long Count(FilterDefinition<TDocument> filter, CountOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().Count(filter, options, cancellationToken);
+        database.Release.Run(inner, (filter, options, cancellationToken), static (i, s) => i.Count(s.filter, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public long Count(IClientSessionHandle session, FilterDefinition<TDocument> filter, CountOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().Count(session, filter, options, cancellationToken);
+        database.Release.Run(inner, (session, filter, options, cancellationToken), static (i, s) => i.Count(s.session, s.filter, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<long> CountAsync(FilterDefinition<TDocument> filter, CountOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CountAsync(filter, options, cancellationToken);
+        database.Release.RunAsync(inner, (filter, options, cancellationToken), static (i, s) => i.CountAsync(s.filter, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<long> CountAsync(IClientSessionHandle session, FilterDefinition<TDocument> filter, CountOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CountAsync(session, filter, options, cancellationToken);
+        database.Release.RunAsync(inner, (session, filter, options, cancellationToken), static (i, s) => i.CountAsync(s.session, s.filter, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task InsertOneAsync(TDocument document, CancellationToken _cancellationToken) =>
-        Guarded().InsertOneAsync(document, _cancellationToken);
+        database.Release.RunTask(inner, (document, _cancellationToken), static (i, s) => i.InsertOneAsync(s.document, s._cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<TResult> MapReduce<TResult>(BsonJavaScript map, BsonJavaScript reduce, MapReduceOptions<TDocument, TResult>? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().MapReduce(map, reduce, options, cancellationToken);
+        database.Release.Run(inner, (map, reduce, options, cancellationToken), static (i, s) => i.MapReduce(s.map, s.reduce, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<TResult> MapReduce<TResult>(IClientSessionHandle session, BsonJavaScript map, BsonJavaScript reduce, MapReduceOptions<TDocument, TResult>? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().MapReduce(session, map, reduce, options, cancellationToken);
+        database.Release.Run(inner, (session, map, reduce, options, cancellationToken), static (i, s) => i.MapReduce(s.session, s.map, s.reduce, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<TResult>> MapReduceAsync<TResult>(BsonJavaScript map, BsonJavaScript reduce, MapReduceOptions<TDocument, TResult>? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().MapReduceAsync(map, reduce, options, cancellationToken);
+        database.Release.RunAsync(inner, (map, reduce, options, cancellationToken), static (i, s) => i.MapReduceAsync(s.map, s.reduce, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<TResult>> MapReduceAsync<TResult>(IClientSessionHandle session, BsonJavaScript map, BsonJavaScript reduce, MapReduceOptions<TDocument, TResult>? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().MapReduceAsync(session, map, reduce, options, cancellationToken);
+        database.Release.RunAsync(inner, (session, map, reduce, options, cancellationToken), static (i, s) => i.MapReduceAsync(s.session, s.map, s.reduce, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public ReplaceOneResult ReplaceOne(FilterDefinition<TDocument> filter, TDocument replacement, UpdateOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().ReplaceOne(filter, replacement, options, cancellationToken);
+        database.Release.Run(inner, (filter, replacement, options, cancellationToken), static (i, s) => i.ReplaceOne(s.filter, s.replacement, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public ReplaceOneResult ReplaceOne(IClientSessionHandle session, FilterDefinition<TDocument> filter, TDocument replacement, UpdateOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().ReplaceOne(session, filter, replacement, options, cancellationToken);
+        database.Release.Run(inner, (session, filter, replacement, options, cancellationToken), static (i, s) => i.ReplaceOne(s.session, s.filter, s.replacement, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<ReplaceOneResult> ReplaceOneAsync(FilterDefinition<TDocument> filter, TDocument replacement, UpdateOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().ReplaceOneAsync(filter, replacement, options, cancellationToken);
+        database.Release.RunAsync(inner, (filter, replacement, options, cancellationToken), static (i, s) => i.ReplaceOneAsync(s.filter, s.replacement, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<ReplaceOneResult> ReplaceOneAsync(IClientSessionHandle session, FilterDefinition<TDocument> filter, TDocument replacement, UpdateOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().ReplaceOneAsync(session, filter, replacement, options, cancellationToken);
+        database.Release.RunAsync(inner, (session, filter, replacement, options, cancellationToken), static (i, s) => i.ReplaceOneAsync(s.session, s.filter, s.replacement, s.options, s.cancellationToken));
 #pragma warning restore CS0618
 
     IMongoCollection<TDocument> Guarded()
     {
-        database.Release.ThrowIfReleased();
+        database.Release.ThrowIfUnavailable();
         return inner;
     }
 }

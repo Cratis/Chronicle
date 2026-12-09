@@ -121,6 +121,7 @@ public sealed class MongoDBMaterializationBindingStorage(IDatabase database, IGe
         var db = await Prepared(store, request.Key);
         for (var attempt = 0; ; attempt++)
         {
+            using var admission = db.Admit();
             using var session = await db.GetNativeClient().StartSessionAsync();
             try
             {

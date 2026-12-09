@@ -16,55 +16,49 @@ internal sealed class ReleasableMongoSearchIndexes(IMongoSearchIndexManager inne
 {
     /// <inheritdoc/>
     public IEnumerable<string> CreateMany(IEnumerable<CreateSearchIndexModel> models, CancellationToken cancellationToken = default) =>
-        Guarded().CreateMany(models, cancellationToken);
+        release.Run(inner, (models, cancellationToken), static (i, s) => i.CreateMany(s.models, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IEnumerable<string>> CreateManyAsync(IEnumerable<CreateSearchIndexModel> models, CancellationToken cancellationToken = default) =>
-        Guarded().CreateManyAsync(models, cancellationToken);
+        release.RunAsync(inner, (models, cancellationToken), static (i, s) => i.CreateManyAsync(s.models, s.cancellationToken));
 
     /// <inheritdoc/>
     public string CreateOne(BsonDocument definition, string? name = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOne(definition, name, cancellationToken);
+        release.Run(inner, (definition, name, cancellationToken), static (i, s) => i.CreateOne(s.definition, s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public string CreateOne(CreateSearchIndexModel model, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOne(model, cancellationToken);
+        release.Run(inner, (model, cancellationToken), static (i, s) => i.CreateOne(s.model, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<string> CreateOneAsync(BsonDocument definition, string? name = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOneAsync(definition, name, cancellationToken);
+        release.RunAsync(inner, (definition, name, cancellationToken), static (i, s) => i.CreateOneAsync(s.definition, s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<string> CreateOneAsync(CreateSearchIndexModel model, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOneAsync(model, cancellationToken);
+        release.RunAsync(inner, (model, cancellationToken), static (i, s) => i.CreateOneAsync(s.model, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropOne(string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropOne(name, cancellationToken);
+        release.RunVoid(inner, (name, cancellationToken), static (i, s) => i.DropOne(s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropOneAsync(string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropOneAsync(name, cancellationToken);
+        release.RunTask(inner, (name, cancellationToken), static (i, s) => i.DropOneAsync(s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<BsonDocument> List(string? name = null, AggregateOptions? aggregateOptions = null, CancellationToken cancellationToken = default) =>
-        Guarded().List(name, aggregateOptions, cancellationToken);
+        release.Run(inner, (name, aggregateOptions, cancellationToken), static (i, s) => i.List(s.name, s.aggregateOptions, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<BsonDocument>> ListAsync(string? name = null, AggregateOptions? aggregateOptions = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListAsync(name, aggregateOptions, cancellationToken);
+        release.RunAsync(inner, (name, aggregateOptions, cancellationToken), static (i, s) => i.ListAsync(s.name, s.aggregateOptions, s.cancellationToken));
 
     /// <inheritdoc/>
     public void Update(string name, BsonDocument definition, CancellationToken cancellationToken = default) =>
-        Guarded().Update(name, definition, cancellationToken);
+        release.RunVoid(inner, (name, definition, cancellationToken), static (i, s) => i.Update(s.name, s.definition, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task UpdateAsync(string name, BsonDocument definition, CancellationToken cancellationToken = default) =>
-        Guarded().UpdateAsync(name, definition, cancellationToken);
-
-    IMongoSearchIndexManager Guarded()
-    {
-        release.ThrowIfReleased();
-        return inner;
-    }
+        release.RunTask(inner, (name, definition, cancellationToken), static (i, s) => i.UpdateAsync(s.name, s.definition, s.cancellationToken));
 }

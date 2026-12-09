@@ -197,6 +197,13 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
             return;
         }
 
+        if (_connections is not null && _database is ReleasableMongoDatabase)
+        {
+            // Closes admission and waits for operations already admitted before dropping.
+            await _connections.Remove(_database).ConfigureAwait(false);
+            return;
+        }
+
         await Client.DropDatabaseAsync(databaseName).ConfigureAwait(false);
     }
 
