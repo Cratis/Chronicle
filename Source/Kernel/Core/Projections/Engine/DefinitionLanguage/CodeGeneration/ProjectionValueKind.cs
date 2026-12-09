@@ -36,5 +36,10 @@ public enum ProjectionValueKind
     /// <summary>
     /// No value - the property is cleared.
     /// </summary>
-    Nothing = 5
+    Nothing = 5,
+
+    /// <summary>
+    /// A text template with interpolated event values.
+    /// </summary>
+    Template = 6
 }

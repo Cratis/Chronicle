@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Projections;
+
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Schemas;
@@ -26,6 +28,7 @@ public class DeclarativeCodeGenerator
     /// <returns>Generated <see cref="CompilationUnitSyntax"/> for declarative projection.</returns>
     public CompilationUnitSyntax Generate(ProjectionDefinition definition, ReadModelDefinition readModelDefinition)
     {
+        TemplateCodeGeneration.EnsureSupported(definition, ProjectionCodeLanguage.CSharp, ProjectionCodeStyle.Declarative);
         var schema = readModelDefinition.GetSchemaForLatestGeneration();
         var readModelName = schema.Title!;
         var projectionName = ProjectionNaming.TypeNameFor(definition.Identifier.Value, readModelName);

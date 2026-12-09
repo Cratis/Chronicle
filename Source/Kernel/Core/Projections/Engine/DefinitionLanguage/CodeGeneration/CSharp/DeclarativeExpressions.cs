@@ -34,9 +34,7 @@ static class DeclarativeExpressions
             ProjectionValueKind.Nothing => "ToValue(null)",
             ProjectionValueKind.EventSourceId => "ToEventSourceId()",
             ProjectionValueKind.EventContextProperty => $"ToEventContextProperty(c => c.{CSharpDefinitionSupport.ContextPath(source.Value)})",
-            ProjectionValueKind.Text => $"ToValue({SymbolDisplay.FormatLiteral(source.Value, true)})",
-            ProjectionValueKind.Literal => $"ToValue({source.Value})",
-            _ => $"To(e => e.{source.Value})"
+            _ => SetLiteralOrTemplate(source)
         };
     }
 
@@ -91,6 +89,14 @@ static class DeclarativeExpressions
         };
     }
 
+    static string SetLiteralOrTemplate(ProjectionValueSource source) => source.Kind switch
+    {
+        ProjectionValueKind.Text => $"ToValue({SymbolDisplay.FormatLiteral(source.Value, true)})",
+        ProjectionValueKind.Template => $"ToTemplate({SymbolDisplay.FormatLiteral(CSharpDefinitionSupport.Template(source.Value), true)})",
+        ProjectionValueKind.Literal => $"ToValue({source.Value})",
+        _ => $"To(e => e.{source.Value})"
+    };
+
     static Arithmetic? ArithmeticFor(PropertyExpression expression) => expression.Value switch
     {
         var value when CallArgument(value, WellKnownExpressions.Add) is { } operand => new(ArithmeticKind.Add, operand),
@@ -112,6 +118,7 @@ static class DeclarativeExpressions
         WellKnownExpressions.Decrement => $".Decrement(m => m.{property.Path})",
         WellKnownExpressions.Count => $".Count(m => m.{property.Path})",
         WellKnownExpressions.Null => $".Clear(m => m.{property.Path})",
+        _ when ProjectionExpressions.OnceTemplate(expression) is { } template => $".SetOnce(m => m.{property.Path}).{Set(template)}",
         _ => $".Set(m => m.{property.Path}).{Set(expression)}"
     };
 
