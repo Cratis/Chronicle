@@ -22,6 +22,7 @@ public class when_delivery_binds_during_route_retirement : given.a_cached_databa
         _lease.Deliver(() =>
         {
             retirement.Start();
+
             // The retirement thread only waits when unregistering from the entry held by this delivery.
             // Wait for that lock contention, not an assumed delay between cancellation and re-entry.
             SpinWait.SpinUntil(() => retirement.ThreadState.HasFlag(ThreadState.WaitSleepJoin), TimeSpan.FromSeconds(5)).ShouldBeTrue();

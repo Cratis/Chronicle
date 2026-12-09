@@ -126,8 +126,8 @@ internal sealed class ReleasableMongoClient(IMongoClient inner, MongoDatabaseRel
         new ReleasableMongoSession(Guarded().StartSession(options, cancellationToken), this, release);
 
     /// <inheritdoc/>
-    public async Task<IClientSessionHandle> StartSessionAsync(ClientSessionOptions? options = null, CancellationToken cancellationToken = default) =>
-        new ReleasableMongoSession(await Guarded().StartSessionAsync(options, cancellationToken).ConfigureAwait(false), this, release);
+    public Task<IClientSessionHandle> StartSessionAsync(ClientSessionOptions? options = null, CancellationToken cancellationToken = default) =>
+        WrapSession(Guarded().StartSessionAsync(options, cancellationToken));
 
     /// <inheritdoc/>
     public IChangeStreamCursor<TResult> Watch<TResult>(PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>
@@ -166,6 +166,9 @@ internal sealed class ReleasableMongoClient(IMongoClient inner, MongoDatabaseRel
             inner.Dispose();
         }
     }
+
+    async Task<IClientSessionHandle> WrapSession(Task<IClientSessionHandle> session) =>
+        new ReleasableMongoSession(await session.ConfigureAwait(false), this, release);
 
     IMongoClient Guarded()
     {
