@@ -33,7 +33,7 @@ public class MongoDBStorageConnections(
     readonly Lock _gate = new();
     readonly Dictionary<string, Scope> _scopes = [];
     readonly Dictionary<IMongoDatabase, Handle> _handles = new(ReferenceEqualityComparer.Instance);
-    readonly Dictionary<IMongoDatabase, PhysicalDatabase> _retiring = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<IMongoDatabase, Retiring> _retiring = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<PhysicalDatabase, Task> _removals = [];
     readonly ConnectionPurpose _purpose = ConnectionPurpose.Runtime;
 
@@ -59,6 +59,25 @@ public class MongoDBStorageConnections(
     /// Gets the time provider that measures the drain timeout.
     /// </summary>
     internal TimeProvider Time { get; init; } = TimeProvider.System;
+
+    /// <summary>
+    /// Gets or sets a seam that runs while a removal settles its outcome, so specs can interleave another removal deterministically.
+    /// </summary>
+    internal Action? WhileSettlingRemoval { get; set; }
+
+    /// <summary>
+    /// Gets how many released handles are still waiting for their admitted operations to finish.
+    /// </summary>
+    internal int RetiringCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _retiring.Count;
+            }
+        }
+    }
 
     /// <inheritdoc/>
     public IMongoDatabase GetDatabase(StorageConnectionKind kind, string derivedName, string eventStore = "", string @namespace = "")
@@ -112,7 +131,6 @@ public class MongoDBStorageConnections(
     {
         IMongoClient client;
         MongoDatabaseRelease release;
-        Task drained;
         lock (_gate)
         {
             if (!_handles.Remove(database, out var handle))
@@ -125,10 +143,17 @@ public class MongoDBStorageConnections(
             release.Release();
 
             // Operations admitted before the release may still be running; a removal of the database must wait for them.
-            drained = release.Close();
+            var drained = release.Close();
             if (!drained.IsCompleted)
             {
-                _retiring.Add(database, handle.Database);
+                // Scheduled here, once, so a drain that completes while the release callbacks run still retires the handle.
+                var retiring = new Retiring(handle.Database);
+                _retiring.Add(database, retiring);
+
+                // The drain completes from the admission word, which outlives the disposed lifetime source.
+#pragma warning disable CA2025
+                retiring.Cleanup = Retire(database, drained);
+#pragma warning restore CA2025
             }
 
             client = handle.Client;
@@ -144,14 +169,6 @@ public class MongoDBStorageConnections(
             release.Dispose();
             clientManager.Release(client);
         }
-
-        // The drain completes from the admission word, which outlives the disposed lifetime source.
-#pragma warning disable CA2025
-        if (!drained.IsCompleted)
-        {
-            _ = Retire(database, drained);
-        }
-#pragma warning restore CA2025
     }
 
     /// <inheritdoc/>
@@ -179,13 +196,25 @@ public class MongoDBStorageConnections(
         return removal.Completion.Task;
     }
 
+    /// <summary>
+    /// Returns a task that completes when every scheduled retirement has forgotten its handle.
+    /// </summary>
+    /// <returns>The task.</returns>
+    internal Task WhenRetired()
+    {
+        lock (_gate)
+        {
+            return Task.WhenAll(_retiring.Values.Select(_ => _.Cleanup ?? Task.CompletedTask));
+        }
+    }
+
     Removal BeginRemoval(Handle handle)
     {
         var removal = new Removal(handle.Database, handle.Client, handle.Name);
 
         // Every handle on the physical database, including released ones whose admitted operations are still running.
         var open = _handles.Where(_ => _.Value.Database == handle.Database).Select(_ => _.Key);
-        var retiring = _retiring.Where(_ => _.Value == handle.Database).Select(_ => _.Key);
+        var retiring = _retiring.Where(_ => _.Value.Database == handle.Database).Select(_ => _.Key);
         foreach (var tracked in open.Concat(retiring))
         {
             var release = ((ReleasableMongoDatabase)tracked).Release;
@@ -208,19 +237,21 @@ public class MongoDBStorageConnections(
             failure = ex;
         }
 
-        // The tombstone clears before anyone observes the outcome, so the database can be opened again right after.
+        // The outcome is published and the tombstone cleared in one step: a removal arriving before it shares the outcome,
+        // and continuations run asynchronously, so whoever observes the outcome can open the database again right after.
         lock (_gate)
         {
-            _removals.Remove(removal.Database);
-        }
+            if (failure is null)
+            {
+                removal.Completion.SetResult();
+            }
+            else
+            {
+                removal.Completion.SetException(failure);
+            }
 
-        if (failure is null)
-        {
-            removal.Completion.SetResult();
-        }
-        else
-        {
-            removal.Completion.SetException(failure);
+            WhileSettlingRemoval?.Invoke();
+            _removals.Remove(removal.Database);
         }
     }
 
@@ -363,6 +394,13 @@ public class MongoDBStorageConnections(
         public MongoDBConnectionResolutionHooks Hooks { get; } = hooks;
 
         public int References { get; set; }
+    }
+
+    sealed class Retiring(PhysicalDatabase database)
+    {
+        public PhysicalDatabase Database { get; } = database;
+
+        public Task? Cleanup { get; set; }
     }
 
     sealed record Handle(IMongoClient Client, string? ScopeKey, PhysicalDatabase Database, string Name);
