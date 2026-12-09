@@ -17,12 +17,14 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="reminderTable">The <see cref="IReminderTable"/> holding the persistent reminders of the observers.</param>
 /// <param name="logger">The <see cref="ILogger{TCategoryName}"/>.</param>
 /// <param name="namespaceCasing">The namespace casing cache.</param>
+/// <param name="grainDeactivation">The service for deactivating the namespace's grains across the cluster.</param>
 public class NamespaceRemover(
     IGrainFactory grainFactory,
     IStorage storage,
     IReminderTable reminderTable,
     ILogger<NamespaceRemover> logger,
-    INamespaceCasing namespaceCasing) : INamespaceRemover
+    INamespaceCasing namespaceCasing,
+    INamespaceGrainDeactivation grainDeactivation) : INamespaceRemover
 {
     const string ObserverGrainType = "observer";
     const int MaxRemovalAttempts = 5;
@@ -53,7 +55,8 @@ public class NamespaceRemover(
         // Any other namespace stops being listed first. The subscriptions between event stores re-subscribe the
         // forwarding observers of every listed namespace once a minute, which would otherwise subscribe an observer
         // again between it being unsubscribed and removed.
-        await grainFactory.GetGrain<INamespaces>(eventStore).Forget(@namespace);
+        var namespaces = grainFactory.GetGrain<INamespaces>(eventStore);
+        await namespaces.Forget(@namespace);
 
         if (activatesOnlyWhileListed)
         {
@@ -66,9 +69,19 @@ public class NamespaceRemover(
             await RemoveObservers(eventStore, @namespace, eventStoreStorage, namespaceStorage);
         }
 
+        // Flush and release active grains while their data still exists, so deactivation cannot write into a dropped namespace.
+        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: true);
         await eventStoreStorage.DropNamespace(@namespace);
         await eventStoreStorage.Namespaces.Delete(@namespace);
+
+        // A subscription or append may have ensured the namespace again after the first Forget. Once its record
+        // is deleted, clear that registration so a fresh grain can recreate it rather than trusting stale state.
+        await namespaces.Forget(@namespace);
         namespaceCasing.Forget(eventStore, @namespace);
+
+        // Grains activated by calls that raced removal may still hold released storage or stale state.
+        // Deactivate them so the next call activates against fresh storage and can create the namespace again.
+        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false);
 
         logger.RemovedNamespace(eventStore, @namespace);
     }

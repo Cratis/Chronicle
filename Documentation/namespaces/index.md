@@ -30,7 +30,10 @@ Chronicle performs removal in this order:
 
 1. Removes the namespace from the listing and attempts to append a `NamespaceRemoved` event to the system event sequence. Removing it from the listing first prevents periodic subscription setup from selecting it again.
 2. Unsubscribes and removes its observers, including their persistent reminders. Those reminders would otherwise wake observers after a restart.
-3. Calls the storage provider to drop namespace data, then deletes the namespace record from storage. MongoDB drops the database containing the namespace's events, observer state, and indexes. With default database naming, this is `<event store>+es+<namespace>`.
+3. Deactivates the namespace's active grains on every silo and waits briefly for them to flush their in-memory state before dropping the data.
+4. Calls the storage provider to drop namespace data, then deletes the namespace record from storage. MongoDB drops the database containing the namespace's events, observer state, and indexes. With default database naming, this is `<event store>+es+<namespace>`.
+
+Chronicle then deactivates any grain that a concurrent call activated during removal; the next call to the namespace starts against fresh storage. On MongoDB, recreating a namespace with the same name therefore starts with an empty event sequence.
 
 Namespace removal does not drop the separate read-model data written by projections and reducers. Remove that application-owned data as part of retiring the tenant. Other storage providers leave stored namespace data in place, so plan to remove it separately as well.
 

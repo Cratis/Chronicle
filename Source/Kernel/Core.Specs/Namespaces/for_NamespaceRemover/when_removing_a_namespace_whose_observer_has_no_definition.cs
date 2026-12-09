@@ -33,6 +33,6 @@ public class when_removing_a_namespace_whose_observer_has_no_definition : given.
     [Fact] async Task should_remove_the_observer_on_its_own_sequence() => await _inboxObserver.Received(1).Remove();
     [Fact] async Task should_drop_the_data_of_the_namespace() => await _eventStoreStorage.Received(1).DropNamespace(_namespace);
     [Fact] async Task should_delete_the_namespace_record() => await _namespaceRecords.Received(1).Delete(_namespace);
-    [Fact] async Task should_forget_the_namespace() => await _namespaces.Received(1).Forget(_namespace);
+    [Fact] async Task should_forget_the_namespace() => await _namespaces.Received().Forget(_namespace);
     [Fact] void should_invalidate_the_cached_casing() => _namespaceCasing.Received(1).Forget(_eventStore, _namespace);
 }
