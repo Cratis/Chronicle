@@ -5576,13 +5576,13 @@ window.COVERAGE_DATA = {
   "schemaVersion": 2,
   "latestAttempt": {
     "state": "measured",
-    "attemptedAt": 1796842511455,
+    "attemptedAt": 1796845680576,
     "observer": {
       "releaseContext": "unverified",
-      "runId": 48379413772,
+      "runId": 48389973382,
       "runAttempt": 1,
-      "executionSha": "fbe1ffd84acbcfcf0f535ce6f2d74bcb207ccaf2",
-      "requestedVersion": "19.224.0"
+      "executionSha": "ee7d9d3d3df4dabbdea818c76ba4be0afb6b8e82",
+      "requestedVersion": "19.224.1"
     }
   },
   "measurement": {
