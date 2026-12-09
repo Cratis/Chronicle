@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
 using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
@@ -245,6 +246,14 @@ public class ProjectionValidator(
         if (!seenEvents.Add(eventName))
         {
             errors.Add($"Duplicate event type '{eventName}' - event types can only be used once at each level", location.Line, location.Column);
+        }
+    }
+
+    static void ValidateTemplateTarget(JsonSchemaProperty target, CompilerErrors errors, MappingSyntax set)
+    {
+        if (!TemplateExpression.IsStringTarget(target))
+        {
+            errors.Add("Template expressions require a string target", set.Location.Line, set.Location.Column);
         }
     }
 
@@ -499,6 +508,21 @@ public class ProjectionValidator(
         }
     }
 
+    void ValidateTemplateParts(TemplateExpressionSyntax template, JsonSchema eventSchema, CompilerErrors errors)
+    {
+        foreach (var part in template.Parts.OfType<TemplateInterpolationSyntax>())
+        {
+            if (part.Expression is TemplateExpressionSyntax)
+            {
+                errors.Add("Nested template expressions are not supported", part.Location.Line, part.Location.Column);
+            }
+            else
+            {
+                ValidateEventPropertyExists(part.Expression, eventSchema, errors);
+            }
+        }
+    }
+
     void ValidateSetMapping(MappingSyntax set, JsonSchema targetSchema, JsonSchema eventSchema, CompilerErrors errors)
     {
         var source = set switch
@@ -515,21 +539,31 @@ public class ProjectionValidator(
             return;
         }
 
-        // Validate the source expression and type compatibility
+        if (source is TemplateExpressionSyntax template)
+        {
+            ValidateTemplateTarget(targetProperty, errors, set);
+            ValidateTemplateParts(template, eventSchema, errors);
+            return;
+        }
+
         if (source is PathExpressionSyntax path)
         {
-            var sourcePath = path.Path;
+            ValidateSetPath(path, targetProperty, eventSchema, errors, set);
+        }
+    }
 
-            if (!TryResolveProperty(eventSchema, sourcePath, out var sourceProperty))
-            {
-                errors.Add($"Event property '{sourcePath}' not found{CompilerErrorSuggestions.ForProperty(sourcePath, eventSchema)}", set.Location.Line, set.Location.Column);
-                return;
-            }
+    void ValidateSetPath(PathExpressionSyntax path, JsonSchemaProperty targetProperty, JsonSchema eventSchema, CompilerErrors errors, MappingSyntax set)
+    {
+        var sourcePath = path.Path;
+        if (!TryResolveProperty(eventSchema, sourcePath, out var sourceProperty))
+        {
+            errors.Add($"Event property '{sourcePath}' not found{CompilerErrorSuggestions.ForProperty(sourcePath, eventSchema)}", set.Location.Line, set.Location.Column);
+            return;
+        }
 
-            if (!AreTypesCompatible(targetProperty.ActualSchema.Type, sourceProperty.ActualSchema.Type))
-            {
-                errors.Add($"Type mismatch: Cannot assign '{sourcePath}' of type '{sourceProperty.Type}' to '{targetPath}' of type '{targetProperty.Type}'", set.Location.Line, set.Location.Column);
-            }
+        if (!AreTypesCompatible(targetProperty.ActualSchema.Type, sourceProperty.ActualSchema.Type))
+        {
+            errors.Add($"Type mismatch: Cannot assign '{sourcePath}' of type '{sourceProperty.Type}' to '{set.Property}' of type '{targetProperty.Type}'", set.Location.Line, set.Location.Column);
         }
     }
 

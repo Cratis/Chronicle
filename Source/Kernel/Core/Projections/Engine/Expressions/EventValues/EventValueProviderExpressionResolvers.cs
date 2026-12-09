@@ -24,7 +24,7 @@ namespace Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
 /// <param name="logger"><see cref="ILogger{T}"/> for logging.</param>
 public partial class EventValueProviderExpressionResolvers(ITypeFormats typeFormats, ILogger<EventValueProviderExpressionResolvers> logger) : IEventValueProviderExpressionResolvers
 {
-    readonly IEventValueProviderExpressionResolver[] _resolvers =
+    static readonly IEventValueProviderExpressionResolver[] _innerResolvers =
     [
         new EventSourceIdExpressionResolver(),
         new NullExpressionResolver(),
@@ -35,16 +35,35 @@ public partial class EventValueProviderExpressionResolvers(ITypeFormats typeForm
         new ValueExpressionResolver()
     ];
 
+    static readonly TemplateExpressionResolver _templateResolver = new(_innerResolvers);
+    static readonly IEventValueProviderExpressionResolver[] _resolvers = [_templateResolver, .. _innerResolvers];
+
     /// <inheritdoc/>
-    public bool CanResolve(string expression) => _resolvers.Any(_ => _.CanResolve(expression));
+    public bool CanResolve(string expression) => TemplateExpression.IsTemplate(expression)
+        ? _templateResolver.CanResolve(expression)
+        : _resolvers.Any(_ => _.CanResolve(expression));
 
     /// <inheritdoc/>
     public ValueProvider<AppendedEvent> Resolve(JsonSchemaProperty targetSchemaProperty, string expression)
     {
+        if (TemplateExpression.IsTemplate(expression))
+        {
+            return ResolveTemplate(targetSchemaProperty, expression);
+        }
+
         var resolver = Array.Find(_resolvers, _ => _.CanResolve(expression));
         ThrowIfUnsupportedEventValueExpression(targetSchemaProperty, expression, resolver);
+        return e => Convert(targetSchemaProperty, resolver!.Resolve(expression)(e));
+    }
 
-        return (e) => Convert(targetSchemaProperty, resolver!.Resolve(expression)(e));
+    static ValueProvider<AppendedEvent> ResolveTemplate(JsonSchemaProperty targetSchemaProperty, string expression)
+    {
+        if (!TemplateExpression.IsStringTarget(targetSchemaProperty))
+        {
+            throw new InvalidTemplateExpression("templates require a string target");
+        }
+
+        return _templateResolver.Resolve(expression);
     }
 
     static bool TryGetWrappedScalarValue(IDictionary<string, object> input, JsonSchemaProperty schemaProperty, ITypeFormats typeFormats, out object? value)

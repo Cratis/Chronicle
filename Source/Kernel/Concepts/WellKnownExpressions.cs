@@ -9,6 +9,11 @@ namespace Cratis.Chronicle.Concepts;
 public static class WellKnownExpressions
 {
     /// <summary>
+    /// The delimiter enclosing a stored text template.
+    /// </summary>
+    public const string TemplateDelimiter = "`";
+
+    /// <summary>
     /// The event source identifier expression.
     /// </summary>
     public const string EventSourceId = "$eventSourceId";

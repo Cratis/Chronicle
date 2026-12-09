@@ -29,6 +29,7 @@ public class FlatCompositeKeyExpressionResolver(IEventValueProviderExpressionRes
         var schema = projection.ReadModel.GetSchemaForLatestGeneration();
         var providers = parsed.Parts.Select(part =>
         {
+            TemplateExpression.RefuseAsKey(part.Expression);
             var schemaProperty = schema.GetSchemaPropertyForPropertyPath(new PropertyPath(part.Property))
                 ?? throw new InvalidFlatCompositeKeyExpression(expression, $"part '{part.Property}' is not a property of the read model");
             if (schemaProperty.IsArray || schemaProperty.Type.HasFlag(JsonObjectType.Object))

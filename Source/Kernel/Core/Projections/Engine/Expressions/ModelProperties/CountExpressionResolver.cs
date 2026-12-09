@@ -18,7 +18,7 @@ public partial class CountExpressionResolver(ITypeFormats typeFormats) : IReadMo
 {
     readonly ITypeFormats _typeFormats = typeFormats;
 
-    [GeneratedRegex($"\\{WellKnownExpressions.Count}", RegexOptions.Compiled | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex($"^\\{WellKnownExpressions.Count}", RegexOptions.Compiled | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     static partial Regex CountRegEx { get; }
 
     /// <inheritdoc/>
