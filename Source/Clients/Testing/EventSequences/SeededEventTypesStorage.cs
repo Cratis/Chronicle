@@ -19,7 +19,7 @@ internal sealed class SeededEventTypesStorage : IEventTypesStorage, IDisposable
     readonly Cratis.Chronicle.Storage.InMemory.Events.EventTypes.EventTypesStorage _storage = new();
     readonly object _sync = new();
     readonly HashSet<EventTypeId> _materialized = [];
-    EventTypeSeed? _seed;
+    InitialDefinitions? _initial;
 
     /// <inheritdoc/>
     public Task<bool> Register(EventType type, JsonSchema schema, EventTypeOwner owner = EventTypeOwner.Client, EventTypeSource source = EventTypeSource.Code, EventTypeVisibility visibility = EventTypeVisibility.Unspecified, string origin = "")
@@ -124,7 +124,7 @@ internal sealed class SeededEventTypesStorage : IEventTypesStorage, IDisposable
 
     /// <inheritdoc/>
     public Task<bool> HasFor(EventTypeId type, EventTypeGeneration? generation = default) =>
-        _seed?.Has(type, generation) == true ? Task.FromResult(true) : _storage.HasFor(type, generation);
+        _initial?.Has(type, generation) == true ? Task.FromResult(true) : _storage.HasFor(type, generation);
 
     /// <inheritdoc/>
     public Task<KernelEventTypes::EventTypeSchema> GetFor(EventTypeId type, EventTypeGeneration? generation = default)
@@ -139,19 +139,21 @@ internal sealed class SeededEventTypesStorage : IEventTypesStorage, IDisposable
     /// <summary>
     /// Attaches the catalog without copying or registering its definitions.
     /// </summary>
-    /// <param name="seed">The immutable seed.</param>
-    internal void Seed(EventTypeSeed seed) => _seed = seed;
+    /// <param name="seed">The immutable schema seed.</param>
+    /// <param name="migrations">The store-local migration definitions.</param>
+    internal void Seed(EventTypeSeed seed, IReadOnlyDictionary<EventTypeId, EventTypeMigrationDefinition[]> migrations) => _initial = new(seed, migrations);
 
-    void MaterializeAll() => Materialize(_seed?.Ids ?? []);
+    void MaterializeAll() => Materialize(_initial?.Schemas.Ids ?? []);
 
     void Materialize(IEnumerable<EventTypeId> ids)
     {
         lock (_sync)
         {
-            if (_seed is null) return;
-            var missing = ids.Distinct().Where(id => !_materialized.Contains(id) && _seed.Has(id)).ToArray();
+            var initial = _initial;
+            if (initial is null) return;
+            var missing = ids.Distinct().Where(id => !_materialized.Contains(id) && initial.Schemas.Has(id)).ToArray();
             if (missing.Length == 0) return;
-            var definitions = missing.Select(_seed.Materialize).ToArray();
+            var definitions = missing.Select(initial.Materialize).ToArray();
             _storage.Register(definitions).GetAwaiter().GetResult();
             foreach (var definition in definitions)
             {
@@ -160,5 +162,23 @@ internal sealed class SeededEventTypesStorage : IEventTypesStorage, IDisposable
                 _materialized.Add(definition.Definition.Id);
             }
         }
+    }
+
+    sealed record InitialDefinitions(EventTypeSeed Schemas, IReadOnlyDictionary<EventTypeId, EventTypeMigrationDefinition[]> Migrations)
+    {
+        internal bool Has(EventTypeId id, EventTypeGeneration? generation) =>
+            Schemas.Has(id, generation) || (generation is not null && HasMigrationGeneration(id, generation));
+
+        internal EventTypeToRegister Materialize(EventTypeId id)
+        {
+            var registration = Schemas.Materialize(id);
+            return Migrations.TryGetValue(id, out var migrations)
+                ? registration with { Definition = TestingEventTypes.WithMigrations(registration.Definition, migrations) }
+                : registration;
+        }
+
+        bool HasMigrationGeneration(EventTypeId id, EventTypeGeneration generation) =>
+            Migrations.TryGetValue(id, out var migrations) &&
+            migrations.Any(migration => migration.FromGeneration == generation || migration.ToGeneration == generation);
     }
 }

@@ -99,8 +99,9 @@ internal sealed class DiscoveredEventTypesStorage(SeededEventTypesStorage storag
     /// <summary>
     /// Attaches a seed to this store without registering its definitions until they are needed.
     /// </summary>
-    /// <param name="seed">The immutable seed.</param>
-    internal void Seed(EventTypeSeed seed) => storage.Seed(seed);
+    /// <param name="seed">The immutable schema seed.</param>
+    /// <param name="migrations">The store-local migration definitions.</param>
+    internal void Seed(EventTypeSeed seed, IReadOnlyDictionary<EventTypeId, EventTypeMigrationDefinition[]> migrations) => storage.Seed(seed, migrations);
 
     bool IsDiscovered(EventTypeId id, EventTypeGeneration? generation) =>
         eventTypes().All.Any(type => type.Id.Value == id.Value && (generation is null || type.Generation.Value == generation.Value));
