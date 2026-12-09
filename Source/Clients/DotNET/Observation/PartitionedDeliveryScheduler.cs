@@ -15,11 +15,12 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
     readonly SemaphoreSlim _slots;
     readonly int _maxPendingDeliveries;
     readonly TimeProvider _timeProvider;
-    readonly Dictionary<string, Task> _tails = [];
-    readonly HashSet<ScheduledDelivery> _pending = [];
+    readonly LinkedList<ScheduledDelivery> _deliveries = [];
+    readonly HashSet<string> _activePartitions = [];
+    readonly HashSet<LinkedListNode<ScheduledDelivery>> _pending = [];
     readonly HashSet<Task> _rejections = [];
     readonly Lock _lock = new();
-    Task _barrier = Task.CompletedTask;
+    long _phase;
     bool _stopped;
 
     /// <summary>
@@ -54,6 +55,20 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
     public int MaxConcurrentPartitions { get; }
 
     /// <summary>
+    /// Gets the number of deliveries still linked for ordering, including those in flight.
+    /// </summary>
+    internal int LinkedDeliveryCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _deliveries.Count;
+            }
+        }
+    }
+
+    /// <summary>
     /// Schedules work for a partition. It runs after earlier work for the same partition and after any barrier.
     /// </summary>
     /// <param name="partition">The partition the work belongs to.</param>
@@ -82,24 +97,7 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
             }
 
             var key = MaxConcurrentPartitions == 1 ? SerialKey : partition;
-            var previous = _tails.TryGetValue(key, out var tail) ? tail : _barrier;
-            var (task, completion) = Enqueue(previous, attempt, useSlot: true);
-            _tails[key] = task;
-            _ = task.ContinueWith(
-                _ =>
-                {
-                    lock (_lock)
-                    {
-                        if (_tails.TryGetValue(key, out var current) && current == task)
-                        {
-                            _tails.Remove(key);
-                        }
-                    }
-                },
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-            return completion;
+            return Enqueue(attempt, key, _phase);
         }
     }
 
@@ -129,10 +127,9 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
                 return StartRejection(attempt, rejection);
             }
 
-            var drain = Task.WhenAll(_tails.Values.Append(_barrier).ToArray());
-            var (task, completion) = Enqueue(drain, attempt, useSlot: false);
-            _barrier = task;
-            _tails.Clear();
+            // The barrier owns a phase. Work on either side stays ordered even if the barrier is pruned.
+            var completion = Enqueue(attempt, partition: null, ++_phase);
+            _phase++;
             return completion;
         }
     }
@@ -157,7 +154,7 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
         Task[] pending;
         lock (_lock)
         {
-            pending = [.. _tails.Values, _barrier, .. _rejections];
+            pending = [.. _deliveries.Select(delivery => delivery.Completion.Task), .. _rejections];
         }
 
         foreach (var task in pending)
@@ -236,37 +233,79 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
 
     void PruneStaleDeliveries()
     {
-        _pending.RemoveWhere(delivery =>
+        _pending.RemoveWhere(node =>
         {
+            var delivery = node.Value;
             if (delivery.QueuedAttempt is not { } attempt || !IsStale(attempt))
             {
                 return false;
             }
 
-            // Release the payload and capacity, not the chain link: it still waits for its predecessors.
             delivery.QueuedAttempt = null;
-            delivery.PrunedRejection = StartRejection(attempt, DeliveryRejection.Stale);
+            Unlink(node);
             delivery.SlotWait?.Cancel();
+            StartRejection(attempt, DeliveryRejection.Stale, delivery.Completion);
             return true;
         });
+        DispatchReadyDeliveries();
     }
 
     bool IsStale(DeliveryAttempt attempt) =>
         attempt.Reject is not null && attempt.StaleAt is { } staleAt && staleAt <= _timeProvider.GetUtcNow();
 
-    (Task Link, Task Completion) Enqueue(Task previous, DeliveryAttempt attempt, bool useSlot)
+    Task Enqueue(DeliveryAttempt attempt, string? partition, long phase)
     {
-        var delivery = new ScheduledDelivery(attempt);
+        var delivery = new ScheduledDelivery(attempt, partition, phase);
+        var node = _deliveries.AddLast(delivery);
         if (attempt.Reject is not null)
         {
-            _pending.Add(delivery);
+            _pending.Add(node);
         }
 
-        var link = StartDetached(() => Run(previous, delivery, useSlot));
-        return (link, attempt.Reject is null ? link : delivery.CompleteAfter(link));
+        if (_deliveries.First!.Value.Phase == delivery.Phase)
+        {
+            Dispatch(node);
+        }
+
+        return delivery.Completion.Task;
     }
 
-    Task StartRejection(DeliveryAttempt attempt, DeliveryRejection rejection)
+    void DispatchReadyDeliveries()
+    {
+        // Only the earliest live phase can run. A pruned barrier needs no placeholder: its predecessors
+        // and successors retain distinct phases for as long as they need to wait for each other.
+        var head = _deliveries.First;
+        for (var node = head; node is not null && node.Value.Phase == head!.Value.Phase; node = node.Next)
+        {
+            Dispatch(node);
+        }
+    }
+
+    void Dispatch(LinkedListNode<ScheduledDelivery> node)
+    {
+        var delivery = node.Value;
+        var canDispatch = delivery.Partition is { } partition
+            ? _activePartitions.Add(partition)
+            : !delivery.IsDispatched;
+        if (!canDispatch)
+        {
+            return;
+        }
+
+        delivery.IsDispatched = true;
+        _ = StartDetached(() => RunAndAdvance(node));
+    }
+
+    void Unlink(LinkedListNode<ScheduledDelivery> node)
+    {
+        _deliveries.Remove(node);
+        if (node.Value.IsDispatched && node.Value.Partition is { } partition)
+        {
+            _activePartitions.Remove(partition);
+        }
+    }
+
+    Task StartRejection(DeliveryAttempt attempt, DeliveryRejection rejection, TaskCompletionSource? completion = null)
     {
         var task = StartDetached(() => Reject(attempt, rejection));
         _rejections.Add(task);
@@ -276,6 +315,7 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
                 lock (_lock)
                 {
                     _rejections.Remove(completed);
+                    completion?.TrySetFromTask(completed);
                 }
             },
             CancellationToken.None,
@@ -309,12 +349,30 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
         }
     }
 
-    async Task Run(Task previous, ScheduledDelivery delivery, bool useSlot)
+    async Task RunAndAdvance(LinkedListNode<ScheduledDelivery> node)
+    {
+        var work = Run(node.Value, node.Value.Partition is not null);
+        await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        lock (_lock)
+        {
+            if (node.List is null)
+            {
+                // Pruning already unlinked this slot waiter and handed completion to its rejection.
+                return;
+            }
+
+            Unlink(node);
+            _pending.Remove(node);
+            node.Value.Completion.TrySetFromTask(work);
+            DispatchReadyDeliveries();
+        }
+    }
+
+    async Task Run(ScheduledDelivery delivery, bool useSlot)
     {
         var hasSlot = false;
         try
         {
-            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             var work = TakeReadyWork(delivery, useSlot);
             if (work is null)
             {
@@ -339,11 +397,6 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
             if (hasSlot)
             {
                 ReleaseSlot();
-            }
-
-            lock (_lock)
-            {
-                _pending.Remove(delivery);
             }
         }
     }
@@ -421,22 +474,18 @@ internal sealed class PartitionedDeliveryScheduler : IDisposable
         }
     }
 
-    sealed class ScheduledDelivery(DeliveryAttempt attempt)
+    sealed class ScheduledDelivery(DeliveryAttempt attempt, string? partition, long phase)
     {
+        public string? Partition { get; } = partition;
+
+        public long Phase { get; } = phase;
+
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsDispatched { get; set; }
+
         public DeliveryAttempt? QueuedAttempt { get; set; } = attempt;
 
-        public Task? PrunedRejection { get; set; }
-
         public CancellationTokenSource? SlotWait { get; set; }
-
-        public async Task CompleteAfter(Task link)
-        {
-            await link.ConfigureAwait(false);
-            if (PrunedRejection is { } rejection)
-            {
-                // The caller observes a rejected delivery's result, but successors do not wait for publication.
-                await rejection.ConfigureAwait(false);
-            }
-        }
     }
 }

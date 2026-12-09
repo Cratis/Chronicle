@@ -23,6 +23,8 @@ public class a_scheduler : Specification
 
     protected DateTimeOffset Now => _clock.GetUtcNow();
 
+    protected int LinkedDeliveryCount => _scheduler.LinkedDeliveryCount;
+
     void Establish() => _scheduler = new(MaxConcurrentPartitions, MaxPendingDeliveries, _clock);
 
     protected void Advance(TimeSpan elapsed) => _clock.Advance(elapsed);
