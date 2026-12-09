@@ -24,9 +24,10 @@ public class when_configuring_a_database_name_prefix : Specification
     void Establish()
     {
         _client = Substitute.For<IMongoClient>();
-        _client.GetDatabase(Arg.Any<string>(), Arg.Any<MongoDatabaseSettings>()).Returns(Substitute.For<IMongoDatabase>());
+        _client.GetDatabase(Arg.Any<string>(), Arg.Any<MongoDatabaseSettings>()).Returns(_ => Substitute.For<IMongoDatabase>());
         var clientManager = Substitute.For<IMongoDBClientManager>();
         clientManager.GetClientFor(Arg.Any<MongoClientSettings>()).Returns(_client);
+        clientManager.Acquire(Arg.Any<MongoClientSettings>()).Returns(_client);
         _builder = Host.CreateDefaultBuilder()
             .UseDefaultServiceProvider(options => options.ValidateOnBuild = false)
             .AddCratisMongoDB(

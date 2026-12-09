@@ -23,7 +23,7 @@ public class when_resolving_connections : Specification
             .Returns(call => StorageConnectionRequests.For(WellKnownConnectionStorage.MongoDB, call.Arg<ConnectionPurpose>(), call.Arg<StorageConnectionKind>(), call.ArgAt<string>(2), call.ArgAt<string>(3)));
         _resolution.Resolve(Arg.Any<ConnectionPurpose>(), Arg.Any<StorageConnectionKind>(), Arg.Any<string>(), Arg.Any<string>()).Returns(ResolvedConnection.Unchanged);
         var clients = Substitute.For<IMongoDBClientManager>();
-        clients.GetClientFor(Arg.Any<MongoClientSettings>()).Returns(Substitute.For<IMongoClient>());
+        clients.Acquire(Arg.Any<MongoClientSettings>()).Returns(Substitute.For<IMongoClient>());
         services.AddSingleton(_resolution);
         services.AddSingleton(clients);
         _provider = services.BuildServiceProvider();

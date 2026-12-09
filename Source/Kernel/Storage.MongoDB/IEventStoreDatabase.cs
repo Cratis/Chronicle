@@ -25,4 +25,10 @@ public interface IEventStoreDatabase
     /// <param name="namespace"><see cref="EventStoreNamespaceName"/> to get for.</param>
     /// <returns>The <see cref="IEventStoreNamespaceDatabase"/> instance.</returns>
     IEventStoreNamespaceDatabase GetNamespaceDatabase(EventStoreNamespaceName @namespace);
+
+    /// <summary>Forgets the cached database handles for a removed namespace.</summary>
+    /// <param name="namespace">The removed namespace.</param>
+    void ForgetNamespace(EventStoreNamespaceName @namespace)
+    {
+    }
 }
