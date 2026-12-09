@@ -88,6 +88,11 @@ public class Projections(
     internal IModelBoundProjectionsSource ModelBoundSource { get; set; } = ModelBoundProjectionsSource.Default;
 
     /// <summary>
+    /// Gets or sets the optional source of store-local fluent definition copies.
+    /// </summary>
+    internal IFluentProjectionDefinitionsSource? FluentSource { get; set; }
+
+    /// <summary>
     /// Gets the software version of the application, sent with every registration so the kernel can ignore one that
     /// is older than what it has stored. Left unset, registrations carry no version and are never ignored.
     /// </summary>
@@ -392,11 +397,9 @@ public class Projections(
     {
         var (modelBoundDefinitions, modelBoundFailures) = ModelBoundSource.Discover(clientArtifacts, namingPolicy, eventTypes, logger, eventStore.Name?.Value);
         ApplyGenerationDelivery(modelBoundDefinitions, modelBoundFailures);
-        var (definitionsByType, failures, containerNames) = FindAllProjectionDefinitions(
-            eventTypes,
-            clientArtifacts,
-            artifactsActivator,
-            jsonSerializerOptions);
+        var (definitionsByType, failures, containerNames) = FluentSource is { } source
+            ? source.Get(GenerationDelivery, DiscoverFluent)
+            : DiscoverFluent();
 
         foreach (var (projectionType, definition) in definitionsByType)
         {
@@ -786,6 +789,9 @@ public class Projections(
             .AddRange(_explicitRegistrations.Keys.Select(type => new ArtifactRegistration(type, null)))
             .AddRange(_explicitFailures.Select(kvp => new ArtifactRegistration(kvp.Key, kvp.Value)));
     }
+
+    (Dictionary<Type, ProjectionDefinition> Definitions, Dictionary<Type, Exception> Failures, Dictionary<Type, string> ContainerNames) DiscoverFluent() =>
+        FindAllProjectionDefinitions(eventTypes, clientArtifacts, artifactsActivator, jsonSerializerOptions);
 
     /// <summary>
     /// Builds a definition for every declared fluent projection, isolating the ones that cannot be built.

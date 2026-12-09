@@ -32,22 +32,30 @@ internal static class TestingEventTypes
     /// <param name="metadata">The shared application metadata that remembers the definitions, or <see langword="null"/> to compute them.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
-    /// The definitions are templates when they come from shared metadata, so every store registers copies of them and
-    /// registers the whole set as one batch.
+    /// When a shared template is available, a store registers its own definition copies as it needs them.
     /// </remarks>
-    internal static async Task Seed(IEventTypesStorage storage, IEventTypes eventTypes, IJsonSchemaGenerator schemas, IEventTypeMigrators migrators, ApplicationMetadata? metadata = null)
+    internal static async Task Seed(IEventTypesStorage storage, IEventTypes eventTypes, IJsonSchemaGenerator schemas, IEventTypeMigrators migrators, TestingArtifactCatalog? metadata = null)
     {
-        var templates = metadata is null
-            ? CreateDefinitions(eventTypes, schemas, migrators)
-            : metadata.GetSeedDefinitions(() => CreateDefinitions(eventTypes, schemas, migrators));
-        var definitions = templates.Select(Copy).ToArray();
+        if (metadata is not null && storage is DiscoveredEventTypesStorage discovered)
+        {
+            discovered.Seed(metadata.GetSeed(() => new EventTypeSeed(CreateRegistrations(eventTypes, schemas, migrators))));
+            return;
+        }
 
-        var latestById = eventTypes.All.GroupBy(type => type.Id.Value).ToDictionary(group => group.Key, group => group.MaxBy(type => type.Generation.Value)!);
-        await storage.Register(definitions.Select(definition => WithVisibility(eventTypes, definition, latestById[definition.Id.Value])).ToArray());
-        foreach (var definition in definitions)
+        var registrations = CreateRegistrations(eventTypes, schemas, migrators).ToArray();
+        await storage.Register(registrations);
+        foreach (var definition in registrations.Select(item => item.Definition))
         {
             await storage.RecordMigrationsVersion(definition.Id, KernelEvents::EventTypeMigrationsVersion.For(definition.Migrations), definition.Migrations);
         }
+    }
+
+    static IEnumerable<KernelEvents::EventTypeToRegister> CreateRegistrations(IEventTypes eventTypes, IJsonSchemaGenerator schemas, IEventTypeMigrators migrators)
+    {
+        var latestById = eventTypes.All.GroupBy(type => type.Id.Value).ToDictionary(group => group.Key, group => group.MaxBy(type => type.Generation.Value)!);
+        return CreateDefinitions(eventTypes, schemas, migrators)
+            .Select(Copy)
+            .Select(definition => WithVisibility(eventTypes, definition, latestById[definition.Id.Value]));
     }
 
     static KernelEvents::EventTypeToRegister WithVisibility(IEventTypes eventTypes, KernelEvents::EventTypeDefinition definition, EventType latest) =>

@@ -535,7 +535,8 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
 
     Contracts.Projections.ProjectionDefinition? FindProjectionDefinition(Type readModelType)
     {
-        var explicitProjection = EventStore().ExplicitSnapshot.Projections.FirstOrDefault(_ => _.ReadModelType == readModelType);
+        var store = EventStore();
+        var explicitProjection = store.ExplicitSnapshot.Projections.FirstOrDefault(_ => _.ReadModelType == readModelType);
         if (explicitProjection is not null)
         {
             return ((Projections.Projections)EventStore().Projections).Definitions
@@ -551,13 +552,18 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
 
         if (projectionType is not null)
         {
-            return BuildFluentProjectionDefinition(projectionType, readModelType);
+            var canShare = _borrowedStore is null
+                ? store.CanShareFluentProjections
+                : ArtifactSharing.IsIndependent(ResolvedServiceProvider(), ClientArtifactsProvider.Projections);
+            return store.Metadata is { } catalog && canShare
+                ? catalog.GetScenarioProjection(projectionType, fluent: true, _jsonSerializerOptions, () => BuildFluentProjectionDefinition(projectionType, readModelType))
+                : BuildFluentProjectionDefinition(projectionType, readModelType);
         }
 
         // Try model-bound projection directly on TReadModel
         if (readModelType.HasModelBoundProjectionAttributes())
         {
-            return BuildModelBoundDefinition(readModelType);
+            return GetModelBoundDefinition(readModelType);
         }
 
         // Try model-bound projection for a type in clientArtifacts that matches
@@ -566,10 +572,14 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
 
         if (modelBoundType is not null)
         {
-            return BuildModelBoundDefinition(modelBoundType);
+            return GetModelBoundDefinition(modelBoundType);
         }
 
         return null;
+
+        Contracts.Projections.ProjectionDefinition GetModelBoundDefinition(Type modelType) => store.Metadata is { } catalog
+            ? catalog.GetScenarioProjection(modelType, fluent: false, options: null, () => BuildModelBoundDefinition(modelType))
+            : BuildModelBoundDefinition(modelType);
     }
 
     /// <summary>
@@ -611,7 +621,7 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
         return builder.BuildVariant(modelType, siblingVariantTypes, globalHandlerTypes);
     }
 
-    Contracts.Projections.ProjectionDefinition? BuildFluentProjectionDefinition(Type projectionType, Type readModelType)
+    Contracts.Projections.ProjectionDefinition BuildFluentProjectionDefinition(Type projectionType, Type readModelType)
     {
         var variantDeclarations = new Dictionary<Type, FluentVariantDeclaration>();
         var definition = CreateFluentDefinition(projectionType, readModelType, variantDeclarations);

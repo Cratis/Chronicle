@@ -167,15 +167,16 @@ public class EventScenario(
     static (IEventLog Log, TestingEventStore Root, Lazy<IReadModels> ReadModels) Create(EventSequenceId sequence, EventStoreName store, EventStoreNamespaceName ns, ICanProvideConstraints? provider, Defaults defaults)
     {
         var root = new TestingEventStore(store, ns, () => defaults.EventTypes, defaults.ScenarioTime);
+        var defaultStore = (EventStoreForTesting)defaults.EventStore;
         var eventSources = new EventSources.EventSources(null, defaults.ClientArtifactsProvider);
-        eventSources.Discover().GetAwaiter().GetResult();
-        root.Seed(provider, defaults.JsonSchemaGenerator, ((EventStoreForTesting)defaults.EventStore).EventTypeMigrators, eventSources.All, ((EventStoreForTesting)defaults.EventStore).Metadata).GetAwaiter().GetResult();
+        defaultStore.DiscoverEventSources(eventSources);
+        root.Seed(provider, defaults.JsonSchemaGenerator, defaultStore.EventTypeMigrators, eventSources.All, defaultStore.SeedCatalog).GetAwaiter().GetResult();
         var constraints = new InProcessConstraints(provider ?? new EmptyConstraintProvider());
         constraints.Discover().GetAwaiter().GetResult();
         var clientSequence = root.CreateSequence(sequence, defaults.EventSerializer, constraints, eventSources);
         var log = clientSequence as IEventLog ?? EventLogForSequence.Create(clientSequence);
         var readModels = new Lazy<IReadModels>(() => new EventStoreForTesting(
-            ((EventStoreForTesting)defaults.EventStore).ServiceProvider,
+            defaultStore.ServiceProvider,
             defaults.ClientArtifactsProvider,
             defaults.Options,
             root,
@@ -183,11 +184,8 @@ public class EventScenario(
         return (log, root, readModels);
     }
 
-    static ICanProvideConstraints DiscoverConstraints(Defaults defaults)
-    {
-        using var loggers = new NullLoggerFactory();
-        return TestingEventStore.DiscoverConstraints(defaults.ClientArtifactsProvider, defaults.EventTypes, new ClientArtifactsActivator(((EventStoreForTesting)defaults.EventStore).ServiceProvider, loggers));
-    }
+    static ICanProvideConstraints DiscoverConstraints(Defaults defaults) =>
+        ((EventStoreForTesting)defaults.EventStore).CreateConstraintProvider();
 
     sealed class EmptyConstraintProvider : ICanProvideConstraints
     {

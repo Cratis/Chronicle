@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Reflection;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Commands;
@@ -37,8 +38,7 @@ public class EventSources(IEventStore? eventStore, IClientArtifactsProvider clie
             throw new DuplicateEventSourceName(duplicate.Key, duplicate.Select(_ => _.ClrType));
         }
 
-        _byType = definitions.ToFrozenDictionary(_ => _.ClrType);
-        _byName = definitions.ToFrozenDictionary(_ => _.Name, StringComparer.Ordinal);
+        AdoptDiscovery(new(definitions.ToFrozenDictionary(_ => _.ClrType), definitions.ToFrozenDictionary(_ => _.Name, StringComparer.Ordinal)));
         return Task.CompletedTask;
     }
 
@@ -108,6 +108,22 @@ public class EventSources(IEventStore? eventStore, IClientArtifactsProvider clie
         return servicesAccessor.Services.EventSources.RegisterEventSources(request).EnsureSuccess();
     }
 
+    /// <summary>
+    /// Captures immutable lookups suitable for sharing between testing stores.
+    /// </summary>
+    /// <returns>The discovered lookups with immutable stream lists.</returns>
+    internal Discovery CaptureDiscovery()
+    {
+        var definitions = _byType.Values.Select(definition => definition with { Streams = definition.Streams.ToImmutableArray() }).ToArray();
+        return new(definitions.ToFrozenDictionary(_ => _.ClrType), definitions.ToFrozenDictionary(_ => _.Name, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Adopts the discovery independently of the owning store and registration state.
+    /// </summary>
+    /// <param name="discovery">The discovered lookups.</param>
+    internal void AdoptDiscovery(Discovery discovery) => (_byType, _byName) = discovery;
+
     static EventSourceDefinition Describe(Type type, string? registeredName)
     {
         var attribute = type.GetCustomAttribute<EventSourceAttribute>();
@@ -124,4 +140,11 @@ public class EventSources(IEventStore? eventStore, IClientArtifactsProvider clie
 
         return new EventSourceDefinition(type, name, attribute?.Description ?? string.Empty, attribute?.Concurrency ?? ConcurrencyDimensions.None, streams);
     }
+
+    /// <summary>
+    /// The immutable event source lookups.
+    /// </summary>
+    /// <param name="ByType">Definitions by CLR type.</param>
+    /// <param name="ByName">Definitions by event source name.</param>
+    internal sealed record Discovery(FrozenDictionary<Type, EventSourceDefinition> ByType, FrozenDictionary<string, EventSourceDefinition> ByName);
 }
