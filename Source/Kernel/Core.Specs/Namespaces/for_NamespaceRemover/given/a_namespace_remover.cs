@@ -73,7 +73,7 @@ public class a_namespace_remover : Specification
         _namespaceCasing = NamespaceCasingContext.Create();
         _incarnations = Substitute.For<INamespaceIncarnations>();
         _grainDeactivation = Substitute.For<INamespaceGrainDeactivation>();
-        _grainDeactivation.RequestDeactivationOf(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>()).Returns(Task.FromResult(Task.CompletedTask));
+        _grainDeactivation.RequestDeactivationOf(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<TimeSpan>()).Returns(Task.FromResult(Task.CompletedTask));
         _remover = new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, _namespaceCasing, _grainDeactivation, _incarnations);
     }
 

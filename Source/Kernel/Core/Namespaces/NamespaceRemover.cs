@@ -20,6 +20,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="namespaceCasing">The namespace casing cache.</param>
 /// <param name="grainDeactivation">The service for deactivating the namespace's grains across the cluster.</param>
 /// <param name="incarnations">The optional opt-in lifecycle routing.</param>
+/// <param name="clock">The clock for the lifecycle attempt deadline.</param>
 public class NamespaceRemover(
     IGrainFactory grainFactory,
     IStorage storage,
@@ -27,11 +28,15 @@ public class NamespaceRemover(
     ILogger<NamespaceRemover> logger,
     INamespaceCasing namespaceCasing,
     INamespaceGrainDeactivation grainDeactivation,
-    INamespaceIncarnations? incarnations = null) : INamespaceRemover, INamespaceRemovalSteps
+    INamespaceIncarnations? incarnations = null,
+    TimeProvider? clock = null) : INamespaceRemover, INamespaceRemovalSteps
 {
     const string ObserverGrainType = "observer";
     const int MaxRemovalAttempts = 5;
     static readonly TimeSpan _removalRetryDelay = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan _maximumGrainRelease = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan _minimumGrainRelease = TimeSpan.FromSeconds(1);
+    readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <inheritdoc/>
     public async Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace)
@@ -65,18 +70,12 @@ public class NamespaceRemover(
     }
 
     /// <inheritdoc/>
-    public Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage)
-    {
-        GuardDefaultNamespace(eventStore, @namespace);
-        return stage switch
-        {
-            NamespaceRemovalStage.Forget => Forget(eventStore, @namespace),
-            NamespaceRemovalStage.Cleanup => Cleanup(eventStore, @namespace),
-            NamespaceRemovalStage.Drop => Drop(eventStore, @namespace),
-            NamespaceRemovalStage.DeleteListing => DeleteListing(eventStore, @namespace),
-            _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "The lifecycle owner must handle this checkpoint.")
-        };
-    }
+    public Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage) =>
+        Execute(eventStore, @namespace, stage, deadline: null);
+
+    /// <inheritdoc/>
+    public Task ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state) =>
+        Execute(eventStore, state.Namespace, state.Stage, state.Deadline);
 
     /// <inheritdoc/>
     public async Task ForgetForIncarnation(EventStoreName eventStore, NamespaceLifecycle state)
@@ -134,6 +133,22 @@ public class NamespaceRemover(
         }
     }
 
+    static bool IsFatal(Exception exception) =>
+        exception is OutOfMemoryException or InsufficientExecutionStackException or AccessViolationException;
+
+    Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage, DateTimeOffset? deadline)
+    {
+        GuardDefaultNamespace(eventStore, @namespace);
+        return stage switch
+        {
+            NamespaceRemovalStage.Forget => Forget(eventStore, @namespace),
+            NamespaceRemovalStage.Cleanup => Cleanup(eventStore, @namespace),
+            NamespaceRemovalStage.Drop => Drop(eventStore, @namespace, deadline),
+            NamespaceRemovalStage.DeleteListing => DeleteListing(eventStore, @namespace, deadline),
+            _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "The lifecycle owner must handle this checkpoint.")
+        };
+    }
+
     async Task Forget(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
         // A comma-containing legacy name cannot activate once unlisted, even to remove its observers.
@@ -154,37 +169,46 @@ public class NamespaceRemover(
             : RemoveObservers(eventStore, @namespace);
     }
 
-    async Task Drop(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    async Task Drop(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
     {
         // Only the lifecycle owner runs this checkpoint, inside its own grain call. A deactivation request queues
         // behind a grain's running call, which may need the owner, so the acknowledgements are not awaited. The closed
         // marker refuses the fenced writes those grains would still make.
-        await ReleaseGrains(eventStore, @namespace);
+        await ReleaseGrains(eventStore, @namespace, deadline);
         await storage.GetEventStore(eventStore).DropNamespace(@namespace);
     }
 
-    async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
     {
         await storage.GetEventStore(eventStore).Namespaces.Delete(@namespace);
         namespaceCasing.Forget(eventStore, @namespace);
 
         // Grains activated by calls that raced removal may still hold released storage or stale state.
-        await ReleaseGrains(eventStore, @namespace);
+        await ReleaseGrains(eventStore, @namespace, deadline);
     }
 
-    async Task ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    async Task ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
     {
         // The inventory is taken and the requests are sent before the stage completes, so the sweep cannot select a grain
         // of a namespace recreated after removal. Only the acknowledgements are left to complete on their own.
         // Releasing grains is best effort: the closed marker already refuses their fenced writes, so an inventory that fails
         // or times out (for instance an unreachable silo) is logged and must not fail the destructive stage.
+        // The sweep only spends half of the attempt time left, keeping the rest for the storage work and later stages.
+        var budget = GrainReleaseBudget(deadline);
+        if (budget < _minimumGrainRelease)
+        {
+            logger.SkippingGrainRelease(eventStore, @namespace);
+            return;
+        }
+
         Task acknowledgements;
         try
         {
-            acknowledgements = await grainDeactivation.RequestDeactivationOf(eventStore, @namespace);
+            acknowledgements = await grainDeactivation.RequestDeactivationOf(eventStore, @namespace, budget);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OperationCanceledException && !IsFatal(exception))
         {
+            // Cancellation from the caller and fatal errors propagate; only a failed or timed out inventory is tolerated.
             logger.ReleasingGrainsFailed(eventStore, @namespace, exception);
             return;
         }
@@ -194,6 +218,13 @@ public class NamespaceRemover(
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Current);
+    }
+
+    TimeSpan GrainReleaseBudget(DateTimeOffset? deadline)
+    {
+        if (deadline is null) return _maximumGrainRelease;
+        var half = (deadline.Value - _clock.GetUtcNow()) / 2;
+        return half < _maximumGrainRelease ? half : _maximumGrainRelease;
     }
 
     async Task RemoveObservers(EventStoreName eventStore, EventStoreNamespaceName @namespace)

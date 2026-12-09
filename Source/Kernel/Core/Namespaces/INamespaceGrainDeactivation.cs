@@ -24,15 +24,16 @@ public interface INamespaceGrainDeactivation
     /// </summary>
     /// <param name="eventStore">The event store the namespace belongs to.</param>
     /// <param name="namespace">The namespace whose grains to deactivate.</param>
+    /// <param name="budget">The longest the inventory may take.</param>
     /// <returns>
     /// A task that completes once the inventory is taken and the requests are sent. Its result completes when every request
     /// has been acknowledged; a request that fails is logged rather than faulting it.
     /// </returns>
+    /// <exception cref="NamespaceGrainInventoryTimedOut">The inventory did not finish within <paramref name="budget"/>; no request was sent.</exception>
     /// <remarks>
     /// The inventory is taken before this returns, so a grain activated after a later step (such as a recreated namespace)
     /// is never selected. A caller running inside a grain call uses this when awaiting the acknowledgements could deadlock.
-    /// The inventory is bounded by the same timeout as waiting for deactivation; if it fails or times out, no request is
-    /// sent and the returned task faults, so a later inventory result can never dispatch requests.
+    /// An inventory that fails or times out sends no request, so a late inventory result can never dispatch requests.
     /// </remarks>
-    Task<Task> RequestDeactivationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace);
+    Task<Task> RequestDeactivationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace, TimeSpan budget);
 }

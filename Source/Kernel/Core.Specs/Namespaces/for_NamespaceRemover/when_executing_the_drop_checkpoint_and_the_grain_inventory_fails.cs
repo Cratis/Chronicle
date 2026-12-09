@@ -9,7 +9,7 @@ public class when_executing_the_drop_checkpoint_and_the_grain_inventory_fails : 
 {
     Exception _error;
 
-    void Establish() => _grainDeactivation.RequestDeactivationOf(_eventStore, _namespace).Returns(Task.FromException<Task>(new InvalidOperationException("silo unavailable")));
+    void Establish() => _grainDeactivation.RequestDeactivationOf(_eventStore, _namespace, Arg.Any<TimeSpan>()).Returns(Task.FromException<Task>(new InvalidOperationException("silo unavailable")));
 
     async Task Because() => _error = await Catch.Exception(() => _remover.Execute(_eventStore, _namespace, NamespaceRemovalStage.Drop));
 

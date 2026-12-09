@@ -16,7 +16,7 @@ public class when_requesting_deactivation : given.active_grains
 #pragma warning restore CA2012
     }
 
-    async Task Because() => _acknowledgements = await _deactivation.RequestDeactivationOf("store", "tenant");
+    async Task Because() => _acknowledgements = await _deactivation.RequestDeactivationOf("store", "tenant", _waitTimeout);
 
     [Fact] async Task should_request_deactivation_of_the_matching_grain() => await _matchingGrain.Received(1).DeactivateOnIdle();
     [Fact] async Task should_not_request_deactivation_of_the_other_grain() => await _otherGrain.DidNotReceive().DeactivateOnIdle();

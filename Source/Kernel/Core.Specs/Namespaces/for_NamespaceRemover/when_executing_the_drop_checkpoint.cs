@@ -11,7 +11,7 @@ public class when_executing_the_drop_checkpoint : given.a_namespace_remover
 
     [Fact] void should_request_deactivation_of_the_grains_of_the_namespace_before_dropping_its_data() => Received.InOrder(() =>
     {
-        _ = _grainDeactivation.RequestDeactivationOf(_eventStore, _namespace);
+        _ = _grainDeactivation.RequestDeactivationOf(_eventStore, _namespace, Arg.Any<TimeSpan>());
         _ = _eventStoreStorage.DropNamespace(_namespace);
     });
 

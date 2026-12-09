@@ -22,6 +22,6 @@ public class when_reactivating_with_an_outstanding_drop : given.an_owner
     Task Because() => _silo.TimerRegistry.FireAllAsync();
 
     [Fact] void should_stop_in_terminal_recovery() => _state.Status.ShouldEqual(NamespaceLifecycleStatus.RecoveryRequired);
-    [Fact] async Task should_not_issue_another_drop() => await _steps.DidNotReceive().Execute(_eventStore, _name, NamespaceRemovalStage.Drop);
+    [Fact] async Task should_not_issue_another_drop() => await _steps.DidNotReceive().ExecuteForIncarnation(_eventStore, Arg.Is<NamespaceLifecycle>(state => state.Stage == NamespaceRemovalStage.Drop));
     [Fact] void should_clear_the_timer_after_persisting_terminal_state() => _silo.TimerRegistry.NumberOfActiveTimers.ShouldEqual(0);
 }

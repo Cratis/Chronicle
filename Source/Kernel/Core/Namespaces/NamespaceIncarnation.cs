@@ -170,7 +170,7 @@ public sealed class NamespaceIncarnation(
     /// <inheritdoc/>
     Task INamespaceIncarnationEffects.Remove(NamespaceLifecycle state) => state.Stage == NamespaceRemovalStage.Forget
         ? steps.ForgetForIncarnation(_eventStore, state)
-        : steps.Execute(_eventStore, state.Namespace, state.Stage);
+        : steps.ExecuteForIncarnation(_eventStore, state);
 
     static long? WakeRevision(string name) =>
         name.StartsWith(WakeReminderPrefix, StringComparison.Ordinal) &&

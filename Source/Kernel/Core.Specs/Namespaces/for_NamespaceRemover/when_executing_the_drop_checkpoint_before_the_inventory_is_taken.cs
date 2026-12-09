@@ -13,7 +13,7 @@ public class when_executing_the_drop_checkpoint_before_the_inventory_is_taken : 
     bool _completedBeforeRequestsWereSent;
     bool _droppedBeforeRequestsWereSent;
 
-    void Establish() => _grainDeactivation.RequestDeactivationOf(_eventStore, _namespace).Returns(_requestsSent.Task);
+    void Establish() => _grainDeactivation.RequestDeactivationOf(_eventStore, _namespace, Arg.Any<TimeSpan>()).Returns(_requestsSent.Task);
 
     async Task Because()
     {

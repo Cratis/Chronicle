@@ -19,6 +19,13 @@ public interface INamespaceRemovalSteps
     /// <returns>The acknowledged checkpoint completion; exceptions do not prove the provider's terminal outcome.</returns>
     Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage);
 
+    /// <summary>Executes the lifecycle's current Cleanup, Drop, or DeleteListing checkpoint within its persisted attempt deadline.</summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="state">The issued lifecycle intent, carrying the checkpoint and the attempt deadline.</param>
+    /// <returns>The acknowledged checkpoint completion; exceptions do not prove the provider's terminal outcome.</returns>
+    /// <remarks>Best-effort work inside the checkpoint, such as releasing grains, only spends part of the time left before the deadline.</remarks>
+    Task ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state);
+
     /// <summary>Performs the opt-in Forget checkpoint with its exact persisted operation identity.</summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="state">The issued lifecycle intent.</param>

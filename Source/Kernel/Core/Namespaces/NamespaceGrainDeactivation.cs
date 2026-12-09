@@ -45,9 +45,9 @@ public class NamespaceGrainDeactivation(
     }
 
     /// <inheritdoc/>
-    public async Task<Task> RequestDeactivationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    public async Task<Task> RequestDeactivationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace, TimeSpan budget)
     {
-        var ids = await GetMatchingGrainsWithinTimeout(eventStore, @namespace);
+        var ids = await GetMatchingGrainsWithin(budget, eventStore, @namespace);
         logger.DeactivatingGrains(ids.Length, eventStore, @namespace);
         return Task.WhenAll(ids.Select(Deactivate));
     }
@@ -65,10 +65,18 @@ public class NamespaceGrainDeactivation(
     /// <returns>Whether the grain is the lifecycle owner.</returns>
     static bool IsLifecycleOwner(GrainId id) => id.Type.ToString() == NamespaceIncarnation.GrainTypeName;
 
-    async Task<GrainId[]> GetMatchingGrainsWithinTimeout(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    async Task<GrainId[]> GetMatchingGrainsWithin(TimeSpan budget, EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
-        using var timeout = new CancellationTokenSource(WaitTimeout, _timeProvider);
-        return await GetMatchingGrains(grainFactory.GetGrain<IManagementGrain>(0), eventStore, @namespace, timeout.Token);
+        using var timeout = new CancellationTokenSource(budget, _timeProvider);
+        try
+        {
+            return await GetMatchingGrains(grainFactory.GetGrain<IManagementGrain>(0), eventStore, @namespace, timeout.Token);
+        }
+        catch (OperationCanceledException exception) when (exception.CancellationToken == timeout.Token)
+        {
+            // Only this budget becomes a timeout; any other cancellation belongs to the caller and propagates.
+            throw new NamespaceGrainInventoryTimedOut(eventStore, @namespace, budget);
+        }
     }
 
     async Task Deactivate(GrainId id)
