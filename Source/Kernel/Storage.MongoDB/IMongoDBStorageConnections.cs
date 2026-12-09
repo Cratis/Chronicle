@@ -21,7 +21,10 @@ public interface IMongoDBStorageConnections
     /// <returns>The <see cref="IMongoDatabase"/>.</returns>
     IMongoDatabase GetDatabase(StorageConnectionKind kind, string derivedName, string eventStore = "", string @namespace = "");
 
-    /// <summary>Releases a database handle previously opened by these connections.</summary>
+    /// <summary>
+    /// Releases a database handle previously opened by these connections.
+    /// Collections and databases obtained through the handle throw <see cref="ObjectDisposedException"/> on subsequent operations.
+    /// </summary>
     /// <param name="database">The handle to release.</param>
     void Release(IMongoDatabase database);
 }
