@@ -26,14 +26,14 @@
     <PackageVersion Include="Cratis.Fundamentals" Version="7.36.1" />
     <PackageVersion Include="Cratis.Metrics.Roslyn" Version="7.36.1" />
     <!-- Match the Arc.Availability version required by Choreography; Chronicle.Testing declares Arc dependencies for its embedded kernel. -->
-    <PackageVersion Include="Cratis.Arc" Version="25.24.0" />
-    <PackageVersion Include="Cratis.Arc.Core" Version="25.24.0" />
-    <PackageVersion Include="Cratis.Arc.Connections.Azure" Version="25.24.0" />
-    <PackageVersion Include="Cratis.Arc.EntityFrameworkCore" Version="25.24.0" />
-    <PackageVersion Include="Cratis.Arc.MongoDB" Version="25.24.0" />
-    <PackageVersion Include="Cratis.Arc.ProxyGenerator.Build" Version="25.24.0" />
-    <PackageVersion Include="Cratis.Arc.Swagger" Version="25.24.0" />
-    <PackageVersion Include="Cratis.Arc.Testing" Version="25.24.0" />
+    <PackageVersion Include="Cratis.Arc" Version="25.28.0" />
+    <PackageVersion Include="Cratis.Arc.Core" Version="25.28.0" />
+    <PackageVersion Include="Cratis.Arc.Connections.Azure" Version="25.28.0" />
+    <PackageVersion Include="Cratis.Arc.EntityFrameworkCore" Version="25.28.0" />
+    <PackageVersion Include="Cratis.Arc.MongoDB" Version="25.28.0" />
+    <PackageVersion Include="Cratis.Arc.ProxyGenerator.Build" Version="25.28.0" />
+    <PackageVersion Include="Cratis.Arc.Swagger" Version="25.28.0" />
+    <PackageVersion Include="Cratis.Arc.Testing" Version="25.28.0" />
     <PackageVersion Include="Cratis.Screenplay" Version="7.4.0" />
     <!-- Microsoft -->
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="11.0.100" />
