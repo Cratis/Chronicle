@@ -30,7 +30,7 @@ internal sealed class ReleasableMongoCluster(ICluster inner, MongoDatabaseReleas
 
     ICluster Guarded()
     {
-        release.ThrowIfReleased();
+        release.ThrowIfUnavailable();
         return inner;
     }
 }

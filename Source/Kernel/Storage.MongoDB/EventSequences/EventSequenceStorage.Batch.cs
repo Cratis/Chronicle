@@ -31,15 +31,19 @@ public partial class EventSequenceStorage
             return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success([]);
         }
 
+        MongoAdmission admission = default;
         IClientSessionHandle session;
         try
         {
+            admission = database.Client.Admit();
             session = await database.Client.StartSessionAsync().ConfigureAwait(false);
         }
         catch (Exception error)
         {
+            admission.Dispose();
             throw new EventsNotCommitted(error);
         }
+        using var admissionScope = admission;
         using var sessionLifetime = session;
         var writeIssued = false;
         var insertingEvents = false;

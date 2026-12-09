@@ -33,6 +33,7 @@ public class MongoDBStorageConnections(
     readonly Lock _gate = new();
     readonly Dictionary<string, Scope> _scopes = [];
     readonly Dictionary<IMongoDatabase, (IMongoClient Client, string? ScopeKey)> _handles = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<string, int> _removing = new(StringComparer.Ordinal);
     readonly ConnectionPurpose _purpose = ConnectionPurpose.Runtime;
 
     /// <summary>
@@ -47,6 +48,16 @@ public class MongoDBStorageConnections(
     {
         _purpose = purpose;
     }
+
+    /// <summary>
+    /// Gets how long a removal waits for admitted operations to finish before it gives up.
+    /// </summary>
+    internal TimeSpan RemovalDrainTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Gets the time provider that measures the drain timeout.
+    /// </summary>
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <inheritdoc/>
     public IMongoDatabase GetDatabase(StorageConnectionKind kind, string derivedName, string eventStore = "", string @namespace = "")
@@ -125,6 +136,72 @@ public class MongoDBStorageConnections(
         }
     }
 
+    /// <inheritdoc/>
+    public async Task Remove(IMongoDatabase database)
+    {
+        IMongoClient client;
+        string name;
+        List<MongoDatabaseRelease> releases = [];
+        List<Task> drained = [];
+        lock (_gate)
+        {
+            if (!_handles.TryGetValue(database, out var handle))
+            {
+                throw new ObjectDisposedException(nameof(database), "The MongoDB database handle is not open on these connections.");
+            }
+
+            client = handle.Client;
+            name = ((ReleasableMongoDatabase)database).Release.DatabaseName;
+            _removing[name] = _removing.GetValueOrDefault(name) + 1;
+            foreach (var tracked in _handles.Keys)
+            {
+                var release = ((ReleasableMongoDatabase)tracked).Release;
+                if (string.Equals(release.DatabaseName, name, StringComparison.Ordinal))
+                {
+                    releases.Add(release);
+                    drained.Add(release.Close());
+                }
+            }
+        }
+
+        try
+        {
+            try
+            {
+                await Task.WhenAll(drained).WaitAsync(RemovalDrainTimeout, Time).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                var pending = 0;
+                foreach (var release in releases)
+                {
+                    release.Reopen();
+                    pending += release.Admitted;
+                }
+
+                logger?.RemovalDrainTimedOut(name, RemovalDrainTimeout, pending);
+                throw new DatabaseRemovalTimedOut(name, RemovalDrainTimeout);
+            }
+
+            // The wrapper client refuses while admission is closed; the native client performs the drop.
+            await client.DropDatabaseAsync(name).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_removing[name] == 1)
+                {
+                    _removing.Remove(name);
+                }
+                else
+                {
+                    _removing[name]--;
+                }
+            }
+        }
+    }
+
     ReleasableMongoDatabase Acquire(StorageConnectionKind kind, string name, MongoClientSettings settings, string? scopeKey)
     {
         var client = clientManager.Acquire(settings);
@@ -149,6 +226,11 @@ public class MongoDBStorageConnections(
             var database = new ReleasableMongoDatabase(native, release);
             lock (_gate)
             {
+                if (_removing.ContainsKey(name))
+                {
+                    throw new ObjectDisposedException(name, "The MongoDB database is being removed.");
+                }
+
                 _handles.Add(database, (client, scopeKey));
             }
             return database;

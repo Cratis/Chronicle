@@ -105,6 +105,7 @@ public partial class OccurrencesStorage(IMongoDatabase database) : IOccurrencesS
         // The reclaim increments the epoch, so a late completion from the first claim is fenced out.
         await EnsureIndexes();
         await EnsureFence(trigger);
+        using var admission = database.Admit();
         using var session = await database.GetNativeClient().StartSessionAsync();
         try
         {

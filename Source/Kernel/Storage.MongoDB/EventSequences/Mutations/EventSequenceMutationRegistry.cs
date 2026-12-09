@@ -643,6 +643,7 @@ public class EventSequenceMutationRegistry(
     {
         for (var attempt = 0; attempt < 2; attempt++)
         {
+            using var admission = database.Client.Admit();
             using var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             try
             {

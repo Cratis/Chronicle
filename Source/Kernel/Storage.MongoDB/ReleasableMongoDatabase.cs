@@ -34,99 +34,99 @@ internal sealed class ReleasableMongoDatabase(IMongoDatabase inner, MongoDatabas
 
     /// <inheritdoc/>
     public IAsyncCursor<TResult> Aggregate<TResult>(PipelineDefinition<NoPipelineInput, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().Aggregate(pipeline, options, cancellationToken);
+        Release.Run(inner, (pipeline, options, cancellationToken), static (i, s) => i.Aggregate(s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<TResult> Aggregate<TResult>(IClientSessionHandle session, PipelineDefinition<NoPipelineInput, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().Aggregate(session, pipeline, options, cancellationToken);
+        Release.Run(inner, (session, pipeline, options, cancellationToken), static (i, s) => i.Aggregate(s.session, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<TResult>> AggregateAsync<TResult>(PipelineDefinition<NoPipelineInput, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().AggregateAsync(pipeline, options, cancellationToken);
+        Release.RunAsync(inner, (pipeline, options, cancellationToken), static (i, s) => i.AggregateAsync(s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<TResult>> AggregateAsync<TResult>(IClientSessionHandle session, PipelineDefinition<NoPipelineInput, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().AggregateAsync(session, pipeline, options, cancellationToken);
+        Release.RunAsync(inner, (session, pipeline, options, cancellationToken), static (i, s) => i.AggregateAsync(s.session, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void AggregateToCollection<TResult>(PipelineDefinition<NoPipelineInput, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().AggregateToCollection(pipeline, options, cancellationToken);
+        Release.RunVoid(inner, (pipeline, options, cancellationToken), static (i, s) => i.AggregateToCollection(s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void AggregateToCollection<TResult>(IClientSessionHandle session, PipelineDefinition<NoPipelineInput, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().AggregateToCollection(session, pipeline, options, cancellationToken);
+        Release.RunVoid(inner, (session, pipeline, options, cancellationToken), static (i, s) => i.AggregateToCollection(s.session, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task AggregateToCollectionAsync<TResult>(PipelineDefinition<NoPipelineInput, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().AggregateToCollectionAsync(pipeline, options, cancellationToken);
+        Release.RunTask(inner, (pipeline, options, cancellationToken), static (i, s) => i.AggregateToCollectionAsync(s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task AggregateToCollectionAsync<TResult>(IClientSessionHandle session, PipelineDefinition<NoPipelineInput, TResult> pipeline, AggregateOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().AggregateToCollectionAsync(session, pipeline, options, cancellationToken);
+        Release.RunTask(inner, (session, pipeline, options, cancellationToken), static (i, s) => i.AggregateToCollectionAsync(s.session, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void CreateCollection(string name, CreateCollectionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateCollection(name, options, cancellationToken);
+        Release.RunVoid(inner, (name, options, cancellationToken), static (i, s) => i.CreateCollection(s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void CreateCollection(IClientSessionHandle session, string name, CreateCollectionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateCollection(session, name, options, cancellationToken);
+        Release.RunVoid(inner, (session, name, options, cancellationToken), static (i, s) => i.CreateCollection(s.session, s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task CreateCollectionAsync(string name, CreateCollectionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateCollectionAsync(name, options, cancellationToken);
+        Release.RunTask(inner, (name, options, cancellationToken), static (i, s) => i.CreateCollectionAsync(s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task CreateCollectionAsync(IClientSessionHandle session, string name, CreateCollectionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateCollectionAsync(session, name, options, cancellationToken);
+        Release.RunTask(inner, (session, name, options, cancellationToken), static (i, s) => i.CreateCollectionAsync(s.session, s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void CreateView<TDocument, TResult>(string viewName, string viewOn, PipelineDefinition<TDocument, TResult> pipeline, CreateViewOptions<TDocument>? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateView(viewName, viewOn, pipeline, options, cancellationToken);
+        Release.RunVoid(inner, (viewName, viewOn, pipeline, options, cancellationToken), static (i, s) => i.CreateView(s.viewName, s.viewOn, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void CreateView<TDocument, TResult>(IClientSessionHandle session, string viewName, string viewOn, PipelineDefinition<TDocument, TResult> pipeline, CreateViewOptions<TDocument>? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateView(session, viewName, viewOn, pipeline, options, cancellationToken);
+        Release.RunVoid(inner, (session, viewName, viewOn, pipeline, options, cancellationToken), static (i, s) => i.CreateView(s.session, s.viewName, s.viewOn, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task CreateViewAsync<TDocument, TResult>(string viewName, string viewOn, PipelineDefinition<TDocument, TResult> pipeline, CreateViewOptions<TDocument>? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateViewAsync(viewName, viewOn, pipeline, options, cancellationToken);
+        Release.RunTask(inner, (viewName, viewOn, pipeline, options, cancellationToken), static (i, s) => i.CreateViewAsync(s.viewName, s.viewOn, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task CreateViewAsync<TDocument, TResult>(IClientSessionHandle session, string viewName, string viewOn, PipelineDefinition<TDocument, TResult> pipeline, CreateViewOptions<TDocument>? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateViewAsync(session, viewName, viewOn, pipeline, options, cancellationToken);
+        Release.RunTask(inner, (session, viewName, viewOn, pipeline, options, cancellationToken), static (i, s) => i.CreateViewAsync(s.session, s.viewName, s.viewOn, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropCollection(string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropCollection(name, cancellationToken);
+        Release.RunVoid(inner, (name, cancellationToken), static (i, s) => i.DropCollection(s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropCollection(string name, DropCollectionOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropCollection(name, options, cancellationToken);
+        Release.RunVoid(inner, (name, options, cancellationToken), static (i, s) => i.DropCollection(s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropCollection(IClientSessionHandle session, string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropCollection(session, name, cancellationToken);
+        Release.RunVoid(inner, (session, name, cancellationToken), static (i, s) => i.DropCollection(s.session, s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropCollection(IClientSessionHandle session, string name, DropCollectionOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropCollection(session, name, options, cancellationToken);
+        Release.RunVoid(inner, (session, name, options, cancellationToken), static (i, s) => i.DropCollection(s.session, s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropCollectionAsync(string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropCollectionAsync(name, cancellationToken);
+        Release.RunTask(inner, (name, cancellationToken), static (i, s) => i.DropCollectionAsync(s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropCollectionAsync(string name, DropCollectionOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropCollectionAsync(name, options, cancellationToken);
+        Release.RunTask(inner, (name, options, cancellationToken), static (i, s) => i.DropCollectionAsync(s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropCollectionAsync(IClientSessionHandle session, string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropCollectionAsync(session, name, cancellationToken);
+        Release.RunTask(inner, (session, name, cancellationToken), static (i, s) => i.DropCollectionAsync(s.session, s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropCollectionAsync(IClientSessionHandle session, string name, DropCollectionOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropCollectionAsync(session, name, options, cancellationToken);
+        Release.RunTask(inner, (session, name, options, cancellationToken), static (i, s) => i.DropCollectionAsync(s.session, s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IMongoCollection<TDocument> GetCollection<TDocument>(string name, MongoCollectionSettings? settings = null) =>
@@ -134,83 +134,83 @@ internal sealed class ReleasableMongoDatabase(IMongoDatabase inner, MongoDatabas
 
     /// <inheritdoc/>
     public IAsyncCursor<string> ListCollectionNames(ListCollectionNamesOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListCollectionNames(options, cancellationToken);
+        Release.Run(inner, (options, cancellationToken), static (i, s) => i.ListCollectionNames(s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<string> ListCollectionNames(IClientSessionHandle session, ListCollectionNamesOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListCollectionNames(session, options, cancellationToken);
+        Release.Run(inner, (session, options, cancellationToken), static (i, s) => i.ListCollectionNames(s.session, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<string>> ListCollectionNamesAsync(ListCollectionNamesOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListCollectionNamesAsync(options, cancellationToken);
+        Release.RunAsync(inner, (options, cancellationToken), static (i, s) => i.ListCollectionNamesAsync(s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<string>> ListCollectionNamesAsync(IClientSessionHandle session, ListCollectionNamesOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListCollectionNamesAsync(session, options, cancellationToken);
+        Release.RunAsync(inner, (session, options, cancellationToken), static (i, s) => i.ListCollectionNamesAsync(s.session, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<BsonDocument> ListCollections(ListCollectionsOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListCollections(options, cancellationToken);
+        Release.Run(inner, (options, cancellationToken), static (i, s) => i.ListCollections(s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<BsonDocument> ListCollections(IClientSessionHandle session, ListCollectionsOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListCollections(session, options, cancellationToken);
+        Release.Run(inner, (session, options, cancellationToken), static (i, s) => i.ListCollections(s.session, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<BsonDocument>> ListCollectionsAsync(ListCollectionsOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListCollectionsAsync(options, cancellationToken);
+        Release.RunAsync(inner, (options, cancellationToken), static (i, s) => i.ListCollectionsAsync(s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<BsonDocument>> ListCollectionsAsync(IClientSessionHandle session, ListCollectionsOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListCollectionsAsync(session, options, cancellationToken);
+        Release.RunAsync(inner, (session, options, cancellationToken), static (i, s) => i.ListCollectionsAsync(s.session, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void RenameCollection(string oldName, string newName, RenameCollectionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().RenameCollection(oldName, newName, options, cancellationToken);
+        Release.RunVoid(inner, (oldName, newName, options, cancellationToken), static (i, s) => i.RenameCollection(s.oldName, s.newName, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void RenameCollection(IClientSessionHandle session, string oldName, string newName, RenameCollectionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().RenameCollection(session, oldName, newName, options, cancellationToken);
+        Release.RunVoid(inner, (session, oldName, newName, options, cancellationToken), static (i, s) => i.RenameCollection(s.session, s.oldName, s.newName, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task RenameCollectionAsync(string oldName, string newName, RenameCollectionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().RenameCollectionAsync(oldName, newName, options, cancellationToken);
+        Release.RunTask(inner, (oldName, newName, options, cancellationToken), static (i, s) => i.RenameCollectionAsync(s.oldName, s.newName, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task RenameCollectionAsync(IClientSessionHandle session, string oldName, string newName, RenameCollectionOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().RenameCollectionAsync(session, oldName, newName, options, cancellationToken);
+        Release.RunTask(inner, (session, oldName, newName, options, cancellationToken), static (i, s) => i.RenameCollectionAsync(s.session, s.oldName, s.newName, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public TResult RunCommand<TResult>(Command<TResult> command, ReadPreference? readPreference = null, CancellationToken cancellationToken = default) =>
-        Guarded().RunCommand(command, readPreference, cancellationToken);
+        Release.Run(inner, (command, readPreference, cancellationToken), static (i, s) => i.RunCommand(s.command, s.readPreference, s.cancellationToken));
 
     /// <inheritdoc/>
     public TResult RunCommand<TResult>(IClientSessionHandle session, Command<TResult> command, ReadPreference? readPreference = null, CancellationToken cancellationToken = default) =>
-        Guarded().RunCommand(session, command, readPreference, cancellationToken);
+        Release.Run(inner, (session, command, readPreference, cancellationToken), static (i, s) => i.RunCommand(s.session, s.command, s.readPreference, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<TResult> RunCommandAsync<TResult>(Command<TResult> command, ReadPreference? readPreference = null, CancellationToken cancellationToken = default) =>
-        Guarded().RunCommandAsync(command, readPreference, cancellationToken);
+        Release.RunAsync(inner, (command, readPreference, cancellationToken), static (i, s) => i.RunCommandAsync(s.command, s.readPreference, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<TResult> RunCommandAsync<TResult>(IClientSessionHandle session, Command<TResult> command, ReadPreference? readPreference = null, CancellationToken cancellationToken = default) =>
-        Guarded().RunCommandAsync(session, command, readPreference, cancellationToken);
+        Release.RunAsync(inner, (session, command, readPreference, cancellationToken), static (i, s) => i.RunCommandAsync(s.session, s.command, s.readPreference, s.cancellationToken));
 
     /// <inheritdoc/>
     public IChangeStreamCursor<TResult> Watch<TResult>(PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().Watch(pipeline, options, cancellationToken);
+        Release.Run(inner, (pipeline, options, cancellationToken), static (i, s) => i.Watch(s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IChangeStreamCursor<TResult> Watch<TResult>(IClientSessionHandle session, PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().Watch(session, pipeline, options, cancellationToken);
+        Release.Run(inner, (session, pipeline, options, cancellationToken), static (i, s) => i.Watch(s.session, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IChangeStreamCursor<TResult>> WatchAsync<TResult>(PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().WatchAsync(pipeline, options, cancellationToken);
+        Release.RunAsync(inner, (pipeline, options, cancellationToken), static (i, s) => i.WatchAsync(s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IChangeStreamCursor<TResult>> WatchAsync<TResult>(IClientSessionHandle session, PipelineDefinition<ChangeStreamDocument<BsonDocument>, TResult> pipeline, ChangeStreamOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().WatchAsync(session, pipeline, options, cancellationToken);
+        Release.RunAsync(inner, (session, pipeline, options, cancellationToken), static (i, s) => i.WatchAsync(s.session, s.pipeline, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IMongoDatabase WithReadConcern(ReadConcern readConcern) => new ReleasableMongoDatabase(Guarded().WithReadConcern(readConcern), Release);
@@ -223,7 +223,7 @@ internal sealed class ReleasableMongoDatabase(IMongoDatabase inner, MongoDatabas
 
     IMongoDatabase Guarded()
     {
-        Release.ThrowIfReleased();
+        Release.ThrowIfUnavailable();
         return inner;
     }
 }

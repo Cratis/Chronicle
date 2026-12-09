@@ -26,170 +26,164 @@ internal sealed class ReleasableMongoIndexes<TDocument>(IMongoIndexManager<TDocu
 
     /// <inheritdoc/>
     public IEnumerable<string> CreateMany(IEnumerable<CreateIndexModel<TDocument>> models, CancellationToken cancellationToken = default) =>
-        Guarded().CreateMany(models, cancellationToken);
+        release.Run(inner, (models, cancellationToken), static (i, s) => i.CreateMany(s.models, s.cancellationToken));
 
     /// <inheritdoc/>
     public IEnumerable<string> CreateMany(IEnumerable<CreateIndexModel<TDocument>> models, CreateManyIndexesOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().CreateMany(models, options, cancellationToken);
+        release.Run(inner, (models, options, cancellationToken), static (i, s) => i.CreateMany(s.models, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IEnumerable<string> CreateMany(IClientSessionHandle session, IEnumerable<CreateIndexModel<TDocument>> models, CancellationToken cancellationToken = default) =>
-        Guarded().CreateMany(session, models, cancellationToken);
+        release.Run(inner, (session, models, cancellationToken), static (i, s) => i.CreateMany(s.session, s.models, s.cancellationToken));
 
     /// <inheritdoc/>
     public IEnumerable<string> CreateMany(IClientSessionHandle session, IEnumerable<CreateIndexModel<TDocument>> models, CreateManyIndexesOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().CreateMany(session, models, options, cancellationToken);
+        release.Run(inner, (session, models, options, cancellationToken), static (i, s) => i.CreateMany(s.session, s.models, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IEnumerable<string>> CreateManyAsync(IEnumerable<CreateIndexModel<TDocument>> models, CancellationToken cancellationToken = default) =>
-        Guarded().CreateManyAsync(models, cancellationToken);
+        release.RunAsync(inner, (models, cancellationToken), static (i, s) => i.CreateManyAsync(s.models, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IEnumerable<string>> CreateManyAsync(IEnumerable<CreateIndexModel<TDocument>> models, CreateManyIndexesOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().CreateManyAsync(models, options, cancellationToken);
+        release.RunAsync(inner, (models, options, cancellationToken), static (i, s) => i.CreateManyAsync(s.models, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IEnumerable<string>> CreateManyAsync(IClientSessionHandle session, IEnumerable<CreateIndexModel<TDocument>> models, CancellationToken cancellationToken = default) =>
-        Guarded().CreateManyAsync(session, models, cancellationToken);
+        release.RunAsync(inner, (session, models, cancellationToken), static (i, s) => i.CreateManyAsync(s.session, s.models, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IEnumerable<string>> CreateManyAsync(IClientSessionHandle session, IEnumerable<CreateIndexModel<TDocument>> models, CreateManyIndexesOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().CreateManyAsync(session, models, options, cancellationToken);
+        release.RunAsync(inner, (session, models, options, cancellationToken), static (i, s) => i.CreateManyAsync(s.session, s.models, s.options, s.cancellationToken));
 
 #pragma warning disable CS0618 // Forward the driver's obsolete overloads unchanged.
     /// <inheritdoc/>
     public string CreateOne(CreateIndexModel<TDocument> model, CreateOneIndexOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOne(model, options, cancellationToken);
+        release.Run(inner, (model, options, cancellationToken), static (i, s) => i.CreateOne(s.model, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public string CreateOne(IndexKeysDefinition<TDocument> keys, CreateIndexOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOne(keys, options, cancellationToken);
+        release.Run(inner, (keys, options, cancellationToken), static (i, s) => i.CreateOne(s.keys, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public string CreateOne(IClientSessionHandle session, CreateIndexModel<TDocument> model, CreateOneIndexOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOne(session, model, options, cancellationToken);
+        release.Run(inner, (session, model, options, cancellationToken), static (i, s) => i.CreateOne(s.session, s.model, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public string CreateOne(IClientSessionHandle session, IndexKeysDefinition<TDocument> keys, CreateIndexOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOne(session, keys, options, cancellationToken);
+        release.Run(inner, (session, keys, options, cancellationToken), static (i, s) => i.CreateOne(s.session, s.keys, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<string> CreateOneAsync(CreateIndexModel<TDocument> model, CreateOneIndexOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOneAsync(model, options, cancellationToken);
+        release.RunAsync(inner, (model, options, cancellationToken), static (i, s) => i.CreateOneAsync(s.model, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<string> CreateOneAsync(IndexKeysDefinition<TDocument> keys, CreateIndexOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOneAsync(keys, options, cancellationToken);
+        release.RunAsync(inner, (keys, options, cancellationToken), static (i, s) => i.CreateOneAsync(s.keys, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<string> CreateOneAsync(IClientSessionHandle session, CreateIndexModel<TDocument> model, CreateOneIndexOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOneAsync(session, model, options, cancellationToken);
+        release.RunAsync(inner, (session, model, options, cancellationToken), static (i, s) => i.CreateOneAsync(s.session, s.model, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<string> CreateOneAsync(IClientSessionHandle session, IndexKeysDefinition<TDocument> keys, CreateIndexOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().CreateOneAsync(session, keys, options, cancellationToken);
+        release.RunAsync(inner, (session, keys, options, cancellationToken), static (i, s) => i.CreateOneAsync(s.session, s.keys, s.options, s.cancellationToken));
 
 #pragma warning restore CS0618
 
     /// <inheritdoc/>
     public void DropAll(CancellationToken cancellationToken = default) =>
-        Guarded().DropAll(cancellationToken);
+        release.RunVoid(inner, cancellationToken, static (i, s) => i.DropAll(s));
 
     /// <inheritdoc/>
     public void DropAll(DropIndexOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropAll(options, cancellationToken);
+        release.RunVoid(inner, (options, cancellationToken), static (i, s) => i.DropAll(s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropAll(IClientSessionHandle session, CancellationToken cancellationToken = default) =>
-        Guarded().DropAll(session, cancellationToken);
+        release.RunVoid(inner, (session, cancellationToken), static (i, s) => i.DropAll(s.session, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropAll(IClientSessionHandle session, DropIndexOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropAll(session, options, cancellationToken);
+        release.RunVoid(inner, (session, options, cancellationToken), static (i, s) => i.DropAll(s.session, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropAllAsync(CancellationToken cancellationToken = default) =>
-        Guarded().DropAllAsync(cancellationToken);
+        release.RunTask(inner, cancellationToken, static (i, s) => i.DropAllAsync(s));
 
     /// <inheritdoc/>
     public Task DropAllAsync(DropIndexOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropAllAsync(options, cancellationToken);
+        release.RunTask(inner, (options, cancellationToken), static (i, s) => i.DropAllAsync(s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropAllAsync(IClientSessionHandle session, CancellationToken cancellationToken = default) =>
-        Guarded().DropAllAsync(session, cancellationToken);
+        release.RunTask(inner, (session, cancellationToken), static (i, s) => i.DropAllAsync(s.session, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropAllAsync(IClientSessionHandle session, DropIndexOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropAllAsync(session, options, cancellationToken);
+        release.RunTask(inner, (session, options, cancellationToken), static (i, s) => i.DropAllAsync(s.session, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropOne(string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropOne(name, cancellationToken);
+        release.RunVoid(inner, (name, cancellationToken), static (i, s) => i.DropOne(s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropOne(string name, DropIndexOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropOne(name, options, cancellationToken);
+        release.RunVoid(inner, (name, options, cancellationToken), static (i, s) => i.DropOne(s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropOne(IClientSessionHandle session, string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropOne(session, name, cancellationToken);
+        release.RunVoid(inner, (session, name, cancellationToken), static (i, s) => i.DropOne(s.session, s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public void DropOne(IClientSessionHandle session, string name, DropIndexOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropOne(session, name, options, cancellationToken);
+        release.RunVoid(inner, (session, name, options, cancellationToken), static (i, s) => i.DropOne(s.session, s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropOneAsync(string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropOneAsync(name, cancellationToken);
+        release.RunTask(inner, (name, cancellationToken), static (i, s) => i.DropOneAsync(s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropOneAsync(string name, DropIndexOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropOneAsync(name, options, cancellationToken);
+        release.RunTask(inner, (name, options, cancellationToken), static (i, s) => i.DropOneAsync(s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropOneAsync(IClientSessionHandle session, string name, CancellationToken cancellationToken = default) =>
-        Guarded().DropOneAsync(session, name, cancellationToken);
+        release.RunTask(inner, (session, name, cancellationToken), static (i, s) => i.DropOneAsync(s.session, s.name, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task DropOneAsync(IClientSessionHandle session, string name, DropIndexOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().DropOneAsync(session, name, options, cancellationToken);
+        release.RunTask(inner, (session, name, options, cancellationToken), static (i, s) => i.DropOneAsync(s.session, s.name, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<BsonDocument> List(CancellationToken cancellationToken = default) =>
-        Guarded().List(cancellationToken);
+        release.Run(inner, cancellationToken, static (i, s) => i.List(s));
 
     /// <inheritdoc/>
     public IAsyncCursor<BsonDocument> List(ListIndexesOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().List(options, cancellationToken);
+        release.Run(inner, (options, cancellationToken), static (i, s) => i.List(s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<BsonDocument> List(IClientSessionHandle session, CancellationToken cancellationToken = default) =>
-        Guarded().List(session, cancellationToken);
+        release.Run(inner, (session, cancellationToken), static (i, s) => i.List(s.session, s.cancellationToken));
 
     /// <inheritdoc/>
     public IAsyncCursor<BsonDocument> List(IClientSessionHandle session, ListIndexesOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().List(session, options, cancellationToken);
+        release.Run(inner, (session, options, cancellationToken), static (i, s) => i.List(s.session, s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<BsonDocument>> ListAsync(CancellationToken cancellationToken = default) =>
-        Guarded().ListAsync(cancellationToken);
+        release.RunAsync(inner, cancellationToken, static (i, s) => i.ListAsync(s));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<BsonDocument>> ListAsync(ListIndexesOptions options, CancellationToken cancellationToken = default) =>
-        Guarded().ListAsync(options, cancellationToken);
+        release.RunAsync(inner, (options, cancellationToken), static (i, s) => i.ListAsync(s.options, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<BsonDocument>> ListAsync(IClientSessionHandle session, CancellationToken cancellationToken = default) =>
-        Guarded().ListAsync(session, cancellationToken);
+        release.RunAsync(inner, (session, cancellationToken), static (i, s) => i.ListAsync(s.session, s.cancellationToken));
 
     /// <inheritdoc/>
     public Task<IAsyncCursor<BsonDocument>> ListAsync(IClientSessionHandle session, ListIndexesOptions? options = null, CancellationToken cancellationToken = default) =>
-        Guarded().ListAsync(session, options, cancellationToken);
-
-    IMongoIndexManager<TDocument> Guarded()
-    {
-        release.ThrowIfReleased();
-        return inner;
-    }
+        release.RunAsync(inner, (session, options, cancellationToken), static (i, s) => i.ListAsync(s.session, s.options, s.cancellationToken));
 }

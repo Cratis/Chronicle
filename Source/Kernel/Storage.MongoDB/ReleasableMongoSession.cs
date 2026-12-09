@@ -75,12 +75,18 @@ internal sealed class ReleasableMongoSession(IClientSessionHandle inner, Releasa
     public IClientSessionHandle Fork() => new ReleasableMongoSession(Guarded().Fork(), client, release);
 
     /// <inheritdoc/>
-    public TResult WithTransaction<TResult>(Func<IClientSessionHandle, CancellationToken, TResult> callback, TransactionOptions? transactionOptions = null, CancellationToken cancellationToken = default) =>
-        Guarded().WithTransaction(GuardCallback(callback), transactionOptions, cancellationToken);
+    public TResult WithTransaction<TResult>(Func<IClientSessionHandle, CancellationToken, TResult> callback, TransactionOptions? transactionOptions = null, CancellationToken cancellationToken = default)
+    {
+        var guarded = GuardCallback(callback);
+        return release.Run(inner, (guarded, transactionOptions, cancellationToken), static (i, s) => i.WithTransaction(s.guarded, s.transactionOptions, s.cancellationToken));
+    }
 
     /// <inheritdoc/>
-    public Task<TResult> WithTransactionAsync<TResult>(Func<IClientSessionHandle, CancellationToken, Task<TResult>> callbackAsync, TransactionOptions? transactionOptions = null, CancellationToken cancellationToken = default) =>
-        Guarded().WithTransactionAsync(GuardCallback(callbackAsync), transactionOptions, cancellationToken);
+    public Task<TResult> WithTransactionAsync<TResult>(Func<IClientSessionHandle, CancellationToken, Task<TResult>> callbackAsync, TransactionOptions? transactionOptions = null, CancellationToken cancellationToken = default)
+    {
+        var guarded = GuardCallback(callbackAsync);
+        return release.RunAsync(inner, (guarded, transactionOptions, cancellationToken), static (i, s) => i.WithTransactionAsync(s.guarded, s.transactionOptions, s.cancellationToken));
+    }
 
     /// <inheritdoc/>
     public void Dispose() => inner.Dispose();
