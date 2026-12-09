@@ -36,10 +36,11 @@ import io.grpc.Status
 import io.grpc.kotlin.AbstractCoroutineStub
 import java.net.URI
 import java.time.Duration
-import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlin.time.toKotlinDuration
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class ChronicleConnectionOptions(
     val connectionString: ChronicleConnectionString? = null,
@@ -70,19 +71,29 @@ data class ChronicleServices(
     val server: ServerGrpcKt.ServerCoroutineStub,
 )
 
-class ChronicleConnection(options: ChronicleConnectionOptions = ChronicleConnectionOptions()) : AutoCloseable {
+class ChronicleConnection internal constructor(
+    options: ChronicleConnectionOptions,
+    channelBuilder: ManagedChannelBuilder<*>?,
+) : AutoCloseable {
+    @JvmOverloads
+    constructor(options: ChronicleConnectionOptions = ChronicleConnectionOptions()) : this(options, null)
+
     val connectionString: ChronicleConnectionString
 
     val services: ChronicleServices
 
     val connectionService: ConnectionServiceGrpcKt.ConnectionServiceCoroutineStub
 
-    @Volatile
-    var isConnected: Boolean = false
-        private set
+    /**
+     * `true` only when the gRPC channel is READY; CONNECTING, TRANSIENT_FAILURE, IDLE, and SHUTDOWN all return `false`.
+     * gRPC manages reconnection itself, so this value can change without calling [connect].
+     */
+    val isConnected: Boolean
+        get() = channel.getState(false) == ConnectivityState.READY
 
     private val channel: ManagedChannel
     private val authTokenProvider: TokenProvider
+    private val connectTimeout = options.connectTimeout
 
     init {
         connectionString = when {
@@ -93,7 +104,7 @@ class ChronicleConnection(options: ChronicleConnectionOptions = ChronicleConnect
 
         authTokenProvider = createTokenProvider(options)
 
-        val builder = ManagedChannelBuilder
+        val builder = channelBuilder ?: ManagedChannelBuilder
             .forAddress(connectionString.serverAddress.host, connectionString.serverAddress.port)
 
         if (connectionString.disableTls) {
@@ -103,11 +114,13 @@ class ChronicleConnection(options: ChronicleConnectionOptions = ChronicleConnect
         }
 
         options.maxReceiveMessageSize?.let { builder.maxInboundMessageSize(it) }
-        options.maxSendMessageSize?.let { builder.maxInboundMetadataSize(it) }
 
         channel = builder.build()
 
-        val interceptedChannel = createAuthenticatedChannel(channel)
+        val interceptedChannel = ClientInterceptors.intercept(
+            channel,
+            listOfNotNull(authenticationInterceptor(), options.maxSendMessageSize?.let(::OutboundMessageSizeInterceptor)),
+        )
         connectionService = ConnectionServiceGrpcKt.ConnectionServiceCoroutineStub(interceptedChannel)
         services = ChronicleServices(
             eventStores = EventStoresGrpcKt.EventStoresCoroutineStub(interceptedChannel),
@@ -129,48 +142,42 @@ class ChronicleConnection(options: ChronicleConnectionOptions = ChronicleConnect
         )
     }
 
-    suspend fun connect(timeout: Duration = Duration.ofSeconds(10)) {
+    /**
+     * Waits for the channel to become READY, using [ChronicleConnectionOptions.connectTimeout] by default.
+     * @throws IllegalStateException if the timeout elapses before the channel is ready.
+     */
+    suspend fun connect(timeout: Duration = connectTimeout) {
         if (isConnected) {
             return
         }
 
-        val deadline = Instant.now().plus(timeout)
         var state = channel.getState(true)
-
-        while (Instant.now().isBefore(deadline)) {
-            if (state == ConnectivityState.READY) {
-                isConnected = true
-                return
-            }
-
-            suspendCancellableCoroutine { continuation ->
-                channel.notifyWhenStateChanged(state) {
-                    if (continuation.isActive) {
-                        continuation.resume(Unit)
+        val connected = withTimeoutOrNull(timeout.toKotlinDuration()) {
+            while (state != ConnectivityState.READY) {
+                suspendCancellableCoroutine { continuation ->
+                    // gRPC listeners are one-shot and cannot be unregistered on cancellation.
+                    channel.notifyWhenStateChanged(state) {
+                        if (continuation.isActive) {
+                            continuation.resume(Unit)
+                        }
                     }
                 }
+
+                state = channel.getState(false)
             }
-
-            state = channel.getState(false)
         }
-
-        isConnected = false
-        throw IllegalStateException("Connection timed out before reaching READY state. Last state: $state")
+        if (connected == null) {
+            throw IllegalStateException("Connection timed out before reaching READY state. Last state: $state")
+        }
     }
 
     fun disconnect(gracePeriod: Duration = Duration.ofSeconds(2)) {
-        isConnected = false
         channel.shutdown()
         channel.awaitTermination(gracePeriod.toMillis(), TimeUnit.MILLISECONDS)
     }
 
     override fun close() {
         disconnect()
-    }
-
-    private fun createAuthenticatedChannel(baseChannel: Channel): Channel {
-        val interceptor = authenticationInterceptor() ?: return baseChannel
-        return ClientInterceptors.intercept(baseChannel, interceptor)
     }
 
     private fun authenticationInterceptor(): ClientInterceptor? {
@@ -217,6 +224,14 @@ class ChronicleConnection(options: ChronicleConnectionOptions = ChronicleConnect
         }
         return URI("$scheme://$host:$port/connect/token")
     }
+}
+
+private class OutboundMessageSizeInterceptor(private val maxMessageSize: Int) : ClientInterceptor {
+    override fun <ReqT : Any?, RespT : Any?> interceptCall(
+        method: MethodDescriptor<ReqT, RespT>,
+        callOptions: CallOptions,
+        next: Channel,
+    ): ClientCall<ReqT, RespT> = next.newCall(method, callOptions.withMaxOutboundMessageSize(maxMessageSize))
 }
 
 internal class AuthenticationInterceptor(
