@@ -176,7 +176,19 @@ public class NamespaceRemover(
     {
         // The inventory is taken and the requests are sent before the stage completes, so the sweep cannot select a grain
         // of a namespace recreated after removal. Only the acknowledgements are left to complete on their own.
-        var acknowledgements = await grainDeactivation.RequestDeactivationOf(eventStore, @namespace);
+        // Releasing grains is best effort: the closed marker already refuses their fenced writes, so an inventory that fails
+        // or times out (for instance an unreachable silo) is logged and must not fail the destructive stage.
+        Task acknowledgements;
+        try
+        {
+            acknowledgements = await grainDeactivation.RequestDeactivationOf(eventStore, @namespace);
+        }
+        catch (Exception exception)
+        {
+            logger.ReleasingGrainsFailed(eventStore, @namespace, exception);
+            return;
+        }
+
         _ = acknowledgements.ContinueWith(
             task => logger.ReleasingGrainsFailed(eventStore, @namespace, task.Exception!),
             CancellationToken.None,

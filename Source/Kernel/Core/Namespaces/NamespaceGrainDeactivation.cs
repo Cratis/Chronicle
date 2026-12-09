@@ -47,7 +47,7 @@ public class NamespaceGrainDeactivation(
     /// <inheritdoc/>
     public async Task<Task> RequestDeactivationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
-        var ids = await GetMatchingGrains(grainFactory.GetGrain<IManagementGrain>(0), eventStore, @namespace);
+        var ids = await GetMatchingGrainsWithinTimeout(eventStore, @namespace);
         logger.DeactivatingGrains(ids.Length, eventStore, @namespace);
         return Task.WhenAll(ids.Select(Deactivate));
     }
@@ -64,6 +64,12 @@ public class NamespaceGrainDeactivation(
     /// <param name="id">The grain identifier.</param>
     /// <returns>Whether the grain is the lifecycle owner.</returns>
     static bool IsLifecycleOwner(GrainId id) => id.Type.ToString() == NamespaceIncarnation.GrainTypeName;
+
+    async Task<GrainId[]> GetMatchingGrainsWithinTimeout(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        using var timeout = new CancellationTokenSource(WaitTimeout, _timeProvider);
+        return await GetMatchingGrains(grainFactory.GetGrain<IManagementGrain>(0), eventStore, @namespace, timeout.Token);
+    }
 
     async Task Deactivate(GrainId id)
     {
