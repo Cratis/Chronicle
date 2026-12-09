@@ -553,7 +553,9 @@ public class ChronicleClient : IChronicleClient, IDisposable
     EventStoreEntry CreateStoreEntry(EventStoreKey key)
     {
         var tracker = new EventStoreStartupTracker(_startupTimeProvider);
-        return new(tracker, new(() => CreateEventStore(key, tracker), LazyThreadSafetyMode.ExecutionAndPublication));
+
+        // Publish the task without running synchronous construction or discovery under the Lazy lock.
+        return new(tracker, new(() => Task.Run(() => CreateEventStore(key, tracker)), LazyThreadSafetyMode.ExecutionAndPublication));
     }
 
     async Task<IEventStore> CreateEventStore(EventStoreKey key, EventStoreStartupTracker tracker)
