@@ -61,6 +61,10 @@ internal sealed class GrpcMultiplexedObservationTransport(CallInvoker invoker, B
                 call.Dispose();
                 await writing.CancelAsync().ConfigureAwait(false);
                 await Task.WhenAll(read, write).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+                // The call's outcome was already reported through end; mark the loops' faults as observed.
+                _ = read.Exception;
+                _ = write.Exception;
             }
         }
     }
