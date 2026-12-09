@@ -195,7 +195,8 @@ public class ChronicleClient : IChronicleClient, IDisposable
             sessionResetOptions: options.SessionReset,
             maximumRefusalGap: 2 * ObservationReconnectBackoff.DefaultMaxDelay)
         {
-            MultiplexObservation = options.MultiplexObservation
+            MultiplexObservation = options.MultiplexObservation,
+            DefaultCallDeadline = options.DefaultCallDeadline
         };
         _servicesAccessor = (_connection as IChronicleServicesAccessor)!;
         _connection.Lifecycle.OnDisconnected += _globalSeedRegistration.Reset;
