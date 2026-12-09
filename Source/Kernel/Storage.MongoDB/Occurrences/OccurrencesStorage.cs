@@ -64,6 +64,40 @@ public partial class OccurrencesStorage(IMongoDatabase database) : IOccurrencesS
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<Occurrence>> GetExhaustedLeases(TriggerId trigger, DateTimeOffset now, int maxAttempts, int limit)
+    {
+        if (limit <= 0)
+        {
+            return [];
+        }
+
+        var filters = Builders<BsonDocument>.Filter;
+        var filter = filters.Eq("trigger", trigger.Value) & filters.Eq("state", (int)OccurrenceState.Leased) &
+            filters.Lte("expiry", now.UtcTicks) & filters.Gte("attempts", maxAttempts);
+        var documents = await _occurrences.Find(filter).Sort(Builders<BsonDocument>.Sort.Ascending("expiry").Ascending("_id")).Limit(limit).ToListAsync();
+        return documents.Select(OccurrenceDocuments.ToOccurrence).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<Occurrence>> GetPageForTrigger(TriggerId trigger, OccurrenceId? after, int pageSize)
+    {
+        if (pageSize <= 0)
+        {
+            return [];
+        }
+
+        var filters = Builders<BsonDocument>.Filter;
+        var filter = filters.Eq("trigger", trigger.Value);
+        if (after is not null)
+        {
+            filter &= filters.Gt("_id", after.Value);
+        }
+
+        var documents = await _occurrences.Find(filter).Sort(Builders<BsonDocument>.Sort.Ascending("_id")).Limit(pageSize).ToListAsync();
+        return documents.Select(OccurrenceDocuments.ToOccurrence).ToArray();
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<Occurrence>> Claim(TriggerId trigger, string worker, DateTimeOffset now, TimeSpan duration, int max, int maxInFlight)
     {
         // A claim whose reply is lost is not detected here: the commit stands, the occurrence stays Leased

@@ -18,6 +18,11 @@ namespace Cratis.Chronicle.Occurrences;
 public class OccurrenceDelivery(IOccurrencesStorage storage, ITriggerDefinitionsStorage definitions, TriggerId trigger, Configuration.Occurrences options, TimeProvider clock)
 {
     /// <summary>
+    /// The maximum number of exhausted leases to read at once.
+    /// </summary>
+    public const int QuarantineCandidateLimit = 100;
+
+    /// <summary>
     /// Validates ingress before its insert-if-absent durable write.
     /// </summary>
     /// <param name="idempotencyId">The retry identity.</param>
@@ -123,10 +128,26 @@ public class OccurrenceDelivery(IOccurrencesStorage storage, ITriggerDefinitions
     /// <returns>Awaitable task.</returns>
     public async Task QuarantineExhaustedLeases()
     {
-        var now = clock.GetUtcNow();
-        foreach (var occurrence in (await storage.GetForTrigger(trigger)).Where(occurrence => occurrence.State == OccurrenceState.Leased && occurrence.LeaseExpiry <= now && options.MaxAttempts > 0 && occurrence.Attempts >= options.MaxAttempts))
+        if (options.MaxAttempts <= 0)
         {
-            await storage.Fail(new(occurrence.Id, occurrence.Epoch), "OccurrenceLeaseExpired", null);
+            return;
+        }
+
+        var now = clock.GetUtcNow();
+        while (true)
+        {
+            var candidates = (await storage.GetExhaustedLeases(trigger, now, options.MaxAttempts, QuarantineCandidateLimit)).ToArray();
+            var madeProgress = false;
+            foreach (var occurrence in candidates)
+            {
+                var result = await storage.Fail(new(occurrence.Id, occurrence.Epoch), "OccurrenceLeaseExpired", null);
+                madeProgress |= result == OccurrenceLeaseResult.Updated;
+            }
+
+            if (candidates.Length < QuarantineCandidateLimit || !madeProgress)
+            {
+                return;
+            }
         }
     }
 

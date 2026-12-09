@@ -22,6 +22,8 @@ public sealed class ControllableEventStoreDatabase : IEventStoreDatabase, IDispo
 
     public bool RendezvousOnGetNamespaceDatabase { get; set; }
 
+    public EventStoreNamespaceName? ForgottenNamespace { get; private set; }
+
     public bool CallersWereReleased => _callersReleased.IsSet;
 
     public int NamespaceDatabaseCalls => _namespaceDatabaseCalls;
@@ -52,6 +54,8 @@ public sealed class ControllableEventStoreDatabase : IEventStoreDatabase, IDispo
 
         return _namespaceDatabase;
     }
+
+    public void ForgetNamespace(EventStoreNamespaceName @namespace) => ForgottenNamespace = @namespace;
 
     public void Dispose()
     {
