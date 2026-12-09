@@ -8,4 +8,5 @@ namespace Cratis.Chronicle.Storage.Sinks;
 /// </summary>
 /// <param name="Key">The provider-specific route.</param>
 /// <param name="Lifetime">Signals that this binding no longer has access to its storage.</param>
-internal sealed record SinkProvenanceRoute(object Key, CancellationToken Lifetime);
+/// <param name="ReleaseStarted">Checks whether admission closed before the retirement callback ran.</param>
+internal sealed record SinkProvenanceRoute(object Key, CancellationToken Lifetime, Func<bool>? ReleaseStarted);

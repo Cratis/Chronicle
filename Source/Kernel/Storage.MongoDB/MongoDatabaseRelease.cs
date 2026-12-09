@@ -58,6 +58,12 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// </summary>
     internal void NotifyReleased() => _lifetime.Cancel();
 
+    /// <summary>
+    /// Checks admission even before retirement notifications begin.
+    /// </summary>
+    /// <returns>True once release has started.</returns>
+    internal bool HasStarted() => IsReleased;
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     void ThrowReleased() => throw new ObjectDisposedException(_databaseName, "The MongoDB database handle was released; open a new handle.");
 }

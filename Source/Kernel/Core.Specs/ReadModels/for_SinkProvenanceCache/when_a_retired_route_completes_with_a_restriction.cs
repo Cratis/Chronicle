@@ -11,6 +11,7 @@ public class when_a_retired_route_completes_with_a_restriction : given.a_cached_
     readonly TaskCompletionSource<SinkProvenanceState> _committed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _revoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     CancellationTokenRegistration _registration;
+    int _releaseStarted;
     SinkProvenanceState _restricted;
     Task<SinkProvenanceState> _completion;
     Exception? _rejection;
@@ -23,20 +24,20 @@ public class when_a_retired_route_completes_with_a_restriction : given.a_cached_
         var retiring = Substitute.For<ISinkProvenanceStorage>();
         retiring.ReadState().Returns(clean);
         retiring.CompleteInventory(true).Returns(_ => _committed.Task);
-        var handle = _cache.Bind(given.ReleasableRoute.Create("retiring", _lifetime.Token), () => retiring);
+        var handle = _cache.Bind(given.ReleasableRoute.Create("retiring", _lifetime.Token, () => Volatile.Read(ref _releaseStarted) != 0), () => retiring);
         await handle.GetLease();
         _registration = _lease.Revoked.Register(() => _revoked.TrySetResult());
         _completion = handle.CompleteInventory(true);
 
-        // Retire after the completion has reached storage but before its result can be observed.
-        await _lifetime.CancelAsync();
-        await _lease.Ensure();
+        // Close admission without notifying the cache yet, as when storage is still releasing the handle.
+        Volatile.Write(ref _releaseStarted, 1);
     }
 
     async Task Because()
     {
         _committed.SetResult(_restricted);
         _rejection = await Catch.Exception(() => _completion.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System));
+        await _lifetime.CancelAsync();
         _clock.Advance(TimeSpan.FromSeconds(3));
         _observed = await _cached.ReadState().WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System);
     }

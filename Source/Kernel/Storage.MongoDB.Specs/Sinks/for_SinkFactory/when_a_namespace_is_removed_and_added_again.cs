@@ -23,6 +23,8 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
     readonly string _prefix = $"sinkrebind_{Guid.NewGuid().ToString("N")[..8]}_";
     readonly ManualClock _clock = new();
     MongoClient _client;
+    IMongoDBClientManager _clients;
+    bool _polledRemovedNamespace;
     ServiceProvider _services;
     SinkFactory _factory;
     IEventStoreDatabase _store;
@@ -34,14 +36,14 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
     async Task Establish()
     {
         _client = new MongoClient(fixture.ConnectionString);
-        var clients = Substitute.For<IMongoDBClientManager>();
-        clients.Acquire(Arg.Any<MongoClientSettings>()).Returns(_client);
+        _clients = Substitute.For<IMongoDBClientManager>();
+        _clients.Acquire(Arg.Any<MongoClientSettings>()).Returns(_client);
         var options = Options.Create(new MongoDBOptions { Server = fixture.ConnectionString, Database = "chronicle" });
         var connections = new MongoDBStorageConnections(
             options,
             new StorageConnectionResolution(WellKnownConnectionStorage.MongoDB, new ConnectionResolutionOptions(), Substitute.For<IConnectionResolverFactory>()),
-            clients);
-        var database = new Database(clients, options, Substitute.For<ICustomSerializers>(), Options.Create(new MongoDBStorageOptions { DatabaseNamePrefix = _prefix }), connections);
+            _clients);
+        var database = new Database(_clients, options, Substitute.For<ICustomSerializers>(), Options.Create(new MongoDBStorageOptions { DatabaseNamePrefix = _prefix }), connections);
         _services = new ServiceCollection()
             .AddLogging()
             .AddSingleton<IDatabase>(database)
@@ -72,6 +74,13 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
         await _store.GetNamespaceDatabase("reused").Drop();
         _store.ForgetNamespace("reused");
         _oldRouteError = await Catch.Exception(_oldRoute.GetLease);
+
+        // A poll around removal must not reopen the read-model database even when it no longer exists.
+        await _client.DropDatabaseAsync(DatabaseNames.ForReadModels("store", "reused", _prefix));
+        _clients.ClearReceivedCalls();
+        _clock.Poll();
+        _polledRemovedNamespace = _clients.ReceivedCalls().Any();
+
         _store.GetNamespaceDatabase("reused");
         var sink = _factory.CreateFor("store", "reused", _readModel);
 
@@ -81,6 +90,7 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
     }
 
     [Fact] void should_retire_the_old_route() => _oldRouteError.ShouldBeOfExactType<ObjectDisposedException>();
+    [Fact] void should_not_reopen_the_removed_namespace_when_polling() => _polledRemovedNamespace.ShouldBeFalse();
     [Fact] void should_admit_a_new_sink_after_refresh() => _newSinkError.ShouldBeNull();
 
     async Task Destroy()
@@ -96,9 +106,19 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
 
     sealed class ManualClock : TimeProvider
     {
+        readonly ITimer _timer = Substitute.For<ITimer>();
+        TimerCallback? _poll;
         long _offset;
 
         public override long GetTimestamp() => base.GetTimestamp() + Interlocked.Read(ref _offset);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _poll = callback;
+            return _timer;
+        }
+
+        internal void Poll() => _poll!(null);
 
         internal void ExpireObservation() => Interlocked.Add(ref _offset, 3 * TimestampFrequency);
     }
