@@ -10,7 +10,6 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// </summary>
 internal static class DatabaseDropFailures
 {
-    // Codes the server answers with when it refuses a command before running any of it.
     const int Unauthorized = 13;
     const int NotWritablePrimary = 10107;
     const int NotPrimaryNoSecondaryOk = 13435;
@@ -20,7 +19,7 @@ internal static class DatabaseDropFailures
     /// </summary>
     /// <remarks>
     /// Only failures that are known to happen before the command is sent, or that the server answers with a refusal
-    /// to run it at all, qualify. Anything else — a lost connection, a timeout, a write concern error, an interrupted
+    /// to run it at all (unauthorized, or not the writable primary), qualify. Anything else — a lost connection, a timeout, a write concern error, an interrupted
     /// drop or an unknown failure — may have dropped all or part of the database.
     /// </remarks>
     /// <param name="error">The failure of the drop.</param>

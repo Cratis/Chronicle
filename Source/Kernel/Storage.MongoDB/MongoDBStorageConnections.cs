@@ -60,6 +60,25 @@ public class MongoDBStorageConnections(
     /// </summary>
     internal TimeProvider Time { get; init; } = TimeProvider.System;
 
+    /// <summary>
+    /// Gets or sets a seam that runs while a removal settles its outcome, so specs can interleave another removal deterministically.
+    /// </summary>
+    internal Action? WhileSettlingRemoval { get; set; }
+
+    /// <summary>
+    /// Gets how many released handles are still waiting for their admitted operations to finish.
+    /// </summary>
+    internal int RetiringCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _retiring.Count;
+            }
+        }
+    }
+
     /// <inheritdoc/>
     public IMongoDatabase GetDatabase(StorageConnectionKind kind, string derivedName, string eventStore = "", string @namespace = "")
     {
@@ -112,7 +131,6 @@ public class MongoDBStorageConnections(
     {
         IMongoClient client;
         MongoDatabaseRelease release;
-        Task drained;
         lock (_gate)
         {
             if (!_handles.Remove(database, out var handle))
@@ -125,13 +143,17 @@ public class MongoDBStorageConnections(
             release.Release();
 
             // Operations admitted before the release may still be running; a removal of the database must wait for them.
-            drained = release.Close();
+            var drained = release.Close();
             if (!drained.IsCompleted)
             {
                 // Scheduled here, once, so a drain that completes while the release callbacks run still retires the handle.
                 var retiring = new Retiring(handle.Database);
                 _retiring.Add(database, retiring);
+
+                // The drain completes from the admission word, which outlives the disposed lifetime source.
+#pragma warning disable CA2025
                 retiring.Cleanup = Retire(database, drained);
+#pragma warning restore CA2025
             }
 
             client = handle.Client;
@@ -146,25 +168,6 @@ public class MongoDBStorageConnections(
         {
             release.Dispose();
             clientManager.Release(client);
-        }
-    }
-
-    /// <summary>
-    /// Gets or sets a seam that runs while a removal settles its outcome, so specs can interleave another removal deterministically.
-    /// </summary>
-    internal Action? WhileSettlingRemoval { get; set; }
-
-    /// <summary>
-    /// Gets how many released handles are still waiting for their admitted operations to finish.
-    /// </summary>
-    internal int RetiringCount
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _retiring.Count;
-            }
         }
     }
 
@@ -200,6 +203,18 @@ public class MongoDBStorageConnections(
 
         _ = Run(removal);
         return removal.Completion.Task;
+    }
+
+    /// <summary>
+    /// Returns a task that completes when every scheduled retirement has forgotten its handle.
+    /// </summary>
+    /// <returns>The task.</returns>
+    internal Task WhenRetired()
+    {
+        lock (_gate)
+        {
+            return Task.WhenAll(_retiring.Values.Select(_ => _.Cleanup ?? Task.CompletedTask));
+        }
     }
 
     Removal BeginRemoval(Handle handle)
@@ -296,18 +311,6 @@ public class MongoDBStorageConnections(
             {
                 release.Reopen();
             }
-        }
-    }
-
-    /// <summary>
-    /// Returns a task that completes when every scheduled retirement has forgotten its handle.
-    /// </summary>
-    /// <returns>The task.</returns>
-    internal Task WhenRetired()
-    {
-        lock (_gate)
-        {
-            return Task.WhenAll(_retiring.Values.Select(_ => _.Cleanup ?? Task.CompletedTask));
         }
     }
 
