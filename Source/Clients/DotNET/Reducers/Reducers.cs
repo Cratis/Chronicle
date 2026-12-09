@@ -428,6 +428,19 @@ public partial class Reducers : IReducers
     }
 
     /// <summary>
+    /// Creates a scheduled attempt using the delivery's receipt time and eligibility for early rejection.
+    /// </summary>
+    /// <param name="events">The received delivery.</param>
+    /// <param name="receivedAt">When the delivery reached the client scheduler.</param>
+    /// <param name="deliver">The handler for the delivery.</param>
+    /// <param name="reject">The response to early rejection.</param>
+    /// <returns>The attempt to schedule.</returns>
+    internal static DeliveryAttempt CreateDeliveryAttempt(ReduceOperationMessage events, DateTimeOffset receivedAt, Func<Task> deliver, Func<DeliveryRejection, Task> reject) => new(
+        deliver,
+        events.DeliveryId != 0 && events.ReplayState == ReplayState.None ? reject : null,
+        events.DeliverWithinMilliseconds > 0 ? receivedAt.AddMilliseconds(events.DeliverWithinMilliseconds) : null);
+
+    /// <summary>
     /// Releases the reducers of an event store whose creation failed and that no caller holds: stops reacting to the
     /// connection lifecycle, closes the observe streams and makes a registration that is still in flight a no-op.
     /// </summary>
@@ -469,11 +482,6 @@ public partial class Reducers : IReducers
             snapshot.Occurred,
             snapshot.CorrelationId)).ToList();
     }
-
-    static DeliveryAttempt CreateDeliveryAttempt(ReduceOperationMessage events, DateTimeOffset receivedAt, Func<Task> deliver, Func<DeliveryRejection, Task> reject) => new(
-        deliver,
-        events.DeliveryId != 0 && events.ReplayState == ReplayState.None ? reject : null,
-        events.DeliverWithinMilliseconds > 0 ? receivedAt.AddMilliseconds(events.DeliverWithinMilliseconds) : null);
 
     async Task<IReducerHandler> RegisterRuntimeReducer(Type reducerType, Type modelType, bool isSelfReducing)
     {
@@ -864,7 +872,7 @@ public partial class Reducers : IReducers
 
                 Task Reject(DeliveryRejection rejection)
                 {
-                    _logger.DeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
+                    _logger.ReducerDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
                     _dispatcher.Reject(handler, events, rejection, result => messages.Publish(new(new(result))));
                     return Task.CompletedTask;
                 }
