@@ -50,7 +50,7 @@ public abstract class a_listed_legacy_snapshot(ListedLegacySnapshotFixture fixtu
 
     public async Task RemoveBeforeDispatch()
     {
-        var (_, storage, grain) = await SeedLegacy(RemovingTenant);
+        var (_, _, grain) = await SeedLegacy(RemovingTenant);
         await grain.GetNextSequenceNumber();
         Interlocked.Exchange(ref _pauseListingRead, 1);
         var snapshot = Catch.Exception(() => grain.Redact(Native.Events.EventSequenceNumber.First, Native.Events.RedactionReason.Unknown, CorrelationId.New(), [], Identity.System));
@@ -78,7 +78,10 @@ public abstract class a_listed_legacy_snapshot(ListedLegacySnapshotFixture fixtu
         (marker is null || !marker.IsOpen).ShouldBeTrue();
         (await EventStoreStorage.Namespaces.GetAll()).Any(_ => _.Name.Value == RemovingTenant).ShouldBeFalse();
         (await NamespaceNotifications(RemovingTenant)).ShouldEqual(notifications);
-        (await storage.GetState()).MutationEpoch.ShouldEqual(Native.EventSequences.EventSequenceMutationEpoch.Initial);
+
+        // Removal releases the namespace's storage handles, so read through a freshly resolved one.
+        var current = EventStoreStorage.GetNamespace(RemovingTenant).GetEventSequence(Native.EventSequences.EventSequenceId.Log);
+        (await current.GetState()).MutationEpoch.ShouldEqual(Native.EventSequences.EventSequenceMutationEpoch.Initial);
     }
 
     IEventStoreStorage EventStoreStorage => Services.GetRequiredService<IStorage>().GetEventStore(_storeName);
