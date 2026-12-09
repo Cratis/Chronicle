@@ -72,8 +72,7 @@ public class when_a_namespace_is_removed_and_added_again(MongoDBFixture fixture)
         _store.GetNamespaceDatabase("reused");
         var sink = _factory.CreateFor("store", "reused", _readModel);
 
-        // Force a durable refresh after the replacement route has joined the same physical database.
-        await _factory.GetProvenance("store", "reused", SinkName.Default).GetLease();
+        // Force the cached route to read durable metadata after the namespace is reopened.
         _clock.ExpireObservation();
         _newSinkError = await Catch.Exception(sink.EnsureProvenance);
     }

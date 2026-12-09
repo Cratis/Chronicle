@@ -61,24 +61,12 @@ public class SinkFactory(
             : Create(eventStore, @namespace, readModel, _namedDatabases.Value.GetReadModelDatabase(sink, eventStore, @namespace), sink);
 
     /// <inheritdoc/>
-    public ISinkProvenanceStorage GetProvenance(EventStoreName eventStore, EventStoreNamespaceName @namespace, SinkName sink, ReadModelContainerName? containerName = null)
-    {
-        var database = sink.IsDefault
-            ? serviceProvider.GetRequiredService<IDatabase>().GetReadModelDatabase(eventStore, @namespace)
-            : _namedDatabases.Value.GetReadModelDatabase(sink, eventStore, @namespace);
-        return BindProvenance(eventStore, @namespace, sink, database);
-    }
-
-    ISinkProvenanceStorage BindProvenance(EventStoreName eventStore, EventStoreNamespaceName @namespace, SinkName sink, IMongoDatabase database)
-    {
-        object route = (typeof(SinkFactory), eventStore, @namespace, sink);
-        if (database is ReleasableMongoDatabase handle)
-        {
-            handle.Release.ThrowIfReleased();
-            route = (route, handle.Release);
-        }
-        return _provenance.Value.Bind(route, () => new SinkProvenanceStorage(database));
-    }
+    public ISinkProvenanceStorage GetProvenance(EventStoreName eventStore, EventStoreNamespaceName @namespace, SinkName sink, ReadModelContainerName? containerName = null) =>
+        _provenance.Value.Bind(
+            (typeof(SinkFactory), eventStore, @namespace, sink),
+            () => new SinkProvenanceStorage(() => sink.IsDefault
+                ? serviceProvider.GetRequiredService<IDatabase>().GetReadModelDatabase(eventStore, @namespace)
+                : _namedDatabases.Value.GetReadModelDatabase(sink, eventStore, @namespace)));
 
     Sink Create(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition readModel, IMongoDatabase readModelDatabase, SinkName sink)
     {
@@ -99,7 +87,7 @@ public class SinkFactory(
             serviceProvider.GetRequiredService<ILogger<SinkCollections>>(),
             writes,
             new MongoDBGenerationContainerClaims(readModelDatabase),
-            BindProvenance(eventStore, @namespace, sink, readModelDatabase),
+            GetProvenance(eventStore, @namespace, sink),
             new RegisteredReadModels(serviceProvider, eventStore));
         var mongoDBChangesetConverter = new ChangesetConverter(
             readModel,
