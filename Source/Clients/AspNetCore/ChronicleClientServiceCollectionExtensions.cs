@@ -7,7 +7,6 @@ using Cratis.Chronicle.AspNetCore;
 using Cratis.Chronicle.AspNetCore.Identities;
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
-using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.ReadModels;
 using Cratis.Execution;
 using Cratis.Serialization;
@@ -93,19 +92,7 @@ public static class ChronicleClientServiceCollectionExtensions
         services.AddSingleton<ChronicleUseMarker>();
         services.AddSingleton<IHostedService>(CreateStartup);
 
-        services.AddScoped(sp =>
-        {
-            var options = sp.GetRequiredService<IOptions<ChronicleAspNetCoreOptions>>().Value;
-            var namespaceName = ObserverDeliveryContext.NamespaceFor(options.EventStore) ?? sp.GetRequiredService<IEventStoreNamespaceResolver>().Resolve();
-
-            // The client keys its own event stores on both the name and the namespace and builds each at most once,
-            // so a second cache here only added a worse key: it left out the event store name, and being static it
-            // was shared by every container in the process - so two containers resolving the same namespace got one
-            // event store built from whichever of them resolved first. Passing the namespace rather than letting the
-            // client resolve it again also stops the two from being able to disagree about which one this is. While an observer
-            // delivery is running for this event store, the delivered namespace is used instead of the resolver answer.
-            return sp.GetRequiredService<IChronicleClient>().GetEventStore(options.EventStore, namespaceName).GetAwaiter().GetResult();
-        });
+        services.AddScopedEventStore(sp => sp.GetRequiredService<IOptions<ChronicleAspNetCoreOptions>>().Value.EventStore);
 
         services.AddScoped(sp => sp.GetRequiredService<IEventStore>().Constraints);
         services.AddScoped(sp => sp.GetRequiredService<IEventStore>().EventLog);
