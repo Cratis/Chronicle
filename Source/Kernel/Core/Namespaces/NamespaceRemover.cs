@@ -46,15 +46,21 @@ public class NamespaceRemover(
         await Execute(eventStore, @namespace, NamespaceRemovalStage.Forget);
         await Execute(eventStore, @namespace, NamespaceRemovalStage.Cleanup);
 
-        // Without the incarnation fence nothing refuses a late write, so flush and release active grains while their
-        // data still exists, so deactivation cannot write into a dropped namespace.
+        // Without the incarnation fence nothing refuses a late write, so active grains are flushed and released while
+        // their data still exists, and the steps after it keep the order a raced activation needs.
         await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: true);
-        await Execute(eventStore, @namespace, NamespaceRemovalStage.Drop);
-        await Execute(eventStore, @namespace, NamespaceRemovalStage.DeleteListing);
+        var eventStoreStorage = storage.GetEventStore(eventStore);
+        await eventStoreStorage.DropNamespace(@namespace);
+        await eventStoreStorage.Namespaces.Delete(@namespace);
 
         // A subscription or append may have ensured the namespace again after the first Forget. Once its record
         // is deleted, clear that registration so a fresh grain can recreate it rather than trusting stale state.
         await grainFactory.GetGrain<INamespaces>(eventStore).Forget(@namespace);
+        namespaceCasing.Forget(eventStore, @namespace);
+
+        // Grains activated by calls that raced removal may still hold released storage or stale state.
+        // Deactivate them so the next call activates against fresh storage and can create the namespace again.
+        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false);
         logger.RemovedNamespace(eventStore, @namespace);
     }
 
@@ -150,9 +156,10 @@ public class NamespaceRemover(
 
     async Task Drop(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
-        // Release active grains before their storage goes. The lifecycle owner runs this stage inside a grain call, so it
-        // does not wait for them: its closed marker already refuses anything they would still write.
-        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false);
+        // Only the lifecycle owner runs this checkpoint, inside its own grain call. A deactivation request queues
+        // behind a grain's running call, which may need the owner, so the request is not awaited. The closed marker
+        // refuses the fenced writes those grains would still make.
+        ReleaseGrains(eventStore, @namespace);
         await storage.GetEventStore(eventStore).DropNamespace(@namespace);
     }
 
@@ -162,9 +169,15 @@ public class NamespaceRemover(
         namespaceCasing.Forget(eventStore, @namespace);
 
         // Grains activated by calls that raced removal may still hold released storage or stale state.
-        // Deactivate them so the next call activates against fresh storage.
-        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false);
+        ReleaseGrains(eventStore, @namespace);
     }
+
+    void ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
+        _ = grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false).ContinueWith(
+            task => logger.ReleasingGrainsFailed(eventStore, @namespace, task.Exception!),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Current);
 
     async Task RemoveObservers(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {

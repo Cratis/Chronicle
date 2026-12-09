@@ -36,16 +36,9 @@ public class NamespaceGrainDeactivation(
         var management = grainFactory.GetGrain<IManagementGrain>(0);
         var ids = await GetMatchingGrains(management, eventStore, @namespace);
         logger.DeactivatingGrains(ids.Length, eventStore, @namespace);
-        var requests = Task.WhenAll(ids.Select(Deactivate));
-        if (!waitUntilDeactivated)
-        {
-            // A deactivation request queues behind the grain's running call, and that call may need the caller -
-            // the namespace lifecycle owner - so only a caller that waits holds on to the requests.
-            return;
-        }
+        await Task.WhenAll(ids.Select(Deactivate));
 
-        await requests;
-        if (ids.Length > 0)
+        if (waitUntilDeactivated && ids.Length > 0)
         {
             await WaitForDeactivation(management, eventStore, @namespace, ids.Length);
         }
