@@ -1,14 +1,29 @@
 ---
 title: Where the clients differ
-description: Differences in appending, concurrency, PII, reactor delivery, and seeding across Chronicle's .NET, Kotlin, Java, TypeScript, and Elixir clients.
+description: Differences in connection settings, appending, concurrency, PII, reactor delivery, and seeding across Chronicle's .NET, Kotlin, Java, TypeScript, and Elixir clients.
 ---
 
 <!-- Copyright (c) Cratis. All rights reserved. -->
 <!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
 
-One kernel contract does not make the client APIs interchangeable. This reference covers appending and concurrency, compliance, reactor delivery, and event seeding. It does not claim parity for other features.
+One kernel contract does not make the client APIs interchangeable. This reference covers connection settings, appending and concurrency, compliance, reactor delivery, and event seeding. It does not claim parity for other features.
 
 The comparisons below describe the linked client implementations. Java uses Java-callable interfaces, blocking facades, and bridges that delegate to the Kotlin implementation. Source links identify the implementation behind each comparison. These are source-level comparisons, not cross-client runtime conformance results.
+
+## Kotlin keepalive and call deadlines
+
+Set these properties on `ChronicleConnectionOptions` when you construct a `ChronicleConnection`. The duration properties use `java.time.Duration`.
+
+| Property | Default | Effect |
+| --- | --- | --- |
+| `keepAliveTime` | 60 seconds | Time without inbound traffic before sending an HTTP/2 keepalive ping. |
+| `keepAliveTimeout` | 30 seconds | Time to wait for a ping acknowledgment before closing the transport. |
+| `keepAliveWithoutCalls` | `true` | Set to `false` to send pings only while RPCs are in flight. |
+| `defaultCallDeadline` | 60 seconds | Deadline for unary RPCs without a caller deadline. Set to `Duration.ZERO` to disable it. |
+
+The keepalive defaults match the .NET client's HTTP/2 ping policy. If a proxy or load balancer sits between the client and kernel, check whether it requires a longer interval or disallows pings with no calls in flight.
+
+Streams and the same long-running RPCs as in [.NET's deadline policy](../configuration/chronicle-options.mdx#defaultcalldeadline) don't receive a default deadline. A deadline set on the stub takes precedence. Expiry remains a gRPC `DEADLINE_EXCEEDED` status; it does not tell you whether a write committed. Verify the outcome before retrying.
 
 ## Appending and concurrency
 
