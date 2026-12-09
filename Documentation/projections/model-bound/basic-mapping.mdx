@@ -64,6 +64,33 @@ In .NET, the function must be the final path segment, take no arguments, and sup
 
 An actual .NET property takes precedence over a bare function name. Naming policies apply to property segments, not function names: under camel casing, `Occurred.Week` becomes `$eventContext(occurred.Week())`.
 
+## Text templates
+
+Use `SetFromTemplate` on a string property or record parameter to combine event values with literal text. Write CLR
+property names in `${...}`. Chronicle applies the event serialization naming policy to those paths. Do not include enclosing
+backticks in the C# string.
+
+```csharp
+public record Person(
+    [Key] Guid Id,
+    [SetFromTemplate<PersonRegistered>("${FirstName} ${LastName}")] string FullName);
+```
+
+The API requires Chronicle kernel 19.224.0 or later. Use `SetOnce = true` to assign the result only when the property has no value.
+
+The target must be a string or nullable string. A template is not valid in a projection key. There are no escape sequences: a
+lone `$` is literal, but a backtick or `${` cannot be included as literal text.
+
+| Part value | Text in the result |
+| --- | --- |
+| Missing or null | Empty text; the rest of the template is still written. |
+| String | Unchanged. |
+| Boolean | `true` or `false`. |
+| Number or GUID | Invariant text, independent of the locale. |
+| Date or timestamp | Round-trip ISO 8601 text, independent of the locale. |
+| Concept, including event source ID | The underlying value, formatted by the same rules. |
+| Object, dictionary or array | Rejected; a template part must be a scalar. |
+
 ## Set A Value Only Once
 
 Set `SetOnce = true` on `SetFrom` or `SetFromContext` when a property should keep the first value it gets. The mapping assigns the value only while the property has no value - it is missing or null - and later events leave it unchanged. In the next example every revision updates `Title`, while `OriginalTitle` and `Created` keep what the first revision supplied:
