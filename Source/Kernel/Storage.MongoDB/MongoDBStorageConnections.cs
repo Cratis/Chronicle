@@ -150,6 +150,11 @@ public class MongoDBStorageConnections(
     }
 
     /// <summary>
+    /// Gets or sets a seam that runs while a removal settles its outcome, so specs can interleave another removal deterministically.
+    /// </summary>
+    internal Action? WhileSettlingRemoval { get; set; }
+
+    /// <summary>
     /// Gets how many released handles are still waiting for their admitted operations to finish.
     /// </summary>
     internal int RetiringCount
@@ -217,19 +222,21 @@ public class MongoDBStorageConnections(
             failure = ex;
         }
 
-        // The tombstone clears before anyone observes the outcome, so the database can be opened again right after.
+        // The outcome is published and the tombstone cleared in one step: a removal arriving before it shares the outcome,
+        // and continuations run asynchronously, so whoever observes the outcome can open the database again right after.
         lock (_gate)
         {
-            _removals.Remove(removal.Database);
-        }
+            if (failure is null)
+            {
+                removal.Completion.SetResult();
+            }
+            else
+            {
+                removal.Completion.SetException(failure);
+            }
 
-        if (failure is null)
-        {
-            removal.Completion.SetResult();
-        }
-        else
-        {
-            removal.Completion.SetException(failure);
+            WhileSettlingRemoval?.Invoke();
+            _removals.Remove(removal.Database);
         }
     }
 
