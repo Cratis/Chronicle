@@ -17,7 +17,7 @@ public class and_calling_operations_on_the_released_handle : mongodb_storage_con
     IMongoCollection<BsonDocument> _filtered;
     IMongoIndexManager<BsonDocument> _indexes;
     IMongoSearchIndexManager _searchIndexes;
-    Exception? _clientAccess;
+    IMongoClient _capturedClient;
 
     void Establish()
     {
@@ -26,7 +26,7 @@ public class and_calling_operations_on_the_released_handle : mongodb_storage_con
         _filtered = _collection.OfType<BsonDocument>();
         _indexes = _collection.Indexes;
         _searchIndexes = _collection.SearchIndexes;
-        _clientAccess = Catch.Exception(() => _ = _database.Client);
+        _capturedClient = _database.Client;
         _connections.Release(_database);
     }
 
@@ -51,7 +51,8 @@ public class and_calling_operations_on_the_released_handle : mongodb_storage_con
         await CheckOperations(_searchIndexes, []);
 
     [Fact]
-    void should_not_expose_the_shared_client_even_before_release() => _clientAccess.ShouldBeOfExactType<NotSupportedException>();
+    async Task should_refuse_each_operation_on_the_previously_obtained_client() =>
+        await CheckOperations(_capturedClient, ["get_Cluster", "get_Settings"]);
 
     static async Task CheckOperations<THandle>(THandle handle, string[] metadata)
     {
