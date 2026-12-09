@@ -41,7 +41,7 @@ public class ApplicationStorage(IDatabase database) : IApplicationStorage
 
     /// <inheritdoc/>
     public Task Create(Application application, CancellationToken cancellationToken = default) =>
-        _collection.InsertOnce(application, _ => _.Id == application.Id, cancellationToken);
+        _collection.InsertOnce(application, _ => _.Id == application.Id, application.IsEquivalentTo, cancellationToken);
 
     /// <inheritdoc/>
     public Task Update(Application application, CancellationToken cancellationToken = default) =>

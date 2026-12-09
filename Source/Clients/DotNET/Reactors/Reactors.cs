@@ -19,7 +19,9 @@ using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Reactors.SideEffects;
 using Cratis.Chronicle.Serverless;
 using Cratis.Traces;
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
+using ProtoBuf.Grpc;
 
 namespace Cratis.Chronicle.Reactors;
 
@@ -41,6 +43,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     readonly IChronicleServicesAccessor _servicesAccessor;
     readonly List<(ReactorId Id, Action<IReactorBuilder> Define)> _pendingDefinitions = [];
     readonly ConditionalWeakTable<ReactorHandler, ObservationReconnectBackoff> _reconnectBackoffs = [];
+    readonly ObserverReconnectWave _reconnectWave = new();
     IReadOnlyDictionary<ReactorId, ReactorRegistration> _handlers = FrozenDictionary<ReactorId, ReactorRegistration>.Empty;
 
     TaskCompletionSource? _registrationPass;
@@ -165,6 +168,9 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     /// </summary>
     internal int MaxConcurrentPartitions { get; init; } = PartitionedDeliveryScheduler.DefaultMaxConcurrentPartitions;
 
+    /// <summary>Gets the most rejectable deliveries that can be running or queued for one observer.</summary>
+    internal int MaxPendingDeliveries { get; init; } = PartitionedDeliveryScheduler.DefaultMaxPendingDeliveries;
+
     /// <summary>
     /// Gets the delay before a reactor re-registers after its observation stream ended, once the stream had worked.
     /// </summary>
@@ -203,6 +209,9 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
     /// <summary>Gets the optional connection-wide start pacer.</summary>
     internal ObserverStartPacer? StartPacer { get; init; }
+
+    /// <summary>Gets the lifetime of the client that owns this registry.</summary>
+    internal CancellationToken ClientLifetime { get; init; }
 
     /// <inheritdoc/>
     public Task Discover()
@@ -378,26 +387,30 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             return registration.Handler;
         }
 
-        var request = new HasReactorRequest
+        var response = _servicesAccessor.Services.Reactors.HasReactor(CreateHasReactorRequest(id)).GetAwaiter().GetResult();
+        return CreateRemoteHandler(id, response);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReactorHandler> GetHandlerById(ReactorId id, CancellationToken cancellationToken)
+    {
+        if (_handlers.TryGetValue(id, out var registration))
         {
-            EventStore = _eventStore.Name,
-            Namespace = _eventStore.Namespace,
-            ReactorId = id.Value
-        };
-        var response = _servicesAccessor.Services.Reactors.HasReactor(request).GetAwaiter().GetResult();
-        if (!response.Exists)
-        {
-            ThrowIfUnknownReactorId(null, id);
+            return registration.Handler;
         }
 
-        return new ReactorHandler(
-            _eventStore,
-            id,
-            typeof(object),
-            new(response.EventSequenceId!),
-            [],
-            _causationManager,
-            _identityProvider);
+        var services = await _servicesAccessor.GetServices(cancellationToken);
+        try
+        {
+            var response = await services.Reactors.HasReactor(
+                CreateHasReactorRequest(id),
+                new CallContext(new CallOptions(cancellationToken: cancellationToken)));
+            return CreateRemoteHandler(id, response);
+        }
+        catch (RpcException exception) when (cancellationToken.IsCancellationRequested && exception.StatusCode is StatusCode.Cancelled or StatusCode.DeadlineExceeded)
+        {
+            throw new OperationCanceledException(exception.Message, exception, cancellationToken);
+        }
     }
 
     /// <inheritdoc/>
@@ -484,6 +497,19 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         ObserverFastForwarder.FastForward(_servicesAccessor.Services.Observers, _eventStore.Name, _eventStore.Namespace, reactorId);
 
     /// <summary>
+    /// Creates a scheduled attempt using the delivery's receipt time and eligibility for early rejection.
+    /// </summary>
+    /// <param name="events">The received delivery.</param>
+    /// <param name="receivedAt">When the delivery reached the client scheduler.</param>
+    /// <param name="deliver">The handler for the delivery.</param>
+    /// <param name="reject">The response to early rejection.</param>
+    /// <returns>The attempt to schedule.</returns>
+    internal static DeliveryAttempt CreateDeliveryAttempt(EventsToObserve events, DateTimeOffset receivedAt, Func<Task> deliver, Func<DeliveryRejection, Task> reject) => new(
+        deliver,
+        events.DeliveryId != 0 && events.ReplayState == ReplayState.None ? reject : null,
+        events.DeliverWithinMilliseconds > 0 ? receivedAt.AddMilliseconds(events.DeliverWithinMilliseconds) : null);
+
+    /// <summary>
     /// Add a fluent reactor definition that is built and registered by the next <see cref="Discover"/>.
     /// </summary>
     /// <param name="id">The stable reactor identifier.</param>
@@ -521,6 +547,30 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         {
             throw new UnknownReactorId(reactorId);
         }
+    }
+
+    HasReactorRequest CreateHasReactorRequest(ReactorId id) => new()
+    {
+        EventStore = _eventStore.Name,
+        Namespace = _eventStore.Namespace,
+        ReactorId = id.Value
+    };
+
+    ReactorHandler CreateRemoteHandler(ReactorId id, HasReactorResponse response)
+    {
+        if (!response.Exists)
+        {
+            ThrowIfUnknownReactorId(null, id);
+        }
+
+        return new ReactorHandler(
+            _eventStore,
+            id,
+            typeof(object),
+            new(response.EventSequenceId!),
+            [],
+            _causationManager,
+            _identityProvider);
     }
 
     ReactorRegistration CreateRegistrationFor(Type reactorType)
@@ -759,12 +809,15 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     bool IsCurrentHandler(ReactorHandler handler) =>
         _handlers.TryGetValue(handler.Id, out var current) && ReferenceEquals(current.Handler, handler);
 
+    bool IsEnded(CancellationToken handlerToken) => handlerToken.IsCancellationRequested || ClientLifetime.IsCancellationRequested;
+
     bool IsStaleReconnect(ReactorHandler handler, CancellationToken cancellationToken) =>
-        cancellationToken.IsCancellationRequested || _released || !IsCurrentHandler(handler);
+        IsEnded(cancellationToken) || _released || !IsCurrentHandler(handler);
 
     async Task<ObserverStartState> StartPaced(ReactorRegistration registration, bool initial, CancellationToken cancellationToken)
     {
         var handler = registration.Handler;
+        using var startCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ClientLifetime);
         ObserverStartLease? lease = null;
         try
         {
@@ -776,10 +829,10 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             cancellationToken.ThrowIfCancellationRequested();
             var services = initial && StartPacer is null
                 ? _servicesAccessor.Services
-                : await _servicesAccessor.GetServices(cancellationToken);
+                : await _servicesAccessor.GetServices(startCancellation.Token);
             if (StartPacer is { } pacer)
             {
-                lease = await pacer.Acquire(cancellationToken);
+                lease = await pacer.Acquire(startCancellation.Token);
             }
 
             lock (_registerLock)
@@ -800,7 +853,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                 return registration.StartState = ObserverStartState.Opened;
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (startCancellation.IsCancellationRequested)
         {
             lease?.Return();
             return ObserverStartState.Pending;
@@ -866,26 +919,44 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     async Task ReconnectUntilRegistered(ReactorRegistration registration, ObservationReconnectBackoff backoff, CancellationToken cancellationToken)
     {
         var handler = registration.Handler;
-        while (true)
+        using var waits = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ClientLifetime);
+        var reopened = false;
+        _reconnectWave.Enter();
+        try
         {
-            try
+            while (true)
             {
-                await WaitBeforeReconnect(backoff.NextDelay(), cancellationToken);
-                await StartPaced(registration, initial: false, cancellationToken);
-                return;
-            }
-            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
-            {
-                _logger.RegisteringReactorStreamCancelled(handler.Id, ex);
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.ReactorReconnectFailed(handler.Id, ex);
-                if (IsStaleReconnect(handler, cancellationToken))
+                try
                 {
+                    await WaitBeforeReconnect(backoff.NextDelay(), waits.Token);
+                    if (IsEnded(cancellationToken))
+                    {
+                        return;
+                    }
+
+                    reopened = await StartPaced(registration, initial: false, cancellationToken) == ObserverStartState.Opened;
                     return;
                 }
+                catch (OperationCanceledException ex) when (waits.IsCancellationRequested)
+                {
+                    _logger.RegisteringReactorStreamCancelled(handler.Id, ex);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.ReactorReconnectFailed(handler.Id, ex);
+                    if (IsStaleReconnect(handler, cancellationToken))
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (_reconnectWave.Leave(reopened) is { } count)
+            {
+                _logger.ReactorsReconnected(count);
             }
         }
     }
@@ -943,7 +1014,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         var messages = new SerializedMessages<ReactorMessage>(new(new(request)));
 #pragma warning restore CA2000 // Dispose objects before losing scope
 #pragma warning disable CA2000 // Dispose objects before losing scope
-        var scheduler = new PartitionedDeliveryScheduler(MaxConcurrentPartitions);
+        var scheduler = new PartitionedDeliveryScheduler(MaxConcurrentPartitions, MaxPendingDeliveries, TimeProvider.System);
 #pragma warning restore CA2000 // Dispose objects before losing scope
 #if CHRONICLE_ROLLING_DIAGNOSTICS
         var diagnostic = ReactorsDeliveryDiagnosticsLogging.Open(_logger);
@@ -961,7 +1032,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         // stranded). The delay avoids a hot loop if the stream keeps ending, and backs off while it does.
         void ScheduleReconnect()
         {
-            if (cancellationToken.IsCancellationRequested)
+            if (IsEnded(cancellationToken))
             {
                 return;
             }
@@ -985,6 +1056,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         var subscription = eventsToObserve
             .Select(events =>
             {
+                var receivedAt = TimeProvider.System.GetUtcNow();
                 lease?.Release();
                 backoff.StreamDelivered();
 #if CHRONICLE_ROLLING_DIAGNOSTICS
@@ -1002,7 +1074,15 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
                 var isBarrier = events.ReplayState is ReplayState.BeginReplay or ReplayState.EndReplay;
                 var partition = events.SchedulingPartition();
-                return (isBarrier || partition is null ? scheduler.ScheduleBarrier(Deliver) : scheduler.Schedule(partition, Deliver)).ToObservable();
+                var attempt = CreateDeliveryAttempt(events, receivedAt, Deliver, Reject);
+                return (isBarrier || partition is null ? scheduler.ScheduleBarrier(attempt) : scheduler.Schedule(partition, attempt)).ToObservable();
+
+                Task Reject(DeliveryRejection rejection)
+                {
+                    _logger.ReactorDeliveryRejected(handler.Id, partition ?? events.Partition, rejection);
+                    _dispatcher.Reject(events, rejection, result => messages.Publish(new(new(result))));
+                    return Task.CompletedTask;
+                }
             })
             .Merge()
             .Subscribe(
@@ -1012,7 +1092,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                     lease?.Release();
                     if (start.DeferError(ex))
                     {
-                        if (!cancellationToken.IsCancellationRequested)
+                        if (!IsEnded(cancellationToken))
                         {
                             ObserverSubscriptionStart.ReportConnectionFailure(_eventStore.Connection, connectionId, ex);
                         }
@@ -1021,7 +1101,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                     }
 
                     scheduler.Stop();
-                    var errorKind = cancellationToken.IsCancellationRequested ? KernelConnectionErrorKind.Cancelled : ex.ClassifyStreamError();
+                    var errorKind = IsEnded(cancellationToken) ? KernelConnectionErrorKind.Cancelled : ex.ClassifyStreamError();
 #if CHRONICLE_ROLLING_DIAGNOSTICS
                     ReactorsDeliveryDiagnosticsLogging.StreamError(_logger, diagnostic.Stream, errorKind == KernelConnectionErrorKind.Cancelled);
 #endif
@@ -1045,7 +1125,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
 
                     // The kernel lost this client's registration. Retrying the same stream with the same connection id
                     // can never work, so reconnect the whole client, which re-registers every reactor.
-                    if (errorKind == KernelConnectionErrorKind.SessionLost)
+                    if (errorKind is KernelConnectionErrorKind.SessionLost or KernelConnectionErrorKind.ConnectionRefused)
                     {
                         _logger.ReactorStreamLostConnection(handler.Id, ex);
                         messages.Dispose();
@@ -1054,13 +1134,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                         return;
                     }
 
-                    if (errorKind == KernelConnectionErrorKind.ConnectionRefused)
-                    {
-                        _eventStore.Connection.ReportRefusal(connectionId);
-                    }
-
-                    var streamFailed = new ReactorObservationStreamFailed(handler.Id, ex);
-                    _logger.RegisteringReactorFailed(handler.Id, streamFailed);
+                    LogStreamFailure(handler, backoff, errorKind, ex);
                     messages.Dispose();
                     ScheduleReconnect();
                 },
@@ -1077,6 +1151,18 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                 });
         start.Opened(subscription);
         _logger.ReactorObservationSubscribed(handler.Id);
+    }
+
+    void LogStreamFailure(ReactorHandler handler, ObservationReconnectBackoff backoff, KernelConnectionErrorKind errorKind, Exception exception)
+    {
+        if (errorKind != KernelConnectionErrorKind.StoreAccessRefused)
+        {
+            _logger.RegisteringReactorFailed(handler.Id, new ReactorObservationStreamFailed(handler.Id, exception));
+        }
+        else if (backoff.FirstStoreAccessRefusal())
+        {
+            _logger.ReactorStoreAccessRefused(handler.Id, _eventStore.Name);
+        }
     }
 
 #if CHRONICLE_ROLLING_DIAGNOSTICS

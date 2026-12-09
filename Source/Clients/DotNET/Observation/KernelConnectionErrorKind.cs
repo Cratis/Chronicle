@@ -32,5 +32,10 @@ internal enum KernelConnectionErrorKind
     /// <summary>
     /// The kernel refused access to the observer's connection id.
     /// </summary>
-    ConnectionRefused = 4
+    ConnectionRefused = 4,
+
+    /// <summary>
+    /// The kernel enforced store entitlements and the observer no longer holds the required access.
+    /// </summary>
+    StoreAccessRefused = 5
 }

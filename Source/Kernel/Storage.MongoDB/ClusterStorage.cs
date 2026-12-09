@@ -41,14 +41,18 @@ public class ClusterStorage(
     readonly ConcurrentDictionary<string, bool> _skippedNames = new();
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors()
+    public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors() => ReadGenerationFloors(CancellationToken.None);
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken)
     {
         var floors = new Dictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>();
-        foreach (var store in (await GetEventStores()).Concat(await DiscoverEventStores()).Append(EventStoreName.System)
+        foreach (var store in (await GetEventStores(cancellationToken)).Concat(await DiscoverEventStores(cancellationToken)).Append(EventStoreName.System)
             .Distinct(CaseInsensitiveEventStoreNameComparer.Instance).OrderBy(_ => _.Value, StringComparer.Ordinal))
         {
-            var collection = database.GetEventStoreDatabase(store).GetCollection<BsonDocument>(WellKnownCollectionNames.GenerationFloor);
-            if (await new Generations.GenerationFloorStorage(collection).Get() is { } floor)
+            var eventStoreDatabase = await EventStoreDatabaseFor(database, store, cancellationToken);
+            var collection = eventStoreDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.GenerationFloor);
+            if (await new Generations.GenerationFloorStorage(collection).Get(cancellationToken) is { } floor)
             {
                 floors.Add(store, floor);
             }
@@ -57,12 +61,7 @@ public class ClusterStorage(
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<EventStoreName>> GetEventStores()
-    {
-        var collection = GetCollection();
-        using var result = await collection.FindAsync(_ => true);
-        return Usable((await result.ToListAsync()).Select(_ => _.Name));
-    }
+    public Task<IEnumerable<EventStoreName>> GetEventStores() => GetEventStores(CancellationToken.None);
 
     /// <inheritdoc/>
     public ISubject<IEnumerable<EventStoreName>> ObserveEventStores()
@@ -93,14 +92,38 @@ public class ClusterStorage(
         await DuplicateKeyConvergence.UpsertWithRetry(() => collection.ReplaceOneAsync(_ => _.Name == eventStore, new EventStore(eventStore), new ReplaceOptions { IsUpsert = true }));
     }
 
-    async Task<IEnumerable<EventStoreName>> DiscoverEventStores()
+    /// <summary>
+    /// Gets the database of an event store without blocking a cancelled caller.
+    /// </summary>
+    /// <param name="database">The <see cref="IDatabase"/> to get it from.</param>
+    /// <param name="eventStore">The <see cref="EventStoreName"/>.</param>
+    /// <param name="cancellationToken">Stops waiting for the lookup.</param>
+    /// <returns>The <see cref="IEventStoreDatabase"/>.</returns>
+    /// <remarks>
+    /// A cold lookup lists databases synchronously and is shared with every other caller, so it runs off the calling thread
+    /// and is left to complete for them; a cancelled caller only stops waiting for it.
+    /// </remarks>
+    internal static Task<IEventStoreDatabase> EventStoreDatabaseFor(IDatabase database, EventStoreName eventStore, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.Run(() => database.GetEventStoreDatabase(eventStore), CancellationToken.None).WaitAsync(cancellationToken);
+    }
+
+    async Task<IEnumerable<EventStoreName>> GetEventStores(CancellationToken cancellationToken)
+    {
+        var collection = GetCollection();
+        using var result = await collection.FindAsync(_ => true, cancellationToken: cancellationToken);
+        return Usable((await result.ToListAsync(cancellationToken)).Select(_ => _.Name));
+    }
+
+    async Task<IEnumerable<EventStoreName>> DiscoverEventStores(CancellationToken cancellationToken)
     {
         var cluster = GetCollection().Database;
 
         // The cluster name is always the configured prefix followed by the well-known cluster name.
         var prefix = cluster.DatabaseNamespace.DatabaseName[..^WellKnownDatabaseNames.Chronicle.Length];
-        using var cursor = await cluster.Client.ListDatabaseNamesAsync();
-        return (await cursor.ToListAsync())
+        using var cursor = await cluster.GetNativeClient().ListDatabaseNamesAsync(cancellationToken);
+        return (await cursor.ToListAsync(cancellationToken))
             .Where(_ => _.StartsWith(prefix, StringComparison.Ordinal) && _.EndsWith("+es", StringComparison.Ordinal))
             .Select(_ => _[prefix.Length..^3])
             .Where(_ => !string.IsNullOrWhiteSpace(_) && !_.Contains('+') && !ReservedEventStoreNames.IsInternalDatabaseName(_) && !ReservedEventStoreNames.AliasesInternalDatabaseName(prefix, _))

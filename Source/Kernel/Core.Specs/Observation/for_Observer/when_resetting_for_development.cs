@@ -2,13 +2,19 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.DevelopmentTools;
 using Cratis.Chronicle.EventSequences;
+using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer;
 
 public class when_resetting_for_development : given.an_observer_debouncing_progress_persistence
 {
-    async Task Establish() => await _observer.SetHandledStats(42UL);
+    async Task Establish()
+    {
+        _silo.AddService(ObserverDevelopmentResetPermission.Granted);
+        await _observer.SetHandledStats(42UL);
+    }
 
     async Task Because()
     {

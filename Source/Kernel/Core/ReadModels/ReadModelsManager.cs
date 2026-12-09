@@ -12,7 +12,10 @@ using Cratis.Chronicle.Projections.Engine.Pipelines;
 using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Sinks;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.Providers;
 
 namespace Cratis.Chronicle.ReadModels;
@@ -26,6 +29,7 @@ namespace Cratis.Chronicle.ReadModels;
 /// <param name="sinkConfigurations">The <see cref="ISinkConfigurations"/> a named sink must be known to; none configured when omitted.</param>
 /// <param name="sinkChangeReplays">The <see cref="ISinkChangeReplays"/> rebuilding a read model moved to another sink; no rebuild when omitted.</param>
 /// <param name="telemetry">The optional registration metrics recorder.</param>
+/// <param name="logger">Optional logger for existing replay container collisions.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.ReadModelsManager)]
 public class ReadModelsManager(
     IProjectionPipelineManager projectionPipelines,
@@ -33,20 +37,54 @@ public class ReadModelsManager(
     IReadModelSinkProvenance provenance,
     ISinkConfigurations? sinkConfigurations = null,
     ISinkChangeReplays? sinkChangeReplays = null,
-    IRegistrationTelemetry? telemetry = null) : Grain<ReadModelsManagerState>, IReadModelsManager
+    IRegistrationTelemetry? telemetry = null,
+    ILogger<ReadModelsManager>? logger = null) : Grain<ReadModelsManagerState>, IReadModelsManager
 {
+    readonly ILogger<ReadModelsManager> _logger = logger ?? NullLogger<ReadModelsManager>.Instance;
     readonly ISinkConfigurations _sinkConfigurations = sinkConfigurations ?? DefaultSinkConfigurations.Instance;
     readonly Dictionary<ReadModelIdentifier, ReadModelDefinition> _completed = new();
     readonly HashSet<ReadModelIdentifier> _pendingEvictions = new();
+    HashSet<NamespaceState> _completedNamespaces = [];
+    IEnumerable<ReadModelDefinition> _committedDefinitions = [];
 
-    /// <summary>
-    /// The stored definitions while <see cref="Persist"/> writes new ones. <see cref="GetDefinitions"/> interleaves with a
-    /// registration pass, so it must never see definitions assigned to the state but not yet written - or restored after a failed write.
-    /// </summary>
-    IEnumerable<ReadModelDefinition>? _storedWhileWriting;
+    /// <inheritdoc/>
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        _committedDefinitions = State.ReadModels;
+        if (_logger.IsEnabled(LogLevel.Warning))
+        {
+            ReportExisting(ReplayContainerCollisions.FindExisting(_committedDefinitions));
+        }
+
+        return base.OnActivateAsync(cancellationToken);
+    }
 
     /// <inheritdoc/>
     public Task Ensure() => Task.CompletedTask;
+
+    /// <inheritdoc/>
+    public async Task<bool> IsUnchanged(IEnumerable<ReadModelDefinition> definitions)
+    {
+        ReadModelDefinition[] batch;
+        try
+        {
+            batch = PrepareDefinitions(definitions);
+        }
+        catch
+        {
+            // Let Register report validation failures with its normal telemetry.
+            return false;
+        }
+
+        if (batch.Length == 0 || _completed.Count == 0) return false;
+
+        var eventStore = (EventStoreName)this.GetPrimaryKeyString();
+        var (_, namespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
+
+        // Registration clears completion on namespace changes and removes definitions before applying them.
+        // It restores them only after SetDefinition, eviction and replays, so an overlapping check can see the old completion or miss it, never partial work.
+        return IsBatchCompleted(batch, namespaces);
+    }
 
     /// <inheritdoc/>
     public async Task Register(IEnumerable<ReadModelDefinition> definitions)
@@ -60,7 +98,7 @@ public class ReadModelsManager(
             using (RegistrationTelemetry.StartPhase(clientTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Validating))
             {
                 incoming = PrepareDefinitions(definitions);
-                EnsureUnchangedContainers(incoming);
+                ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced(incoming, State.ReadModels, allowContainerChange: false));
             }
 
             failure = KernelRegistrationOutcome.Failed;
@@ -84,13 +122,12 @@ public class ReadModelsManager(
         definition.Sink.EnsureReadModelSupported();
         definition = WithResolvedSink(definition);
         EnsureSinglePublisher([definition]);
-        if (!State.ReadModels.Any(_ => _.Identifier == definition.Identifier)) throw new ReadModelNotFound(definition.Identifier);
-        definition.ContainerName.EnsureValid(definition.Identifier);
+        ReportExisting(ReplayContainerCollisions.EnsureNoneIntroduced([definition], State.ReadModels, allowContainerChange: true));
         await ApplyDefinitions([definition]);
     }
 
     /// <inheritdoc/>
-    public Task<IEnumerable<ReadModelDefinition>> GetDefinitions() => Task.FromResult(_storedWhileWriting ?? State.ReadModels);
+    public Task<IEnumerable<ReadModelDefinition>> GetDefinitions() => Task.FromResult(_committedDefinitions);
 
     /// <summary>
     /// Compares the sinks two definitions store to. A definition stored before sinks had names stores to the default sink.
@@ -119,31 +156,26 @@ public class ReadModelsManager(
         return definitions.ToArray();
     }
 
-    void EnsureUnchangedContainers(IEnumerable<ReadModelDefinition> definitions)
+    void ReportExisting(IEnumerable<(ReadModelDefinition ReadModel, ReadModelDefinition Other, string Collection)> pairs)
     {
-        var containers = State.ReadModels.ToDictionary(_ => _.Identifier, _ => _.ContainerName);
-        foreach (var definition in definitions)
+        var eventStore = this.GetPrimaryKeyString();
+        foreach (var (readModel, other, collection) in pairs)
         {
-            if (containers.TryGetValue(definition.Identifier, out var container) &&
-                !string.Equals(container.Value, definition.ContainerName.Value, StringComparison.Ordinal))
-            {
-                throw new ReadModelContainerChangeRequiresExplicitUpdate(definition.Identifier, container, definition.ContainerName);
-            }
-
-            containers[definition.Identifier] = definition.ContainerName;
+            _logger.ReplayCollisionAlreadyRegistered(eventStore, readModel.Identifier, readModel.ContainerName, other.Identifier, other.ContainerName, collection);
         }
     }
 
     async Task<bool> ApplyDefinitions(IEnumerable<ReadModelDefinition> definitions, IRegistrationTelemetry? registrationTelemetry = null)
     {
+        var batch = definitions.ToArray();
+        if (batch.Length == 0)
+        {
+            return false;
+        }
+
         using (RegistrationTelemetry.StartPhase(registrationTelemetry, RegistrationKind.ReadModels, RegistrationTelemetry.PhaseName.Detecting))
         {
-            await ReadModelDefinitionProvenance.Ensure(storage, provenance, this.GetPrimaryKeyString(), definitions);
-
-            // Only successfully reconciled definitions qualify for the fast path. Persisted manager state alone
-            // cannot prove that SetDefinition and pipeline eviction completed during a previous attempt.
-            definitions = definitions.Where(definition => !_completed.TryGetValue(definition.Identifier, out var completed) ||
-                !ReadModelDefinitions.AreEqual(completed, definition)).ToArray();
+            definitions = await Preflight(batch);
         }
 
         if (!definitions.Any())
@@ -222,12 +254,47 @@ public class ReadModelsManager(
         return true;
     }
 
+    async Task<ReadModelDefinition[]> Preflight(ReadModelDefinition[] definitions)
+    {
+        var eventStore = (EventStoreName)this.GetPrimaryKeyString();
+        var (_, namespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
+
+        // Persisted manager state alone cannot prove that SetDefinition and pipeline eviction completed.
+        if (IsBatchCompleted(definitions, namespaces)) return [];
+
+        await provenance.Preserve(eventStore);
+
+        // Preservation can overlap namespace creation. Reconsider the entire batch, not just the definitions that differed initially.
+        var (store, refreshedNamespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
+        definitions = DefinitionsNeedingRegistration(definitions, refreshedNamespaces);
+        await ReadModelDefinitionProvenance.EnsureDestinations(store, provenance, eventStore, definitions, refreshedNamespaces, _sinkConfigurations);
+        return definitions;
+    }
+
+    ReadModelDefinition[] DefinitionsNeedingRegistration(ReadModelDefinition[] definitions, NamespaceState[] namespaces)
+    {
+        // The creation timestamp also invalidates completion when a namespace is recreated under the same name.
+        if (!_completedNamespaces.SetEquals(namespaces))
+        {
+            _completed.Clear();
+            _completedNamespaces = namespaces.ToHashSet();
+            return definitions;
+        }
+
+        return definitions.Where(definition => !IsCompleted(definition)).ToArray();
+    }
+
+    bool IsBatchCompleted(ReadModelDefinition[] definitions, NamespaceState[] namespaces) =>
+        _completedNamespaces.SetEquals(namespaces) && definitions.All(IsCompleted);
+
+    bool IsCompleted(ReadModelDefinition definition) =>
+        _completed.TryGetValue(definition.Identifier, out var completed) && ReadModelDefinitions.AreEqual(completed, definition);
+
     async Task Persist(List<ReadModelDefinition> readModels, IEnumerable<ReadModelDefinition> modified)
     {
         // A failed write must not leave the in-memory state ahead of storage: the definition would then compare as
         // unchanged on the client's retry and never be persisted.
         var previous = State.ReadModels;
-        _storedWhileWriting = previous;
         State.ReadModels = readModels;
         State.Modified = modified.ToArray();
         try
@@ -240,10 +307,8 @@ public class ReadModelsManager(
             State.Modified = [];
             throw;
         }
-        finally
-        {
-            _storedWhileWriting = null;
-        }
+
+        _committedDefinitions = readModels;
     }
 
     /// <summary>

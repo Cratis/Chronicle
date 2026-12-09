@@ -36,6 +36,11 @@ internal sealed class ReducerDispatcher(
     IActivitySource<Reducers> activitySource,
     ILogger<Reducers> logger)
 {
+    const string StaleReason = "The delivery deadline passed before the handler started; the kernel redelivers it.";
+    const string QueueFullReason = "The client already holds the maximum number of pending deliveries for this observer; the kernel redelivers it.";
+    static readonly TimeSpan _staleRetryAfter = TimeSpan.Zero;
+    static readonly TimeSpan _queueFullRetryAfter = TimeSpan.FromSeconds(1);
+
     readonly ReducerStateCache _stateCache = new();
 
     /// <summary>Gets or sets the client span naming convention.</summary>
@@ -199,6 +204,45 @@ internal sealed class ReducerDispatcher(
             var content = JsonSerializer.Deserialize(contentJson, eventType, jsonSerializerOptions)!;
             return new AppendedEvent(context, content);
         }
+    }
+
+    /// <summary>
+    /// Answers a delivery that was rejected before its handler could start.
+    /// </summary>
+    /// <param name="handler">The reducer whose cached state is no longer valid.</param>
+    /// <param name="operation">The rejected delivery.</param>
+    /// <param name="rejection">Why the delivery did not start.</param>
+    /// <param name="publish">Callback for publishing the result.</param>
+    public void Reject(IReducerHandler handler, ReduceOperationMessage operation, DeliveryRejection rejection, Action<ReducerResult> publish)
+    {
+        var reason = rejection == DeliveryRejection.Stale ? StaleReason : QueueFullReason;
+        var retryAfter = rejection == DeliveryRejection.Stale ? _staleRetryAfter : _queueFullRetryAfter;
+        var partitions = operation.PartitionsOf();
+        foreach (var partition in partitions)
+        {
+            _stateCache.Forget(handler.Id, partition.Partition ?? string.Empty);
+        }
+
+        publish(operation.Partitions.Count > 0
+            ? new ReducerResult
+            {
+                DeliveryId = operation.DeliveryId,
+                Partitions = [.. partitions.Select(partition => new PartitionOutcome(
+                    partition.Partition ?? string.Empty,
+                    ObservationState.Deferred,
+                    EventSequenceNumber.Unavailable,
+                    [reason],
+                    string.Empty) { RetryAfter = retryAfter }.ToContract())]
+            }
+            : new ReducerResult
+            {
+                Partition = operation.Partition,
+                DeliveryId = operation.DeliveryId,
+                State = ObservationState.Failed,
+                LastSuccessfulObservation = EventSequenceNumber.Unavailable,
+                ExceptionMessages = [reason],
+                ExceptionStackTrace = string.Empty
+            });
     }
 
     ObserverDeliveryContext DeliveryContextFor(IReducerHandler handler, EventStoreNamespaceName @namespace) =>

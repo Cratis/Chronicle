@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Observation;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Reducers;
@@ -34,8 +35,11 @@ internal static partial class ReducersLogMessages
     [LoggerMessage(LogLevel.Trace, "Handling of events received for Reducer {ReducerId} completed")]
     internal static partial void EventHandlingCompleted(this ILogger<Reducers> logger, ReducerId reducerId);
 
-    [LoggerMessage(LogLevel.Information, "Reconnecting Reducer '{ReducerId}' after stream failure")]
+    [LoggerMessage(LogLevel.Debug, "Reconnecting Reducer '{ReducerId}' after stream failure")]
     internal static partial void ReconnectingReducer(this ILogger<Reducers> logger, ReducerId reducerId);
+
+    [LoggerMessage(LogLevel.Information, "Reconnected {Count} reducer observation streams after stream failures")]
+    internal static partial void ReducersReconnected(this ILogger<Reducers> logger, int count);
 
     [LoggerMessage(LogLevel.Debug, "Reducer observation stream for '{ReducerId}' was cancelled")]
     internal static partial void ReducerStreamCancelled(this ILogger<Reducers> logger, ReducerId reducerId, Exception exception);
@@ -57,4 +61,10 @@ internal static partial class ReducersLogMessages
 
     [LoggerMessage(LogLevel.Error, "Failed to enter the delivery scope for Reducer {ReducerId} and replay notification {ReplayState}")]
     internal static partial void FailedEnteringDeliveryScopeForReducerReplayNotification(this ILogger<Reducers> logger, Exception ex, ReducerId reducerId, ReplayState replayState);
+
+    [LoggerMessage(LogLevel.Error, "Reducer {ObserverId} was refused store entitlement for event store {EventStore}. Observation will retry with backoff.")]
+    internal static partial void ReducerStoreAccessRefused(this ILogger<Reducers> logger, string observerId, string eventStore);
+
+    [LoggerMessage(LogLevel.Warning, "Reducer {ObserverId} rejected delivery for partition {Partition}: {Rejection}")]
+    internal static partial void ReducerDeliveryRejected(this ILogger<Reducers> logger, ReducerId observerId, string partition, DeliveryRejection rejection);
 }

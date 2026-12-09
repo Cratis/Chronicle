@@ -29,6 +29,7 @@ public static class AdministratorAuthorizationServiceCollectionExtensions
         services.AddHttpContextAccessor();
         services.TryAddSingleton<IAdministratorAuthorization, AdministratorAuthorization>();
         services.TryAddSingleton<IAuthorizationDecisions, AuthorizationDecisions>();
+        services.TryAddScoped<Imports.ImportCommandAdmission>();
         services.TryAddSingleton<ISystemStoreAccess, SystemStoreAccessVerdict>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAuthorizationHandler, AdministratorAuthorizationHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAuthorizationHandler, SystemStoreOperationAuthorizationHandler>());

@@ -11,7 +11,7 @@ public class when_registering_unchanged_metadata : given.a_populated_migration_c
     EventType _after;
     bool _changed;
 
-    protected virtual Task<bool> RegisterUnchanged() => _storage.Register(new(_chain.Id, 1), _chain.Generations.First().Schema, source: EventTypeSource.Unknown);
+    protected virtual Task<bool> RegisterUnchanged() => _storage.Register(new(_chain.Id, 1), _chain.Generations.First().Schema, source: EventTypeSource.Code);
 
     async Task Because()
     {

@@ -8,13 +8,13 @@ namespace Orleans.Hosting.for_ChronicleServerStartupTask.when_executing;
 
 public class and_no_generation_floor_exists : given.a_startup_task
 {
-    void Establish() => _storage.ReadGenerationFloors().Returns(Task.FromResult<IReadOnlyDictionary<EventStoreName, GenerationFloor>>(new Dictionary<EventStoreName, GenerationFloor>()));
+    void Establish() => _storage.ReadGenerationFloors(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyDictionary<EventStoreName, GenerationFloor>>(new Dictionary<EventStoreName, GenerationFloor>()));
 
     Task Because() => Execute();
 
     [Fact] void should_read_generation_floors_before_applying_patches() => Received.InOrder(() =>
     {
-        _storage.ReadGenerationFloors();
+        _storage.ReadGenerationFloors(Arg.Any<CancellationToken>());
         _patchRunner.ApplyPatches(Arg.Any<CancellationToken>());
     });
 

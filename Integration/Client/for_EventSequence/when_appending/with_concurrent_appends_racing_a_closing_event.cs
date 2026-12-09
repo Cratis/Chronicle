@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.EventSequences.Concurrency;
 using context = Cratis.Chronicle.Integration.for_EventSequence.when_appending.with_concurrent_appends_racing_a_closing_event.context;
 
 namespace Cratis.Chronicle.Integration.for_EventSequence.when_appending;
@@ -34,7 +35,8 @@ public class with_concurrent_appends_racing_a_closing_event(context context) : G
             var closing = Task.Run(async () =>
             {
                 await start.Task;
-                var result = await EventStore.EventLog.Append(Source, new given.StreamClosed(), eventStreamType: StreamType, eventStreamId: StreamId);
+                // The close must not be subject to the optimistic race; this spec tests the closed-stream constraint, not optimistic concurrency.
+                var result = await EventStore.EventLog.Append(Source, new given.StreamClosed(), eventStreamType: StreamType, eventStreamId: StreamId, concurrencyScope: ConcurrencyScope.None);
                 ClosingNumber = result.SequenceNumber;
                 return (IAppendResult)result;
             });

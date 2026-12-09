@@ -10,7 +10,7 @@ public class when_unbinding : given.a_federation_registry
     async Task Because()
     {
         await _registry.Bind(Binding("orders"));
-        await _registry.Bind(Binding("billing"));
+        await _registry.Bind(Binding("billing") with { TargetEventStore = "local-billing" });
         await _registry.Unbind("orders");
         _bindings = await _registry.GetBindings();
     }

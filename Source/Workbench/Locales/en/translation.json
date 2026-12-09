@@ -849,6 +849,8 @@
                     "nextEventSequenceNumber": "Next event sequence number",
                     "lastHandledEventSequenceNumber": "Last handled event sequence number",
                     "handledEventCount": "Handled events",
+                    "quarantineReason": "Quarantine reason",
+                    "cursorAheadOfTail": "The saved observer cursor is ahead of the confirmed end of the event sequence.",
                     "sampled": {
                         "title": "Sampled progress",
                         "state": "Sampled state",

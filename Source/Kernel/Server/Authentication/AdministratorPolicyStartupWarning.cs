@@ -33,6 +33,8 @@ public partial class AdministratorPolicyStartupWarning(IOptions<ChronicleOptions
             else if (!authentication.UseInternalAuthority) LogMappingEnabled(logger, mapping.Type);
         }
 
+        WarnAboutExternalApplicationClaim(authentication, options.Value.Federation);
+
         if (authentication.Http.IsTrustedProxy)
         {
             if (!authentication.Enabled) WarnTrustedProxyIgnored(logger);
@@ -70,6 +72,12 @@ public partial class AdministratorPolicyStartupWarning(IOptions<ChronicleOptions
     [LoggerMessage(LogLevel.Information, "External-authority administrator mapping is enabled for claim type {ClaimType}")]
     static partial void LogMappingEnabled(ILogger logger, string? claimType);
 
+    [LoggerMessage(LogLevel.Warning, "Federation:Enrollment:Applications or Federation:Hosted:Applications is set with an external authority, but Authentication:ExternalApplicationClaim is not configured; listed applications are granted nothing until it is")]
+    static partial void WarnApplicationListsWithoutApplicationClaim(ILogger logger);
+
+    [LoggerMessage(LogLevel.Warning, "External-authority application claim is configured but authentication is disabled; it has no effect")]
+    static partial void WarnApplicationClaimIgnored(ILogger logger);
+
     [LoggerMessage(LogLevel.Warning, "Authentication:Http:Mode is TrustedProxy but authentication is disabled; it has no effect")]
     static partial void WarnTrustedProxyIgnored(ILogger logger);
 
@@ -81,4 +89,20 @@ public partial class AdministratorPolicyStartupWarning(IOptions<ChronicleOptions
 
     [LoggerMessage(LogLevel.Information, "HTTP callers are authenticated by a trusted proxy; members of group {Group} are Chronicle administrators")]
     static partial void LogTrustedProxyAdministratorGroup(ILogger logger, string? group);
+
+    void WarnAboutExternalApplicationClaim(Configuration.Authentication authentication, Configuration.Federation federation)
+    {
+        if (!authentication.Enabled)
+        {
+            if (authentication.ExternalApplicationClaim is not null) WarnApplicationClaimIgnored(logger);
+            return;
+        }
+
+        if (authentication.UseInternalAuthority || authentication.ExternalApplicationClaim is not null) return;
+
+        if (federation.Enrollment.Applications.Any() || federation.Hosted.Applications.Any())
+        {
+            WarnApplicationListsWithoutApplicationClaim(logger);
+        }
+    }
 }

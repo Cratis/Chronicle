@@ -11,11 +11,10 @@ namespace Cratis.Chronicle.Observation.Reducers.Clients;
 public interface IReducerDefinitionComparer
 {
     /// <summary>
-    /// Compare two <see cref="ReducerDefinition">ReducerDefinition definitions</see>.
+    /// Compare the stored <see cref="ReducerDefinition"/> with the incoming one, without any storage access.
     /// </summary>
-    /// <param name="reducerKey">The <see cref="ReducerKey"/>.</param>
-    /// <param name="first">The first <see cref="ReducerDefinition"/>.</param>
-    /// <param name="second">The second <see cref="ReducerDefinition"/>.</param>
+    /// <param name="stored">The stored <see cref="ReducerDefinition"/>, or null when none is stored.</param>
+    /// <param name="incoming">The incoming <see cref="ReducerDefinition"/>.</param>
     /// <returns>The <see cref="ReducerDefinitionCompareResult"/>.</returns>
-    Task<ReducerDefinitionCompareResult> Compare(ReducerKey reducerKey, ReducerDefinition first, ReducerDefinition second);
+    ReducerDefinitionCompareResult Compare(ReducerDefinition? stored, ReducerDefinition incoming);
 }

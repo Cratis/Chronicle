@@ -17,6 +17,9 @@ public record AuthorizationDecision(AuthorizationOutcome Outcome, AuthorizationR
     /// </summary>
     public bool IsAllowed => Outcome == AuthorizationOutcome.Allowed;
 
+    /// <summary>Gets whether the scoped decision relied on external administrator privilege rather than a store grant.</summary>
+    internal bool ByExternalAdministrator { get; init; }
+
     /// <summary>
     /// Creates an allowing decision.
     /// </summary>

@@ -17,8 +17,8 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 public class Database : IDatabase
 {
     readonly IMongoDatabase _database;
-    readonly ConcurrentDictionary<EventStoreName, IEventStoreDatabase> _eventStoreDatabases = new();
-    readonly ConcurrentDictionary<(EventStoreName, EventStoreNamespaceName), IMongoDatabase> _readModelDatabases = new();
+    readonly ConcurrentDictionary<EventStoreName, Lazy<IEventStoreDatabase>> _eventStoreDatabases = new();
+    readonly ConcurrentDictionary<(EventStoreName EventStore, EventStoreNamespaceName Namespace), Lazy<IMongoDatabase>> _readModelDatabases = new();
     readonly IMongoDBClientManager _clientManager;
     readonly IOptions<MongoDBOptions> _mongoDBOptions;
     readonly IOptions<MongoDBStorageOptions> _storageOptions;
@@ -77,29 +77,72 @@ public class Database : IDatabase
     /// <inheritdoc/>
     public IEventStoreDatabase GetEventStoreDatabase(EventStoreName eventStore)
     {
-        if (_eventStoreDatabases.TryGetValue(eventStore, out var database))
+        var database = _eventStoreDatabases.GetOrAdd(
+            eventStore,
+            static (name, owner) => new Lazy<IEventStoreDatabase>(
+                () => new EventStoreDatabase(name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections)
+                {
+                    ReleaseReadModels = owner.ForgetReadModels
+                },
+                LazyThreadSafetyMode.ExecutionAndPublication),
+            this);
+        try
         {
-            return database;
+            return database.Value;
         }
-
-        return _eventStoreDatabases[eventStore] = new EventStoreDatabase(eventStore, _clientManager, _mongoDBOptions, _storageOptions, _connections);
+        catch
+        {
+            _eventStoreDatabases.TryRemove(KeyValuePair.Create(eventStore, database));
+            throw;
+        }
     }
 
     /// <inheritdoc/>
     public IMongoDatabase GetReadModelDatabase(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
         var key = (eventStore, @namespace);
-        if (_readModelDatabases.TryGetValue(key, out var database))
+        var database = _readModelDatabases.GetOrAdd(
+            key,
+            static (names, owner) => new Lazy<IMongoDatabase>(
+                () => owner.OpenReadModelDatabase(names.EventStore, names.Namespace),
+                LazyThreadSafetyMode.ExecutionAndPublication),
+            this);
+        try
         {
-            return database;
-        }
+            var value = database.Value;
+            if (!_readModelDatabases.TryGetValue(key, out var current) || !ReferenceEquals(database, current))
+            {
+                // A removal can evict the Lazy while the connection is opening, before it has a value to release.
+                _connections?.Release(value);
+                throw new ObjectDisposedException(nameof(IMongoDatabase));
+            }
 
+            return value;
+        }
+        catch
+        {
+            _readModelDatabases.TryRemove(KeyValuePair.Create(key, database));
+            throw;
+        }
+    }
+
+    /// <summary>Releases the cached read-model database of a removed namespace.</summary>
+    /// <param name="eventStore">The event store of the namespace.</param>
+    /// <param name="namespace">The removed namespace.</param>
+    internal void ForgetReadModels(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        if (_readModelDatabases.TryRemove((eventStore, @namespace), out var database) && database.IsValueCreated)
+        {
+            _connections?.Release(database.Value);
+        }
+    }
+
+    IMongoDatabase OpenReadModelDatabase(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
         var databaseName = DatabaseNames.ForReadModels(eventStore, @namespace, _storageOptions.Value.DatabaseNamePrefix, _storageOptions.Value.SystemDatabaseName);
         if (_connections is not null)
         {
-            database = _connections.GetDatabase(StorageConnectionKind.ReadModels, databaseName, eventStore.Value, @namespace.Value);
-            _readModelDatabases[key] = database;
-            return database;
+            return _connections.GetDatabase(StorageConnectionKind.ReadModels, databaseName, eventStore.Value, @namespace.Value);
         }
 
         var settings = MongoClientSettings.FromUrl(new MongoUrl(_mongoDBOptions.Value.Server));
@@ -109,8 +152,6 @@ public class Database : IDatabase
         }
 
         var client = _clientManager.GetClientFor(settings);
-        database = client.GetDatabaseByExistingCasing(databaseName);
-        _readModelDatabases[key] = database;
-        return database;
+        return client.GetDatabaseByExistingCasing(databaseName);
     }
 }

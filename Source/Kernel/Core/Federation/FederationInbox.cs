@@ -10,12 +10,13 @@ using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.DependencyInjection;
 
 namespace Cratis.Chronicle.Federation;
 
 /// <summary>
-/// Appends federated events to the inbox the same way event store subscriptions do, and finds the resume point from the inbox tail.
+/// Appends federated events to the inbox the same way event store subscriptions do, and finds the newest event federated for the binding's logical source.
 /// </summary>
 /// <param name="grainFactory">The grain factory.</param>
 /// <param name="storage">The storage.</param>
@@ -28,33 +29,30 @@ public class FederationInbox(
     INamespaceCasing namespaceCasing,
     TimeProvider? timeProvider = null) : IFederationInbox
 {
-    /// <summary>
-    /// The inbox may hold events forwarded by other means; look this far back for the last federated one.
-    /// </summary>
-    const int MaxLookBack = 16;
+    const int ResumeScanPageSize = 256;
 
     readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The scan works backward in pages without a fixed lookback. Capping it would restart the link at zero
+    /// if too many unrelated inbox events followed the last federated event.
+    /// </remarks>
     public async Task<FederationResumePoint?> GetResumePoint(FederationBindingState binding)
     {
         var (targetEventStore, targetNamespace) = await Resolve(binding);
         var sequence = storage.GetEventStore(targetEventStore).GetNamespace(targetNamespace).GetEventSequence(InboxId(binding));
-        var tail = await sequence.GetTailSequenceNumber();
-        for (var step = 0; step < MaxLookBack && tail.IsActualValue; step++)
+        var end = await sequence.GetTailSequenceNumber();
+        while (end.IsActualValue)
         {
-            var resumePoint = FederationCausation.Read((await sequence.GetEventAt(tail)).Context.Causation);
-            if (resumePoint is not null)
+            var start = end.Value >= ResumeScanPageSize - 1 ? end - (ResumeScanPageSize - 1) : EventSequenceNumber.First;
+            var resumePoint = await FindResumePointInPage(sequence, start, end, binding.LogicalSource);
+            if (resumePoint is not null || start == EventSequenceNumber.First)
             {
                 return resumePoint;
             }
 
-            if (tail == EventSequenceNumber.First)
-            {
-                break;
-            }
-
-            tail -= 1;
+            end = start - 1;
         }
 
         return null;
@@ -97,6 +95,24 @@ public class FederationInbox(
     }
 
     static EventSequenceId InboxId(FederationBindingState binding) => new($"{EventSequenceId.InboxPrefix}{binding.LogicalSource}");
+
+    static async Task<FederationResumePoint?> FindResumePointInPage(
+        IEventSequenceStorage sequence,
+        EventSequenceNumber start,
+        EventSequenceNumber end,
+        string logicalSource)
+    {
+        using var cursor = await sequence.GetRange(start, end);
+        var page = new List<AppendedEvent>(ResumeScanPageSize);
+        while (await cursor.MoveNext())
+        {
+            page.AddRange(cursor.Current);
+        }
+
+        return page.OrderByDescending(@event => @event.Context.SequenceNumber.Value)
+            .Select(@event => FederationCausation.Read(@event.Context.Causation, logicalSource))
+            .FirstOrDefault(resumePoint => resumePoint is not null);
+    }
 
     async Task<(EventStoreName EventStore, EventStoreNamespaceName Namespace)> Resolve(FederationBindingState binding)
     {

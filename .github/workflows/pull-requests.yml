@@ -16,7 +16,10 @@ env:
 on:
   # `edited` is deliberately absent: it fires on every PR title/description
   # edit, which re-ran this whole prerelease pipeline for a text change.
-  pull_request_target:
+  # `pull_request` rather than `pull_request_target`: GitHub restricts the latter on public
+  # repositories by default, which made every run fail at startup. Only same-repository PRs
+  # publish, and those receive the declared write permissions; fork PRs get a read-only token.
+  pull_request:
     types: [opened, synchronize, reopened]
     branches:
       - "**"

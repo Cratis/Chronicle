@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.MongoDB.EventSequences;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Observation.for_ObserverStateStorage;
 
@@ -23,7 +24,7 @@ public class when_reading_observers_with_failed_partitions(ReplicaSetMongoDBFixt
     {
         foreach (var observerId in _observerIds)
         {
-            await _storage.Save(new() { Identifier = observerId, FailedPartitionCount = 42 }, EventSequenceId.Log);
+            await _storage.Save(new() { Identifier = observerId, FailedPartitionCount = 42 }, EventSequenceId.Log, ObserverStateRevision.Absent);
         }
 
         await SaveFailures(_withSeveralFailures, 3);

@@ -66,6 +66,16 @@ internal readonly struct ObserverRegistrationHandshake<TRegistration>(IRegistrat
         ? KernelRegistrationOutcome.Refused
         : KernelRegistrationOutcome.Failed);
 
+    /// <summary>Records disposal of a stream that has not finished registering.</summary>
+    internal void RecordStreamDisposal()
+    {
+        // A fault can reach the stream before its verification path records the outcome.
+        if (!Task.IsFaulted)
+        {
+            Complete(KernelRegistrationOutcome.Cancelled);
+        }
+    }
+
     /// <summary>Measures the initial wait for a registration permit.</summary>
     /// <param name="gate">The registration admission gate.</param>
     /// <param name="cancellationToken">The stream's cancellation token.</param>

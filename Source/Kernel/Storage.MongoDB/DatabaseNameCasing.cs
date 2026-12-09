@@ -16,8 +16,9 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// different case"). Chronicle's logical names keep the casing they were given, so a namespace stored as 'cratis'
 /// next to an existing 'Studio+es+Cratis' database would otherwise stop the server the first time it writes there.
 /// When a case variant of the requested name exists, its existing casing is used; otherwise the requested name is.
-/// Known names are cached per client, so only a name not seen before lists the server's databases. The first casing
-/// claimed for a name wins, so two case variants requested at once open the same database.
+/// Known names are cached per client. Concurrent cache misses share a completed listing only if it started after
+/// they requested a name, so a later request for an unseen name still refreshes the cache. The first casing claimed
+/// for a name wins, so two case variants requested at once open the same database.
 /// </remarks>
 internal static class DatabaseNameCasing
 {
@@ -48,6 +49,8 @@ internal static class DatabaseNameCasing
     {
         readonly ConcurrentDictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
         readonly Lock _refreshLock = new();
+        long _requestStamp;
+        long _lastCompletedListingStamp;
 
         public string Resolve(IMongoClient client, string name, ILogger? logger)
         {
@@ -56,6 +59,7 @@ internal static class DatabaseNameCasing
                 return existing;
             }
 
+            var requestStamp = Interlocked.Increment(ref _requestStamp);
             lock (_refreshLock)
             {
                 if (_names.TryGetValue(name, out existing))
@@ -63,24 +67,36 @@ internal static class DatabaseNameCasing
                     return existing;
                 }
 
-                try
+                if (_lastCompletedListingStamp < requestStamp)
                 {
-                    foreach (var databaseName in client.ListDatabaseNames().ToList())
-                    {
-                        _names.TryAdd(databaseName, databaseName);
-                    }
-                }
-                catch (MongoCommandException ex) when (ex.Code == UnauthorizedCode)
-                {
-                    // Without the right to list databases the requested name is used as it is, as before. Any other
-                    // failure is passed on without claiming the name, so the next attempt can find the existing casing.
-                    logger?.CouldNotListDatabases(name, ex);
+                    Refresh(client, name, logger);
                 }
 
                 // The name is claimed even when it does not exist yet, so a case variant of it asked for later opens
                 // the same database instead of failing to create a second one.
                 return _names.GetOrAdd(name, name);
             }
+        }
+
+        void Refresh(IMongoClient client, string name, ILogger? logger)
+        {
+            // Requests arriving while the listing is in flight must not use it to claim an unseen name.
+            var listingStamp = Volatile.Read(ref _requestStamp);
+            try
+            {
+                foreach (var databaseName in client.ListDatabaseNames().ToList())
+                {
+                    _names.TryAdd(databaseName, databaseName);
+                }
+            }
+            catch (MongoCommandException ex) when (ex.Code == UnauthorizedCode)
+            {
+                // Without the right to list databases the requested name is used as it is, as before. Any other
+                // failure is passed on without claiming the name, so the next attempt can find the existing casing.
+                logger?.CouldNotListDatabases(name, ex);
+            }
+
+            _lastCompletedListingStamp = listingStamp;
         }
     }
 }

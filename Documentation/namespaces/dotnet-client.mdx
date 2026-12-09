@@ -40,7 +40,9 @@ For a worker service using `IHostApplicationBuilder`, either set `ChronicleClien
 
 <ChronicleClientTabs snippet="namespaces/dotnet-client/hosted-app-configuration" />
 
-Chronicle creates type-based resolvers with dependency injection (DI) and keeps the resolver as a singleton. It resolves the namespace when the scoped `IEventStore` is first requested. Set the tenant context before resolving that service, and use a new scope for another tenant.
+Chronicle creates type-based resolvers with dependency injection (DI) and keeps the resolver as a singleton. It resolves the namespace when the scoped `IEventStore` or `IEventStoreAccessor` is first requested. Set the tenant context before resolving either service, and use a new scope for another tenant.
+
+Inject `IEventStoreAccessor` and await `GetEventStore(cancellationToken)` to get the same scoped store and namespace without blocking a thread while the first open for that namespace connects and registers.
 
 ## Custom resolvers
 

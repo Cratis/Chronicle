@@ -170,7 +170,7 @@ public sealed class ClientReducerSubscription(
         var reducers = storage.GetEventStore(key.EventStore).Reducers;
         var stored = await reducers.Has(key.ReducerId) ? await reducers.Get(key.ReducerId) : null;
         var previousDefinition = stored ?? definition with { EventTypes = [] };
-        var compareResult = await reducerDefinitionComparer.Compare(key, previousDefinition, definition);
+        var compareResult = reducerDefinitionComparer.Compare(stored, definition);
 
         var isUnchanged = stored is not null && ReducerDefinitionIdentity.IsIdentical(stored, definition);
         if (!isUnchanged)

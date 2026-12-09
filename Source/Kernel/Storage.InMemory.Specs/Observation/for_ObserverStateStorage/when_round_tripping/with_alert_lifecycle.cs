@@ -22,13 +22,15 @@ public class with_alert_lifecycle : Specification
             AlertLifecycleId = Guid.NewGuid(),
             AlertRevision = 42,
             AlertDisposition = AlertDisposition.Retired,
-            QuarantineEpisodeId = Guid.NewGuid()
+            QuarantineEpisodeId = Guid.NewGuid(),
+            QuarantineReason = ObserverQuarantineReason.CursorAheadOfTail,
+            QuarantineReasonEpisodeId = Guid.NewGuid()
         };
     }
 
     async Task Because()
     {
-        await _storage.Save(_original, Concepts.EventSequences.EventSequenceId.Log);
+        (await _storage.Save(_original, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
 
         // Replacing the local record must not mutate durable metadata through a shared mutable child object.
         var changed = _original with { AlertRevision = 99, QuarantineEpisodeId = null };
@@ -43,6 +45,8 @@ public class with_alert_lifecycle : Specification
     [Fact] void should_preserve_the_revision_on_rename() => _renamed.AlertRevision.ShouldEqual(42);
     [Fact] void should_preserve_the_disposition_on_rename() => _renamed.AlertDisposition.ShouldEqual(AlertDisposition.Retired);
     [Fact] void should_preserve_the_quarantine_on_rename() => _renamed.QuarantineEpisodeId.ShouldEqual(_original.QuarantineEpisodeId);
+    [Fact] void should_preserve_the_quarantine_reason_on_rename() => _renamed.QuarantineReason.ShouldEqual(_original.QuarantineReason);
+    [Fact] void should_preserve_which_episode_the_reason_belongs_to_on_rename() => _renamed.QuarantineReasonEpisodeId.ShouldEqual(_original.QuarantineReasonEpisodeId);
 
     void Destroy() => _storage.Dispose();
 }

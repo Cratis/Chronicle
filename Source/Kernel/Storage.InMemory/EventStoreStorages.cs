@@ -133,11 +133,20 @@ public sealed class EventStoreStorages(
     /// Reads the preserved floors without recreating registered stores.
     /// </summary>
     /// <returns>The durable floors.</returns>
-    public async Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors()
+    public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors() => ReadGenerationFloors(CancellationToken.None);
+
+    /// <summary>
+    /// Reads the preserved floors without recreating registered stores.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The durable floors.</returns>
+    public async Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var floors = new Dictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor?>();
         foreach (var pair in _generationFloors)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             floors.Add(pair.Key, await pair.Value.Get());
         }
         return floors.Where(_ => _.Value is not null).ToDictionary(_ => _.Key, _ => _.Value!);

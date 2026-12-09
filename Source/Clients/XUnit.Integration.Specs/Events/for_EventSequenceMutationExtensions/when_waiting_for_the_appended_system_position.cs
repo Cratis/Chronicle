@@ -22,7 +22,7 @@ public class when_waiting_for_the_appended_system_position : Specification
     void Establish()
     {
         ReactorId id = "$system.Cratis.Chronicle.EventSequences.EventSequencesReactor";
-        _reactors.GetHandlerById(id).Returns(_handler);
+        _reactors.GetHandlerById(id, Arg.Any<CancellationToken>()).Returns(Task.FromResult(_handler));
         _handler.Id.Returns(id);
         _handler.GetState().Returns(
             _ => Task.FromResult(new ReactorState(id, ObserverRunningState.Active, true, SystemPosition, LogPosition, SystemPosition)),

@@ -11,6 +11,9 @@ public class with_partition_claims : given.an_observer_state_storage
     KernelObserverState _state;
     KernelObserverState _saved;
 
+    ObserverStateRevision _beforeRename;
+    ObserverStateRevision _afterRename;
+
     async Task Establish()
     {
         _state = KernelObserverState.Empty with
@@ -20,13 +23,15 @@ public class with_partition_claims : given.an_observer_state_storage
             ObserverWideClaim = new(ClaimHolderKind.ObserverCatchUp, new(Guid.NewGuid()), new(7), 50, []),
             OwnershipRevision = new(7)
         };
-        await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log);
+        _beforeRename = (await _storage.Save(_state, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Revision!;
     }
 
     async Task Because()
     {
         await _storage.Rename("observer", "renamed");
-        _saved = await _storage.Get("renamed");
+        var renamed = await _storage.GetVersioned("renamed");
+        _saved = renamed.State;
+        _afterRename = renamed.Revision;
     }
 
     [Fact] void should_keep_the_partition() => _saved.PartitionClaims.Single().Partition.ShouldEqual(_state.PartitionClaims.Single().Partition);
@@ -36,5 +41,6 @@ public class with_partition_claims : given.an_observer_state_storage
     [Fact] void should_keep_the_resume_position() => _saved.PartitionClaims.Single().ResumePosition.ShouldEqual(_state.PartitionClaims.Single().ResumePosition);
     [Fact] void should_keep_the_observer_wide_job() => _saved.ObserverWideClaim.Job.ShouldEqual(_state.ObserverWideClaim.Job);
     [Fact] void should_keep_the_observer_wide_epoch() => _saved.ObserverWideClaim.Epoch.ShouldEqual(new ClaimEpoch(7));
+    [Fact] void should_preserve_the_snapshot_revision_when_renaming_quiescently() => _afterRename.ShouldEqual(_beforeRename);
     [Fact] void should_keep_the_revision() => _saved.OwnershipRevision.ShouldEqual(new OwnershipRevision(7));
 }

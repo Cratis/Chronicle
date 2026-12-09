@@ -3,10 +3,13 @@
 
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Contracts.Observation.Multiplexed;
 using Cratis.Chronicle.Contracts.Observation.Reactors;
 using Cratis.Chronicle.Contracts.Observation.Reducers;
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Connections.Multiplexed;
@@ -27,13 +30,34 @@ namespace Cratis.Chronicle.Connections.Multiplexed;
 /// of a lost connection does, and the next stream that opens starts a fresh shared call.
 /// </para>
 /// </remarks>
-/// <param name="service">The <see cref="IMultiplexedObservation"/> of the kernel.</param>
-/// <param name="logger">The <see cref="ILogger"/> for logging.</param>
-public sealed class MultiplexedObservationChannel(IMultiplexedObservation service, ILogger<MultiplexedObservationChannel> logger)
+public sealed class MultiplexedObservationChannel
 {
     readonly Lock _lock = new();
+    readonly IMultiplexedObservationTransport _transport;
+    readonly ILogger<MultiplexedObservationChannel> _logger;
     SharedCall? _current;
     ulong _nextStreamId;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MultiplexedObservationChannel"/> class.
+    /// </summary>
+    /// <param name="service">The <see cref="IMultiplexedObservation"/> of the kernel.</param>
+    /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
+    public MultiplexedObservationChannel(IMultiplexedObservation service, ILogger<MultiplexedObservationChannel> logger)
+        : this(new InProcessMultiplexedObservationTransport(service), logger)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MultiplexedObservationChannel"/> class over the given transport.
+    /// </summary>
+    /// <param name="transport">The transport for the shared call.</param>
+    /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
+    internal MultiplexedObservationChannel(IMultiplexedObservationTransport transport, ILogger<MultiplexedObservationChannel> logger)
+    {
+        _transport = transport;
+        _logger = logger;
+    }
 
     /// <summary>
     /// Gets how long the first queued message waits for companions before a write goes out. Messages that arrive in
@@ -45,6 +69,15 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
     /// Gets the most messages one write carries.
     /// </summary>
     public int MaxMessagesPerWrite { get; init; } = 500;
+
+    /// <summary>Gets the lifetime that bounds admission and the shared call.</summary>
+    internal CancellationToken Lifetime { get; init; }
+
+    /// <summary>Gets the maximum number of callback deliveries queued for one stream.</summary>
+    internal int MaxPendingDeliveriesPerStream { get; init; } = 1024;
+
+    /// <summary>Gets the maximum number of messages queued to write on a shared call.</summary>
+    internal int MaxPendingWrites { get; init; } = 16_384;
 
     /// <summary>
     /// Opens a reactor stream.
@@ -84,6 +117,7 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
         Observable.Create<TOut>(observer =>
         {
             var stream = new ClientStream(
+                MaxPendingDeliveriesPerStream,
                 observer.OnCompleted,
                 observer.OnError,
                 server =>
@@ -97,13 +131,32 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
             ulong streamId;
             lock (_lock)
             {
-                _current ??= new SharedCall(this, service, logger);
-                call = _current;
+                if (Lifetime.IsCancellationRequested)
+                {
+                    stream.Fail(new OperationCanceledException(Lifetime));
+                    return Disposable.Empty;
+                }
+
                 streamId = ++_nextStreamId;
-                call.Add(streamId, stream);
+                var existing = _current is { HasEnded: false } active ? active : null;
+                call = existing ?? (_current = new SharedCall(this, _transport, _logger));
+                var added = call.TryAdd(streamId, stream);
+                if (!added && existing is not null)
+                {
+                    // The previous call can end after the check above but before the stream joins it.
+                    call = _current = new SharedCall(this, _transport, _logger);
+                    added = call.TryAdd(streamId, stream);
+                }
+
+                if (!added)
+                {
+                    _current = null;
+                    stream.Fail(call.EndError ?? new RpcException(new Status(StatusCode.Unavailable, "The multiplexed observation connection ended before the stream opened.")));
+                    return Disposable.Empty;
+                }
             }
 
-            logger.OpeningStream(streamId, kind);
+            _logger.OpeningStream(streamId, kind);
             var first = true;
             var closed = 0;
             void Close()
@@ -137,12 +190,9 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
 
     void Release(SharedCall call)
     {
-        lock (_lock)
+        if (ReferenceEquals(Volatile.Read(ref _current), call))
         {
-            if (ReferenceEquals(_current, call))
-            {
-                _current = null;
-            }
+            Interlocked.CompareExchange(ref _current, null, call);
         }
     }
 
@@ -155,11 +205,15 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
         readonly Action _complete;
         readonly Action<Exception> _fail;
         readonly Action<MultiplexedServerMessage> _deliver;
-        readonly System.Threading.Channels.Channel<Action> _queue = System.Threading.Channels.Channel.CreateUnbounded<Action>(new() { SingleReader = true });
+        readonly Channel<MultiplexedServerMessage> _queue;
+        readonly Lock _lock = new();
+        Action? _terminal;
+        volatile bool _overflowed;
         ulong _sequence;
 
-        public ClientStream(Action complete, Action<Exception> fail, Action<MultiplexedServerMessage> deliver)
+        public ClientStream(int capacity, Action complete, Action<Exception> fail, Action<MultiplexedServerMessage> deliver)
         {
+            _queue = Channel.CreateBounded<MultiplexedServerMessage>(new BoundedChannelOptions(capacity) { SingleReader = true });
             _complete = complete;
             _fail = fail;
             _deliver = deliver;
@@ -177,35 +231,92 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
             return true;
         }
 
-        public void Deliver(MultiplexedServerMessage message) => _queue.Writer.TryWrite(() => _deliver(message));
-
-        public void Complete()
+        public bool Deliver(MultiplexedServerMessage message)
         {
-            _queue.Writer.TryWrite(_complete);
-            _queue.Writer.TryComplete();
+            lock (_lock)
+            {
+                if (_terminal is not null || _queue.Writer.TryWrite(message))
+                {
+                    return true;
+                }
+
+                // Stop the pump from taking another delivery while the shared call closes the stream.
+                _overflowed = true;
+                return false;
+            }
         }
 
-        public void Fail(Exception error)
+        public void Complete() => Finish(_complete);
+
+        public void Fail(Exception error) => Finish(() => _fail(error));
+
+        public void Overflow(Exception error)
         {
-            _queue.Writer.TryWrite(() => _fail(error));
+            lock (_lock)
+            {
+                CompleteQueue(() => _fail(error));
+            }
+        }
+
+        void Finish(Action terminal)
+        {
+            lock (_lock)
+            {
+                if (_terminal is not null || _overflowed)
+                {
+                    return;
+                }
+
+                CompleteQueue(terminal);
+            }
+        }
+
+        void CompleteQueue(Action terminal)
+        {
+            _terminal = terminal;
             _queue.Writer.TryComplete();
         }
 
         async Task Pump()
         {
-            await foreach (var action in _queue.Reader.ReadAllAsync())
+            await foreach (var message in _queue.Reader.ReadAllAsync())
             {
+                if (_overflowed)
+                {
+                    continue;
+                }
+
                 try
                 {
-                    action();
+                    _deliver(message);
                 }
                 catch (Exception ex)
                 {
-                    _queue.Writer.TryComplete();
-                    _fail(ex);
-                    return;
+                    if (FailCallback(ex))
+                    {
+                        return;
+                    }
                 }
             }
+
+            _terminal?.Invoke();
+        }
+
+        bool FailCallback(Exception error)
+        {
+            lock (_lock)
+            {
+                if (_overflowed)
+                {
+                    // Overflow owns the terminal error even if the callback in flight threw.
+                    return false;
+                }
+
+                CompleteQueue(() => _fail(error));
+            }
+
+            _fail(error);
+            return true;
         }
     }
 
@@ -215,27 +326,29 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
         readonly ILogger<MultiplexedObservationChannel> _logger;
         readonly Lock _lock = new();
         readonly Dictionary<ulong, ClientStream> _streams = [];
-        readonly System.Threading.Channels.Channel<MultiplexedStreamMessage> _outbound = System.Threading.Channels.Channel.CreateUnbounded<MultiplexedStreamMessage>(new() { SingleReader = true });
-        readonly IDisposable? _subscription;
+        readonly Channel<MultiplexedStreamMessage> _outbound;
+        readonly Action<bool>? _shutdown;
         bool _ended;
+        Exception? _endError;
 
-        public SharedCall(MultiplexedObservationChannel channel, IMultiplexedObservation service, ILogger<MultiplexedObservationChannel> logger)
+        public SharedCall(MultiplexedObservationChannel channel, IMultiplexedObservationTransport transport, ILogger<MultiplexedObservationChannel> logger)
         {
             _channel = channel;
             _logger = logger;
+            _outbound = Channel.CreateBounded<MultiplexedStreamMessage>(new BoundedChannelOptions(channel.MaxPendingWrites) { SingleReader = true });
             try
             {
-                var subscription = service.Observe(Writes()).Subscribe(Receive, End, () => End(null));
+                var shutdown = transport.Open(Writes, Receive, error => End(error), channel.Lifetime);
                 bool ended;
                 lock (_lock)
                 {
                     ended = _ended;
-                    _subscription = subscription;
+                    _shutdown = shutdown;
                 }
 
                 if (ended)
                 {
-                    subscription.Dispose();
+                    shutdown(false);
                 }
             }
             catch (Exception ex)
@@ -244,25 +357,46 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
             }
         }
 
-        public void Add(ulong streamId, ClientStream stream)
+        public bool HasEnded
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _ended;
+                }
+            }
+        }
+
+        public Exception? EndError
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _endError;
+                }
+            }
+        }
+
+        public bool TryAdd(ulong streamId, ClientStream stream)
         {
             lock (_lock)
             {
                 if (_ended)
                 {
-                    // The call ended between the lookup and now; the stream sees what every stream of it saw.
-                    stream.Fail(new InvalidOperationException("The multiplexed observation connection ended before the stream opened."));
-                    return;
+                    return false;
                 }
 
                 _streams[streamId] = stream;
+                return true;
             }
         }
 
         public void Send(ulong streamId, MultiplexedStreamMessage message)
         {
             message.StreamId = streamId;
-            _outbound.Writer.TryWrite(message);
+            EnqueueWrite(message);
         }
 
         public void Close(ulong streamId)
@@ -278,37 +412,45 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
                 last = _streams.Count == 0;
             }
 
-            _outbound.Writer.TryWrite(new() { StreamId = streamId, Close = true });
+            EnqueueWrite(new() { StreamId = streamId, Close = true });
             if (last)
             {
-                End(null);
+                End(null, drainRequests: true);
             }
         }
 
-        IObservable<MultiplexedClientMessage> Writes() =>
-            Observable.Create<MultiplexedClientMessage>(async (observer, cancellationToken) =>
+        void EnqueueWrite(MultiplexedStreamMessage message)
+        {
+            if (!_outbound.Writer.TryWrite(message) && !HasEnded)
             {
-                var reader = _outbound.Reader;
-                while (await reader.WaitToReadAsync(cancellationToken))
+                _logger.OutboundOverflowed(_outbound.Reader.Count);
+                End(new RpcException(new Status(StatusCode.ResourceExhausted, "The multiplexed observation write queue is full.")));
+            }
+        }
+
+        async IAsyncEnumerable<MultiplexedClientMessage> Writes([EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            var reader = _outbound.Reader;
+            while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (_channel.CoalesceDelay > TimeSpan.Zero)
                 {
-                    if (_channel.CoalesceDelay > TimeSpan.Zero)
-                    {
-                        await Task.Delay(_channel.CoalesceDelay, cancellationToken);
-                    }
-
-                    var batch = new List<MultiplexedStreamMessage>();
-                    while (batch.Count < _channel.MaxMessagesPerWrite && reader.TryRead(out var message))
-                    {
-                        batch.Add(message);
-                    }
-
-                    if (batch.Count > 0)
-                    {
-                        _logger.WritingMessages(batch.Count);
-                        observer.OnNext(new() { Messages = batch });
-                    }
+                    await Task.Delay(_channel.CoalesceDelay, cancellationToken).ConfigureAwait(false);
                 }
-            });
+
+                var batch = new List<MultiplexedStreamMessage>();
+                while (batch.Count < _channel.MaxMessagesPerWrite && reader.TryRead(out var message))
+                {
+                    batch.Add(message);
+                }
+
+                if (batch.Count > 0)
+                {
+                    _logger.WritingMessages(batch.Count);
+                    yield return new() { Messages = batch };
+                }
+            }
+        }
 
         void Receive(MultiplexedServerMessage message)
         {
@@ -332,7 +474,19 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
 
             if (message.End is null)
             {
-                stream.Deliver(message);
+                if (!stream.Deliver(message))
+                {
+                    _logger.StreamOverflowed(message.StreamId);
+                    try
+                    {
+                        Close(message.StreamId);
+                    }
+                    finally
+                    {
+                        stream.Overflow(new RpcException(new Status(StatusCode.ResourceExhausted, "The multiplexed observation delivery queue is full.")));
+                    }
+                }
+
                 return;
             }
 
@@ -351,9 +505,10 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
             }
         }
 
-        void End(Exception? error)
+        void End(Exception? error, bool drainRequests = false)
         {
             ClientStream[] streams;
+            Action<bool>? shutdown;
             lock (_lock)
             {
                 if (_ended)
@@ -362,13 +517,15 @@ public sealed class MultiplexedObservationChannel(IMultiplexedObservation servic
                 }
 
                 _ended = true;
+                _endError = error;
+                shutdown = _shutdown;
                 streams = [.. _streams.Values];
                 _streams.Clear();
             }
 
             _channel.Release(this);
+            shutdown?.Invoke(drainRequests);
             _outbound.Writer.TryComplete();
-            _subscription?.Dispose();
             _logger.ConnectionEnded(streams.Length, error);
             foreach (var stream in streams)
             {

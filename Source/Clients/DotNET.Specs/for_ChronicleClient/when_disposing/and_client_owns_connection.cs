@@ -6,7 +6,7 @@ namespace Cratis.Chronicle.for_ChronicleClient.when_disposing;
 public class and_client_owns_connection : Specification
 {
     ChronicleClient _client;
-    CancellationToken _ownedConnectionCancellationToken;
+    CancellationToken _clientLifetime;
 
     void Establish()
     {
@@ -14,10 +14,10 @@ public class and_client_owns_connection : Specification
         {
             AutoDiscoverAndRegister = false
         });
-        _ownedConnectionCancellationToken = _client.OwnedConnectionCancellationToken;
+        _clientLifetime = _client.ClientLifetime;
     }
 
     void Because() => _client.Dispose();
 
-    [Fact] void should_cancel_connection_token() => _ownedConnectionCancellationToken.IsCancellationRequested.ShouldBeTrue();
+    [Fact] void should_cancel_connection_token() => _clientLifetime.IsCancellationRequested.ShouldBeTrue();
 }

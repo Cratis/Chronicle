@@ -103,6 +103,11 @@ public partial class ProjectionsManager(
     const int MaxChangedDefinitionsLogged = 25;
 
     /// <summary>
+    /// The start of the reason given when the version is the only thing that differs from what is registered.
+    /// </summary>
+    const string VersionChangeReasonPrefix = "version ";
+
+    /// <summary>
     /// Cancels only activation-local queue waits, not already-admitted remote work.
     /// </summary>
     /// <remarks>
@@ -447,7 +452,7 @@ public partial class ProjectionsManager(
         // duplicate compares equal against the registered state and returns immediately instead of repeating the
         // per-namespace fan-out. Without this, stacked retries kept the request queue from ever draining.
         timing.Definitions = definitionList.Count;
-        var changedDefinitions = (await GetChangedDefinitions(definitionList)).ToList();
+        var (changedDefinitions, versionOnlyDefinitions) = await GetChangedDefinitions(definitionList);
         var unchanged = definitionList.ExceptBy(changedDefinitions.Select(definition => definition.Identifier), definition => definition.Identifier).ToArray();
         var retired = (await GetRetiredDefinitions(unchanged)).ToArray();
         foreach (var definition in retired)
@@ -456,6 +461,10 @@ public partial class ProjectionsManager(
         }
 
         changedDefinitions.AddRange(retired);
+
+        // A definition that is retired needs the full path, which also records its new version.
+        var retiredIdentifiers = retired.Select(definition => definition.Identifier).ToHashSet();
+        versionOnlyDefinitions.RemoveAll(definition => retiredIdentifiers.Contains(definition.Identifier));
         timing.Changed = changedDefinitions.Count;
         LogWhatChanged(changedDefinitions);
         timing.Mark(RegistrationPhase.Detecting);
@@ -465,7 +474,11 @@ public partial class ProjectionsManager(
         if (changedDefinitions.Count == 0)
         {
             logger.AllDefinitionsUnchanged();
-            if (registrantsChanged)
+            if (versionOnlyDefinitions.Count > 0)
+            {
+                await RecordVersionOnlyDefinitions(versionOnlyDefinitions);
+            }
+            else if (registrantsChanged)
             {
                 await WriteStateAsync();
             }
@@ -473,6 +486,10 @@ public partial class ProjectionsManager(
         else
         {
             await RegisterChangedDefinitions(changedDefinitions, failures, timing);
+            if (versionOnlyDefinitions.Count > 0)
+            {
+                await RecordVersionOnlyDefinitions(versionOnlyDefinitions);
+            }
         }
 
         // Existing namespaces are repaired off the registration turn: a whole-store pass can outlast
@@ -502,7 +519,30 @@ public partial class ProjectionsManager(
         }
 
         _registrationNamespaces = namespaces.ToHashSet();
-        return timing.Changed > 0 || registrantsChanged || olderThanStored.Count > 0 || retiredOrphans;
+        return timing.Changed > 0 || versionOnlyDefinitions.Count > 0 || registrantsChanged || olderThanStored.Count > 0 || retiredOrphans;
+    }
+
+    /// <summary>
+    /// Records a new software version on definitions that are otherwise identical to what is registered. The version is
+    /// metadata: it never changes what a projection does, so nothing is registered with the engine, nothing is
+    /// subscribed in any namespace and no projection grain is touched. The manager's own state is the record of which
+    /// version registered each definition, and it is written once for all of them. Waking every projection grain to
+    /// store the same unchanged definition with a new version number cost a storage read, comparison and write each, for
+    /// hundreds of projections on every release.
+    /// </summary>
+    /// <param name="definitions">The definitions whose only difference is the version.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task RecordVersionOnlyDefinitions(List<ProjectionDefinition> definitions)
+    {
+        foreach (var definition in definitions)
+        {
+            // The cached setup holds the definition with the version it had.
+            _projectionDefinitions.TryRemove(definition.Identifier, out _);
+        }
+
+        MergeIntoState(definitions);
+        logger.RecordedVersionWithoutRegistering(definitions.Count);
+        await WriteStateAsync();
     }
 
     async Task RegisterChangedDefinitions(List<ProjectionDefinition> changedDefinitions, Dictionary<ProjectionId, Exception> failures, RegistrationTiming timing)
@@ -570,7 +610,7 @@ public partial class ProjectionsManager(
         }
     }
 
-    async Task<IReadOnlyList<ProjectionDefinition>> GetChangedDefinitions(IEnumerable<ProjectionDefinition> definitions)
+    async Task<(List<ProjectionDefinition> Changed, List<ProjectionDefinition> VersionOnly)> GetChangedDefinitions(IEnumerable<ProjectionDefinition> definitions)
     {
         // Comparing asks the store about each definition. Doing that one after the other made a registration of a
         // large client cost one round trip per definition before anything else happened; the answers are
@@ -592,16 +632,24 @@ public partial class ProjectionsManager(
         }));
 
         var changed = new List<ProjectionDefinition>();
+        var versionOnly = new List<ProjectionDefinition>();
         _changeReasons = [];
         for (var index = 0; index < submitted.Length; index++)
         {
             if (reasons[index] is null) continue;
 
+            // Only the version differs: that is recorded, not registered.
+            if (reasons[index]!.StartsWith(VersionChangeReasonPrefix, StringComparison.Ordinal))
+            {
+                versionOnly.Add(submitted[index]);
+                continue;
+            }
+
             changed.Add(submitted[index]);
             _changeReasons[submitted[index].Identifier] = reasons[index]!;
         }
 
-        return changed;
+        return (changed, versionOnly);
     }
 
     /// <summary>
@@ -627,7 +675,7 @@ public partial class ProjectionsManager(
         if (existing.HasLegacyStorageFields && !definition.HasLegacyStorageFields) return "legacy storage";
         if (compareResult != ProjectionDefinitionCompareResult.Same) return $"definition {compareResult}";
         if (!(existing.Tags ?? []).SequenceEqual(definition.Tags ?? [])) return "tags";
-        if (!string.IsNullOrWhiteSpace(definition.Version) && existing.Version != definition.Version) return $"version {existing.Version ?? "none"} to {definition.Version}";
+        if (!string.IsNullOrWhiteSpace(definition.Version) && existing.Version != definition.Version) return $"{VersionChangeReasonPrefix}{existing.Version ?? "none"} to {definition.Version}";
         return null;
     }
 

@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Observation;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Reactors;
@@ -45,8 +46,11 @@ internal static partial class ReactorsLogMessages
     [LoggerMessage(LogLevel.Warning, "Reactor observation stream for '{Id}' lost its connection to the kernel (stopping or unreachable) — reconnecting")]
     internal static partial void ReactorStreamLostConnection(this ILogger<Reactors> logger, ReactorId id, Exception exception);
 
-    [LoggerMessage(LogLevel.Information, "Reconnecting Reactor '{Id}' after stream failure")]
+    [LoggerMessage(LogLevel.Debug, "Reconnecting Reactor '{Id}' after stream failure")]
     internal static partial void ReconnectingReactor(this ILogger<Reactors> logger, ReactorId id);
+
+    [LoggerMessage(LogLevel.Information, "Reconnected {Count} reactor observation streams after stream failures")]
+    internal static partial void ReactorsReconnected(this ILogger<Reactors> logger, int count);
 
     [LoggerMessage(LogLevel.Debug, "Skipping reconnect of Reactor {Id} because its handler is no longer current or was cancelled")]
     internal static partial void SkippingStaleReactorReconnect(this ILogger<Reactors> logger, ReactorId id);
@@ -62,4 +66,10 @@ internal static partial class ReactorsLogMessages
 
     [LoggerMessage(LogLevel.Error, "Failed to enter the delivery scope for Reactor {ReactorId} and replay notification {ReplayState}")]
     internal static partial void FailedEnteringDeliveryScopeForReactorReplayNotification(this ILogger<Reactors> logger, Exception ex, ReactorId reactorId, ReplayState replayState);
+
+    [LoggerMessage(LogLevel.Error, "Reactor {ObserverId} was refused store entitlement for event store {EventStore}. Observation will retry with backoff.")]
+    internal static partial void ReactorStoreAccessRefused(this ILogger<Reactors> logger, string observerId, string eventStore);
+
+    [LoggerMessage(LogLevel.Warning, "Reactor {ObserverId} rejected delivery for partition {Partition}: {Rejection}")]
+    internal static partial void ReactorDeliveryRejected(this ILogger<Reactors> logger, ReactorId observerId, string partition, DeliveryRejection rejection);
 }

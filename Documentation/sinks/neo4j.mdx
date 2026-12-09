@@ -36,6 +36,8 @@ Add a `neo4j` section to `chronicle.json`. Everything but the server is optional
 | databaseMode | string | PerNamespace | `PerNamespace` for a database per event store and namespace, or `Single` for one database |
 | singleDatabase | string | neo4j | The database used in `Single` mode |
 | createIfMissing | boolean | true | Create a missing database on first use. Turn it off when the identity may not create databases. Has no effect in `Single` mode |
+| maxConnectionPoolSize | integer | 100 (driver default) | The most connections each driver keeps open. Use `-1` for an unlimited pool. Zero or any other negative value stops startup |
+| connectionAcquisitionTimeout | time span | 00:01:00 (driver default) | How long to wait for a free connection from the pool, such as `00:00:30`. Must be greater than zero |
 
 The same configuration through environment variables:
 
@@ -46,7 +48,7 @@ Cratis__Chronicle__Neo4j__PasswordSecret=NEO4J_PASSWORD
 NEO4J_PASSWORD=from-your-secret-store
 ```
 
-Chronicle keeps one pooled driver for every server and identity, so all graphs on the same server share one connection pool.
+Chronicle keeps one pooled driver for every server and identity, so all graphs on the same server share one connection pool. `maxConnectionPoolSize` and `connectionAcquisitionTimeout` apply kernel-wide to every driver, including those of named sinks; a named sink cannot set its own values.
 
 ### Read the connection from files
 

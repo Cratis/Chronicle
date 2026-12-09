@@ -39,6 +39,7 @@ public class when_a_case_variant_of_the_database_exists(MongoDBFixture fixture) 
 
         var clientManager = Substitute.For<IMongoDBClientManager>();
         clientManager.GetClientFor(Arg.Any<MongoClientSettings>()).Returns(_client);
+        clientManager.Acquire(Arg.Any<MongoClientSettings>()).Returns(_client);
         var mongoOptions = Options.Create(new MongoDBOptions { Server = fixture.ConnectionString, Database = "chronicle" });
         var storageOptions = Options.Create(new MongoDBStorageOptions { DatabaseNamePrefix = _prefix });
         var connections = new MongoDBStorageConnections(

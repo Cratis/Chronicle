@@ -36,12 +36,16 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             Observable.Defer(() => _collection.Observe().Select(observers => observers.ToKernel())));
 
     /// <inheritdoc/>
-    public async Task<Chronicle.Storage.Observation.ObserverState> Get(ObserverId observerId)
+    public async Task<Chronicle.Storage.Observation.ObserverState> Get(ObserverId observerId) =>
+        (await GetVersioned(observerId).ConfigureAwait(false)).State;
+
+    /// <inheritdoc/>
+    public async Task<VersionedObserverState> GetVersioned(ObserverId observerId)
     {
         var state = await _collection.Find(_ => _.Id == observerId).FirstOrDefaultAsync().ConfigureAwait(false);
         if (state is null)
         {
-            return new Chronicle.Storage.Observation.ObserverState();
+            return new(Chronicle.Storage.Observation.ObserverState.Empty, ObserverStateRevision.Absent);
         }
 
         var counts = await GetFailedPartitionCounts(Builders<FailedPartition>.Filter.Eq(_ => _.ObserverId, state.Id)).ConfigureAwait(false);
@@ -52,7 +56,7 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             await SplitLegacyPerPartitionCounts(observerId, state.HandledEventCountPerPartition).ConfigureAwait(false);
         }
 
-        return state.ToKernel();
+        return new(state.ToKernel(), ObserverStateRevision.FromStored(state.Revision));
     }
 
     /// <inheritdoc/>
@@ -89,61 +93,29 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
     /// fields the observer state does not own — such as legacy per-partition counts that are still awaiting
     /// migration on the next load — are left untouched instead of being wiped by a full replace.
     /// </remarks>
-    public async Task<bool> Save(Chronicle.Storage.Observation.ObserverState state, EventSequenceId owner)
+    public async Task<ObserverStateSaveResult> Save(
+        Chronicle.Storage.Observation.ObserverState state,
+        EventSequenceId owner,
+        ObserverStateRevision expectedRevision)
     {
+        var proposed = ObserverStateRevision.New();
         var document = state.ToMongoDB();
-        var update = Builders<ObserverState>.Update
-            .Set(_ => _.Owner, owner)
-            .Set(_ => _.PartitionClaims, document.PartitionClaims)
-            .Set(_ => _.ObserverWideClaim, document.ObserverWideClaim)
-            .Set(_ => _.OwnershipRevision, document.OwnershipRevision)
-            .Set(_ => _.AlertLifecycleId, document.AlertLifecycleId)
-            .Set(_ => _.AlertRevision, document.AlertRevision)
-            .Set(_ => _.DeliveryFences, document.DeliveryFences)
-            .Set(_ => _.AlertDisposition, document.AlertDisposition)
-            .Set(_ => _.QuarantineEpisodeId, document.QuarantineEpisodeId)
-            .Set(_ => _.WebhookProbe, document.WebhookProbe)
-            .Set(_ => _.LastHandledEventSequenceNumber, document.LastHandledEventSequenceNumber)
-            .Set(_ => _.NextEventSequenceNumber, document.NextEventSequenceNumber)
-            .Set(_ => _.TailEventSequenceNumber, document.TailEventSequenceNumber)
-            .Set(_ => _.RunningState, document.RunningState)
-            .Set(_ => _.ReplayingPartitions, document.ReplayingPartitions)
-            .Set(_ => _.CatchingUpPartitions, document.CatchingUpPartitions)
-            .Set(_ => _.InFlightPartitions, document.InFlightPartitions)
-            .Set(_ => _.FailedPartitionCount, document.FailedPartitionCount)
-            .Set(_ => _.IsReplaying, document.IsReplaying)
-            .Set(_ => _.SubscribesToAllEvents, document.SubscribesToAllEvents)
-            .Set(_ => _.HandledEventCount, document.HandledEventCount)
-            .Set(_ => _.HandledEventCountPerEventType, document.HandledEventCountPerEventType);
-
-        if (document.Initialization is not null)
-        {
-            update = update.Set(_ => _.Initialization, document.Initialization);
-        }
-
-        // The subscription is the observer's own to set and clear, so an absent one clears the stored one. It is a $set
-        // of null rather than an $unset because the type-set guard below renders only $set operators into a pipeline.
-        update = update.Set(_ => _.DurableSubscription, document.DurableSubscription);
-
-        if (document.TypeSetControl is not null)
-        {
-            update = ObserverTypeSetControlUpdate.Guard(update, document.TypeSetControl);
-        }
-
-        var filter = Builders<ObserverState>.Filter.Eq(_ => _.Id, state.Identifier) &
-            (Builders<ObserverState>.Filter.Eq(_ => _.Owner, owner) | Builders<ObserverState>.Filter.Eq(_ => _.Owner, null));
+        document.Owner = owner;
+        document.Revision = proposed.Value;
+        Exception? error = null;
         try
         {
-            var result = await _collection.UpdateOneAsync(filter, update, new UpdateOptions { IsUpsert = true }).ConfigureAwait(false);
-            return result.MatchedCount > 0 || result.UpsertedId is not null;
+            if (await TryWriteSnapshot(document, owner, expectedRevision).ConfigureAwait(false))
+            {
+                return ObserverStateSaveResult.Saved(proposed);
+            }
         }
-        catch (MongoWriteException error) when (error.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        catch (MongoException writeError)
         {
-            // A matching owner may have won the first insert. Retry the guarded update without
-            // upserting so a different owner's row remains untouched.
-            var result = await _collection.UpdateOneAsync(filter, update).ConfigureAwait(false);
-            return result.MatchedCount > 0;
+            error = writeError;
         }
+
+        return await ResolveSave(document.Id, owner, expectedRevision, proposed, error).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -271,6 +243,92 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
                 "Number of direct MongoDB updates to observer state that matched a document",
                 WellKnownTelemetryAttributes.ObserverStateWriteKind));
         return database => new ObserverStateStorage(database, directWrites);
+    }
+
+    static UpdateDefinition<ObserverState> SnapshotUpdate(ObserverState document)
+    {
+        var update = Builders<ObserverState>.Update
+            .Set(_ => _.Owner, document.Owner)
+            .Set(_ => _.Revision, document.Revision)
+            .Set(_ => _.PartitionClaims, document.PartitionClaims)
+            .Set(_ => _.ObserverWideClaim, document.ObserverWideClaim)
+            .Set(_ => _.OwnershipRevision, document.OwnershipRevision)
+            .Set(_ => _.AlertLifecycleId, document.AlertLifecycleId)
+            .Set(_ => _.AlertRevision, document.AlertRevision)
+            .Set(_ => _.DeliveryFences, document.DeliveryFences)
+            .Set(_ => _.AlertDisposition, document.AlertDisposition)
+            .Set(_ => _.QuarantineEpisodeId, document.QuarantineEpisodeId)
+            .Set(_ => _.QuarantineReason, document.QuarantineReason)
+            .Set(_ => _.QuarantineReasonEpisodeId, document.QuarantineReasonEpisodeId)
+            .Set(_ => _.WebhookProbe, document.WebhookProbe)
+            .Set(_ => _.LastHandledEventSequenceNumber, document.LastHandledEventSequenceNumber)
+            .Set(_ => _.NextEventSequenceNumber, document.NextEventSequenceNumber)
+            .Set(_ => _.TailEventSequenceNumber, document.TailEventSequenceNumber)
+            .Set(_ => _.RunningState, document.RunningState)
+            .Set(_ => _.ReplayingPartitions, document.ReplayingPartitions)
+            .Set(_ => _.CatchingUpPartitions, document.CatchingUpPartitions)
+            .Set(_ => _.InFlightPartitions, document.InFlightPartitions)
+            .Set(_ => _.FailedPartitionCount, document.FailedPartitionCount)
+            .Set(_ => _.IsReplaying, document.IsReplaying)
+            .Set(_ => _.SubscribesToAllEvents, document.SubscribesToAllEvents)
+            .Set(_ => _.HandledEventCount, document.HandledEventCount)
+            .Set(_ => _.HandledEventCountPerEventType, document.HandledEventCountPerEventType);
+
+        if (document.Initialization is not null)
+        {
+            update = update.Set(_ => _.Initialization, document.Initialization);
+        }
+
+        // The subscription is the observer's own to set and clear, so an absent one clears the stored one. It is a $set
+        // of null rather than an $unset because the type-set guard below renders only $set operators into a pipeline.
+        update = update.Set(_ => _.DurableSubscription, document.DurableSubscription);
+
+        if (document.TypeSetControl is not null)
+        {
+            update = ObserverTypeSetControlUpdate.Guard(update, document.TypeSetControl);
+        }
+
+        return update;
+    }
+
+    async Task<bool> TryWriteSnapshot(ObserverState document, EventSequenceId owner, ObserverStateRevision expected)
+    {
+        if (expected == ObserverStateRevision.Absent)
+        {
+            await _collection.InsertOneAsync(document).ConfigureAwait(false);
+            return true;
+        }
+
+        var builder = Builders<ObserverState>.Filter;
+        var filter = builder.Eq(_ => _.Id, document.Id) &
+            (builder.Eq(_ => _.Owner, owner) | builder.Eq(_ => _.Owner, null)) &
+            builder.Eq(_ => _.Revision, expected == ObserverStateRevision.Unversioned ? null : expected.Value);
+        var result = await _collection.UpdateOneAsync(filter, SnapshotUpdate(document)).ConfigureAwait(false);
+        return result.MatchedCount > 0;
+    }
+
+    async Task<ObserverStateSaveResult> ResolveSave(
+        ObserverId id,
+        EventSequenceId owner,
+        ObserverStateRevision expected,
+        ObserverStateRevision proposed,
+        Exception? error)
+    {
+        ObserverState? stored;
+        try
+        {
+            stored = await _collection.WithReadPreference(ReadPreference.Primary).Find(row => row.Id == id).FirstOrDefaultAsync().ConfigureAwait(false);
+        }
+        catch (Exception readError) when (readError is not OperationCanceledException)
+        {
+            throw new ObserverStateSaveOutcomeUnknown(id, error ?? readError);
+        }
+
+        var revision = stored is null ? ObserverStateRevision.Absent : ObserverStateRevision.FromStored(stored.Revision);
+        var result = error is null
+            ? ObserverStateSaveResolution.Resolve(stored?.Owner, revision, owner, expected, proposed)
+            : ObserverStateSaveResolution.ResolveByRevision(revision, expected, proposed);
+        return result ?? throw new ObserverStateSaveOutcomeUnknown(id, error ?? new InvalidOperationException("The save did not match the record"));
     }
 
     /// <summary>

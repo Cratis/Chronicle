@@ -63,10 +63,19 @@ public class SystemEventStoreRelocation(
         }
 
         logger.Moving(prefix, from, to);
-        var eventStore = connections.GetDatabase(StorageConnectionKind.EventStore, DatabaseNames.ForEventStore(system, prefix, from), system.Value);
-
         var outcomes = new List<DatabaseMoveOutcome>();
-        foreach (var @namespace in await Namespaces(eventStore, prefix, from))
+        var eventStore = connections.GetDatabase(StorageConnectionKind.EventStore, DatabaseNames.ForEventStore(system, prefix, from), system.Value);
+        EventStoreNamespaceName[] namespaces;
+        try
+        {
+            namespaces = await Namespaces(eventStore, prefix, from);
+        }
+        finally
+        {
+            connections.Release(eventStore);
+        }
+
+        foreach (var @namespace in namespaces)
         {
             outcomes.Add(await Move(StorageConnectionKind.Namespace, DatabaseNames.ForEventStoreNamespace(system, @namespace, prefix, from), DatabaseNames.ForEventStoreNamespace(system, @namespace, prefix, to), @namespace));
             outcomes.Add(await Move(StorageConnectionKind.ReadModels, DatabaseNames.ForReadModels(system, @namespace, prefix, from), DatabaseNames.ForReadModels(system, @namespace, prefix, to), @namespace));
@@ -136,7 +145,7 @@ public class SystemEventStoreRelocation(
             $"Set storage.systemDatabaseName to '{other}' (Cratis__Chronicle__Storage__SystemDatabaseName) or move the data back; the kernel does not copy it back.";
     }
 
-    static async Task<IEnumerable<EventStoreNamespaceName>> Namespaces(IMongoDatabase eventStore, string prefix, string from)
+    static async Task<EventStoreNamespaceName[]> Namespaces(IMongoDatabase eventStore, string prefix, string from)
     {
         var registered = await (await eventStore.GetCollection<MongoDBNamespace>(WellKnownCollectionNames.Namespaces)
             .FindAsync(FilterDefinition<MongoDBNamespace>.Empty)).ToListAsync();
@@ -144,7 +153,7 @@ public class SystemEventStoreRelocation(
         // A namespace database can exist without a registration, for instance when it was created before the
         // namespace was registered, so the database names on the server are consulted as well.
         var namespacePrefix = DatabaseNames.ForEventStoreNamespace(EventStoreName.System, "x", prefix, from)[..^1];
-        var discovered = await (await eventStore.Client.ListDatabaseNamesAsync()).ToListAsync();
+        var discovered = await (await eventStore.GetNativeClient().ListDatabaseNamesAsync()).ToListAsync();
 
         return registered.Select(_ => _.Name)
             .Concat(discovered.Where(_ => _.StartsWith(namespacePrefix, StringComparison.Ordinal)).Select(_ => _[namespacePrefix.Length..]))
@@ -177,10 +186,27 @@ public class SystemEventStoreRelocation(
         return await events.Find(FilterDefinition<BsonDocument>.Empty).Limit(1).AnyAsync();
     }
 
-    Task<DatabaseMoveOutcome> Move(StorageConnectionKind kind, string fromName, string toName, EventStoreNamespaceName @namespace, bool includeNamespace = true) =>
-        Move(
-            connections.GetDatabase(kind, fromName, EventStoreName.System.Value, includeNamespace ? @namespace.Value : string.Empty),
-            connections.GetDatabase(kind, toName, EventStoreName.System.Value, includeNamespace ? @namespace.Value : string.Empty));
+    async Task<DatabaseMoveOutcome> Move(StorageConnectionKind kind, string fromName, string toName, EventStoreNamespaceName @namespace, bool includeNamespace = true)
+    {
+        var namespaceName = includeNamespace ? @namespace.Value : string.Empty;
+        var source = connections.GetDatabase(kind, fromName, EventStoreName.System.Value, namespaceName);
+        try
+        {
+            var target = connections.GetDatabase(kind, toName, EventStoreName.System.Value, namespaceName);
+            try
+            {
+                return await Move(source, target);
+            }
+            finally
+            {
+                connections.Release(target);
+            }
+        }
+        finally
+        {
+            connections.Release(source);
+        }
+    }
 
     async Task<DatabaseMoveOutcome> Move(IMongoDatabase source, IMongoDatabase target)
     {

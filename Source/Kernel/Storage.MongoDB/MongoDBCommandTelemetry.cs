@@ -34,6 +34,12 @@ internal sealed class MongoDBCommandTelemetry
     /// <summary>Pool checkout failure counter name.</summary>
     internal const string PoolFailures = "cratis.chronicle.mongodb.pool.checkout_failures";
 
+    /// <summary>Gauge for retained kernel storage clients.</summary>
+    internal const string RetainedClients = "cratis.chronicle.mongodb.client.retained";
+
+    /// <summary>Bounded authentication mode tag.</summary>
+    internal const string AuthenticationTag = "cratis.chronicle.mongodb.client.authentication";
+
     /// <summary>Bounded command name tag.</summary>
     internal const string CommandTag = "cratis.chronicle.mongodb.command.name";
 
@@ -45,6 +51,7 @@ internal sealed class MongoDBCommandTelemetry
 
     const int MaximumTrackedCommands = 4096;
 
+    readonly Meter _meter;
     readonly TimeProvider _time;
     readonly int _capacity;
     readonly Lock _gate = new();
@@ -61,6 +68,7 @@ internal sealed class MongoDBCommandTelemetry
     /// <param name="capacity">Maximum simultaneously tracked commands.</param>
     internal MongoDBCommandTelemetry(Meter meter, TimeProvider time, int capacity = MaximumTrackedCommands)
     {
+        _meter = meter;
         _time = time;
         _capacity = capacity;
         _duration = meter.CreateHistogram<double>(CommandDuration, "ms", "Time to driver command completion");
@@ -71,6 +79,11 @@ internal sealed class MongoDBCommandTelemetry
         meter.CreateObservableGauge(TrackedCommands, ObserveTrackedCount, "{command}", "Tracked in-flight commands (a lower bound when saturated)");
         meter.CreateObservableGauge(OldestCommandAge, ObserveOldestAge, "ms", "Age of the oldest tracked in-flight command");
     }
+
+    /// <summary>Publishes the retained client count by authentication mode.</summary>
+    /// <param name="observe">The callback that measures the current counts.</param>
+    internal void ObserveRetainedClients(Func<IEnumerable<Measurement<long>>> observe) =>
+        _meter.CreateObservableGauge(RetainedClients, observe, "{client}", "Retained kernel storage clients by authentication mode");
 
     /// <summary>Attaches the subscriber to a driver cluster.</summary>
     /// <param name="builder">The cluster builder.</param>

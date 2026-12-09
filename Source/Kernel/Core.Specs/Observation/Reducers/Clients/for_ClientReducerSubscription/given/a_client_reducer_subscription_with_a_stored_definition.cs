@@ -33,7 +33,7 @@ public class a_client_reducer_subscription_with_a_stored_definition : Specificat
     {
         _definitionComparer = Substitute.For<IReducerDefinitionComparer>();
         _definitionComparer
-            .Compare(Arg.Any<ReducerKey>(), Arg.Any<ReducerDefinition>(), Arg.Any<ReducerDefinition>())
+            .Compare(Arg.Any<ReducerDefinition?>(), Arg.Any<ReducerDefinition>())
             .Returns(ReducerDefinitionCompareResult.Same);
 
         var localSiloDetails = Substitute.For<ILocalSiloDetails>();

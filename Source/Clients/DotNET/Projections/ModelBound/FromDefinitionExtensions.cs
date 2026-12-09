@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Cratis.Chronicle.Contracts.Projections;
+using Cratis.Chronicle.Projections.Engine.Expressions;
 using Cratis.Serialization;
 using EventType = Cratis.Chronicle.Contracts.Events.EventType;
 
@@ -150,6 +151,21 @@ static class FromDefinitionExtensions
         var eventTypeId = getOrCreateEventType(eventType);
         var fromDefinition = targetFrom.GetOrCreateFromDefinition(eventTypeId);
         fromDefinition.Properties[propertyName] = WellKnownExpressions.Null;
+    }
+
+    /// <summary>
+    /// Adds a template mapping for the specified event and property.
+    /// </summary>
+    /// <param name="targetFrom">The from definitions to update.</param>
+    /// <param name="getOrCreateEventType">Function to get or create a cached event type.</param>
+    /// <param name="namingPolicy">The serialization naming policy.</param>
+    /// <param name="eventType">The event to map from.</param>
+    /// <param name="propertyName">The property to set.</param>
+    /// <param name="attribute">The template mapping to apply.</param>
+    internal static void AddTemplateMapping(this IDictionary<EventType, FromDefinition> targetFrom, Func<Type, EventType> getOrCreateEventType, INamingPolicy namingPolicy, Type eventType, string propertyName, ISetFromTemplateAttribute attribute)
+    {
+        var fromDefinition = targetFrom.GetOrCreateFromDefinition(getOrCreateEventType(eventType));
+        fromDefinition.Properties[propertyName] = Once(new TemplateExpression(attribute.Template, namingPolicy).Build(), attribute.SetOnce);
     }
 
     /// <summary>

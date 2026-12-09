@@ -25,40 +25,15 @@ namespace Cratis.Chronicle.Storage.Sql;
 public partial class Database
 {
     /// <inheritdoc/>
-    public async Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloors()
-    {
-        var result = new Dictionary<EventStoreName, GenerationFloor>();
-        foreach (var pair in await GenerationStoreTargets())
-        {
-            var target = pair.Value;
+    public Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloors() => ReadGenerationFloors(CancellationToken.None);
 
-            // Disposed by the await using declaration; the analyzer does not track it through the async probe.
-#pragma warning disable CA2000
-            await using var probe = new EventStoreDbContext(ReadOptions<EventStoreDbContext>(target));
-#pragma warning restore CA2000
-            if (!await probe.GetService<IRelationalDatabaseCreator>().ExistsAsync())
-            {
-                continue;
-            }
-
-            // DbContext ownership transfers to DbContextScope, which disposes it.
-#pragma warning disable CA2000
-            var floorStorage = new EventStores.Generations.GenerationFloorStorage(() => Task.FromResult(new DbContextScope<EventStoreDbContext>(new(ReadOptions<EventStoreDbContext>(target)), static () => { })));
-#pragma warning restore CA2000
-            try
-            {
-                if (await floorStorage.Get() is { } floor)
-                {
-                    result.Add(pair.Key, floor);
-                }
-            }
-            catch (Exception error) when (MissingGenerationTable(error))
-            {
-                // A legacy database without the floor table imposes no generation requirement.
-            }
-        }
-        return result;
-    }
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Runs during startup admission, before any retrying context exists. The whole read is retried on transient failures,
+    /// because the read contexts only retry what EF Core classifies as transient, which excludes SQL Server timeouts.
+    /// </remarks>
+    public Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) =>
+        SqlConnectionOpenRetry.Read(ReadGenerationFloorsOnce, cancellationToken: cancellationToken);
 
     /// <summary>
     /// Builds read-only options for generation floor discovery, including the configured authentication provider.
@@ -105,18 +80,55 @@ public partial class Database
         _ => false
     };
 
-    async Task<Dictionary<EventStoreName, SqlTarget>> GenerationStoreTargets()
+    async Task<IReadOnlyDictionary<EventStoreName, GenerationFloor>> ReadGenerationFloorsOnce(CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<EventStoreName, GenerationFloor>();
+        foreach (var pair in await GenerationStoreTargets(cancellationToken))
+        {
+            var target = pair.Value;
+
+            // Disposed by the await using declaration; the analyzer does not track it through the async probe.
+#pragma warning disable CA2000
+            await using var probe = new EventStoreDbContext(ReadOptions<EventStoreDbContext>(target));
+#pragma warning restore CA2000
+            if (!await probe.GetService<IRelationalDatabaseCreator>().ExistsAsync(cancellationToken))
+            {
+                continue;
+            }
+
+            // DbContext ownership transfers to DbContextScope, which disposes it.
+#pragma warning disable CA2000
+            var floorStorage = new EventStores.Generations.GenerationFloorStorage(() => Task.FromResult(new DbContextScope<EventStoreDbContext>(new(ReadOptions<EventStoreDbContext>(target)), static () => { })));
+#pragma warning restore CA2000
+            try
+            {
+                if (await floorStorage.Get(cancellationToken) is { } floor)
+                {
+                    result.Add(pair.Key, floor);
+                }
+            }
+            catch (Exception error) when (MissingGenerationTable(error))
+            {
+                // A legacy database without the floor table imposes no generation requirement.
+            }
+        }
+        return result;
+    }
+
+    async Task<Dictionary<EventStoreName, SqlTarget>> GenerationStoreTargets(CancellationToken cancellationToken)
     {
         var result = new Dictionary<EventStoreName, SqlTarget>();
-        var clusterTarget = await Target(DatabaseIdentity.Cluster, ConnectionPurpose.Runtime);
+
+        // Target resolution is shared with other callers, so admission stops waiting on cancellation rather than cancelling it.
+        var clusterTarget = await Target(DatabaseIdentity.Cluster, ConnectionPurpose.Runtime).WaitAsync(cancellationToken);
         await using var cluster = new ClusterDbContext(ReadOptions<ClusterDbContext>(clusterTarget));
-        if (await cluster.GetService<IRelationalDatabaseCreator>().ExistsAsync())
+        if (await cluster.GetService<IRelationalDatabaseCreator>().ExistsAsync(cancellationToken))
         {
             try
             {
-                foreach (var binding in await cluster.DatabaseNames.AsNoTracking().Where(row => row.Kind == DatabaseKind.EventStore).ToArrayAsync())
+                foreach (var binding in await cluster.DatabaseNames.AsNoTracking().Where(row => row.Kind == DatabaseKind.EventStore).ToArrayAsync(cancellationToken))
                 {
-                    result[new(binding.EventStore)] = await GenerationTarget(binding.Identity, binding.PhysicalName);
+                    result[new(binding.EventStore)] = await GenerationTarget(binding.Identity, binding.PhysicalName).WaitAsync(cancellationToken);
                 }
             }
             catch (Exception error) when (MissingGenerationTable(error))
@@ -127,9 +139,9 @@ public partial class Database
             {
                 try
                 {
-                    foreach (var store in await cluster.EventStores.AsNoTracking().ToArrayAsync())
+                    foreach (var store in await cluster.EventStores.AsNoTracking().ToArrayAsync(cancellationToken))
                     {
-                        result[new(store.Name)] = await Target(DatabaseIdentity.Store(store.Name), ConnectionPurpose.Runtime);
+                        result[new(store.Name)] = await Target(DatabaseIdentity.Store(store.Name), ConnectionPurpose.Runtime).WaitAsync(cancellationToken);
                     }
                 }
                 catch (Exception error) when (MissingGenerationTable(error))

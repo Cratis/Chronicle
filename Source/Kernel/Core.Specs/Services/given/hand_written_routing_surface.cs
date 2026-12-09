@@ -83,6 +83,7 @@ public static class hand_written_routing_surface
         ["Projections.GetAllDeclarations"] = Admin,
         ["Projections.Preview"] = Admin,
         ["ComplianceService.Release"] = Admin,
+        ["ComplianceService.ReleaseMany"] = Admin,
         ["ComplianceService.DeleteEncryptionKey"] = Admin,
         ["ComplianceService.AllowNewEncryptionKey"] = Admin,
         ["ComplianceService.DeleteEncryptionKeyWithCoverage"] = Admin,

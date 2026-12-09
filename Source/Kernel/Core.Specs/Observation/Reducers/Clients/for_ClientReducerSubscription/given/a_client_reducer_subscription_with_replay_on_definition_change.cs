@@ -28,7 +28,7 @@ public class a_client_reducer_subscription_with_replay_on_definition_change : Sp
     {
         var definitionComparer = Substitute.For<IReducerDefinitionComparer>();
         definitionComparer
-            .Compare(Arg.Any<ReducerKey>(), Arg.Any<ReducerDefinition>(), Arg.Any<ReducerDefinition>())
+            .Compare(Arg.Any<ReducerDefinition?>(), Arg.Any<ReducerDefinition>())
             .Returns(ReducerDefinitionCompareResult.Different);
 
         var localSiloDetails = Substitute.For<ILocalSiloDetails>();

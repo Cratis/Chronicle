@@ -27,7 +27,9 @@ public class when_creating_a_user_that_an_earlier_run_already_created : Specific
         var earlier = new User { Id = id, Username = "admin", SecurityStamp = "earlier-run", CreatedAt = DateTimeOffset.UnixEpoch };
 
         _collection.InsertOneAsync(Arg.Any<User>(), Arg.Any<InsertOneOptions>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(duplicate_keys.Duplicate()));
-        _collection.FindAsync(Arg.Any<FilterDefinition<User>>(), Arg.Any<FindOptions<User, User>>(), Arg.Any<CancellationToken>())
+        var primary = Substitute.For<IMongoCollection<User>>();
+        _collection.WithReadPreference(ReadPreference.Primary).Returns(primary);
+        primary.FindAsync(Arg.Any<FilterDefinition<User>>(), Arg.Any<FindOptions<User, User>>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(duplicate_keys.CursorOf(earlier)));
     }
 

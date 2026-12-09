@@ -38,6 +38,7 @@ public class an_event_types_storage : Specification, IDisposable
             schemaContext.EventTypes.Add(new EventType
             {
                 Id = _eventTypeId,
+                Source = EventTypeSource.Code,
                 Schemas = new Dictionary<uint, string>
                 {
                     { _firstGeneration, SchemaFor(FirstGenerationProperty) },

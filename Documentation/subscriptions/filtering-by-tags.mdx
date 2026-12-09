@@ -35,6 +35,24 @@ The tag named `audience` is the convention for "who is this event for". The buil
 
 How events get their `audience` tag is covered in [Audiences](../events/audiences.mdx) and [Tag enrichers](../events/event-tag-enrichers.mdx).
 
+### Automatic subscriptions
+
+The client subscribes to another event store by itself when an observer is declared for it (with `[EventStore]`, a configured source event store, or a projection that reads another store). Name the audiences the client receives under from that store in `ChronicleOptions.Audiences`, keyed by the store's name, and the automatic subscription forwards only what is addressed to one of them:
+
+```json
+{
+  "Cratis": {
+    "Chronicle": {
+      "Audiences": {
+        "StudioLobby": ["studio"]
+      }
+    }
+  }
+}
+```
+
+A store that is not named keeps an unfiltered subscription. Name every store that publishes for more than one receiver: all subscriptions from one source share one inbox, so a receiver that filters only some of them still gets what is addressed to others.
+
 ## Worked example: an operator addressing two lobbies
 
 The operator publishes invitations and notices to its outbox. Lobby A and lobby B each subscribe with their own audience.

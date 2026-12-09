@@ -3,7 +3,6 @@
 
 using System.Data;
 using System.Globalization;
-using Cratis.Chronicle.Storage.Sql.Connections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
@@ -24,7 +23,7 @@ public partial class SqlMembershipTable(IDatabase database, IOptions<ClusterOpti
     /// <inheritdoc/>
     public async Task InitializeMembershipTable(bool tryInitTableVersion)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await Scope();
         var context = scope.DbContext;
         RequireServerDatabase(context);
         if (tryInitTableVersion)
@@ -39,14 +38,14 @@ public partial class SqlMembershipTable(IDatabase database, IOptions<ClusterOpti
     /// <inheritdoc/>
     public async Task<MembershipTableData> ReadAll()
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await Scope();
         return await Read(scope.DbContext, null);
     }
 
     /// <inheritdoc/>
     public async Task<MembershipTableData> ReadRow(SiloAddress key)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await Scope();
         return await Read(scope.DbContext, key);
     }
 
@@ -59,7 +58,7 @@ public partial class SqlMembershipTable(IDatabase database, IOptions<ClusterOpti
     /// <inheritdoc/>
     public async Task UpdateIAmAlive(MembershipEntry entry)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await Scope();
         RequireServerDatabase(scope.DbContext);
         var row = entry.ToSql(_clusterId, 0);
         await Rows(scope.DbContext, row).ExecuteUpdateAsync(update => update.SetProperty(member => member.IAmAliveTime, row.IAmAliveTime));
@@ -68,7 +67,7 @@ public partial class SqlMembershipTable(IDatabase database, IOptions<ClusterOpti
     /// <inheritdoc/>
     public async Task CleanupDefunctSiloEntries(DateTimeOffset beforeDate)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await Scope();
         var context = scope.DbContext;
         RequireServerDatabase(context);
         var cutoff = beforeDate.UtcDateTime;
@@ -86,7 +85,7 @@ public partial class SqlMembershipTable(IDatabase database, IOptions<ClusterOpti
     /// <inheritdoc/>
     public async Task DeleteMembershipTableEntries(string clusterId)
     {
-        await using var scope = await database.Cluster();
+        await using var scope = await Scope();
         var context = scope.DbContext;
         RequireServerDatabase(context);
         await context.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
@@ -110,8 +109,11 @@ public partial class SqlMembershipTable(IDatabase database, IOptions<ClusterOpti
     {
         RequireServerDatabase(context);
 
+        // One attempt: Orleans retries membership reads itself (join for MaxJoinAttemptTime,
+        // periodic refresh with backoff); an inner retry would stall failure detection.
+        await context.Database.OpenConnectionAsync();
+
         // The version MUST precede the rows: a concurrent writer then invalidates this view's CAS.
-        await SqlConnectionOpenRetry.Open(context.Database);
         var version = await context.Set<MembershipVersion>().AsNoTracking().SingleOrDefaultAsync(row => row.ClusterId == _clusterId);
         if (version is null)
         {
@@ -129,4 +131,9 @@ public partial class SqlMembershipTable(IDatabase database, IOptions<ClusterOpti
         var members = rows.ConvertAll(row => Tuple.Create(row.ToOrleans(), row.ETag.ToString(CultureInfo.InvariantCulture)));
         return new MembershipTableData(members, new TableVersion(version.Version, version.Version.ToString(CultureInfo.InvariantCulture)));
     }
+
+    // Scope ownership transfers to the caller, which disposes it.
+#pragma warning disable CA2000
+    Task<DbContextScope<ClusterDbContext>> Scope() => database is Database sql ? sql.ClusterForMembership() : database.Cluster();
+#pragma warning restore CA2000
 }

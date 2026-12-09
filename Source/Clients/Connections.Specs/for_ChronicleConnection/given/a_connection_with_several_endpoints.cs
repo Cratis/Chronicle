@@ -7,6 +7,7 @@ using Cratis.Chronicle.Contracts.Clients;
 using Cratis.Tasks;
 using Grpc.Core;
 using Microsoft.Extensions.Logging.Abstractions;
+using ProtoBuf.Grpc;
 
 namespace Cratis.Chronicle.Connections.for_ChronicleConnection.given;
 
@@ -41,6 +42,8 @@ public class a_connection_with_several_endpoints : Specification
     protected int _disconnectedCalls;
     protected int _keepAlivesAnswered;
     protected Action _onChannelCreated = static () => { };
+    protected Func<CallContext, Task> _keepAliveAnswer = static _ => Task.CompletedTask;
+    readonly Channel<Task> _scheduledKeepAliveAnswers = Channel.CreateUnbounded<Task>();
     readonly Channel<TaskCompletionSource> _watchdogDelays = Channel.CreateUnbounded<TaskCompletionSource>();
     readonly object _changeGate = new();
     readonly object _handlersGate = new();
@@ -50,10 +53,18 @@ public class a_connection_with_several_endpoints : Specification
     protected virtual ChronicleConnectionString ConnectionString => ChronicleConnectionString.Default;
     protected virtual IReadOnlyList<ChronicleServerAddress> Servers => [_a, _b];
     protected virtual bool WatchdogTicksQuickly => false;
+    protected virtual bool RotateIdOnDisconnect => false;
     protected virtual bool SkipCompatibilityCheck => true;
     protected virtual bool SkipKeepAlive => false;
     protected virtual ITokenProvider? TokenProvider => null;
     protected virtual TimeSpan ConnectedHandlersTimeout => TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Gets the answer timeout. Leave it disabled unless testing answer expiry so it does not add timers to the handshake clock.
+    /// </summary>
+    protected virtual TimeSpan KeepAliveAnswerTimeout => Timeout.InfiniteTimeSpan;
+
+    protected bool HasPendingKeepAliveAnswer => _scheduledKeepAliveAnswers.Reader.TryPeek(out _);
 
     void Establish()
     {
@@ -92,6 +103,10 @@ public class a_connection_with_several_endpoints : Specification
         {
             _isConnected = false;
             _disconnectedCalls++;
+            if (RotateIdOnDisconnect)
+            {
+                _lifecycle.ConnectionId.Returns(ConnectionId.New());
+            }
             SignalChange();
             return Task.CompletedTask;
         });
@@ -162,6 +177,13 @@ public class a_connection_with_several_endpoints : Specification
             timeProvider: _time)
         {
             ConnectedHandlersTimeout = ConnectedHandlersTimeout,
+            KeepAliveAnswerTimeout = KeepAliveAnswerTimeout,
+            RunKeepAliveAnswer = answer =>
+            {
+                var work = Task.Run(answer);
+                _scheduledKeepAliveAnswers.Writer.TryWrite(work);
+                return work;
+            },
             HttpHandlerWrapper = inner =>
             {
                 _onChannelCreated();
@@ -181,13 +203,14 @@ public class a_connection_with_several_endpoints : Specification
                     .Returns(_ => _compatibility.TryGetValue(address, out var check)
                         ? check()
                         : Task.FromResult(new CompatibilityResponse { IsCompatible = true }));
-                service.ConnectionKeepAlive(Arg.Any<ConnectionKeepAlive>())
-                    .Returns(_ =>
+                service.ConnectionKeepAlive(Arg.Any<ConnectionKeepAlive>(), Arg.Any<CallContext>())
+                    .Returns(call =>
                     {
                         Interlocked.Increment(ref _keepAlivesAnswered);
-                        return Task.CompletedTask;
+                        SignalChange();
+                        return _keepAliveAnswer(call.Arg<CallContext>());
                     });
-                service.Connect(Arg.Any<ConnectRequest>(), Arg.Any<ProtoBuf.Grpc.CallContext>())
+                service.Connect(Arg.Any<ConnectRequest>(), Arg.Any<CallContext>())
                     .Returns(_ =>
                     {
                         _connectsPerServer[address] = _connectsPerServer.GetValueOrDefault(address) + 1;
@@ -220,6 +243,13 @@ public class a_connection_with_several_endpoints : Specification
     /// </summary>
     /// <returns>The connect task.</returns>
     protected Task StartConnecting() => _connection.Connect();
+
+    /// <summary>
+    /// Gets the task for the next answer dispatched off the receive thread.
+    /// </summary>
+    /// <returns>The dispatched answer task.</returns>
+    protected Task<Task> NextKeepAliveAnswer() =>
+        _scheduledKeepAliveAnswers.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
 
     protected string TriedInOrder => string.Join(',', _servedBy.Select(address => address.Host));
 

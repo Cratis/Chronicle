@@ -18,7 +18,7 @@ public class and_the_watchdog_runs : given.a_live_observer_with_guarded_state
         await _observer.SetHandledStats(99);
     }
 
-    [Fact] async Task should_keep_the_new_state() => (await _guarded.Get(_observerId)).ShouldEqual(_before);
+    [Fact] async Task should_keep_the_new_state() => AssertUnchangedSnapshot(_before, await _guarded.Get(_observerId));
     [Fact] void should_refresh_the_cached_definition() => _definitionStorage.State.EventSequenceId.ShouldEqual((EventSequenceId)"another-sequence");
     [Fact] async Task should_remain_unsubscribed() => (await _observer.IsSubscribed()).ShouldBeFalse();
 }

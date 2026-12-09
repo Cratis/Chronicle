@@ -44,7 +44,7 @@ public class and_late_work_arrives_after_relinquishing : given.a_live_observer_w
         await _observer.SetHandledStats(999);
     }
 
-    [Fact] async Task should_keep_the_new_owners_state_unchanged() => (await _guarded.Get(_observerId)).ShouldEqual(_before);
+    [Fact] async Task should_keep_the_new_owners_state_unchanged() => AssertUnchangedSnapshot(_before, await _guarded.Get(_observerId));
     [Fact] void should_drop_pending_and_late_handled_counts() => _observerHandledCountsStorage.ReceivedCalls().ShouldBeEmpty();
     [Fact] void should_not_start_or_resume_jobs() => _jobsManager.ReceivedCalls().ShouldBeEmpty();
     [Fact] async Task should_not_persist_a_late_failure() => await _eventStoreNamespaceStorage.FailedPartitions.DidNotReceive().Save(Arg.Any<ObserverId>(), Arg.Any<FailedPartitions>());

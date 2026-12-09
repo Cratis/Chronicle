@@ -38,29 +38,58 @@ static class TokenRequests
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
-            return request.IsCompleted
-                ? await request.ConfigureAwait(false)
-                : await request.WaitAsync(timeout > TimeSpan.Zero ? timeout : TimeSpan.Zero, timeProvider, cancellationToken).ConfigureAwait(false);
+            return await Wait(request, timeout, timeProvider, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            if (request is { IsCompleted: false })
+            if (AbandonIfPending(request, cancellation))
             {
-                // Neither the request nor its cancellation callbacks are allowed to delay the caller any further.
-                Abandon(request, cancellation);
                 cancellation = null;
-            }
-            else
-            {
-                _ = request?.Exception;
             }
 
             cancellation?.Dispose();
         }
     }
 
-    static void Abandon(Task request, CancellationTokenSource cancellation)
+    /// <summary>
+    /// Bounds an already-started request and takes ownership of its cancellation source.
+    /// </summary>
+    /// <param name="request">The request to the provider.</param>
+    /// <param name="requestCancellation">The cancellation source given to the provider.</param>
+    /// <param name="timeout">The maximum wait.</param>
+    /// <param name="cancellationToken">Cancellation of the caller's wait.</param>
+    /// <returns>The token, if available.</returns>
+    internal static async Task<string?> WaitWithin(
+        Task<string?> request,
+        CancellationTokenSource requestCancellation,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
     {
+        try
+        {
+            return await Wait(request, timeout, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!AbandonIfPending(request, requestCancellation))
+            {
+                requestCancellation.Dispose();
+            }
+        }
+    }
+
+    static Task<string?> Wait(Task<string?> request, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken) =>
+        request.IsCompleted ? request : request.WaitAsync(timeout > TimeSpan.Zero ? timeout : TimeSpan.Zero, timeProvider, cancellationToken);
+
+    static bool AbandonIfPending(Task? request, CancellationTokenSource cancellation)
+    {
+        if (request is not { IsCompleted: false })
+        {
+            _ = request?.Exception;
+            return false;
+        }
+
+        // Neither the request nor its cancellation callbacks are allowed to delay the caller any further.
         _ = Task.WhenAll(request, cancellation.CancelAsync()).ContinueWith(
             completed =>
             {
@@ -71,5 +100,6 @@ static class TokenRequests
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+        return true;
     }
 }

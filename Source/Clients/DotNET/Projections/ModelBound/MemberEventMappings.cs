@@ -25,6 +25,7 @@ internal sealed class MemberEventMappings(Func<Type, EventType> getOrCreateEvent
         ApplyPropertyMappings(scope);
         ApplyConstantKeys(scope);
         ApplySetFromContext(scope);
+        ApplySetFromTemplate(scope);
         ApplySetFromEventSourceId(scope);
         ApplySetValue(scope);
         ApplyClearWith(scope);
@@ -109,6 +110,14 @@ internal sealed class MemberEventMappings(Func<Type, EventType> getOrCreateEvent
             var propertyToValidate = contextPropertyNameProperty?.GetValue(attr) as string ?? scope.Member.Name;
             var contextPath = PropertyValidator.ValidateContextPropertyPath<EventContext>(propertyToValidate);
             scope.From.AddContextPropertyMapping(getOrCreateEventType, namingPolicy, eventType, scope.PropertyName, contextPath, attr is ISetFromContextAttribute { SetOnce: true });
+        }
+    }
+
+    void ApplySetFromTemplate(MemberProcessingScope scope)
+    {
+        foreach (var (attribute, eventType) in scope.Member.Provider.GetAttributesOfGenericType<SetFromTemplateAttribute<object>>())
+        {
+            scope.From.AddTemplateMapping(getOrCreateEventType, namingPolicy, eventType, scope.PropertyName, (ISetFromTemplateAttribute)attribute);
         }
     }
 

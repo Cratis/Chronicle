@@ -53,7 +53,8 @@ public class ReactorDefinitionsStorage(
     /// <inheritdoc/>
     public async Task Rename(ReactorId currentId, ReactorId newId)
     {
-        using var session = await Collection.Database.Client.StartSessionAsync();
+        using var admission = Collection.Database.Admit();
+        using var session = await Collection.Database.GetNativeClient().StartSessionAsync();
 
         try
         {

@@ -10,12 +10,17 @@ namespace Cratis.Chronicle.Storage.MongoDB.for_ColdStartStorage.given;
 public class a_data_protection_key_collection : Specification
 {
     protected IMongoCollection<DataProtectionKey> _collection;
+    IMongoCollection<DataProtectionKey> _primary;
     protected DataProtectionKeyStorage _storage;
     protected DataProtectionKey _key = new("key-1", "friendly", "<xml/>", DateTimeOffset.UnixEpoch);
 
     void Establish()
     {
         _collection = Substitute.For<IMongoCollection<DataProtectionKey>>();
+        _primary = Substitute.For<IMongoCollection<DataProtectionKey>>();
+        _collection.WithReadPreference(ReadPreference.Primary).Returns(_primary);
+        _collection.FindAsync(Arg.Any<FilterDefinition<DataProtectionKey>>(), Arg.Any<FindOptions<DataProtectionKey, DataProtectionKey>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(duplicate_keys.CursorOf<DataProtectionKey>()));
         var database = Substitute.For<IDatabase>();
         database.GetCollection<DataProtectionKey>(WellKnownCollectionNames.DataProtectionKeys).Returns(_collection);
         _storage = new(database);
@@ -25,6 +30,6 @@ public class a_data_protection_key_collection : Specification
         _collection.InsertOneAsync(Arg.Any<DataProtectionKey>(), Arg.Any<InsertOneOptions>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(exception));
 
     protected void WinnerIs(params DataProtectionKey[] winners) =>
-        _collection.FindAsync(Arg.Any<FilterDefinition<DataProtectionKey>>(), Arg.Any<FindOptions<DataProtectionKey, DataProtectionKey>>(), Arg.Any<CancellationToken>())
+        _primary.FindAsync(Arg.Any<FilterDefinition<DataProtectionKey>>(), Arg.Any<FindOptions<DataProtectionKey, DataProtectionKey>>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(duplicate_keys.CursorOf(winners)));
 }

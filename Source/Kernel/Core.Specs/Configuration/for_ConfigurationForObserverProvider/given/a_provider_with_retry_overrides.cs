@@ -43,6 +43,7 @@ public class a_provider_with_retry_overrides : Specification
             ReplayOnDefinitionChange = true,
             WatchdogInterval = 31,
             StallWindow = TimeSpan.FromMinutes(7),
+            StuckBehindAfter = TimeSpan.FromMinutes(11),
             IdleDeactivationAfter = 1801,
             DurableSubscriptions = DurableSubscriptionMode.Off,
             DormantAfter = 601,

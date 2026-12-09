@@ -383,6 +383,21 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
     }
 
     /// <summary>
+    /// Resolves the definition used by the scenario fold, once per scenario.
+    /// </summary>
+    /// <returns>The scenario's projection definition, if one exists.</returns>
+    internal Contracts.Projections.ProjectionDefinition? ProjectionDefinition()
+    {
+        if (!_projectionDefinitionResolved)
+        {
+            _projectionDefinition = FindProjectionDefinition(typeof(TReadModel));
+            _projectionDefinitionResolved = true;
+        }
+
+        return _projectionDefinition;
+    }
+
+    /// <summary>
     /// Collects events together with their source and stream route.
     /// </summary>
     /// <param name="eventSourceId">The event source identifier.</param>
@@ -446,17 +461,6 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
             isReduced ? null : ProjectionDefinition(),
             _jsonSchemaGenerator.GenerateForReadModel(typeof(TReadModel)),
             isReduced ? ReducerReadModelProcessor.AppliesCompliance : ProjectionReadModelProcessor.AppliesCompliance);
-    }
-
-    Contracts.Projections.ProjectionDefinition? ProjectionDefinition()
-    {
-        if (!_projectionDefinitionResolved)
-        {
-            _projectionDefinition = FindProjectionDefinition(typeof(TReadModel));
-            _projectionDefinitionResolved = true;
-        }
-
-        return _projectionDefinition;
     }
 
     void RemoveSyntheticInputSequence()
@@ -535,29 +539,24 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
 
     Contracts.Projections.ProjectionDefinition? FindProjectionDefinition(Type readModelType)
     {
-        var explicitProjection = EventStore().ExplicitSnapshot.Projections.FirstOrDefault(_ => _.ReadModelType == readModelType);
+        var store = EventStore();
+        var explicitProjection = store.ExplicitSnapshot.Projections.FirstOrDefault(_ => _.ReadModelType == readModelType);
         if (explicitProjection is not null)
         {
             return ((Projections.Projections)EventStore().Projections).Definitions
                 .FirstOrDefault(_ => _.Identifier == explicitProjection.Id.Value);
         }
 
-        // Try fluent IProjectionFor<TReadModel> projection
-        var projectionType = ClientArtifactsProvider.Projections.FirstOrDefault(t =>
-            t.GetInterfaces().Any(i =>
-                i.IsGenericType &&
-                i.GetGenericTypeDefinition() == typeof(IProjectionFor<>) &&
-                i.GetGenericArguments()[0] == readModelType));
-
-        if (projectionType is not null)
+        if (FindFluentProjection(store, readModelType) is { } projectionType)
         {
+            // Define may depend on scenario state even when activation only needs a parameterless constructor.
             return BuildFluentProjectionDefinition(projectionType, readModelType);
         }
 
         // Try model-bound projection directly on TReadModel
         if (readModelType.HasModelBoundProjectionAttributes())
         {
-            return BuildModelBoundDefinition(readModelType);
+            return GetModelBoundDefinition(readModelType);
         }
 
         // Try model-bound projection for a type in clientArtifacts that matches
@@ -566,11 +565,23 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
 
         if (modelBoundType is not null)
         {
-            return BuildModelBoundDefinition(modelBoundType);
+            return GetModelBoundDefinition(modelBoundType);
         }
 
         return null;
+
+        Contracts.Projections.ProjectionDefinition GetModelBoundDefinition(Type modelType) => store.Metadata is { } modelBoundCatalog
+            ? modelBoundCatalog.GetScenarioModelBoundProjection(modelType, () => BuildModelBoundDefinition(modelType))
+            : BuildModelBoundDefinition(modelType);
     }
+
+    Type? FindFluentProjection(EventStoreForTesting store, Type readModelType) =>
+        ReferenceEquals(ClientArtifactsProvider, store.ClientArtifactsProvider) && store.Metadata is { } catalog
+            ? catalog.GetFluentProjections(ClientArtifactsProvider).FirstOrDefault(artifact => artifact.ReadModelType == readModelType)?.ProjectionType
+            : ClientArtifactsProvider.Projections.FirstOrDefault(t => t.GetInterfaces().Any(i =>
+                i.IsGenericType &&
+                i.GetGenericTypeDefinition() == typeof(IProjectionFor<>) &&
+                i.GetGenericArguments()[0] == readModelType));
 
     /// <summary>
     /// Builds a model-bound <see cref="Contracts.Projections.ProjectionDefinition"/>, routing a
@@ -611,7 +622,7 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
         return builder.BuildVariant(modelType, siblingVariantTypes, globalHandlerTypes);
     }
 
-    Contracts.Projections.ProjectionDefinition? BuildFluentProjectionDefinition(Type projectionType, Type readModelType)
+    Contracts.Projections.ProjectionDefinition BuildFluentProjectionDefinition(Type projectionType, Type readModelType)
     {
         var variantDeclarations = new Dictionary<Type, FluentVariantDeclaration>();
         var definition = CreateFluentDefinition(projectionType, readModelType, variantDeclarations);

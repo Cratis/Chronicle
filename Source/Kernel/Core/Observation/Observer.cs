@@ -327,12 +327,22 @@ public partial class Observer(
     /// <inheritdoc/>
     public async Task ResetForDevelopment()
     {
+        if (ServiceProvider.GetService<ObserverDevelopmentResetPermission>() != ObserverDevelopmentResetPermission.Granted)
+        {
+            throw new DevelopmentToolsNotAvailable();
+        }
+
         if (_removed)
         {
             return;
         }
 
-        await Unsubscribe();
+        // A fixture can wipe storage before this activation is drained. Disconnect live delivery,
+        // but do not publish its discarded snapshot (or recreate a deleted observer).
+        using (new WriteSuspension(this))
+        {
+            await Unsubscribe();
+        }
 
         // DeactivateOnIdle only schedules deactivation. Seal first so late callbacks and OnDeactivateAsync cannot
         // re-persist the old cursor after the resetter wipes storage. This uses the same seal as observer removal,
@@ -825,6 +835,7 @@ public partial class Observer(
             {
                 TrackQuarantineAlertFor(observerState);
                 State = State with { RunningState = observerState.RunningState };
+                RecordCursorQuarantineReason();
                 ApplyRunningState(observerState.RunningState);
             }
         }
@@ -919,7 +930,7 @@ public partial class Observer(
         try
         {
             WithdrawLagGauge();
-            if (_removed || !_observerExists)
+            if (_removed || !HasWritableSnapshot)
             {
                 await base.OnDeactivateAsync(reason, cancellationToken);
                 return;
@@ -932,7 +943,7 @@ public partial class Observer(
 
             await DrainWebhookProbe();
             await FlushDebouncedProgressState();
-            if (!_observerExists)
+            if (!HasWritableSnapshot)
             {
                 await base.OnDeactivateAsync(reason, cancellationToken);
                 return;
@@ -960,7 +971,7 @@ public partial class Observer(
         }
     }
 
-    bool CannotWriteState() => _disposed || _stateWritingSuspended || !_observerExists || !KeyOwnsDefinition;
+    bool CannotWriteState() => _disposed || _stateWritingSuspended || !HasWritableSnapshot || !KeyOwnsDefinition;
 
     bool CannotRecoverFromReminder() => IsRetired || _removed || IsQuarantined || !_subscription.IsSubscribed;
 
@@ -1170,6 +1181,7 @@ public partial class Observer(
         _subscription = ObserverSubscription.Unsubscribed;
         InvalidateLagGauge();
         ForgetDurableSubscription();
+        AbandonStaleRecord();
         ForgetSupersededRegistrations();
     }
 

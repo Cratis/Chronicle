@@ -9,6 +9,7 @@ using Cratis.Chronicle.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Server.for_ClusterTransportSecurity.given;
 
@@ -51,7 +52,7 @@ public class two_silos : Specification
             .UseOrleans(silo =>
             {
                 silo.UseLocalhostClustering(siloPort, gatewayPort, new IPEndPoint(IPAddress.Loopback, _primaryPort));
-                silo.UseTls(options => ClusterTransportSecurity.Apply(options, tls, reloading));
+                silo.UseTls(options => ClusterTransportSecurity.Apply(options, tls, reloading, NullLogger<Kernel>.Instance));
             })
             .Build();
     }

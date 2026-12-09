@@ -29,30 +29,30 @@ public partial class Observer
     /// </summary>
     /// <param name="force">True to write regardless of when the time was last written, which a subscription and the last
     /// client leaving do; false to write at most once per refresh interval, which the watchdog does.</param>
-    /// <returns>Awaitable task.</returns>
+    /// <returns>True when the time was recorded or there was nothing to record; false when the write failed or was not applied.</returns>
     /// <remarks>
     /// Only client reactors and reducers are ever candidates for removal. The time is recorded whether or not the removal is
     /// turned on, so that turning it on later does not start every clock from zero.
     /// A failure to write is logged and never fails the subscription: the worst outcome is a stale time, which the removal
     /// sweep's own guard (a subscribed observer is never removed) covers.
     /// </remarks>
-    async Task RecordSeenByClient(bool force)
+    async Task<bool> RecordSeenByClient(bool force)
     {
         if (_removed || !_observerExists)
         {
-            return;
+            return true;
         }
 
         var definition = observerDefinition.State;
         if (definition.Owner != ObserverOwner.Client || definition.Type is not (ObserverType.Reactor or ObserverType.Reducer))
         {
-            return;
+            return true;
         }
 
         var now = _clock.GetUtcNow();
         if (!force && _lastSeenRecordedAt != default && now - _lastSeenRecordedAt < LastSeenRefreshInterval)
         {
-            return;
+            return true;
         }
 
         try
@@ -60,11 +60,14 @@ public partial class Observer
             if (await ObserverStateStorage.SaveLastSeenAt(_observerId, now, _observerKey.EventSequenceId))
             {
                 _lastSeenRecordedAt = now;
+                return true;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.FailedToRecordLastSeen(ex);
         }
+
+        return false;
     }
 }

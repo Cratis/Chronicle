@@ -17,6 +17,11 @@ namespace Cratis.Chronicle.Occurrences;
 /// <param name="clock">The optional kernel clock.</param>
 public class OccurrenceQueue(IStorage storage, IOptions<ChronicleOptions> options, TimeProvider? clock = null) : Grain, IOccurrenceQueue, IRemindable
 {
+    /// <summary>
+    /// The number of snapshots on the default first page.
+    /// </summary>
+    public const int DefaultPageSize = 100;
+
     const string WakeReminder = "occurrence-wake";
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     IOccurrencesStorage _occurrences = null!;
@@ -78,7 +83,11 @@ public class OccurrenceQueue(IStorage storage, IOptions<ChronicleOptions> option
     }
 
     /// <inheritdoc/>
-    public async Task<string> GetAll() => JsonSerializer.Serialize(await _occurrences.GetForTrigger(_trigger));
+    public Task<string> GetAll() => GetPage(null, DefaultPageSize);
+
+    /// <inheritdoc/>
+    public async Task<string> GetPage(string? after, int pageSize) =>
+        JsonSerializer.Serialize(await _occurrences.GetPageForTrigger(_trigger, after is null ? null : new(after), Math.Clamp(pageSize, 1, 1000)));
 
     /// <inheritdoc/>
     public async Task Wake()

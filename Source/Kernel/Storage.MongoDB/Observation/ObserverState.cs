@@ -28,6 +28,13 @@ public class ObserverState
     public EventSequenceId? Owner { get; set; }
 
     /// <summary>
+    /// Gets or sets the opaque revision of this snapshot, absent on legacy records.
+    /// </summary>
+    [BsonIgnoreIfNull]
+    [BsonGuidRepresentation(global::MongoDB.Bson.GuidRepresentation.Standard)]
+    public Guid? Revision { get; set; }
+
+    /// <summary>
     /// Gets or sets the shadow partition claims, absent on legacy state.
     /// </summary>
     [BsonIgnoreIfNull]
@@ -84,6 +91,16 @@ public class ObserverState
     /// Gets or sets the current quarantine episode identity.
     /// </summary>
     public Guid? QuarantineEpisodeId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the recorded reason for the observer's quarantine.
+    /// </summary>
+    public ObserverQuarantineReason QuarantineReason { get; set; }
+
+    /// <summary>
+    /// Gets or sets the quarantine episode for which the reason was recorded.
+    /// </summary>
+    public Guid? QuarantineReasonEpisodeId { get; set; }
 
     /// <summary>Gets or sets the optional durable webhook probe control.</summary>
     [BsonIgnoreIfNull]

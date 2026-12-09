@@ -93,6 +93,8 @@ public partial class EventStore : IEventStore
     StorePreparationGate? _preparation;
     volatile RegistrationOutcome _registration = RegistrationOutcome.NotRun;
     long _identityDriftEpoch;
+    RegistrationProgress? _registrationProgress;
+    SemaphoreSlim? _registrationFanOut;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EventStore"/> class.
@@ -184,6 +186,7 @@ public partial class EventStore : IEventStore
     /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
     /// <param name="registrationMode">Registration mode captured for the lifetime of this handle.</param>
     /// <param name="startupTracker">Startup observation for the client cache entry, when owned by a client.</param>
+    /// <param name="clientLifetime">The lifetime of the client that created this store.</param>
     internal EventStore(
         EventStoreName eventStoreName,
         EventStoreNamespaceName @namespace,
@@ -205,9 +208,11 @@ public partial class EventStore : IEventStore
         IOptions<ChronicleOptions> options,
         ILoggerFactory loggerFactory,
         RegistrationMode registrationMode,
-        EventStoreStartupTracker? startupTracker = null)
+        EventStoreStartupTracker? startupTracker = null,
+        CancellationToken clientLifetime = default)
     {
         StartupTracker = startupTracker;
+        ClientLifetime = clientLifetime;
         _telemetry = options.Value.Telemetry;
         _logger = loggerFactory.CreateLogger<EventStore>();
         _registrationRetry = options.Value.RegistrationRetry;
@@ -324,6 +329,7 @@ public partial class EventStore : IEventStore
             GenerationDelivery = options.Value.EventGenerationDelivery,
             Deliveries = Deliveries,
             StartPacer = startPacer,
+            ClientLifetime = clientLifetime,
             MaxConcurrentPartitions = options.Value.Reactors.MaxConcurrentPartitions
         };
         Reactors = reactors;
@@ -351,6 +357,7 @@ public partial class EventStore : IEventStore
             GenerationDelivery = options.Value.EventGenerationDelivery,
             Deliveries = Deliveries,
             StartPacer = startPacer,
+            ClientLifetime = clientLifetime,
             MaxConcurrentPartitions = options.Value.Reducers.MaxConcurrentPartitions
         };
 
@@ -562,6 +569,9 @@ public partial class EventStore : IEventStore
     /// <summary>Gets the startup tracker when this store is owned by a client cache entry.</summary>
     internal EventStoreStartupTracker? StartupTracker { get; }
 
+    /// <summary>Gets the lifetime of the client that created this store.</summary>
+    internal CancellationToken ClientLifetime { get; }
+
     /// <summary>Gets the JSON serializer options used for decision reads.</summary>
     internal JsonSerializerOptions DecisionReadJsonOptions { get; }
 
@@ -646,6 +656,7 @@ public partial class EventStore : IEventStore
     async Task RegisterAllCore()
     {
         _logger.RegisterAllArtifacts();
+        var rejoins = 0;
         while (true)
         {
             var (epoch, startupEpoch) = BeginRegistrationPass();
@@ -684,7 +695,9 @@ public partial class EventStore : IEventStore
 
             if (!PublishRegistration(epoch, startupEpoch, drift, runFailure))
             {
-                // A reconnect joined this flight. Its kernel needs a complete registration of its own.
+                // A reconnect joined this flight. Its kernel needs a complete registration of its own, but not at
+                // once: every client of a kernel that just came back would otherwise register in the same instant.
+                await WaitBeforeRegisteringAgain(++rejoins);
                 continue;
             }
 
@@ -796,7 +809,7 @@ public partial class EventStore : IEventStore
         }
 
         // Detaching the store cancels this source, so an abandoned store does not stay reachable through the loop.
-        var cancellation = new CancellationTokenSource();
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ClientLifetime);
         lock (BackgroundRegistrationRetrySync)
         {
             _backgroundRegistrationRetryCancellation = cancellation;
@@ -899,7 +912,7 @@ public partial class EventStore : IEventStore
     }
 
     /// <summary>
-    /// Register every artifact, retrying the whole registration when the kernel does not accept it.
+    /// Register every artifact, retrying the stages the kernel did not accept.
     /// </summary>
     /// <param name="registerEventTypes">The effect operation for the prepared event payload.</param>
     /// <param name="registerReadModels">The effect operation for the prepared read-model payload.</param>
@@ -909,9 +922,9 @@ public partial class EventStore : IEventStore
     /// Registration runs on the way up, so its failure is the host's failure. A kernel that is busy - catching up a
     /// newly added read model over a large event log - answers late rather than wrongly, and a host that dies on that
     /// answer restarts and re-registers, adding load to the queue it was waiting on. Waiting it out here breaks that
-    /// loop. Every step is idempotent, so a retry re-runs the whole registration rather than trying to resume a
-    /// partial one, and the outcome is only published once the attempts are spent - a waiter never sees the failure
-    /// of an attempt that a later one went on to succeed at.
+    /// loop. A retry sends only the stages the kernel has not accepted on this connection, so a kernel that is
+    /// struggling is not sent again what it already has, and the outcome is only published once the attempts are
+    /// spent - a waiter never sees the failure of an attempt that a later one went on to succeed at.
     /// </remarks>
     async Task RegisterAllArtifactsWithRetries(Func<Task> registerEventTypes, Func<Task> registerReadModels, long startupEpoch)
     {
@@ -944,12 +957,22 @@ public partial class EventStore : IEventStore
             return;
         }
 
+        var pass = new RegistrationPass(GetRegistrationProgress(), attempt);
+        await RegisterPendingStages(registerEventTypes, registerReadModels, pass);
+        _registrationProgress = null;
+    }
+
+    async Task RegisterPendingStages(Func<Task> registerEventTypes, Func<Task> registerReadModels, RegistrationPass pass)
+    {
         // Ensure the event store exists before registering artifacts.
-        await _servicesAccessor.Services.EventStores.EnsureEventStore(new EnsureEventStoreRequest { Name = Name.Value }).EnsureSuccess();
+        await pass.Progress.Run(
+            RegistrationStage.EventStore,
+            () => _servicesAccessor.Services.EventStores.EnsureEventStore(new EnsureEventStoreRequest { Name = Name.Value }).EnsureSuccess(),
+            RegistrationFanOut);
 
         if (_registrationMode == RegistrationMode.EventTypesOnly)
         {
-            await CompleteStartupArtifact(registerEventTypes(), attempt, RegistrationArtifactKind.EventType);
+            await RegisterStage(pass, RegistrationStage.EventTypes, RegistrationArtifactKind.EventType, registerEventTypes);
             return;
         }
 
@@ -958,28 +981,49 @@ public partial class EventStore : IEventStore
 
         // Read-model registration must not start until the event types it depends on are accepted.
         await Task.WhenAll(
-            CompleteStartupArtifact(registerEventTypes(), attempt, RegistrationArtifactKind.EventType),
-            CompleteStartupArtifact(EventSources.Register(), attempt, RegistrationArtifactKind.EventSource));
-        await CompleteStartupArtifact(registerReadModels(), attempt, RegistrationArtifactKind.ReadModel);
+            RegisterStage(pass, RegistrationStage.EventTypes, RegistrationArtifactKind.EventType, registerEventTypes),
+            RegisterStage(pass, RegistrationStage.EventSources, RegistrationArtifactKind.EventSource, EventSources.Register));
+        await RegisterStage(pass, RegistrationStage.ReadModels, RegistrationArtifactKind.ReadModel, registerReadModels);
 
         // Register all observers before seeding to prevent race conditions where
         // seeded events arrive at the kernel before observers are registered
         await Task.WhenAll(
-            CompleteStartupArtifact(Constraints.Register(), attempt, RegistrationArtifactKind.Constraint),
-            RegisterClientHostedObservers(hostsClientObservers, attempt),
-            CompleteStartupArtifact(Projections.Register(), attempt, RegistrationArtifactKind.Projection));
+            RegisterStage(pass, RegistrationStage.Constraints, RegistrationArtifactKind.Constraint, Constraints.Register),
+            RegisterClientHostedObservers(hostsClientObservers, pass),
+            RegisterStage(pass, RegistrationStage.Projections, RegistrationArtifactKind.Projection, Projections.Register));
 
-        await RegisterExternalSubscriptions(hostsClientObservers, attempt);
+        await RegisterStage(pass, RegistrationStage.ExternalSubscriptions, RegistrationArtifactKind.ExternalSubscription, () => RegisterExternalSubscriptions(hostsClientObservers));
 
         // Seed events only after all observers are registered
-        if (Seeding is EventSeeding nativeSeeding)
+        await RegisterStage(
+            pass,
+            RegistrationStage.Seeding,
+            RegistrationArtifactKind.SeedData,
+            () => Seeding is EventSeeding nativeSeeding ? nativeSeeding.RegisterDiscovered() : Seeding.Register());
+    }
+
+    /// <summary>
+    /// Send one stage of the registration, unless the kernel already accepted it on this connection.
+    /// </summary>
+    /// <param name="pass">The <see cref="RegistrationPass"/> the stage is sent in.</param>
+    /// <param name="stage">The <see cref="RegistrationStage"/> to send.</param>
+    /// <param name="kind">The <see cref="RegistrationArtifactKind"/> the stage reports its startup progress as.</param>
+    /// <param name="register">Sends the stage.</param>
+    /// <returns>Awaitable task.</returns>
+    Task RegisterStage(RegistrationPass pass, RegistrationStage stage, RegistrationArtifactKind kind, Func<Task> register) =>
+        CompleteStartupArtifact(pass.Progress.Run(stage, register, RegistrationFanOut), pass.Attempt, kind);
+
+    RegistrationProgress GetRegistrationProgress()
+    {
+        // Registration holds the preparation lease. A replacement kernel or a new local revision needs every stage.
+        var connection = Connection.Lifecycle.ConnectionId;
+        var revision = Preparation.RegisteringRevision;
+        if (_registrationProgress?.IsFor(connection, revision) != true)
         {
-            await CompleteStartupArtifact(nativeSeeding.RegisterDiscovered(), attempt, RegistrationArtifactKind.SeedData);
+            _registrationProgress = new(connection, revision);
         }
-        else
-        {
-            await CompleteStartupArtifact(Seeding.Register(), attempt, RegistrationArtifactKind.SeedData);
-        }
+
+        return _registrationProgress;
     }
 
     void LogSkippedClientObservers(bool hostsClientObservers)
@@ -996,7 +1040,7 @@ public partial class EventStore : IEventStore
         }
     }
 
-    Task RegisterClientHostedObservers(bool hostsClientObservers, (long Epoch, long? Id) attempt)
+    Task RegisterClientHostedObservers(bool hostsClientObservers, RegistrationPass pass)
     {
         if (!hostsClientObservers)
         {
@@ -1004,22 +1048,22 @@ public partial class EventStore : IEventStore
         }
 
         return Task.WhenAll(
-            CompleteStartupArtifact(Reactors.Register(), attempt, RegistrationArtifactKind.Reactor),
-            CompleteStartupArtifact(Reducers.Register(), attempt, RegistrationArtifactKind.Reducer),
-            CompleteStartupArtifact(Occurrences is Occurrences.Occurrences occurrences ? occurrences.Register() : Task.CompletedTask, attempt, RegistrationArtifactKind.Occurrence));
+            RegisterStage(pass, RegistrationStage.Reactors, RegistrationArtifactKind.Reactor, Reactors.Register),
+            RegisterStage(pass, RegistrationStage.Reducers, RegistrationArtifactKind.Reducer, Reducers.Register),
+            RegisterStage(pass, RegistrationStage.Occurrences, RegistrationArtifactKind.Occurrence, () => Occurrences is Occurrences.Occurrences occurrences ? occurrences.Register() : Task.CompletedTask));
     }
 
-    async Task RegisterExternalSubscriptions(bool hostsClientObservers, (long Epoch, long? Id) attempt)
+    async Task RegisterExternalSubscriptions(bool hostsClientObservers)
     {
         // Auto-subscribe to any external event stores referenced by observers. Server-hosted projections need their
         // subscriptions even when this client hosts no observers of its own.
         if (!hostsClientObservers)
         {
-            await CompleteStartupArtifact(RegisterProjectionExternalEventStoreSubscriptionsAsync(), attempt, RegistrationArtifactKind.ExternalSubscription);
+            await RegisterProjectionExternalEventStoreSubscriptionsAsync();
             return;
         }
 
-        await CompleteStartupArtifact(RegisterExternalEventStoreSubscriptionsAsync(), attempt, RegistrationArtifactKind.ExternalSubscription);
+        await RegisterExternalEventStoreSubscriptionsAsync();
 
         // Start watching read models for any registered read model reactors
         ReadModelReactors.Start();
@@ -1041,9 +1085,10 @@ public partial class EventStore : IEventStore
 
         MergeProjectionSubscriptions(allByStore);
 
-        // Register a subscription for each external event store
+        // Register a subscription for each external event store, filtered on the audience the client receives under from it
         foreach (var kvp in allByStore)
         {
+            var audiences = AudiencesFor(kvp.Key);
             await Subscriptions.Subscribe(
                 new EventStoreSubscriptionId(kvp.Key),
                 kvp.Key,
@@ -1053,9 +1098,19 @@ public partial class EventStore : IEventStore
                     {
                         builder.WithEventType(id);
                     }
+
+                    foreach (var audience in audiences)
+                    {
+                        builder.ForAudience(audience);
+                    }
                 });
         }
     }
+
+    string[] AudiencesFor(string store) =>
+        _chronicleOptions?.Audiences is { } audiences && audiences.TryGetValue(store, out var configured) && configured is not null
+            ? [.. configured.Where(audience => !string.IsNullOrWhiteSpace(audience)).Select(audience => audience.Trim()).Distinct(StringComparer.Ordinal)]
+            : [];
 
     void MergeProjectionSubscriptions(Dictionary<string, HashSet<EventTypeId>> allByStore)
     {

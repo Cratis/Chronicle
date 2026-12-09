@@ -184,6 +184,7 @@ public partial class Observer
                 if (receipt.QuarantineEpisodeId is { } adopted && snapshot.IsQuarantined && _quarantineEpisodeId is null)
                 {
                     _quarantineEpisodeId = adopted;
+                    RecordCursorQuarantineReason();
                     ChangeAlertState();
                     await WriteStateAsync();
                     return false;

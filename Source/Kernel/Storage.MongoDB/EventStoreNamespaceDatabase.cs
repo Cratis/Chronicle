@@ -16,7 +16,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// <summary>
 /// Represents an implementation of <see cref="IEventStoreNamespaceDatabase"/>.
 /// </summary>
-public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
+public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDisposable
 {
     /// <summary>
     /// Indexes dropped as part of the index prune: the "eventSourceId" text index (no $text query exists; equality
@@ -73,8 +73,13 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
     };
 
     readonly IMongoDatabase _database;
+    readonly IMongoDBStorageConnections? _connections;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "The client wrapper shares the database release state and does not own the client.")]
+    readonly IMongoClient _client;
+    readonly MongoDatabaseRelease? _standaloneClientRelease;
     readonly string _requestedDatabaseName;
     readonly ConcurrentDictionary<EventSequenceId, bool> _indexedEventSequences = [];
+    int _disposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EventStoreNamespaceDatabase"/> class.
@@ -97,8 +102,17 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
         _requestedDatabaseName = databaseName;
         if (connections is not null)
         {
+            _connections = connections;
             _database = connections.GetDatabase(StorageConnectionKind.Namespace, databaseName, eventStore.Value, @namespace.Value);
-            Client = _database.Client;
+            if (_database is ReleasableMongoDatabase)
+            {
+                _client = _database.Client;
+            }
+            else
+            {
+                _standaloneClientRelease = new(databaseName);
+                _client = new ReleasableMongoClient(_database.Client, _standaloneClientRelease);
+            }
             return;
         }
 
@@ -110,15 +124,28 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
 
         // TODO: Performance optimization - separate reads from writes in a clustered setup. Read from secondary.
         // settings.ReadPreference = ReadPreference.SecondaryPreferred;
-        Client = clientManager.GetClientFor(settings);
-        _database = Client.GetDatabaseByExistingCasing(databaseName);
+        var client = clientManager.GetClientFor(settings);
+        _database = client.GetDatabaseByExistingCasing(databaseName);
+        _standaloneClientRelease = new(databaseName);
+        _client = new ReleasableMongoClient(client, _standaloneClientRelease);
     }
 
     /// <inheritdoc/>
-    public IMongoClient Client { get; }
+    public IMongoClient Client
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _client;
+        }
+    }
 
     /// <inheritdoc/>
-    public IMongoCollection<T> GetCollection<T>(string? name = null) => name == null ? _database.GetCollection<T>() : _database.GetCollection<T>(name);
+    public IMongoCollection<T> GetCollection<T>(string? name = null)
+    {
+        ThrowIfDisposed();
+        return name == null ? _database.GetCollection<T>() : _database.GetCollection<T>(name);
+    }
 
     /// <inheritdoc/>
     public IMongoCollection<Event> GetEventSequenceCollectionFor(EventSequenceId eventSequenceId) => GetEventSequenceCollection<Event>(eventSequenceId);
@@ -132,6 +159,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
     /// <inheritdoc/>
     public async Task EnsureIndexesForEventSequence(EventSequenceId eventSequenceId)
     {
+        ThrowIfDisposed();
         if (_indexedEventSequences.ContainsKey(eventSequenceId))
         {
             return;
@@ -157,6 +185,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
     /// <inheritdoc/>
     public async Task Drop()
     {
+        ThrowIfDisposed();
         _indexedEventSequences.Clear();
         var databaseName = _database.DatabaseNamespace.DatabaseName;
 
@@ -168,12 +197,20 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
             return;
         }
 
+        if (_connections is not null && _database is ReleasableMongoDatabase)
+        {
+            // Closes admission and waits for operations already admitted before dropping.
+            await _connections.Remove(_database).ConfigureAwait(false);
+            return;
+        }
+
         await Client.DropDatabaseAsync(databaseName).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public async Task<bool> HasEvents()
     {
+        ThrowIfDisposed();
         using var names = await _database.ListCollectionNamesAsync().ConfigureAwait(false);
         while (await names.MoveNextAsync().ConfigureAwait(false))
         {
@@ -196,6 +233,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
     /// <inheritdoc/>
     public async Task<bool> HasAnyCollections()
     {
+        ThrowIfDisposed();
         using var cursor = await _database.ListCollectionNamesAsync().ConfigureAwait(false);
         var names = await cursor.ToListAsync().ConfigureAwait(false);
         return names.Count > 0;
@@ -206,6 +244,18 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
     {
         using var databases = await Client.ListDatabaseNamesAsync().ConfigureAwait(false);
         return (await databases.ToListAsync().ConfigureAwait(false)).Contains(_requestedDatabaseName, StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            _standaloneClientRelease?.Release();
+            _standaloneClientRelease?.Dispose();
+            _connections?.Release(_database);
+            GC.SuppressFinalize(this);
+        }
     }
 
     /// <summary>
@@ -310,7 +360,10 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase
     IMongoCollection<T> GetEventSequenceCollection<T>(EventSequenceId eventSequenceId)
     {
         var collection = eventSequenceId.Value;
+        ThrowIfDisposed();
         MongoDBCollectionClassification.Register(_database, collection, MongoDBCollectionClassification.EventSequence);
         return _database.GetCollection<T>(collection);
     }
+
+    void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 }

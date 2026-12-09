@@ -134,8 +134,8 @@ public sealed class GrainActivationFixture(GrainActivationMode mode, bool sequen
             NextEventSequenceNumber = SeededEvents,
             RunningState = KernelObserverRunningState.Disconnected
         };
-        var saved = await NamespaceStorage().Observers.Save(state, _sequenceId).WaitAsync(_callTimeout);
-        Require(saved, "Observer seed was not persisted.");
+        var saved = await NamespaceStorage().Observers.Save(state, _sequenceId, ObserverStateRevision.Absent).WaitAsync(_callTimeout);
+        Require(saved.Outcome == ObserverStateSaveOutcome.Saved, "Observer seed was not persisted.");
         await ReadSequence();
         await ReadObserver();
         await ValidateSequence().WaitAsync(_callTimeout);

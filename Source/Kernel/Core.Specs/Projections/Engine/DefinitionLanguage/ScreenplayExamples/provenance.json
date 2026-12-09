@@ -1,7 +1,7 @@
 {
-  "version": "7.1.0",
-  "tag": "v7.1.0",
-  "commit": "7b4395f56cbd8eda4cddef366c455dced0a8e813",
+  "version": "7.4.0",
+  "tag": "v7.4.0",
+  "commit": "e4164c89c740bd35ab7a6ef6e8da60a76433e112",
   "examples": [
     {
       "path": "Documentation/screenplay/projections/arithmetic.md",

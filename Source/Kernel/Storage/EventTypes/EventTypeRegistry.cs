@@ -3,6 +3,7 @@
 
 using System.Collections.Frozen;
 using System.Reactive.Subjects;
+using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Schemas;
@@ -112,9 +113,29 @@ public sealed class EventTypeRegistry(IEventTypesStorage inner, TimeProvider tim
     }
 
     /// <inheritdoc/>
+    /// <remarks>Batch registrations are filtered against the snapshot so only groups that may change storage reach the provider.</remarks>
     public async Task<IEnumerable<EventTypeId>> Register(IEnumerable<EventTypeToRegister> eventTypes)
     {
-        var mutated = (await inner.Register(eventTypes).ConfigureAwait(false)).ToList();
+        var registrations = eventTypes.ToList();
+        if (registrations.Count == 0)
+        {
+            return [];
+        }
+
+        var snapshot = await GetCurrent(false).ConfigureAwait(false);
+
+        // Keep every entry for a changing id: the provider merges repeated registrations in batch order.
+        var changingIds = registrations.GroupBy(_ => _.Definition.Id)
+            .Where(group => group.Any(registration => !IsUnchanged(snapshot, registration)))
+            .Select(group => group.Key)
+            .ToHashSet();
+        if (changingIds.Count == 0)
+        {
+            return [];
+        }
+
+        var kept = registrations.Where(_ => changingIds.Contains(_.Definition.Id));
+        var mutated = (await inner.Register(kept).ConfigureAwait(false)).ToList();
         if (mutated.Count > 0)
         {
             Invalidate(mutated[0]);
@@ -219,6 +240,51 @@ public sealed class EventTypeRegistry(IEventTypesStorage inner, TimeProvider tim
         }
 
         return resolved;
+    }
+
+    static bool IsUnchanged(EventTypeRegistrySnapshot snapshot, EventTypeToRegister incoming) =>
+        snapshot.TryGetEntry(incoming.Definition.Id, out var entry) &&
+        HasUnchangedMetadata(entry, incoming) &&
+        HasUnchangedGenerations(entry, incoming.Definition.Generations) &&
+        HasUnchangedMigrations(entry.Definition, incoming.Definition);
+
+    static bool HasUnchangedMetadata(EventTypeEntry entry, EventTypeToRegister incoming)
+    {
+        var visibility = incoming.Visibility == EventTypeVisibility.Unspecified ? entry.Latest.Visibility : incoming.Visibility;
+
+        // A stored null is legacy empty origin. A null input is invalid for the non-nullable contract;
+        // let the provider handle it, since it is not normalized uniformly on write.
+        return (entry.Definition.Owner, entry.Definition.Tombstone, entry.Latest.Source, entry.Latest.Origin ?? string.Empty, entry.Latest.Visibility) ==
+            (incoming.Definition.Owner, incoming.Definition.Tombstone, incoming.Source, incoming.Origin, visibility);
+    }
+
+    static bool HasUnchangedGenerations(EventTypeEntry entry, IEnumerable<EventTypeGenerationDefinition> generations)
+    {
+        var seen = new HashSet<EventTypeGeneration>();
+        return generations.All(generation => seen.Add(generation.Generation) &&
+            entry.Generations.TryGetValue(generation.Generation, out var stored) &&
+            JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(stored.Schema.ToJson(), generation.Schema.ToJson()));
+    }
+
+    static bool HasUnchangedMigrations(EventTypeDefinition stored, EventTypeDefinition incoming)
+    {
+        // MongoDB keeps compiled paths, but SQL and InMemory can also keep operations. When operations are
+        // present, path equality alone does not prove the registration is unchanged across providers.
+        return !incoming.Migrations.Any() ||
+            (!HasMigrationOperations(stored) && incoming.Migrations.All(migration =>
+                !migration.Operations.Any() && stored.Migrations.Any(previous =>
+                    previous.FromGeneration == migration.FromGeneration && previous.ToGeneration == migration.ToGeneration &&
+                    JsonNode.DeepEquals(previous.UpcastJmesPath, migration.UpcastJmesPath) &&
+                    JsonNode.DeepEquals(previous.DowncastJmesPath, migration.DowncastJmesPath))));
+    }
+
+    static bool HasMigrationOperations(EventTypeDefinition definition) => definition.Migrations.Any(_ => _.Operations.Any());
+
+    static bool CanReuseEntry(EventTypeEntry previous, EventTypeEntry loaded)
+    {
+        // SQL and InMemory can persist migration operations even when the compiled paths do not change.
+        // Keep the snapshot's operation presence current so path equality alone never hides a write.
+        return previous.IsSameAs(loaded) && HasMigrationOperations(previous.Definition) == HasMigrationOperations(loaded.Definition);
     }
 
     static bool IsKnown(EventTypeRegistrySnapshot snapshot, EventType eventType) =>
@@ -326,7 +392,7 @@ public sealed class EventTypeRegistry(IEventTypesStorage inner, TimeProvider tim
         foreach (var definition in definitions.Where(_ => _.Generations.Any()))
         {
             var entry = CreateEntry(definition, latestById);
-            if (previous.TryGetEntry(definition.Id, out var existing) && existing.IsSameAs(entry))
+            if (previous.TryGetEntry(definition.Id, out var existing) && CanReuseEntry(existing, entry))
             {
                 entry = existing;
             }

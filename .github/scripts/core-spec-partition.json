@@ -234,6 +234,10 @@
             "weight": 0.0016715225604546017
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_NamedClientPresence.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_Observer.",
             "weight": 0.06233278402685995
         },
@@ -295,6 +299,10 @@
         },
         {
             "prefix": "Cratis.Chronicle.Observation.for_ObserverPartitionCommands.",
+            "weight": 0.0005174992447227868
+        },
+        {
+            "prefix": "Cratis.Chronicle.Observation.for_ObserverProgressWatch.",
             "weight": 0.0005174992447227868
         },
         {

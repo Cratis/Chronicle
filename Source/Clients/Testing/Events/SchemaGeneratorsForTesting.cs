@@ -2,8 +2,10 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Schemas;
 using Cratis.Serialization;
+using Cratis.Types;
 
 namespace Cratis.Chronicle.Testing.Events;
 
@@ -12,26 +14,28 @@ namespace Cratis.Chronicle.Testing.Events;
 /// </summary>
 internal static class SchemaGeneratorsForTesting
 {
-    static readonly ConcurrentDictionary<CacheKey, Lazy<JsonSchemaGenerator>> _generators = new();
+    static readonly ConditionalWeakTable<ITypes, ConcurrentDictionary<CacheKey, Lazy<JsonSchemaGenerator>>> _generatorsByUniverse = [];
 
     /// <summary>
     /// Gets or creates a generator for the naming policy and metadata provider catalogs.
     /// </summary>
+    /// <param name="universe">The discovery snapshot used to identify polymorphic types.</param>
     /// <param name="namingPolicy">The schema naming policy.</param>
     /// <param name="artifacts">The metadata provider catalogs.</param>
     /// <param name="create">The generator factory.</param>
     /// <returns>The shared schema generator.</returns>
-    internal static JsonSchemaGenerator GetOrCreate(INamingPolicy namingPolicy, IClientArtifactsProvider artifacts, Func<JsonSchemaGenerator> create)
+    internal static JsonSchemaGenerator GetOrCreate(ITypes universe, INamingPolicy namingPolicy, IClientArtifactsProvider artifacts, Func<JsonSchemaGenerator> create)
     {
+        var generators = _generatorsByUniverse.GetOrCreateValue(universe);
         var key = new CacheKey(namingPolicy.GetType(), artifacts);
-        var generator = _generators.GetOrAdd(key, static (_, factory) => new Lazy<JsonSchemaGenerator>(factory), create);
+        var generator = generators.GetOrAdd(key, static (_, factory) => new Lazy<JsonSchemaGenerator>(factory), create);
         try
         {
             return generator.Value;
         }
         catch
         {
-            _generators.TryRemove(new KeyValuePair<CacheKey, Lazy<JsonSchemaGenerator>>(key, generator));
+            generators.TryRemove(new KeyValuePair<CacheKey, Lazy<JsonSchemaGenerator>>(key, generator));
             throw;
         }
     }

@@ -1,10 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text;
 using System.Text.Json;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Compliance;
 using Cratis.Chronicle.Schemas;
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.ReadModels;
@@ -25,6 +27,11 @@ internal class ReadModelReleaser(
     JsonSerializerOptions jsonSerializerOptions,
     ILogger logger)
 {
+    const int MaxBatchItems = 100;
+    const int MaxBatchBytes = 4 * 1024 * 1024;
+
+    volatile bool _batchUnsupported;
+
     /// <summary>
     /// Release the compliance- and security-annotated values on a read model instance.
     /// </summary>
@@ -67,22 +74,65 @@ internal class ReadModelReleaser(
             return instances;
         }
 
+        var schemaJson = schema.ToJson();
         var result = new List<TReadModel>();
+        var batch = new List<(int Index, ReleaseManyItem Item)>();
+        var batchBytes = 0;
         foreach (var instance in instances)
         {
-            result.Add(instance is null ? instance : await ReleaseAgainst(schema, instance));
+            var index = result.Count;
+            result.Add(instance);
+            var subject = instance is null ? null : ResolveSubject(schema, instance);
+            if (subject is null)
+            {
+                continue;
+            }
+
+            var payload = JsonSerializer.Serialize(instance, jsonSerializerOptions);
+            var payloadBytes = Encoding.UTF8.GetByteCount(payload);
+            if (ShouldFlushBatch(batch.Count, batchBytes, payloadBytes))
+            {
+                await ReleaseBatch(schemaJson, batch, result);
+                batch.Clear();
+                batchBytes = 0;
+            }
+
+            batch.Add((index, new ReleaseManyItem { Subject = subject.Value, Payload = payload }));
+            batchBytes += payloadBytes;
+        }
+
+        if (batch.Count > 0)
+        {
+            await ReleaseBatch(schemaJson, batch, result);
         }
 
         return result;
     }
 
+    static bool ShouldFlushBatch(int batchCount, int batchBytes, int payloadBytes) =>
+        // Even a payload that exceeds the target byte budget gets its own batch.
+        batchCount > 0 && (batchCount == MaxBatchItems || payloadBytes > MaxBatchBytes - batchBytes);
+
+    async Task<TReadModel> ReleaseAgainst<TReadModel>(JsonSchema schema, TReadModel instance)
+    {
+        var subject = ResolveSubject(schema, instance);
+        if (subject is null)
+        {
+            return instance;
+        }
+
+        var payload = JsonSerializer.Serialize(instance, jsonSerializerOptions);
+        var released = await ReleasePayload<TReadModel>(subject.Value, schema.ToJson(), payload);
+        return ApplyRelease(instance, released);
+    }
+
     /// <summary>
-    /// Release a single instance against a schema already known to carry schema metadata.
+    /// Resolve the subject for an instance against a schema already known to carry schema metadata.
     /// </summary>
     /// <typeparam name="TReadModel">Type of read model to release.</typeparam>
     /// <param name="schema">The schema describing the instance.</param>
     /// <param name="instance">The instance to release.</param>
-    /// <returns>The released instance, or the original when it names no subject to release against.</returns>
+    /// <returns>The subject to release against, or <see langword="null"/> if release should be skipped.</returns>
     /// <remarks>
     /// A subject-scoped value - <c language="csharp">[PII]</c>, or <c language="csharp">[Encrypted]</c> with the default
     /// <c language="csharp">EncryptionScope.Subject</c> - is keyed by a resolved subject, so when no subject resolves
@@ -98,7 +148,7 @@ internal class ReadModelReleaser(
     /// release (see <c language="csharp">JsonSchemaMetadataManager</c>), so <see cref="Subject.NotSet"/> is safe there
     /// even when the schema also carries subject-scoped metadata the instance genuinely has no subject for.
     /// </remarks>
-    async Task<TReadModel> ReleaseAgainst<TReadModel>(JsonSchema schema, TReadModel instance)
+    Subject? ResolveSubject<TReadModel>(JsonSchema schema, TReadModel instance)
     {
         var subject = ReadModelSubjectResolver.ResolveFrom(instance);
         if (subject is null)
@@ -110,43 +160,95 @@ internal class ReadModelReleaser(
                     logger.NoSubjectForRelease(typeof(TReadModel).Name);
                 }
 
-                return instance;
+                return null;
             }
 
             logger.NoResolvableSubjectFallingBackToNotSet(typeof(TReadModel).Name);
             subject = Subject.NotSet;
         }
 
-        return await ReleaseWhole(subject, instance, schema);
+        return subject;
     }
 
-    async Task<TReadModel> ReleaseWhole<TReadModel>(Subject subject, TReadModel instance, JsonSchema schema)
+    async Task ReleaseBatch<TReadModel>(string schemaJson, List<(int Index, ReleaseManyItem Item)> batch, List<TReadModel> result)
     {
-        var payload = JsonSerializer.Serialize(instance, jsonSerializerOptions);
-        var released = await ReleasePayload<TReadModel>(subject, schema.ToJson(), payload);
+        if (await TryReleaseBatch(schemaJson, batch, result))
+        {
+            return;
+        }
 
-        return released is null
-            ? instance
-            : JsonSerializer.Deserialize<TReadModel>(released, jsonSerializerOptions) ?? instance;
+        foreach (var (index, item) in batch)
+        {
+            var released = await ReleasePayload<TReadModel>(item.Subject, schemaJson, item.Payload);
+            result[index] = ApplyRelease(result[index], released);
+        }
     }
 
-    async Task<string?> ReleasePayload<TReadModel>(Subject subject, string schemaJson, string payload)
+    async Task<bool> TryReleaseBatch<TReadModel>(string schemaJson, List<(int Index, ReleaseManyItem Item)> batch, List<TReadModel> result)
+    {
+        if (_batchUnsupported)
+        {
+            return false;
+        }
+
+        ReleaseManyResponse response;
+        try
+        {
+            response = await servicesAccessor.Services.Compliance.ReleaseMany(new ReleaseManyRequest
+            {
+                EventStore = eventStore.Name,
+                Namespace = eventStore.Namespace,
+                Schema = schemaJson,
+                Items = batch.Select(entry => entry.Item).ToArray()
+            });
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.Unimplemented)
+        {
+            _batchUnsupported = true;
+            return false;
+        }
+
+        if (response.Results.Count != batch.Count)
+        {
+            throw new InvalidOperationException("The compliance batch result count does not match the request item count.");
+        }
+
+        for (var i = 0; i < batch.Count; i++)
+        {
+            var (index, item) = batch[i];
+            var released = ReleasedPayload<TReadModel>(item.Subject, response.Results[i]);
+            result[index] = ApplyRelease(result[index], released);
+        }
+
+        return true;
+    }
+
+    TReadModel ApplyRelease<TReadModel>(TReadModel instance, string? released) => released is null
+        ? instance
+        : JsonSerializer.Deserialize<TReadModel>(released, jsonSerializerOptions) ?? instance;
+
+    async Task<string?> ReleasePayload<TReadModel>(string subject, string schemaJson, string payload)
     {
         var response = await servicesAccessor.Services.Compliance.Release(new ReleaseRequest
         {
             EventStore = eventStore.Name,
             Namespace = eventStore.Namespace,
-            Subject = subject.Value,
+            Subject = subject,
             Schema = schemaJson,
             Payload = payload
         });
 
+        return ReleasedPayload<TReadModel>(subject, response);
+    }
+
+    string? ReleasedPayload<TReadModel>(string subject, ReleaseResponse response)
+    {
         if (!response.HasError)
         {
             return response.Payload;
         }
 
-        logger.FailedToRelease(typeof(TReadModel).Name, subject.Value, response.Error);
+        logger.FailedToRelease(typeof(TReadModel).Name, subject, response.Error);
         return null;
     }
 }

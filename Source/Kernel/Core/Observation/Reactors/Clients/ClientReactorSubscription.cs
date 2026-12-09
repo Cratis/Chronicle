@@ -151,8 +151,7 @@ public sealed class ClientReactorSubscription(
         // registration rather than remembered: another connection may have stored a different one since.
         var reactors = storage.GetEventStore(key.EventStore).Reactors;
         var stored = await reactors.Has(key.ReactorId) ? await reactors.Get(key.ReactorId) : null;
-        var previousDefinition = stored ?? definition with { EventTypes = [] };
-        var compareResult = await reactorDefinitionComparer.Compare(key, previousDefinition, definition);
+        var compareResult = reactorDefinitionComparer.Compare(stored, definition);
 
         var isUnchanged = stored is not null && ReactorDefinitionIdentity.IsIdentical(stored, definition);
         if (!isUnchanged)

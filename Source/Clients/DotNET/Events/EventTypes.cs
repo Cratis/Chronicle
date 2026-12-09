@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Runtime.ExceptionServices;
@@ -31,6 +32,8 @@ public partial class EventTypes : IEventTypes
     ExceptionDispatchInfo? _payloadFailure;
     FrozenDictionary<Type, EventTypeDescriptor> _descriptors = FrozenDictionary<Type, EventTypeDescriptor>.Empty;
     FrozenDictionary<EventType, Type> _typesByEventType = FrozenDictionary<EventType, Type>.Empty;
+    EventTypesDiscovery? _adoptedDiscovery;
+    ConcurrentDictionary<EventType, JsonSchema>? _adoptedSchemaCopies;
     FrozenDictionary<EventType, JsonSchema> _schemasByEventType = FrozenDictionary<EventType, JsonSchema>.Empty;
 
     /// <summary>
@@ -139,10 +142,16 @@ public partial class EventTypes : IEventTypes
     }
 
     /// <inheritdoc/>
-    public JsonSchema GetSchemaFor(EventTypeId eventTypeId) => _schemasByEventType
-        .Where(_ => _.Key.Id == eventTypeId)
-        .OrderByDescending(_ => _.Key.Generation.Value)
-        .First().Value;
+    public JsonSchema GetSchemaFor(EventTypeId eventTypeId)
+    {
+        var latest = (_adoptedDiscovery?.Schemas ?? _schemasByEventType)
+            .Where(_ => _.Key.Id == eventTypeId)
+            .OrderByDescending(_ => _.Key.Generation.Value)
+            .First();
+        return _adoptedSchemaCopies is { } copies
+            ? copies.GetOrAdd(latest.Key, static (_, schema) => CloneSchema(schema), latest.Value)
+            : latest.Value;
+    }
 
     /// <inheritdoc/>
     public bool HasFor(Type clrType) => _typesByEventType.Any(_ => _.Value == clrType);

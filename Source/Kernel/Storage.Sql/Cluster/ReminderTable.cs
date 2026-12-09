@@ -167,16 +167,16 @@ public class ReminderTable(IDatabase database) : IReminderTable
     }
 
     /// <summary>
-    /// Opens the cluster scope so a cancelled read also stops waiting for the built-in SQL storage to become
-    /// reachable. Custom <see cref="IDatabase"/> implementations keep their own scope acquisition.
+    /// Prepares the built-in cluster scope without pre-opening so the read retries the open and query together.
+    /// Custom <see cref="IDatabase"/> implementations keep their own scope acquisition.
     /// </summary>
-    /// <param name="cancellationToken">Cancels opening and preparing the built-in cluster database.</param>
+    /// <param name="cancellationToken">Cancels preparing the built-in cluster database.</param>
     /// <returns>The cluster scope.</returns>
     Task<DbContextScope<ClusterDbContext>> Cluster(CancellationToken cancellationToken)
     {
         // Scope ownership transfers to the caller, which disposes it.
 #pragma warning disable CA2000
-        return database is Database sql ? sql.Cluster(cancellationToken) : database.Cluster();
+        return database is Database sql ? sql.ClusterForRetriedRead(cancellationToken) : database.Cluster();
 #pragma warning restore CA2000
     }
 }

@@ -11,17 +11,21 @@ namespace Cratis.Chronicle.Services.Compliance.for_ComplianceService;
 public class when_deciding_release : given.a_compliance_boundary
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task should_deny_before_schema_or_decryption_work_for_denial_or_lookup_failure(bool strict, bool throws)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public async Task should_deny_before_schema_or_decryption_work_for_denial_or_lookup_failure(bool strict, bool throws, bool batch)
     {
         _decisions.Decide(Arg.Any<ClaimsPrincipal?>(), WellKnownCapabilities.ReleaseCompliance, Arg.Any<AuthorizationScope>())
             .Returns(call => throws
                 ? Task.FromException<AuthorizationDecision>(new InvalidOperationException("lookup detail"))
                 : Task.FromResult(AuthorizationDecision.Deny(AuthorizationReason.NotGranted, call.Arg<Capability>(), call.Arg<AuthorizationScope>())));
-        var exception = await Catch.Exception(() => _service.Release(ReleaseRequest(strict), _context));
+        var exception = await Catch.Exception(() => Release(strict, batch));
         exception.ShouldBeOfExactType<RpcException>();
         ((RpcException)exception).StatusCode.ShouldEqual(StatusCode.PermissionDenied);
         _schema.ReceivedCalls().ShouldBeEmpty();
@@ -42,10 +46,12 @@ public class when_deciding_release : given.a_compliance_boundary
         _schema.ReceivedCalls().ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task should_use_the_requested_store_and_namespace_for_release()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_authorize_the_requested_store_and_namespace_once(bool batch)
     {
-        await _service.Release(ReleaseRequest(strict: false), _context);
+        await Release(strict: false, batch);
         await _decisions.Received(1).Decide(
             Arg.Any<ClaimsPrincipal>(),
             WellKnownCapabilities.ReleaseCompliance,
@@ -62,5 +68,29 @@ public class when_deciding_release : given.a_compliance_boundary
         await _service.Release(ReleaseRequest(strict: false), _context);
         _schema.ReceivedCalls().ShouldNotBeEmpty();
         _audit.Entries.ShouldEqual(1);
+    }
+
+    Task Release(bool strict, bool batch)
+    {
+        var request = ReleaseRequest(strict);
+        if (!batch)
+        {
+            return _service.Release(request, _context);
+        }
+
+        return _service.ReleaseMany(
+            new()
+            {
+                EventStore = request.EventStore,
+                Namespace = request.Namespace,
+                Schema = request.Schema,
+                Strict = request.Strict,
+                Items =
+                [
+                    new() { Subject = request.Subject, Payload = request.Payload },
+                    new() { Subject = request.Subject, Payload = request.Payload }
+                ]
+            },
+            _context);
     }
 }

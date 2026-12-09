@@ -16,7 +16,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 public class EventStoreDatabase : IEventStoreDatabase
 {
     readonly IMongoDatabase _database;
-    readonly ConcurrentDictionary<EventStoreNamespaceName, IEventStoreNamespaceDatabase> _eventStoreNamespaceDatabases = new();
+    readonly ConcurrentDictionary<EventStoreNamespaceName, Lazy<IEventStoreNamespaceDatabase>> _eventStoreNamespaceDatabases = new();
     readonly EventStoreName _eventStore;
     readonly IMongoDBClientManager _clientManager;
     readonly IOptions<MongoDBOptions> _mongoDBOptions;
@@ -62,6 +62,9 @@ public class EventStoreDatabase : IEventStoreDatabase
         _database = client.GetDatabaseByExistingCasing(databaseName);
     }
 
+    /// <summary>Gets an optional callback that releases the read-model database of a removed namespace.</summary>
+    internal Action<EventStoreName, EventStoreNamespaceName>? ReleaseReadModels { get; init; }
+
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? collectionName = null)
     {
@@ -76,11 +79,43 @@ public class EventStoreDatabase : IEventStoreDatabase
     /// <inheritdoc/>
     public IEventStoreNamespaceDatabase GetNamespaceDatabase(EventStoreNamespaceName @namespace)
     {
-        if (_eventStoreNamespaceDatabases.TryGetValue(@namespace, out var database))
+        var database = _eventStoreNamespaceDatabases.GetOrAdd(
+            @namespace,
+            static (name, owner) => new Lazy<IEventStoreNamespaceDatabase>(
+                () => new EventStoreNamespaceDatabase(owner._eventStore, name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections),
+                LazyThreadSafetyMode.ExecutionAndPublication),
+            this);
+        try
         {
-            return database;
-        }
+            var value = database.Value;
+            if (!_eventStoreNamespaceDatabases.TryGetValue(@namespace, out var current) || !ReferenceEquals(database, current))
+            {
+                (value as IDisposable)?.Dispose();
+                throw new ObjectDisposedException(nameof(EventStoreNamespaceDatabase));
+            }
 
-        return _eventStoreNamespaceDatabases[@namespace] = new EventStoreNamespaceDatabase(_eventStore, @namespace, _clientManager, _mongoDBOptions, _storageOptions, _connections);
+            return value;
+        }
+        catch
+        {
+            _eventStoreNamespaceDatabases.TryRemove(KeyValuePair.Create(@namespace, database));
+            throw;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void ForgetNamespace(EventStoreNamespaceName @namespace)
+    {
+        try
+        {
+            if (_eventStoreNamespaceDatabases.TryRemove(@namespace, out var database) && database.IsValueCreated)
+            {
+                (database.Value as IDisposable)?.Dispose();
+            }
+        }
+        finally
+        {
+            ReleaseReadModels?.Invoke(_eventStore, @namespace);
+        }
     }
 }

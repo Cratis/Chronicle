@@ -49,7 +49,7 @@ internal static class MongoDBCollectionClassification
             return;
         }
 
-        if (database.Client?.Cluster?.ClusterId is { } cluster && _roles.TryGetValue(cluster, out var roles))
+        if (database.GetNativeClient()?.Cluster?.ClusterId is { } cluster && _roles.TryGetValue(cluster, out var roles))
         {
             roles.TryAdd((database.DatabaseNamespace.DatabaseName, collection), role);
         }

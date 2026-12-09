@@ -106,6 +106,19 @@ public class ChronicleOptions(
     public string ProgramIdentifier { get; set; } = DefaultProgramIdentifier;
 
     /// <summary>
+    /// Gets or sets the audiences the client receives under from each event store it subscribes to automatically, by the name of
+    /// the store. The subscription made for the observers declared for a store (with <see cref="Events.EventStoreAttribute"/>, a
+    /// configured source event store or a projection reading another store) forwards only the events addressed to one of them;
+    /// a store that is not named here, or is named with no audience, is forwarded unfiltered.
+    /// </summary>
+    /// <remarks>
+    /// An outbox is read by every store that subscribes to it, and all subscriptions from one source share one inbox, so a
+    /// store that publishes for several receivers addresses each event (<see cref="EventTags.Audience"/>) and every receiver
+    /// filters on its own audience. An event that carries no audience never matches a filtered subscription.
+    /// </remarks>
+    public IDictionary<string, string[]> Audiences { get; set; } = new Dictionary<string, string[]>(StringComparer.Ordinal);
+
+    /// <summary>
     /// Gets or sets the <see cref="ILoadBalancerStrategy"/> to use when the connection string holds
     /// multiple servers. When not set, the strategy named by the connection string's loadBalancer
     /// option is used, defaulting to round-robin.
@@ -156,6 +169,17 @@ public class ChronicleOptions(
     /// Gets the timeout when connecting in seconds.
     /// </summary>
     public int ConnectTimeout { get; set; } = connectTimeout;
+
+    /// <summary>
+    /// Gets or sets the default deadline for unary gRPC calls. The default is 60 seconds.
+    /// </summary>
+    /// <remarks>
+    /// Streams and known long-running calls, such as observer completion waits and startup registration, do not
+    /// get a default deadline. An explicit per-call deadline takes precedence; <see cref="DateTime.MaxValue"/>
+    /// means no deadline. Use <see cref="Timeout.InfiniteTimeSpan"/> to disable the default for all calls.
+    /// Expired unary calls throw <see cref="CallDeadlineExceeded"/> with an unknown outcome.
+    /// </remarks>
+    public TimeSpan DefaultCallDeadline { get; set; } = CallDeadlineInterceptor.DefaultDeadline;
 
     /// <summary>
     /// Gets or sets a value indicating whether to skip the keep-alive handshake on connect.
@@ -495,6 +519,11 @@ public class ChronicleOptions(
     /// <inheritdoc/>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if (!CallDeadlineInterceptor.IsValid(DefaultCallDeadline))
+        {
+            yield return new ValidationResult("DefaultCallDeadline must be positive or Timeout.InfiniteTimeSpan.", [nameof(DefaultCallDeadline)]);
+        }
+
         if (Telemetry.EventSourceIdTracing == EventSourceIdTracing.Hashed &&
             (string.IsNullOrEmpty(Telemetry.EventSourceIdHashKey) || Telemetry.EventSourceIdHashKey.Length < IdentifierHasher.MinimumKeyLength))
         {

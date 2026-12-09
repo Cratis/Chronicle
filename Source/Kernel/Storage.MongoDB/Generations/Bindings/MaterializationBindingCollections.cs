@@ -31,7 +31,7 @@ internal static class MaterializationBindingCollections
     /// <returns>The collection initialization task.</returns>
     internal static async Task Ensure(IMongoDatabase database)
     {
-        var key = (database.Client, database.DatabaseNamespace.DatabaseName);
+        var key = (database.GetNativeClient(), database.DatabaseNamespace.DatabaseName);
         try
         {
             await _ensured.GetOrAdd(key, static (_, db) => new(() => Create(db)), database).Value;

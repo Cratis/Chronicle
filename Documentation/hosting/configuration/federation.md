@@ -73,6 +73,7 @@ Grants are changed at runtime through the `SetFederationGrant` and `RevokeFedera
 ## Set up a consumer binding
 
 A binding maps the logical source name your code uses to a physical peer.
+Chronicle refuses a second binding for the same logical source, target event store, and target namespace.
 
 ```json
 {
@@ -174,7 +175,7 @@ Hosted federation is served on the federation listener, so enable that first. Th
 | `Hosted:MaxConcurrentRenewalRequests` | 16 | How many renewal requests are served at once. Renewals have a separate pool so anonymous enrollment traffic cannot exhaust renewal capacity; excess requests receive `503`. |
 | `Hosted:KeyEncryptionKeyPath` | none | A file holding the key-encryption key that wraps the authority key. Required, see [Provision the key-encryption key](#provision-the-key-encryption-key). |
 | `Hosted:PreviousKeyEncryptionKeyPath` | none | The previous key-encryption key, kept readable while keys wrapped under it exist. |
-| `Hosted:Applications` | empty | Client ids of applications that may manage hosted federation (enrollments, issued certificates, subject policies and links) and nothing else. See [Let an operator application manage hosted federation](#let-an-operator-application-manage-hosted-federation). |
+| `Hosted:Applications` | empty | Client ids of applications that may manage hosted federation (enrollments, issued certificates, subject policies and links) and nothing else. See [Let an operator application manage hosted federation](#let-an-operator-application-manage-hosted-federation). With an external authority this also requires `Authentication:ExternalApplicationClaim`. |
 
 The first time hosted federation is enabled, the kernel creates the authority: a P-384 key pair and a self-signed certificate that can only sign leaf certificates. The private key is stored only wrapped by the key-encryption key you provision (next section), as a kernel-internal secret kept apart from subject keys. It is never in configuration, logs, events or audit entries, and never in the clear anywhere. Several silos converge on one authority.
 
@@ -266,7 +267,7 @@ To let a product redeem a code with its own client credential, list its client i
 }
 ```
 
-An application on the list is granted this one capability and nothing else. It can redeem a code and read the enrollment status, but it cannot create or revoke enrollments, list issued certificates, or do anything else an administrator can. The list is the only way to grant it: nothing else can make an application hold the capability, and the default (an empty list) changes nothing. The check reads the validated token and this configuration only, so it is the same over gRPC, HTTP and in-process calls, and a change to the list takes effect when the kernel is restarted.
+An application on the list is granted this one capability and nothing else. It can redeem a code and read the enrollment status, but it cannot create or revoke enrollments, list issued certificates, or do anything else an administrator can. The list is the only way to grant it: nothing else can make an application hold the capability, and the default (an empty list) changes nothing. The check reads the validated token and this configuration only, so it is the same over gRPC, HTTP and in-process calls, and a change to the list takes effect when the kernel is restarted. With an external authority, the application's token must also carry the claim configured in `Authentication:ExternalApplicationClaim` (see [Applications with an external authority](authentication.md#applications-with-an-external-authority)); without it the list grants nothing.
 
 ### Let an operator application manage hosted federation
 
@@ -284,7 +285,7 @@ Creating, listing and revoking enrollments, listing issued certificates, and set
 }
 ```
 
-An application on the list is granted this one capability and nothing else. It cannot redeem a code (that is `Federation:Enrollment:Applications`), manage pinned grants and bindings, administer users or operate event stores. The default (an empty list) changes nothing. As with the enrollment list, the check reads the validated token and this configuration only: with Chronicle's own authority the client id is the application's name, with an external authority it is the `client_id` or `azp` claim. A change to the list takes effect when the kernel is restarted.
+An application on the list is granted this one capability and nothing else. It cannot redeem a code (that is `Federation:Enrollment:Applications`), manage pinned grants and bindings, administer users or operate event stores. The default (an empty list) changes nothing. As with the enrollment list, the check reads the validated token and this configuration only: with Chronicle's own authority the client id is the application's name, with an external authority it is the `client_id` or `azp` claim of a token that also carries `Authentication:ExternalApplicationClaim`. A change to the list takes effect when the kernel is restarted.
 
 These operations are enforced for every caller: a caller that is neither an administrator nor on the list is refused, whether or not `EnforceAdministratorPolicyForOperations` is set.
 

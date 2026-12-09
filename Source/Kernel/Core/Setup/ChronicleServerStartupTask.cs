@@ -271,7 +271,8 @@ internal sealed partial class ChronicleServerStartupTask(
         // timeout - fails the namespace and is retried by the next pass with a backoff, rather than waiting
         // in place. Nothing here can hold up readiness or stop the host.
         var namespaceStorage = storage.GetEventStore(eventStore).GetNamespace(namespaceName);
-        var hasData = await namespaceStorage.HasPersistedState().WaitAsync(token);
+        var hasData = _namespacesWithPersistedState.ContainsKey((eventStore, namespaceName)) ||
+            await namespaceStorage.HasPersistedState().WaitAsync(token);
         var needsJobRecovery = !_recoveredJobs.ContainsKey((eventStore, namespaceName));
         if (needsJobRecovery)
         {
@@ -418,6 +419,12 @@ internal sealed partial class ChronicleServerStartupTask(
         }
     }
 
+    /// <summary>
+    /// Applies pending patches. A refused constraint reindex leaves its index as it was before the patch;
+    /// retrying on the next start avoids a crash loop when the refusal persists.
+    /// </summary>
+    /// <param name="cancellationToken">The startup cancellation token.</param>
+    /// <returns>A task that completes when the patching attempt ends.</returns>
     async Task ApplyPatches(CancellationToken cancellationToken)
     {
         try
@@ -428,6 +435,10 @@ internal sealed partial class ChronicleServerStartupTask(
         {
             logger.PatchManagerCouldNotRelocate(Cratis.Chronicle.Sys.KernelVersion.Current.ToString(), clusterReleases.Summarize().ToString());
             throw;
+        }
+        catch (Cratis.Chronicle.Patches.ConstraintReindexNotAdmitted exception)
+        {
+            logger.PatchingLeftPending(exception);
         }
     }
 

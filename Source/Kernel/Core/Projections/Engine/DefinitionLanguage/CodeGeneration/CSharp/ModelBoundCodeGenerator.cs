@@ -31,6 +31,7 @@ public partial class ModelBoundCodeGenerator
     /// <returns>Generated <see cref="CompilationUnitSyntax"/> for model-bound read model.</returns>
     public CompilationUnitSyntax Generate(ProjectionDefinition definition, ReadModelDefinition readModelDefinition)
     {
+        TemplateCodeGeneration.EnsureSupported(definition, ProjectionCodeLanguage.CSharp, ProjectionCodeStyle.ModelBound);
         var schema = readModelDefinition.GetSchemaForLatestGeneration();
         var names = new RecordNames();
         var scope = new RecordScope(names.Resolve(schema, schema.Title!), schema, definition, names);
@@ -98,11 +99,26 @@ public partial class ModelBoundCodeGenerator
         var source = ProjectionExpressions.ReadValue(mapping.Expression);
         return source.Kind switch
         {
+            ProjectionValueKind.Template => CreateTemplateAttribute(mapping.EventType, source.Value, false),
+            _ when ProjectionExpressions.OnceTemplate(mapping.Expression) is { } template => CreateTemplateAttribute(mapping.EventType, template, true),
             ProjectionValueKind.EventSourceId => CreateSimpleAttribute("SetFromEventSourceId", mapping.EventType),
             ProjectionValueKind.EventContextProperty => CreateSimpleAttribute("SetFromContext", mapping.EventType).WithArgumentList(AttributeArgumentList(
                 SingletonSeparatedList(AttributeArgument(LiteralExpression(SyntaxKind.StringLiteralExpression, Literal(CSharpDefinitionSupport.ContextPath(source.Value))))))),
             _ => null
         };
+    }
+
+    static AttributeSyntax CreateTemplateAttribute(EventTypeId eventType, string template, bool setOnce)
+    {
+        var arguments = new List<AttributeArgumentSyntax>
+        {
+            AttributeArgument(LiteralExpression(SyntaxKind.StringLiteralExpression, Literal(CSharpDefinitionSupport.Template(template))))
+        };
+        if (setOnce)
+        {
+            arguments.Add(AttributeArgument(LiteralExpression(SyntaxKind.TrueLiteralExpression)).WithNameEquals(NameEquals(IdentifierName("SetOnce"))));
+        }
+        return CreateSimpleAttribute("SetFromTemplate", eventType).WithArgumentList(AttributeArgumentList(SeparatedList(arguments)));
     }
 
     static AttributeSyntax CreateSimpleAttribute(string attributeName, EventTypeId eventType) => Attribute(

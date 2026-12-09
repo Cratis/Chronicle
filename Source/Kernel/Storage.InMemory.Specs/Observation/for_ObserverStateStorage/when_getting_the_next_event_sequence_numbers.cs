@@ -19,8 +19,8 @@ public class when_getting_the_next_event_sequence_numbers : Specification
     async Task Because()
     {
         var subscription = new ObserverDurableSubscription(ObserverSubscriptionKind.Projection, true, null, []);
-        await _storage.Save(new() { Identifier = "recorded", NextEventSequenceNumber = 42, DurableSubscription = subscription }, EventSequenceId.Log);
-        await _storage.Save(new() { Identifier = "not-recorded", NextEventSequenceNumber = 7 }, EventSequenceId.Log);
+        (await _storage.Save(new() { Identifier = "recorded", NextEventSequenceNumber = 42, DurableSubscription = subscription }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
+        (await _storage.Save(new() { Identifier = "not-recorded", NextEventSequenceNumber = 7 }, EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         _forLog = await _storage.GetNextEventSequenceNumbers(EventSequenceId.Log);
         _forOtherSequence = await _storage.GetNextEventSequenceNumbers(EventSequenceId.Outbox);
     }
