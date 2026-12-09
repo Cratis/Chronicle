@@ -27,7 +27,8 @@ public class and_resolving_both_contracts : Specification
         foreach (var descriptor in builder.Services.Where(_ =>
                      _.ServiceType == typeof(NamespaceRemover) ||
                      _.ServiceType == typeof(INamespaceRemover) ||
-                     _.ServiceType == typeof(INamespaceRemovalSteps)))
+                     _.ServiceType == typeof(INamespaceRemovalSteps) ||
+                     _.ServiceType == typeof(INamespaceGrainDeactivation)))
         {
             services.Add(descriptor);
         }
