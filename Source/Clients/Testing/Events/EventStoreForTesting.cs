@@ -25,6 +25,7 @@ using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Patterns;
 using Cratis.Chronicle.Projections;
+using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Reactors;
 using Cratis.Chronicle.Reactors.SideEffects;
 using Cratis.Chronicle.ReadModels;
@@ -183,8 +184,7 @@ public class EventStoreForTesting : IEventStore, IDisposable
         }
 
         ClientOptions = configuredOptions ?? new ChronicleOptions();
-        var configuredSerializerOptions = Globals.JsonSerializerOptions;
-        _jsonSerializerOptions = configuredSerializerOptions ?? new JsonSerializerOptions();
+        _jsonSerializerOptions = Globals.JsonSerializerOptions ?? new JsonSerializerOptions();
         ExplicitSnapshot = ClientOptions.ExplicitArtifacts.CreateSnapshot();
         ClientArtifactsProvider = ExplicitSnapshot.ApplyTo(clientArtifactsProvider);
         _namingPolicy = new CamelCaseNamingPolicy();
@@ -192,11 +192,7 @@ public class EventStoreForTesting : IEventStore, IDisposable
         _artifactActivator = new ClientArtifactsActivator(ServiceProvider, loggerFactory);
         var ambientArtifacts = ReferenceEquals(ClientArtifactsProvider, clientArtifactsProvider)
             && clientArtifactsProvider is not (StoreClientArtifactsProvider or ExplicitArtifactCatalog);
-        var shareGenerator = ShareSchemaGenerator && (ServiceProvider.GetType() == typeof(DefaultServiceProvider) ||
-            (ambientArtifacts && ArtifactSharing.IsIndependent(ServiceProvider, ClientArtifactsProvider.ComplianceForTypesProviders
-                .Concat(ClientArtifactsProvider.ComplianceForPropertiesProviders)
-                .Concat(ClientArtifactsProvider.SecurityForTypesProviders)
-                .Concat(ClientArtifactsProvider.SecurityForPropertiesProviders))));
+        var shareGenerator = ShareSchemaGenerator && CanShareSchemas(ambientArtifacts);
         var generator = shareGenerator
             ? SchemaGeneratorsForTesting.GetOrCreate(_namingPolicy, ClientArtifactsProvider, CreateJsonSchemaGenerator)
             : CreateJsonSchemaGenerator();
@@ -250,11 +246,7 @@ public class EventStoreForTesting : IEventStore, IDisposable
         if (Metadata is { } catalog)
         {
             _projections.ModelBoundSource = catalog.ModelBoundSource;
-            CanShareFluentProjections = ArtifactSharing.IsIndependent(ServiceProvider, ClientArtifactsProvider.Projections);
-            if (CanShareFluentProjections)
-            {
-                _projections.FluentSource = catalog.GetFluentSource(configuredSerializerOptions);
-            }
+            _projections.FluentArtifacts = catalog.GetFluentProjections(ClientArtifactsProvider);
         }
 
         ExplicitSnapshot.ApplyTo(_projections);
@@ -479,11 +471,6 @@ public class EventStoreForTesting : IEventStore, IDisposable
     internal TestingArtifactCatalog? Metadata { get; }
 
     /// <summary>
-    /// Gets whether the fluent projection set is independent of the store's services.
-    /// </summary>
-    internal bool CanShareFluentProjections { get; }
-
-    /// <summary>
     /// Gets the catalog only when schema and migration seed discovery can be shared.
     /// </summary>
     internal TestingArtifactCatalog? SeedCatalog { get; }
@@ -653,6 +640,21 @@ public class EventStoreForTesting : IEventStore, IDisposable
         var constraints = new InProcessConstraints(_constraintProvider);
         constraints.Discover().GetAwaiter().GetResult();
         return TestingStore.CreateSequence(id, EventSerializer, constraints, _eventSources);
+    }
+
+    bool CanShareSchemas(bool ambientArtifacts)
+    {
+        var providers = ClientArtifactsProvider.ComplianceForTypesProviders
+            .Concat(ClientArtifactsProvider.ComplianceForPropertiesProviders)
+            .Concat(ClientArtifactsProvider.SecurityForTypesProviders)
+            .Concat(ClientArtifactsProvider.SecurityForPropertiesProviders)
+            .ToArray();
+
+        // Only the built-in, stateless implementations are known not to capture store-local state.
+        // A parameterless application provider can still read ambient configuration when activated.
+        return providers.All(type => type == typeof(PIIMetadataProvider) || type == typeof(EncryptedMetadataProvider)) &&
+            (ServiceProvider.GetType() == typeof(DefaultServiceProvider) ||
+             (ambientArtifacts && ArtifactSharing.IsIndependent(ServiceProvider, providers)));
     }
 
     JsonSchemaGenerator CreateJsonSchemaGenerator() => new(

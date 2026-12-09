@@ -9,26 +9,12 @@ namespace Cratis.Chronicle.Testing.ReadModels.for_ReadModelScenario;
 
 public class when_parallel_scenarios_share_discovery : Specification
 {
-    static readonly AsyncLocal<DefinitionCount?> _count = new();
-
     [Fact]
-    async Task should_share_definition_work_and_keep_projected_state_separate()
+    async Task should_keep_projected_state_separate()
     {
-        _ = Defaults.Instance;
-        var count = new DefinitionCount();
-        _count.Value = count;
-        try
-        {
-            var results = await Task.WhenAll(Task.Run(() => RunScenario("first")), Task.Run(() => RunScenario("second")));
+        var results = await Task.WhenAll(Task.Run(() => RunScenario("first")), Task.Run(() => RunScenario("second")));
 
-            // One definition for store registration and one for the scenario fold before registration policies.
-            count.Value.ShouldEqual(2);
-            results.ShouldEqual([("first", "first"), ("second", "second")]);
-        }
-        finally
-        {
-            _count.Value = null;
-        }
+        results.ShouldEqual([("first", "first"), ("second", "second")]);
     }
 
     static async Task<(string Key, string Value)> RunScenario(string value)
@@ -37,11 +23,11 @@ public class when_parallel_scenarios_share_discovery : Specification
         var artifacts = new InMemoryClientArtifactsProvider
         {
             EventTypes = [typeof(Recorded)],
-            Projections = [typeof(CountedProjection)]
+            Projections = [typeof(RecordedProjection)]
         };
         var defaults = new Defaults(artifacts, services);
         using var store = (Events.EventStoreForTesting)defaults.EventStore;
-        using var scenario = new ReadModelScenario<CountedModel>(null, defaults, services);
+        using var scenario = new ReadModelScenario<RecordedModel>(null, defaults, services);
         await scenario.Given.ForEventSource(value).Events(new Recorded(value));
         var instance = scenario.Instances.Single();
         return (instance.Key.Value, instance.Value.Value);
@@ -50,19 +36,11 @@ public class when_parallel_scenarios_share_discovery : Specification
     [EventType("testing-catalog-parallel-projection-recorded")]
     record Recorded(string Value);
 
-    record CountedModel(string Value);
+    record RecordedModel(string Value);
 
-    sealed class DefinitionCount
+    sealed class RecordedProjection : IProjectionFor<RecordedModel>
     {
-        internal int Value;
-    }
-
-    sealed class CountedProjection : IProjectionFor<CountedModel>
-    {
-        public void Define(IProjectionBuilderFor<CountedModel> builder)
-        {
-            if (_count.Value is { } count) Interlocked.Increment(ref count.Value);
+        public void Define(IProjectionBuilderFor<RecordedModel> builder) =>
             builder.From<Recorded>(from => from.Set(model => model.Value).To(@event => @event.Value));
-        }
     }
 }

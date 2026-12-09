@@ -3,8 +3,6 @@
 
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
-using System.Text.Json;
 using Cratis.Chronicle.Contracts.Projections;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Events.Constraints;
@@ -25,12 +23,8 @@ internal sealed class TestingArtifactCatalog
     readonly Entry<EventTypeSeed> _seed = new();
     readonly Entry<ImmutableList<ReducerDescriptor>> _reducers = new();
     readonly Entry<ImmutableList<IConstraintDefinition>> _attributeConstraints = new();
-    readonly ConditionalWeakTable<JsonSerializerOptions, CachedFluentProjectionDefinitionsSource> _fluentSources = new();
-    readonly CachedFluentProjectionDefinitionsSource _defaultFluentSource = new();
-
+    readonly Entry<ImmutableList<FluentProjectionArtifact>> _fluentProjections = new();
     readonly ConcurrentDictionary<Type, Entry<ProjectionDefinitionTemplate>> _scenarioModelBound = new();
-    readonly ConcurrentDictionary<Type, Entry<ProjectionDefinitionTemplate>> _defaultScenarioFluent = new();
-    readonly ConditionalWeakTable<JsonSerializerOptions, ConcurrentDictionary<Type, Entry<ProjectionDefinitionTemplate>>> _scenarioFluent = new();
 
     /// <summary>
     /// Gets the source that serves model-bound definitions from the cache.
@@ -38,32 +32,21 @@ internal sealed class TestingArtifactCatalog
     internal IModelBoundProjectionsSource ModelBoundSource { get; } = new CachedModelBoundProjectionsSource();
 
     /// <summary>
-    /// Gets the source of fluent definitions built under equivalent serialization settings.
+    /// Gets only fluent projection activation metadata, since defining a projection can read scenario-local state.
     /// </summary>
-    /// <param name="options">The global override, if one is configured.</param>
-    /// <returns>The source of store-local projection definitions.</returns>
-    internal IFluentProjectionDefinitionsSource GetFluentSource(JsonSerializerOptions? options) => options is null
-        ? _defaultFluentSource
-        : _fluentSources.GetValue(options, static _ => new());
+    /// <param name="artifacts">The declared application artifacts.</param>
+    /// <returns>The fluent projection types and their read model types.</returns>
+    internal IReadOnlyList<FluentProjectionArtifact> GetFluentProjections(IClientArtifactsProvider artifacts) =>
+        _fluentProjections.Get(() => [.. artifacts.Projections.Select(FluentProjectionArtifact.Discover)]);
 
     /// <summary>
-    /// Gets an isolated definition for the read-model fold, before store registration policies are applied.
+    /// Gets an isolated model-bound definition for the read-model fold, before store registration policies are applied.
     /// </summary>
-    /// <param name="type">The model-bound model type or fluent projection type.</param>
-    /// <param name="fluent">Whether the definition is from fluent discovery.</param>
-    /// <param name="options">The fluent serialization settings, if configured.</param>
+    /// <param name="type">The model-bound read model type.</param>
     /// <param name="discover">Builds the definition when unavailable.</param>
     /// <returns>The scenario's definition.</returns>
-    internal ProjectionDefinition GetScenarioProjection(Type type, bool fluent, JsonSerializerOptions? options, Func<ProjectionDefinition> discover)
-    {
-        var definitions = _scenarioModelBound;
-        if (fluent)
-        {
-            definitions = options is null ? _defaultScenarioFluent : _scenarioFluent.GetValue(options, static _ => new());
-        }
-
-        return definitions.GetOrAdd(type, static _ => new()).Get(() => new(discover())).Copy();
-    }
+    internal ProjectionDefinition GetScenarioModelBoundProjection(Type type, Func<ProjectionDefinition> discover) =>
+        _scenarioModelBound.GetOrAdd(type, static _ => new()).Get(() => new(discover())).Copy();
 
     /// <summary>
     /// Discovers the event types for the registry, or adopts what an equivalent registry discovered before.
