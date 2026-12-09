@@ -157,9 +157,9 @@ public class NamespaceRemover(
     async Task Drop(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
         // Only the lifecycle owner runs this checkpoint, inside its own grain call. A deactivation request queues
-        // behind a grain's running call, which may need the owner, so the request is not awaited. The closed marker
-        // refuses the fenced writes those grains would still make.
-        ReleaseGrains(eventStore, @namespace);
+        // behind a grain's running call, which may need the owner, so the acknowledgements are not awaited. The closed
+        // marker refuses the fenced writes those grains would still make.
+        await ReleaseGrains(eventStore, @namespace);
         await storage.GetEventStore(eventStore).DropNamespace(@namespace);
     }
 
@@ -169,15 +169,20 @@ public class NamespaceRemover(
         namespaceCasing.Forget(eventStore, @namespace);
 
         // Grains activated by calls that raced removal may still hold released storage or stale state.
-        ReleaseGrains(eventStore, @namespace);
+        await ReleaseGrains(eventStore, @namespace);
     }
 
-    void ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
-        _ = grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false).ContinueWith(
+    async Task ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        // The inventory is taken and the requests are sent before the stage completes, so the sweep cannot select a grain
+        // of a namespace recreated after removal. Only the acknowledgements are left to complete on their own.
+        var acknowledgements = await grainDeactivation.RequestDeactivationOf(eventStore, @namespace);
+        _ = acknowledgements.ContinueWith(
             task => logger.ReleasingGrainsFailed(eventStore, @namespace, task.Exception!),
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Current);
+    }
 
     async Task RemoveObservers(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {

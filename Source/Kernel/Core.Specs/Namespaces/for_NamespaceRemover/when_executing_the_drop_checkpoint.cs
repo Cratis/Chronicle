@@ -9,11 +9,11 @@ public class when_executing_the_drop_checkpoint : given.a_namespace_remover
 {
     async Task Because() => await _remover.Execute(_eventStore, _namespace, NamespaceRemovalStage.Drop);
 
-    [Fact] void should_release_the_grains_of_the_namespace_without_waiting_before_dropping_its_data() => Received.InOrder(() =>
+    [Fact] void should_request_deactivation_of_the_grains_of_the_namespace_before_dropping_its_data() => Received.InOrder(() =>
     {
-        _ = _grainDeactivation.DeactivateGrainsOf(_eventStore, _namespace, waitUntilDeactivated: false);
+        _ = _grainDeactivation.RequestDeactivationOf(_eventStore, _namespace);
         _ = _eventStoreStorage.DropNamespace(_namespace);
     });
 
-    [Fact] async Task should_not_wait_for_the_grains_to_deactivate() => await _grainDeactivation.DidNotReceive().DeactivateGrainsOf(_eventStore, _namespace, waitUntilDeactivated: true);
+    [Fact] async Task should_not_wait_for_the_grains_to_deactivate() => await _grainDeactivation.DidNotReceive().DeactivateGrainsOf(_eventStore, _namespace, Arg.Any<bool>());
 }

@@ -44,6 +44,14 @@ public class NamespaceGrainDeactivation(
         }
     }
 
+    /// <inheritdoc/>
+    public async Task<Task> RequestDeactivationOf(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        var ids = await GetMatchingGrains(grainFactory.GetGrain<IManagementGrain>(0), eventStore, @namespace);
+        logger.DeactivatingGrains(ids.Length, eventStore, @namespace);
+        return Task.WhenAll(ids.Select(Deactivate));
+    }
+
     static async Task<GrainId[]> GetMatchingGrains(IManagementGrain management, EventStoreName eventStore, EventStoreNamespaceName @namespace, CancellationToken cancellationToken = default)
     {
         var activations = await management.GetDetailedGrainStatistics().WaitAsync(cancellationToken);
