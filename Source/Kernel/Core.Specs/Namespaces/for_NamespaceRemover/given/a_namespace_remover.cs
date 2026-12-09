@@ -33,6 +33,7 @@ public class a_namespace_remover : Specification
     protected NamespaceRemover _remover;
     protected INamespaceCasing _namespaceCasing;
     protected INamespaceIncarnations _incarnations;
+    protected INamespaceGrainDeactivation _grainDeactivation;
 
     void Establish()
     {
@@ -71,7 +72,8 @@ public class a_namespace_remover : Specification
 
         _namespaceCasing = NamespaceCasingContext.Create();
         _incarnations = Substitute.For<INamespaceIncarnations>();
-        _remover = new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, _namespaceCasing, _incarnations);
+        _grainDeactivation = Substitute.For<INamespaceGrainDeactivation>();
+        _remover = new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, _namespaceCasing, _grainDeactivation, _incarnations);
     }
 
     static ReminderEntry Reminder(string key) => new()

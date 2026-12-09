@@ -17,5 +17,11 @@ public class when_an_observer_is_subscribed_again_before_it_is_removed : given.a
 
     [Fact] void should_try_again() => _removals.ShouldEqual(2);
     [Fact] async Task should_unsubscribe_before_each_attempt() => await _observer.Received(2).Unsubscribe();
-    [Fact] async Task should_stop_listing_the_namespace_first() => await _namespaces.Received(1).Forget(_namespace);
+    [Fact] void should_stop_listing_the_namespace_first() => Received.InOrder(() =>
+    {
+        _ = _namespaces.Forget(_namespace);
+        _ = _observer.Remove();
+        _ = _observer.Remove();
+        _ = _namespaces.Forget(_namespace);
+    });
 }

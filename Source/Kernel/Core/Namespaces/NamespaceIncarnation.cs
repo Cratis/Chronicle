@@ -19,7 +19,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="client">The cluster client for namespace notifications.</param>
 /// <param name="logger">The recovery diagnostic logger.</param>
 /// <param name="clock">The optional kernel clock.</param>
-[GrainType("namespace-incarnation")]
+[GrainType(GrainTypeName)]
 public sealed class NamespaceIncarnation(
     IStorage storage,
     INamespaceIncarnations incarnations,
@@ -28,6 +28,11 @@ public sealed class NamespaceIncarnation(
     ILogger<NamespaceIncarnation> logger,
     TimeProvider? clock = null) : Grain, INamespaceIncarnation, IRemindable, INamespaceIncarnationEffects
 {
+    /// <summary>
+    /// The grain type of the namespace lifecycle owner.
+    /// </summary>
+    internal const string GrainTypeName = "namespace-incarnation";
+
     const string WakeReminderPrefix = "namespace-incarnation-wake:";
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     readonly HashSet<long> _durableWakes = [];

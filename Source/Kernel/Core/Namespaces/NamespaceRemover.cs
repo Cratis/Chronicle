@@ -18,6 +18,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="reminderTable">The <see cref="IReminderTable"/> holding the persistent reminders of the observers.</param>
 /// <param name="logger">The <see cref="ILogger{TCategoryName}"/>.</param>
 /// <param name="namespaceCasing">The namespace casing cache.</param>
+/// <param name="grainDeactivation">The service for deactivating the namespace's grains across the cluster.</param>
 /// <param name="incarnations">The optional opt-in lifecycle routing.</param>
 public class NamespaceRemover(
     IGrainFactory grainFactory,
@@ -25,6 +26,7 @@ public class NamespaceRemover(
     IReminderTable reminderTable,
     ILogger<NamespaceRemover> logger,
     INamespaceCasing namespaceCasing,
+    INamespaceGrainDeactivation grainDeactivation,
     INamespaceIncarnations? incarnations = null) : INamespaceRemover, INamespaceRemovalSteps
 {
     const string ObserverGrainType = "observer";
@@ -43,8 +45,16 @@ public class NamespaceRemover(
         logger.RemovingNamespace(eventStore, @namespace);
         await Execute(eventStore, @namespace, NamespaceRemovalStage.Forget);
         await Execute(eventStore, @namespace, NamespaceRemovalStage.Cleanup);
+
+        // Without the incarnation fence nothing refuses a late write, so flush and release active grains while their
+        // data still exists, so deactivation cannot write into a dropped namespace.
+        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: true);
         await Execute(eventStore, @namespace, NamespaceRemovalStage.Drop);
         await Execute(eventStore, @namespace, NamespaceRemovalStage.DeleteListing);
+
+        // A subscription or append may have ensured the namespace again after the first Forget. Once its record
+        // is deleted, clear that registration so a fresh grain can recreate it rather than trusting stale state.
+        await grainFactory.GetGrain<INamespaces>(eventStore).Forget(@namespace);
         logger.RemovedNamespace(eventStore, @namespace);
     }
 
@@ -56,7 +66,7 @@ public class NamespaceRemover(
         {
             NamespaceRemovalStage.Forget => Forget(eventStore, @namespace),
             NamespaceRemovalStage.Cleanup => Cleanup(eventStore, @namespace),
-            NamespaceRemovalStage.Drop => storage.GetEventStore(eventStore).DropNamespace(@namespace),
+            NamespaceRemovalStage.Drop => Drop(eventStore, @namespace),
             NamespaceRemovalStage.DeleteListing => DeleteListing(eventStore, @namespace),
             _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "The lifecycle owner must handle this checkpoint.")
         };
@@ -138,10 +148,22 @@ public class NamespaceRemover(
             : RemoveObservers(eventStore, @namespace);
     }
 
+    async Task Drop(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        // Release active grains before their storage goes. The lifecycle owner runs this stage inside a grain call, so it
+        // does not wait for them: its closed marker already refuses anything they would still write.
+        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false);
+        await storage.GetEventStore(eventStore).DropNamespace(@namespace);
+    }
+
     async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
         await storage.GetEventStore(eventStore).Namespaces.Delete(@namespace);
         namespaceCasing.Forget(eventStore, @namespace);
+
+        // Grains activated by calls that raced removal may still hold released storage or stale state.
+        // Deactivate them so the next call activates against fresh storage.
+        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false);
     }
 
     async Task RemoveObservers(EventStoreName eventStore, EventStoreNamespaceName @namespace)

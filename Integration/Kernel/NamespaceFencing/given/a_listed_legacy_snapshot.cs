@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.Namespaces;
+using Orleans.Core.Internal;
 using Native = Cratis.Chronicle.Concepts;
 using NativeNamespaces = KernelCore::Cratis.Chronicle.Namespaces.INamespaces;
 using NativeSequence = KernelCore::Cratis.Chronicle.EventSequences.IEventSequence;
@@ -25,6 +26,13 @@ public abstract class a_listed_legacy_snapshot(ListedLegacySnapshotFixture fixtu
     protected override bool StartWithBoundWriter => false;
     protected override async Task FilterOutgoingGrainCall(IOutgoingGrainCallContext call)
     {
+        // Removal deactivates the namespace's grains before dropping its data and waits for them, so the paused
+        // snapshot is dispatched then: the marker is closed and the namespace forgotten by that point.
+        if (call.InterfaceMethod.DeclaringType == typeof(IGrainManagementExtension) && call.MethodName == nameof(IGrainManagementExtension.DeactivateOnIdle))
+        {
+            _dispatch.TrySetResult();
+        }
+
         await call.Invoke();
         if (call.InterfaceMethod.DeclaringType != typeof(NativeNamespaces) || call.MethodName != nameof(NativeNamespaces.GetCanonical) ||
             call.Result is not Native.EventStoreNamespaceName { Value: RemovingTenant } || Interlocked.Exchange(ref _pauseListingRead, 0) != 1) return;
