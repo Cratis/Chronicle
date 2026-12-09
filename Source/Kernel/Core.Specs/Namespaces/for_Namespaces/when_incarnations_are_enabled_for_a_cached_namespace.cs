@@ -13,7 +13,7 @@ public class when_incarnations_are_enabled_for_a_cached_namespace : given.a_name
     void Establish()
     {
         _state.Namespaces.Add(new NamespaceState(_namespace, DateTimeOffset.UtcNow));
-        _incarnations.Enabled.Returns(true);
+        _incarnations.SupportsLifecycle(Arg.Any<EventStoreName>()).Returns(true);
         _incarnations.Ensure(_eventStore, _namespace).Returns(Task.FromException<EventStoreNamespaceName>(new NamespaceClosing(_namespace)));
     }
 

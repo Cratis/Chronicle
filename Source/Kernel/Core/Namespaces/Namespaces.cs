@@ -19,7 +19,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="clusterClient"><see cref="IClusterClient"/> instance.</param>
 /// <param name="logger"><see cref="ILogger{TCategoryName}"/> instance.</param>
 /// <param name="namespaceCasing">The namespace casing cache.</param>
-/// <param name="incarnations">The optional opt-in lifecycle routing.</param>
+/// <param name="incarnations">The optional lifecycle routing, used whenever the event store's storage supports it.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.Namespaces)]
 public class Namespaces(
     IClusterClient clusterClient,
@@ -28,6 +28,8 @@ public class Namespaces(
     INamespaceIncarnations? incarnations = null) : Grain<NamespacesState>, INamespaces
 {
     readonly IBroadcastChannelProvider _namespaceAddedChannel = clusterClient.GetBroadcastChannelProvider(WellKnownBroadcastChannelNames.NamespaceAdded);
+
+    bool UsesLifecycle => incarnations?.SupportsLifecycle(this.GetPrimaryKeyString()) == true;
 
     /// <inheritdoc/>
     public Task EnsureDefault() => Ensure(EventStoreNamespaceName.Default);
@@ -40,7 +42,7 @@ public class Namespaces(
     /// <exception cref="NamespaceAddedCouldNotBeAppended">The durable namespace creation notification could not be appended.</exception>
     public async Task<EventStoreNamespaceName> EnsureCanonical(EventStoreNamespaceName @namespace)
     {
-        if (incarnations?.Enabled == true) return await incarnations.Ensure(this.GetPrimaryKeyString(), @namespace);
+        if (UsesLifecycle) return await incarnations!.Ensure(this.GetPrimaryKeyString(), @namespace);
         var existing = await GetCanonical(@namespace);
         if (existing is not null) return existing;
 
@@ -80,7 +82,7 @@ public class Namespaces(
     /// <inheritdoc/>
     public Task<EventStoreNamespaceName?> GetCanonical(EventStoreNamespaceName @namespace)
     {
-        if (incarnations?.Enabled == true) return incarnations.GetCanonical(this.GetPrimaryKeyString(), @namespace);
+        if (UsesLifecycle) return incarnations!.GetCanonical(this.GetPrimaryKeyString(), @namespace);
         var existing = State.Namespaces.Concat(State.NewNamespaces)
             .FirstOrDefault(_ => _.Name.Value.Equals(@namespace.Value, StringComparison.OrdinalIgnoreCase));
         if (existing is null) return Task.FromResult<EventStoreNamespaceName?>(null);
@@ -91,8 +93,8 @@ public class Namespaces(
     }
 
     /// <inheritdoc/>
-    public Task<IEnumerable<EventStoreNamespaceName>> GetAll() => incarnations?.Enabled == true
-        ? incarnations.GetAll(this.GetPrimaryKeyString())
+    public Task<IEnumerable<EventStoreNamespaceName>> GetAll() => UsesLifecycle
+        ? incarnations!.GetAll(this.GetPrimaryKeyString())
         : Task.FromResult(State.Namespaces.Select(_ => _.Name).ToArray().AsEnumerable());
 
     /// <inheritdoc/>
@@ -114,9 +116,9 @@ public class Namespaces(
     public async Task ForgetIncarnation(EventStoreNamespaceName @namespace, NamespaceIncarnationId incarnation, Guid operation)
     {
         var eventStore = (EventStoreName)this.GetPrimaryKeyString();
-        if (incarnations?.Enabled != true) throw new NamespaceIncarnationUnavailable(eventStore);
+        if (!UsesLifecycle) throw new NamespaceIncarnationUnavailable(eventStore);
         if (@namespace.Value.Equals(EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase)) throw new NamespaceCannotBeRemoved(eventStore, @namespace);
-        await incarnations.ValidateForget(eventStore, @namespace, incarnation, operation);
+        await incarnations!.ValidateForget(eventStore, @namespace, incarnation, operation);
         var existing = State.Namespaces.FirstOrDefault(_ => _.Name.Value.Equals(@namespace.Value, StringComparison.OrdinalIgnoreCase));
         if (existing is not null) State.Namespaces.Remove(existing);
         namespaceCasing.Forget(eventStore, @namespace);

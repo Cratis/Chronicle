@@ -15,9 +15,11 @@ namespace Cratis.Chronicle.Storage.MongoDB.Namespaces;
 /// </summary>
 /// <param name="database"><see cref="IDatabase"/> for storage.</param>
 /// <param name="logger"><see cref="ILogger"/> for logging.</param>
+/// <param name="lifecycles">The optional namespace lifecycles; namespaces they no longer admit are left out of the listing.</param>
 public class NamespaceStorage(
     IEventStoreDatabase database,
-    ILogger<NamespaceStorage> logger) : INamespaceStorage
+    ILogger<NamespaceStorage> logger,
+    INamespaceLifecycleStorage? lifecycles = null) : INamespaceStorage
 {
     /// <inheritdoc/>
     public async Task Ensure(EventStoreNamespaceName name)
@@ -59,14 +61,20 @@ public class NamespaceStorage(
     {
         using var result = await GetCollection().FindAsync(_ => true);
         var namespaces = await result.ToListAsync();
-        return namespaces.Select(_ => new NamespaceState(_.Name, _.Created));
+        return await Admitted(namespaces);
     }
 
     /// <inheritdoc/>
     public ISubject<IEnumerable<NamespaceState>> ObserveAll() =>
         Subject.Create<IEnumerable<NamespaceState>>(
             System.Reactive.Observer.Create<IEnumerable<NamespaceState>>(_ => { }),
-            Observable.Defer(() => GetCollection().Observe().Select(namespaces => namespaces.Select(_ => new NamespaceState(_.Name, _.Created)))));
+            Observable.Defer(() => GetCollection().Observe().SelectMany(Admitted)));
+
+    async Task<IEnumerable<NamespaceState>> Admitted(IEnumerable<MongoDBNamespace> namespaces)
+    {
+        var listed = namespaces.Select(_ => new NamespaceState(_.Name, _.Created)).ToArray();
+        return lifecycles is null ? listed : await NamespaceAdmission.Admitted(listed, lifecycles);
+    }
 
     IMongoCollection<MongoDBNamespace> GetCollection() => database.GetCollection<MongoDBNamespace>(WellKnownCollectionNames.Namespaces);
 }

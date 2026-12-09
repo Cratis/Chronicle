@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Namespaces;
 
-/// <summary>Routes opt-in operations without silently falling back to unfenced storage.</summary>
+/// <summary>Routes lifecycle operations without silently falling back to storage that keeps no lifecycle.</summary>
 /// <param name="storage">The infrastructure storage.</param>
 /// <param name="grains">The grain factory.</param>
 /// <param name="options">The deployment configuration.</param>
@@ -19,12 +19,19 @@ public sealed class NamespaceIncarnations(IStorage storage, IGrainFactory grains
     public bool Enabled => options.Value.Features.NamespaceIncarnations;
 
     /// <inheritdoc/>
-    /// <exception cref="NamespaceIncarnationUnavailable">Coordination is disabled or the provider is not fenced.</exception>
-    public IHaveNamespaceIncarnations GetStorage(EventStoreName eventStore)
+    public bool SupportsLifecycle(EventStoreName eventStore) => storage.GetEventStore(eventStore) is IHaveNamespaceIncarnations;
+
+    /// <inheritdoc/>
+    public async Task<bool> IsAdmitted(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
-        if (!Enabled) throw new NamespaceIncarnationUnavailable(eventStore);
-        return storage.GetEventStore(eventStore) as IHaveNamespaceIncarnations ?? throw new NamespaceIncarnationUnavailable(eventStore);
+        if (storage.GetEventStore(eventStore) is not IHaveNamespaceIncarnations capability) return true;
+        return NamespaceAdmission.Admits(await capability.NamespaceLifecycles.Get(@namespace));
     }
+
+    /// <inheritdoc/>
+    /// <exception cref="NamespaceIncarnationUnavailable">The provider keeps no namespace lifecycles.</exception>
+    public IHaveNamespaceIncarnations GetStorage(EventStoreName eventStore) =>
+        storage.GetEventStore(eventStore) as IHaveNamespaceIncarnations ?? throw new NamespaceIncarnationUnavailable(eventStore);
 
     /// <inheritdoc/>
     public Task<EventStoreNamespaceName> Ensure(EventStoreName eventStore, EventStoreNamespaceName @namespace)

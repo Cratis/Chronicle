@@ -33,6 +33,7 @@ public class a_namespace_bound_keyed_endpoint : an_append_endpoint
         var capability = Substitute.For<IHaveNamespaceIncarnations>();
         var lifecycles = Substitute.For<INamespaceLifecycleStorage>();
         capability.NamespaceLifecycles.Returns(lifecycles);
+        _incarnations.Enabled.Returns(true);
         _incarnations.GetStorage("store").Returns(capability);
         _incarnations.GetCanonical("store", "tenant").Returns(Task.FromResult<EventStoreNamespaceName?>("Tenant"));
         lifecycles.Get("Tenant").Returns(Task.FromResult<NamespaceLifecycle?>(NamespaceLifecycle.Open("Tenant", NamespaceIncarnationId.New(), DateTimeOffset.UtcNow)));
