@@ -233,4 +233,15 @@ public interface IEventStoreStorage
     /// <param name="namespace">The exact namespace name.</param>
     /// <returns>True only when data is stored under exactly this name, not under a case variant.</returns>
     Task<bool> HasOwnNamespaceData(EventStoreNamespaceName @namespace) => Task.FromResult(false);
+
+    /// <summary>
+    /// Checks whether data of a dropped namespace is still stored, for instance because a late write recreated it.
+    /// </summary>
+    /// <param name="namespace">The exact namespace name.</param>
+    /// <returns>True when the namespace's data exists.</returns>
+    /// <remarks>
+    /// Storage providers that override <see cref="DropNamespace"/> override this as well. The default says nothing
+    /// remains, matching a <see cref="DropNamespace"/> that leaves the data in place.
+    /// </remarks>
+    Task<bool> NamespaceDataRemains(EventStoreNamespaceName @namespace) => Task.FromResult(false);
 }

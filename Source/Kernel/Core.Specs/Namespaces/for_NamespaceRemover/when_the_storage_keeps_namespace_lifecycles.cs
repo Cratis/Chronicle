@@ -3,9 +3,9 @@
 
 namespace Cratis.Chronicle.Namespaces.for_NamespaceRemover;
 
-public class when_incarnation_coordination_is_enabled : given.a_namespace_remover
+public class when_the_storage_keeps_namespace_lifecycles : given.a_namespace_remover
 {
-    void Establish() => _incarnations.Enabled.Returns(true);
+    void Establish() => _incarnations.SupportsLifecycle(_eventStore).Returns(true);
 
     Task Because() => _remover.Remove(_eventStore, _namespace);
 

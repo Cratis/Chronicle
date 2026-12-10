@@ -77,6 +77,11 @@ public class a_namespace_remover : Specification
         _remover = new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, _namespaceCasing, _grainDeactivation, _incarnations);
     }
 
+    protected static NamespaceLifecycle InStage(NamespaceRemovalStage stage) =>
+        NamespaceLifecycle.Open(_namespace, NamespaceIncarnationId.New(), DateTimeOffset.UtcNow)
+            .BeginRemoval(Guid.NewGuid(), DateTimeOffset.UtcNow)
+            .BeginAttempt(DateTimeOffset.UtcNow) with { Stage = stage };
+
     static ReminderEntry Reminder(string key) => new()
     {
         GrainId = GrainId.Create("observer", key),

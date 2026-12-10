@@ -30,6 +30,7 @@ public class when_a_sqlite_operator_resumes_recovery(context context) : Given<co
         {
             OperationBefore = _operation;
             RequestAccepted = (await Resume(_revision)).IsSuccess;
+            if (RequestAccepted) await WaitForRemoval();
             var status = await Status();
             StatusAfter = status.Status;
             OperationAfter = status.OperationId;

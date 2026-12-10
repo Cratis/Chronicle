@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.Namespaces;
 using MongoDB.Bson;
 
@@ -34,7 +35,8 @@ internal static class NamespaceLifecycleDocument
         { "lastAttemptAt", Timestamp(state.LastAttemptAt) },
         { "retryAt", Timestamp(state.RetryAt) },
         { "deadline", Timestamp(state.Deadline) },
-        { "lastFailure", state.LastFailure }
+        { "lastFailure", state.LastFailure },
+        { "reactionsSettleThrough", state.ReactionsSettleThrough is { } settleThrough ? new BsonInt64((long)settleThrough.Value) : BsonNull.Value }
     };
 
     /// <summary>Decodes the original display casing and complete recovery evidence.</summary>
@@ -62,7 +64,12 @@ internal static class NamespaceLifecycleDocument
         LastAttemptAt = ReadTimestamp(document["lastAttemptAt"]),
         RetryAt = ReadTimestamp(document["retryAt"]),
         Deadline = ReadTimestamp(document["deadline"]),
-        LastFailure = document["lastFailure"].AsString
+        LastFailure = document["lastFailure"].AsString,
+
+        // Absent on records written before removal waited for reactions; those have nothing to wait for.
+        ReactionsSettleThrough = document.GetValue("reactionsSettleThrough", BsonNull.Value) is { IsBsonNull: false } settleThrough
+            ? new EventSequenceNumber((ulong)settleThrough.ToInt64())
+            : null
     };
 
     static BsonBinaryData Uuid(Guid value) => new(value, GuidRepresentation.Standard);

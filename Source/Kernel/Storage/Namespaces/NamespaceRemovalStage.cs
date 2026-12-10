@@ -4,8 +4,12 @@
 namespace Cratis.Chronicle.Storage.Namespaces;
 
 /// <summary>
-/// Ordered checkpoints of namespace removal. A checkpoint advances only after its effect is acknowledged.
+/// Checkpoints of namespace removal. A checkpoint advances only after its effect is acknowledged.
 /// </summary>
+/// <remarks>
+/// The value is persisted as a number, so new checkpoints are appended at the end and never renumbered. The order in
+/// which they run is <see cref="NamespaceRemovalStages.Next"/>, not the numeric order.
+/// </remarks>
 public enum NamespaceRemovalStage
 {
     /// <summary>No removal has begun.</summary>
@@ -27,5 +31,14 @@ public enum NamespaceRemovalStage
     DeleteListing = 5,
 
     /// <summary>All removal effects have been acknowledged.</summary>
-    Complete = 6
+    Complete = 6,
+
+    /// <summary>Wait until the reactions to notifications recorded before removal began have run.</summary>
+    SettleReactions = 7,
+
+    /// <summary>Deactivate the namespace's grains, cluster-wide, so none can write after the drop.</summary>
+    Deactivate = 8,
+
+    /// <summary>Verify that nothing recreated the namespace's data after the drop.</summary>
+    VerifyDropped = 9
 }

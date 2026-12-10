@@ -75,7 +75,7 @@ public class EventStoreStorage(
     public EventStoreName EventStore { get; } = eventStore.Value;
 
     /// <inheritdoc/>
-    public INamespaceStorage Namespaces { get; } = new Namespaces.NamespaceStorage(eventStore, database);
+    public INamespaceStorage Namespaces { get; } = new Namespaces.NamespaceStorage(eventStore, database, new Namespaces.NamespaceLifecycleStorage(() => database.EventStore(eventStore)));
 
     /// <inheritdoc/>
     public INamespaceLifecycleStorage NamespaceLifecycles { get; } = new Namespaces.NamespaceLifecycleStorage(() => database.EventStore(eventStore));
