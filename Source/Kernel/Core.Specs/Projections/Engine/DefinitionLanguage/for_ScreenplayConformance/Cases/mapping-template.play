@@ -1,4 +1,4 @@
-// A string-template mapping source
+// Ordered templates with optional event data, context and literal-only text
 // Screenplay documentation: Documentation/screenplay/projections/expressions.mdx
 
 module Conformance
@@ -7,7 +7,7 @@ module Conformance
       event OrderPlaced
         orderId String
         label String
-        region String
+        region String?
         total Decimal
       event OrderRenamed
         orderRef String
@@ -19,9 +19,15 @@ module Conformance
         label String
         region String
         total Decimal
+        summary String
+        receivedBy String
+        status String
       query OrderViewById => OrderView?
         by orderId String
       projection Orders => OrderView
         no automap
         from OrderPlaced
           label = `${region}: ${label}`
+          set once summary = `Order ${$eventSourceId} (#${$eventContext.sequenceNumber}): ${total} / ${$causedBy.subject}`
+          receivedBy = `${$eventContext.causedBy.subject} for ${$eventContext.eventSourceId}`
+          status = `Received`

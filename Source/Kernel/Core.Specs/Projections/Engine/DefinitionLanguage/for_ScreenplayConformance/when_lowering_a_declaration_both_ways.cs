@@ -32,6 +32,10 @@ public class when_lowering_a_declaration_both_ways
     }
 
     [Fact]
+    public void should_report_that_template_keys_are_not_admitted() =>
+        Assert.StartsWith("PLAY1203 ", Assert.Single(ConformanceCase.Load("keys-template").Compare().ScreenplayErrors));
+
+    [Fact]
     public void should_list_only_cases_in_the_corpus() =>
         Assert.Empty(ConformanceExceptions.All.Keys.Except(ConformanceCase.Names));
 

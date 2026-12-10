@@ -14,5 +14,6 @@ public enum NeutralValueKind
     Text = 3,
     Number = 4,
     Boolean = 5,
-    Unsupported = 6
+    Unsupported = 6,
+    Template = 7
 }
