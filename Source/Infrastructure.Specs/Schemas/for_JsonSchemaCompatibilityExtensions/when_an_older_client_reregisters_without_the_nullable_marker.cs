@@ -15,5 +15,7 @@ public class when_an_older_client_reregisters_without_the_nullable_marker : Spec
     }
 
     [Fact] void should_keep_the_stored_marker() => _refined.ActualProperties["value"].Format.ShouldEqual("?");
+    [Fact] void should_not_hide_a_removed_real_format() => JsonSchema.FromJson("""{"type":"object","properties":{"value":{"type":"string","format":"date-time?"}}}""")
+        .MorePrecise(JsonSchema.FromJson("""{"type":"object","properties":{"value":{"type":"string"}}}""")).ActualProperties["value"].Format.ShouldBeNull();
     [Fact] void should_still_accept_a_missing_member() => _refined.Validate("{}").ShouldBeEmpty();
 }

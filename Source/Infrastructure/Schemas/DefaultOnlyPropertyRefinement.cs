@@ -174,7 +174,7 @@ internal static class DefaultOnlyPropertyRefinement
                 continue;
             }
 
-            if (incomingFormat is null || incomingFormat == storedFormat[..^1])
+            if ((incomingFormat is null && storedFormat == "?") || incomingFormat == storedFormat[..^1])
             {
                 incoming["format"] = storedFormat;
             }
