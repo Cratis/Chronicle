@@ -16,7 +16,6 @@ public class when_requesting_deactivation_and_the_inventory_does_not_finish_in_t
         _clock.Advance(_waitTimeout);
         _error = await Catch.Exception(() => request.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System));
         _inventoryResult.SetResult(_inventory);
-        await Task.Delay(50);
     }
 
     [Fact] void should_fail_the_request() => (_error is NamespaceGrainInventoryTimedOut).ShouldBeTrue();
