@@ -10,7 +10,7 @@ public class when_reactivated_with_an_outstanding_drop : given.a_removal
     void Establish()
     {
         _state = _state.BeginAttempt(_clock.GetUtcNow());
-        for (var stage = NamespaceRemovalStage.CloseMarker; stage < NamespaceRemovalStage.Drop; stage++)
+        while (_state.Stage != NamespaceRemovalStage.Drop)
         {
             _state = _state.CompleteStage(_clock.GetUtcNow()).IssueStage();
         }

@@ -28,6 +28,8 @@ public record NamespaceBinding(EventStoreNamespaceName Namespace, NamespaceIncar
         EventStoreNamespaceName @namespace,
         INamespaceIncarnations incarnations)
     {
+        // The binding issues an incarnation token, which is opt-in apart from the lifecycle itself.
+        if (!incarnations.Enabled) throw new NamespaceIncarnationUnavailable(eventStore);
         var capability = incarnations.GetStorage(eventStore);
         var canonical = await incarnations.GetCanonical(eventStore, @namespace) ?? @namespace;
         var lifecycle = await capability.NamespaceLifecycles.Get(canonical) ?? throw new NamespaceIncarnationUnavailable(eventStore);

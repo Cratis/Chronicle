@@ -14,7 +14,8 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 /// </summary>
 /// <param name="eventStore">The event store.</param>
 /// <param name="database">The <see cref="IDatabase"/> to use for storage operations.</param>
-public class NamespaceStorage(EventStoreName eventStore, IDatabase database) : INamespaceStorage
+/// <param name="lifecycles">The optional namespace lifecycles; namespaces they no longer admit are left out of the listing.</param>
+public class NamespaceStorage(EventStoreName eventStore, IDatabase database, INamespaceLifecycleStorage? lifecycles = null) : INamespaceStorage
 {
     readonly SqlStorageTelemetry _telemetry = SqlStorageTelemetry.For(database);
 
@@ -78,7 +79,8 @@ public class NamespaceStorage(EventStoreName eventStore, IDatabase database) : I
     {
         await using var scope = await database.EventStore(eventStore);
         var rows = await scope.DbContext.Namespaces.Select(ns => new { ns.Name, ns.Created }).ToListAsync();
-        return rows.Select(r => new NamespaceState(r.Name, r.Created));
+        var listed = rows.Select(r => new NamespaceState(r.Name, r.Created)).ToArray();
+        return lifecycles is null ? listed : await NamespaceAdmission.Admitted(listed, lifecycles);
     }
 
     /// <inheritdoc/>
