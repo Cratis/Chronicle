@@ -49,10 +49,10 @@ Keep the observed `OperationId` and `Revision`. If either changes, re-evaluate t
 
 Call `ReconcileNamespaceRemoval` with the event store, namespace, observed `OperationId`, and `ExpectedRevision` equal to the observed `Revision`. It requires `RecoveryRequired` and an outstanding destructive attempt at `Drop` or `DeleteListing`. It checks storage without repeating the effect:
 
-- **Drop:** MongoDB must report that the namespace database is absent. SQL providers have no physical drop step, so there is nothing to verify for Drop; the namespace data is retained by design.
+- **Drop:** MongoDB and SQL providers must report that the namespace database or SQLite file is absent. SQL storage placed by a connection resolver is intentionally retained and is not included in the check.
 - **DeleteListing:** The exact stored namespace name must be absent from the event store's namespace listing.
 
-**A timed-out MongoDB drop can still run by name.** An absent database does not prove that a prior drop has stopped. A late drop could delete the database of a newly created incarnation. Before reconciling after a timeout, confirm that the issuing kernel node has restarted or use the provider's diagnostics to confirm that no drop is still running. If the outcome is uncertain, leave admission closed and seek maintainer assistance. Apply the same caution to pending listing deletions.
+**A timed-out drop can still run by name on MongoDB and SQL.** An absent database does not prove that a prior drop has stopped. A late drop could delete the database of a newly created incarnation. Before reconciling after a timeout, confirm that the issuing kernel node has restarted or use the provider's diagnostics to confirm that no drop is still running. If the outcome is uncertain, leave admission closed and seek maintainer assistance. Apply the same caution to pending listing deletions.
 
 A verified Drop leaves the removal in `RecoveryRequired` at `VerifyDropped`. Read status again and use the new revision to resume. A verified DeleteListing records `Removed`; it does not require resume. If the expected result is not visible, `NamespaceRemovalOutcomeUnverified` leaves the lifecycle unchanged. Other outstanding effects such as `Forget` or `Cleanup` return `NamespaceRemovalNotReconcilable`. Do not edit lifecycle rows or repeat the effect to clear either refusal.
 

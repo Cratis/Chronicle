@@ -43,6 +43,10 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
     /// </summary>
     internal void Clear() => _bindings.Clear();
 
+    /// <summary>Evicts a single cached binding without changing its permanent assignment.</summary>
+    /// <param name="identity">The logical database.</param>
+    internal void Forget(DatabaseIdentity identity) => _bindings.TryRemove(identity, out _);
+
     /// <summary>
     /// Reserves the configured cluster database against derived-name collisions.
     /// </summary>

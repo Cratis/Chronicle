@@ -132,6 +132,16 @@ public class EventStoreStorage(
     public IEventSeedingStorage EventSeeding { get; } = new Seeding.EventSeedingStorage(eventStore, database, jsonSerializerOptions);
 
     /// <inheritdoc/>
+    public Task DropNamespaceForIncarnation(NamespaceLifecycle removal) => database is Database sql
+        ? sql.DropNamespace(eventStore, removal, NamespaceLifecycles)
+        : Task.CompletedTask;
+
+    /// <inheritdoc/>
+    public Task<bool> NamespaceDataRemains(EventStoreNamespaceName @namespace) => database is Database sql
+        ? sql.NamespaceDatabaseExists(eventStore, @namespace)
+        : Task.FromResult(false);
+
+    /// <inheritdoc/>
     public async Task<bool> IsInitialized()
     {
         await using var scope = await database.EventStore(eventStore);

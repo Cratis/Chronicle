@@ -17,6 +17,8 @@ namespace Cratis.Chronicle.Storage.Sql.Cluster;
 /// <param name="prepareConnection">Optional callback preparing every connection before it opens, for instance with a resolved identity.</param>
 internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnection, Task>? prepareConnection = null)
 {
+    const string ExactSqlServerName = "name COLLATE Latin1_General_100_BIN2 = @name AND DATALENGTH(name) = DATALENGTH(@name)";
+
     /// <summary>
     /// Gets the SQL provider.
     /// </summary>
@@ -28,6 +30,8 @@ internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnect
     internal string ClusterName => Provider == DatabaseType.PostgreSql
         ? new NpgsqlConnectionStringBuilder(connectionString).Database!
         : new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+
+    string MaintenanceDatabase => Provider == DatabaseType.PostgreSql ? "postgres" : "master";
 
     /// <summary>
     /// Selects a physical database while keeping the remaining connection settings.
@@ -119,6 +123,73 @@ internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnect
         return migrations.ToArray();
     }
 
+    /// <summary>Tests exact database-name existence on the maintenance connection.</summary>
+    /// <param name="name">The bound physical name.</param>
+    /// <returns>Whether a database of exactly that name exists.</returns>
+    internal async Task<bool> ExistsExactly(string name)
+    {
+        await using var connection = await Open(MaintenanceDatabase);
+        return await ExistsExactly(connection, name);
+    }
+
+    /// <summary>Drops only the exact database, provided the issuing lifecycle still authorizes the effect.</summary>
+    /// <param name="name">The bound physical name.</param>
+    /// <param name="stillRemoving">Re-checks the persisted removal checkpoint immediately before destructive work.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="NamespaceDatabaseCouldNotBeDropped">The provider failed to complete the drop.</exception>
+    internal async Task Drop(string name, Func<Task<bool>> stillRemoving)
+    {
+        try
+        {
+            await using var connection = await Open(MaintenanceDatabase);
+            if (!await ExistsExactly(connection, name)) return;
+            if (Provider == DatabaseType.PostgreSql)
+            {
+                await DropPostgreSql(connection, name, stillRemoving);
+            }
+            else
+            {
+                await DropSqlServer(connection, name, stillRemoving);
+            }
+        }
+        catch (DbException error)
+        {
+            throw new NamespaceDatabaseCouldNotBeDropped(Provider, name, error);
+        }
+    }
+
+    static async Task DropPostgreSql(DbConnection connection, string name, Func<Task<bool>> stillRemoving)
+    {
+        await using var version = Command(connection, "SELECT current_setting('server_version_num')::int");
+        var supportsForce = Convert.ToInt32(await version.ExecuteScalarAsync()) >= 130000;
+        var identifier = name.Replace("\"", "\"\"", StringComparison.Ordinal);
+        await using var drop = Command(connection, $"DROP DATABASE IF EXISTS \"{identifier}\"{(supportsForce ? " WITH (FORCE)" : string.Empty)}");
+        if (!supportsForce)
+        {
+            await using var terminate = Command(
+                connection,
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname::text COLLATE \"C\" = @name AND pid <> pg_backend_pid()",
+                ("name", name));
+            if (!await stillRemoving()) return;
+            await terminate.ExecuteNonQueryAsync();
+        }
+
+        if (await stillRemoving()) await drop.ExecuteNonQueryAsync();
+    }
+
+    static async Task DropSqlServer(DbConnection connection, string name, Func<Task<bool>> stillRemoving)
+    {
+        // Never use DB_ID(@name) here: on a case-insensitive server it would also select another casing.
+        // Execute ALTER and DROP in the same batch to minimize the single-user interval.
+        const string sql = $"IF EXISTS (SELECT 1 FROM sys.databases WHERE {ExactSqlServerName}) BEGIN " +
+            "DECLARE @sql nvarchar(max) = N'DROP DATABASE ' + QUOTENAME(@name) + N';'; " +
+            "IF CONVERT(int, SERVERPROPERTY('EngineEdition')) <> 5 " +
+            "SET @sql = N'ALTER DATABASE ' + QUOTENAME(@name) + N' SET SINGLE_USER WITH ROLLBACK IMMEDIATE;' + @sql; " +
+            "EXEC (@sql); END;";
+        await using var command = Command(connection, sql, ("name", name));
+        if (await stillRemoving()) await command.ExecuteNonQueryAsync();
+    }
+
     static DbCommand Command(DbConnection connection, string sql, params (string Name, string Value)[] values)
     {
         var command = connection.CreateCommand();
@@ -132,6 +203,15 @@ internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnect
         }
 
         return command;
+    }
+
+    async Task<bool> ExistsExactly(DbConnection connection, string name)
+    {
+        var sql = Provider == DatabaseType.PostgreSql
+            ? "SELECT datname FROM pg_database WHERE datname::text COLLATE \"C\" = @name"
+            : $"SELECT name FROM sys.databases WHERE {ExactSqlServerName}";
+        await using var command = Command(connection, sql, ("name", name));
+        return string.Equals(await command.ExecuteScalarAsync() as string, name, StringComparison.Ordinal);
     }
 
     async Task<DbConnection> Open(string name, CancellationToken cancellationToken = default)
