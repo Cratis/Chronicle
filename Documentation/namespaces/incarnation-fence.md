@@ -11,11 +11,11 @@ For a working client pattern, see [Bind a .NET writer to a namespace incarnation
 
 ## Upgrade before removing namespaces
 
-On storage that keeps namespace lifecycles, coordination is on by default. Ensuring a name opens and records its incarnation. A snapshot can adopt a durably listed first incarnation without sending another creation notification, but it cannot recreate a removed namespace.
+On storage that keeps namespace lifecycles, coordination is on by default. Ensuring a name opens and records its incarnation.
 
 **Do not remove namespaces during a rolling upgrade.** Wait until every silo and namespace administration endpoint runs the upgraded code. Older silos can ignore the lifecycle and write to the name while a newer silo is removing it. Rolling back to code that ignores the lifecycle also loses this protection.
 
-Protected appends require both the new kernel routes and a compatible storage provider. MongoDB requires a transaction-capable replica set or mongos; a standalone server is refused. SQL uses a transaction containing the namespace marker fence and event/receipt work. A missing provider capability or uninitialized marker is a refusal, not permission to use an unfenced write.
+For incarnation-bound appends and snapshot fencing, enable `ChronicleOptions.Features.NamespaceIncarnations` consistently after upgrading. A fenced snapshot can adopt a durably listed first incarnation without sending another creation notification, but it cannot recreate a removed namespace. Protected appends also require a compatible storage provider. MongoDB requires a transaction-capable replica set or mongos; a standalone server is refused. SQL uses a transaction containing the namespace marker fence and event/receipt work. A missing provider capability or uninitialized marker is a refusal, not permission to use an unfenced write.
 
 Namespace authorization remains separate:
 
