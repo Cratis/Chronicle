@@ -76,7 +76,7 @@ internal static class GenerationProtectionSchemas
     {
         var actual = target.ActualTypeSchema;
         const JsonObjectType nonString = JsonObjectType.Integer | JsonObjectType.Number | JsonObjectType.Boolean | JsonObjectType.Object | JsonObjectType.Array;
-        return actual.Type.HasFlag(JsonObjectType.String) && (actual.Type & nonString) == JsonObjectType.None && string.IsNullOrEmpty(actual.Format) &&
+        return actual.Type.HasFlag(JsonObjectType.String) && (actual.Type & nonString) == JsonObjectType.None && string.IsNullOrEmpty(actual.Format?.TrimEnd('?')) &&
             !HasOwnMetadata(target) && HasOwnMetadata(higher);
     }
 

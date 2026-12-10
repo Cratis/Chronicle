@@ -29,9 +29,14 @@ public class when_generating_event_schemas_for_unformatted_concept_properties : 
     }
 
     [Fact] void should_keep_nullable_string_concepts_string_only() => TypesFor("NullableString").ShouldEqual(Enumerable.Repeat(JsonObjectType.String, 6));
+    [Fact] void should_mark_nullable_string_concepts_with_nullable_format() => FormatsFor("NullableString").ShouldEqual(Enumerable.Repeat("?", 6));
+    [Fact] void should_mark_nullable_bool_concepts_with_nullable_format() => FormatsFor("NullableBool").ShouldEqual(Enumerable.Repeat("?", 6));
+    [Fact] void should_not_mark_non_nullable_concepts() => FormatsFor("NonNullableString").ShouldEqual(Enumerable.Repeat((string?)null, 6));
     [Fact] void should_keep_nullable_bool_concepts_boolean_only() => TypesFor("NullableBool").ShouldEqual(Enumerable.Repeat(JsonObjectType.Boolean, 6));
     [Fact] void should_keep_non_nullable_string_concepts_string_only() => TypesFor("NonNullableString").ShouldEqual(Enumerable.Repeat(JsonObjectType.String, 6));
     [Fact] void should_keep_non_nullable_bool_concepts_boolean_only() => TypesFor("NonNullableBool").ShouldEqual(Enumerable.Repeat(JsonObjectType.Boolean, 6));
+
+    IEnumerable<string?> FormatsFor(string property) => _results.Select(schema => schema.ActualProperties[property].Format);
 
     IEnumerable<JsonObjectType> TypesFor(string property) => _results.Select(schema => schema.ActualProperties[property].Type);
 }

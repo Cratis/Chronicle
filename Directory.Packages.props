@@ -34,7 +34,7 @@
     <PackageVersion Include="Cratis.Arc.ProxyGenerator.Build" Version="25.28.0" />
     <PackageVersion Include="Cratis.Arc.Swagger" Version="25.28.0" />
     <PackageVersion Include="Cratis.Arc.Testing" Version="25.28.0" />
-    <PackageVersion Include="Cratis.Screenplay" Version="7.4.0" />
+    <PackageVersion Include="Cratis.Screenplay" Version="7.12.0" />
     <!-- Microsoft -->
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="11.0.100" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />

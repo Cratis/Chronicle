@@ -154,6 +154,34 @@ internal static class DefaultOnlyPropertyRefinement
     }
 
     /// <summary>
+    /// Keeps a stored nullable format marker when an older client re-registers the same generation without it.
+    /// </summary>
+    /// <param name="stored">The stored schema root.</param>
+    /// <param name="generated">The incoming schema root to refine.</param>
+    internal static void RetainNullableMarkers(JsonNode? stored, JsonNode? generated)
+    {
+        foreach (var (previous, incoming, property, _) in Pairs(stored, generated).ToArray())
+        {
+            if (!property ||
+                previous["format"] is not JsonValue previousFormat || !previousFormat.TryGetValue<string>(out var storedFormat) || !storedFormat.EndsWith('?'))
+            {
+                continue;
+            }
+
+            var incomingFormat = incoming["format"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+            if (incomingFormat?.EndsWith('?') == true)
+            {
+                continue;
+            }
+
+            if ((incomingFormat is null && storedFormat == "?") || incomingFormat == storedFormat[..^1])
+            {
+                incoming["format"] = storedFormat;
+            }
+        }
+    }
+
+    /// <summary>
     /// Checks that no declaration removed or changed protection metadata.
     /// </summary>
     /// <param name="stored">The stored metadata array.</param>

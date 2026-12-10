@@ -897,7 +897,7 @@ public class ProjectionValidator(
                 // Two properties are incompatible when their base types differ; format differences
                 // (e.g. date-time vs plain string) are also considered incompatible.
                 if (!AreTypesCompatible(existing.Type, propType) ||
-                    existing.Format != propFormat)
+                    (existing.Format?.TrimEnd('?') ?? string.Empty) != (propFormat?.TrimEnd('?') ?? string.Empty))
                 {
                     errors.Add(
                         $"Property '{name}' has incompatible types across events: '{existing.Type}' (format: '{existing.Format}') vs '{propType}' (format: '{propFormat}')",

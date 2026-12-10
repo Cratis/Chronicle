@@ -46,6 +46,15 @@ public class when_projecting_a_template : given.a_runtime_language_service
     }
 
     [Fact]
+    async Task should_keep_the_first_rendered_template_when_setting_once()
+    {
+        await Compile("from Changed\n  set once name = `First: ${name}`", includeEventSchemas: true);
+        var state = Project(new { name = "Ada" }, new ExpandoObject()).CurrentState;
+        state = Project(new { name = "Grace" }, state).CurrentState;
+        ((IDictionary<string, object?>)state)["name"].ShouldEqual("First: Ada");
+    }
+
+    [Fact]
     async Task should_project_template_text_without_holes()
     {
         await Compile("from Changed\n  name = `fixed text`");

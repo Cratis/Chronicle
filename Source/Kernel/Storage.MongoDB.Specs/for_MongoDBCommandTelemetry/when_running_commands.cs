@@ -130,8 +130,9 @@ public class when_running_commands(MongoDBFixture fixture) : Specification
     [InlineData(false)]
     async Task should_record_once_per_command_when_kernel_jobs_and_orleans_share_a_server(bool jobsFirst)
     {
-        var factory = Substitute.For<IMongoDBClientFactory>();
+        var factory = Substitute.For<IMongoDBClientFactory, IMongoDBOwnedClientFactory>();
         factory.Create(Arg.Any<MongoClientSettings>()).Returns(call => new MongoClient(call.Arg<MongoClientSettings>()));
+        ((IMongoDBOwnedClientFactory)factory).CreateOwned(Arg.Any<MongoClientSettings>()).Returns(call => new MongoClient(call.Arg<MongoClientSettings>()));
         using var host = new HostBuilder()
             .UseOrleans((context, silo) =>
             {

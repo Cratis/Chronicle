@@ -16,8 +16,8 @@ public class and_registration_is_writing_state : Specification
     [InlineData(false)]
     public async Task should_only_return_committed_definitions(bool writeSucceeds)
     {
-        var committed = given.a_read_models_manager.DefinitionFor("committed", "Committed");
-        var incoming = given.a_read_models_manager.DefinitionFor("incoming", "Incoming");
+        var committed = for_ReadModelsManager.given.a_read_models_manager.DefinitionFor("committed", "Committed");
+        var incoming = for_ReadModelsManager.given.a_read_models_manager.DefinitionFor("incoming", "Incoming");
         var silo = new TestKitSilo();
         var storage = Substitute.For<IStorage<ReadModelsManagerState>>();
         storage.State = new ReadModelsManagerState { ReadModels = [committed] };

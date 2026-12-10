@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Immutable;
+using System.Text;
+using Cratis.Chronicle.Concepts;
 using Cratis.Screenplay.Semantics;
 
 namespace Cratis.Chronicle.Projections.Engine.DeclarationLanguage.for_ScreenplayConformance.given;
@@ -118,6 +120,41 @@ public class ScreenplayNormalizer(SemanticApplication application, SemanticSlice
         SemanticProjectionEventSourceIdentity => NeutralValue.EventSourceId,
         SemanticProjectionEventContextValue context => new(NeutralValueKind.EventContext, context.Path),
         SemanticProjectionLiteral literal => Literal(literal.Value),
+        SemanticProjectionTemplate template => Template(template),
+        _ => throw new UnknownSemanticNode(value)
+    };
+
+    NeutralValue Template(SemanticProjectionTemplate template)
+    {
+        var expression = new StringBuilder(WellKnownExpressions.TemplateDelimiter);
+        var hasHoles = false;
+        foreach (var part in template.Parts)
+        {
+            if (part.Value is { } value)
+            {
+                expression.Append("${").Append(TemplateHole(value)).Append('}');
+                hasHoles = true;
+            }
+            else
+            {
+                expression.Append(part.Text);
+            }
+        }
+
+        // Chronicle distinguishes a stored template from a legacy backtick-named property by the presence of a hole.
+        if (!hasHoles)
+        {
+            expression.Append("${\"\"}");
+        }
+
+        return new(NeutralValueKind.Template, expression.Append(WellKnownExpressions.TemplateDelimiter[0]).ToString());
+    }
+
+    string TemplateHole(SemanticProjectionValue value) => value switch
+    {
+        SemanticProjectionEventProperty property => Path(property.Path),
+        SemanticProjectionEventSourceIdentity => WellKnownExpressions.EventSourceId,
+        SemanticProjectionEventContextValue context => $"{WellKnownExpressions.EventContext}({context.Path})",
         _ => throw new UnknownSemanticNode(value)
     };
 
