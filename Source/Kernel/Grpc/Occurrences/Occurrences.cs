@@ -126,7 +126,7 @@ internal sealed class Occurrences(
                 {
                     request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
                 }
-                return global::Cratis.Chronicle.Occurrences.OccurrenceSnapshot.ObserveOccurrences((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, request.Namespace, request.Trigger, storage, request.ApplicationScope, request.WakeOnly)
+                return global::Cratis.Chronicle.Occurrences.OccurrenceSnapshot.ObserveOccurrences((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, request.Namespace, request.Trigger, storage, request.ApplicationScope, request.WakeOnly, request.Limit)
                 .CompletedBy(callContext.CancellationToken)
                 .Select(_ => (IEnumerable<global::Cratis.Chronicle.Contracts.Occurrences.OccurrenceSnapshotResponse>)_.Select(ToOccurrenceSnapshotResponse).ToList());
             }, callContext.CancellationToken),

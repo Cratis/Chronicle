@@ -861,4 +861,10 @@ public class ObserveOccurrencesRequest
     /// </summary>
     [ProtoMember(5)]
     public bool WakeOnly { get; set; }
+
+    /// <summary>
+    /// Gets or sets the limit.
+    /// </summary>
+    [ProtoMember(6)]
+    public int? Limit { get; set; }
 }

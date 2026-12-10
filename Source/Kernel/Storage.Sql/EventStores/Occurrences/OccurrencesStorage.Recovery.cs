@@ -56,6 +56,26 @@ public partial class OccurrencesStorage<TContext>
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<Occurrence>> GetWindowForTrigger(TriggerId trigger, int limit)
+    {
+        await using var scope = await open();
+        var hash = StorageIdentity.Hash(trigger.Value);
+        var rows = scope.DbContext.Set<OccurrenceEntry>().AsNoTracking().Where(row => row.Trigger == hash);
+        var live = rows.Where(row => row.State != OccurrenceState.Completed && row.State != OccurrenceState.Quarantined && row.State != OccurrenceState.Skipped);
+        if (limit <= 0)
+        {
+            return (await live.ToListAsync()).Select(row => row.ToOccurrence()).ToArray();
+        }
+
+        var terminal = rows.Where(row => row.State == OccurrenceState.Completed || row.State == OccurrenceState.Quarantined || row.State == OccurrenceState.Skipped);
+        var newest = terminal.Where(row => row.ClaimOrder != null).OrderByDescending(row => row.ClaimOrder).ThenBy(row => row.Id).Take(limit);
+
+        // Legacy terminal rows were not backfilled by the claim path. Merge those candidates by their original timestamps.
+        var candidates = await live.Concat(terminal.Where(row => row.ClaimOrder == null)).Concat(newest).ToListAsync();
+        return OccurrenceSnapshotWindow.Select(candidates.Select(row => row.ToOccurrence()), limit, occurrence => StorageIdentity.Hash(occurrence.Id.Value));
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<TriggerId>> GetPendingTriggers()
     {
         await using var scope = await open();

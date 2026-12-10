@@ -26,6 +26,15 @@ public partial class OccurrencesStorage : IOccurrencesStorage, IScheduleStorage
     }
 
     /// <inheritdoc/>
+    public Task<IEnumerable<Occurrence>> GetWindowForTrigger(TriggerId trigger, int limit)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult<IEnumerable<Occurrence>>(OccurrenceSnapshotWindow.Select(_occurrences.Values.Where(occurrence => occurrence.Trigger == trigger), limit));
+        }
+    }
+
+    /// <inheritdoc/>
     public Task<IEnumerable<Occurrence>> Claim(TriggerId trigger, string worker, DateTimeOffset now, TimeSpan duration, int max, int maxInFlight)
     {
         lock (_lock)
