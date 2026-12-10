@@ -49,9 +49,18 @@ public partial class JsonSchemaGenerator
                 schema["format"] = formatValue + "?";
             }
         }
-        else if (preserveUnformattedNullability && schema["type"] is JsonValue type)
+        else if (schema["type"] is JsonValue type)
         {
-            schema["type"] = new JsonArray(type.DeepClone(), "null");
+            if (preserveUnformattedNullability)
+            {
+                schema["type"] = new JsonArray(type.DeepClone(), "null");
+            }
+            else
+            {
+                // Event schemas keep their registered type so existing generations stay compatible; a bare
+                // nullable format marker is the non-type way to declare that null and omission are accepted.
+                schema["format"] = "?";
+            }
         }
     }
 

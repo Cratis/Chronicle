@@ -101,6 +101,7 @@ public static class JsonSchemaCompatibilityExtensions
         var storedNode = JsonNode.Parse(stored.ToJson());
         var generatedNode = JsonNode.Parse(generated.ToJson())!.AsObject();
         DefaultOnlyPropertyRefinement.RetainPreciseProperties(storedNode, generatedNode);
+        DefaultOnlyPropertyRefinement.RetainNullableMarkers(storedNode, generatedNode);
         return new JsonSchema(generatedNode);
     }
 
@@ -175,7 +176,16 @@ public static class JsonSchemaCompatibilityExtensions
     {
         if (schema[FormatKey] is JsonValue value && value.TryGetValue<string>(out var format) && format.EndsWith('?'))
         {
-            schema[FormatKey] = format[..^1];
+            var stripped = format[..^1];
+            if (stripped.Length == 0)
+            {
+                // A bare marker on an unformatted type only declares nullability.
+                schema.Remove(FormatKey);
+            }
+            else
+            {
+                schema[FormatKey] = stripped;
+            }
         }
     });
 
