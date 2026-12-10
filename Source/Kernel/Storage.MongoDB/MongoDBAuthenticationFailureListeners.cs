@@ -6,85 +6,98 @@ using System.Runtime.CompilerServices;
 namespace Cratis.Chronicle.Storage.MongoDB;
 
 /// <summary>
-/// Tracks which <see cref="MongoDBAuthenticationFailureListener"/> share which client, without keeping them alive.
+/// Tracks the scopes listening for each client's authentication failures without retaining scopes or credentials.
 /// </summary>
-/// <remarks>
-/// A scope is registered under one client identity at a time: registering it under a new identity, for example after
-/// its sign-in details rotated, removes it from the old one, so a failure on the old client cannot touch it.
-/// Registrations are weak, so scopes that are no longer used drop out.
-/// </remarks>
 internal sealed class MongoDBAuthenticationFailureListeners
 {
     readonly Lock _lock = new();
-    readonly Dictionary<MongoDBClientIdentity, List<WeakReference<MongoDBAuthenticationFailureListener>>> _listeners = [];
-    readonly ConditionalWeakTable<MongoDBAuthenticationFailureListener, MongoDBClientIdentity> _registered = [];
+    readonly ConditionalWeakTable<MongoDBAuthenticationFailureListener, HashSet<Bucket>> _registered = [];
 
     /// <summary>
-    /// Register a listener for a client identity, moving it away from any identity it was registered under before.
+    /// Registers a listener for a client once.
     /// </summary>
-    /// <param name="identity">The <see cref="MongoDBClientIdentity"/> of the client.</param>
-    /// <param name="listener">The <see cref="MongoDBAuthenticationFailureListener"/> to notify.</param>
-    public void Register(MongoDBClientIdentity identity, MongoDBAuthenticationFailureListener listener)
+    /// <param name="bucket">The registrations for the client.</param>
+    /// <param name="listener">The scope's listener.</param>
+    public void Register(Bucket bucket, MongoDBAuthenticationFailureListener listener)
     {
         lock (_lock)
         {
-            if (_registered.TryGetValue(listener, out var previous))
+            if (_registered.GetOrCreateValue(listener).Add(bucket))
             {
-                if (previous == identity)
+                bucket.Listeners.Add(new(listener));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Unregisters a released scope from its clients.
+    /// </summary>
+    /// <param name="listener">The released scope's listener.</param>
+    public void Unregister(MongoDBAuthenticationFailureListener listener)
+    {
+        lock (_lock)
+        {
+            if (_registered.TryGetValue(listener, out var buckets))
+            {
+                foreach (var bucket in buckets)
                 {
-                    return;
+                    Remove(bucket, listener);
                 }
 
-                Remove(previous, listener);
                 _registered.Remove(listener);
             }
-
-            _registered.Add(listener, identity);
-            if (!_listeners.TryGetValue(identity, out var list))
-            {
-                _listeners[identity] = list = [];
-            }
-
-            list.Add(new(listener));
         }
     }
 
     /// <summary>
-    /// Get the live listeners of a client identity.
+    /// Removes all registrations for a retired client.
     /// </summary>
-    /// <param name="identity">The <see cref="MongoDBClientIdentity"/> of the client.</param>
-    /// <returns>A snapshot of the listeners.</returns>
-    public IReadOnlyList<MongoDBAuthenticationFailureListener> For(MongoDBClientIdentity identity)
+    /// <param name="bucket">The registrations for the retired client.</param>
+    public void Retire(Bucket bucket)
     {
         lock (_lock)
         {
-            if (!_listeners.TryGetValue(identity, out var list))
+            foreach (var weak in bucket.Listeners)
             {
-                return [];
+                if (weak.TryGetTarget(out var listener) && _registered.TryGetValue(listener, out var buckets))
+                {
+                    buckets.Remove(bucket);
+                    if (buckets.Count == 0)
+                    {
+                        _registered.Remove(listener);
+                    }
+                }
             }
 
-            list.RemoveAll(weak => !weak.TryGetTarget(out _));
-            if (list.Count == 0)
-            {
-                _listeners.Remove(identity);
-                return [];
-            }
-
-            return [.. list.Select(weak => weak.TryGetTarget(out var listener) ? listener : null).OfType<MongoDBAuthenticationFailureListener>()];
+            bucket.Listeners.Clear();
         }
     }
 
-    void Remove(MongoDBClientIdentity identity, MongoDBAuthenticationFailureListener listener)
+    /// <summary>
+    /// Takes a snapshot of the registrations for a client and prunes dead listeners.
+    /// </summary>
+    /// <param name="bucket">The registrations for the client.</param>
+    /// <returns>The live listeners.</returns>
+    public IReadOnlyList<MongoDBAuthenticationFailureListener> For(Bucket bucket)
     {
-        if (!_listeners.TryGetValue(identity, out var list))
+        lock (_lock)
         {
-            return;
+            bucket.Listeners.RemoveAll(weak => !weak.TryGetTarget(out _));
+            return [.. bucket.Listeners.Select(weak => weak.TryGetTarget(out var listener) ? listener : null).OfType<MongoDBAuthenticationFailureListener>()];
         }
+    }
 
-        list.RemoveAll(weak => !weak.TryGetTarget(out var target) || ReferenceEquals(target, listener));
-        if (list.Count == 0)
-        {
-            _listeners.Remove(identity);
-        }
+    static void Remove(Bucket bucket, MongoDBAuthenticationFailureListener listener) =>
+        bucket.Listeners.RemoveAll(weak => !weak.TryGetTarget(out var target) || ReferenceEquals(target, listener));
+
+    /// <summary>
+    /// The registrations of a single client lifetime, with no reference back to its settings.
+    /// </summary>
+    internal sealed class Bucket
+    {
+        /// <summary>
+        /// Gets the weak registrations, accessed only under the registry lock.
+        /// </summary>
+        internal List<WeakReference<MongoDBAuthenticationFailureListener>> Listeners { get; } = [];
     }
 }

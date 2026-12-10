@@ -12,8 +12,8 @@ public class when_getting_a_client : Specification
 
     void Establish()
     {
-        var factory = Substitute.For<IMongoDBClientFactory>();
-        factory.Create(Arg.Any<MongoClientSettings>()).Returns(call => new MongoClient(call.Arg<MongoClientSettings>()));
+        var factory = Substitute.For<IMongoDBClientFactory, IMongoDBOwnedClientFactory>();
+        ((IMongoDBOwnedClientFactory)factory).CreateOwned(Arg.Any<MongoClientSettings>()).Returns(call => new MongoClient(call.Arg<MongoClientSettings>()));
         _manager = new MongoDBClientManager(factory);
     }
 

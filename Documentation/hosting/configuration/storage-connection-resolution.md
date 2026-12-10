@@ -287,7 +287,7 @@ Caching, expiry and credential handling follow [Arc's rules](/arc/backend/csharp
 
 - On SQL Server and PostgreSQL, the identity is applied each time a connection opens. A rotated password or refreshed token takes effect without restarting. When a login fails, Chronicle drops the cached resolution and retries through its retry policy, resolving the identity again.
 - On MongoDB, an access token is refreshed through the driver's OIDC callback. A resolved password is kept by the database client until the kernel restarts, so prefer tokens there.
-- On MongoDB, the kernel shares a client and connection pool only when the servers, credential and connection settings match: TLS and its certificates, replica set, direct or load-balanced connection, server API, read preference, and read and write concerns. Otherwise, the kernel opens separate clients. When a connection fails to authenticate, Chronicle drops the cached resolution for every namespace using that client, so each resolves its identity again on its next lookup.
+- On MongoDB, the kernel shares a client and connection pool only when the servers, credential and connection settings match: TLS (including validation settings and certificates), SOCKS5 proxy, replica set, direct or load-balanced connection, server API, read preference, and read and write concerns. Otherwise, the kernel opens separate clients. When a connection fails to authenticate, Chronicle drops the cached resolution for every namespace using that client, so each resolves its identity again on its next lookup.
 
 ## Limits
 

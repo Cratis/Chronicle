@@ -347,7 +347,12 @@ public class MongoDBStorageConnections(
     {
         if (key is not null && --_scopes[key].References == 0)
         {
+            var scope = _scopes[key];
             _scopes.Remove(key);
+            if (clientManager is MongoDBClientManager manager)
+            {
+                manager.Unregister(scope.Listener);
+            }
         }
     }
 

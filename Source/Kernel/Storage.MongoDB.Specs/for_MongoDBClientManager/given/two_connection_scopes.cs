@@ -30,7 +30,7 @@ public class two_connection_scopes : a_client_manager
         _secondSettings = SettingsFor(_secondRequest);
     }
 
-    protected static ConnectionOpeningFailedEvent AuthenticationFailure()
+    internal static ConnectionOpeningFailedEvent AuthenticationFailure()
     {
         var connectionId = new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("shared", 27017)));
         var failure = new MongoConnectionException(connectionId, "Opening failed", new MongoAuthenticationException(connectionId, "Authentication failed"));
