@@ -111,13 +111,23 @@ public sealed partial class SinkProvenanceCache
         /// <exception cref="InvalidOperationException">The lease cannot authorize a read.</exception>
         internal async Task Ensure()
         {
-            bool refresh;
-            lock (_gate)
+            // A refresh this caller joined may have started before the window lapsed and so publish an observation that is
+            // already stale; read again, bounded, rather than failing a one-shot read the live path would have waited out.
+            for (var attempt = 1; ; attempt++)
             {
-                if (_state.Restricted || _disposed) throw SinkProvenanceLease.UnavailableError();
-                refresh = !Fresh();
+                lock (_gate)
+                {
+                    if (_state.Restricted || _disposed) throw SinkProvenanceLease.UnavailableError();
+                    if (Readable()) return;
+                }
+
+                await Refresh();
+                lock (_gate)
+                {
+                    if (Readable() || attempt >= MaximumRefreshAttempts) break;
+                }
             }
-            if (refresh) await Refresh();
+
             Deliver(static () => { });
         }
 
