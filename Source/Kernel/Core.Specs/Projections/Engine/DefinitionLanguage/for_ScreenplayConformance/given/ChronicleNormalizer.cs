@@ -6,6 +6,7 @@ using System.Reflection;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
+using Cratis.Chronicle.Projections.Engine.Expressions.EventValues;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 
@@ -22,7 +23,7 @@ namespace Cratis.Chronicle.Projections.Engine.DeclarationLanguage.for_Screenplay
 /// level, or in a nested object that is not inside a child collection, there is no parent.</item>
 /// <item><c language="csharp">$count</c> is <c language="csharp">$increment</c>, and <c language="csharp">$null</c> is a clear.</item>
 /// <item><c language="csharp">$eventContext(eventSourceId)</c> is the event source id.</item>
-/// <item><c language="csharp">$causedBy(member)</c> is <c language="csharp">$eventContext(causedBy.member)</c>.</item>
+/// <item><c language="csharp">$causedBy(member)</c> is <c language="csharp">$eventContext(causedBy.member)</c>, including inside templates.</item>
 /// <item>An empty <c language="csharp">every</c> that neither includes children nor subscribes to all events is no <c language="csharp">every</c>.</item>
 /// <item>AutoMap is expanded with the engine's own merge (<see cref="ProjectionFactory"/>) against the case's schemas, because the
 /// definition keeps AutoMap as a flag that the engine resolves at runtime while the semantic model expands it at bind time.</item>
@@ -196,7 +197,28 @@ public static class ChronicleNormalizer
             return new(NeutralValueKind.EventContext, $"causedBy.{member}");
         }
 
-        return LiteralOrProperty(expression);
+        return TemplateExpression.IsTemplate(expression) ? Template(expression) : LiteralOrProperty(expression);
+    }
+
+    static NeutralValue Template(string expression)
+    {
+        var parts = string.Concat(TemplateExpression.Parse(expression).Select(part => part switch
+        {
+            TemplateExpression.Text text => text.Value,
+            TemplateExpression.Hole hole => $"${{{TemplateHole(hole.Expression)}}}",
+            _ => throw new InvalidTemplateExpression("unrecognized template part")
+        }));
+        return new(NeutralValueKind.Template, $"{WellKnownExpressions.TemplateDelimiter}{parts}{WellKnownExpressions.TemplateDelimiter}");
+    }
+
+    static string TemplateHole(string expression)
+    {
+        if (TryUnwrap(expression, WellKnownExpressions.CausedBy, out var member))
+        {
+            return $"{WellKnownExpressions.EventContext}(causedBy.{member})";
+        }
+
+        return expression == $"{WellKnownExpressions.EventContext}(eventSourceId)" ? WellKnownExpressions.EventSourceId : expression;
     }
 
     static NeutralValue LiteralOrProperty(string expression)
