@@ -861,8 +861,9 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// </summary>
     /// <param name="lane">The <see cref="AppendedEventsQueueObserverLane"/> of the observer.</param>
     /// <param name="events">The events, in sequence order.</param>
+    /// <param name="verifiedSubscription">The subscription that passed live-start verification.</param>
     /// <returns>Awaitable task.</returns>
-    async Task DeliverToObserver(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events)
+    async Task DeliverToObserver(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, AppendedEventsQueueObserverSubscription verifiedSubscription)
     {
         var runs = SplitIntoPartitionRuns(events);
         var deliversPages = await DeliversPages(lane);
@@ -891,17 +892,22 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
 
         try
         {
-            if (_isResetting || lane.IsClosed)
+            if (await CanDispatchAdmittedDelivery(lane, events, verifiedSubscription))
             {
-                return;
+                await DispatchLiveDelivery(lane, runs, deliversPages);
             }
-
-            await DispatchLiveDelivery(lane, runs, deliversPages);
         }
         finally
         {
             _liveDeliveryAdmission?.Release();
         }
+    }
+
+    async Task<bool> CanDispatchAdmittedDelivery(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, AppendedEventsQueueObserverSubscription verifiedSubscription)
+    {
+        // The lane may have been retargeted while waiting for admission. Its replacement must prove its own live start.
+        var verified = ReferenceEquals(verifiedSubscription, CurrentSubscriptionOf(lane)) || await VerifyLiveStart(lane, events) is not null;
+        return verified && !_isResetting && !lane.IsClosed;
     }
 
     async Task DispatchLiveDelivery(AppendedEventsQueueObserverLane lane, List<(EventSourceId Partition, AppendedEvent[] Events)> runs, bool deliversPages)
