@@ -5,13 +5,15 @@ description: Fence named-namespace appends to a captured lifetime, handle stable
 
 A Cratis Chronicle namespace name can be removed and reused. A decision made for the old namespace must not become a write to the replacement merely because the name is the same. The namespace incarnation fence lets a writer capture a kernel-issued identity **before its decision reads** and require that identity at commit.
 
-This is an opt-in fence for named application namespaces. It is not a namespace authorization token, a read-set concurrency check, or a guarantee that every old client and administrative write path is fenced.
+Writers opt into the lifetime binding for named application namespaces. The binding is not a namespace authorization token, a read-set concurrency check, or a guarantee that every old client and administrative write path is fenced.
 
 For a working client pattern, see [Bind a .NET writer to a namespace incarnation](../clients/dotnet/namespace-incarnation-binding.md). For interrupted removal, see [Recover a namespace removal](../operations/recover-a-namespace.md).
 
-## Enable the coordinated mode
+## Upgrade before removing namespaces
 
-The kernel option `ChronicleOptions.Features.NamespaceIncarnations` defaults to `false`. Enable it only after every silo and namespace administration endpoint has upgraded and the storage provider supports supplied-token commit fencing. Configure the mode consistently across those upgraded endpoints. Mixed-version removal, mixed enabled/disabled administration paths, or rolling back to code that ignores the lifecycle records does not preserve this guarantee. For listed-legacy snapshot adoption, this means all silos must support the version 2 namespace owner before enabling fencing. A snapshot can open a durably listed first incarnation without sending another creation notification. It cannot recreate a removed namespace.
+On storage that keeps namespace lifecycles, coordination is on by default. Ensuring a name opens and records its incarnation. A snapshot can adopt a durably listed first incarnation without sending another creation notification, but it cannot recreate a removed namespace.
+
+**Do not remove namespaces during a rolling upgrade.** Wait until every silo and namespace administration endpoint runs the upgraded code. Older silos can ignore the lifecycle and write to the name while a newer silo is removing it. Rolling back to code that ignores the lifecycle also loses this protection.
 
 Protected appends require both the new kernel routes and a compatible storage provider. MongoDB requires a transaction-capable replica set or mongos; a standalone server is refused. SQL uses a transaction containing the namespace marker fence and event/receipt work. A missing provider capability or uninitialized marker is a refusal, not permission to use an unfenced write.
 
@@ -67,7 +69,7 @@ A storage caller may supply the absolute `NamespaceCommitContext.Deadline`. It i
 
 Cancellation or deadline expiry before commit submission refuses the uncommitted work. After submission, loss of the acknowledgement remains an **unknown commit outcome**: it is not a definite abort and must not trigger an automatic transaction retry. Conversely, an actual commit acknowledgement remains a known success even if it arrives after the deadline. A timeout alone is not proof that nothing committed.
 
-Namespace removal has a separate persisted recovery budget: at most **five automatic attempts per budget**, a **30-second whole-attempt observation window**, and a **one-minute retry delay** for eligible failures. These are not per-checkpoint timeout renewals. Activation changes do not reset the consumed budget. A timeout does not cancel the underlying provider effect; unresolved work moves to RecoveryRequired instead of being issued again. An authorized resume can grant a fresh budget only when its safety preconditions hold.
+Namespace removal has a separate persisted recovery budget: at most **five automatic attempts per budget**, a **30-second whole-attempt observation window**, and a **one-minute retry delay** for eligible failures. These are not per-checkpoint timeout renewals. Activation changes do not reset the consumed budget. A timeout does not cancel the underlying provider effect. A later attempt can repeat a checkpoint that is safe to run again for the same incarnation. If an effect cannot be repeated safely, or the retry budget runs out, the lifecycle moves to RecoveryRequired. An authorized resume can grant a fresh budget only when its safety preconditions hold.
 
 ## Phase-1 boundaries
 
