@@ -38,7 +38,7 @@ public class a_projection_with_an_exhausted_subscription_budget : a_projection_g
                 [currentEvent] = new(new Dictionary<PropertyPath, string>(), "$eventSourceId", null)
             }
         };
-        _observer.GetEventTypes().Returns(EventTypeSet.From([new("previous-event", EventTypeGeneration.First)]));
+        _startedReplays = DefinitionChangeReplayStub.SubscribedWith(_observer, [new("previous-event", EventTypeGeneration.First)]);
         var projection = Substitute.For<EngineProjection>();
         projection.EventTypes.Returns([currentEvent]);
 

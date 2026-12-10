@@ -28,25 +28,7 @@ public partial class Observer
     /// </remarks>
     public async Task<JobId> Replay()
     {
-        ThrowIfSealed();
-        await ThrowIfKeyDoesNotOwnDefinition();
-        if (IsRetired || !Definition.IsReplayable)
-        {
-            return JobId.NotSet;
-        }
-
-        // Refuse before resetting progress, entering replay, or starting a job. The handler also guards
-        // persisted jobs that resume without coming through this observer entry point.
-        await GlobalProjectionReplay.EnsureSupported(storage, _observerKey, Definition.Type);
-        await GenerationInitializationReplay.EnsureReplayAdmitted(storage, _observerKey, Definition.Type);
-
-        while (_catchUpHandoversSettled is { } settled)
-        {
-            logger.WaitingForCatchUpHandoverBeforeReplay();
-            await settled.Task;
-        }
-
-        if (IsRetired || _removed || !Definition.IsReplayable)
+        if (!await CanStartReplay())
         {
             return JobId.NotSet;
         }
@@ -125,6 +107,33 @@ public partial class Observer
 
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
     static partial void FailedFlushingHandledCountsOnReplay(ILogger logger, Exception exception);
+
+    /// <summary>
+    /// Guards a full replay request, refusing before progress is reset, replay is entered or a job is started.
+    /// </summary>
+    /// <returns>True when the observer can replay; false when it is retired, removed or not replayable.</returns>
+    async Task<bool> CanStartReplay()
+    {
+        ThrowIfSealed();
+        await ThrowIfKeyDoesNotOwnDefinition();
+        if (IsRetired || !Definition.IsReplayable)
+        {
+            return false;
+        }
+
+        // Refuse before resetting progress, entering replay, or starting a job. The handler also guards
+        // persisted jobs that resume without coming through this observer entry point.
+        await GlobalProjectionReplay.EnsureSupported(storage, _observerKey, Definition.Type);
+        await GenerationInitializationReplay.EnsureReplayAdmitted(storage, _observerKey, Definition.Type);
+
+        while (_catchUpHandoversSettled is { } settled)
+        {
+            logger.WaitingForCatchUpHandoverBeforeReplay();
+            await settled.Task;
+        }
+
+        return !(IsRetired || _removed || !Definition.IsReplayable);
+    }
 
     async Task CompleteReplay(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt)
     {
