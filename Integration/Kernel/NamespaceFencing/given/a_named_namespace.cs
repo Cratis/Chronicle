@@ -182,6 +182,9 @@ public abstract class a_named_namespace(NamespaceFenceFixture fixture) : Cratis.
         return (writer, binding.Incarnation!.Value, unit => ((Client.Transactions.INamespaceBoundUnitOfWork)unit).BindNamespace(binding));
     }
 
+    /// <summary>Gets the directory holding this specification's SQLite databases.</summary>
+    protected string SqliteDirectory => _sqlDirectory.Value;
+
     string SqliteConnectionString() => $"Data Source={Path.Combine(_sqlDirectory.Value, "chronicle.db")};Pooling=False";
 
     void DisposeUnit()
