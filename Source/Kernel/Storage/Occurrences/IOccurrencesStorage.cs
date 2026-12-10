@@ -30,6 +30,16 @@ public interface IOccurrencesStorage
     Task<IEnumerable<Occurrence>> GetForTrigger(TriggerId trigger);
 
     /// <summary>
+    /// Gets every non-terminal occurrence and at most <paramref name="limit"/> terminal occurrences for the trigger.
+    /// </summary>
+    /// <remarks>Terminal recency uses the schedule due instant, falling back to the recording instant for unscheduled work. There is no terminal transition timestamp. Ties are resolved consistently within each storage provider.</remarks>
+    /// <param name="trigger">The trigger identity.</param>
+    /// <param name="limit">The maximum number of terminal rows, or zero or less to omit terminal rows.</param>
+    /// <returns>The occurrences in the snapshot window.</returns>
+    async Task<IEnumerable<Occurrence>> GetWindowForTrigger(TriggerId trigger, int limit) =>
+        OccurrenceSnapshotWindow.Select(await GetForTrigger(trigger), limit);
+
+    /// <summary>
     /// Reads the claimable-now count and next wake instant from pending and leased rows only.
     /// </summary>
     /// <param name="trigger">The trigger identity.</param>

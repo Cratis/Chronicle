@@ -72,10 +72,10 @@ internal static class OccurrenceSnapshotConverters
     /// </summary>
     /// <param name="storage">The kernel storage.</param>
     /// <param name="key">The queue scope.</param>
-    /// <param name="wakeOnly">Whether to emit empty wake signals, on change only, instead of full snapshots.</param>
+    /// <param name="options">Whether to emit empty wake signals, and the terminal row limit for snapshot mode.</param>
     /// <param name="clock">The clock, or null for the system clock.</param>
     /// <returns>The observable query subject.</returns>
-    internal static ISubject<IEnumerable<OccurrenceSnapshot>> Observe(IStorage storage, OccurrenceQueueKey key, bool wakeOnly = false, TimeProvider? clock = null)
+    internal static ISubject<IEnumerable<OccurrenceSnapshot>> Observe(IStorage storage, OccurrenceQueueKey key, (bool WakeOnly, int? Limit) options, TimeProvider? clock = null)
     {
         clock ??= TimeProvider.System;
 
@@ -86,7 +86,7 @@ internal static class OccurrenceSnapshotConverters
             var lastEmit = DateTimeOffset.MinValue;
             while (!cancellationToken.IsCancellationRequested)
             {
-                if (wakeOnly)
+                if (options.WakeOnly)
                 {
                     var now = clock.GetUtcNow();
                     var state = await key.Storage(storage).GetWakeState(new(key.Trigger), now).WaitAsync(cancellationToken);
@@ -105,7 +105,7 @@ internal static class OccurrenceSnapshotConverters
                     continue;
                 }
 
-                var occurrences = await key.Storage(storage).GetForTrigger(new(key.Trigger)).WaitAsync(cancellationToken);
+                var occurrences = await key.ReadSnapshot(storage, options.Limit).WaitAsync(cancellationToken);
                 var snapshots = await WithReceipts(occurrences, storage.GetEventStore(new(key.EventStore)), key.Namespace).WaitAsync(cancellationToken);
 
                 observer.OnNext(snapshots);

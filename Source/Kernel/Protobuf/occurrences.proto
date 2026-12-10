@@ -154,6 +154,7 @@ message ObserveOccurrencesRequest {
    string Trigger = 3;
    bool ApplicationScope = 4;
    bool WakeOnly = 5;
+   int32 Limit = 6;
 }
 message OccurrenceClaimDetails {
    string Id = 1;

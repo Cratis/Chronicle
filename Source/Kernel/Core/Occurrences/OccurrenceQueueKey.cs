@@ -28,6 +28,16 @@ internal record OccurrenceQueueKey(string EventStore, string? Namespace, string 
         factory.GetGrain<IOccurrenceQueue>(JsonSerializer.Serialize(new OccurrenceQueueKey(eventStore.Value, @namespace, trigger)));
 
     /// <summary>
+    /// Reads the full queue or its bounded terminal history in the selected scope.
+    /// </summary>
+    /// <param name="storage">The kernel storage.</param>
+    /// <param name="limit">A positive terminal row limit, or null or non-positive for a full snapshot.</param>
+    /// <returns>The rows to include in the snapshot.</returns>
+    internal Task<IEnumerable<Occurrence>> ReadSnapshot(IStorage storage, int? limit) => limit is > 0
+        ? Storage(storage).GetWindowForTrigger(new(Trigger), limit.Value)
+        : Storage(storage).GetForTrigger(new(Trigger));
+
+    /// <summary>
     /// Selects the storage scope without conflating application and namespace work.
     /// </summary>
     /// <param name="storage">The kernel storage.</param>

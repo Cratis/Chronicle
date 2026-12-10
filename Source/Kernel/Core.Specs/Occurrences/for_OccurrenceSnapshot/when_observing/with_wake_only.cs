@@ -13,7 +13,7 @@ public class with_wake_only : given.a_durable_snapshot
 
     void Establish() => _occurrences.GetWakeState(_occurrence.Trigger, Arg.Any<DateTimeOffset>()).Returns(Task.FromResult(new OccurrenceWakeState(1, null)));
 
-    async Task Because() => _snapshots = await OccurrenceSnapshot.ObserveOccurrences(_storeName, _namespace.Value, _occurrence.Trigger.Value, _storage, wakeOnly: true).FirstAsync().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
+    async Task Because() => _snapshots = await OccurrenceSnapshot.ObserveOccurrences(_storeName, _namespace.Value, _occurrence.Trigger.Value, _storage, wakeOnly: true, limit: 1).FirstAsync().ToTask().WaitAsync(TimeSpan.FromSeconds(10));
 
     [Fact] void should_emit_a_wake_without_rows() => _snapshots.ShouldBeEmpty();
     [Fact] void should_not_read_the_history() => _occurrences.DidNotReceive().GetForTrigger(Arg.Any<TriggerId>());

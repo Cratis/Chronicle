@@ -75,9 +75,10 @@ public record OccurrenceSnapshot(
     /// <param name="namespace">The namespace or null for application scope.</param>
     /// <param name="trigger">The trigger identity.</param>
     /// <param name="storage">The kernel storage.</param>
-    /// <returns>A subscription-owned wake stream.</returns>
     /// <param name="applicationScope">Selects application storage over the namespace.</param>
     /// <param name="wakeOnly">Emits empty wake signals, on change only, instead of full snapshots.</param>
-    public static ISubject<IEnumerable<OccurrenceSnapshot>> ObserveOccurrences(EventStoreName eventStore, string? @namespace, string trigger, IStorage storage, bool applicationScope = false, bool wakeOnly = false) =>
-        OccurrenceSnapshotConverters.Observe(storage, new(eventStore.Value, applicationScope ? null : @namespace, trigger), wakeOnly);
+    /// <param name="limit">When positive and not wake-only, caps terminal rows (newest by due or recording time). All non-terminal rows remain visible.</param>
+    /// <returns>A subscription-owned occurrence stream.</returns>
+    public static ISubject<IEnumerable<OccurrenceSnapshot>> ObserveOccurrences(EventStoreName eventStore, string? @namespace, string trigger, IStorage storage, bool applicationScope = false, bool wakeOnly = false, int? limit = null) =>
+        OccurrenceSnapshotConverters.Observe(storage, new(eventStore.Value, applicationScope ? null : @namespace, trigger), (wakeOnly, limit));
 }
