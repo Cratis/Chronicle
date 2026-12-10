@@ -6,13 +6,30 @@ using Cratis.Chronicle.Storage.Namespaces;
 
 namespace Cratis.Chronicle.Namespaces;
 
-/// <summary>Routes opt-in namespace operations to their durable owner.</summary>
+/// <summary>
+/// Routes namespace operations to their durable owner. The lifecycle - admission, removal and its refusal - is on
+/// whenever the event store's storage supports it; issuing and checking incarnation tokens is opt-in.
+/// </summary>
 public interface INamespaceIncarnations
 {
-    /// <summary>Gets whether the deployment has enabled incarnation coordination.</summary>
+    /// <summary>Gets whether the deployment issues and checks incarnation tokens.</summary>
     bool Enabled { get; }
 
-    /// <summary>Gets a fenced provider capability or refuses enablement.</summary>
+    /// <summary>Gets whether an event store's storage keeps namespace lifecycles, which puts its namespaces under the lifecycle.</summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <returns>True when namespace admission and removal go through the lifecycle owner.</returns>
+    bool SupportsLifecycle(EventStoreName eventStore);
+
+    /// <summary>
+    /// Gets whether a namespace is admitted: it has no lifecycle (a legacy namespace), or its lifecycle is preparing or open.
+    /// A namespace being removed, removed or awaiting recovery is not.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="namespace">The namespace.</param>
+    /// <returns>True when work for the namespace may go ahead.</returns>
+    Task<bool> IsAdmitted(EventStoreName eventStore, EventStoreNamespaceName @namespace);
+
+    /// <summary>Gets the provider's lifecycle capability, or refuses when the provider has none.</summary>
     /// <param name="eventStore">The event store.</param>
     /// <returns>The provider capability.</returns>
     IHaveNamespaceIncarnations GetStorage(EventStoreName eventStore);

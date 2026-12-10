@@ -26,7 +26,7 @@ public abstract class a_listed_legacy_snapshot(ListedLegacySnapshotFixture fixtu
     protected override bool StartWithBoundWriter => false;
     protected override async Task FilterOutgoingGrainCall(IOutgoingGrainCallContext call)
     {
-        // Removal deactivates the namespace's grains before dropping its data and waits for them, so the paused
+        // Removal requests deactivation before dropping namespace data, so the paused
         // snapshot is dispatched then: the marker is closed and the namespace forgotten by that point.
         if (call.InterfaceMethod.DeclaringType == typeof(IGrainManagementExtension) && call.MethodName == nameof(IGrainManagementExtension.DeactivateOnIdle))
         {
@@ -68,8 +68,7 @@ public abstract class a_listed_legacy_snapshot(ListedLegacySnapshotFixture fixtu
         try
         {
             await _listingRead.Task.WaitAsync(_gateTimeout);
-            await _owners.Remove(_storeName, RemovingTenant);
-            removed = await _capability.NamespaceLifecycles.Get(RemovingTenant);
+            removed = await RemoveAndWait(RemovingTenant);
             marker = await _capability.GetNamespaceMarker(RemovingTenant).Get();
             notifications = await NamespaceNotifications(RemovingTenant);
         }
@@ -79,7 +78,7 @@ public abstract class a_listed_legacy_snapshot(ListedLegacySnapshotFixture fixtu
         }
 
         var refused = Assert.IsType<NamespaceCommitRejected>(await snapshot);
-        refused.Reason.ShouldEqual(NamespaceCommitRejectionReason.IncarnationMismatch);
+        refused.Reason.ShouldEqual(NamespaceCommitRejectionReason.Closing);
         removed!.Status.ShouldEqual(NamespaceLifecycleStatus.Removed);
         (await _capability.NamespaceLifecycles.Get(RemovingTenant)).ShouldEqual(removed);
         (await _capability.GetNamespaceMarker(RemovingTenant).Get()).ShouldEqual(marker);

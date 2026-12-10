@@ -3,8 +3,4 @@
 
 namespace Cratis.Chronicle.Kernel.Integration.NamespaceFencing;
 
-public class ListedLegacySnapshotFixture : NamespaceFenceFixture
-{
-    // The shared integration host would retain the first scenario's storage provider and call filter.
-    public override bool UsesPerContextMongoDBHost => true;
-}
+public class ListedLegacySnapshotFixture : NamespaceFenceFixture;

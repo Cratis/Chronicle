@@ -27,7 +27,8 @@ public class when_round_tripping_recovery_evidence : given.a_lifecycle_storage
         LastAttemptAt = _now.AddSeconds(1),
         RetryAt = _now.AddMinutes(1),
         Deadline = _now.AddSeconds(31),
-        LastFailure = "NamespaceRemovalOutcomeUnknown"
+        LastFailure = "NamespaceRemovalOutcomeUnknown",
+        ReactionsSettleThrough = 42
     };
 
     async Task Because()

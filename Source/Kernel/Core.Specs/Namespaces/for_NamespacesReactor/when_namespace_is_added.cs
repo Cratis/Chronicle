@@ -31,7 +31,7 @@ public class when_namespace_is_added : Specification
         var grainFactory = Substitute.For<IGrainFactory>();
         grainFactory.GetGrain<IResultAwareEventSeeding>(Arg.Any<string>(), Arg.Any<string>()).Returns(seeding);
 
-        _reactor = new(grainFactory, _patternCapture, NullLogger<NamespacesReactor>.Instance);
+        _reactor = new(grainFactory, _patternCapture, AdmittedNamespaces.All(), NullLogger<NamespacesReactor>.Instance);
     }
 
     async Task Because() => await _reactor.Added(new NamespaceAdded("some-store", "some-namespace"), null!);

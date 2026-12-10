@@ -1,19 +1,19 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage.Namespaces;
 
 namespace Cratis.Chronicle.Namespaces.for_NamespaceRemover;
 
 public class when_executing_the_drop_checkpoint : given.a_namespace_remover
 {
-    async Task Because() => await _remover.Execute(_eventStore, _namespace, NamespaceRemovalStage.Drop);
+    NamespaceRemovalStageOutcome _outcome;
 
-    [Fact] void should_request_deactivation_of_the_grains_of_the_namespace_before_dropping_its_data() => Received.InOrder(() =>
-    {
-        _ = _grainDeactivation.RequestDeactivationOf(_eventStore, _namespace, Arg.Any<TimeSpan>());
-        _ = _eventStoreStorage.DropNamespace(_namespace);
-    });
+    async Task Because() => _outcome = await _remover.ExecuteForIncarnation(_eventStore, InStage(NamespaceRemovalStage.Drop));
 
-    [Fact] async Task should_not_wait_for_the_grains_to_deactivate() => await _grainDeactivation.DidNotReceive().DeactivateGrainsOf(_eventStore, _namespace, Arg.Any<bool>());
+    [Fact] async Task should_drop_the_data() => await _eventStoreStorage.Received(1).DropNamespace(_namespace);
+    [Fact] void should_complete() => _outcome.ShouldEqual(NamespaceRemovalStageOutcome.Completed);
+
+    [Fact] async Task should_not_touch_the_grains() => await _grainDeactivation.DidNotReceive().TryDrain(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<TimeSpan>());
 }

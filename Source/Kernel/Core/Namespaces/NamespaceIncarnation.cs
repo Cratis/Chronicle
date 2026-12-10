@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
@@ -36,6 +37,7 @@ public sealed class NamespaceIncarnation(
     const string WakeReminderPrefix = "namespace-incarnation-wake:";
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     readonly HashSet<long> _durableWakes = [];
+    NamespaceRemovalInFlight? _inFlight;
     EventStoreName _eventStore = null!;
     EventStoreNamespaceName _name = null!;
     IEventStoreStorage _store = null!;
@@ -50,6 +52,9 @@ public sealed class NamespaceIncarnation(
         _name = key.Namespace;
         _capability = incarnations.GetStorage(_eventStore);
         _store = storage.GetEventStore(_eventStore);
+
+        // A checkpoint left running between turns wakes the owner when it ends, rather than at the next timer tick.
+        _inFlight = new(() => this.AsReference<INamespaceIncarnation>().Wake().Ignore());
         var state = await _capability.NamespaceLifecycles.Get(_name);
         if (state?.Status is NamespaceLifecycleStatus.Preparing or NamespaceLifecycleStatus.Closing) ArmTimer();
     }
@@ -168,9 +173,15 @@ public sealed class NamespaceIncarnation(
     }
 
     /// <inheritdoc/>
-    Task INamespaceIncarnationEffects.Remove(NamespaceLifecycle state) => state.Stage == NamespaceRemovalStage.Forget
-        ? steps.ForgetForIncarnation(_eventStore, state)
-        : steps.ExecuteForIncarnation(_eventStore, state);
+    async Task<NamespaceRemovalStageOutcome> INamespaceIncarnationEffects.Remove(NamespaceLifecycle state)
+    {
+        if (state.Stage != NamespaceRemovalStage.Forget) return await steps.ExecuteForIncarnation(_eventStore, state);
+        await steps.ForgetForIncarnation(_eventStore, state);
+        return NamespaceRemovalStageOutcome.Completed;
+    }
+
+    /// <inheritdoc/>
+    Task<EventSequenceNumber?> INamespaceIncarnationEffects.GetReactionsSettleThrough() => steps.GetReactionsSettleThrough();
 
     static long? WakeRevision(string name) =>
         name.StartsWith(WakeReminderPrefix, StringComparison.Ordinal) &&
@@ -179,7 +190,7 @@ public sealed class NamespaceIncarnation(
             : null;
 
     NamespaceIncarnationCoordinator Coordinator(EventStoreNamespaceName name) => new(
-        name, _capability.NamespaceLifecycles, _capability.GetNamespaceMarker(name), this, _clock);
+        name, _capability.NamespaceLifecycles, _capability.GetNamespaceMarker(name), this, _clock, _inFlight);
 
     void GuardDefaultNamespace()
     {
