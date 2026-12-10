@@ -53,6 +53,8 @@ public class removal_with_a_deactivation_writer : a_removal
         });
 
         var deactivation = new NamespaceGrainDeactivation(grainFactory, NullLogger<NamespaceGrainDeactivation>.Instance, _clock);
+        var cacheRelease = Substitute.For<INamespaceCacheRelease>();
+        cacheRelease.TryForgetEverywhere(_eventStore, _name, Arg.Any<TimeSpan>()).Returns(true);
         var remover = new NamespaceRemover(
             grainFactory,
             storage,
@@ -60,6 +62,7 @@ public class removal_with_a_deactivation_writer : a_removal
             NullLogger<NamespaceRemover>.Instance,
             NamespaceCasingContext.Create(),
             deactivation,
+            cacheRelease,
             clock: _clock);
         _recovery = new(
             _storage,

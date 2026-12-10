@@ -32,6 +32,11 @@ public sealed class NamespaceRemovalRecovery(
     EventStoreName? eventStore = null,
     NamespaceRemovalAbandonedEffects? abandonedEffects = null)
 {
+    /// <summary>The reason recorded when one or more active silos have not acknowledged cache release.</summary>
+    internal const string CachesNotForgottenCode = "NamespaceCachesNotForgotten";
+
+    static readonly TimeSpan _listingBudgetAfterCacheWait = TimeSpan.FromSeconds(30);
+
     bool _running;
 
     /// <summary>Attempts bounded progress, preserving consumed budgets across activations.</summary>
@@ -69,9 +74,12 @@ public sealed class NamespaceRemovalRecovery(
     static bool IsWaiting(NamespaceLifecycle current) =>
         current.AttemptInProgress && !current.DestructiveAttemptOutstanding && NamespaceRemovalStages.IsReissuable(current.Stage);
 
-    static string WaitingCode(NamespaceRemovalStage stage) => stage == NamespaceRemovalStage.SettleReactions
-        ? "NamespaceReactionsNotSettled"
-        : "NamespaceGrainsStillActive";
+    static string WaitingCode(NamespaceRemovalStage stage) => stage switch
+    {
+        NamespaceRemovalStage.SettleReactions => "NamespaceReactionsNotSettled",
+        NamespaceRemovalStage.VerifyDropped => CachesNotForgottenCode,
+        _ => "NamespaceGrainsStillActive"
+    };
 
     bool ShouldEndTurn(NamespaceLifecycle current, Task effect) =>
         inFlight is not null && CallsNamespaceGrains(current.Stage) && !effect.IsCompleted;
@@ -102,12 +110,31 @@ public sealed class NamespaceRemovalRecovery(
         // attempt's deadline. The reissue is a compare-and-swap, binding it to this exact operation and incarnation.
         if (current.Deadline is null || current.Deadline <= clock.GetUtcNow())
         {
-            var code = current.LastFailure.Length > 0 ? current.LastFailure : "NamespaceRemovalDeadlineExceeded";
-            await Write(current, current.FailAttempt(code, clock.GetUtcNow()));
+            await ConcludeExpiredWait(current);
             return;
         }
         var reissued = await Write(current, current.ReissueStage());
         if (reissued is not null) await RunAttempt(reissued);
+    }
+
+    async Task ConcludeExpiredWait(NamespaceLifecycle current)
+    {
+        var now = clock.GetUtcNow();
+        if (current.Stage == NamespaceRemovalStage.VerifyDropped && current.LastFailure == CachesNotForgottenCode)
+        {
+            // The drop and drain were verified before deferring. Only cache acknowledgements may be bypassed.
+            // Give DeleteListing its own bounded window, without reissuing Drop or consuming another attempt.
+            var listing = await Write(current, current.CompleteStage(now) with
+            {
+                Deadline = now + _listingBudgetAfterCacheWait,
+                LastFailure = CachesNotForgottenCode
+            });
+            if (listing is not null) await RunAttempt(listing);
+            return;
+        }
+
+        var code = current.LastFailure.Length > 0 ? current.LastFailure : "NamespaceRemovalDeadlineExceeded";
+        await Write(current, current.FailAttempt(code, now));
     }
 
     async Task<NamespaceLifecycle?> RecoverInterruptedAttempt(NamespaceLifecycle current) => current.AttemptInProgress
@@ -152,6 +179,8 @@ public sealed class NamespaceRemovalRecovery(
     {
         NamespaceRemovalStageOutcome.Waiting => current.DeferStage(WaitingCode(current.Stage)),
         NamespaceRemovalStageOutcome.RequiresDeactivation => current.ReturnToStage(NamespaceRemovalStage.Deactivate, "NamespaceDataRemainsAfterDrop"),
+        _ when current.Stage == NamespaceRemovalStage.DeleteListing && current.LastFailure == CachesNotForgottenCode =>
+            current.CompleteStage(clock.GetUtcNow()) with { LastFailure = CachesNotForgottenCode },
         _ => current.CompleteStage(clock.GetUtcNow())
     };
 

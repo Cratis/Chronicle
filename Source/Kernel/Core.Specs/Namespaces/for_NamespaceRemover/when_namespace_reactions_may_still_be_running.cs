@@ -40,7 +40,8 @@ public class when_namespace_reactions_may_still_be_running
             Substitute.For<IReminderTable>(),
             NullLogger<NamespaceRemover>.Instance,
             NamespaceCasingContext.Create(),
-            Substitute.For<INamespaceGrainDeactivation>());
+            Substitute.For<INamespaceGrainDeactivation>(),
+            Substitute.For<INamespaceCacheRelease>());
         var state = NamespaceLifecycle.Open(name, NamespaceIncarnationId.New(), now).BeginRemoval(Guid.NewGuid(), now) with
         {
             Stage = NamespaceRemovalStage.SettleReactions,

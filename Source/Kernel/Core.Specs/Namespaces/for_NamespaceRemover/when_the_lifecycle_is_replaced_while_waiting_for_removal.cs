@@ -30,7 +30,7 @@ public class when_the_lifecycle_is_replaced_while_waiting_for_removal : given.a_
         _incarnations.SupportsLifecycle(_eventStore).Returns(true);
         _incarnations.Remove(_eventStore, _namespace).Returns(Task.FromException(new NamespaceClosing(_namespace)));
         _incarnations.GetStorage(_eventStore).Returns(capability);
-        _remover = new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, _namespaceCasing, _grainDeactivation, _incarnations, _clock);
+        _remover = new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, _namespaceCasing, _grainDeactivation, Substitute.For<INamespaceCacheRelease>(), _incarnations, _clock);
     }
 
     async Task Because()

@@ -299,10 +299,15 @@ interface [GrainInterfaceType("Cratis.Chronicle.Namespaces.INamespaces")] Cratis
   9DB83269: GetAll() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.EventStoreNamespaceName>>
   CD7F641B: GetCanonical(Cratis.Chronicle.Concepts.EventStoreNamespaceName) -> Task<Cratis.Chronicle.Concepts.EventStoreNamespaceName?>
 
+interface [GrainInterfaceType("Cratis.Chronicle.Namespaces.ISiloNamespaceCaches")] Cratis.Chronicle.Namespaces.ISiloNamespaceCaches [Version(0)]
+  53ACD97E: Forget(Cratis.Chronicle.Concepts.EventStoreName, Cratis.Chronicle.Concepts.EventStoreNamespaceName) -> Task<bool>
+
 # Cratis.Chronicle.Namespaces.NamespaceIncarnation
 class [GrainType("namespace-incarnation")] Cratis.Chronicle.Namespaces.NamespaceIncarnation
 
 class [GrainType("namespaces")] Cratis.Chronicle.Namespaces.Namespaces
+
+class [GrainType("silonamespacecaches")] Cratis.Chronicle.Namespaces.SiloNamespaceCaches
 
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.Alerts.IObserverAlerts")] Cratis.Chronicle.Observation.Alerts.IObserverAlerts [Version(0)]
   64390D2A: Reconcile(Cratis.Chronicle.Alerts.ObserverAlertSnapshot) -> Task<Cratis.Chronicle.Observation.Alerts.ObserverAlertReceipt>
