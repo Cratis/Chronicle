@@ -1011,6 +1011,23 @@ enum Cratis.Chronicle.Observation.Alerts.ObserverAlertReconciliation : int
   Applied = 0
   RetryRequired = 2
   Superseded = 1
+orleans [Alias("Cratis.Chronicle.Observation.DefinitionChangeReplay")] Cratis.Chronicle.Observation.DefinitionChangeReplay
+  [Id(0,Level=0,Constructor=true)] Outcome: Cratis.Chronicle.Observation.DefinitionChangeReplayOutcome
+  [Id(1,Level=0,Constructor=true)] JobId: Cratis.Choreography.Jobs.JobId
+  [Id(2,Level=0,Constructor=true)] ChangeId: string
+enum Cratis.Chronicle.Observation.DefinitionChangeReplayOutcome : int
+  AlreadyReplayingThisChange = 1
+  NotReplayable = 3
+  Refused = 4
+  ReplacingEarlierReplay = 5
+  Started = 0
+  SubscriptionDoesNotMatch = 2
+orleans [Alias("Cratis.Chronicle.Observation.DefinitionChangeReplayRequest")] Cratis.Chronicle.Observation.DefinitionChangeReplayRequest
+  [Id(0,Level=0,Constructor=true)] ChangeId: string
+  [Id(1,Level=0,Constructor=true)] EventTypeIds: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventTypeId>
+  [Id(2,Level=0,Constructor=true)] SubscribesToAllEvents: bool
+  [Id(3,Level=0,Constructor=true)] GenerationDelivery: Cratis.Chronicle.Concepts.Observation.EventGenerationDelivery
+  [Id(4,Level=0,Constructor=true)] IsReplayable: bool
 orleans [Alias("Cratis.Chronicle.Observation.DeliveryFence")] Cratis.Chronicle.Observation.DeliveryFence
   [Id(0,Level=0,Constructor=true)] Partition: Cratis.Chronicle.Concepts.Keys.Key
   [Id(1,Level=0,Constructor=true)] ReleaseBy: System.DateTimeOffset
@@ -1151,6 +1168,7 @@ orleans [Alias("Cratis.Chronicle.Observation.Jobs.ReplayObserverRequest")] Crati
   [Id(3)] ReaderScope: Cratis.Chronicle.Concepts.Observation.ObserverReaderScope
   [Id(4)] Revision: ulong?
   [Id(5)] OwnershipEpoch: ulong?
+  [Id(6)] DefinitionChangeId: string
   [Id(0,Level=0,Constructor=true)] ObserverKey: Cratis.Chronicle.Concepts.Observation.ObserverKey
   [Id(1,Level=0,Constructor=true)] ObserverType: Cratis.Chronicle.Concepts.Observation.ObserverType
   [Id(2,Level=0,Constructor=true)] EventTypes: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>

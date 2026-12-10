@@ -26,6 +26,7 @@ public class a_projection_adding_historical_event_mappings : a_projection_grain_
     protected INotifyProjectionDefinitionsChanged _subscriber;
     protected IEventSequenceStorage _eventSequence;
     protected Observation.IObserver _observer;
+    protected List<string> _startedReplays;
 
     async Task Establish()
     {
@@ -84,5 +85,5 @@ public class a_projection_adding_historical_event_mappings : a_projection_grain_
     }
 
     protected void SetObserverEventTypes(IEnumerable<EventType> eventTypes) =>
-        _observer.GetEventTypes().Returns(EventTypeSet.From(eventTypes));
+        _startedReplays = DefinitionChangeReplayStub.SubscribedWith(_observer, eventTypes);
 }

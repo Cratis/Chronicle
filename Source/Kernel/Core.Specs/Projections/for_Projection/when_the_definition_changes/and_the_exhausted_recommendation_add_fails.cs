@@ -34,5 +34,5 @@ public class and_the_exhausted_recommendation_add_fails : given.a_projection_wit
         _silo.TimerRegistry.NumberOfActiveTimers.ShouldEqual(0);
     }
 
-    [Fact] async Task should_not_replay_automatically() => await _observer.DidNotReceive().Replay();
+    [Fact] void should_not_replay_automatically() => _startedReplays.ShouldBeEmpty();
 }

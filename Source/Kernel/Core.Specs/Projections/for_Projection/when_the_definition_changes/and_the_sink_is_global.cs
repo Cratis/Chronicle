@@ -31,7 +31,7 @@ public class and_the_sink_is_global : given.a_projection_grain_with_replay_on_de
     }
 
     [Fact] void should_not_schedule_automatic_replay() => _silo.TimerRegistry.NumberOfActiveTimers.ShouldEqual(0);
-    [Fact] async Task should_not_replay_a_namespace() => await _observer.DidNotReceive().Replay();
+    [Fact] async Task should_not_replay_a_namespace() => await _observer.DidNotReceive().ReplayForDefinitionChange(Arg.Any<DefinitionChangeReplayRequest>());
 
     [Fact]
     async Task should_retain_an_explanatory_recommendation_for_each_namespace() => await _recommendations.Received(2)
