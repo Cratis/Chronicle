@@ -102,6 +102,22 @@ public class NamespaceRemover(
     }
 
     /// <inheritdoc/>
+    public async Task<bool> OutcomeReached(EventStoreName eventStore, NamespaceLifecycle state)
+    {
+        GuardDefaultNamespace(eventStore, state.Namespace);
+        return state.Stage switch
+        {
+            NamespaceRemovalStage.Drop => !await storage.GetEventStore(eventStore).NamespaceDataRemains(state.Namespace),
+            NamespaceRemovalStage.DeleteListing => !await storage.GetEventStore(eventStore).Namespaces.IsListed(state.Namespace),
+            _ => false
+        };
+    }
+
+    /// <inheritdoc/>
+    public Task ReleaseReconciledListing(EventStoreName eventStore, NamespaceLifecycle state) =>
+        ReleaseListing(eventStore, state.Namespace, _clock.GetUtcNow() + _maximumGrainRelease + _maximumGrainRelease);
+
+    /// <inheritdoc/>
     public async Task<EventSequenceNumber?> GetReactionsSettleThrough()
     {
         // Both reactors consume NamespaceAdded, but neither is required to advance its cursor for unrelated events.
@@ -298,10 +314,15 @@ public class NamespaceRemover(
     async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
     {
         await storage.GetEventStore(eventStore).Namespaces.Delete(@namespace);
+        await ReleaseListing(eventStore, @namespace, deadline);
+    }
+
+    Task ReleaseListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    {
         namespaceCasing.Forget(eventStore, @namespace);
 
         // Grains activated by calls that raced removal may still hold released storage or stale state.
-        await ReleaseGrains(eventStore, @namespace, deadline);
+        return ReleaseGrains(eventStore, @namespace, deadline);
     }
 
     async Task ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)

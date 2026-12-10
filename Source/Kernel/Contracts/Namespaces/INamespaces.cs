@@ -36,6 +36,14 @@ public interface INamespaces
     [Operation]
     Task<CommandResult> EnsureNamespace(EnsureNamespaceRequest request, CallContext callContext = default);
     /// <summary>
+    /// Executes the ReconcileNamespaceRemoval command.
+    /// </summary>
+    /// <param name = "request">The ReconcileNamespaceRemoval request.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The command result.</returns>
+    [Operation]
+    Task<CommandResult> ReconcileNamespaceRemoval(ReconcileNamespaceRemovalRequest request, CallContext callContext = default);
+    /// <summary>
     /// Executes the RemoveNamespace command.
     /// </summary>
     /// <param name = "request">The RemoveNamespace request.</param>
@@ -133,6 +141,37 @@ public class EnsureNamespaceRequest
     /// </summary>
     [ProtoMember(2)]
     public string Namespace { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Represents the ReconcileNamespaceRemovalRequest message.
+/// </summary>
+[ProtoContract]
+public class ReconcileNamespaceRemovalRequest
+{
+    /// <summary>
+    /// Gets or sets the EventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the OperationId.
+    /// </summary>
+    [ProtoMember(3)]
+    public Guid OperationId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ExpectedRevision.
+    /// </summary>
+    [ProtoMember(4)]
+    public long ExpectedRevision { get; set; }
 }
 
 /// <summary>

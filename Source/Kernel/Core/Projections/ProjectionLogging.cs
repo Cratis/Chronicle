@@ -42,6 +42,12 @@ internal static partial class ProjectionLogging
     [LoggerMessage(LogLevel.Warning, "Projection '{Identifier}' in namespace '{Namespace}' changed its definition but its observer did not re-subscribe with the new event types in time - recommending a replay instead of replaying automatically")]
     internal static partial void ObserverNeverResubscribed(this ILogger<Projection> logger, ProjectionId identifier, EventStoreNamespaceName @namespace);
 
+    [LoggerMessage(LogLevel.Information, "Projection '{Identifier}' in namespace '{Namespace}' has a newer definition - not replaying for the superseded change")]
+    internal static partial void DefinitionChangeSuperseded(this ILogger<Projection> logger, ProjectionId identifier, EventStoreNamespaceName @namespace);
+
+    [LoggerMessage(LogLevel.Information, "Projection '{Identifier}' in namespace '{Namespace}' cannot be replayed for its definition change")]
+    internal static partial void DefinitionChangeReplayNotReplayable(this ILogger<Projection> logger, ProjectionId identifier, EventStoreNamespaceName @namespace);
+
     [LoggerMessage(LogLevel.Warning, "Read model lookup for the replay recommendation for projection '{Identifier}' in event store '{EventStore}', namespace '{Namespace}' timed out - retrying once")]
     internal static partial void RetryingReplayRecommendationReadModelLookup(this ILogger<Projection> logger, ProjectionId identifier, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
 

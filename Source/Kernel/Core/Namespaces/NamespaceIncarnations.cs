@@ -102,6 +102,13 @@ public sealed class NamespaceIncarnations(IStorage storage, IGrainFactory grains
     }
 
     /// <inheritdoc/>
+    public Task Reconcile(EventStoreName eventStore, EventStoreNamespaceName @namespace, Guid operation, long revision)
+    {
+        GetStorage(eventStore);
+        return Owner(eventStore, @namespace).Reconcile(operation, revision);
+    }
+
+    /// <inheritdoc/>
     public Task Abort(EventStoreName eventStore, EventStoreNamespaceName @namespace, Guid operation, long revision)
     {
         GetStorage(eventStore);

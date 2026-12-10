@@ -54,6 +54,14 @@ public interface INamespaceIncarnations
     /// <returns>The owner's acknowledgement.</returns>
     Task Resume(EventStoreName eventStore, EventStoreNamespaceName @namespace, Guid operation, long revision);
 
+    /// <summary>Records storage evidence for the exact observed outstanding Drop or DeleteListing.</summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="namespace">The namespace.</param>
+    /// <param name="operation">The observed operation.</param>
+    /// <param name="revision">The observed revision.</param>
+    /// <returns>The reconciliation acknowledgement without continuing removal.</returns>
+    Task Reconcile(EventStoreName eventStore, EventStoreNamespaceName @namespace, Guid operation, long revision);
+
     /// <summary>Aborts the exact observed removal only when it is safe to replace its lifetime.</summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="namespace">The namespace.</param>

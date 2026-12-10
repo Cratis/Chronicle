@@ -3,10 +3,10 @@
 
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts;
-using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.Storage.Projections;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -52,7 +52,7 @@ public class and_another_silo_cached_the_legacy_definition : given.a_projection_
         namespaces.GetAll().Returns([EventStoreNamespaceName.Default]);
         _silo.AddProbe(_ => namespaces);
         _observer = Substitute.For<Observation.IObserver>();
-        _observer.GetEventTypes().Returns(EventTypeSet.Empty);
+        given.DefinitionChangeReplayStub.SubscribedWith(_observer, []);
         _silo.AddProbe(_ => _observer);
     }
 
@@ -69,5 +69,5 @@ public class and_another_silo_cached_the_legacy_definition : given.a_projection_
     [Fact] void should_observe_the_authoritative_scope() => _remote.Scope.ShouldEqual(ProjectionScope.Global);
     [Fact] void should_observe_the_authoritative_every_event_key() => _remote.FromEvery.Key.ShouldEqual(_stored.FromEvery.Key);
     [Fact] void should_plan_replay_for_a_subsequent_real_scope_change() => _replayTimers.ShouldEqual(1);
-    [Fact] async Task should_replay_the_subsequent_real_scope_change() => await _observer.Received(1).Replay();
+    [Fact] async Task should_replay_the_subsequent_real_scope_change() => await _observer.Received(1).ReplayForDefinitionChange(Arg.Any<DefinitionChangeReplayRequest>());
 }

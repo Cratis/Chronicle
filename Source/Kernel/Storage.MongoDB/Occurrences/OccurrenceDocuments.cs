@@ -22,6 +22,7 @@ internal static class OccurrenceDocuments
         { "_id", occurrence.Id.Value }, { "trigger", occurrence.Trigger.Value },
         { "data", JsonSerializer.Serialize(occurrence) }, { "state", (int)occurrence.State },
         { "epoch", occurrence.Epoch }, { "attempts", occurrence.Attempts },
+        { "claimOrder", OccurrenceClaimSelection.OrderOf(occurrence).UtcTicks },
         { "owner", occurrence.Owner is null ? BsonNull.Value : new BsonString(occurrence.Owner) },
         { "expiry", Ticks(occurrence.LeaseExpiry) }, { "nextAttempt", Ticks(occurrence.NextAttempt) },
         { "lastError", occurrence.LastError is null ? BsonNull.Value : new BsonString(occurrence.LastError) }

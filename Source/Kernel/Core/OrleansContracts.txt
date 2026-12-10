@@ -281,9 +281,10 @@ class [GrainType("importeventsstep")] Cratis.Chronicle.Imports.ImportEventsStep
 # Cratis.Chronicle.Imports.ImportStager
 class [GrainType("chronicle-import-stager")] Cratis.Chronicle.Imports.ImportStager
 
-interface [GrainInterfaceType("Cratis.Chronicle.Namespaces.INamespaceIncarnation")] Cratis.Chronicle.Namespaces.INamespaceIncarnation [Version(2)]
+interface [GrainInterfaceType("Cratis.Chronicle.Namespaces.INamespaceIncarnation")] Cratis.Chronicle.Namespaces.INamespaceIncarnation [Version(3)]
   4A758564: Abort(System.Guid, long) -> Task
   7C95DF2C: Ensure(Cratis.Chronicle.Concepts.EventStoreNamespaceName) -> Task<Cratis.Chronicle.Concepts.EventStoreNamespaceName>
+  A3CA207E: Reconcile(System.Guid, long) -> Task
   99EC79DA: Remove() -> Task
   4CA83A66: Resume(System.Guid, long) -> Task
   4874D7B0: TryOpenListedFirstIncarnation(Cratis.Chronicle.Concepts.EventStoreNamespaceName) -> Task
@@ -327,7 +328,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscripti
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.IDrainableObserverSubscriber")] Cratis.Chronicle.Observation.IDrainableObserverSubscriber [Version(0)]
   99F6A550: Drain() -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.Chronicle.Observation.IObserver [Version(12)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.Chronicle.Observation.IObserver [Version(13)]
   FF1D5EC7: CanResumeFailedPartition(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?) -> Task<bool>
   906EECAF: CatchUp() -> Task
   E95279C4: CaughtUp(Cratis.Choreography.Jobs.JobId, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
@@ -384,6 +385,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.
   F2E479E7: ReleaseRefusedReplay(ulong?) -> Task
   BF525C50: Remove() -> Task
   59316F29: Replay() -> Task<Cratis.Choreography.Jobs.JobId>
+  B1C3B9E8: ReplayForDefinitionChange(Cratis.Chronicle.Observation.DefinitionChangeReplayRequest) -> Task<Cratis.Chronicle.Observation.DefinitionChangeReplay>
   8793636E: ReplayPartition(Cratis.Chronicle.Concepts.Keys.Key) -> Task
   8572EE53: ReplayPartition(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventTypeSet) -> Task
   AA80A13C: ReplayPartitionTo(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task

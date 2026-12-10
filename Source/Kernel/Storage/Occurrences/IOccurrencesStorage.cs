@@ -73,6 +73,7 @@ public interface IOccurrencesStorage
     /// <summary>
     /// Atomically claims due work in due or recording order, incrementing epoch and attempts.
     /// </summary>
+    /// <remarks>Storage implementations should read only the trigger's leases and claim window, not its entire backlog.</remarks>
     /// <param name="trigger">The trigger identity.</param>
     /// <param name="worker">The worker identity.</param>
     /// <param name="now">The kernel instant.</param>

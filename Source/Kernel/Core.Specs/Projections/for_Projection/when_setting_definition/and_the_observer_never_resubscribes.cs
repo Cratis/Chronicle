@@ -47,7 +47,7 @@ public class and_the_observer_never_resubscribes : given.a_projection_adding_his
         }
     }
 
-    [Fact] async Task should_never_replay() => await _observer.DidNotReceive().Replay();
+    [Fact] void should_never_replay() => _startedReplays.ShouldBeEmpty();
     [Fact] async Task should_recommend_a_replay() => await _recommendations.Received(1).Add<IReplayCandidateRecommendation, ReplayCandidateRequest>(
         Arg.Any<RecommendationDescription>(),
         Arg.Is<ReplayCandidateRequest>(request => request.ObserverId.Value == _candidate.Identifier.Value));

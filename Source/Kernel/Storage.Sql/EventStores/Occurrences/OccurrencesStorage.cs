@@ -107,19 +107,19 @@ public partial class OccurrencesStorage<TContext>(Func<Task<DbContextScope<TCont
         var hash = StorageIdentity.Hash(trigger.Value);
         try
         {
+            await BackfillClaimOrder(hash);
             await EnsureClaimFence(hash);
             await using var scope = await open();
             return await InRetriableTransaction(scope.DbContext, async (context, transaction) =>
             {
                 // The shared write serializes claims for different occurrence rows as well as the same row.
                 await context.Set<OccurrenceClaimFence>().Where(row => row.Id == hash).ExecuteUpdateAsync(set => set.SetProperty(row => row.Version, row => row.Version + 1));
-                var rows = await context.Set<OccurrenceEntry>().AsNoTracking()
-                    .Where(row => row.Trigger == hash && (row.State == OccurrenceState.Pending || row.State == OccurrenceState.Leased)).ToListAsync();
+                var ticks = now.UtcTicks;
+                var rows = await ReadClaimWindow(context, hash, ticks, (max, maxInFlight));
                 var byId = rows.ToDictionary(row => row.Id, StringComparer.Ordinal);
                 var candidates = OccurrenceClaimSelection.Select(rows.Select(row => row.ToOccurrence()).ToArray(), now, max, maxInFlight)
                     .Select(occurrence => byId[StorageIdentity.Hash(occurrence.Id.Value)]).ToArray();
                 var expiry = now.Add(duration).UtcTicks;
-                var ticks = now.UtcTicks;
                 var claimed = new List<Occurrence>();
                 foreach (var row in candidates)
                 {
@@ -197,8 +197,10 @@ public partial class OccurrencesStorage<TContext>(Func<Task<DbContextScope<TCont
         query = state == OccurrenceState.Pending
             ? query.Where(current => current.NextAttempt == null || current.NextAttempt <= now)
             : query.Where(current => current.Expiry <= now);
+        var order = observed.ClaimOrder ?? OccurrenceClaimSelection.OrderOf(observed.ToOccurrence()).UtcTicks;
         return await query.ExecuteUpdateAsync(set => set.SetProperty(current => current.State, OccurrenceState.Leased).SetProperty(current => current.Epoch, current => current.Epoch + 1)
-            .SetProperty(current => current.Attempts, current => current.Attempts + 1).SetProperty(current => current.Owner, worker).SetProperty(current => current.Expiry, expiry).SetProperty(current => current.NextAttempt, (long?)null)) == 1;
+            .SetProperty(current => current.Attempts, current => current.Attempts + 1).SetProperty(current => current.Owner, worker).SetProperty(current => current.Expiry, expiry)
+            .SetProperty(current => current.NextAttempt, (long?)null).SetProperty(current => current.ClaimOrder, order)) == 1;
     }
 
     static IQueryable<OccurrenceEntry> Leased(TContext context, LeaseToken token)

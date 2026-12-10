@@ -34,6 +34,13 @@ public class an_occurrence_storage : Specification, IDisposable
 
     protected IOccurrencesStorage Recreate() => new OccurrencesStorage<NamespaceDbContext>(Open);
     protected IScheduleStorage RecreateSchedules() => new OccurrencesStorage<NamespaceDbContext>(Open);
+    protected Task<DbContextScope<NamespaceDbContext>> Open() => Task.FromResult(new DbContextScope<NamespaceDbContext>(CreateContext(), static () => { }));
+
+    protected async Task WithContext(Func<NamespaceDbContext, Task> action)
+    {
+        await using var context = CreateContext();
+        await action(context);
+    }
 
     async Task Establish()
     {
@@ -56,8 +63,6 @@ public class an_occurrence_storage : Specification, IDisposable
         _token = new ScheduleToken(_trigger.Value);
         _occurrence = new(Guid.NewGuid().ToString("N"), _trigger, OccurrenceKind.Application, "first", "{\"value\":1}", 1, _now, null, null, OccurrenceState.Pending, 0, 0, null, null, null, null);
     }
-
-    Task<DbContextScope<NamespaceDbContext>> Open() => Task.FromResult(new DbContextScope<NamespaceDbContext>(CreateContext(), static () => { }));
 
     NamespaceDbContext CreateContext()
     {

@@ -30,6 +30,27 @@ public sealed partial class NamespaceIncarnationCoordinator
         return await Save(current, next);
     }
 
+    /// <summary>Records a verified outcome without issuing the outstanding effect again.</summary>
+    /// <param name="operation">The observed operation identity.</param>
+    /// <param name="revision">The observed revision.</param>
+    /// <returns>The next recovery checkpoint or the acknowledged removal tombstone.</returns>
+    /// <exception cref="NamespaceLifecycleChanged">The observed operation, revision, or incarnation no longer matches.</exception>
+    /// <exception cref="NamespaceRemovalNotReconcilable">There is no outstanding recovery attempt at Drop or DeleteListing.</exception>
+    /// <exception cref="NamespaceRemovalOutcomeUnverified">Storage did not verify the expected terminal outcome.</exception>
+    public async Task<NamespaceLifecycle> Reconcile(Guid operation, long revision)
+    {
+        var current = await ReconciliationState(operation, revision);
+        if (!await effects.OutcomeReached(current)) throw new NamespaceRemovalOutcomeUnverified();
+
+        // Evidence belongs to the lifetime observed before the read. The storage CAS uses the revision, which
+        // never resets, even across incarnations, so a change after this check also loses the conditional write.
+        var observed = await ReconciliationState(operation, revision);
+        if (observed.Incarnation != current.Incarnation) throw new NamespaceLifecycleChanged(name);
+        var reconciled = await Save(observed, observed.ReconcileStage(clock.GetUtcNow()));
+        if (reconciled.Status == NamespaceLifecycleStatus.Removed) await effects.ReleaseReconciledListing(reconciled);
+        return reconciled;
+    }
+
     /// <summary>Aborts only pre-destructive removal, replacing the retired lifetime rather than reopening it.</summary>
     /// <param name="operation">The observed operation identity.</param>
     /// <param name="revision">The observed revision.</param>
@@ -60,6 +81,15 @@ public sealed partial class NamespaceIncarnationCoordinator
     static void RequireAbortable(NamespaceLifecycle current)
     {
         if (HasOutstandingAttempt(current) || current.DestructiveActionIssued) throw new NamespaceRemovalCannotBeAborted();
+    }
+
+    async Task<NamespaceLifecycle> ReconciliationState(Guid operation, long revision)
+    {
+        var current = await lifecycle.Get(name) ?? throw new NamespaceLifecycleChanged(name);
+        if (current.Revision != revision || current.OperationId != operation) throw new NamespaceLifecycleChanged(name);
+        if (!current.CanReconcile()) throw new NamespaceRemovalNotReconcilable();
+        if (operation == Guid.Empty) throw new NamespaceLifecycleChanged(name);
+        return current;
     }
 
     async Task<NamespaceLifecycle> RecoveryState(Guid operation, long revision)

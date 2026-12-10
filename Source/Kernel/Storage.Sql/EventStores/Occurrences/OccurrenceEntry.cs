@@ -62,6 +62,11 @@ public class OccurrenceEntry
     public long? NextAttempt { get; set; }
 
     /// <summary>
+    /// Gets or sets the claim order in UTC ticks, using the due instant or the recording instant when unscheduled.
+    /// </summary>
+    public long? ClaimOrder { get; set; }
+
+    /// <summary>
     /// Gets or sets the last error.
     /// </summary>
     public string? LastError { get; set; }
@@ -82,6 +87,7 @@ public class OccurrenceEntry
         Owner = occurrence.Owner,
         Expiry = occurrence.LeaseExpiry?.UtcTicks,
         NextAttempt = occurrence.NextAttempt?.UtcTicks,
+        ClaimOrder = OccurrenceClaimSelection.OrderOf(occurrence).UtcTicks,
         LastError = occurrence.LastError
     };
 

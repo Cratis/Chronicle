@@ -32,4 +32,10 @@ public static class NamespaceErrorCodes
 
     /// <summary>Removal cannot safely be aborted.</summary>
     public const string RemovalCannotBeAborted = "NamespaceRemovalCannotBeAborted";
+
+    /// <summary>Storage did not verify the terminal outcome of the outstanding removal checkpoint.</summary>
+    public const string RemovalOutcomeUnverified = "NamespaceRemovalOutcomeUnverified";
+
+    /// <summary>The operation has no outstanding Drop or DeleteListing recovery attempt.</summary>
+    public const string RemovalNotReconcilable = "NamespaceRemovalNotReconcilable";
 }
