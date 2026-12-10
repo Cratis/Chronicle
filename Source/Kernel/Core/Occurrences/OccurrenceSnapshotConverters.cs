@@ -15,6 +15,8 @@ namespace Cratis.Chronicle.Occurrences;
 /// </summary>
 internal static class OccurrenceSnapshotConverters
 {
+    static readonly TimeSpan _wakeRepeatInterval = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Converts current delivery facts.
     /// </summary>
@@ -65,8 +67,6 @@ internal static class OccurrenceSnapshotConverters
         return inView.Select(occurrence => ToSnapshot(occurrence, byOccurrence[occurrence.Id])).ToArray();
     }
 
-    static readonly TimeSpan WakeRepeatInterval = TimeSpan.FromSeconds(5);
-
     /// <summary>
     /// Creates a subscription-owned, cross-silo durable status stream.
     /// </summary>
@@ -78,6 +78,7 @@ internal static class OccurrenceSnapshotConverters
     internal static ISubject<IEnumerable<OccurrenceSnapshot>> Observe(IStorage storage, OccurrenceQueueKey key, bool wakeOnly = false, TimeProvider? clock = null)
     {
         clock ??= TimeProvider.System;
+
         // Each subscription owns its timer and serializes reads. Disposal stops all further work.
         var source = Observable.Create<IEnumerable<OccurrenceSnapshot>>(async (observer, cancellationToken) =>
         {
@@ -92,7 +93,7 @@ internal static class OccurrenceSnapshotConverters
 
                     // Wake on first pass, when the claimable count changes, or when a scheduled instant has been reached.
                     if (previous is null || state != previous || (previous.NextWake is { } due && due <= now) ||
-                        (state.Claimable > 0 && now - lastEmit >= WakeRepeatInterval))
+                        (state.Claimable > 0 && now - lastEmit >= _wakeRepeatInterval))
                     {
                         // Claimable work that stays unclaimed (transaction conflict, freed in-flight slot) is re-signalled at a bounded rate.
                         lastEmit = now;
@@ -100,7 +101,7 @@ internal static class OccurrenceSnapshotConverters
                     }
 
                     previous = state;
-                    await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                    await Task.Delay(TimeSpan.FromSeconds(1), clock, cancellationToken);
                     continue;
                 }
 
@@ -108,7 +109,7 @@ internal static class OccurrenceSnapshotConverters
                 var snapshots = await WithReceipts(occurrences, storage.GetEventStore(new(key.EventStore)), key.Namespace).WaitAsync(cancellationToken);
 
                 observer.OnNext(snapshots);
-                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                await Task.Delay(TimeSpan.FromSeconds(1), clock, cancellationToken);
             }
         });
         return Subject.Create<IEnumerable<OccurrenceSnapshot>>(Observer.Create<IEnumerable<OccurrenceSnapshot>>(_ => { }), source);

@@ -8,8 +8,6 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Occurrences.for_OccurrencesSt
 [PerFactSpecificationLifecycle]
 public class with_a_failed_claim : given.an_occurrence_storage
 {
-    OccurrenceWakeState _state;
-
     OccurrenceWakeState _before;
     OccurrenceWakeState _after;
 

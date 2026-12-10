@@ -9,8 +9,6 @@ namespace Cratis.Chronicle.Storage.MongoDB.Occurrences.for_OccurrencesStorage.wh
 [Collection(ReplicaSetMongoDBCollection.Name)]
 public class with_a_failed_claim(ReplicaSetMongoDBFixture fixture) : given.an_occurrence_storage(fixture)
 {
-    OccurrenceWakeState _state;
-
     OccurrenceWakeState _before;
     OccurrenceWakeState _after;
 
