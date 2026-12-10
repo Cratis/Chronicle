@@ -54,6 +54,8 @@ Recognized typed namespace failures are normalized to the following literal code
 | `NamespaceIncarnationRequiresReactivation` | The server activation was loaded for a different lifetime. | Server-side reactivation/reconciliation is needed. Keep the supplied binding unchanged; repeatedly acquiring a client writer is not a substitute. |
 | `NamespaceWriteConflict` | A conditional lifecycle write or operator operation/revision precondition lost. | Re-read status and re-evaluate the action. Do not blindly substitute a newer revision or operation id. |
 | `NamespaceRemovalCannotBeAborted` | Aborting would risk destructive or unresolved work. | Leave admission closed. Investigate the prior outcome; do not force the old identity open. |
+| `NamespaceRemovalOutcomeUnverified` | Storage does not show the expected outcome of an outstanding Drop or DeleteListing. | Leave admission closed and investigate the prior operation; do not reissue it. |
+| `NamespaceRemovalNotReconcilable` | The removal has no outstanding Drop or DeleteListing in RecoveryRequired. | Re-read status and follow the [namespace removal recovery workflow](../operations/recover-a-namespace.md). |
 
 A lookup's non-open status is also a refusal to enroll; not every such snapshot is returned as an exception code. The .NET client additionally uses `NamespaceBindingsNotSupported` for missing/unsupported binding support and `NamespaceBindingNotValid` for invalid enrollment. See the [client guide](../clients/dotnet/namespace-incarnation-binding.md#handle-refusals).
 

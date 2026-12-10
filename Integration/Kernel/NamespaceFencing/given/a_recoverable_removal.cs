@@ -33,18 +33,26 @@ public abstract class a_recoverable_removal(NamespaceFenceFixture fixture) : a_n
         ExpectedRevision = expectedRevision
     });
 
-    protected async Task SeedUnknownDestructiveIntent()
+    protected Task<CommandResult> Reconcile(long expectedRevision) => _services.Services.Namespaces.ReconcileNamespaceRemoval(new()
+    {
+        EventStore = _storeName,
+        Namespace = Tenant,
+        OperationId = _operation,
+        ExpectedRevision = expectedRevision
+    });
+
+    protected async Task SeedUnknownDestructiveIntent(NamespaceRemovalStage stage = NamespaceRemovalStage.Drop)
     {
         var unknown = _recovery with
         {
             Revision = _revision + 1,
-            Stage = NamespaceRemovalStage.Drop,
+            Stage = stage,
             AttemptInProgress = true,
             DestructiveAttemptOutstanding = true,
             DestructiveActionIssued = true,
             LastAttemptAt = DateTimeOffset.UtcNow,
             Deadline = DateTimeOffset.UtcNow,
-            LastFailure = "IntegrationSeededUnknownDrop"
+            LastFailure = $"IntegrationSeededUnknown{stage}"
         };
         (await _capability.NamespaceLifecycles.TryWrite(Tenant, _revision, unknown)).ShouldBeTrue();
         _recovery = unknown;

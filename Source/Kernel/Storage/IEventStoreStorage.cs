@@ -241,7 +241,8 @@ public interface IEventStoreStorage
     /// <returns>True when the namespace's data exists.</returns>
     /// <remarks>
     /// Storage providers that override <see cref="DropNamespace"/> override this as well. The default says nothing
-    /// remains, matching a <see cref="DropNamespace"/> that leaves the data in place.
+    /// remains, matching a <see cref="DropNamespace"/> that leaves the data in place. Operator reconciliation uses
+    /// this read to verify an outstanding drop without reissuing it.
     /// </remarks>
     Task<bool> NamespaceDataRemains(EventStoreNamespaceName @namespace) => Task.FromResult(false);
 }

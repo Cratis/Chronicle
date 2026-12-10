@@ -22,6 +22,8 @@ public static class NamespaceExceptionCodes
         NamespaceIncarnationRequiresReactivation => NamespaceErrorCodes.IncarnationRequiresReactivation,
         NamespaceLifecycleChanged => NamespaceErrorCodes.WriteConflict,
         NamespaceRemovalCannotBeAborted => NamespaceErrorCodes.RemovalCannotBeAborted,
+        NamespaceRemovalOutcomeUnverified => NamespaceErrorCodes.RemovalOutcomeUnverified,
+        NamespaceRemovalNotReconcilable => NamespaceErrorCodes.RemovalNotReconcilable,
         NamespaceCommitRejected { Reason: NamespaceCommitRejectionReason.IncarnationMismatch } => NamespaceErrorCodes.IncarnationMismatch,
         NamespaceCommitRejected { Reason: NamespaceCommitRejectionReason.Closing } => NamespaceErrorCodes.IncarnationClosed,
         NamespaceCommitRejected { Reason: NamespaceCommitRejectionReason.Unavailable } => NamespaceErrorCodes.IncarnationUnavailable,

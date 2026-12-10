@@ -130,6 +130,16 @@ public sealed class NamespaceIncarnation(
 
     /// <inheritdoc/>
     /// <exception cref="NamespaceIncarnationUnavailable">No lifecycle exists.</exception>
+    public async Task Reconcile(Guid operation, long revision)
+    {
+        GuardDefaultNamespace();
+        var current = await _capability.NamespaceLifecycles.Get(_name) ?? throw new NamespaceIncarnationUnavailable(_eventStore);
+        var result = await Coordinator(current.Namespace).Reconcile(operation, revision);
+        await ClearTerminalWake(result);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="NamespaceIncarnationUnavailable">No lifecycle exists.</exception>
     public async Task Abort(Guid operation, long revision)
     {
         GuardDefaultNamespace();
@@ -179,6 +189,12 @@ public sealed class NamespaceIncarnation(
         await steps.ForgetForIncarnation(_eventStore, state);
         return NamespaceRemovalStageOutcome.Completed;
     }
+
+    /// <inheritdoc/>
+    Task<bool> INamespaceIncarnationEffects.OutcomeReached(NamespaceLifecycle state) => steps.OutcomeReached(_eventStore, state);
+
+    /// <inheritdoc/>
+    Task INamespaceIncarnationEffects.ReleaseReconciledListing(NamespaceLifecycle state) => steps.ReleaseReconciledListing(_eventStore, state);
 
     /// <inheritdoc/>
     Task<EventSequenceNumber?> INamespaceIncarnationEffects.GetReactionsSettleThrough() => steps.GetReactionsSettleThrough();

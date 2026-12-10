@@ -171,6 +171,36 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
         };
     }
 
+    /// <summary>Checks whether recovery is waiting for evidence of a Drop or DeleteListing outcome.</summary>
+    /// <returns>Whether this checkpoint can be reconciled.</returns>
+    public bool CanReconcile() => Status == NamespaceLifecycleStatus.RecoveryRequired &&
+        HasOutstandingDestructiveAttempt() && NamespaceRemovalStages.IsReconcilable(Stage);
+
+    /// <summary>Records a storage-verified outcome of an outstanding destructive checkpoint without reissuing it.</summary>
+    /// <param name="now">The reconciliation time.</param>
+    /// <returns>The next recovery checkpoint, or the final tombstone.</returns>
+    /// <exception cref="InvalidOperationException">The operation has no outstanding attempt that can be reconciled.</exception>
+    public NamespaceLifecycle ReconcileStage(DateTimeOffset now)
+    {
+        if (!CanReconcile())
+        {
+            throw new InvalidOperationException("Only an outstanding Drop or DeleteListing attempt in recovery may be reconciled.");
+        }
+        var next = NamespaceRemovalStages.Next(Stage);
+        return this with
+        {
+            Revision = Revision + 1,
+            Stage = next,
+            Status = next == NamespaceRemovalStage.Complete ? NamespaceLifecycleStatus.Removed : Status,
+            StageAttempts = 0,
+            AttemptInProgress = false,
+            DestructiveAttemptOutstanding = false,
+            RetryAt = now,
+            Deadline = null,
+            LastFailure = "NamespaceRemovalOutcomeReconciled"
+        };
+    }
+
     /// <summary>
     /// Records that the current checkpoint's effect is still waiting for something outside the owner's turn, such as
     /// grains to deactivate. The attempt stays open until its deadline; a later wake reissues the checkpoint.
@@ -261,6 +291,8 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
         Status = NamespaceLifecycleStatus.RecoveryRequired,
         LastFailure = code
     };
+
+    bool HasOutstandingDestructiveAttempt() => AttemptInProgress && DestructiveAttemptOutstanding;
 
     bool IsOpenAttemptAt(NamespaceRemovalStage stage) =>
         Status == NamespaceLifecycleStatus.Closing && AttemptInProgress && NamespaceRemovalStages.IsReissuable(stage);

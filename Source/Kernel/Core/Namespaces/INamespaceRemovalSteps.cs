@@ -34,6 +34,18 @@ public interface INamespaceRemovalSteps
     /// </remarks>
     Task<NamespaceRemovalStageOutcome> ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state);
 
+    /// <summary>Checks storage for the terminal outcome of an outstanding Drop or DeleteListing without repeating it.</summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="state">The outstanding lifecycle intent.</param>
+    /// <returns>Whether the expected terminal outcome is present in storage.</returns>
+    Task<bool> OutcomeReached(EventStoreName eventStore, NamespaceLifecycle state);
+
+    /// <summary>Forgets cached casing and requests grain release after recording a verified listing deletion.</summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="state">The acknowledged tombstone.</param>
+    /// <returns>The release request, not the grains' deactivation acknowledgements.</returns>
+    Task ReleaseReconciledListing(EventStoreName eventStore, NamespaceLifecycle state);
+
     /// <summary>Gets the position up to which the reactions to namespace notifications must have run before removal drops the namespace.</summary>
     /// <returns>The system event sequence's tail, or null when it holds no event.</returns>
     Task<EventSequenceNumber?> GetReactionsSettleThrough();

@@ -19,6 +19,14 @@ public interface INamespaceStorage
     Task Ensure(EventStoreNamespaceName name);
 
     /// <summary>
+    /// Checks for a persisted listing with the exact, case-sensitive name, ignoring lifecycle admission.
+    /// Unlike <see cref="GetAll"/> and <see cref="ObserveAll"/>, this can find a listing for a closed namespace.
+    /// </summary>
+    /// <param name="name">The stored namespace name.</param>
+    /// <returns>Whether the listing is present.</returns>
+    Task<bool> IsListed(EventStoreNamespaceName name);
+
+    /// <summary>
     /// Retrieves all namespace states.
     /// </summary>
     /// <returns>An asynchronous operation that returns a collection of NamespaceState objects.</returns>

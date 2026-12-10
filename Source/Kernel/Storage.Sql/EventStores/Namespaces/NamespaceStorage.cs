@@ -75,6 +75,16 @@ public class NamespaceStorage(EventStoreName eventStore, IDatabase database, INa
     }
 
     /// <inheritdoc/>
+    public async Task<bool> IsListed(EventStoreNamespaceName name)
+    {
+        await using var scope = await database.EventStore(eventStore);
+        var candidates = await scope.DbContext.Namespaces.Where(row => row.Name == name.Value).Select(row => row.Name).ToListAsync();
+
+        // Database equality can be case-insensitive or ignore trailing spaces. Require the stored spelling.
+        return candidates.Contains(name.Value, StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<NamespaceState>> GetAll()
     {
         await using var scope = await database.EventStore(eventStore);
