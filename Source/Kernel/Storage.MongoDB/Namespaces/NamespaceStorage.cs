@@ -68,7 +68,7 @@ public class NamespaceStorage(
     public ISubject<IEnumerable<NamespaceState>> ObserveAll() =>
         Subject.Create<IEnumerable<NamespaceState>>(
             System.Reactive.Observer.Create<IEnumerable<NamespaceState>>(_ => { }),
-            Observable.Defer(() => GetCollection().Observe().SelectMany(Admitted)));
+            Observable.Defer(() => GetCollection().Observe().Select(_ => Observable.FromAsync(() => Admitted(_))).Concat()));
 
     async Task<IEnumerable<NamespaceState>> Admitted(IEnumerable<MongoDBNamespace> namespaces)
     {

@@ -133,12 +133,17 @@ public sealed class NamespaceRemovalRecovery(
         }
         catch (TimeoutException)
         {
-            // WaitAsync never cancels the provider task. A checkpoint that is not reissuable preserves its intent, and a
-            // new tick must not overlap it; a reissuable one is retried only after the failed attempt's retry delay.
-            await Write(current, Unfinished(current, "NamespaceRemovalOutcomeUnknown"));
+            // WaitAsync never cancels the provider task. A checkpoint that could delete by name preserves its intent and
+            // requires an operator, since a late effect could land on a newer incarnation; a checkpoint that only reads
+            // or requests is retried after the failed attempt's retry delay.
+            await Write(current, TimedOut(current));
         }
         return null;
     }
+
+    NamespaceLifecycle TimedOut(NamespaceLifecycle current) => NamespaceRemovalStages.MayOverlapAnUnfinishedIssue(current.Stage)
+        ? current.FailAttempt("NamespaceRemovalOutcomeUnknown", clock.GetUtcNow())
+        : current.RequireRecovery("NamespaceRemovalOutcomeUnknown");
 
     NamespaceLifecycle Unfinished(NamespaceLifecycle current, string code) => NamespaceRemovalStages.IsReissuable(current.Stage)
         ? current.FailAttempt(code, clock.GetUtcNow())

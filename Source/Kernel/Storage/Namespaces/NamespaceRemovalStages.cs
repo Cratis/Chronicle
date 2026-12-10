@@ -46,4 +46,17 @@ public static class NamespaceRemovalStages
         NamespaceRemovalStage.Drop or
         NamespaceRemovalStage.VerifyDropped or
         NamespaceRemovalStage.DeleteListing;
+
+    /// <summary>
+    /// Gets whether a checkpoint may be issued again while an earlier issue of it might still be running.
+    /// </summary>
+    /// <param name="stage">The checkpoint.</param>
+    /// <returns>True for reissuable checkpoints whose effect only reads or requests, never deletes by name.</returns>
+    /// <remarks>
+    /// Drop and DeleteListing address storage by namespace name. A timed-out issue is not cancelled, so a late one
+    /// could land after the removal completed and the name was admitted again, deleting the newer incarnation.
+    /// Their timeout therefore requires an operator, while a reported failure or a crash may still reissue them.
+    /// </remarks>
+    public static bool MayOverlapAnUnfinishedIssue(NamespaceRemovalStage stage) =>
+        IsReissuable(stage) && stage is not (NamespaceRemovalStage.Drop or NamespaceRemovalStage.DeleteListing);
 }
