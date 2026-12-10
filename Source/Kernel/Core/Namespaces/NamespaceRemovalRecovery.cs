@@ -14,6 +14,8 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="execute">The effect for one checkpoint; completion must acknowledge the underlying operation, not just its dispatch.</param>
 /// <param name="clock">The clock used for the persisted, whole-attempt deadline.</param>
 /// <param name="inFlight">Where the owner holds a checkpoint it left running between turns; without it every checkpoint is awaited in the turn.</param>
+/// <param name="eventStore">The event store for tracking abandoned effects on this silo.</param>
+/// <param name="abandonedEffects">The silo's tracker for unfinished non-reissuable effects.</param>
 /// <remarks>
 /// A deadline bounds observation, not the underlying operation. For a checkpoint that is not reissuable, a timeout or
 /// destructive failure preserves the outstanding intent and stops automatic recovery: neither a late reply nor reactivation
@@ -26,7 +28,9 @@ public sealed class NamespaceRemovalRecovery(
     INamespaceLifecycleStorage storage,
     Func<NamespaceLifecycle, Task<NamespaceRemovalStageOutcome>> execute,
     TimeProvider clock,
-    NamespaceRemovalInFlight? inFlight = null)
+    NamespaceRemovalInFlight? inFlight = null,
+    EventStoreName? eventStore = null,
+    NamespaceRemovalAbandonedEffects? abandonedEffects = null)
 {
     bool _running;
 
@@ -169,9 +173,10 @@ public sealed class NamespaceRemovalRecovery(
             await Write(current, Unfinished(current, "NamespaceRemovalDeadlineExceeded"));
             return null;
         }
+        Task<NamespaceRemovalStageOutcome>? providerEffect = null;
         try
         {
-            var effect = ObserveEffect(current);
+            var effect = ObserveEffect();
             if (ShouldEndTurn(current, effect))
             {
                 // End the owner's turn, so a grain this effect waits for can have its own call to the owner answered.
@@ -184,9 +189,27 @@ public sealed class NamespaceRemovalRecovery(
         {
             // WaitAsync never cancels the provider task. A checkpoint that is not reissuable preserves its intent, and a
             // new tick must not overlap it; a reissuable one is retried only after the failed attempt's retry delay.
+            if (!NamespaceRemovalStages.IsReissuable(current.Stage) && (providerEffect, eventStore) is ({ } running, { } store))
+            {
+                abandonedEffects?.Track((store, current.Namespace, current.OperationId, current.Stage), running);
+            }
             await Write(current, Unfinished(current, "NamespaceRemovalOutcomeUnknown"));
         }
         return null;
+
+        async Task<(NamespaceRemovalStageOutcome Outcome, Exception? Error)> ObserveEffect()
+        {
+            try
+            {
+                providerEffect = execute(current);
+                return (await providerEffect, null);
+            }
+            catch (Exception error)
+            {
+                // Also observe failures arriving after the observation deadline, without advancing a stale checkpoint.
+                return (NamespaceRemovalStageOutcome.Completed, error);
+            }
+        }
     }
 
     async Task<NamespaceRemovalStageOutcome?> Conclude(NamespaceLifecycle current, (NamespaceRemovalStageOutcome Outcome, Exception? Error) result)
@@ -202,19 +225,6 @@ public sealed class NamespaceRemovalRecovery(
     NamespaceLifecycle Unfinished(NamespaceLifecycle current, string code) => NamespaceRemovalStages.IsReissuable(current.Stage)
         ? current.FailAttempt(code, clock.GetUtcNow())
         : current.RequireRecovery(code);
-
-    async Task<(NamespaceRemovalStageOutcome Outcome, Exception? Error)> ObserveEffect(NamespaceLifecycle current)
-    {
-        try
-        {
-            return (await execute(current), null);
-        }
-        catch (Exception error)
-        {
-            // Also observe failures arriving after the observation deadline, without advancing a stale checkpoint.
-            return (NamespaceRemovalStageOutcome.Completed, error);
-        }
-    }
 
     async Task<NamespaceLifecycle?> Write(NamespaceLifecycle previous, NamespaceLifecycle next) =>
         await storage.TryWrite(previous.Namespace, previous.Revision, next) ? next : null;
