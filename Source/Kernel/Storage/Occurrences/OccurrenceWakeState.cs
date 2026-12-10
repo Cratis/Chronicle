@@ -16,31 +16,36 @@ public record OccurrenceWakeState(int Claimable, DateTimeOffset? NextWake)
     /// <param name="occurrences">The occurrences; terminal rows are ignored.</param>
     /// <param name="now">The kernel instant.</param>
     /// <returns>The wake state.</returns>
-    public static OccurrenceWakeState From(IEnumerable<Occurrence> occurrences, DateTimeOffset now)
+    public static OccurrenceWakeState From(IEnumerable<Occurrence> occurrences, DateTimeOffset now) =>
+        From(occurrences.Select(occurrence => (occurrence.State, occurrence.LeaseExpiry, occurrence.NextAttempt)), now);
+
+    /// <summary>
+    /// Computes the wake state from live delivery facts only.
+    /// </summary>
+    /// <param name="facts">The state, lease expiry and next attempt of each occurrence; terminal rows are ignored.</param>
+    /// <param name="now">The kernel instant.</param>
+    /// <returns>The wake state.</returns>
+    public static OccurrenceWakeState From(IEnumerable<(OccurrenceState State, DateTimeOffset? LeaseExpiry, DateTimeOffset? NextAttempt)> facts, DateTimeOffset now)
     {
         var claimable = 0;
         DateTimeOffset? next = null;
-        foreach (var occurrence in occurrences)
+        foreach (var (state, leaseExpiry, nextAttempt) in facts)
         {
-            DateTimeOffset? at = occurrence.State switch
-            {
-                OccurrenceState.Pending => occurrence.NextAttempt,
-                OccurrenceState.Leased => occurrence.LeaseExpiry,
-                _ => null
-            };
-
-            if (occurrence.State is not (OccurrenceState.Pending or OccurrenceState.Leased))
+            if (state is not (OccurrenceState.Pending or OccurrenceState.Leased))
             {
                 continue;
             }
 
-            if (at is null || at <= now)
+            // A leased row with no expiry is never claimable; a pending row with no schedule is claimable now.
+            var claimableNow = state == OccurrenceState.Pending ? nextAttempt is null || nextAttempt <= now : leaseExpiry is { } expiry && expiry <= now;
+            var at = state == OccurrenceState.Pending ? nextAttempt : leaseExpiry;
+            if (claimableNow)
             {
                 claimable++;
             }
-            else if (next is null || at < next)
+            else if (at is { } future && (next is null || future < next))
             {
-                next = at;
+                next = future;
             }
         }
 

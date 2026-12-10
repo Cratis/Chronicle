@@ -65,6 +65,8 @@ internal static class OccurrenceSnapshotConverters
         return inView.Select(occurrence => ToSnapshot(occurrence, byOccurrence[occurrence.Id])).ToArray();
     }
 
+    static readonly TimeSpan WakeRepeatInterval = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Creates a subscription-owned, cross-silo durable status stream.
     /// </summary>
@@ -80,6 +82,7 @@ internal static class OccurrenceSnapshotConverters
         var source = Observable.Create<IEnumerable<OccurrenceSnapshot>>(async (observer, cancellationToken) =>
         {
             OccurrenceWakeState? previous = null;
+            var lastEmit = DateTimeOffset.MinValue;
             while (!cancellationToken.IsCancellationRequested)
             {
                 if (wakeOnly)
@@ -88,8 +91,11 @@ internal static class OccurrenceSnapshotConverters
                     var state = await key.Storage(storage).GetWakeState(new(key.Trigger), now).WaitAsync(cancellationToken);
 
                     // Wake on first pass, when the claimable count changes, or when a scheduled instant has been reached.
-                    if (previous is null || state != previous || (previous.NextWake is { } due && due <= now))
+                    if (previous is null || state != previous || (previous.NextWake is { } due && due <= now) ||
+                        (state.Claimable > 0 && now - lastEmit >= WakeRepeatInterval))
                     {
+                        // Claimable work that stays unclaimed (transaction conflict, freed in-flight slot) is re-signalled at a bounded rate.
+                        lastEmit = now;
                         observer.OnNext([]);
                     }
 

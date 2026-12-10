@@ -49,8 +49,10 @@ public partial class OccurrencesStorage<TContext>
         var hash = StorageIdentity.Hash(trigger.Value);
         var data = await scope.DbContext.Set<OccurrenceEntry>().AsNoTracking()
             .Where(row => row.Trigger == hash && (row.State == OccurrenceState.Pending || row.State == OccurrenceState.Leased))
-            .Select(row => row.Data).ToListAsync();
-        return OccurrenceWakeState.From(data.Select(value => JsonSerializer.Deserialize<Occurrence>(value)!), now);
+            .Select(row => new { row.State, row.Expiry, row.NextAttempt }).ToListAsync();
+        return OccurrenceWakeState.From(
+            data.Select(row => (row.State, row.Expiry.HasValue ? new DateTimeOffset(row.Expiry.Value, TimeSpan.Zero) : (DateTimeOffset?)null, row.NextAttempt.HasValue ? new DateTimeOffset(row.NextAttempt.Value, TimeSpan.Zero) : (DateTimeOffset?)null)),
+            now);
     }
 
     /// <inheritdoc/>
