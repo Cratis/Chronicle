@@ -170,6 +170,8 @@ append <EventType>
   <targetField> = <sourceExpression>
 ```
 
+`<EventType>` is the event type's id as registered, written without quotes. Letters, digits and underscores are valid, and hyphens separate words, so `append vessel-registered` appends the event type `vessel-registered` just as `append VesselRegistered` appends `VesselRegistered`. A hyphen cannot lead, trail or double.
+
 The engine evaluates property changes, value transitions, and additions or removals. The language accepts these `when` forms; only the final expression-based form is unsupported by the engine:
 
 - `when property`
