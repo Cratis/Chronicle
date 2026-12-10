@@ -19,7 +19,7 @@ public class when_a_namespace_is_recreated_before_a_stage_can_be_reissued
         var now = clock.GetUtcNow();
         var attempt = NamespaceLifecycle.Open(name, NamespaceIncarnationId.New(), now)
             .BeginRemoval(Guid.NewGuid(), now)
-            .BeginAttempt(now) with { Stage = NamespaceRemovalStage.Drop };
+            .BeginAttempt(now) with { Stage = NamespaceRemovalStage.VerifyDropped };
         var previous = retryAfterFailure ? attempt.FailAttempt("Overdue", now) : attempt.DeferStage("Waiting");
         if (previous.RetryAt is { } retryAt) clock.Advance(retryAt - now);
 

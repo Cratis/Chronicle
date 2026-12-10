@@ -18,8 +18,8 @@ public class when_a_drop_fails : given.a_removal
         await CreateRecovery().Tick(_name);
     }
 
-    [Fact] void should_retry_the_drop_in_the_next_attempt() => _effects.Count(_ => _ == NamespaceRemovalStage.Drop).ShouldEqual(2);
-    [Fact] void should_keep_the_removal_going() => _state.Status.ShouldEqual(NamespaceLifecycleStatus.Closing);
-    [Fact] void should_record_the_failure() => _state.LastFailure.ShouldEqual("NamespaceRemovalFailed");
+    [Fact] void should_not_retry_a_drop_that_may_still_run() => _effects.Count(_ => _ == NamespaceRemovalStage.Drop).ShouldEqual(1);
+    [Fact] void should_require_recovery() => _state.Status.ShouldEqual(NamespaceLifecycleStatus.RecoveryRequired);
+    [Fact] void should_preserve_the_outstanding_drop_intent() => _state.DestructiveAttemptOutstanding.ShouldBeTrue();
     [Fact] void should_not_delete_the_listing() => _effects.Contains(NamespaceRemovalStage.DeleteListing).ShouldBeFalse();
 }

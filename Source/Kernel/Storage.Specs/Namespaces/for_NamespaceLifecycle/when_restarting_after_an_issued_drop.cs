@@ -20,7 +20,7 @@ public class when_restarting_after_an_issued_drop : Specification
 
     void Because() => _after = _before.RecoverOutstandingAttempt(DateTimeOffset.UnixEpoch.AddSeconds(1));
 
-    [Fact] void should_keep_the_namespace_closed_for_automatic_recovery() => _after.Status.ShouldEqual(NamespaceLifecycleStatus.Closing);
+    [Fact] void should_require_operator_recovery() => _after.Status.ShouldEqual(NamespaceLifecycleStatus.RecoveryRequired);
     [Fact] void should_preserve_the_attempt_count() => _after.StageAttempts.ShouldEqual(_before.StageAttempts);
     [Fact] void should_preserve_the_operation() => _after.OperationId.ShouldEqual(_before.OperationId);
     [Fact] void should_preserve_the_incarnation() => _after.Incarnation.ShouldEqual(_before.Incarnation);

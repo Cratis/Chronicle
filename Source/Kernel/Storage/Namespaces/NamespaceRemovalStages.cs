@@ -35,28 +35,14 @@ public static class NamespaceRemovalStages
     /// Gets whether a checkpoint may be issued again automatically when the outcome of an earlier issue is unknown.
     /// </summary>
     /// <param name="stage">The checkpoint.</param>
-    /// <returns>True for checkpoints that are idempotent and act only on the incarnation being removed.</returns>
+    /// <returns>True for checkpoints that only read or request, and act only on the incarnation being removed.</returns>
     /// <remarks>
-    /// While the namespace is closing nothing can admit the name again, so these checkpoints always act on the
-    /// incarnation recorded with the operation. Forget and Cleanup keep requiring an operator.
+    /// Drop and DeleteListing address storage by namespace name. An earlier issue whose outcome is unknown may still
+    /// be running, and could land after a reissue completed the removal and the name was admitted again, deleting the
+    /// newer incarnation. They keep requiring an operator, as do Forget and Cleanup.
     /// </remarks>
     public static bool IsReissuable(NamespaceRemovalStage stage) => stage is
         NamespaceRemovalStage.SettleReactions or
         NamespaceRemovalStage.Deactivate or
-        NamespaceRemovalStage.Drop or
-        NamespaceRemovalStage.VerifyDropped or
-        NamespaceRemovalStage.DeleteListing;
-
-    /// <summary>
-    /// Gets whether a checkpoint may be issued again while an earlier issue of it might still be running.
-    /// </summary>
-    /// <param name="stage">The checkpoint.</param>
-    /// <returns>True for reissuable checkpoints whose effect only reads or requests, never deletes by name.</returns>
-    /// <remarks>
-    /// Drop and DeleteListing address storage by namespace name. A timed-out issue is not cancelled, so a late one
-    /// could land after the removal completed and the name was admitted again, deleting the newer incarnation.
-    /// Their timeout therefore requires an operator, while a reported failure or a crash may still reissue them.
-    /// </remarks>
-    public static bool MayOverlapAnUnfinishedIssue(NamespaceRemovalStage stage) =>
-        IsReissuable(stage) && stage is not (NamespaceRemovalStage.Drop or NamespaceRemovalStage.DeleteListing);
+        NamespaceRemovalStage.VerifyDropped;
 }
