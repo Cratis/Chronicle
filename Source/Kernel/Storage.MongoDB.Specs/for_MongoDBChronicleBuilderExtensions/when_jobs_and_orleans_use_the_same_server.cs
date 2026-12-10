@@ -22,8 +22,9 @@ public class when_jobs_and_orleans_use_the_same_server : Specification
     void should_keep_separate_application_names(bool jobsFirst)
     {
         var url = new MongoUrlBuilder { Server = new MongoServerAddress("localhost") }.ToMongoUrl();
-        var factory = Substitute.For<IMongoDBClientFactory>();
+        var factory = Substitute.For<IMongoDBClientFactory, IMongoDBOwnedClientFactory>();
         factory.Create(Arg.Any<MongoClientSettings>()).Returns(call => new MongoClient(call.Arg<MongoClientSettings>()));
+        ((IMongoDBOwnedClientFactory)factory).CreateOwned(Arg.Any<MongoClientSettings>()).Returns(call => new MongoClient(call.Arg<MongoClientSettings>()));
         using var host = new HostBuilder()
             .UseOrleans((context, silo) =>
             {
