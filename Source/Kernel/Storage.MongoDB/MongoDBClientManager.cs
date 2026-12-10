@@ -4,7 +4,10 @@
 using System.Diagnostics.Metrics;
 using Cratis.Arc.MongoDB;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
 
 namespace Cratis.Chronicle.Storage.MongoDB;
 
@@ -17,20 +20,28 @@ public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoD
     static readonly string[] _authenticationModes = ["none", "scram", "oidc", "x509", "other"];
 
     readonly Lock _gate = new();
-    readonly Dictionary<ClientKey, Entry> _clients = [];
+    readonly Dictionary<MongoDBClientIdentity, Entry> _clients = [];
     readonly Dictionary<IMongoClient, Entry> _byClient = new(ReferenceEqualityComparer.Instance);
+    readonly MongoDBAuthenticationFailureListeners _listeners = new();
     readonly MongoDBCommandTelemetry? _telemetry;
     readonly IMongoDBOwnedClientFactory? _ownedFactory = clientFactory as IMongoDBOwnedClientFactory;
+    readonly ILogger<MongoDBClientManager> _logger = NullLogger<MongoDBClientManager>.Instance;
 
-    /// <summary>Initializes a manager with an owned client factory and optional command telemetry.</summary>
+    /// <summary>Initializes a manager with an owned client factory, optional command telemetry and logging.</summary>
     /// <param name="clientFactory">The factory for permanent clients.</param>
     /// <param name="ownedFactory">The factory for clients that can be retired.</param>
     /// <param name="telemetry">The optional subscriber.</param>
-    internal MongoDBClientManager(IMongoDBClientFactory clientFactory, IMongoDBOwnedClientFactory? ownedFactory, MongoDBCommandTelemetry? telemetry = null)
+    /// <param name="logger">The optional authentication failure listener logger.</param>
+    internal MongoDBClientManager(
+        IMongoDBClientFactory clientFactory,
+        IMongoDBOwnedClientFactory? ownedFactory,
+        MongoDBCommandTelemetry? telemetry = null,
+        ILogger<MongoDBClientManager>? logger = null)
         : this(clientFactory)
     {
         _ownedFactory = ownedFactory ?? _ownedFactory;
         _telemetry = telemetry;
+        _logger = logger ?? _logger;
         telemetry?.ObserveRetainedClients(ObserveRetainedClients);
     }
 
@@ -56,24 +67,50 @@ public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoD
         client.Dispose();
     }
 
-    /// <summary>Creates a client manager with the host's optional telemetry.</summary>
+    /// <summary>Creates a client manager with the host's optional telemetry and logging.</summary>
     /// <param name="services">The host services.</param>
     /// <returns>The manager.</returns>
     internal static IMongoDBClientManager Create(IServiceProvider services) => new MongoDBClientManager(
         services.GetRequiredService<IMongoDBClientFactory>(),
         services.GetService<IMongoDBOwnedClientFactory>(),
-        MongoDBClientSettingsPreparation.GetTelemetry(services));
+        MongoDBClientSettingsPreparation.GetTelemetry(services),
+        services.GetService<ILogger<MongoDBClientManager>>());
+
+    /// <summary>
+    /// Notifies all scopes sharing a client when a connection fails to open.
+    /// </summary>
+    /// <param name="identity">The identity of the client.</param>
+    /// <param name="event">The connection opening failure.</param>
+    internal void NotifyFailure(MongoDBClientIdentity identity, ConnectionOpeningFailedEvent @event)
+    {
+        foreach (var listener in _listeners.For(identity))
+        {
+            try
+            {
+                listener.OnConnectionOpeningFailed(@event);
+            }
+            catch (Exception)
+            {
+                _logger.AuthenticationFailureListenerFailed();
+            }
+        }
+    }
 
     IMongoClient GetOrOpen(MongoClientSettings settings, bool permanent)
     {
-        var key = new ClientKey(string.Join('#', settings.Servers.Select(server => server.ToString()).Order()), settings.Credential);
+        var identity = MongoDBClientIdentity.From(settings);
+        if (settings.ClusterConfigurator?.Target is MongoDBAuthenticationFailureListener listener)
+        {
+            _listeners.Register(identity, listener);
+        }
+
         Entry entry;
         lock (_gate)
         {
-            if (!_clients.TryGetValue(key, out entry!))
+            if (!_clients.TryGetValue(identity, out entry!))
             {
-                entry = new(key, new(() => Open(settings, permanent)));
-                _clients.Add(key, entry);
+                entry = new(identity, new(() => Open(settings, identity, permanent)));
+                _clients.Add(identity, entry);
             }
 
             // Even a permanent request must reserve the entry while its Lazy is opening.
@@ -111,9 +148,23 @@ public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoD
         return client;
     }
 
-    IMongoClient Open(MongoClientSettings settings, bool permanent)
+    IMongoClient Open(MongoClientSettings settings, MongoDBClientIdentity identity, bool permanent)
     {
-        var prepared = MongoDBClientSettingsPreparation.Prepare(settings, MongoDBClientSettingsPreparation.KernelStorage, _telemetry);
+        var configured = settings.Clone();
+        var configureCluster = configured.ClusterConfigurator;
+        if (configureCluster?.Target is MongoDBAuthenticationFailureListener)
+        {
+            // The client must not hold the listener alive or subscribe it alongside shared dispatch.
+            configureCluster = null;
+        }
+
+        configured.ClusterConfigurator = builder =>
+        {
+            configureCluster?.Invoke(builder);
+            builder.Subscribe<ConnectionOpeningFailedEvent>(@event => NotifyFailure(identity, @event));
+        };
+
+        var prepared = MongoDBClientSettingsPreparation.Prepare(configured, MongoDBClientSettingsPreparation.KernelStorage, _telemetry);
         if (permanent)
         {
             return clientFactory.Create(prepared);
@@ -144,11 +195,9 @@ public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoD
         }
     }
 
-    readonly record struct ClientKey(string Servers, MongoCredential? Credential);
-
-    sealed class Entry(ClientKey key, Lazy<IMongoClient> client)
+    sealed class Entry(MongoDBClientIdentity key, Lazy<IMongoClient> client)
     {
-        public ClientKey Key { get; } = key;
+        public MongoDBClientIdentity Key { get; } = key;
 
         public Lazy<IMongoClient> Client { get; } = client;
 

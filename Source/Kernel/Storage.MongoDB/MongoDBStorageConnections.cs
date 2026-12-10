@@ -96,23 +96,22 @@ public class MongoDBStorageConnections(
         var resolved = resolution.Resolve(_purpose, kind, eventStore, @namespace).GetAwaiter().GetResult();
 
         var key = request.ToKey();
-        MongoDBConnectionResolutionHooks hooks;
+        Scope scope;
         lock (_gate)
         {
-            if (!_scopes.TryGetValue(key, out var scope))
+            if (!_scopes.TryGetValue(key, out scope!))
             {
-                scope = new(new(resolver, request, TimeProvider.System));
+                scope = new(new(resolver, request, TimeProvider.System), new(resolver, request));
                 _scopes.Add(key, scope);
             }
 
             scope.References++;
-            hooks = scope.Hooks;
         }
 
         try
         {
-            var settings = WithDirectConnection(resolved.ToMongoClientSettings(configured, hooks));
-            settings.ClusterConfigurator = hooks.ConfigureCluster;
+            var settings = WithDirectConnection(resolved.ToMongoClientSettings(configured, scope.Hooks));
+            settings.ClusterConfigurator = scope.Listener.ConfigureCluster;
             return Acquire(kind, resolved.Database ?? derivedName, settings, key);
         }
         catch
@@ -389,9 +388,11 @@ public class MongoDBStorageConnections(
             HashCode.Combine(StringComparer.Ordinal.GetHashCode(Deployment), StringComparer.OrdinalIgnoreCase.GetHashCode(Name));
     }
 
-    sealed class Scope(MongoDBConnectionResolutionHooks hooks)
+    sealed class Scope(MongoDBConnectionResolutionHooks hooks, MongoDBAuthenticationFailureListener listener)
     {
         public MongoDBConnectionResolutionHooks Hooks { get; } = hooks;
+
+        public MongoDBAuthenticationFailureListener Listener { get; } = listener;
 
         public int References { get; set; }
     }
