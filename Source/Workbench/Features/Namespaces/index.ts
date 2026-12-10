@@ -9,5 +9,6 @@ export * from './NamespaceBinding';
 export * from './NamespaceNames';
 export * from './NamespaceRemovalStatus';
 export * from './ObserveNamespaces';
+export * from './ReconcileNamespaceRemoval';
 export * from './RemoveNamespace';
 export * from './ResumeNamespaceRemoval';

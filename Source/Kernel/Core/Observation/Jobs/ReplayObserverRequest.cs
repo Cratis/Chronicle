@@ -30,4 +30,10 @@ public record ReplayObserverRequest(
     /// <inheritdoc/>
     [Id(5)]
     public ulong? OwnershipEpoch { get; init; }
+
+    /// <summary>
+    /// Gets the identity of the definition change the replay was started for; null for an uncorrelated replay or one persisted before this field.
+    /// </summary>
+    [Id(6)]
+    public string? DefinitionChangeId { get; init; }
 }

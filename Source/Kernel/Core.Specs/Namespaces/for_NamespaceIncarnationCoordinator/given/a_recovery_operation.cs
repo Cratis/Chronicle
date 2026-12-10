@@ -10,6 +10,17 @@ public class a_recovery_operation : a_coordinator
 {
     protected NamespaceLifecycle _original;
 
+    protected void SeedOutstandingAttempt(NamespaceRemovalStage stage)
+    {
+        _state = _original = _original with
+        {
+            Stage = stage,
+            AttemptInProgress = true,
+            DestructiveActionIssued = true,
+            DestructiveAttemptOutstanding = true
+        };
+    }
+
     void Establish()
     {
         var recovering = NamespaceLifecycle.Open(_name, new NamespaceIncarnationId(Guid.NewGuid()), _clock.GetUtcNow())

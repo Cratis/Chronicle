@@ -7,7 +7,7 @@ using Orleans.CodeGeneration;
 namespace Cratis.Chronicle.Namespaces;
 
 /// <summary>Owns serialized creation and removal for one canonical store/namespace address.</summary>
-[Version(2)]
+[Version(3)]
 public interface INamespaceIncarnation : IGrainWithStringKey
 {
     /// <summary>Ensures and opens the namespace, preserving a prepared identity across recovery.</summary>
@@ -33,6 +33,12 @@ public interface INamespaceIncarnation : IGrainWithStringKey
     /// <param name="revision">The observed revision.</param>
     /// <returns>The acknowledged recovery request.</returns>
     Task Resume(Guid operation, long revision);
+
+    /// <summary>Records storage evidence for the exact observed outstanding Drop or DeleteListing.</summary>
+    /// <param name="operation">The observed removal operation.</param>
+    /// <param name="revision">The observed revision.</param>
+    /// <returns>The reconciliation acknowledgement without continuing removal.</returns>
+    Task Reconcile(Guid operation, long revision);
 
     /// <summary>Aborts the exact observed removal before any destructive or unknown effect.</summary>
     /// <param name="operation">The observed removal operation.</param>

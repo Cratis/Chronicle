@@ -27,6 +27,7 @@ public class a_projection_grain_with_replay_on_definition_change : Specification
     protected Storage.IStorage _storage;
     protected INamespaces _namespaces;
     protected Observation.IObserver _observer;
+    protected List<string> _startedReplays;
     protected readonly Cratis.Chronicle.given.CapturingLogger<Projection> _projectionLogger = new();
     protected IProjectionFactory _projectionFactory;
 
@@ -60,7 +61,7 @@ public class a_projection_grain_with_replay_on_definition_change : Specification
 
         // By default the observer is already subscribed with the event types the projection takes part in.
         _observer = Substitute.For<Observation.IObserver>();
-        _observer.GetEventTypes().Returns(EventTypeSet.Empty);
+        _startedReplays = DefinitionChangeReplayStub.SubscribedWith(_observer, []);
         _silo.AddProbe(_ => _observer);
 
         _definition = CreateDefinition("the-read-model");

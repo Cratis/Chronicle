@@ -89,6 +89,12 @@ message QueryResult_NamespaceRemovalStatusResponse {
    string ExceptionStackTrace = 5;
    NamespaceRemovalStatusResponse Data = 6;
 }
+message ReconcileNamespaceRemovalRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   .bcl.Guid OperationId = 3; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   int64 ExpectedRevision = 4;
+}
 message RemoveNamespaceRequest {
    string EventStore = 1;
    string Namespace = 2;
@@ -117,6 +123,7 @@ service Namespaces {
    rpc GetNamespaceRemovalStatus (GetNamespaceRemovalStatusRequest) returns (QueryResult_NamespaceRemovalStatusResponse);
    rpc LookupNamespaceBinding (LookupNamespaceBindingRequest) returns (QueryResult_NamespaceBindingResponse);
    rpc ObserveNamespaces (ObserveNamespacesRequest) returns (stream QueryResult_IEnumerable_NamespaceNamesResponse);
+   rpc ReconcileNamespaceRemoval (ReconcileNamespaceRemovalRequest) returns (CommandResult);
    rpc RemoveNamespace (RemoveNamespaceRequest) returns (CommandResult);
    rpc ResumeNamespaceRemoval (ResumeNamespaceRemovalRequest) returns (CommandResult);
 }
