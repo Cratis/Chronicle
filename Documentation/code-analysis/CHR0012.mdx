@@ -6,9 +6,11 @@ description: Chronicle analyzer rule CHR0012 warns about nullable properties on 
 
 Event types can contain nullable properties, but this is often an anti-pattern in event sourcing. A nullable field can hide multiple meanings in one event. Prefer expressing optional facts with a dedicated event type when possible.
 
+Nullable event properties remain supported at runtime: the generated event schema accepts both an omitted member and an explicit `null`, including for optional concept types. The rule is advice about modelling, not a limitation of the platform.
+
 ## Severity
 
-Warning
+Warning. Projects that build with warnings as errors (for example `-warnaserror`) turn this into a build failure; suppress or downgrade `CHR0012` in an `.editorconfig` (`dotnet_diagnostic.CHR0012.severity = suggestion`) when an optional fact is intentional.
 
 ## Example
 
