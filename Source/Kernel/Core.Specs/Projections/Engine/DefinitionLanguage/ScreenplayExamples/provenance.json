@@ -1,7 +1,7 @@
 {
-  "version": "7.4.0",
-  "tag": "v7.4.0",
-  "commit": "e4164c89c740bd35ab7a6ef6e8da60a76433e112",
+  "version": "7.12.0",
+  "tag": "v7.12.0",
+  "commit": "88d940acd23d3bacbc8e019fa2243e9369a892ee",
   "examples": [
     {
       "path": "Documentation/screenplay/projections/arithmetic.md",
@@ -449,86 +449,86 @@
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 192,
-      "file": "expressions-0192.pdl",
+      "line": 196,
+      "file": "expressions-0196.pdl",
       "kind": "projection body"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 202,
-      "file": "expressions-0202.pdl",
+      "line": 206,
+      "file": "expressions-0206.pdl",
       "kind": "projection body"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 240,
-      "file": "expressions-0240.pdl",
+      "line": 244,
+      "file": "expressions-0244.pdl",
       "kind": "mapping block"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 249,
-      "file": "expressions-0249.pdl",
+      "line": 253,
+      "file": "expressions-0253.pdl",
       "kind": "mapping block"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 259,
-      "file": "expressions-0259.pdl",
+      "line": 263,
+      "file": "expressions-0263.pdl",
       "kind": "projection body"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 270,
-      "file": "expressions-0270.pdl",
+      "line": 274,
+      "file": "expressions-0274.pdl",
       "kind": "mapping block"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 291,
-      "file": "expressions-0291.pdl",
+      "line": 295,
+      "file": "expressions-0295.pdl",
       "kind": "projection body"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 307,
-      "file": "expressions-0307.pdl",
+      "line": 311,
+      "file": "expressions-0311.pdl",
       "kind": "mapping block"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 323,
-      "file": "expressions-0323.pdl",
+      "line": 327,
+      "file": "expressions-0327.pdl",
       "kind": "mapping block"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 337,
-      "file": "expressions-0337.pdl",
+      "line": 341,
+      "file": "expressions-0341.pdl",
       "kind": "child mapping"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 351,
-      "file": "expressions-0351.pdl",
+      "line": 355,
+      "file": "expressions-0355.pdl",
       "kind": "projection body"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 371,
-      "file": "expressions-0371.pdl",
+      "line": 375,
+      "file": "expressions-0375.pdl",
       "kind": "mapping block"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 388,
-      "file": "expressions-0388.pdl",
+      "line": 392,
+      "file": "expressions-0392.pdl",
       "kind": "mapping block"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 396,
-      "file": "expressions-0396.pdl",
+      "line": 400,
+      "file": "expressions-0400.pdl",
       "kind": "mapping block"
     },
     {
@@ -1255,52 +1255,52 @@
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 161,
+      "line": 165,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 174,
+      "line": 178,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 212,
+      "line": 216,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 276,
+      "line": 280,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 285,
+      "line": 289,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 299,
+      "line": 303,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 316,
+      "line": 320,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 331,
+      "line": 335,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 345,
+      "line": 349,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
       "path": "Documentation/screenplay/projections/expressions.mdx",
-      "line": 380,
+      "line": 384,
       "reason": "Syntax template or elided example (upstream DocumentationExamples.Classify)"
     },
     {
