@@ -22,6 +22,13 @@ public abstract class an_occurrence_storage(ReplicaSetMongoDBFixture fixture) : 
     protected IOccurrencesStorage Recreate() => new OccurrencesStorage(_database);
     protected IScheduleStorage RecreateSchedules() => new OccurrencesStorage(_database);
 
+    protected MongoClient CreateClient(Action<MongoClientSettings> configure)
+    {
+        var settings = MongoClientSettings.FromConnectionString(fixture.ConnectionString);
+        configure(settings);
+        return new MongoClient(settings);
+    }
+
     void Establish()
     {
         _client = new MongoClient(fixture.ConnectionString);
