@@ -180,12 +180,19 @@ internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnect
     static async Task DropSqlServer(DbConnection connection, string name, Func<Task<bool>> stillRemoving)
     {
         // Never use DB_ID(@name) here: on a case-insensitive server it would also select another casing.
-        // Execute ALTER and DROP in the same batch to minimize the single-user interval.
+        // Execute ALTER and DROP in the same batch to minimize the single-user interval. If the drop fails after the
+        // database went single-user, restore multi-user access before rethrowing, so recovery and reuse are not blocked.
         const string sql = $"IF EXISTS (SELECT 1 FROM sys.databases WHERE {ExactSqlServerName}) BEGIN " +
             "DECLARE @sql nvarchar(max) = N'DROP DATABASE ' + QUOTENAME(@name) + N';'; " +
-            "IF CONVERT(int, SERVERPROPERTY('EngineEdition')) <> 5 " +
+            "DECLARE @singleUser bit = CASE WHEN CONVERT(int, SERVERPROPERTY('EngineEdition')) <> 5 THEN 1 ELSE 0 END; " +
+            "IF @singleUser = 1 " +
             "SET @sql = N'ALTER DATABASE ' + QUOTENAME(@name) + N' SET SINGLE_USER WITH ROLLBACK IMMEDIATE;' + @sql; " +
-            "EXEC (@sql); END;";
+            "BEGIN TRY EXEC (@sql); END TRY " +
+            "BEGIN CATCH " +
+            $"IF @singleUser = 1 AND EXISTS (SELECT 1 FROM sys.databases WHERE {ExactSqlServerName}) BEGIN " +
+            "DECLARE @restore nvarchar(max) = N'ALTER DATABASE ' + QUOTENAME(@name) + N' SET MULTI_USER;'; " +
+            "BEGIN TRY EXEC (@restore); END TRY BEGIN CATCH END CATCH; END; " +
+            "THROW; END CATCH; END;";
         await using var command = Command(connection, sql, ("name", name));
         if (await stillRemoving()) await command.ExecuteNonQueryAsync();
     }
