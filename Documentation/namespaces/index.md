@@ -26,20 +26,15 @@ For the full path from selecting a tenant to deciding which database stores its 
 
 When retiring a tenant, stop requests and background clients that use its namespace before calling `RemoveNamespace` with its name on the event store (`IEventStore.RemoveNamespace` in the .NET client). Otherwise, continued use can create the namespace again. The default namespace cannot be removed.
 
-With namespace incarnations enabled, removal uses persisted checkpoints and closes admission before cleanup. Closing or RecoveryRequired is not successful deletion. See the [incarnation fence](incarnation-fence.md) and [namespace recovery workflow](../operations/recover-a-namespace.md) before retrying interrupted coordinated removal.
+**Do not remove namespaces during a rolling upgrade.** Upgrade every silo and namespace administration endpoint first. Older silos may not honor the closed name. See [Upgrade before removing namespaces](incarnation-fence.md#upgrade-before-removing-namespaces).
 
-Without that opt-in feature, Chronicle uses the legacy removal order:
+On storage that keeps a namespace lifecycle, removal closes the name before deleting data. While it runs, Chronicle hides the name from namespace listings and refuses requests to use it. Do not retry a writer by recreating the name. Wait for removal to finish, and only reuse the name if you intend to start a new incarnation. A writer bound to the old incarnation must not replay an old decision into the replacement.
 
-1. Removes the namespace from the listing and attempts to append a `NamespaceRemoved` event to the system event sequence. Removing it from the listing first prevents periodic subscription setup from selecting it again.
-2. Unsubscribes and removes its observers, including their persistent reminders. Those reminders would otherwise wake observers after a restart.
-3. Deactivates the namespace's active grains on every silo and waits briefly for them to flush their in-memory state before dropping the data.
-4. Calls the storage provider to drop namespace data, then deletes the namespace record from storage. MongoDB drops the database containing the namespace's events, observer state, and indexes. With default database naming, this is `<event store>+es+<namespace>`.
+Chronicle clears the namespace registration and removes observers and their reminders. It waits for reactions to earlier namespace additions to finish, then asks the namespace's grains (server-side workers) to stop and waits for their final writes before dropping data. If data still exists after the drop, Chronicle checks for active workers and repeats the drop before marking the namespace Removed.
 
-Chronicle then deactivates any grain that a concurrent call activated during removal; the next call to the namespace starts against fresh storage. On MongoDB, recreating a namespace with the same name therefore starts with an empty event sequence.
+If removal is interrupted, Chronicle can repeat safe steps for the same incarnation. If it cannot continue safely or runs out of retries, the name stays closed. Inspect the [namespace recovery status](../operations/recover-a-namespace.md) before taking action. Closing and RecoveryRequired are not successful deletion.
 
-Namespace removal does not drop the separate read-model data written by projections and reducers. Remove that application-owned data as part of retiring the tenant. Other storage providers leave stored namespace data in place, so plan to remove it separately as well.
-
-An interrupted legacy removal can be repeated. For coordinated removal, do not reissue unresolved destructive work; inspect its persisted recovery state first. Removal is not a permanent ban on the namespace name: using that name again can create a new namespace. An incarnation-bound writer must not replay an old decision into that replacement.
+On MongoDB, Chronicle drops the database containing the namespace's events, observer state, and indexes. With default database naming, this is `<event store>+es+<namespace>`. Recreating that namespace starts with an empty event sequence. Providers that do not implement physical namespace drop, including SQL, retain stored data; plan for that separately. Namespace removal does not drop application-owned read models written by projections and reducers.
 
 ## Topics
 

@@ -15,7 +15,7 @@ public class when_completing_a_removal_attempt : Specification
 
     void Because()
     {
-        for (var stage = NamespaceRemovalStage.CloseMarker; stage < NamespaceRemovalStage.Complete; stage++)
+        while (_state.Stage != NamespaceRemovalStage.Complete)
         {
             _state = _state.CompleteStage(DateTimeOffset.UnixEpoch);
             if (_state.Status == NamespaceLifecycleStatus.Closing)

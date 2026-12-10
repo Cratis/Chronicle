@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.Namespaces;
 
 namespace Cratis.Chronicle.Namespaces;
@@ -19,12 +20,23 @@ public interface INamespaceRemovalSteps
     /// <returns>The acknowledged checkpoint completion; exceptions do not prove the provider's terminal outcome.</returns>
     Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage);
 
-    /// <summary>Executes the lifecycle's current Cleanup, Drop, or DeleteListing checkpoint within its persisted attempt deadline.</summary>
+    /// <summary>
+    /// Executes the lifecycle's current Cleanup, SettleReactions, Deactivate, Drop, VerifyDropped or DeleteListing
+    /// checkpoint within its persisted attempt deadline.
+    /// </summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="state">The issued lifecycle intent, carrying the checkpoint and the attempt deadline.</param>
-    /// <returns>The acknowledged checkpoint completion; exceptions do not prove the provider's terminal outcome.</returns>
-    /// <remarks>Best-effort work inside the checkpoint, such as releasing grains, only spends part of the time left before the deadline.</remarks>
-    Task ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state);
+    /// <returns>The acknowledged outcome of the checkpoint; exceptions do not prove the provider's terminal outcome.</returns>
+    /// <remarks>
+    /// The caller runs inside the lifecycle owner's turn, so no checkpoint waits for other grains: a checkpoint that
+    /// depends on them returns <see cref="NamespaceRemovalStageOutcome.Waiting"/> and is issued again later. Best-effort
+    /// work inside the checkpoint, such as releasing grains, only spends part of the time left before the deadline.
+    /// </remarks>
+    Task<NamespaceRemovalStageOutcome> ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state);
+
+    /// <summary>Gets the position up to which the reactions to namespace notifications must have run before removal drops the namespace.</summary>
+    /// <returns>The system event sequence's tail, or null when it holds no event.</returns>
+    Task<EventSequenceNumber?> GetReactionsSettleThrough();
 
     /// <summary>Performs the opt-in Forget checkpoint with its exact persisted operation identity.</summary>
     /// <param name="eventStore">The event store.</param>

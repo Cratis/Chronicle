@@ -18,9 +18,14 @@ namespace Cratis.Chronicle.Namespaces;
 /// </summary>
 /// <param name="grainFactory">The <see cref="IGrainFactory"/> for creating grains.</param>
 /// <param name="patternCapture">The <see cref="IPatternCapture"/> for observing the new namespace's events.</param>
+/// <param name="incarnations">The <see cref="INamespaceIncarnations"/> telling whether the namespace is still admitted.</param>
 /// <param name="logger">The logger.</param>
 [Reactor(eventSequence: WellKnownEventSequences.System, systemEventStoreOnly: true)]
-public class NamespacesReactor(IGrainFactory grainFactory, IPatternCapture patternCapture, ILogger<NamespacesReactor> logger) : Reactor
+public class NamespacesReactor(
+    IGrainFactory grainFactory,
+    IPatternCapture patternCapture,
+    INamespaceIncarnations incarnations,
+    ILogger<NamespacesReactor> logger) : Reactor
 {
     /// <summary>
     /// Handles the addition of a namespace by subscribing pattern capture for it and applying any existing global
@@ -30,7 +35,29 @@ public class NamespacesReactor(IGrainFactory grainFactory, IPatternCapture patte
     /// <param name="eventContext">The context of the event.</param>
     /// <returns>Await Task.</returns>
     /// <exception cref="EventSeedingIncomplete">Thrown when at least one global seed entry was not appended to the namespace.</exception>
+    /// <remarks>
+    /// A namespace that is being removed, or already is, is skipped: reacting to it would recreate its data. Removal
+    /// waits for this reaction before it drops the namespace, so a skipped notification is never lost work.
+    /// </remarks>
     public async Task Added(NamespaceAdded @event, EventContext eventContext)
+    {
+        if (!await incarnations.IsAdmitted(@event.EventStore, @event.Namespace))
+        {
+            logger.SkippingNamespaceNotAdmitted(@event.EventStore, @event.Namespace);
+            return;
+        }
+
+        try
+        {
+            await React(@event);
+        }
+        catch (NamespaceClosing)
+        {
+            logger.SkippingNamespaceNotAdmitted(@event.EventStore, @event.Namespace);
+        }
+    }
+
+    async Task React(NamespaceAdded @event)
     {
         try
         {

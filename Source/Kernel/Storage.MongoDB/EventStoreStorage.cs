@@ -102,7 +102,10 @@ public class EventStoreStorage(
     public EventStoreName EventStore { get; } = eventStore;
 
     /// <inheritdoc/>
-    public INamespaceStorage Namespaces { get; } = new NamespaceStorage(eventStoreDatabase, loggerFactory.CreateLogger<NamespaceStorage>());
+    public INamespaceStorage Namespaces { get; } = new NamespaceStorage(
+        eventStoreDatabase,
+        loggerFactory.CreateLogger<NamespaceStorage>(),
+        new NamespaceLifecycleStorage(eventStoreDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.NamespaceLifecycles)));
 
     /// <inheritdoc/>
     public INamespaceLifecycleStorage NamespaceLifecycles { get; } = new NamespaceLifecycleStorage(eventStoreDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.NamespaceLifecycles));
@@ -210,6 +213,9 @@ public class EventStoreStorage(
 
     /// <inheritdoc/>
     public Task<bool> HasOwnNamespaceData(EventStoreNamespaceName @namespace) => eventStoreDatabase.GetNamespaceDatabase(@namespace).HasOwnDatabase();
+
+    /// <inheritdoc/>
+    public Task<bool> NamespaceDataRemains(EventStoreNamespaceName @namespace) => HasOwnNamespaceData(@namespace);
 
     /// <inheritdoc/>
     public async Task DropNamespace(EventStoreNamespaceName @namespace)

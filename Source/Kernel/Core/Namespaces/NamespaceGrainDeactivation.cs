@@ -52,6 +52,18 @@ public class NamespaceGrainDeactivation(
         return Task.WhenAll(ids.Select(Deactivate));
     }
 
+    /// <inheritdoc/>
+    public async Task<bool> TryDrain(EventStoreName eventStore, EventStoreNamespaceName @namespace, TimeSpan budget)
+    {
+        var ids = await GetMatchingGrainsWithin(budget, eventStore, @namespace);
+        if (ids.Length == 0) return true;
+        logger.DeactivatingGrains(ids.Length, eventStore, @namespace);
+
+        // Each request logs its own failure, so the requests are left to complete on their own.
+        _ = Task.WhenAll(ids.Select(Deactivate));
+        return false;
+    }
+
     static async Task<GrainId[]> GetMatchingGrains(IManagementGrain management, EventStoreName eventStore, EventStoreNamespaceName @namespace, CancellationToken cancellationToken = default)
     {
         var activations = await management.GetDetailedGrainStatistics().WaitAsync(cancellationToken);

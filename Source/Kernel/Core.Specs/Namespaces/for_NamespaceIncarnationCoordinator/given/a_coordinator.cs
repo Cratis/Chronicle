@@ -51,11 +51,17 @@ public class a_coordinator : Specification
         _effects = Substitute.For<INamespaceIncarnationEffects>();
         _effects.EnsureWake(Arg.Any<long>()).Returns(_ => Record("Wake"));
         _effects.Create(Arg.Any<NamespaceLifecycle>()).Returns(_ => Record("Create"));
-        _effects.Remove(Arg.Any<NamespaceLifecycle>()).Returns(call => Record(call.Arg<NamespaceLifecycle>().Stage.ToString()));
+        _effects.Remove(Arg.Any<NamespaceLifecycle>()).Returns(call => RecordStage(call.Arg<NamespaceLifecycle>().Stage));
         _coordinator = CreateCoordinator();
     }
 
     protected NamespaceIncarnationCoordinator CreateCoordinator() => new(_name, _lifecycle, _marker, _effects, _clock);
+
+    Task<NamespaceRemovalStageOutcome> RecordStage(NamespaceRemovalStage stage)
+    {
+        _order.Add(stage.ToString());
+        return Task.FromResult(NamespaceRemovalStageOutcome.Completed);
+    }
 
     Task Record(string effect)
     {

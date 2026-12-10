@@ -30,6 +30,7 @@ public class when_an_operator_resumes_acknowledged_recovery(context context) : G
             OperationBefore = _operation;
             var result = await Resume(_revision);
             RequestAccepted = result.IsSuccess;
+            if (RequestAccepted) await WaitForRemoval();
             var status = await Status();
             StatusAfter = status.Status;
             OperationAfter = status.OperationId;

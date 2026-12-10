@@ -36,7 +36,7 @@ public class overlapping_global_seed_groups : a_global_event_seeding_grain
         var global = Substitute.For<IResultAwareEventSeeding>();
         global.GetSeededEvents().Returns(_ => _grain.GetSeededEvents());
         _grainFactory.GetGrain<IResultAwareEventSeeding>(EventSeedingKey.ForGlobal("TestEventStore").ToString()).Returns(global);
-        var reactor = new NamespacesReactor(_grainFactory, Substitute.For<IPatternCapture>(), NullLogger<NamespacesReactor>.Instance);
+        var reactor = new NamespacesReactor(_grainFactory, Substitute.For<IPatternCapture>(), AdmittedNamespaces.All(), NullLogger<NamespacesReactor>.Instance);
         await reactor.Added(new NamespaceAdded("TestEventStore", "future"), null!);
         _futureCount = AppendedCount(_futureEvents);
     }
