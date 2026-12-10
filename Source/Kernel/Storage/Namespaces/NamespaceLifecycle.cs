@@ -197,7 +197,7 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
             DestructiveAttemptOutstanding = false,
             RetryAt = now,
             Deadline = null,
-            LastFailure = "NamespaceRemovalOutcomeReconciled"
+            LastFailure = string.Empty
         };
     }
 

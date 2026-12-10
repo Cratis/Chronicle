@@ -135,6 +135,7 @@ public sealed class NamespaceIncarnation(
         GuardDefaultNamespace();
         var current = await _capability.NamespaceLifecycles.Get(_name) ?? throw new NamespaceIncarnationUnavailable(_eventStore);
         var result = await Coordinator(current.Namespace).Reconcile(operation, revision);
+        logger.NamespaceRemovalReconciled(current.Namespace, current.Stage, result.Stage);
         await ClearTerminalWake(result);
     }
 

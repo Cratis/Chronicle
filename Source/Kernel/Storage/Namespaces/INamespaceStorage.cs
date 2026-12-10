@@ -24,7 +24,12 @@ public interface INamespaceStorage
     /// </summary>
     /// <param name="name">The stored namespace name.</param>
     /// <returns>Whether the listing is present.</returns>
-    Task<bool> IsListed(EventStoreNamespaceName name);
+    /// <remarks>
+    /// The default reports the listing as present, so operator reconciliation of a listing deletion is refused as
+    /// unverified rather than accepted on missing evidence. It cannot be derived from <see cref="GetAll"/>, which
+    /// hides listings under recovery. Storage providers should override it with an exact read.
+    /// </remarks>
+    Task<bool> IsListed(EventStoreNamespaceName name) => Task.FromResult(true);
 
     /// <summary>
     /// Retrieves all namespace states.
