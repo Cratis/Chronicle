@@ -6,9 +6,11 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventTypes;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.EventSequences.for_EventSequencesStorageProvider.given;
 
@@ -16,11 +18,13 @@ public class the_provider : Specification
 {
     protected EventSequencesStorageProvider provider = null!;
     protected IStorage storage = null!;
+    protected INamespaceIncarnations namespaceIncarnations = null!;
     protected IReservedEventSequenceIds reservedEventSequenceIds = null!;
     protected IEventStoreStorage eventStoreStorage = null!;
     protected IEventStoreNamespaceStorage eventStoreNamespaceStorage = null!;
     protected IEventTypesStorage eventTypesStorage = null!;
     protected IEventSequenceStorage eventSequenceStorage = null!;
+    protected ILogger<EventSequencesStorageProvider> logger = null!;
 
     void Establish()
     {
@@ -30,7 +34,10 @@ public class the_provider : Specification
         eventStoreNamespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
         eventTypesStorage = Substitute.For<IEventTypesStorage>();
         eventSequenceStorage = Substitute.For<IEventSequenceStorage>();
-        provider = new(storage, reservedEventSequenceIds);
+        logger = Substitute.For<ILogger<EventSequencesStorageProvider>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        namespaceIncarnations = Substitute.For<INamespaceIncarnations>();
+        provider = new(storage, reservedEventSequenceIds, namespaceIncarnations, logger);
 
         storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
         eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(eventStoreNamespaceStorage);

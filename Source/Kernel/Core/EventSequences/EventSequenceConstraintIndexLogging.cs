@@ -35,6 +35,9 @@ internal static partial class EventSequenceConstraintIndexLogging
     [LoggerMessage(Level = LogLevel.Error, Message = "Constraint {Constraint} on {Sequence} settled poison event {Position} after five identical non-transient failures; reindex after fixing the cause")]
     internal static partial void ConstraintIndexPoisonEvent(this ILogger<EventSequence> logger, EventSequenceKey sequence, ConstraintName constraint, EventSequenceNumber position, Exception exception);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped the state snapshot of event sequence {Sequence} because its namespace is no longer the incarnation the activation was loaded in")]
+    internal static partial void DroppedSnapshotOfRetiredNamespaceActivation(this ILogger<EventSequence> logger, EventSequenceKey sequence);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "An earlier state snapshot for event sequence {Sequence} was not persisted")]
     internal static partial void EventSequenceSnapshotNotPersisted(this ILogger<EventSequence> logger, EventSequenceKey sequence, Exception exception);
 

@@ -14,6 +14,7 @@ internal sealed class MongoDatabaseRelease : IDisposable
     const long ClosedBit = 1L << 32;
     const long GenerationMask = ~(CountMask | ClosedBit);
     const long GenerationUnit = 1L << 33;
+    const long MaximumAdmitted = int.MaxValue;
 
     readonly CancellationTokenSource _lifetime = new();
     readonly Lock _transitions = new();
@@ -101,28 +102,8 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// <returns>The admission scope.</returns>
     public MongoAdmission Admit()
     {
-        if (IsReleased)
-        {
-            ThrowReleased();
-        }
-
-        // Never counts while closed, so a closed handle's count only falls and reaches zero exactly once.
-        var state = Volatile.Read(ref _state);
-        while (true)
-        {
-            if ((state & ClosedBit) != 0)
-            {
-                ThrowUnavailable();
-            }
-
-            var seen = Interlocked.CompareExchange(ref _state, state + 1, state);
-            if (seen == state)
-            {
-                return new MongoAdmission(this);
-            }
-
-            state = seen;
-        }
+        Enter();
+        return new MongoAdmission(this);
     }
 
     /// <summary>
@@ -190,7 +171,7 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// <returns>The result of the operation.</returns>
     public TResult Run<TTarget, TState, TResult>(TTarget target, TState state, Func<TTarget, TState, TResult> operation)
     {
-        Admit();
+        Enter();
         try
         {
             return operation(target, state);
@@ -211,7 +192,7 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// <param name="operation">The operation, preferably a static lambda.</param>
     public void RunVoid<TTarget, TState>(TTarget target, TState state, Action<TTarget, TState> operation)
     {
-        Admit();
+        Enter();
         try
         {
             operation(target, state);
@@ -234,7 +215,7 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// <returns>The operation's own task.</returns>
     public Task<TResult> RunAsync<TTarget, TState, TResult>(TTarget target, TState state, Func<TTarget, TState, Task<TResult>> operation)
     {
-        Admit();
+        Enter();
         Task<TResult> task;
         try
         {
@@ -261,7 +242,7 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// <returns>The operation's own task.</returns>
     public Task RunTask<TTarget, TState>(TTarget target, TState state, Func<TTarget, TState, Task> operation)
     {
-        Admit();
+        Enter();
         Task task;
         try
         {
@@ -296,7 +277,25 @@ internal sealed class MongoDatabaseRelease : IDisposable
     /// </summary>
     internal void Exit()
     {
-        var state = Interlocked.Decrement(ref _state);
+        // Never decrements below zero, so a stray exit cannot borrow from the closed or generation bits.
+        var state = Volatile.Read(ref _state);
+        while (true)
+        {
+            if ((state & CountMask) == 0)
+            {
+                return;
+            }
+
+            var seen = Interlocked.CompareExchange(ref _state, state - 1, state);
+            if (seen == state)
+            {
+                state--;
+                break;
+            }
+
+            state = seen;
+        }
+
         AfterExitDecrement?.Invoke();
 
         // Only the decrement that leaves the handle closed with nothing admitted drains it, decided from that one word.
@@ -307,6 +306,40 @@ internal sealed class MongoDatabaseRelease : IDisposable
             {
                 drain.Completion.TrySetResult();
             }
+        }
+    }
+
+    /// <summary>
+    /// Counts an operation in, refusing while released or closed and before the count could spill into the closed bit.
+    /// </summary>
+    void Enter()
+    {
+        if (IsReleased)
+        {
+            ThrowReleased();
+        }
+
+        // Never counts while closed, so a closed handle's count only falls and reaches zero exactly once.
+        var state = Volatile.Read(ref _state);
+        while (true)
+        {
+            if ((state & ClosedBit) != 0)
+            {
+                ThrowUnavailable();
+            }
+
+            if ((state & CountMask) == MaximumAdmitted)
+            {
+                ThrowTooManyAdmitted();
+            }
+
+            var seen = Interlocked.CompareExchange(ref _state, state + 1, state);
+            if (seen == state)
+            {
+                return;
+            }
+
+            state = seen;
         }
     }
 
@@ -337,6 +370,9 @@ internal sealed class MongoDatabaseRelease : IDisposable
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     void ThrowReleased() => throw new ObjectDisposedException(DatabaseName, "The MongoDB database handle was released; open a new handle.");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    void ThrowTooManyAdmitted() => throw new InvalidOperationException($"The MongoDB database '{DatabaseName}' has too many operations admitted at once.");
 
     sealed class Drain(long generation)
     {

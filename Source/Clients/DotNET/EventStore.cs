@@ -719,7 +719,7 @@ public partial class EventStore : IEventStore
     {
         if (runFailure is null) return;
 
-        if (effectsStarted && runFailure is not (ArtifactIdentityDriftDetected or ArtifactPreparationReentered))
+        if (effectsStarted && RegistrationBackoff.IsRetryable(runFailure))
         {
             StartBackgroundRegistrationRetry();
         }
@@ -863,10 +863,10 @@ public partial class EventStore : IEventStore
                     _logger.BackgroundRegistrationRetrySucceeded(attempt);
                     return;
                 }
-                catch (Exception exception) when (exception is ArtifactIdentityDriftDetected or ArtifactPreparationReentered || Preparation.LatestVerdict.IsFaulted)
+                catch (Exception exception) when (!RegistrationBackoff.IsRetryable(exception) || Preparation.LatestVerdict.IsFaulted)
                 {
-                    // A failed local revision or payload is retained until explicit successful rediscovery.
-                    // The local revision published its own exact failure; retrying the same verdict cannot recover it.
+                    // Local preparation failures and namespace recovery-required failures need explicit intervention.
+                    // Registration already published the failure; an automatic retry cannot recover this state.
                     return;
                 }
                 catch (Exception exception)
@@ -937,7 +937,7 @@ public partial class EventStore : IEventStore
                 await RegisterAllArtifacts(registerEventTypes, registerReadModels, (startupEpoch, startupAttempt));
                 return;
             }
-            catch (Exception exception) when (attempt < _registrationRetry.MaxAttempts && exception is not (ArtifactIdentityDriftDetected or ArtifactPreparationReentered))
+            catch (Exception exception) when (attempt < _registrationRetry.MaxAttempts && RegistrationBackoff.IsRetryable(exception))
             {
                 var delay = _registrationBackoff.NextDelay(attempt);
                 _logger.RetryingRegisterAllArtifacts(exception, attempt, _registrationRetry.MaxAttempts, delay);

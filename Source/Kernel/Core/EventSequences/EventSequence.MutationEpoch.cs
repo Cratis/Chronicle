@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Storage.Namespaces;
+
 namespace Cratis.Chronicle.EventSequences;
 
 public partial class EventSequence
@@ -19,7 +21,18 @@ public partial class EventSequence
     async Task<T> Mutating<T>(Func<Task<T>> mutation)
     {
         State.MutationEpoch = State.MutationEpoch.Begin();
-        await WriteStateAsync();
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch (NamespaceCommitRejected)
+        {
+            // The namespace is no longer the incarnation this activation was loaded in. The epoch could not be
+            // persisted, so the mutation never starts; the activation retires and the next call loads a current one.
+            DeactivateOnIdle();
+            throw;
+        }
+
         try
         {
             return await mutation();
@@ -55,6 +68,16 @@ public partial class EventSequence
         }
 
         State.MutationEpoch = State.MutationEpoch.Settled();
-        await WriteStateAsync();
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch (NamespaceCommitRejected)
+        {
+            // The activation is retired or its namespace was never provisioned. The settled epoch stays in memory so this
+            // activation never validates against an odd one; it retires instead of failing to activate.
+            logger.DroppedSnapshotOfRetiredNamespaceActivation(_eventSequenceKey);
+            DeactivateOnIdle();
+        }
     }
 }

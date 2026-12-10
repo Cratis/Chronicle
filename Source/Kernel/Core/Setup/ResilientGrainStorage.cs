@@ -12,7 +12,8 @@ namespace Cratis.Chronicle.Setup;
 /// </summary>
 /// <param name="storage">The underlying <see cref="IGrainStorage"/>.</param>
 /// <param name="resiliencePipelineProvider">The <see cref="ResiliencePipelineProvider{TKey}"/>.</param>
-public class ResilientGrainStorage(IGrainStorage storage, ResiliencePipelineProvider<string> resiliencePipelineProvider) : IGrainStorage
+/// <param name="gate">The optional <see cref="StorageConcurrencyGate"/> bounding writes outside the generic pipeline.</param>
+public class ResilientGrainStorage(IGrainStorage storage, ResiliencePipelineProvider<string> resiliencePipelineProvider, StorageConcurrencyGate? gate = null) : IGrainStorage
 {
     /// <summary>
     /// The <see cref="ResiliencePipeline"/> key.
@@ -26,10 +27,15 @@ public class ResilientGrainStorage(IGrainStorage storage, ResiliencePipelineProv
         await storage.ReadStateAsync(stateName, grainId, grainState)).AsTask();
 
     /// <inheritdoc/>
-    public Task WriteStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState) => _resiliencePipeline.ExecuteAsync(async _ =>
-        await storage.WriteStateAsync(stateName, grainId, grainState)).AsTask();
+    public Task WriteStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState) =>
+        storage is IOwnWriteRetries owner && owner.OwnsWriteRetries(grainId)
+            ? RunOwnedWrite(() => storage.WriteStateAsync(stateName, grainId, grainState))
+            : _resiliencePipeline.ExecuteAsync(async _ =>
+                await storage.WriteStateAsync(stateName, grainId, grainState)).AsTask();
 
     /// <inheritdoc/>
     public Task ClearStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState) => _resiliencePipeline.ExecuteAsync(async _ =>
         await storage.ClearStateAsync(stateName, grainId, grainState)).AsTask();
+
+    Task RunOwnedWrite(Func<Task> operation) => gate is null ? operation() : gate.Run(operation);
 }

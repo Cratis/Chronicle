@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Namespaces;
@@ -17,60 +18,71 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="reminderTable">The <see cref="IReminderTable"/> holding the persistent reminders of the observers.</param>
 /// <param name="logger">The <see cref="ILogger{TCategoryName}"/>.</param>
 /// <param name="namespaceCasing">The namespace casing cache.</param>
+/// <param name="grainDeactivation">The service for deactivating the namespace's grains across the cluster.</param>
+/// <param name="incarnations">The optional opt-in lifecycle routing.</param>
+/// <param name="clock">The clock for the lifecycle attempt deadline.</param>
 public class NamespaceRemover(
     IGrainFactory grainFactory,
     IStorage storage,
     IReminderTable reminderTable,
     ILogger<NamespaceRemover> logger,
-    INamespaceCasing namespaceCasing) : INamespaceRemover
+    INamespaceCasing namespaceCasing,
+    INamespaceGrainDeactivation grainDeactivation,
+    INamespaceIncarnations? incarnations = null,
+    TimeProvider? clock = null) : INamespaceRemover, INamespaceRemovalSteps
 {
     const string ObserverGrainType = "observer";
     const int MaxRemovalAttempts = 5;
     static readonly TimeSpan _removalRetryDelay = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan _maximumGrainRelease = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan _minimumGrainRelease = TimeSpan.FromSeconds(1);
+    readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <inheritdoc/>
     public async Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
-        // Storage may match names to an existing database regardless of case, so a case variant of the default
-        // namespace stands for it as well.
-        if (string.Equals(@namespace.Value, EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase))
+        GuardDefaultNamespace(eventStore, @namespace);
+        if (incarnations?.Enabled == true)
         {
-            throw new NamespaceCannotBeRemoved(eventStore, @namespace);
+            await incarnations.Remove(eventStore, @namespace);
+            return;
         }
-
         logger.RemovingNamespace(eventStore, @namespace);
+        await Execute(eventStore, @namespace, NamespaceRemovalStage.Forget);
+        await Execute(eventStore, @namespace, NamespaceRemovalStage.Cleanup);
+
+        // Without the incarnation fence nothing refuses a late write, so active grains are flushed and released while
+        // their data still exists, and the steps after it keep the order a raced activation needs.
+        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: true);
         var eventStoreStorage = storage.GetEventStore(eventStore);
-        var namespaceStorage = eventStoreStorage.GetNamespace(@namespace);
-
-        // A name with a comma can no longer be added, so once it stops being listed none of its grains can activate
-        // again - not even to be removed. Its observers are therefore removed while it is still listed.
-        var activatesOnlyWhileListed = NamespaceNameRules.ContainsComma(@namespace.Value);
-        if (activatesOnlyWhileListed)
-        {
-            await RemoveObservers(eventStore, @namespace, eventStoreStorage, namespaceStorage);
-        }
-
-        // Any other namespace stops being listed first. The subscriptions between event stores re-subscribe the
-        // forwarding observers of every listed namespace once a minute, which would otherwise subscribe an observer
-        // again between it being unsubscribed and removed.
-        await grainFactory.GetGrain<INamespaces>(eventStore).Forget(@namespace);
-
-        if (activatesOnlyWhileListed)
-        {
-            // An observer subscribed again before the namespace stopped being listed cannot activate to be removed
-            // now. Its reminders would only wake it to fail, so they are removed from the reminder table directly.
-            await RemoveRemindersOf(eventStore, @namespace);
-        }
-        else
-        {
-            await RemoveObservers(eventStore, @namespace, eventStoreStorage, namespaceStorage);
-        }
-
         await eventStoreStorage.DropNamespace(@namespace);
         await eventStoreStorage.Namespaces.Delete(@namespace);
+
+        // A subscription or append may have ensured the namespace again after the first Forget. Once its record
+        // is deleted, clear that registration so a fresh grain can recreate it rather than trusting stale state.
+        await grainFactory.GetGrain<INamespaces>(eventStore).Forget(@namespace);
         namespaceCasing.Forget(eventStore, @namespace);
 
+        // Grains activated by calls that raced removal may still hold released storage or stale state.
+        // Deactivate them so the next call activates against fresh storage and can create the namespace again.
+        await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false);
         logger.RemovedNamespace(eventStore, @namespace);
+    }
+
+    /// <inheritdoc/>
+    public Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage) =>
+        Execute(eventStore, @namespace, stage, deadline: null);
+
+    /// <inheritdoc/>
+    public Task ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state) =>
+        Execute(eventStore, state.Namespace, state.Stage, state.Deadline);
+
+    /// <inheritdoc/>
+    public async Task ForgetForIncarnation(EventStoreName eventStore, NamespaceLifecycle state)
+    {
+        GuardDefaultNamespace(eventStore, state.Namespace);
+        if (NamespaceNameRules.ContainsComma(state.Namespace.Value)) await RemoveObservers(eventStore, state.Namespace);
+        await grainFactory.GetGrain<INamespaces>(eventStore).ForgetIncarnation(state.Namespace, state.Incarnation, state.OperationId);
     }
 
     /// <summary>
@@ -93,6 +105,16 @@ public class NamespaceRemover(
         }
     }
 
+    static void GuardDefaultNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        // Storage may match names to an existing database regardless of case, so a case variant of the default
+        // namespace stands for it as well.
+        if (string.Equals(@namespace.Value, EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NamespaceCannotBeRemoved(eventStore, @namespace);
+        }
+    }
+
     static async Task UnsubscribeAndRemove(IObserver observer)
     {
         for (var attempt = 1; ; attempt++)
@@ -111,8 +133,105 @@ public class NamespaceRemover(
         }
     }
 
-    async Task RemoveObservers(EventStoreName eventStore, EventStoreNamespaceName @namespace, IEventStoreStorage eventStoreStorage, IEventStoreNamespaceStorage namespaceStorage)
+    static bool IsFatal(Exception exception) =>
+        exception is OutOfMemoryException or InsufficientExecutionStackException or AccessViolationException;
+
+    Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage, DateTimeOffset? deadline)
     {
+        GuardDefaultNamespace(eventStore, @namespace);
+        return stage switch
+        {
+            NamespaceRemovalStage.Forget => Forget(eventStore, @namespace),
+            NamespaceRemovalStage.Cleanup => Cleanup(eventStore, @namespace),
+            NamespaceRemovalStage.Drop => Drop(eventStore, @namespace, deadline),
+            NamespaceRemovalStage.DeleteListing => DeleteListing(eventStore, @namespace, deadline),
+            _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "The lifecycle owner must handle this checkpoint.")
+        };
+    }
+
+    async Task Forget(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        // A comma-containing legacy name cannot activate once unlisted, even to remove its observers.
+        if (NamespaceNameRules.ContainsComma(@namespace.Value))
+        {
+            await RemoveObservers(eventStore, @namespace);
+        }
+
+        // Ordinary names stop being listed before cleanup, preventing forwarding subscriptions from reappearing.
+        await grainFactory.GetGrain<INamespaces>(eventStore).Forget(@namespace);
+    }
+
+    Task Cleanup(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        // Legacy observers cannot activate now, so remove any remaining reminders directly.
+        return NamespaceNameRules.ContainsComma(@namespace.Value)
+            ? RemoveRemindersOf(eventStore, @namespace)
+            : RemoveObservers(eventStore, @namespace);
+    }
+
+    async Task Drop(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    {
+        // Only the lifecycle owner runs this checkpoint, inside its own grain call. A deactivation request queues
+        // behind a grain's running call, which may need the owner, so the acknowledgements are not awaited. The closed
+        // marker refuses the fenced writes those grains would still make.
+        await ReleaseGrains(eventStore, @namespace, deadline);
+        await storage.GetEventStore(eventStore).DropNamespace(@namespace);
+    }
+
+    async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    {
+        await storage.GetEventStore(eventStore).Namespaces.Delete(@namespace);
+        namespaceCasing.Forget(eventStore, @namespace);
+
+        // Grains activated by calls that raced removal may still hold released storage or stale state.
+        await ReleaseGrains(eventStore, @namespace, deadline);
+    }
+
+    async Task ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    {
+        // The inventory is taken and the requests are sent before the stage completes, so the sweep cannot select a grain
+        // of a namespace recreated after removal. Only the acknowledgements are left to complete on their own.
+        // Releasing grains is best effort: the closed marker already refuses their fenced writes, so an inventory that fails
+        // or times out (for instance an unreachable silo) is logged and must not fail the destructive stage.
+        // The sweep only spends half of the attempt time left, keeping the rest for the storage work and later stages.
+        var budget = GrainReleaseBudget(deadline);
+        if (budget < _minimumGrainRelease)
+        {
+            logger.SkippingGrainRelease(eventStore, @namespace);
+            return;
+        }
+
+        Task acknowledgements;
+        try
+        {
+            acknowledgements = await grainDeactivation.RequestDeactivationOf(eventStore, @namespace, budget);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException && !IsFatal(exception))
+        {
+            // Cancellation from the caller and fatal errors propagate; only a failed or timed out inventory is tolerated.
+            logger.ReleasingGrainsFailed(eventStore, @namespace, exception);
+            return;
+        }
+
+        _ = acknowledgements.ContinueWith(
+            task => logger.ReleasingGrainsFailed(eventStore, @namespace, task.Exception!),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Current);
+    }
+
+    TimeSpan GrainReleaseBudget(DateTimeOffset? deadline)
+    {
+        if (deadline is null) return _maximumGrainRelease;
+        var half = (deadline.Value - _clock.GetUtcNow()) / 2;
+        return half < _maximumGrainRelease ? half : _maximumGrainRelease;
+    }
+
+    async Task RemoveObservers(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        var eventStoreStorage = storage.GetEventStore(eventStore);
+        var namespaceStorage = eventStoreStorage.GetNamespace(@namespace);
+
         // Every observer of the namespace is unsubscribed and removed. Removing an observer is what also removes its
         // reminders - left behind, they wake the observer at the next start and bring the namespace back.
         var definitions = (await eventStoreStorage.Observers.GetAll()).ToDictionary(_ => _.Identifier, _ => _.EventSequenceId);

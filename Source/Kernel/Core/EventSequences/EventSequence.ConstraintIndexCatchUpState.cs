@@ -1,7 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.ExceptionServices;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events.Constraints;
+using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.Storage.Namespaces;
 
 namespace Cratis.Chronicle.EventSequences;
 
@@ -32,8 +37,35 @@ public partial class EventSequence
                 logger.EventSequenceSnapshotNotPersisted(_eventSequenceKey, error);
             }
         }
-        await base.WriteStateAsync();
+        await EnsureIncarnationForWrite();
+        try
+        {
+            await base.WriteStateAsync();
+        }
+        catch (OrleansException error) when (NamespaceFenceErrors.TryFind(error, out var fenceError))
+        {
+            // Orleans wraps every storage failure. Callers decide on the typed fence refusal, so it is surfaced as it was thrown.
+            ExceptionDispatchInfo.Capture(fenceError).Throw();
+        }
+
         _constraintIndexInitializationPending = false;
+    }
+
+    /// <summary>
+    /// An unbound activation may open only a durably listed first incarnation before the provider fences its snapshot.
+    /// The owner rechecks the listing and lifecycle in its serialized turn; a snapshot never uses creation admission.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    async Task EnsureIncarnationForWrite()
+    {
+        if (!options.Value.Features.NamespaceIncarnations || State.ActivationIncarnation is not null) return;
+        if (_eventSequenceKey.EventStore == EventStoreName.System && _eventSequenceKey.Namespace == EventStoreNamespaceName.Default && _eventSequenceId == EventSequenceId.System) return;
+        if (storage.GetEventStore(_eventSequenceKey.EventStore) is not IHaveNamespaceIncarnations incarnations) return;
+        if (await incarnations.NamespaceLifecycles.Get(_eventSequenceKey.Namespace) is not null) return;
+        var canonical = await GrainFactory.GetGrain<INamespaces>(_eventSequenceKey.EventStore).GetCanonical(_eventSequenceKey.Namespace);
+        if (canonical is not { } listed || !string.Equals(listed.Value, _eventSequenceKey.Namespace.Value, StringComparison.Ordinal)) return;
+        var ownerKey = new NamespaceIncarnationKey(_eventSequenceKey.EventStore.Value, listed.Value);
+        await GrainFactory.GetGrain<INamespaceIncarnation>(ownerKey.ToString()).TryOpenListedFirstIncarnation(listed);
     }
 
     async Task PersistCatchUpState(CancellationToken token)
