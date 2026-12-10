@@ -60,6 +60,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     readonly ILogger<AppendedEventsQueue> _logger;
     readonly IShutdownDrainBudget? _stopBudget;
     readonly IStorage? _storage;
+    readonly ILiveDeliveryAdmission? _liveDeliveryAdmission;
     readonly int _queueCount;
     readonly Observers _observers;
     readonly Channel<IReadOnlyList<AppendedEvent>> _channel;
@@ -100,6 +101,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// <param name="wakeAdmission">The <see cref="IWakeAdmission"/> that bounds how many dormant observers wake at once; without it wakes are not bounded.</param>
     /// <param name="dormantObserverGauge">The <see cref="IDormantObserverGauge"/> the queue reports its dormant observers to; optional for standalone specification queues.</param>
     /// <param name="routing">The silo-local routing table the queue compares its own matching with; without it nothing is compared.</param>
+    /// <param name="liveDeliveryAdmission">The <see cref="ILiveDeliveryAdmission"/> that bounds concurrent live deliveries; without it live deliveries are unbounded.</param>
     public AppendedEventsQueue(
         ITaskFactory taskFactory,
         IGrainFactory grainFactory,
@@ -110,11 +112,13 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         IStorage? storage = null,
         IWakeAdmission? wakeAdmission = null,
         IDormantObserverGauge? dormantObserverGauge = null,
-        Observation.ObserverRouting.IObservers? routing = null)
+        Observation.ObserverRouting.IObservers? routing = null,
+        ILiveDeliveryAdmission? liveDeliveryAdmission = null)
     {
         _routing = routing;
         _dormantObserverGauge = dormantObserverGauge;
         _wakeAdmission = wakeAdmission;
+        _liveDeliveryAdmission = liveDeliveryAdmission;
         _taskFactory = taskFactory;
         _grainFactory = grainFactory;
         _meter = meter;
@@ -867,13 +871,43 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
             return;
         }
 
-        if (deliversPages && runs.Count > 1)
+        if (_isResetting || lane.IsClosed)
+        {
+            return;
+        }
+
+        if (_liveDeliveryAdmission is not null)
+        {
+            try
+            {
+                await _liveDeliveryAdmission.WaitAsync(_catchupCancellationToken);
+            }
+            catch (OperationCanceledException) when (_catchupCancellationToken.IsCancellationRequested)
+            {
+                // No dispatch advanced the observer's cursor; catch-up can recover these events.
+                return;
+            }
+        }
+
+        try
         {
             if (_isResetting || lane.IsClosed)
             {
                 return;
             }
 
+            await DispatchLiveDelivery(lane, runs, deliversPages);
+        }
+        finally
+        {
+            _liveDeliveryAdmission?.Release();
+        }
+    }
+
+    async Task DispatchLiveDelivery(AppendedEventsQueueObserverLane lane, List<(EventSourceId Partition, AppendedEvent[] Events)> runs, bool deliversPages)
+    {
+        if (deliversPages && runs.Count > 1)
+        {
             try
             {
                 await DispatchPage(lane.Observer, runs, CurrentSubscriptionOf(lane));

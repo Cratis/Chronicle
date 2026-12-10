@@ -330,6 +330,17 @@ public class Observers
     public int MaxConcurrentWakes { get; init; }
 
     /// <summary>
+    /// Gets how many live observer deliveries are dispatched at the same time on a silo.
+    /// </summary>
+    /// <remarks>
+    /// All appended-events queues on a silo share this limit. Deliveries that exceed it wait before dispatch, so waiting
+    /// does not count against the subscriber response deadline. Defaults to 0 (automatic): two per processor, at least 4
+    /// and at most 16, the same as <see cref="MaxConcurrentSubscriptions"/>. Values below 1 select the automatic limit.
+    /// A server-level setting.
+    /// </remarks>
+    public int MaxConcurrentLiveDeliveries { get; init; }
+
+    /// <summary>
     /// Gets how many catch-up jobs run at the same time in one event store namespace.
     /// </summary>
     /// <remarks>
