@@ -101,6 +101,7 @@ public static class JsonSchemaCompatibilityExtensions
         var storedNode = JsonNode.Parse(stored.ToJson());
         var generatedNode = JsonNode.Parse(generated.ToJson())!.AsObject();
         DefaultOnlyPropertyRefinement.RetainPreciseProperties(storedNode, generatedNode);
+        DefaultOnlyPropertyRefinement.RetainNullableMarkers(storedNode, generatedNode);
         return new JsonSchema(generatedNode);
     }
 
