@@ -89,6 +89,15 @@ public class Webhook(
     /// <inheritdoc/>
     public Task Remove() => ClearStateAsync();
 
+    /// <summary>
+    /// Gets the identity a pending replay is superseded by: the definition's change identity, regardless of signing.
+    /// </summary>
+    /// <param name="definition">The <see cref="WebhookDefinition"/> to identify.</param>
+    /// <returns>The identity of the definition as far as replaying it is concerned.</returns>
+    /// <remarks>A signing-only update schedules no replay, so it must not supersede the one pending for the delivered definition.</remarks>
+    static string ReplayIdentity(WebhookDefinition definition) =>
+        DefinitionChangeIdentity.For(definition with { Signing = WebhookSigningMode.None });
+
     async Task ReplayForAllNamespaces(WebhookKey key, IEnumerable<EventStoreNamespaceName> namespaces, WebhookDefinition definition, string changeId)
     {
         foreach (var @namespace in namespaces)
@@ -100,7 +109,7 @@ public class Webhook(
     async Task ReplayWhenSubscribed(WebhookKey key, EventStoreNamespaceName @namespace, WebhookDefinition definition, string changeId, int attempt)
     {
         // A later definition has been set: it scheduled its own replay, which covers this change too.
-        if (DefinitionChangeIdentity.For(State) != changeId)
+        if (ReplayIdentity(State) != ReplayIdentity(definition))
         {
             return;
         }
@@ -115,10 +124,11 @@ public class Webhook(
         var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(key.WebhookId, key.EventStore, @namespace, State.EventSequenceId));
 
         // The observer checks, in its own turn, that it is subscribed for this definition before replaying for this change.
-        var result = await observer.ReplayForDefinitionChange(new(changeId, definition.EventTypes.Select(_ => _.Id).ToArray(), false, definition.GenerationDelivery));
+        var result = await observer.ReplayForDefinitionChange(new(changeId, definition.EventTypes.Select(_ => _.Id).ToArray(), false, definition.GenerationDelivery, definition.IsReplayable));
         switch (result.Outcome)
         {
             case DefinitionChangeReplayOutcome.SubscriptionDoesNotMatch:
+            case DefinitionChangeReplayOutcome.ReplacingEarlierReplay:
                 if (attempt < MaxReplayAttempts)
                 {
                     var delay = TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));

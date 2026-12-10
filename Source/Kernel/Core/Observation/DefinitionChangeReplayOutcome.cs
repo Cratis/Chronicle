@@ -33,5 +33,11 @@ public enum DefinitionChangeReplayOutcome
     /// <summary>
     /// The replay was refused, for instance for a global projection.
     /// </summary>
-    Refused = 4
+    Refused = 4,
+
+    /// <summary>
+    /// A replay for an earlier definition has been stopped and deleted but is still draining; nothing was started.
+    /// Ask again once it has gone.
+    /// </summary>
+    ReplacingEarlierReplay = 5
 }

@@ -13,10 +13,12 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="EventTypeIds">The ids of the event types the observer is expected to be subscribed with.</param>
 /// <param name="SubscribesToAllEvents">Whether the observer is expected to subscribe to all events.</param>
 /// <param name="GenerationDelivery">The <see cref="EventGenerationDelivery"/> the observer is expected to be subscribed with.</param>
+/// <param name="IsReplayable">Whether the observer is expected to be subscribed as replayable.</param>
 [GenerateSerializer]
 [Alias("Cratis.Chronicle.Observation.DefinitionChangeReplayRequest")]
 public record DefinitionChangeReplayRequest(
     [Id(0)] string ChangeId,
     [Id(1)] IEnumerable<EventTypeId> EventTypeIds,
     [Id(2)] bool SubscribesToAllEvents,
-    [Id(3)] EventGenerationDelivery GenerationDelivery);
+    [Id(3)] EventGenerationDelivery GenerationDelivery,
+    [Id(4)] bool IsReplayable = true);

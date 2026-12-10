@@ -51,8 +51,8 @@ public class Replay(
     /// Gets or sets the identity of the definition change the replay is being started for, or null for an uncorrelated replay.
     /// </summary>
     /// <remarks>
-    /// Set by the observer around the entry that serves a definition change, and cleared afterwards. While set, a replay job
-    /// that is not stamped with this change is stopped and deleted, and only a job stamped with it is kept or resumed.
+    /// Set by the observer around the entry that serves a definition change, and cleared afterwards, once the observer has
+    /// removed every replay job not stamped with this change. While set, only a job stamped with it is kept or resumed.
     /// </remarks>
     internal string? DefinitionChangeId { get; set; }
 
@@ -111,11 +111,6 @@ public class Replay(
         await Observer.GetSubscription();
 
         var changeId = DefinitionChangeId;
-        if (changeId is not null)
-        {
-            await StopAndDeleteReplayJobsNotStampedWith(changeId);
-        }
-
         var request = new ReplayObserverRequest(observerKey, definitionState.State.Type, definitionState.State.EventTypes)
         {
             ReaderScope = ObserverReaderScope.For(state.SubscribesToAllEvents, definitionState.State.EventTypes),
@@ -157,22 +152,5 @@ public class Replay(
             null,
             stampBeforeStart,
             claims is null ? null : claims.IsObsolete);
-    }
-
-    async Task StopAndDeleteReplayJobsNotStampedWith(string changeId)
-    {
-        var jobs = await jobsManager.GetOutstandingJobsOf<IReplayObserver>();
-        var stale = jobs
-            .Where(job => job.Request is ReplayObserverRequest request &&
-                          request.ObserverKey == observerKey &&
-                          request.DefinitionChangeId != changeId)
-            .ToArray();
-
-        // Stopped first so a replay for the earlier definition stops writing before it is deleted.
-        await Task.WhenAll(stale.Select(job => jobsManager.Stop(job.Id)));
-        foreach (var job in stale)
-        {
-            await jobsManager.Delete(job.Id);
-        }
     }
 }

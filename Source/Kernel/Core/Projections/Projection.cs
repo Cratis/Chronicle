@@ -315,6 +315,9 @@ public class Projection(
         return readModel.State;
     }
 
+    static TimeSpan ReplayRetryDelay(int attempt) =>
+        TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
+
     async Task<ExpandoObject> ProjectForSingleReadModel(EventStoreNamespaceName eventStoreNamespace, ExpandoObject initialState, IEnumerable<AppendedEvent> events)
     {
         var projectionKey = ProjectionKey.Parse(this.GetPrimaryKeyString());
@@ -720,13 +723,22 @@ public class Projection(
             case DefinitionChangeReplayOutcome.SubscriptionDoesNotMatch:
                 if (attempt < MaxReplayAttempts)
                 {
-                    var delay = TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
-                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, attempt + 1), delay);
+                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, attempt + 1), ReplayRetryDelay(attempt));
                     return;
                 }
 
                 logger.ObserverNeverResubscribed(key.ProjectionId, @namespace);
                 await AddReplayRecommendationAfterSubscriptionTimeout(key, @namespace, State);
+                break;
+            case DefinitionChangeReplayOutcome.ReplacingEarlierReplay:
+                if (attempt < MaxReplayAttempts)
+                {
+                    // The earlier replay ends its read model context when it is removed, so the new one waits for it.
+                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, attempt + 1), ReplayRetryDelay(attempt));
+                    return;
+                }
+
+                await AddReplayRecommendation(key, @namespace, State);
                 break;
             case DefinitionChangeReplayOutcome.Refused:
                 await AddReplayRecommendation(key, @namespace, State, GenerationInitializationReplayNotSupported.StartRefusedReason);
