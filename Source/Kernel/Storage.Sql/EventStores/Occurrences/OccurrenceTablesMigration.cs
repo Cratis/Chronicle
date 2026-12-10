@@ -11,6 +11,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Occurrences;
 /// </summary>
 internal static class OccurrenceTablesMigration
 {
+    const string ClaimOrderIndex = "IX_Occurrences_Trigger_State_ClaimOrder";
     const string LeaseExpiryIndex = "IX_Occurrences_State_Expiry";
 
     /// <summary>
@@ -107,6 +108,26 @@ internal static class OccurrenceTablesMigration
     /// <param name="builder">The migration builder.</param>
     public static void DropLeaseExpiryIndex(MigrationBuilder builder) =>
         builder.DropIndex(LeaseExpiryIndex, WellKnownTableNames.Occurrences);
+
+    /// <summary>
+    /// Adds the claim order and its index. Legacy rows remain null until the provider backfills them before claiming.
+    /// </summary>
+    /// <param name="builder">The migration builder.</param>
+    public static void AddClaimOrder(MigrationBuilder builder)
+    {
+        builder.AddColumn<long>(nameof(OccurrenceEntry.ClaimOrder), WellKnownTableNames.Occurrences, nullable: true);
+        builder.CreateIndex(ClaimOrderIndex, WellKnownTableNames.Occurrences, [nameof(OccurrenceEntry.Trigger), nameof(OccurrenceEntry.State), nameof(OccurrenceEntry.ClaimOrder)]);
+    }
+
+    /// <summary>
+    /// Removes the claim order and its index.
+    /// </summary>
+    /// <param name="builder">The migration builder.</param>
+    public static void DropClaimOrder(MigrationBuilder builder)
+    {
+        builder.DropIndex(ClaimOrderIndex, WellKnownTableNames.Occurrences);
+        builder.DropColumn(nameof(OccurrenceEntry.ClaimOrder), WellKnownTableNames.Occurrences);
+    }
 
     /// <summary>
     /// Removes only this migration's infrastructure tables.

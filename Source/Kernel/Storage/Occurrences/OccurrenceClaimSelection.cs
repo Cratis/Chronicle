@@ -9,9 +9,29 @@ namespace Cratis.Chronicle.Storage.Occurrences;
 public static class OccurrenceClaimSelection
 {
     /// <summary>
+    /// Gets the instant used to order a claim.
+    /// </summary>
+    /// <param name="occurrence">The occurrence to order.</param>
+    /// <returns>The due instant, or the recording instant when not scheduled.</returns>
+    public static DateTimeOffset OrderOf(Occurrence occurrence) => occurrence.Due ?? occurrence.RecordedAt;
+
+    /// <summary>
+    /// Determines how many claimable pending occurrences are needed alongside all leases.
+    /// </summary>
+    /// <param name="leased">The number of leased occurrences for the trigger.</param>
+    /// <param name="max">The maximum claims returned.</param>
+    /// <param name="maxInFlight">The maximum leased occurrences for the trigger.</param>
+    /// <returns>The pending window size.</returns>
+    public static int PendingWindow(int leased, int max, int maxInFlight) => Math.Min(Math.Max(0, max), Math.Max(0, maxInFlight - leased));
+
+    /// <summary>
     /// Selects claims from the trigger's atomic snapshot. Reclaiming an expired epoch reuses its slot;
     /// otherwise renewing an expired but unclaimed epoch could exceed the in-flight limit.
     /// </summary>
+    /// <remarks>
+    /// A bounded snapshot is equivalent if it contains every lease and the first <see cref="PendingWindow"/> claimable
+    /// pending occurrences by <see cref="OrderOf"/> and ordinal ID, including all rows tied at the last instant.
+    /// </remarks>
     /// <param name="occurrences">The trigger's durable snapshot.</param>
     /// <param name="now">The kernel instant.</param>
     /// <param name="max">The maximum claims returned.</param>
@@ -22,7 +42,7 @@ public static class OccurrenceClaimSelection
         var capacity = Math.Max(0, maxInFlight - occurrences.Count(occurrence => occurrence.State == OccurrenceState.Leased));
         var claimable = occurrences.Where(occurrence => IsClaimable(occurrence, now));
         var selected = new List<Occurrence>();
-        foreach (var occurrence in claimable.OrderBy(occurrence => occurrence.Due ?? occurrence.RecordedAt)
+        foreach (var occurrence in claimable.OrderBy(OrderOf)
             .ThenBy(occurrence => occurrence.Id.Value, StringComparer.Ordinal)
             .Where(occurrence => occurrence.State == OccurrenceState.Leased || capacity > 0)
             .Take(Math.Max(0, max)))
