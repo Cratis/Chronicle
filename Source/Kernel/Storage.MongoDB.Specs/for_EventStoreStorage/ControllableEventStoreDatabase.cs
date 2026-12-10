@@ -80,9 +80,15 @@ public sealed class ControllableEventStoreDatabase : IEventStoreDatabase, IDispo
     {
         readonly Lock _collectionsLock = new();
         readonly Dictionary<Type, object> _collections = [];
+        bool _hasOwnDatabase = true;
+
         public IMongoClient Client { get; } = Substitute.For<IMongoClient>();
 
-        public Task Drop() => Task.CompletedTask;
+        public Task Drop()
+        {
+            _hasOwnDatabase = false;
+            return Task.CompletedTask;
+        }
 
         public IMongoCollection<T> GetCollection<T>(string? name = default)
         {
@@ -110,6 +116,6 @@ public sealed class ControllableEventStoreDatabase : IEventStoreDatabase, IDispo
 
         public Task<bool> HasAnyCollections() => Task.FromResult(true);
 
-        public Task<bool> HasOwnDatabase() => Task.FromResult(true);
+        public Task<bool> HasOwnDatabase() => Task.FromResult(_hasOwnDatabase);
     }
 }

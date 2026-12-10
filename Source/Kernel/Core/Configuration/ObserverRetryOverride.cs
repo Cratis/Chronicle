@@ -78,6 +78,7 @@ public class ObserverRetryOverride
         DormantSafetyNet = observers.DormantSafetyNet,
         DormantSafetyNetFullWake = observers.DormantSafetyNetFullWake,
         MaxConcurrentWakes = observers.MaxConcurrentWakes,
+        MaxConcurrentLiveDeliveries = observers.MaxConcurrentLiveDeliveries,
         MaxConcurrentCatchUpJobs = observers.MaxConcurrentCatchUpJobs,
         DormantResumeMaxEvents = observers.DormantResumeMaxEvents,
         DurableSubscriptionCheckInterval = observers.DurableSubscriptionCheckInterval,

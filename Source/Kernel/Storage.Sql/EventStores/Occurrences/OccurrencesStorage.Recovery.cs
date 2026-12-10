@@ -43,6 +43,19 @@ public partial class OccurrencesStorage<TContext>
     }
 
     /// <inheritdoc/>
+    public async Task<OccurrenceWakeState> GetWakeState(TriggerId trigger, DateTimeOffset now)
+    {
+        await using var scope = await open();
+        var hash = StorageIdentity.Hash(trigger.Value);
+        var data = await scope.DbContext.Set<OccurrenceEntry>().AsNoTracking()
+            .Where(row => row.Trigger == hash && (row.State == OccurrenceState.Pending || row.State == OccurrenceState.Leased))
+            .Select(row => new { row.State, row.Expiry, row.NextAttempt }).ToListAsync();
+        return OccurrenceWakeState.From(
+            data.Select(row => (row.State, row.Expiry.HasValue ? new DateTimeOffset(row.Expiry.Value, TimeSpan.Zero) : (DateTimeOffset?)null, row.NextAttempt.HasValue ? new DateTimeOffset(row.NextAttempt.Value, TimeSpan.Zero) : (DateTimeOffset?)null)),
+            now);
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<TriggerId>> GetPendingTriggers()
     {
         await using var scope = await open();

@@ -4,12 +4,15 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Federation.given;
 using Cratis.Chronicle.Storage.Namespaces;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Namespaces.for_NamespaceRemovalRecovery.given;
 
 public class a_removal : Specification
 {
+    protected static readonly EventStoreName _store = "store";
     protected static readonly EventStoreNamespaceName _name = "tenant";
+    protected readonly NamespaceRemovalAbandonedEffects _abandonedEffects = new(NullLogger<NamespaceRemovalAbandonedEffects>.Instance);
     protected INamespaceLifecycleStorage _storage;
     protected NamespaceLifecycle _state;
     protected TimerClock _clock;
@@ -43,5 +46,7 @@ public class a_removal : Specification
             await _execute(state);
             return NamespaceRemovalStageOutcome.Completed;
         },
-        _clock);
+        _clock,
+        eventStore: _store,
+        abandonedEffects: _abandonedEffects);
 }

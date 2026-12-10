@@ -11,6 +11,7 @@ public class when_a_drop_outlives_the_deadline : given.a_removal
     readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     Exception? _recreationError;
+    bool _trackedAtTimeout;
 
     void Establish() => _execute = state =>
     {
@@ -27,6 +28,7 @@ public class when_a_drop_outlives_the_deadline : given.a_removal
         await _recovery.Tick(_name);
         _clock.Advance(TimeSpan.FromSeconds(30));
         await running.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
+        _trackedAtTimeout = _abandonedEffects.IsRunning((_store, _name, _state.OperationId, NamespaceRemovalStage.Drop));
         await CreateRecovery().Tick(_name);
         var coordinator = new NamespaceIncarnationCoordinator(
             _name,
@@ -40,6 +42,7 @@ public class when_a_drop_outlives_the_deadline : given.a_removal
     }
 
     [Fact] void should_refuse_recreation_while_the_drop_is_unresolved() => _recreationError.ShouldBeOfExactType<NamespaceRecoveryRequired>();
+    [Fact] void should_track_the_drop_until_it_finishes() => _trackedAtTimeout.ShouldBeTrue();
     [Fact] void should_preserve_the_outstanding_drop_intent() => _state.DestructiveAttemptOutstanding.ShouldBeTrue();
     [Fact] void should_require_reconciliation_even_after_a_late_reply() => _state.Status.ShouldEqual(NamespaceLifecycleStatus.RecoveryRequired);
     [Fact] void should_never_overlap_or_repeat_the_drop() => _effects.Count(_ => _ == NamespaceRemovalStage.Drop).ShouldEqual(1);

@@ -19,6 +19,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="steps">The existing removal checkpoints.</param>
 /// <param name="client">The cluster client for namespace notifications.</param>
 /// <param name="logger">The recovery diagnostic logger.</param>
+/// <param name="abandonedEffects">The silo's tracker for unfinished non-reissuable effects.</param>
 /// <param name="clock">The optional kernel clock.</param>
 [GrainType(GrainTypeName)]
 public sealed class NamespaceIncarnation(
@@ -27,6 +28,7 @@ public sealed class NamespaceIncarnation(
     INamespaceRemovalSteps steps,
     IClusterClient client,
     ILogger<NamespaceIncarnation> logger,
+    NamespaceRemovalAbandonedEffects abandonedEffects,
     TimeProvider? clock = null) : Grain, INamespaceIncarnation, IRemindable, INamespaceIncarnationEffects
 {
     /// <summary>
@@ -195,6 +197,9 @@ public sealed class NamespaceIncarnation(
     Task<bool> INamespaceIncarnationEffects.OutcomeReached(NamespaceLifecycle state) => steps.OutcomeReached(_eventStore, state);
 
     /// <inheritdoc/>
+    Task INamespaceIncarnationEffects.ReleaseReconciledDrop(NamespaceLifecycle state) => _store.ForgetNamespace(state.Namespace);
+
+    /// <inheritdoc/>
     Task INamespaceIncarnationEffects.ReleaseReconciledListing(NamespaceLifecycle state) => steps.ReleaseReconciledListing(_eventStore, state);
 
     /// <inheritdoc/>
@@ -207,7 +212,7 @@ public sealed class NamespaceIncarnation(
             : null;
 
     NamespaceIncarnationCoordinator Coordinator(EventStoreNamespaceName name) => new(
-        name, _capability.NamespaceLifecycles, _capability.GetNamespaceMarker(name), this, _clock, _inFlight);
+        name, _capability.NamespaceLifecycles, _capability.GetNamespaceMarker(name), this, _clock, _inFlight, _eventStore, abandonedEffects);
 
     void GuardDefaultNamespace()
     {

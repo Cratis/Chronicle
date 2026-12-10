@@ -48,6 +48,8 @@ public class a_queue_with_an_unsubscribed_instance : all_dependencies
 
     protected virtual ILogger<AppendedEventsQueue> Logger => Substitute.For<ILogger<AppendedEventsQueue>>();
 
+    protected virtual ILiveDeliveryAdmission? LiveDeliveryAdmission => null;
+
     internal virtual AppendedEventsQueueMetrics? CreateMetrics() => null;
 
     protected static AppendedEvent EventAt(ulong sequenceNumber, string partition = "partition") =>
@@ -84,7 +86,8 @@ public class a_queue_with_an_unsubscribed_instance : all_dependencies
             Logger,
             storage: _storage,
             wakeAdmission: new WakeAdmission(0, Environment.ProcessorCount),
-            routing: new TableOf(this))
+            routing: new TableOf(this),
+            liveDeliveryAdmission: LiveDeliveryAdmission)
         {
             CatchupTimeProvider = _clock
         };

@@ -19,5 +19,6 @@ public class when_reconciling_an_unverified_outcome : given.a_recovery_operation
 
     [Fact] void should_refuse_with_the_stable_code() => NamespaceExceptionCodes.For(_error).ShouldEqual("NamespaceRemovalOutcomeUnverified");
     [Fact] void should_leave_the_lifecycle_unchanged() => _state.ShouldEqual(_original);
+    [Fact] async Task should_not_release_cached_namespace_storage() => await _effects.DidNotReceive().ReleaseReconciledDrop(Arg.Any<NamespaceLifecycle>());
     [Fact] async Task should_not_repeat_the_effect() => await _effects.DidNotReceive().Remove(Arg.Any<NamespaceLifecycle>());
 }
