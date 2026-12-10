@@ -91,11 +91,42 @@ public abstract class a_named_namespace(NamespaceFenceFixture fixture) : Cratis.
 
     protected async Task Recreate()
     {
-        await _owners.Remove(_storeName, Tenant);
+        await RemoveAndWait(Tenant);
         var removed = await ((Client.Namespaces.INamespaceBindings)_store).LookupNamespaceBinding(Tenant);
         removed.Status.ShouldEqual(Client.Namespaces.NamespaceBindingStatus.Removed);
         removed.Incarnation.ShouldBeNull();
         await _owners.Ensure(_storeName, Tenant);
+    }
+
+    protected async Task<NamespaceLifecycle> RemoveAndWait(string tenant)
+    {
+        // An attempt may yield while reactions and grain deactivations complete outside the owner's turn.
+        var pending = await Catch.Exception(() => _owners.Remove(_storeName, tenant));
+        if (pending is not null) Assert.IsType<NamespaceClosing>(pending);
+        return await WaitForRemoval(tenant);
+    }
+
+    protected async Task<NamespaceLifecycle> WaitForRemoval(string tenant = Tenant)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45), TimeProvider.System);
+        using var observations = new PeriodicTimer(TimeSpan.FromMilliseconds(100), TimeProvider.System);
+        while (await _capability.NamespaceLifecycles.Get(tenant) is { } state)
+        {
+            if (state.Status == NamespaceLifecycleStatus.Removed) return state;
+            if (state.Status != NamespaceLifecycleStatus.Closing)
+            {
+                throw new InvalidOperationException($"Unexpected namespace lifecycle: {state.Status}, {state.Stage}, {state.LastFailure}.");
+            }
+            try
+            {
+                await observations.WaitForNextTickAsync(deadline.Token);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Pending namespace removal: {state.Stage}, {state.LastFailure}.");
+            }
+        }
+        throw new InvalidOperationException("Namespace removal did not persist its lifecycle.");
     }
 
     protected async Task<CapturedWriter> CurrentWriter()

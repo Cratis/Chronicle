@@ -100,7 +100,9 @@ public class NamespaceRemover(
     /// <inheritdoc/>
     public async Task<EventSequenceNumber?> GetReactionsSettleThrough()
     {
-        var tail = await SystemStore.GetNamespace(EventStoreNamespaceName.Default).GetEventSequence(EventSequenceId.System).GetTailSequenceNumber();
+        // Both reactors consume NamespaceAdded, but neither is required to advance its cursor for unrelated events.
+        var tail = await SystemStore.GetNamespace(EventStoreNamespaceName.Default)
+            .GetEventSequence(EventSequenceId.System).GetTailSequenceNumber([typeof(NamespaceAdded).GetEventType()]);
         return tail.IsActualValue ? tail : null;
     }
 
