@@ -175,7 +175,16 @@ public static class JsonSchemaCompatibilityExtensions
     {
         if (schema[FormatKey] is JsonValue value && value.TryGetValue<string>(out var format) && format.EndsWith('?'))
         {
-            schema[FormatKey] = format[..^1];
+            var stripped = format[..^1];
+            if (stripped.Length == 0)
+            {
+                // A bare marker on an unformatted type only declares nullability.
+                schema.Remove(FormatKey);
+            }
+            else
+            {
+                schema[FormatKey] = stripped;
+            }
         }
     });
 
