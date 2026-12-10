@@ -47,7 +47,7 @@ public class three_blocked_observers : for_AppendedEventsQueue.given.all_depende
             Substitute.For<IMeter<AppendedEventsQueue>>(),
             Options.Create(new ChronicleOptions()),
             Substitute.For<ILogger<AppendedEventsQueue>>(),
-            liveDeliveryAdmission: new LiveDeliveryAdmission(2, 2));
+            liveDeliveryAdmission: new LiveDeliveryAdmission(2));
 
         var eventType = new EventType("admission-event", 1);
         _event = AppendedEvent.Empty() with

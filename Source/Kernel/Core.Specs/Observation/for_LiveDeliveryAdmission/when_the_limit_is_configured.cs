@@ -7,7 +7,7 @@ public class when_the_limit_is_configured : Specification
 {
     LiveDeliveryAdmission _admission;
 
-    void Because() => _admission = new(7, 2);
+    void Because() => _admission = new(7);
 
     [Fact] void should_use_the_configured_limit() => _admission.Limit.ShouldEqual(7);
 }

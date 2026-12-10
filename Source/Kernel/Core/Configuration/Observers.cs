@@ -334,9 +334,9 @@ public class Observers
     /// </summary>
     /// <remarks>
     /// All appended-events queues on a silo share this limit. Deliveries that exceed it wait before dispatch, so waiting
-    /// does not count against the subscriber response deadline. Defaults to 0 (automatic): two per processor, at least 4
-    /// and at most 16, the same as <see cref="MaxConcurrentSubscriptions"/>. Values below 1 select the automatic limit.
-    /// A server-level setting.
+    /// does not count against the subscriber response deadline. Defaults to 0: deliveries are not limited. Values below 1
+    /// mean no limit. A low limit can stall a reactor that awaits completion of work it triggers in another observer, because
+    /// that work needs a place too; set it well above the longest such chain. A server-level setting.
     /// </remarks>
     public int MaxConcurrentLiveDeliveries { get; init; }
 

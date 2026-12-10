@@ -10,7 +10,7 @@ public class when_every_place_is_taken : Specification
 
     async Task Establish()
     {
-        _admission = new(2, 2);
+        _admission = new(2);
         await _admission.WaitAsync(CancellationToken.None);
         await _admission.WaitAsync(CancellationToken.None);
     }

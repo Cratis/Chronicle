@@ -10,7 +10,7 @@ public class when_a_place_is_given_back : Specification
 
     async Task Establish()
     {
-        _admission = new(1, 2);
+        _admission = new(1);
         await _admission.WaitAsync(CancellationToken.None);
         _waiting = _admission.WaitAsync(CancellationToken.None);
     }

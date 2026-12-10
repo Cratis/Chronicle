@@ -13,7 +13,7 @@ namespace Cratis.Chronicle.Observation;
 public interface ILiveDeliveryAdmission
 {
     /// <summary>
-    /// Gets the number of live observer deliveries this silo dispatches at the same time.
+    /// Gets the number of live observer deliveries this silo dispatches at the same time, or 0 when deliveries are not limited.
     /// </summary>
     int Limit { get; }
 
