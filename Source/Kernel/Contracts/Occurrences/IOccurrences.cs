@@ -855,4 +855,10 @@ public class ObserveOccurrencesRequest
     /// </summary>
     [ProtoMember(4)]
     public bool ApplicationScope { get; set; }
+
+    /// <summary>
+    /// Gets or sets the wakeOnly.
+    /// </summary>
+    [ProtoMember(5)]
+    public bool WakeOnly { get; set; }
 }

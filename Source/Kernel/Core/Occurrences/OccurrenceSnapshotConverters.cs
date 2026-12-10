@@ -15,6 +15,8 @@ namespace Cratis.Chronicle.Occurrences;
 /// </summary>
 internal static class OccurrenceSnapshotConverters
 {
+    static readonly TimeSpan _wakeRepeatInterval = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Converts current delivery facts.
     /// </summary>
@@ -70,19 +72,44 @@ internal static class OccurrenceSnapshotConverters
     /// </summary>
     /// <param name="storage">The kernel storage.</param>
     /// <param name="key">The queue scope.</param>
+    /// <param name="wakeOnly">Whether to emit empty wake signals, on change only, instead of full snapshots.</param>
+    /// <param name="clock">The clock, or null for the system clock.</param>
     /// <returns>The observable query subject.</returns>
-    internal static ISubject<IEnumerable<OccurrenceSnapshot>> Observe(IStorage storage, OccurrenceQueueKey key)
+    internal static ISubject<IEnumerable<OccurrenceSnapshot>> Observe(IStorage storage, OccurrenceQueueKey key, bool wakeOnly = false, TimeProvider? clock = null)
     {
+        clock ??= TimeProvider.System;
+
         // Each subscription owns its timer and serializes reads. Disposal stops all further work.
         var source = Observable.Create<IEnumerable<OccurrenceSnapshot>>(async (observer, cancellationToken) =>
         {
+            OccurrenceWakeState? previous = null;
+            var lastEmit = DateTimeOffset.MinValue;
             while (!cancellationToken.IsCancellationRequested)
             {
+                if (wakeOnly)
+                {
+                    var now = clock.GetUtcNow();
+                    var state = await key.Storage(storage).GetWakeState(new(key.Trigger), now).WaitAsync(cancellationToken);
+
+                    // Wake on first pass, when the claimable count changes, or when a scheduled instant has been reached.
+                    if (previous is null || state != previous || (previous.NextWake is { } due && due <= now) ||
+                        (state.Claimable > 0 && now - lastEmit >= _wakeRepeatInterval))
+                    {
+                        // Claimable work that stays unclaimed (transaction conflict, freed in-flight slot) is re-signalled at a bounded rate.
+                        lastEmit = now;
+                        observer.OnNext([]);
+                    }
+
+                    previous = state;
+                    await Task.Delay(TimeSpan.FromSeconds(1), clock, cancellationToken);
+                    continue;
+                }
+
                 var occurrences = await key.Storage(storage).GetForTrigger(new(key.Trigger)).WaitAsync(cancellationToken);
                 var snapshots = await WithReceipts(occurrences, storage.GetEventStore(new(key.EventStore)), key.Namespace).WaitAsync(cancellationToken);
 
                 observer.OnNext(snapshots);
-                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                await Task.Delay(TimeSpan.FromSeconds(1), clock, cancellationToken);
             }
         });
         return Subject.Create<IEnumerable<OccurrenceSnapshot>>(Observer.Create<IEnumerable<OccurrenceSnapshot>>(_ => { }), source);

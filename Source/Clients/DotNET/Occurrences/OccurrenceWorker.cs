@@ -67,7 +67,8 @@ internal sealed class OccurrenceWorker(IEventStore eventStore, TriggerId trigger
             EventStore = eventStore.Name,
             Namespace = deliveryScope?.Namespace ?? eventStore.Namespace,
             ApplicationScope = deliveryScope?.ApplicationScope ?? false,
-            Trigger = trigger
+            Trigger = trigger,
+            WakeOnly = true
         };
         using var subscription = service.ObserveOccurrences(observation, new CallContext(new CallOptions(cancellationToken: cancellationToken))).Subscribe(
             result =>
