@@ -28,8 +28,8 @@ public class when_generating_event_schemas_for_unformatted_concept_properties : 
         ];
     }
 
-    [Fact] void should_make_nullable_string_concepts_accept_null() => TypesFor("NullableString").ShouldEqual(Enumerable.Repeat(JsonObjectType.String | JsonObjectType.Null, 6));
-    [Fact] void should_make_nullable_bool_concepts_accept_null() => TypesFor("NullableBool").ShouldEqual(Enumerable.Repeat(JsonObjectType.Boolean | JsonObjectType.Null, 6));
+    [Fact] void should_keep_nullable_string_concepts_string_only() => TypesFor("NullableString").ShouldEqual(Enumerable.Repeat(JsonObjectType.String, 6));
+    [Fact] void should_keep_nullable_bool_concepts_boolean_only() => TypesFor("NullableBool").ShouldEqual(Enumerable.Repeat(JsonObjectType.Boolean, 6));
     [Fact] void should_keep_non_nullable_string_concepts_string_only() => TypesFor("NonNullableString").ShouldEqual(Enumerable.Repeat(JsonObjectType.String, 6));
     [Fact] void should_keep_non_nullable_bool_concepts_boolean_only() => TypesFor("NonNullableBool").ShouldEqual(Enumerable.Repeat(JsonObjectType.Boolean, 6));
 

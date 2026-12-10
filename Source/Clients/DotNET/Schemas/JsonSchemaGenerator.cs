@@ -423,7 +423,7 @@ public partial class JsonSchemaGenerator : IJsonSchemaGenerator
         return transformed;
     }
 
-    JsonNode TransformNode(JsonSchemaExporterContext context, JsonNode schema, bool restorePropertiesWithDefaultValues, Action<JsonObject, Type>? recordCompensation = null, bool preserveUnformattedNullability = true)
+    JsonNode TransformNode(JsonSchemaExporterContext context, JsonNode schema, bool restorePropertiesWithDefaultValues, Action<JsonObject, Type>? recordCompensation = null, bool preserveUnformattedNullability = false)
     {
         var type = context.TypeInfo.Type;
         var formatType = Nullable.GetUnderlyingType(type) ?? type;
