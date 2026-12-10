@@ -51,6 +51,7 @@ public sealed partial class NamespaceIncarnationCoordinator
         var observed = await ReconciliationState(operation, revision);
         if (observed.Incarnation != current.Incarnation) throw new NamespaceLifecycleChanged(name);
         var reconciled = await Save(observed, observed.ReconcileStage(clock.GetUtcNow()));
+        if (observed.Stage == NamespaceRemovalStage.Drop) await effects.ReleaseReconciledDrop(reconciled);
         if (reconciled.Status == NamespaceLifecycleStatus.Removed) await effects.ReleaseReconciledListing(reconciled);
         return reconciled;
     }

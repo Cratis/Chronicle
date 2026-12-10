@@ -26,5 +26,6 @@ public class when_reconciling_a_verified_drop : given.a_recovery_operation
     [Fact] void should_advance_to_drop_verification() => _result.Stage.ShouldEqual(NamespaceRemovalStage.VerifyDropped);
     [Fact] void should_clear_the_attempt() => _result.AttemptInProgress.ShouldBeFalse();
     [Fact] void should_clear_the_destructive_intent() => _result.DestructiveAttemptOutstanding.ShouldBeFalse();
+    [Fact] async Task should_release_cached_namespace_storage() => await _effects.Received(1).ReleaseReconciledDrop(_result);
     [Fact] async Task should_not_repeat_any_effect() => await _effects.DidNotReceive().Remove(Arg.Any<NamespaceLifecycle>());
 }

@@ -29,6 +29,13 @@ public interface INamespaceIncarnationEffects
     /// <returns>Whether storage verifies the outcome of the effect.</returns>
     Task<bool> OutcomeReached(NamespaceLifecycle state);
 
+    /// <summary>
+    /// Releases node-local storage caches after recording a verified drop.
+    /// </summary>
+    /// <param name="state">The acknowledged lifecycle checkpoint.</param>
+    /// <returns>The cache release acknowledgement.</returns>
+    Task ReleaseReconciledDrop(NamespaceLifecycle state);
+
     /// <summary>Releases cached state and requests grain release for the reconciled listing.</summary>
     /// <param name="state">The acknowledged tombstone.</param>
     /// <returns>The release request, not the grains' deactivation acknowledgements.</returns>

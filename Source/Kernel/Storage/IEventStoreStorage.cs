@@ -228,6 +228,16 @@ public interface IEventStoreStorage
     Task DropNamespace(EventStoreNamespaceName @namespace) => Task.CompletedTask;
 
     /// <summary>
+    /// Forgets node-local cached state for a namespace without deleting its data.
+    /// </summary>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> whose cached state to forget.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Providers can release cached storage, handles, and connections. The default does nothing.
+    /// </remarks>
+    Task ForgetNamespace(EventStoreNamespaceName @namespace) => Task.CompletedTask;
+
+    /// <summary>
     /// Checks whether the exact namespace casing has its own persisted data, without resolving aliases or creating data.
     /// </summary>
     /// <param name="namespace">The exact namespace name.</param>

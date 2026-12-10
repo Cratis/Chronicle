@@ -197,6 +197,9 @@ public sealed class NamespaceIncarnation(
     Task<bool> INamespaceIncarnationEffects.OutcomeReached(NamespaceLifecycle state) => steps.OutcomeReached(_eventStore, state);
 
     /// <inheritdoc/>
+    Task INamespaceIncarnationEffects.ReleaseReconciledDrop(NamespaceLifecycle state) => _store.ForgetNamespace(state.Namespace);
+
+    /// <inheritdoc/>
     Task INamespaceIncarnationEffects.ReleaseReconciledListing(NamespaceLifecycle state) => steps.ReleaseReconciledListing(_eventStore, state);
 
     /// <inheritdoc/>
