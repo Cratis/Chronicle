@@ -24,6 +24,7 @@ public static class OccurrenceModel
         builder.Entity<OccurrenceEntry>().Property(row => row.Trigger).HasMaxLength(64);
         builder.Entity<OccurrenceEntry>().Property(row => row.Schedule).HasMaxLength(64);
         builder.Entity<OccurrenceEntry>().HasIndex(row => new { row.Trigger, row.State });
+        builder.Entity<OccurrenceEntry>().HasIndex(row => new { row.Trigger, row.State, row.ClaimOrder });
         builder.Entity<OccurrenceEntry>().HasIndex(row => new { row.State, row.Expiry });
         builder.Entity<SkippedRangeEntry>().Property(row => row.Token).HasMaxLength(64);
         builder.Entity<SkippedRangeEntry>().HasIndex(row => row.Token);

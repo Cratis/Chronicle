@@ -35,6 +35,12 @@ public class an_occurrence_storage : Specification, IDisposable
     protected IOccurrencesStorage Recreate() => new OccurrencesStorage<NamespaceDbContext>(Open);
     protected IScheduleStorage RecreateSchedules() => new OccurrencesStorage<NamespaceDbContext>(Open);
 
+    protected async Task WithContext(Func<NamespaceDbContext, Task> action)
+    {
+        await using var context = CreateContext();
+        await action(context);
+    }
+
     async Task Establish()
     {
         _provider = Environment.GetEnvironmentVariable("CHRONICLE_SQL_SPECS_PROVIDER");

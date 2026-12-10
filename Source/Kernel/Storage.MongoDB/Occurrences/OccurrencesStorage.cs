@@ -24,6 +24,7 @@ public partial class OccurrencesStorage(IMongoDatabase database) : IOccurrencesS
     internal static IReadOnlyList<CreateIndexModel<BsonDocument>> Indexes { get; } =
     [
         new(Builders<BsonDocument>.IndexKeys.Ascending("trigger").Ascending("state"), new CreateIndexOptions { Name = "trigger-state" }),
+        new(Builders<BsonDocument>.IndexKeys.Ascending("trigger").Ascending("state").Ascending("claimOrder"), new CreateIndexOptions { Name = "trigger-state-claimOrder" }),
         new(Builders<BsonDocument>.IndexKeys.Ascending("schedule").Ascending("state"), new CreateIndexOptions { Name = "schedule-state" }),
         new(Builders<BsonDocument>.IndexKeys.Ascending("owner").Ascending("state"), new CreateIndexOptions { Name = "owner-state" })
     ];
@@ -105,6 +106,7 @@ public partial class OccurrencesStorage(IMongoDatabase database) : IOccurrencesS
         // The reclaim increments the epoch, so a late completion from the first claim is fenced out.
         await EnsureIndexes();
         await EnsureFence(trigger);
+        await BackfillClaimOrder(trigger);
         using var admission = database.Admit();
         using var session = await database.GetNativeClient().StartSessionAsync();
         try
@@ -113,9 +115,7 @@ public partial class OccurrencesStorage(IMongoDatabase database) : IOccurrencesS
 
             // Avoid snapshot write skew when two workers claim different pending rows.
             await _fences.UpdateOneAsync(session, Id(trigger.Value), Builders<BsonDocument>.Update.Inc("version", 1L));
-            var filter = Builders<BsonDocument>.Filter.Eq("trigger", trigger.Value) &
-                Builders<BsonDocument>.Filter.In("state", [(int)OccurrenceState.Pending, (int)OccurrenceState.Leased]);
-            var documents = await _occurrences.Find(session, filter).ToListAsync();
+            var documents = await ReadClaimWindow(session, trigger, now, (max, maxInFlight));
             var occurrences = documents.Select(OccurrenceDocuments.ToOccurrence).ToArray();
             var candidates = OccurrenceClaimSelection.Select(occurrences, now, max, maxInFlight);
             var claimed = new List<Occurrence>();
