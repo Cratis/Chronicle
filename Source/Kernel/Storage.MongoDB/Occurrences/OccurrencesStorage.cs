@@ -78,13 +78,15 @@ public partial class OccurrencesStorage(IMongoDatabase database) : IOccurrencesS
 
         var terminal = filters.In("state", terminalStates);
         var legacy = filters.Eq("claimOrder", BsonNull.Value);
-        var newest = await _occurrences.Find(scoped & terminal & !legacy)
-            .Sort(Builders<BsonDocument>.Sort.Descending("claimOrder").Ascending("_id")).Limit(limit).ToListAsync();
 
-        // Read live rows last so a re-armed occurrence wins over the earlier terminal copy. Legacy terminal rows
-        // were not backfilled by the claim path and need to be merged by their original timestamps.
-        var current = await _occurrences.Find(scoped & (live | (terminal & legacy))).ToListAsync();
-        return OccurrenceSnapshotWindow.Select(current.Concat(newest).Select(OccurrenceDocuments.ToOccurrence).DistinctBy(occurrence => occurrence.Id), limit);
+        // Legacy terminal rows were not backfilled by the claim path and need to be merged by their original timestamps.
+        return await OccurrenceSnapshotWindow.Read(
+            async fetch => (await _occurrences.Find(scoped & terminal & !legacy)
+                .Sort(Builders<BsonDocument>.Sort.Descending("claimOrder").Ascending("_id")).Limit(fetch).ToListAsync())
+                .Select(OccurrenceDocuments.ToOccurrence).ToArray(),
+            async () => (await _occurrences.Find(scoped & (live | (terminal & legacy))).ToListAsync())
+                .Select(OccurrenceDocuments.ToOccurrence).ToArray(),
+            limit);
     }
 
     /// <inheritdoc/>
