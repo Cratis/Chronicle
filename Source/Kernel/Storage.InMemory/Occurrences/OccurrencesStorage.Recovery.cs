@@ -46,6 +46,15 @@ public partial class OccurrencesStorage
     }
 
     /// <inheritdoc/>
+    public Task<OccurrenceWakeState> GetWakeState(TriggerId trigger, DateTimeOffset now)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(OccurrenceWakeState.From(_occurrences.Values.Where(occurrence => occurrence.Trigger == trigger).ToArray(), now));
+        }
+    }
+
+    /// <inheritdoc/>
     public Task<IEnumerable<TriggerId>> GetPendingTriggers()
     {
         lock (_lock)

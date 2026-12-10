@@ -64,6 +64,15 @@ public partial class OccurrencesStorage(IMongoDatabase database) : IOccurrencesS
     }
 
     /// <inheritdoc/>
+    public async Task<OccurrenceWakeState> GetWakeState(TriggerId trigger, DateTimeOffset now)
+    {
+        var filters = Builders<BsonDocument>.Filter;
+        var filter = filters.Eq("trigger", trigger.Value) & filters.In("state", [(int)OccurrenceState.Pending, (int)OccurrenceState.Leased]);
+        var documents = await _occurrences.Find(filter).ToListAsync();
+        return OccurrenceWakeState.From(documents.Select(OccurrenceDocuments.ToOccurrence), now);
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<Occurrence>> GetExhaustedLeases(TriggerId trigger, DateTimeOffset now, int maxAttempts, int limit)
     {
         if (limit <= 0)

@@ -30,6 +30,15 @@ public interface IOccurrencesStorage
     Task<IEnumerable<Occurrence>> GetForTrigger(TriggerId trigger);
 
     /// <summary>
+    /// Reads the claimable-now count and next wake instant from pending and leased rows only.
+    /// </summary>
+    /// <param name="trigger">The trigger identity.</param>
+    /// <param name="now">The kernel instant.</param>
+    /// <returns>The wake state.</returns>
+    async Task<OccurrenceWakeState> GetWakeState(TriggerId trigger, DateTimeOffset now) =>
+        OccurrenceWakeState.From(await GetForTrigger(trigger), now);
+
+    /// <summary>
     /// Reads exhausted, expired leases in ascending expiry order, with ties in a stable provider order.
     /// </summary>
     /// <param name="trigger">The trigger identity.</param>
