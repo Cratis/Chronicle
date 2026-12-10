@@ -22,7 +22,7 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
     readonly List<IContainer> _nodes = [];
     readonly List<int> _ports = [];
     readonly SqlClusterLogs _logs = new();
-    readonly string _id = $"sql-clustering-{Guid.NewGuid():N}";
+    string _id = $"sql-clustering-{Guid.NewGuid():N}";
     SqlClusterDatabase _database = null!;
 
     public IReadOnlyList<IContainer> Nodes => _nodes;
@@ -40,25 +40,30 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
         _database = new(postgres, _network);
         await _database.Start(timeout.Token);
         _ports.AddRange(Enumerable.Range(0, 3).Select(_ => FreePort()));
-        _nodes.AddRange(Enumerable.Range(0, 3).Select(index => BuildNode(index, _image)));
         try
         {
-            await Task.WhenAll(_nodes.Select(node => node.StartAsync(timeout.Token)));
-            await WaitForMembership(entries => entries.Count(entry => entry.Status == (int)SiloStatus.Active) == 3, TimeSpan.FromMinutes(1));
+            await StartNodes(timeout.Token);
         }
-        catch
+        catch (Exception firstFailure)
         {
-            // A cluster that never becomes ready says why only in its node logs; reading them must not replace the failure.
-            try
+            if (!await IsTransientStartupFailure())
             {
-                await DumpLogs();
-            }
-            catch (Exception dumpFailure)
-            {
-                Console.WriteLine($"Node logs unavailable: {dumpFailure.Message}");
+                throw;
             }
 
-            throw;
+            // Exactly one retry, and only when a node exited with 70 because a SQL connection timed out while the
+            // cluster was starting: that is overload of the shared database, not behavior the specifications assert.
+            // The first attempt's logs stay in the dump so the failure remains visible.
+            Console.WriteLine($"Cluster start failed on a SQL connection timeout (node exit code 70); retrying once on a fresh cluster id: {firstFailure.Message}");
+            await _logs.CaptureAttempt(_nodes, "First start attempt");
+            foreach (var node in _nodes)
+            {
+                await node.DisposeAsync();
+            }
+
+            _nodes.Clear();
+            _id = $"sql-clustering-{Guid.NewGuid():N}";
+            await StartNodes(timeout.Token);
         }
     }
 
@@ -115,6 +120,59 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
         }
 
         await _network.DisposeAsync();
+    }
+
+    async Task StartNodes(CancellationToken token)
+    {
+        _nodes.AddRange(Enumerable.Range(0, 3).Select(index => BuildNode(index, _image)));
+        try
+        {
+            // The first node creates the schema and membership table alone; the others join once it is up,
+            // so three silos do not all hit a cold database at the same moment.
+            await _nodes[0].StartAsync(token);
+            await Task.WhenAll(_nodes.Skip(1).Select(node => node.StartAsync(token)));
+            await WaitForMembership(entries => entries.Count(entry => entry.Status == (int)SiloStatus.Active) == 3, TimeSpan.FromMinutes(1));
+        }
+        catch
+        {
+            // A cluster that never becomes ready says why only in its node logs; reading them must not replace the failure.
+            try
+            {
+                await DumpLogs();
+            }
+            catch (Exception dumpFailure)
+            {
+                Console.WriteLine($"Node logs unavailable: {dumpFailure.Message}");
+            }
+
+            throw;
+        }
+    }
+
+    async Task<bool> IsTransientStartupFailure()
+    {
+        foreach (var node in _nodes)
+        {
+            try
+            {
+                if (node.State != TestcontainersStates.Exited || await node.GetExitCodeAsync() != 70)
+                {
+                    continue;
+                }
+
+                if (await _logs.Contains(node, "Connection Timeout Expired"))
+                {
+                    return true;
+                }
+            }
+            catch (Exception inspectionFailure)
+            {
+                // Not being able to inspect a node means the failure is not recognized as transient.
+                Console.WriteLine($"Node {node.Name} could not be inspected for a transient start failure: {inspectionFailure.Message}");
+            }
+        }
+
+        return false;
     }
 
     IContainer BuildNode(int index, string nodeImage) => new ContainerBuilder(nodeImage)

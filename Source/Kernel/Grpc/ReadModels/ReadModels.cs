@@ -536,7 +536,8 @@ internal sealed class ReadModels(
     public IObservable<ReadModelChangeset> Watch(WatchRequest request, CallContext context = default) =>
         EventSequenceIdExtensions.IsSystemSequence(request.EventSequenceId)
             ? Observable.Throw<ReadModelChangeset>(SystemStoreGuard.RefusedException())
-            : SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace, request.ReadModelIdentifier, request.EventSequenceId), StoreAccess.Read, () => WatchGuarded(request, context));
+            : SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace, request.ReadModelIdentifier, request.EventSequenceId), StoreAccess.Read, () => WatchGuarded(request))
+                .TakeUntil(context.CancellationToken);
 
     /// <inheritdoc/>
     public async Task DehydrateSession(DehydrateSessionRequest request, CallContext context = default)
@@ -574,14 +575,14 @@ internal sealed class ReadModels(
         }
     }
 
-    IObservable<ReadModelChangeset> WatchGuarded(WatchRequest request, CallContext context)
+    IObservable<ReadModelChangeset> WatchGuarded(WatchRequest request)
     {
         var readModel = grainFactory.GetReadModel(request.ReadModelIdentifier, request.EventStore);
 
-        return Observable.Create<ReadModelChangeset>(async observer =>
+        return Observable.Create<ReadModelChangeset>(async (observer, cancellationToken) =>
         {
             request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
-            var definition = await WaitForReadModelDefinition(readModel, request.ReadModelIdentifier, context.CancellationToken);
+            var definition = await WaitForReadModelDefinition(readModel, request.ReadModelIdentifier, cancellationToken);
             await ReadModelPublicReadGuard.Ensure(provenance, grainFactory, request.EventStore, request.Namespace, definition);
 
             var schema = definition.GetSchemaForLatestGeneration();
@@ -643,7 +644,7 @@ internal sealed class ReadModels(
                 // from this point on reaches the forwarder registered above.
                 observer.OnNext(new ReadModelChangeset { Subscribed = true });
 
-                await RefreshWatchRegistration(notifier, subscriber, context.CancellationToken);
+                await RefreshWatchRegistration(notifier, subscriber, cancellationToken);
             }
             finally
             {
