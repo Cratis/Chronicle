@@ -5,6 +5,7 @@ using System.Diagnostics.Metrics;
 using Cratis.Arc.Connections;
 using Cratis.Arc.MongoDB;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Storage.MongoDB.for_MongoDBClientManager.given;
 using Cratis.Chronicle.Storage.MongoDB.for_MongoDBCommandTelemetry;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
@@ -86,6 +87,27 @@ public class when_releasing_databases : Specification
     }
 
     [Fact]
+    void should_only_invalidate_scopes_still_using_a_shared_client()
+    {
+        var client = CreateClient();
+        var factory = Substitute.For<IMongoDBOwnedClientFactory>();
+        factory.CreateOwned(Arg.Any<MongoClientSettings>()).Returns(client);
+        var manager = new MongoDBClientManager(Substitute.For<IMongoDBClientFactory>(), factory);
+        var resolver = Substitute.For<ICachingConnectionResolver>();
+        resolver.Resolve(Arg.Any<ConnectionRequest>(), Arg.Any<CancellationToken>()).Returns(new ResolvedConnection(Identity: new("user", "example")));
+        var connections = CreateConnections(manager, resolver);
+        var first = Open(connections, "first");
+        var second = Open(connections, "second");
+        connections.Release(first);
+
+        manager.FailureHandlerFor(client)(two_connection_scopes.AuthenticationFailure());
+
+        resolver.DidNotReceive().Invalidate(Arg.Is<ConnectionRequest>(request => request.Scope[StorageConnectionRequests.Namespace] == "first"));
+        resolver.Received(1).Invalidate(Arg.Is<ConnectionRequest>(request => request.Scope[StorageConnectionRequests.Namespace] == "second"));
+        connections.Release(second);
+    }
+
+    [Fact]
     void should_retire_the_client_and_clear_the_scope_when_opening_fails()
     {
         var failure = new InvalidOperationException();
@@ -144,6 +166,11 @@ public class when_releasing_databases : Specification
         var manager = new MongoDBClientManager(Substitute.For<IMongoDBClientFactory>(), factory, telemetry);
         var resolver = Substitute.For<ICachingConnectionResolver>();
         resolver.Resolve(Arg.Any<ConnectionRequest>(), Arg.Any<CancellationToken>()).Returns(call => resolve(call.Arg<ConnectionRequest>()));
+        return CreateConnections(manager, resolver);
+    }
+
+    static MongoDBStorageConnections CreateConnections(MongoDBClientManager manager, ICachingConnectionResolver resolver)
+    {
         var resolverFactory = Substitute.For<IConnectionResolverFactory>();
         resolverFactory.Create(Arg.Any<ConnectionResolutionOptions>()).Returns(resolver);
         var options = new ConnectionResolutionOptions();
