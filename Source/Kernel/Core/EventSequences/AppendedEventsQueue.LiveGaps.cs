@@ -40,20 +40,20 @@ public partial class AppendedEventsQueue
     /// <returns>Awaitable task.</returns>
     async Task DeliverVerifiedLiveEvents(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events)
     {
-        if (await VerifyLiveStart(lane, events)) await DeliverToObserver(lane, events);
+        if (await VerifyLiveStart(lane, events) is { } subscription) await DeliverToObserver(lane, events, subscription);
     }
 
-    async Task<bool> VerifyLiveStart(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events)
+    async Task<AppendedEventsQueueObserverSubscription?> VerifyLiveStart(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events)
     {
-        if (_storage is null) return true;
+        if (_storage is null) return CurrentSubscriptionOf(lane);
         while (!lane.IsClosed && !_catchupCancellationToken.IsCancellationRequested)
         {
             var subscription = CurrentSubscriptionOf(lane);
             var result = await TryVerifySubscriptionStart(lane, events, subscription);
-            if (result.HasValue) return result.Value;
+            if (result.HasValue) return result.Value ? subscription : null;
         }
 
-        return false;
+        return null;
     }
 
     async Task<bool?> TryVerifySubscriptionStart(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, AppendedEventsQueueObserverSubscription subscription)

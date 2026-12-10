@@ -234,6 +234,10 @@
             "weight": 0.0016715225604546017
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_LiveDeliveryAdmission.",
+            "weight": 0.0004
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_NamedClientPresence.",
             "weight": 0.0005174992447227868
         },
