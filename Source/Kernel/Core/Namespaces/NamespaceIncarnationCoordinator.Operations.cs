@@ -36,10 +36,14 @@ public sealed partial class NamespaceIncarnationCoordinator
     /// <returns>The next recovery checkpoint or the acknowledged removal tombstone.</returns>
     /// <exception cref="NamespaceLifecycleChanged">The observed operation, revision, or incarnation no longer matches.</exception>
     /// <exception cref="NamespaceRemovalNotReconcilable">There is no outstanding recovery attempt at Drop or DeleteListing.</exception>
-    /// <exception cref="NamespaceRemovalOutcomeUnverified">Storage did not verify the expected terminal outcome.</exception>
+    /// <exception cref="NamespaceRemovalOutcomeUnverified">The effect is still running on this silo, or storage did not verify the expected terminal outcome.</exception>
     public async Task<NamespaceLifecycle> Reconcile(Guid operation, long revision)
     {
         var current = await ReconciliationState(operation, revision);
+        if (eventStore is not null && abandonedEffects?.IsRunning((eventStore, current.Namespace, current.OperationId, current.Stage)) == true)
+        {
+            throw new NamespaceRemovalOutcomeUnverified();
+        }
         if (!await effects.OutcomeReached(current)) throw new NamespaceRemovalOutcomeUnverified();
 
         // Evidence belongs to the lifetime observed before the read. The storage CAS uses the revision, which

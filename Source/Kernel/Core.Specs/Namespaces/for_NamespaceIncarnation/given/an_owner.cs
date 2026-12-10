@@ -60,6 +60,7 @@ public class an_owner : for_NamespaceIncarnationCoordinator.given.a_coordinator
         _silo.AddService(_steps);
         _silo.AddService<TimeProvider>(_clock);
         _silo.AddService(NullLogger<NamespaceIncarnation>.Instance);
+        _silo.AddService(new NamespaceRemovalAbandonedEffects(NullLogger<NamespaceRemovalAbandonedEffects>.Instance));
         var channel = Substitute.For<IBroadcastChannelProvider>();
         channel.GetChannelWriter<NamespaceAdded>(Arg.Any<ChannelId>()).Returns(Substitute.For<IBroadcastChannelWriter<NamespaceAdded>>());
         _services = new ServiceCollection().AddKeyedSingleton(WellKnownBroadcastChannelNames.NamespaceAdded, channel).BuildServiceProvider();
