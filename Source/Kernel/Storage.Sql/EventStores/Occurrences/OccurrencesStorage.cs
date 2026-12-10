@@ -197,8 +197,10 @@ public partial class OccurrencesStorage<TContext>(Func<Task<DbContextScope<TCont
         query = state == OccurrenceState.Pending
             ? query.Where(current => current.NextAttempt == null || current.NextAttempt <= now)
             : query.Where(current => current.Expiry <= now);
+        var order = observed.ClaimOrder ?? OccurrenceClaimSelection.OrderOf(observed.ToOccurrence()).UtcTicks;
         return await query.ExecuteUpdateAsync(set => set.SetProperty(current => current.State, OccurrenceState.Leased).SetProperty(current => current.Epoch, current => current.Epoch + 1)
-            .SetProperty(current => current.Attempts, current => current.Attempts + 1).SetProperty(current => current.Owner, worker).SetProperty(current => current.Expiry, expiry).SetProperty(current => current.NextAttempt, (long?)null)) == 1;
+            .SetProperty(current => current.Attempts, current => current.Attempts + 1).SetProperty(current => current.Owner, worker).SetProperty(current => current.Expiry, expiry)
+            .SetProperty(current => current.NextAttempt, (long?)null).SetProperty(current => current.ClaimOrder, order)) == 1;
     }
 
     static IQueryable<OccurrenceEntry> Leased(TContext context, LeaseToken token)

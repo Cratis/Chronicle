@@ -29,18 +29,21 @@ public partial class OccurrencesStorage<TContext>
         var order = sql.DelimitIdentifier(nameof(OccurrenceEntry.ClaimOrder));
         var nextAttempt = sql.DelimitIdentifier(nameof(OccurrenceEntry.NextAttempt));
         var leased = $"{trigger} = {{0}} AND {state} = {{1}}";
-        var pending = $"{trigger} = {{0}} AND {state} = {{2}} AND {order} IS NOT NULL AND ({nextAttempt} IS NULL OR {nextAttempt} <= {{3}})";
+        var pending = $"{trigger} = {{0}} AND {state} = {{2}} AND ({nextAttempt} IS NULL OR {nextAttempt} <= {{3}})";
+        var orderedPending = $"{pending} AND {order} IS NOT NULL";
         const string offset = "(SELECT CASE WHEN slots > 0 THEN slots - 1 ELSE 0 END FROM claim_window)";
         var nth = sqlServer ? $"OFFSET {offset} ROWS FETCH NEXT 1 ROWS ONLY" : $"LIMIT 1 OFFSET {offset}";
 
         // Fail can move a lease to Pending without taking the claim fence. Count the leases, find the
-        // cutoff, and read both sets in one statement. Select breaks ties by the original ID, not its SQL hash.
+        // cutoff, and read both sets in one statement. Include any Pending row that appeared after the
+        // backfill with no order: Select computes its order and breaks ties by original ID, not SQL hash.
         var statement = $"WITH lease_count AS (SELECT COUNT(*) AS leased FROM {source} WHERE {leased}), " +
             "claim_window AS (SELECT CASE WHEN {4} <= 0 OR {5} <= leased THEN 0 " +
             "WHEN {4} < {5} - leased THEN {4} ELSE {5} - leased END AS slots FROM lease_count) " +
             $"SELECT * FROM {source} WHERE {leased} UNION ALL " +
-            $"SELECT * FROM {source} WHERE {pending} AND (SELECT slots FROM claim_window) > 0 " +
-            $"AND {order} <= COALESCE((SELECT {order} FROM {source} WHERE {pending} ORDER BY {order} {nth}), {{6}})";
+            $"SELECT * FROM {source} WHERE {pending} AND {order} IS NULL AND (SELECT slots FROM claim_window) > 0 UNION ALL " +
+            $"SELECT * FROM {source} WHERE {orderedPending} AND (SELECT slots FROM claim_window) > 0 " +
+            $"AND {order} <= COALESCE((SELECT {order} FROM {source} WHERE {orderedPending} ORDER BY {order} {nth}), {{6}})";
         return context.Set<OccurrenceEntry>()
             .FromSql(FormattableStringFactory.Create(statement, triggerHash, (int)OccurrenceState.Leased, (int)OccurrenceState.Pending, now, limits.Max, limits.MaxInFlight, long.MaxValue))
             .AsNoTracking().ToListAsync();
