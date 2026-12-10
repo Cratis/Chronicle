@@ -34,10 +34,19 @@ public sealed class NamespaceIncarnations(IStorage storage, IGrainFactory grains
         storage.GetEventStore(eventStore) as IHaveNamespaceIncarnations ?? throw new NamespaceIncarnationUnavailable(eventStore);
 
     /// <inheritdoc/>
-    public Task<EventStoreNamespaceName> Ensure(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    /// <remarks>
+    /// A removal attempt runs in the owner's turn and unsubscribes the namespace's observers, and an observer that is
+    /// subscribing waits for admission of that same namespace. Queued behind the removal, that wait would hold the
+    /// observer until the attempt timed out. A name the owner would refuse is therefore refused here, before the call.
+    /// </remarks>
+    /// <exception cref="NamespaceClosing">A removal of the namespace is in progress.</exception>
+    /// <exception cref="NamespaceRecoveryRequired">The namespace's removal requires reconciliation.</exception>
+    public async Task<EventStoreNamespaceName> Ensure(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
-        GetStorage(eventStore);
-        return Owner(eventStore, @namespace).Ensure(@namespace);
+        var current = await GetStorage(eventStore).NamespaceLifecycles.Get(@namespace);
+        if (current?.Status == NamespaceLifecycleStatus.Closing) throw new NamespaceClosing(current.Namespace);
+        if (current?.Status == NamespaceLifecycleStatus.RecoveryRequired) throw new NamespaceRecoveryRequired(current.Namespace);
+        return await Owner(eventStore, @namespace).Ensure(@namespace);
     }
 
     /// <inheritdoc/>

@@ -39,6 +39,10 @@ public class NamespaceRemover(
     static readonly TimeSpan _removalRetryDelay = TimeSpan.FromSeconds(1);
     static readonly TimeSpan _maximumGrainRelease = TimeSpan.FromSeconds(30);
     static readonly TimeSpan _minimumGrainRelease = TimeSpan.FromSeconds(1);
+
+    /// <summary>One attempt's 30-second window, plus the owner's 5-second wake period that ends an expired attempt, with margin.</summary>
+    static readonly TimeSpan _lifecycleWaitLimit = TimeSpan.FromSeconds(45);
+    static readonly TimeSpan _lifecyclePollInterval = TimeSpan.FromMilliseconds(250);
     static readonly ObserverId[] _namespaceReactors =
     [
         $"$system.{typeof(NamespacesReactor).GetReactorId()}",
@@ -55,7 +59,7 @@ public class NamespaceRemover(
         GuardDefaultNamespace(eventStore, @namespace);
         if (incarnations?.SupportsLifecycle(eventStore) == true)
         {
-            await incarnations.Remove(eventStore, @namespace);
+            await RemoveThroughLifecycle(incarnations, eventStore, @namespace);
             return;
         }
         logger.RemovingNamespace(eventStore, @namespace);
@@ -169,6 +173,34 @@ public class NamespaceRemover(
     {
         await stage;
         return NamespaceRemovalStageOutcome.Completed;
+    }
+
+    async Task RemoveThroughLifecycle(INamespaceIncarnations lifecycle, EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        try
+        {
+            await lifecycle.Remove(eventStore, @namespace);
+            return;
+        }
+        catch (NamespaceClosing)
+        {
+            // The owner returns while its attempt waits for work outside its turn, such as grains still deactivating,
+            // and its timer continues the attempt. Removal still returns once the namespace is removed, so the wait for
+            // that attempt happens here, outside the owner's turn, reading the lifecycle it persists.
+        }
+
+        var lifecycles = lifecycle.GetStorage(eventStore).NamespaceLifecycles;
+        var waitUntil = _clock.GetUtcNow() + _lifecycleWaitLimit;
+        while (true)
+        {
+            var current = await lifecycles.Get(@namespace);
+            if (current?.Status == NamespaceLifecycleStatus.RecoveryRequired) throw new NamespaceRecoveryRequired(current.Namespace);
+            if (current?.Status != NamespaceLifecycleStatus.Closing) return;
+
+            // An attempt that ended unfinished retries later; removal stays pending, as the owner reported.
+            if (!current.AttemptInProgress || _clock.GetUtcNow() >= waitUntil) throw new NamespaceClosing(current.Namespace);
+            await Task.Delay(_lifecyclePollInterval, _clock);
+        }
     }
 
     Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage, DateTimeOffset? deadline)
