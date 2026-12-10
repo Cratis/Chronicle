@@ -33,13 +33,7 @@ public partial class Database
         var target = await FindDropTarget(identity, logger);
         if (target is null) return;
 
-        var connections = new HashSet<string>([target.RuntimeConnection, target.SchemaConnection], StringComparer.Ordinal);
-        foreach (var connection in _ensuredDatabaseKeys.Keys)
-        {
-            if (TargetsDropDatabase(connection, target)) connections.Add(connection);
-        }
-        var locks = connections.Order(StringComparer.Ordinal).Select(DatabaseMigrationLock.For).Distinct().ToArray();
-        foreach (var migrationLock in locks) await migrationLock.Semaphore.WaitAsync();
+        var (connections, locks) = await LockNamespaceCaches(target);
         try
         {
             EvictNamespaceDropCaches(target, connections, locks);
@@ -66,6 +60,30 @@ public partial class Database
             NamespaceDropSkipped(logger, identity.LogicalName(string.Empty));
             return false;
         }
+    }
+
+    /// <summary>Forgets this node's cached state for a namespace database, without deleting any data.</summary>
+    /// <param name="store">The event store.</param>
+    /// <param name="namespace">The exact namespace name.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>Covers every namespace database Chronicle named, with or without creation proof, because the proof is cleared once a drop succeeds; the permanent name binding is kept.</remarks>
+    internal async Task ForgetNamespace(EventStoreName store, EventStoreNamespaceName @namespace)
+    {
+        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, @namespace.Value);
+        var target = await FindDropTarget(identity, requireCreationProof: false);
+        if (target is not null)
+        {
+            var (connections, locks) = await LockNamespaceCaches(target);
+            try
+            {
+                EvictNamespaceDropCaches(target, connections, locks);
+            }
+            finally
+            {
+                foreach (var migrationLock in locks) migrationLock.Semaphore.Release();
+            }
+        }
+        _databaseNames.Forget(identity);
     }
 
     /// <summary>Checks for an exact Chronicle-owned database without provisioning or migrating it.</summary>
@@ -254,7 +272,7 @@ public partial class Database
         if (!await DropTargetExists(target)) await ClearNamespaceCreationProof(identity, target.CreationId, stillRemoving);
     }
 
-    async Task<NamespaceDropTarget?> FindDropTarget(DatabaseIdentity identity, ILogger? logger = null)
+    async Task<NamespaceDropTarget?> FindDropTarget(DatabaseIdentity identity, ILogger? logger = null, bool requireCreationProof = true)
     {
         if (string.Equals(identity.Namespace, EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase)) return null;
         var runtime = await _resolution.Resolve(identity, ConnectionPurpose.Runtime);
@@ -272,7 +290,12 @@ public partial class Database
         if (connection is null) return null;
         var name = PhysicalDropName(connection);
         if (name.Length == 0 || await IsSharedDropTarget(identity, catalog, name)) return Retain("shared or non-file placement");
-        if (await NamespaceCreationProof(identity, name) is not { } creationId) return Retain("no proof of Chronicle creation");
+        var creationId = Guid.Empty;
+        if (requireCreationProof)
+        {
+            if (await NamespaceCreationProof(identity, name) is not { } proof) return Retain("no proof of Chronicle creation");
+            creationId = proof;
+        }
 
         return new(
             name,
@@ -373,6 +396,18 @@ public partial class Database
                 if (TargetsDropDatabase(entry.Value.ConnectionString, target) && cache.TryRemove(entry)) connections.Add(entry.Value.ConnectionString);
             }
         }
+    }
+
+    async Task<(HashSet<string> Connections, DatabaseMigrationLock[] Locks)> LockNamespaceCaches(NamespaceDropTarget target)
+    {
+        var connections = new HashSet<string>([target.RuntimeConnection, target.SchemaConnection], StringComparer.Ordinal);
+        foreach (var connection in _ensuredDatabaseKeys.Keys)
+        {
+            if (TargetsDropDatabase(connection, target)) connections.Add(connection);
+        }
+        var locks = connections.Order(StringComparer.Ordinal).Select(DatabaseMigrationLock.For).Distinct().ToArray();
+        foreach (var migrationLock in locks) await migrationLock.Semaphore.WaitAsync();
+        return (connections, locks);
     }
 
     sealed record NamespaceDropTarget(string Name, SqlDatabaseCatalog? Catalog, string RuntimeConnection, string SchemaConnection, Guid CreationId);

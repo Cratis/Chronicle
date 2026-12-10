@@ -93,6 +93,50 @@ public class on_sqlite : given.a_sqlite_database
         (await database.NamespaceDatabaseExists(Store, adoptedNamespace)).ShouldBeFalse();
     }
 
+    [Fact]
+    async Task should_keep_the_file_when_forgotten_and_recreate_tables_after_an_external_drop()
+    {
+        await _database.ForgetNamespace(Store, Namespace);
+        File.Exists(_file).ShouldBeTrue();
+
+        // Model a drop completed elsewhere (another node, or an operator) that this node only learns about by forgetting.
+        SqliteConnection.ClearAllPools();
+        File.Delete(_file);
+        await _database.ForgetNamespace(Store, Namespace);
+
+        await using var recreated = await _database.Namespace(Store, Namespace);
+        (await recreated.DbContext.EventSequences.CountAsync()).ShouldEqual(0);
+    }
+
+    [Fact]
+    async Task should_forget_an_adopted_database_without_creation_proof()
+    {
+        const string adoptedNamespace = "adopted-forgotten";
+        string file;
+        await using (var scope = await _database.Namespace(Store, adoptedNamespace))
+        {
+            file = new SqliteConnectionStringBuilder(scope.DbContext.Database.GetConnectionString()).DataSource;
+        }
+        var checkpoint = NamespaceDropCheckpoint.For(adoptedNamespace);
+        await _database.DropNamespace(Store, checkpoint, NamespaceDropCheckpoint.StorageFor(checkpoint));
+        await using (var existing = Context(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ConnectionString))
+        {
+            await existing.Database.MigrateAsync();
+        }
+        var database = CreateDatabase();
+        await using (var adopted = await database.Namespace(Store, adoptedNamespace))
+        {
+            (await adopted.DbContext.EventSequences.CountAsync()).ShouldEqual(0);
+        }
+
+        SqliteConnection.ClearAllPools();
+        File.Delete(file);
+        await database.ForgetNamespace(Store, adoptedNamespace);
+
+        await using var recreated = await database.Namespace(Store, adoptedNamespace);
+        (await recreated.DbContext.EventSequences.CountAsync()).ShouldEqual(0);
+    }
+
     [Theory]
     [InlineData("incarnation")]
     [InlineData("operation")]

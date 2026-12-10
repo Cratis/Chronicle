@@ -137,6 +137,11 @@ public class EventStoreStorage(
         : Task.CompletedTask;
 
     /// <inheritdoc/>
+    public Task ForgetNamespace(EventStoreNamespaceName @namespace) => database is Database sql
+        ? sql.ForgetNamespace(eventStore, @namespace)
+        : Task.CompletedTask;
+
+    /// <inheritdoc/>
     public Task<bool> NamespaceDataRemains(EventStoreNamespaceName @namespace) => database is Database sql
         ? sql.NamespaceDatabaseExists(eventStore, @namespace)
         : Task.FromResult(false);
