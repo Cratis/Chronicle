@@ -3,9 +3,11 @@
 
 using Cratis.Chronicle;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,10 +41,12 @@ public static class StorageProviderExtensions
             context.EnableReloads<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
             var options = context.GetOptions<ResilientStorageOptions>(ResilientGrainStorage.ResiliencePipelineKey);
 
-            // Do not retry deterministic storage refusals or an observer save that might already have committed.
+            // Do not retry deterministic storage refusals or a save that might already have committed.
             options.Retry.ShouldHandle = new PredicateBuilder().Handle<Exception>(exception =>
                 exception is not OperationCanceledException and not ObserverKernelBelowDowngradeFloor and not ObserverKeyDoesNotMatchDefinition
-                    and not InconsistentStateException and not ObserverStateSaveOutcomeUnknown);
+                    and not InconsistentStateException and not ObserverStateSaveOutcomeUnknown
+                    and not NamespaceCommitRejected and not NamespaceCommitOutcomeUnknown and not NamespaceIncarnationRequiresReactivation
+                    and not NamespaceCommitNotSupported and not NamespaceClosing and not NamespaceRecoveryRequired);
             builder.AddRetry(options.Retry);
 
             // Admission is per attempt and does not consume its timeout.
@@ -105,5 +109,8 @@ public static class StorageProviderExtensions
     static IGrainStorage CreateResilientStorageFor<TStorage>(IServiceProvider serviceProvider, object? context)
 #pragma warning restore CA1859
         where TStorage : class, IGrainStorage
-        => new ResilientGrainStorage(serviceProvider.GetRequiredService<TStorage>(), serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>());
+        => new ResilientGrainStorage(
+            serviceProvider.GetRequiredService<TStorage>(),
+            serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>(),
+            serviceProvider.GetRequiredService<StorageConcurrencyGate>());
 }

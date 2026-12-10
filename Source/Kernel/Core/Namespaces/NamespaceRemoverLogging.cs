@@ -17,4 +17,10 @@ internal static partial class NamespaceRemoverLogging
 
     [LoggerMessage(LogLevel.Debug, "Skipping observer address '{ObserverKey}' that is on another event sequence")]
     internal static partial void SkippingMismatchingObserverAddress(this ILogger<NamespaceRemover> logger, ObserverKey observerKey);
+
+    [LoggerMessage(LogLevel.Warning, "Releasing the grains of namespace '{Namespace}' in event store '{EventStore}' failed")]
+    internal static partial void ReleasingGrainsFailed(this ILogger<NamespaceRemover> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Not releasing the grains of namespace '{Namespace}' in event store '{EventStore}': too little of the removal attempt time is left")]
+    internal static partial void SkippingGrainRelease(this ILogger<NamespaceRemover> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 }

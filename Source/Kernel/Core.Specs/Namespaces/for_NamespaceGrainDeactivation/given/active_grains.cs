@@ -18,6 +18,7 @@ public class active_grains : Specification
     protected IGrainManagementExtension _otherGrain;
     protected NamespaceGrainDeactivation _deactivation;
     protected TimerClock _clock;
+    protected IGrainFactory _grainFactory;
 
     void Establish()
     {
@@ -25,16 +26,16 @@ public class active_grains : Specification
         var otherId = GrainId.Create("eventsequence", new EventSequenceKey("event-log", "store", "another-tenant"));
         _inventory = [new() { GrainId = matchingId }, new() { GrainId = otherId }];
 
-        var grainFactory = Substitute.For<IGrainFactory>();
+        _grainFactory = Substitute.For<IGrainFactory>();
         _management = Substitute.For<IManagementGrain>();
         _matchingGrain = Substitute.For<IGrainManagementExtension>();
         _otherGrain = Substitute.For<IGrainManagementExtension>();
-        grainFactory.GetGrain<IManagementGrain>(0).Returns(_management);
-        grainFactory.GetGrain<IGrainManagementExtension>(matchingId).Returns(_matchingGrain);
-        grainFactory.GetGrain<IGrainManagementExtension>(otherId).Returns(_otherGrain);
+        _grainFactory.GetGrain<IManagementGrain>(0).Returns(_management);
+        _grainFactory.GetGrain<IGrainManagementExtension>(matchingId).Returns(_matchingGrain);
+        _grainFactory.GetGrain<IGrainManagementExtension>(otherId).Returns(_otherGrain);
 
         _clock = new TimerClock();
-        _deactivation = new NamespaceGrainDeactivation(grainFactory, NullLogger<NamespaceGrainDeactivation>.Instance, _clock)
+        _deactivation = new NamespaceGrainDeactivation(_grainFactory, NullLogger<NamespaceGrainDeactivation>.Instance, _clock)
         {
             PollInterval = _pollInterval,
             WaitTimeout = _waitTimeout
