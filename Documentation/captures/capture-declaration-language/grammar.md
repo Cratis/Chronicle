@@ -76,11 +76,13 @@ SplitOperation   = "split", Path, "by", StringLiteral, NL,
                      { Path, NL },
                    DEDENT ;
 
-AppendBlock      = "append", Path, NL,
+AppendBlock      = "append", EventTypeId, NL,
                    INDENT,
                      "when", WhenExpression, NL,
                      { Assignment },
                    DEDENT ;
+
+EventTypeId      = Letter, { Letter | Digit | "_" }, { "-", ( Letter | Digit | "_" ), { Letter | Digit | "_" } } ;
 
 WhenExpression   = "added"
                  | "removed"
