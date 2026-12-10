@@ -118,6 +118,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Replay was allowed but the observer did not enter replay")]
     internal static partial void ReplayTransitionDidNotTakeEffect(this ILogger<Observer> logger);
 
+    [LoggerMessage(LogLevel.Warning, "Replay for definition change was refused: {Reason}")]
+    internal static partial void DefinitionChangeReplayRefused(this ILogger<Observer> logger, string reason);
+
     [LoggerMessage(LogLevel.Warning, "Released a refused replay without starting a replay job: {Reason}")]
     internal static partial void ReleasedRefusedReplayStart(this ILogger<Observer> logger, Exception? exception, string reason);
 

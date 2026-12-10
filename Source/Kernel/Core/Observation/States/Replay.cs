@@ -47,6 +47,20 @@ public class Replay(
     /// </remarks>
     internal GenerationInitializationReplayNotSupported? StartRefusal { get; private set; }
 
+    /// <summary>
+    /// Gets or sets the identity of the definition change the replay is being started for, or null for an uncorrelated replay.
+    /// </summary>
+    /// <remarks>
+    /// Set by the observer around the entry that serves a definition change, and cleared afterwards. While set, a replay job
+    /// that is not stamped with this change is stopped and deleted, and only a job stamped with it is kept or resumed.
+    /// </remarks>
+    internal string? DefinitionChangeId { get; set; }
+
+    /// <summary>
+    /// Gets whether the last entry found a replay job already stamped with the definition change, running or resumed, rather than starting one.
+    /// </summary>
+    internal bool FoundReplayForDefinitionChange { get; private set; }
+
     /// <inheritdoc/>
     protected override IImmutableList<Type> AllowedTransitions => new[]
     {
@@ -62,6 +76,7 @@ public class Replay(
         // Cleared first, so a start that throws or fails never leaves an earlier replay's job id or refusal to be reported.
         LastStartedJobId = JobId.NotSet;
         StartRefusal = null;
+        FoundReplayForDefinitionChange = false;
 
         using var scope = logger.BeginReplayScope(state.Identifier, observerKey);
         logger.Entering();
@@ -95,9 +110,16 @@ public class Replay(
     {
         await Observer.GetSubscription();
 
+        var changeId = DefinitionChangeId;
+        if (changeId is not null)
+        {
+            await StopAndDeleteReplayJobsNotStampedWith(changeId);
+        }
+
         var request = new ReplayObserverRequest(observerKey, definitionState.State.Type, definitionState.State.EventTypes)
         {
-            ReaderScope = ObserverReaderScope.For(state.SubscribesToAllEvents, definitionState.State.EventTypes)
+            ReaderScope = ObserverReaderScope.For(state.SubscribesToAllEvents, definitionState.State.EventTypes),
+            DefinitionChangeId = changeId
         };
         var claims = StateMachine as IObserverOwnershipClaims;
 
@@ -108,14 +130,16 @@ public class Replay(
         return await jobsManager.StartOrResumeObserverJobReportingDrops<IReplayObserver, ReplayObserverRequest>(
             logger,
             () => request,
-            requestPredicate: null,
+            requestPredicate: changeId is null ? null : replay => replay.DefinitionChangeId == changeId,
             () =>
             {
+                FoundReplayForDefinitionChange = changeId is not null;
                 logger.FinishingExistingReplayJob();
                 return Task.CompletedTask;
             },
             () =>
             {
+                FoundReplayForDefinitionChange = changeId is not null;
                 logger.ResumingReplayJob();
                 return Task.CompletedTask;
             },
@@ -133,5 +157,22 @@ public class Replay(
             null,
             stampBeforeStart,
             claims is null ? null : claims.IsObsolete);
+    }
+
+    async Task StopAndDeleteReplayJobsNotStampedWith(string changeId)
+    {
+        var jobs = await jobsManager.GetOutstandingJobsOf<IReplayObserver>();
+        var stale = jobs
+            .Where(job => job.Request is ReplayObserverRequest request &&
+                          request.ObserverKey == observerKey &&
+                          request.DefinitionChangeId != changeId)
+            .ToArray();
+
+        // Stopped first so a replay for the earlier definition stops writing before it is deleted.
+        await Task.WhenAll(stale.Select(job => jobsManager.Stop(job.Id)));
+        foreach (var job in stale)
+        {
+            await jobsManager.Delete(job.Id);
+        }
     }
 }

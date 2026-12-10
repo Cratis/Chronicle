@@ -671,6 +671,7 @@ public class Projection(
         }
 
         var policy = options.Value.Observers.DefinitionEvolution;
+        var changeId = DefinitionChangeIdentity.For(currentDefinition);
         var initializationProgress = namespacePlans.Exists(_ => _.Plan.Operation == DefinitionEvolutionOperation.FullReplay)
             ? await storage.GetEventStore(key.EventStore).GenerationInitialization.GetProgress()
             : GenerationInitializationProgress.NotStarted;
@@ -682,7 +683,7 @@ public class Projection(
                     logger.ProjectionEvolutionNeedsNoAction(key.ProjectionId, @namespace);
                     break;
                 case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global && initializationProgress == GenerationInitializationProgress.NotStarted:
-                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, 0));
+                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, 0));
                     break;
                 case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global:
                     await AddReplayRecommendation(key, @namespace, currentDefinition, GenerationInitializationReplayNotSupported.StartRefusedReason);
@@ -694,42 +695,49 @@ public class Projection(
         }
     }
 
-    async Task ReplayProjectionWhenSubscribed(ProjectionKey key, EventStoreNamespaceName @namespace, int attempt)
+    async Task ReplayProjectionWhenSubscribed(ProjectionKey key, EventStoreNamespaceName @namespace, string changeId, int attempt)
     {
-        var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(key.ProjectionId, key.EventStore, @namespace, State.EventSequenceId));
-
-        // The replay job reads the event types the observer is subscribed with. The manager re-subscribes only after
-        // SetDefinition has returned, so replaying right away would use the previous definition's event types.
-        if (!await ObserverIsSubscribedWithCurrentEventTypes(observer, @namespace))
+        // A later definition has been set: it scheduled its own replay, which covers this change too.
+        if (DefinitionChangeIdentity.For(State) != changeId)
         {
-            if (attempt < MaxReplayAttempts)
-            {
-                var delay = TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
-                this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, attempt + 1), delay);
-                return;
-            }
-
-            logger.ObserverNeverResubscribed(key.ProjectionId, @namespace);
-            await AddReplayRecommendationAfterSubscriptionTimeout(key, @namespace, State);
+            logger.DefinitionChangeSuperseded(key.ProjectionId, @namespace);
             return;
         }
 
-        logger.AutoReplayingProjection(key.ProjectionId, @namespace);
-        await observer.Replay();
-    }
+        var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(key.ProjectionId, key.EventStore, @namespace, State.EventSequenceId));
 
-    async Task<bool> ObserverIsSubscribedWithCurrentEventTypes(IObserver observer, EventStoreNamespaceName @namespace)
-    {
-        if (State.SubscribesToAllEvents)
+        // The replay job reads the event types the observer is subscribed with. The manager re-subscribes only after
+        // SetDefinition has returned, so the observer checks, in its own turn, that it is subscribed for this definition
+        // before it starts the replay for this change. Compared by id: the observer is subscribed with the
+        // delivery-specific generations of the registered definition, while this grain's projection always resolves
+        // compatibility generations.
+        var eventTypeIds = State.SubscribesToAllEvents
+            ? []
+            : (await GetOrCreateProjectionForNamespace(@namespace)).EventTypes.Select(_ => _.Id).ToArray();
+        var result = await observer.ReplayForDefinitionChange(new(changeId, eventTypeIds, State.SubscribesToAllEvents, State.GenerationDelivery));
+        switch (result.Outcome)
         {
-            return true;
-        }
+            case DefinitionChangeReplayOutcome.SubscriptionDoesNotMatch:
+                if (attempt < MaxReplayAttempts)
+                {
+                    var delay = TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
+                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, attempt + 1), delay);
+                    return;
+                }
 
-        // Compared by id: the observer is subscribed with the delivery-specific generations of the registered
-        // definition, while this grain's projection always resolves compatibility generations.
-        var expected = (await GetOrCreateProjectionForNamespace(@namespace)).EventTypes.Select(_ => _.Id).ToHashSet();
-        var subscribed = (await observer.GetEventTypes()).Select(_ => _.Id).ToHashSet();
-        return expected.SetEquals(subscribed);
+                logger.ObserverNeverResubscribed(key.ProjectionId, @namespace);
+                await AddReplayRecommendationAfterSubscriptionTimeout(key, @namespace, State);
+                break;
+            case DefinitionChangeReplayOutcome.Refused:
+                await AddReplayRecommendation(key, @namespace, State, GenerationInitializationReplayNotSupported.StartRefusedReason);
+                break;
+            case DefinitionChangeReplayOutcome.NotReplayable:
+                logger.DefinitionChangeReplayNotReplayable(key.ProjectionId, @namespace);
+                break;
+            default:
+                logger.AutoReplayingProjection(key.ProjectionId, @namespace);
+                break;
+        }
     }
 
     async Task AddReplayRecommendationAfterSubscriptionTimeout(
