@@ -169,6 +169,17 @@ public class NamespaceRemover(
     static bool IsFatal(Exception exception) =>
         exception is OutOfMemoryException or InsufficientExecutionStackException or AccessViolationException;
 
+    /// <summary>
+    /// Gets whether a lifecycle read still describes the removal first observed: the same operation on the same
+    /// incarnation. Only its own Removed outcome counts as completion, never a newer lifecycle for the name.
+    /// </summary>
+    /// <param name="first">The first lifecycle read, or null before any.</param>
+    /// <param name="current">The lifecycle just read.</param>
+    /// <returns>Whether it is the same removal.</returns>
+    static bool IsSameRemoval(NamespaceLifecycle? first, NamespaceLifecycle? current) =>
+        current is not null &&
+        (first is null || (current.OperationId == first.OperationId && current.Incarnation == first.Incarnation));
+
     static async Task<NamespaceRemovalStageOutcome> Completed(Task stage)
     {
         await stage;
@@ -191,15 +202,26 @@ public class NamespaceRemover(
 
         var lifecycles = lifecycle.GetStorage(eventStore).NamespaceLifecycles;
         var waitUntil = _clock.GetUtcNow() + _lifecycleWaitLimit;
+        NamespaceLifecycle? removing = null;
         while (true)
         {
             var current = await lifecycles.Get(@namespace);
-            if (current?.Status == NamespaceLifecycleStatus.RecoveryRequired) throw new NamespaceRecoveryRequired(current.Namespace);
-            if (current?.Status != NamespaceLifecycleStatus.Closing) return;
-
-            // An attempt that ended unfinished retries later; removal stays pending, as the owner reported.
-            if (!current.AttemptInProgress || _clock.GetUtcNow() >= waitUntil) throw new NamespaceClosing(current.Namespace);
-            await Task.Delay(_lifecyclePollInterval, _clock);
+            if (!IsSameRemoval(removing, current)) throw new NamespaceClosing(@namespace);
+            removing = current;
+            switch (current!.Status)
+            {
+                case NamespaceLifecycleStatus.Removed:
+                    return;
+                case NamespaceLifecycleStatus.RecoveryRequired:
+                    throw new NamespaceRecoveryRequired(current.Namespace);
+                case NamespaceLifecycleStatus.Closing when current.AttemptInProgress && _clock.GetUtcNow() < waitUntil:
+                    await Task.Delay(_lifecyclePollInterval, _clock);
+                    break;
+                default:
+                    // Pending, given up waiting for, or replaced without completing (an aborted removal reopens the
+                    // namespace under a new incarnation): none of these is a removal, so it is not reported as one.
+                    throw new NamespaceClosing(current.Namespace);
+            }
         }
     }
 
