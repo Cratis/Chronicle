@@ -11,45 +11,81 @@ namespace Cratis.Chronicle.Storage.MongoDB.Occurrences;
 public partial class OccurrencesStorage
 {
     const int ClaimOrderBackfillBatchSize = 500;
+    const int ClaimCursorBatchSize = 128;
 
-    async Task<IEnumerable<BsonDocument>> ReadClaimWindow(IClientSessionHandle session, TriggerId trigger, DateTimeOffset now, (int Max, int MaxInFlight) limits)
+    static async Task<HashSet<string>> ReadLeases(IFindFluent<BsonDocument, BsonDocument> query, long now, ClaimCandidates reclaimable)
+    {
+        var leasedIds = new HashSet<string>(StringComparer.Ordinal);
+        using var cursor = await query.ToCursorAsync();
+        while (await cursor.MoveNextAsync())
+        {
+            foreach (var document in cursor.Current)
+            {
+                if (!leasedIds.Add(document["_id"].AsString))
+                {
+                    continue;
+                }
+
+                var expiry = document["expiry"];
+                if (!expiry.IsBsonNull && expiry.ToInt64() <= now)
+                {
+                    reclaimable.Add(document);
+                }
+            }
+        }
+
+        return leasedIds;
+    }
+
+    static async Task ReadPending(IFindFluent<BsonDocument, BsonDocument> query, HashSet<string> leasedIds, ClaimCandidates pending)
+    {
+        using var cursor = await query.Sort(Builders<BsonDocument>.Sort.Ascending("claimOrder")).ToCursorAsync();
+        while (await cursor.MoveNextAsync())
+        {
+            foreach (var document in cursor.Current)
+            {
+                var storedOrder = document.GetValue("claimOrder", BsonNull.Value);
+
+                // Missing and null keys sort first and need their actual due/recorded order computed.
+                // After them, stop only beyond the cutoff: Mongo's string order isn't .NET ordinal.
+                if (!storedOrder.IsBsonNull && pending.IsPastCutoff(storedOrder.ToInt64()))
+                {
+                    return;
+                }
+
+                if (!leasedIds.Contains(document["_id"].AsString))
+                {
+                    pending.Add(document);
+                }
+            }
+        }
+    }
+
+    async Task<IReadOnlyList<Occurrence>> ReadClaimCandidates(IClientSessionHandle session, TriggerId trigger, DateTimeOffset now, (int Max, int MaxInFlight) limits)
     {
         var filters = Builders<BsonDocument>.Filter;
         var forTrigger = filters.Eq("trigger", trigger.Value);
-        var leased = await _occurrences.Find(session, forTrigger & filters.Eq("state", (int)OccurrenceState.Leased)).ToListAsync();
-        var window = OccurrenceClaimSelection.PendingWindow(leased.Count, limits.Max, limits.MaxInFlight);
-        if (window == 0)
+        var options = new FindOptions { BatchSize = ClaimCursorBatchSize };
+        var expired = new ClaimCandidates(limits.Max);
+        var leasedIds = await ReadLeases(_occurrences.Find(session, forTrigger & filters.Eq("state", (int)OccurrenceState.Leased), options), now.UtcTicks, expired);
+        var window = OccurrenceClaimSelection.PendingWindow(leasedIds.Count, limits.Max, limits.MaxInFlight);
+        var pending = new ClaimCandidates(window);
+        if (window > 0)
         {
-            return leased;
+            // Both cursors use the same snapshot. Never send lease or tie IDs back in a find command.
+            var claimable = forTrigger & filters.Eq("state", (int)OccurrenceState.Pending) &
+                (filters.Eq("nextAttempt", BsonNull.Value) | filters.Lte("nextAttempt", now.UtcTicks));
+            await ReadPending(_occurrences.Find(session, claimable, options), leasedIds, pending);
         }
 
-        // A find cannot limit only one branch or derive its limit from the leases. Keep the reads in
-        // the transaction; exclude observed lease IDs before applying the Pending limit.
-        var claimable = forTrigger & filters.Eq("state", (int)OccurrenceState.Pending) & filters.Exists("claimOrder") &
-            (filters.Eq("nextAttempt", BsonNull.Value) | filters.Lte("nextAttempt", now.UtcTicks));
-        if (leased.Count > 0)
-        {
-            claimable &= filters.Nin("_id", leased.Select(document => document["_id"].AsString));
-        }
-
-        var pending = await _occurrences.Find(session, claimable).Sort(Builders<BsonDocument>.Sort.Ascending("claimOrder")).Limit(window).ToListAsync();
-        if (pending.Count == window)
-        {
-            // MongoDB string order is not .NET ordinal order. Complete the tie at the cutoff
-            // without a secondary sort that the claim-order index cannot serve.
-            var cutoff = pending[^1]["claimOrder"];
-            var seenAtCutoff = pending.Where(document => document["claimOrder"] == cutoff).Select(document => document["_id"].AsString);
-            var tied = await _occurrences.Find(session, claimable & filters.Eq("claimOrder", cutoff) & filters.Nin("_id", seenAtCutoff)).ToListAsync();
-            pending.AddRange(tied);
-        }
-
-        return leased.UnionBy(pending, document => document["_id"].AsString, StringComparer.Ordinal);
+        // The window already accounts for all leases, including payloads not retained here.
+        return OccurrenceClaimSelection.Select([.. expired.Items, .. pending.Items], now, limits.Max, expired.Count + window);
     }
 
     async Task BackfillClaimOrder(TriggerId trigger)
     {
         var filters = Builders<BsonDocument>.Filter;
-        var missing = filters.Exists("claimOrder", false);
+        var missing = filters.Eq("claimOrder", BsonNull.Value);
         var filter = filters.Eq("trigger", trigger.Value) & filters.In("state", [(int)OccurrenceState.Pending, (int)OccurrenceState.Leased]) & missing;
         var fields = Builders<BsonDocument>.Projection.Include("_id").Include("data");
         int count;
@@ -64,5 +100,42 @@ public partial class OccurrencesStorage
             }
         }
         while (count == ClaimOrderBackfillBatchSize);
+    }
+
+    sealed class ClaimCandidates(int limit)
+    {
+        static readonly Comparer<(long Ticks, string Id)> _worstFirst = Comparer<(long Ticks, string Id)>.Create((left, right) =>
+            left.Ticks == right.Ticks ? StringComparer.Ordinal.Compare(right.Id, left.Id) : right.Ticks.CompareTo(left.Ticks));
+        readonly PriorityQueue<Occurrence, (long Ticks, string Id)> _best = new(_worstFirst);
+
+        public int Count => _best.Count;
+        public IEnumerable<Occurrence> Items => _best.UnorderedItems.Select(item => item.Element);
+
+        public bool IsPastCutoff(long ticks) => Count == limit && _best.TryPeek(out _, out var cutoff) && ticks > cutoff.Ticks;
+
+        public void Add(BsonDocument document)
+        {
+            if (limit <= 0)
+            {
+                return;
+            }
+
+            var storedOrder = document.GetValue("claimOrder", BsonNull.Value);
+            if (!storedOrder.IsBsonNull && IsPastCutoff(storedOrder.ToInt64()))
+            {
+                return;
+            }
+
+            var occurrence = OccurrenceDocuments.ToOccurrence(document);
+            var priority = (OccurrenceClaimSelection.OrderOf(occurrence).UtcTicks, occurrence.Id.Value);
+            if (Count == limit)
+            {
+                _best.EnqueueDequeue(occurrence, priority);
+            }
+            else
+            {
+                _best.Enqueue(occurrence, priority);
+            }
+        }
     }
 }

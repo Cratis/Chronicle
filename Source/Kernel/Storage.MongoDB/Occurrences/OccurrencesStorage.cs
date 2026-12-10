@@ -111,19 +111,18 @@ public partial class OccurrencesStorage(IMongoDatabase database) : IOccurrencesS
         using var session = await database.GetNativeClient().StartSessionAsync();
         try
         {
-            session.StartTransaction();
+            session.StartTransaction(new TransactionOptions(readConcern: ReadConcern.Snapshot));
 
             // Avoid snapshot write skew when two workers claim different pending rows.
             await _fences.UpdateOneAsync(session, Id(trigger.Value), Builders<BsonDocument>.Update.Inc("version", 1L));
-            var documents = await ReadClaimWindow(session, trigger, now, (max, maxInFlight));
-            var occurrences = documents.Select(OccurrenceDocuments.ToOccurrence).ToArray();
-            var candidates = OccurrenceClaimSelection.Select(occurrences, now, max, maxInFlight);
+            var candidates = await ReadClaimCandidates(session, trigger, now, (max, maxInFlight));
             var claimed = new List<Occurrence>();
             foreach (var occurrence in candidates)
             {
                 var next = occurrence with { State = OccurrenceState.Leased, Epoch = occurrence.Epoch + 1, Attempts = occurrence.Attempts + 1, Owner = worker, LeaseExpiry = now.Add(duration), NextAttempt = null };
                 var update = Builders<BsonDocument>.Update.Set("state", (int)next.State).Set("epoch", next.Epoch).Set("attempts", next.Attempts)
-                    .Set("owner", worker).Set("expiry", next.LeaseExpiry.Value.UtcTicks).Set("nextAttempt", BsonNull.Value);
+                    .Set("owner", worker).Set("expiry", next.LeaseExpiry.Value.UtcTicks).Set("nextAttempt", BsonNull.Value)
+                    .Set("claimOrder", OccurrenceClaimSelection.OrderOf(occurrence).UtcTicks);
                 await _occurrences.UpdateOneAsync(session, Id(occurrence.Id.Value) & Builders<BsonDocument>.Filter.Eq("epoch", occurrence.Epoch), update);
                 claimed.Add(next);
             }
