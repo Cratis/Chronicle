@@ -44,6 +44,29 @@ public class on_postgresql(PostgreSqlFixture fixture) : given.a_postgresql_datab
     }
 
     [Fact]
+    async Task should_retain_an_existing_database_adopted_through_a_binding()
+    {
+        const string adopted = "adopted";
+        var physical = $"{new NpgsqlConnectionStringBuilder(ConnectionString).Database}_adopted";
+        await CreateLegacyDatabase(physical);
+        await using (var cluster = await Database.Cluster())
+        {
+            cluster.DbContext.DatabaseNames.Add(new() { Kind = DatabaseKind.Namespace, EventStore = Store, Namespace = adopted, PhysicalName = physical });
+            await cluster.DbContext.SaveChangesAsync();
+        }
+        await using (var scope = await Database.Namespace(Store, adopted))
+        {
+            scope.DbContext.Database.GetDbConnection().Database.ShouldEqual(physical);
+        }
+        var checkpoint = NamespaceDropCheckpoint.For(adopted);
+
+        await Database.DropNamespace(Store, checkpoint, NamespaceDropCheckpoint.StorageFor(checkpoint));
+
+        (await PhysicalDatabases()).ShouldContain(physical);
+        (await Database.NamespaceDatabaseExists(Store, adopted)).ShouldBeFalse();
+    }
+
+    [Fact]
     async Task should_fail_clearly_when_the_maintenance_login_cannot_drop()
     {
         var login = $"spec_login_{Guid.NewGuid():N}";

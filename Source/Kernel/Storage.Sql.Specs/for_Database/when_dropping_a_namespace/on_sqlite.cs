@@ -29,14 +29,68 @@ public class on_sqlite : given.a_sqlite_database
         var lifecycles = NamespaceDropCheckpoint.StorageFor(_checkpoint);
         var filesBefore = Directory.GetFiles(_directory).Where(file => file != _file && file.EndsWith(".db", StringComparison.Ordinal)).ToArray();
 
-        await _database.DropNamespace(Store, _checkpoint, lifecycles);
-        await _database.DropNamespace(Store, _checkpoint, lifecycles);
+        var removable = CreateDatabase(); // Ownership must survive a new storage instance.
+        await removable.DropNamespace(Store, _checkpoint, lifecycles);
+        await removable.DropNamespace(Store, _checkpoint, lifecycles);
 
         File.Exists(_file).ShouldBeFalse();
-        (await _database.NamespaceDatabaseExists(Store, Namespace)).ShouldBeFalse();
+        (await removable.NamespaceDatabaseExists(Store, Namespace)).ShouldBeFalse();
         filesBefore.ShouldEachConformTo(File.Exists);
-        await using var recreated = await _database.Namespace(Store, Namespace);
+        await using var recreated = await removable.Namespace(Store, Namespace);
         (await recreated.DbContext.EventSequences.CountAsync()).ShouldEqual(0);
+    }
+
+    [Fact]
+    async Task should_keep_another_namespace_database_named_like_a_wal_sidecar()
+    {
+        var connectionString = new SqliteConnectionStringBuilder(_connectionString) { DataSource = Path.Combine(_directory, "extensionless") }.ConnectionString;
+        var database = CreateDatabase(connectionString);
+        string target;
+        string other;
+        await using (var tenant = await database.Namespace(Store, Namespace))
+        {
+            target = new SqliteConnectionStringBuilder(tenant.DbContext.Database.GetConnectionString()).DataSource;
+        }
+        await using (var tenant = await database.Namespace(Store, $"{Namespace}-wal"))
+        {
+            other = new SqliteConnectionStringBuilder(tenant.DbContext.Database.GetConnectionString()).DataSource;
+        }
+        other.ShouldEqual($"{target}-wal");
+
+        await database.DropNamespace(Store, _checkpoint, NamespaceDropCheckpoint.StorageFor(_checkpoint));
+
+        File.Exists(target).ShouldBeFalse();
+        File.Exists(other).ShouldBeTrue();
+        await using var survivor = await database.Namespace(Store, $"{Namespace}-wal");
+        (await survivor.DbContext.EventSequences.CountAsync()).ShouldEqual(0);
+    }
+
+    [Fact]
+    async Task should_retain_an_adopted_file_at_the_name_of_a_dropped_database()
+    {
+        const string adoptedNamespace = "adopted";
+        string file;
+        await using (var scope = await _database.Namespace(Store, adoptedNamespace))
+        {
+            file = new SqliteConnectionStringBuilder(scope.DbContext.Database.GetConnectionString()).DataSource;
+        }
+        var checkpoint = NamespaceDropCheckpoint.For(adoptedNamespace);
+        var lifecycles = NamespaceDropCheckpoint.StorageFor(checkpoint);
+        await _database.DropNamespace(Store, checkpoint, lifecycles);
+        await using (var existing = Context(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ConnectionString))
+        {
+            await existing.Database.MigrateAsync();
+        }
+        var database = CreateDatabase();
+        await using (var adopted = await database.Namespace(Store, adoptedNamespace))
+        {
+            (await adopted.DbContext.EventSequences.CountAsync()).ShouldEqual(0);
+        }
+
+        await database.DropNamespace(Store, checkpoint, lifecycles);
+
+        File.Exists(file).ShouldBeTrue();
+        (await database.NamespaceDatabaseExists(Store, adoptedNamespace)).ShouldBeFalse();
     }
 
     [Theory]

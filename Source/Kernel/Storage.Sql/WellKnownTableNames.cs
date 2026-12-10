@@ -451,6 +451,11 @@ public static class WellKnownTableNames
     public const string DatabaseNames = "DatabaseNames";
 
     /// <summary>
+    /// The table that holds durable proof of namespace database creation.
+    /// </summary>
+    public const string NamespaceDatabaseCreations = "NamespaceDatabaseCreations";
+
+    /// <summary>
     /// The table that holds patch versions.
     /// </summary>
     public const string PatchVersions = "PatchVersions";

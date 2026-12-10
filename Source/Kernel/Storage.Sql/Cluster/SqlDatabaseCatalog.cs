@@ -132,6 +132,27 @@ internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnect
         return await ExistsExactly(connection, name);
     }
 
+    /// <summary>Creates a PostgreSQL database without treating the loss of a creation race as ownership.</summary>
+    /// <param name="name">The bound physical name.</param>
+    /// <param name="cancellationToken">Cancels opening the connection or creating the database.</param>
+    /// <returns>Whether the CREATE statement succeeded.</returns>
+    internal async Task<bool> CreatePostgreSql(string name, CancellationToken cancellationToken)
+    {
+        await using var connection = await Open(MaintenanceDatabase, cancellationToken);
+        var identifier = name.Replace("\"", "\"\"", StringComparison.Ordinal);
+        await using var create = Command(connection, $"CREATE DATABASE \"{identifier}\"");
+        try
+        {
+            await create.ExecuteNonQueryAsync(cancellationToken);
+            return true;
+        }
+        catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.DuplicateDatabase ||
+            (error.SqlState == PostgresErrorCodes.UniqueViolation && error.ConstraintName == "pg_database_datname_index"))
+        {
+            return false;
+        }
+    }
+
     /// <summary>Drops only the exact database, provided the issuing lifecycle still authorizes the effect.</summary>
     /// <param name="name">The bound physical name.</param>
     /// <param name="stillRemoving">Re-checks the persisted removal checkpoint immediately before destructive work.</param>
@@ -179,22 +200,32 @@ internal sealed class SqlDatabaseCatalog(string connectionString, Func<DbConnect
 
     static async Task DropSqlServer(DbConnection connection, string name, Func<Task<bool>> stillRemoving)
     {
-        // Never use DB_ID(@name) here: on a case-insensitive server it would also select another casing.
-        // Execute ALTER and DROP in the same batch to minimize the single-user interval. If the drop fails after the
-        // database went single-user, restore multi-user access before rethrowing, so recovery and reuse are not blocked.
-        const string sql = $"IF EXISTS (SELECT 1 FROM sys.databases WHERE {ExactSqlServerName}) BEGIN " +
-            "DECLARE @sql nvarchar(max) = N'DROP DATABASE ' + QUOTENAME(@name) + N';'; " +
-            "DECLARE @singleUser bit = CASE WHEN CONVERT(int, SERVERPROPERTY('EngineEdition')) <> 5 THEN 1 ELSE 0 END; " +
-            "IF @singleUser = 1 " +
-            "SET @sql = N'ALTER DATABASE ' + QUOTENAME(@name) + N' SET SINGLE_USER WITH ROLLBACK IMMEDIATE;' + @sql; " +
-            "BEGIN TRY EXEC (@sql); END TRY " +
-            "BEGIN CATCH " +
-            $"IF @singleUser = 1 AND EXISTS (SELECT 1 FROM sys.databases WHERE {ExactSqlServerName}) BEGIN " +
-            "DECLARE @restore nvarchar(max) = N'ALTER DATABASE ' + QUOTENAME(@name) + N' SET MULTI_USER;'; " +
-            "BEGIN TRY EXEC (@restore); END TRY BEGIN CATCH END CATCH; END; " +
-            "THROW; END CATCH; END;";
-        await using var command = Command(connection, sql, ("name", name));
-        if (await stillRemoving()) await command.ExecuteNonQueryAsync();
+        // Azure SQL Database's master connection cannot see sessions on another database. Try DROP directly there.
+        const string targetSessions = "SELECT session_id FROM sys.dm_exec_sessions WHERE is_user_process = 1 AND session_id <> @@SPID " +
+            $"AND database_id = (SELECT database_id FROM sys.databases WHERE {ExactSqlServerName})";
+        var sessions = new List<short>();
+        await using (var list = Command(connection, $"SELECT session_id FROM ({targetSessions}) AS sessions WHERE CONVERT(int, SERVERPROPERTY('EngineEdition')) <> 5", ("name", name)))
+        await using (var reader = await list.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync()) sessions.Add(reader.GetInt16(0));
+        }
+
+        foreach (var session in sessions)
+        {
+            // Re-check the database of the session in case its id has been reused since enumeration.
+            const string killSql = $"IF CONVERT(smallint, @session) IN ({targetSessions}) BEGIN " +
+                "DECLARE @sql nvarchar(20) = N'KILL ' + CONVERT(nvarchar(6), CONVERT(smallint, @session)); " +
+                "BEGIN TRY EXEC (@sql); END TRY BEGIN CATCH IF ERROR_NUMBER() <> 6101 THROW; END CATCH; END;";
+            await using var kill = Command(connection, killSql, ("name", name), ("session", session.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            if (!await stillRemoving()) return;
+            await kill.ExecuteNonQueryAsync();
+        }
+
+        // If a new session races the drop, let the error enter lifecycle recovery without changing database mode.
+        const string dropSql = $"IF EXISTS (SELECT 1 FROM sys.databases WHERE {ExactSqlServerName}) BEGIN " +
+            "DECLARE @sql nvarchar(max) = N'DROP DATABASE ' + QUOTENAME(@name); EXEC (@sql); END;";
+        await using var drop = Command(connection, dropSql, ("name", name));
+        if (await stillRemoving()) await drop.ExecuteNonQueryAsync();
     }
 
     static DbCommand Command(DbConnection connection, string sql, params (string Name, string Value)[] values)

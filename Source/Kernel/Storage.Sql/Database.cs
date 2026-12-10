@@ -80,6 +80,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
         WellKnownTableNames.SingleWriterLeases,
         "__EFMigrationsHistory",
         "DatabaseNames",
+        WellKnownTableNames.NamespaceDatabaseCreations,
         "GenerationFloor",
         "GenerationFloorHistory",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);

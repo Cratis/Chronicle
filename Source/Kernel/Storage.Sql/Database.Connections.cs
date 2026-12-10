@@ -7,6 +7,7 @@ using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Arc.EntityFrameworkCore.Concepts;
 using Cratis.Arc.EntityFrameworkCore.Connections;
 using Cratis.Choreography.Storage.Sql.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.Connections;
@@ -221,10 +222,14 @@ public partial class Database
     {
         var schema = _resolution.SchemaFor(resolved);
         var input = SqlConnectionStringInput.From(connectionString, schema, options.Value.Storage.PostgreSqlPooling, identity.Kind == DatabaseKind.Cluster ? null : resolved);
+        var derivedNamespace = identity.Kind == DatabaseKind.Namespace && !SqlConnectionStrings.OwnsPlacement(resolved) &&
+            !string.Equals(identity.Namespace, EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase) &&
+            connectionString != options.Value.Storage.ConnectionDetails;
         return new(
             _connectionStrings.Get(identity, purpose, input),
             schema,
-            _resolution.IsConfigured ? _resolution.RequestFor(identity, purpose) : null);
+            _resolution.IsConfigured ? _resolution.RequestFor(identity, purpose) : null,
+            derivedNamespace ? identity : null);
     }
 
     /// <summary>

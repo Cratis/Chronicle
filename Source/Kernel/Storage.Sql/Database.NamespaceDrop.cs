@@ -33,7 +33,7 @@ public partial class Database
         var target = await FindDropTarget(identity, logger);
         if (target is null) return;
 
-        var connections = new HashSet<string>(target.Connections, StringComparer.Ordinal);
+        var connections = new HashSet<string>([target.RuntimeConnection, target.SchemaConnection], StringComparer.Ordinal);
         foreach (var connection in _ensuredDatabaseKeys.Keys)
         {
             if (TargetsDropDatabase(connection, target)) connections.Add(connection);
@@ -43,14 +43,7 @@ public partial class Database
         try
         {
             EvictNamespaceDropCaches(target, connections, locks);
-            if (target.Catalog is { } catalog)
-            {
-                await catalog.Drop(target.Name, StillRemoving);
-            }
-            else
-            {
-                await DropSqliteNamespace(target.Name, StillRemoving);
-            }
+            await DropOwnedTarget(identity, target, StillRemoving);
         }
         finally
         {
@@ -82,8 +75,12 @@ public partial class Database
     internal async Task<bool> NamespaceDatabaseExists(EventStoreName store, EventStoreNamespaceName @namespace)
     {
         var target = await FindDropTarget(new(DatabaseKind.Namespace, store.Value, @namespace.Value));
-        return target is not null && (target.Catalog is { } catalog ? await catalog.ExistsExactly(target.Name) : SqliteFiles(target.Name).Any());
+        return target is not null && await DropTargetExists(target);
     }
+
+    static Task<bool> DropTargetExists(NamespaceDropTarget target) => target.Catalog is { } catalog
+        ? catalog.ExistsExactly(target.Name)
+        : Task.FromResult(SqliteFiles(target.Name).Any());
 
     static bool IsIssuingDrop(NamespaceLifecycle? current, NamespaceLifecycle issued) =>
         current is { Status: NamespaceLifecycleStatus.Closing, Stage: NamespaceRemovalStage.Drop, DestructiveAttemptOutstanding: true } &&
@@ -128,7 +125,8 @@ public partial class Database
         try
         {
             var existing = Directory.GetFiles(Path.GetDirectoryName(path)!).Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
-            return new[] { path, $"{path}-wal", $"{path}-shm", $"{path}-journal" }.Where(file => existing.Contains(Path.GetFileName(file)));
+            return new[] { path, $"{path}-wal", $"{path}-shm", $"{path}-journal" }
+                .Where(file => existing.Contains(Path.GetFileName(file)) && (file == path || !HasSqliteDatabaseHeader(file)));
         }
         catch (DirectoryNotFoundException)
         {
@@ -136,15 +134,67 @@ public partial class Database
         }
     }
 
-    static async Task DropSqliteNamespace(string path, Func<Task<bool>> stillRemoving)
+    static bool HasSqliteDatabaseHeader(string path)
     {
+        var signature = "SQLite format 3\0"u8;
+        Span<byte> header = stackalloc byte[signature.Length];
+        try
+        {
+            using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length && header.SequenceEqual(signature);
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    static async Task CheckpointSqlite(NamespaceDropTarget target, Func<Task<bool>> stillRemoving)
+    {
+        // Opening or closing SQLite may itself modify sidecars. Do not open when a sidecar path is a primary database.
+        var path = target.Name;
+        if (!SqliteFiles(path).Contains(path, StringComparer.Ordinal) ||
+            new[] { $"{path}-wal", $"{path}-shm", $"{path}-journal" }.Any(HasSqliteDatabaseHeader))
+        {
+            return;
+        }
+        var builder = new SqliteConnectionStringBuilder(target.SchemaConnection) { Mode = SqliteOpenMode.ReadWrite, Pooling = false };
+        await using var connection = new SqliteConnection(builder.ConnectionString);
+        if (!await stillRemoving()) return;
+        await connection.OpenAsync();
+        await using var checkpoint = connection.CreateCommand();
+        checkpoint.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+        if (await stillRemoving()) await checkpoint.ExecuteNonQueryAsync();
+    }
+
+    static async Task DeleteSqliteFiles(string path, Func<Task<bool>> stillRemoving)
+    {
+        foreach (var file in SqliteFiles(path))
+        {
+            if (!await stillRemoving()) return;
+
+            // Check the header again after the async lifecycle read.
+            if (file == path || !HasSqliteDatabaseHeader(file)) File.Delete(file);
+        }
+    }
+
+    static async Task DropSqliteNamespace(NamespaceDropTarget target, Func<Task<bool>> stillRemoving)
+    {
+        var path = target.Name;
+        try
+        {
+            await CheckpointSqlite(target, stillRemoving);
+        }
+        catch (SqliteException error)
+        {
+            throw new NamespaceDatabaseCouldNotBeDropped(DatabaseType.Sqlite, Path.GetFileName(path), error);
+        }
+
         for (var attempt = 1; ; attempt++)
         {
-            var files = SqliteFiles(path).ToArray();
-            if (files.Length == 0 || !await stillRemoving()) return;
             try
             {
-                foreach (var file in files) File.Delete(file);
+                await DeleteSqliteFiles(path, stillRemoving);
                 return;
             }
             catch (IOException) when (attempt < 3)
@@ -190,6 +240,20 @@ public partial class Database
         return catalog?.Provider == DatabaseType.SqlServer && other.Length > 0 && await catalog.Equal(name, other);
     }
 
+    async Task DropOwnedTarget(DatabaseIdentity identity, NamespaceDropTarget target, Func<Task<bool>> stillRemoving)
+    {
+        if (target.Catalog is { } catalog)
+        {
+            await catalog.Drop(target.Name, stillRemoving);
+        }
+        else
+        {
+            await DropSqliteNamespace(target, stillRemoving);
+        }
+
+        if (!await DropTargetExists(target)) await ClearNamespaceCreationProof(identity, target.CreationId, stillRemoving);
+    }
+
     async Task<NamespaceDropTarget?> FindDropTarget(DatabaseIdentity identity, ILogger? logger = null)
     {
         if (string.Equals(identity.Namespace, EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase)) return null;
@@ -208,13 +272,14 @@ public partial class Database
         if (connection is null) return null;
         var name = PhysicalDropName(connection);
         if (name.Length == 0 || await IsSharedDropTarget(identity, catalog, name)) return Retain("shared or non-file placement");
+        if (await NamespaceCreationProof(identity, name) is not { } creationId) return Retain("no proof of Chronicle creation");
 
-        var connections = new[]
-        {
+        return new(
+            name,
+            catalog,
             TargetFor(identity, ConnectionPurpose.Runtime, connection, runtime).ConnectionString,
             TargetFor(identity, ConnectionPurpose.Schema, connection, schema).ConnectionString,
-        };
-        return new(name, catalog, connections);
+            creationId);
 
         NamespaceDropTarget? Retain(string reason)
         {
@@ -310,5 +375,5 @@ public partial class Database
         }
     }
 
-    sealed record NamespaceDropTarget(string Name, SqlDatabaseCatalog? Catalog, string[] Connections);
+    sealed record NamespaceDropTarget(string Name, SqlDatabaseCatalog? Catalog, string RuntimeConnection, string SchemaConnection, Guid CreationId);
 }

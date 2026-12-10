@@ -24,11 +24,15 @@ public class on_sql_server(SqlServerFixture fixture) : given.a_sql_server_databa
         (await catalog.ExistsExactly(physical)).ShouldBeTrue();
         var checkpoint = NamespaceDropCheckpoint.For(Namespace);
         var lifecycles = NamespaceDropCheckpoint.StorageFor(checkpoint);
+        var target = new SqlConnectionStringBuilder(ConnectionString) { InitialCatalog = physical, Pooling = false };
+        await using var heldSession = new SqlConnection(target.ConnectionString);
+        await heldSession.OpenAsync();
 
         await Database.DropNamespace(Store, checkpoint, lifecycles);
         await Database.DropNamespace(Store, checkpoint, lifecycles);
 
         (await Database.NamespaceDatabaseExists(Store, Namespace)).ShouldBeFalse();
+        (await catalog.ExistsExactly(physical)).ShouldBeFalse();
         (await catalog.ExistsExactly(new SqlConnectionStringBuilder(ConnectionString).InitialCatalog)).ShouldBeTrue();
         await using var recreated = await Database.Namespace(Store, Namespace);
         (await recreated.DbContext.EventSequences.CountAsync()).ShouldEqual(0);

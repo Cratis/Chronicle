@@ -36,9 +36,9 @@ If removal is interrupted, Chronicle can repeat safe steps for the same incarnat
 
 Chronicle drops the database containing the namespace's events, observer state, and indexes on MongoDB, PostgreSQL, and SQL Server. On SQLite it deletes the namespace database file and its sidecar files. Recreating a namespace whose database was dropped starts with an empty event sequence. Namespace removal does not drop application-owned read models written by projections and reducers.
 
-SQL providers only drop databases or files named and placed by Chronicle. If a connection resolver supplied the placement, Chronicle leaves the data in place and logs a warning. Arrange cleanup with the platform that owns that database before reusing the namespace if you need an empty sequence.
+SQL providers drop a namespace database or file only if Chronicle placed it and recorded that it created it. Chronicle retains the data and logs a warning if a connection resolver supplied the placement, if Chronicle adopted an existing database, or if the database predates creation tracking. Arrange cleanup with the database owner before reusing the namespace if you need an empty sequence.
 
-The PostgreSQL maintenance connection must connect to `postgres` as the database owner or a superuser, with permission to close remaining sessions. The SQL Server maintenance connection uses `master` and needs permission to drop the database, for example through `ALTER ANY DATABASE` or `db_owner` on the target database. SQLite requires permission to remove the files. If the drop fails, Chronicle keeps the namespace closed for recovery.
+The PostgreSQL maintenance connection must connect to `postgres` as the database owner or a superuser, with permission to close remaining sessions. The SQL Server maintenance connection uses `master` and needs permission to drop the database. Outside Azure SQL Database it also needs permission to see and terminate sessions on the target database. SQLite requires permission to remove the files. If the drop fails, Chronicle keeps the namespace closed for recovery.
 
 ## Topics
 

@@ -3,6 +3,7 @@
 
 using Cratis.Arc.Connections;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.Sinks;
 
 namespace Cratis.Chronicle.Storage.Sql.for_Database.when_dropping_a_namespace;
@@ -15,6 +16,8 @@ public class and_placement_is_platform_owned(PostgreSqlFixture fixture) : given.
     [InlineData(true)]
     async Task should_retain_the_database_and_report_no_chronicle_owned_data(bool usesConnectionString)
     {
+        await using (var scope = await Database.Namespace(Store, Namespace)) { }
+        var bound = await Binding(DatabaseKind.Namespace, Store, Namespace);
         var placed = $"{DatabaseName}_placed";
         await CreateLegacyDatabase(placed);
         var placement = usesConnectionString ? new ResolvedConnection(ConnectionString: ConnectionFor(placed)) : new ResolvedConnection(Database: placed);
@@ -25,6 +28,8 @@ public class and_placement_is_platform_owned(PostgreSqlFixture fixture) : given.
         await database.DropNamespace(Store, checkpoint, NamespaceDropCheckpoint.StorageFor(checkpoint));
 
         (await database.NamespaceDatabaseExists(Store, Namespace)).ShouldBeFalse();
-        (await PhysicalDatabases()).ShouldContain(placed);
+        var databases = await PhysicalDatabases();
+        databases.ShouldContain(placed);
+        databases.ShouldContain(bound);
     }
 }

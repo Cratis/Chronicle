@@ -75,6 +75,11 @@ public class ClusterDbContext(DbContextOptions<ClusterDbContext> options) : Base
     /// </summary>
     internal DbSet<DatabaseNameBinding> DatabaseNames => Set<DatabaseNameBinding>();
 
+    /// <summary>
+    /// Gets the durable records of namespace databases created by Chronicle.
+    /// </summary>
+    internal DbSet<NamespaceDatabaseCreation> NamespaceDatabaseCreations => Set<NamespaceDatabaseCreation>();
+
     /// <inheritdoc/>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -86,7 +91,19 @@ public class ClusterDbContext(DbContextOptions<ClusterDbContext> options) : Base
 
         MembershipModel.Configure(modelBuilder, Database.ProviderName);
         SingleWriterLeaseModel.Configure(modelBuilder, Database.ProviderName);
-        modelBuilder.Entity<DatabaseNameBinding>(entity =>
+        var collation = Database.ProviderName switch
+        {
+            "Microsoft.EntityFrameworkCore.SqlServer" => "Latin1_General_100_BIN2",
+            "Npgsql.EntityFrameworkCore.PostgreSQL" => "C",
+            _ => "BINARY"
+        };
+        modelBuilder.Entity<NamespaceDatabaseCreation>(entity =>
+        {
+            entity.ToTable(WellKnownTableNames.NamespaceDatabaseCreations);
+            entity.HasKey(row => new { row.EventStore, row.Namespace });
+            entity.Property(row => row.EventStore).HasMaxLength(200).UseCollation(collation);
+            entity.Property(row => row.Namespace).HasMaxLength(200).UseCollation(collation);
+        }).Entity<DatabaseNameBinding>(entity =>
         {
             entity.ToTable(WellKnownTableNames.DatabaseNames);
             entity.HasKey(row => new { row.Kind, row.EventStore, row.Namespace });
@@ -94,12 +111,6 @@ public class ClusterDbContext(DbContextOptions<ClusterDbContext> options) : Base
             entity.Property(row => row.Namespace).HasMaxLength(200);
             entity.Property(row => row.PhysicalName).HasMaxLength(128);
             entity.HasIndex(row => row.PhysicalName).IsUnique();
-            var collation = Database.ProviderName switch
-            {
-                "Microsoft.EntityFrameworkCore.SqlServer" => "Latin1_General_100_BIN2",
-                "Npgsql.EntityFrameworkCore.PostgreSQL" => "C",
-                _ => "BINARY"
-            };
             entity.Property(row => row.EventStore).UseCollation(collation);
             entity.Property(row => row.Namespace).UseCollation(collation);
             if (Database.IsNpgsql())

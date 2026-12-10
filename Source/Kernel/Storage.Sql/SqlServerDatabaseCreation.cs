@@ -75,8 +75,8 @@ internal static class SqlServerDatabaseCreation
     /// <param name="logger">The logger a blocked read-committed snapshot change is reported to.</param>
     /// <param name="prepareConnection">Optional callback preparing the connection before it opens, for instance with a resolved identity.</param>
     /// <param name="cancellationToken">Cancels opening the creation and snapshot setup connections.</param>
-    /// <returns>The creation operation.</returns>
-    internal static async Task Create(
+    /// <returns>Whether this call created the database.</returns>
+    internal static async Task<bool> Create(
         string connectionString,
         ILogger logger,
         Func<System.Data.Common.DbConnection, Task>? prepareConnection = null,
@@ -117,7 +117,7 @@ internal static class SqlServerDatabaseCreation
         {
             // Only CREATE may ignore a duplicate. Never classify an ALTER failure as a duplicate by its message.
             SqlConnection.ClearAllPools();
-            return;
+            return false;
         }
 
         // Only a database this call created is altered.
@@ -126,5 +126,6 @@ internal static class SqlServerDatabaseCreation
         // A failed open before creation leaves the pool in its blocking period, so the next open of the new
         // database would fail as if it did not exist. EF Core's own creator clears the pools for the same reason.
         SqlConnection.ClearAllPools();
+        return true;
     }
 }
