@@ -22,14 +22,6 @@ public class when_appending_after_its_namespace_was_removed_and_recreated(contex
         public IEnumerable<EventStoreNamespaceName> Namespaces { get; private set; } = [];
         public IEnumerable<AppendedEvent> Events { get; private set; } = [];
 
-        /// <summary>
-        /// Only MongoDB drops a removed namespace's data; the SQL providers leave it in place, as documented,
-        /// so the sequence continues there instead of starting again.
-        /// </summary>
-        public bool DropsNamespaceData =>
-            ChronicleFixture is not ChronicleFixture configurable
-            || configurable.Options.StorageProvider == ChronicleStorageProvider.MongoDB;
-
         async Task Because()
         {
             var store = await ChronicleClient.GetEventStore(_storeName, Namespace);
@@ -48,14 +40,6 @@ public class when_appending_after_its_namespace_was_removed_and_recreated(contex
 
     [Fact] void should_append_successfully() => Context.Result.IsSuccess.ShouldBeTrue();
     [Fact] void should_list_the_namespace_again() => Context.Namespaces.ShouldContain(context.Namespace);
-    [Fact]
-    void should_start_the_sequence_again_at_the_first_sequence_number()
-    {
-        if (!Context.DropsNamespaceData)
-        {
-            return;
-        }
-
+    [Fact] void should_start_the_sequence_again_at_the_first_sequence_number() =>
         Context.Events.Single().Context.SequenceNumber.ShouldEqual(EventSequenceNumber.First);
-    }
 }

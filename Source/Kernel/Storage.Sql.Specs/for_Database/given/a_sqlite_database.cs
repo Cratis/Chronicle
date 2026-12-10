@@ -49,9 +49,11 @@ public class a_sqlite_database : Specification
         _database = CreateDatabase();
     }
 
-    protected Database CreateDatabase() => new(
+    protected Database CreateDatabase() => CreateDatabase(_connectionString);
+
+    protected Database CreateDatabase(string connectionString) => new(
         _services,
-        Options.Create(new ChronicleOptions { Storage = new() { Type = StorageType.Sqlite, ConnectionDetails = _connectionString } }),
+        Options.Create(new ChronicleOptions { Storage = new() { Type = StorageType.Sqlite, ConnectionDetails = connectionString } }),
         _eventSequenceMigrator,
         Substitute.For<IUniqueConstraintMigrator>(),
         _readModelMigrator);

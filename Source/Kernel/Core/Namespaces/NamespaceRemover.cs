@@ -97,6 +97,7 @@ public class NamespaceRemover(
             NamespaceRemovalStage.SettleReactions => SettleReactions(state.ReactionsSettleThrough),
             NamespaceRemovalStage.Deactivate => Deactivate(eventStore, state.Namespace, state.Deadline),
             NamespaceRemovalStage.VerifyDropped => VerifyDropped(eventStore, state.Namespace, state.Deadline),
+            NamespaceRemovalStage.Drop => Completed(storage.GetEventStore(eventStore).DropNamespaceForIncarnation(state)),
             _ => Completed(Execute(eventStore, state.Namespace, state.Stage, state.Deadline))
         };
     }

@@ -40,6 +40,8 @@ public class a_namespace_remover : Specification
         _grainFactory = Substitute.For<IGrainFactory>();
         _storage = Substitute.For<IStorage>();
         _eventStoreStorage = Substitute.For<IEventStoreStorage>();
+        _eventStoreStorage.DropNamespaceForIncarnation(Arg.Any<NamespaceLifecycle>())
+            .Returns(call => _eventStoreStorage.DropNamespace(call.Arg<NamespaceLifecycle>().Namespace));
         _namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
         _namespaceRecords = Substitute.For<INamespaceStorage>();
         _definitions = Substitute.For<IObserverDefinitionsStorage>();

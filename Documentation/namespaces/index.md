@@ -34,7 +34,11 @@ Chronicle clears the namespace registration and removes observers and their remi
 
 If removal is interrupted, Chronicle can repeat safe steps for the same incarnation. If it cannot continue safely or runs out of retries, the name stays closed. Inspect the [namespace recovery status](../operations/recover-a-namespace.md) before taking action. Closing and RecoveryRequired are not successful deletion.
 
-On MongoDB, Chronicle drops the database containing the namespace's events, observer state, and indexes. With default database naming, this is `<event store>+es+<namespace>`. Recreating that namespace starts with an empty event sequence. Providers that do not implement physical namespace drop, including SQL, retain stored data; plan for that separately. Namespace removal does not drop application-owned read models written by projections and reducers.
+Chronicle drops the database containing the namespace's events, observer state, and indexes on MongoDB, PostgreSQL, and SQL Server. On SQLite it deletes the namespace database file and its sidecar files. Recreating a namespace whose database was dropped starts with an empty event sequence. Namespace removal does not drop application-owned read models written by projections and reducers.
+
+SQL providers drop a namespace database or file only if Chronicle placed it and recorded that it created it. Chronicle retains the data and logs a warning if a connection resolver supplied the placement, if Chronicle adopted an existing database, or if the database predates creation tracking. Arrange cleanup with the database owner before reusing the namespace if you need an empty sequence.
+
+The PostgreSQL maintenance connection must connect to `postgres` as the database owner or a superuser, with permission to close remaining sessions. The SQL Server maintenance connection uses `master` and needs permission to drop the database. Outside Azure SQL Database it also needs permission to see and terminate sessions on the target database. SQLite requires permission to remove the files. If the drop fails, Chronicle keeps the namespace closed for recovery.
 
 ## Topics
 

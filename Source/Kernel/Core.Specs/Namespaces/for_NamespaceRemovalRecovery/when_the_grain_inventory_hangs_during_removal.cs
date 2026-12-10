@@ -28,6 +28,8 @@ public class when_the_grain_inventory_hangs_during_removal : given.a_removal
 
         var storage = Substitute.For<IStorage>();
         _eventStoreStorage = Substitute.For<IEventStoreStorage>();
+        _eventStoreStorage.DropNamespaceForIncarnation(Arg.Any<NamespaceLifecycle>())
+            .Returns(call => _eventStoreStorage.DropNamespace(call.Arg<NamespaceLifecycle>().Namespace));
         storage.GetEventStore(_eventStore).Returns(_eventStoreStorage);
 
         var deactivation = new NamespaceGrainDeactivation(grainFactory, NullLogger<NamespaceGrainDeactivation>.Instance, _clock);

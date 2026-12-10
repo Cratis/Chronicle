@@ -34,6 +34,8 @@ public class when_removing_a_namespace_whose_name_has_a_comma : Specification
         _grainFactory = Substitute.For<IGrainFactory>();
         _storage = Substitute.For<IStorage>();
         _eventStoreStorage = Substitute.For<IEventStoreStorage>();
+        _eventStoreStorage.DropNamespaceForIncarnation(Arg.Any<NamespaceLifecycle>())
+            .Returns(call => _eventStoreStorage.DropNamespace(call.Arg<NamespaceLifecycle>().Namespace));
         var namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
         _namespaceRecords = Substitute.For<INamespaceStorage>();
         var definitions = Substitute.For<IObserverDefinitionsStorage>();

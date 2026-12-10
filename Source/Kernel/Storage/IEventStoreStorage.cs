@@ -227,6 +227,12 @@ public interface IEventStoreStorage
     /// </remarks>
     Task DropNamespace(EventStoreNamespaceName @namespace) => Task.CompletedTask;
 
+    /// <summary>Drops namespace data for the exact lifecycle checkpoint that issued the operation.</summary>
+    /// <param name="removal">The persisted removal checkpoint.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>Providers that guard the physical drop with the lifecycle can override this entry point.</remarks>
+    Task DropNamespaceForIncarnation(NamespaceLifecycle removal) => DropNamespace(removal.Namespace);
+
     /// <summary>
     /// Forgets node-local cached state for a namespace without deleting its data.
     /// </summary>

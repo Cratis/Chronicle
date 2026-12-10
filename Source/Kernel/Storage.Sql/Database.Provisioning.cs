@@ -69,8 +69,8 @@ public partial class Database
     /// <exception cref="DatabaseMigrationIncomplete">A duplicate object left migrations pending.</exception>
     async Task MigrateWithLock(DbContext context, SqlTarget target, string key, CancellationToken cancellationToken = default)
     {
-        // For SQLite the file is created automatically when EF Core opens a connection
-        // to a non-existent path. PostgreSQL and SQL Server require the database to
+        // SQLite normally creates the file on first open. For derived namespace targets we
+        // claim the file explicitly to distinguish creation from adoption. PostgreSQL and SQL Server require the database to
         // exist before a connection succeeds, so explicitly create it first when the
         // event-store / namespace targets a per-database isolation name that has not
         // been provisioned yet. This mirrors MongoDB, where each event store and each
@@ -151,10 +151,13 @@ public partial class Database
 
         var connectionString = target.ConnectionString;
         var databaseType = connectionString.GetDatabaseType();
-        if (databaseType is not DatabaseType.PostgreSql and not DatabaseType.SqlServer)
+        if (databaseType == DatabaseType.Sqlite)
         {
+            await EnsureDerivedSqliteNamespace(target, cancellationToken);
             return;
         }
+
+        if (databaseType is not DatabaseType.PostgreSql and not DatabaseType.SqlServer) return;
 
         // Hot-path fast-skip: once a database has been confirmed to exist for this connection
         // string we never roundtrip again. The kernel calls EnsureDatabaseExists on every read
@@ -222,42 +225,59 @@ public partial class Database
                 throw new DatabaseDoesNotExist(context.Database.GetDbConnection().Database);
             }
 
-            if (databaseType == DatabaseType.SqlServer)
-            {
-                if (await UsesHandWrittenCreation(target, context.Database.GetDbConnection().Database, cancellationToken))
-                {
-                    // Used for long names, where SQL Server's default logical log filename (name + _log) would exceed the
-                    // sysname limit, and wherever EF would enable read-committed snapshot without bounding the wait for
-                    // sessions holding the new database. Azure SQL Database has the setting on, so EF keeps its readiness retry there.
-                    await SqlServerDatabaseCreation.Create(target.ConnectionString, _readCommittedSnapshotLogger.Value, _resolution.PrepareRawConnection, cancellationToken);
-                }
-                else
-                {
-                    // Retain EF's Azure readiness retry and the master-unavailable fallback. Do not catch duplicates
-                    // around EF's combined operation: the fallback may include ALTER, whose failures must escape.
-                    await creator.CreateAsync(cancellationToken);
-                }
-            }
-            else
-            {
-                try
-                {
-                    await creator.CreateAsync(cancellationToken);
-                }
-                catch (Exception ex) when (IsAlreadyExistsException(ex))
-                {
-                    // Preserve the existing duplicate handling for other providers.
-                }
-            }
+            var connectionToTarget = context.Database.GetDbConnection();
+            var created = databaseType == DatabaseType.SqlServer
+                ? await CreateSqlServerDatabase(creator, target, connectionToTarget.Database, cancellationToken)
+                : await CreatePostgreSqlDatabase(creator, target, cancellationToken);
 
-            if (context.Database.GetDbConnection() is SqlConnection connection)
+            if (connectionToTarget is SqlConnection connection)
             {
                 // ExistsAsync's failed login to the missing database is cached by the pool. The losing
                 // CreateAsync exits before EF clears that pool, so MigrateAsync would see the cached 4060
                 // and try CREATE DATABASE again even though the schema-lock connection can already open it.
                 SqlConnection.ClearPool(connection);
             }
+
+            if (created && target.DerivedNamespace is { } identity)
+            {
+                await RecordNamespaceCreation(identity, PhysicalDropName(target.ConnectionString), cancellationToken);
+            }
         }
+    }
+
+    async Task<bool> CreateSqlServerDatabase(IRelationalDatabaseCreator creator, SqlTarget target, string name, CancellationToken cancellationToken)
+    {
+        if (await UsesHandWrittenCreation(target, name, cancellationToken))
+        {
+            // Used for long names and to bound waits for sessions holding a new database while enabling RCSI.
+            return await SqlServerDatabaseCreation.Create(target.ConnectionString, _readCommittedSnapshotLogger.Value, _resolution.PrepareRawConnection, cancellationToken);
+        }
+
+        // Retain EF's Azure readiness retry and the master-unavailable fallback. Do not catch duplicates
+        // around EF's combined operation: the fallback may include ALTER, whose failures must escape.
+        await creator.CreateAsync(cancellationToken);
+        return true;
+    }
+
+    async Task<bool> CreatePostgreSqlDatabase(IRelationalDatabaseCreator creator, SqlTarget target, CancellationToken cancellationToken)
+    {
+        if (target.DerivedNamespace is not null)
+        {
+            // Npgsql's EF creator can return successfully after losing a concurrent CREATE DATABASE race.
+            var catalog = new SqlDatabaseCatalog(target.ConnectionString, _resolution.PrepareRawConnection);
+            return await catalog.CreatePostgreSql(catalog.ClusterName, cancellationToken);
+        }
+
+        try
+        {
+            await creator.CreateAsync(cancellationToken);
+        }
+        catch (Exception ex) when (IsAlreadyExistsException(ex))
+        {
+            // Preserve the existing duplicate handling for databases that don't need proof.
+        }
+
+        return false;
     }
 
     async Task<bool> UsesHandWrittenCreation(SqlTarget target, string database, CancellationToken cancellationToken)
