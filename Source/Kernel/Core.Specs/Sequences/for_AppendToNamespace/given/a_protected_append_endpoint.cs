@@ -27,6 +27,7 @@ public class a_protected_append_endpoint : Sequences.given.an_append_endpoint
         var capability = Substitute.For<IHaveNamespaceIncarnations>();
         _lifecycles = Substitute.For<INamespaceLifecycleStorage>();
         capability.NamespaceLifecycles.Returns(_lifecycles);
+        _incarnations.Enabled.Returns(true);
         _incarnations.GetStorage("store").Returns(capability);
         _incarnations.GetCanonical("store", "tenant").Returns(Task.FromResult<EventStoreNamespaceName?>("Tenant"));
         _lifecycles.Get("Tenant").Returns(Task.FromResult<NamespaceLifecycle?>(NamespaceLifecycle.Open("Tenant", NamespaceIncarnationId.New(), DateTimeOffset.UtcNow)));

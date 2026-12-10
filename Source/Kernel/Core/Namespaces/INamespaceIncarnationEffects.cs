@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.Namespaces;
 
 namespace Cratis.Chronicle.Namespaces;
@@ -20,6 +21,10 @@ public interface INamespaceIncarnationEffects
 
     /// <summary>Executes one already-recorded destructive checkpoint, never marker close.</summary>
     /// <param name="state">The persisted removal intent.</param>
-    /// <returns>The acknowledged checkpoint completion.</returns>
-    Task Remove(NamespaceLifecycle state);
+    /// <returns>The acknowledged outcome of the checkpoint.</returns>
+    Task<NamespaceRemovalStageOutcome> Remove(NamespaceLifecycle state);
+
+    /// <summary>Gets the position up to which the reactions to namespace notifications must have run before the drop.</summary>
+    /// <returns>The system event sequence's tail, or null when it holds no event.</returns>
+    Task<EventSequenceNumber?> GetReactionsSettleThrough();
 }

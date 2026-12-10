@@ -36,11 +36,12 @@ public class a_removal : Specification
 
     protected NamespaceRemovalRecovery CreateRecovery() => new(
         _storage,
-        state =>
+        async state =>
         {
             _effects.Add(state.Stage);
             _issued.Add(_state);
-            return _execute(state);
+            await _execute(state);
+            return NamespaceRemovalStageOutcome.Completed;
         },
         _clock);
 }

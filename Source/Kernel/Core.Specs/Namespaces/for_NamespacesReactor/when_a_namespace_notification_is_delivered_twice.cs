@@ -26,7 +26,7 @@ public class when_a_namespace_notification_is_delivered_twice : Seeding.for_Even
             new Dictionary<EventSourceId, IEnumerable<SeededEventEntry>> { [entry.EventSourceId] = [entry] }));
         _grainFactory.GetGrain<IResultAwareEventSeeding>(EventSeedingKey.ForGlobal(_key.EventStore).ToString(), default).Returns(global);
         _grainFactory.GetGrain<IResultAwareEventSeeding>(EventSeedingKey.ForNamespace(_key.EventStore, _key.Namespace).ToString(), default).Returns(_grain);
-        _reactor = new NamespacesReactor(_grainFactory, Substitute.For<IPatternCapture>(), NullLogger<NamespacesReactor>.Instance);
+        _reactor = new NamespacesReactor(_grainFactory, Substitute.For<IPatternCapture>(), AdmittedNamespaces.All(), NullLogger<NamespacesReactor>.Instance);
     }
 
     async Task Because()

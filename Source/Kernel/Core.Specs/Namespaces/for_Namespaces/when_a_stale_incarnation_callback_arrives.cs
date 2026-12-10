@@ -15,7 +15,7 @@ public class when_a_stale_incarnation_callback_arrives : given.a_namespaces_grai
     void Establish()
     {
         _state.Namespaces.Add(new NamespaceState(_namespace, DateTimeOffset.UtcNow));
-        _incarnations.Enabled.Returns(true);
+        _incarnations.SupportsLifecycle(Arg.Any<EventStoreName>()).Returns(true);
         _incarnations.ValidateForget(_eventStore, _namespace, _identity, _operation).Returns(Task.FromException(new NamespaceLifecycleChanged(_namespace)));
     }
 

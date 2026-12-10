@@ -3,7 +3,9 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.EventTypes;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Observation.Reactors.Kernel.for_ReactorsReactor.given;
 
@@ -28,6 +30,6 @@ public class a_reactors_reactor : Specification
         eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(_namespaceStorage);
         _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
 
-        _reactor = new ReactorsReactor(_reactors, _eventTypes, _storage);
+        _reactor = new ReactorsReactor(_reactors, _eventTypes, _storage, AdmittedNamespaces.All(), NullLogger<ReactorsReactor>.Instance);
     }
 }

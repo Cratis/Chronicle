@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="marker">The marker for this namespace, never a separate append-admission check.</param>
 /// <param name="effects">The durable wake, creation, and removal effects.</param>
 /// <param name="clock">The kernel clock.</param>
+/// <param name="inFlight">Where the owner holds a removal checkpoint it left running between turns.</param>
 /// <remarks>
 /// The owning grain must serialize Ensure, Remove, and recovery calls and refuse default-namespace removal before calling
 /// this coordinator. Creation effects must not call back into an INamespaces grain awaiting Ensure. A lost effect reply
@@ -22,22 +23,19 @@ public sealed partial class NamespaceIncarnationCoordinator(
     INamespaceLifecycleStorage lifecycle,
     INamespaceMarkerStorage marker,
     INamespaceIncarnationEffects effects,
-    TimeProvider clock)
+    TimeProvider clock,
+    NamespaceRemovalInFlight? inFlight = null)
 {
     readonly NamespaceRemovalRecovery _recovery = new(
         lifecycle,
         async state =>
         {
-            if (state.Stage == NamespaceRemovalStage.CloseMarker)
-            {
-                if (!await marker.TryClose(state.Incarnation)) throw new NamespaceRecoveryRequired(state.Namespace);
-            }
-            else
-            {
-                await effects.Remove(state);
-            }
+            if (state.Stage != NamespaceRemovalStage.CloseMarker) return await effects.Remove(state);
+            if (!await marker.TryClose(state.Incarnation)) throw new NamespaceRecoveryRequired(state.Namespace);
+            return NamespaceRemovalStageOutcome.Completed;
         },
-        clock);
+        clock,
+        inFlight);
 
     /// <summary>Installs the reserved marker, acknowledges creation, and opens admission last.</summary>
     /// <param name="listed">Whether an uninitialized legacy namespace is already listed; never overrides persisted intent.</param>
@@ -91,7 +89,10 @@ public sealed partial class NamespaceIncarnationCoordinator(
         await effects.EnsureWake(current.Status == NamespaceLifecycleStatus.Open ? current.Revision + 1 : current.Revision);
         if (current.Status == NamespaceLifecycleStatus.Open)
         {
-            await Save(current, current.BeginRemoval(Guid.NewGuid(), clock.GetUtcNow()));
+            // Notifications recorded before admission closed must have been reacted to before the drop, so a late
+            // reaction cannot recreate the namespace's data afterwards.
+            var reactionsSettleThrough = await effects.GetReactionsSettleThrough();
+            await Save(current, current.BeginRemoval(Guid.NewGuid(), clock.GetUtcNow(), reactionsSettleThrough));
         }
         return await _recovery.Tick(name) ?? throw new NamespaceLifecycleChanged(name);
     }

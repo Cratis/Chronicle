@@ -15,7 +15,7 @@ public class when_a_removal_callback_arrives_during_ensure : given.a_namespaces_
     void Establish()
     {
         _state.Namespaces.Add(new NamespaceState(_namespace, DateTimeOffset.UtcNow));
-        _incarnations.Enabled.Returns(true);
+        _incarnations.SupportsLifecycle(Arg.Any<EventStoreName>()).Returns(true);
         _incarnations.Ensure(_eventStore, _namespace).Returns(_ensure.Task);
     }
 
