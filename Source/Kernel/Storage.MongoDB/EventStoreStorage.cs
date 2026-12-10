@@ -221,10 +221,16 @@ public class EventStoreStorage(
     public async Task DropNamespace(EventStoreNamespaceName @namespace)
     {
         await eventStoreDatabase.GetNamespaceDatabase(@namespace).Drop();
+        await ForgetNamespace(@namespace);
+    }
 
+    /// <inheritdoc/>
+    public Task ForgetNamespace(EventStoreNamespaceName @namespace)
+    {
         // Forget the database handle before evicting the cached storage, so that a concurrent GetNamespace cannot
         // cache storage holding a handle that is about to be disposed.
         eventStoreDatabase.ForgetNamespace(@namespace);
         _namespaces.TryRemove(@namespace, out _);
+        return Task.CompletedTask;
     }
 }
