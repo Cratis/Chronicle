@@ -33,6 +33,7 @@ public static class system_store_command_policy
         "Cratis.Chronicle.Imports.CompleteImport",
         "Cratis.Chronicle.Namespaces.EnsureNamespace",
         "Cratis.Chronicle.Namespaces.AbortNamespaceRemoval",
+        "Cratis.Chronicle.Namespaces.ReconcileNamespaceRemoval",
         "Cratis.Chronicle.Namespaces.RemoveNamespace",
         "Cratis.Chronicle.Namespaces.ResumeNamespaceRemoval",
         "Cratis.Chronicle.Observation.RemoveObserver",

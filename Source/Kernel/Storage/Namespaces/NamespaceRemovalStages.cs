@@ -45,4 +45,9 @@ public static class NamespaceRemovalStages
         NamespaceRemovalStage.SettleReactions or
         NamespaceRemovalStage.Deactivate or
         NamespaceRemovalStage.VerifyDropped;
+
+    /// <summary>Gets whether the outcome of the checkpoint can be verified from storage without reissuing it.</summary>
+    /// <param name="stage">The checkpoint.</param>
+    /// <returns>True for Drop or DeleteListing.</returns>
+    public static bool IsReconcilable(NamespaceRemovalStage stage) => stage is NamespaceRemovalStage.Drop or NamespaceRemovalStage.DeleteListing;
 }

@@ -24,6 +24,16 @@ public interface INamespaceIncarnationEffects
     /// <returns>The acknowledged outcome of the checkpoint.</returns>
     Task<NamespaceRemovalStageOutcome> Remove(NamespaceLifecycle state);
 
+    /// <summary>Checks storage for a terminal outcome without issuing the outstanding effect.</summary>
+    /// <param name="state">The persisted removal intent.</param>
+    /// <returns>Whether storage verifies the outcome of the effect.</returns>
+    Task<bool> OutcomeReached(NamespaceLifecycle state);
+
+    /// <summary>Releases cached state and requests grain release for the reconciled listing.</summary>
+    /// <param name="state">The acknowledged tombstone.</param>
+    /// <returns>The release request, not the grains' deactivation acknowledgements.</returns>
+    Task ReleaseReconciledListing(NamespaceLifecycle state);
+
     /// <summary>Gets the position up to which the reactions to namespace notifications must have run before the drop.</summary>
     /// <returns>The system event sequence's tail, or null when it holds no event.</returns>
     Task<EventSequenceNumber?> GetReactionsSettleThrough();

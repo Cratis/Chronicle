@@ -44,6 +44,9 @@ public sealed class NamespaceStorage : INamespaceStorage, IDisposable
     }
 
     /// <inheritdoc/>
+    public Task<bool> IsListed(EventStoreNamespaceName name) => Task.FromResult(_namespaces.ContainsKey(name));
+
+    /// <inheritdoc/>
     public Task<IEnumerable<NamespaceState>> GetAll() =>
         Task.FromResult<IEnumerable<NamespaceState>>([.. _namespaces.Values]);
 

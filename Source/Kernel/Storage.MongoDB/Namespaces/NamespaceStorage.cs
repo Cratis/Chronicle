@@ -57,6 +57,11 @@ public class NamespaceStorage(
     }
 
     /// <inheritdoc/>
+    public Task<bool> IsListed(EventStoreNamespaceName name) => GetCollection()
+        .Find(Builders<MongoDBNamespace>.Filter.Eq(_ => _.Name, name.Value), new FindOptions { Collation = Collation.Simple })
+        .AnyAsync();
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<NamespaceState>> GetAll()
     {
         using var result = await GetCollection().FindAsync(_ => true);
