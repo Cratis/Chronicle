@@ -84,5 +84,5 @@ public class and_the_observer_does_not_resubscribe : given.a_projection_with_an_
         StoredRequest.Reasons.Single().ShouldBeOfExactType<ProjectionDefinitionChangedReplayCandidateReason>();
     }
 
-    [Fact] async Task should_not_replay_automatically() => await _observer.DidNotReceive().Replay();
+    [Fact] void should_not_replay_automatically() => _startedReplays.ShouldBeEmpty();
 }

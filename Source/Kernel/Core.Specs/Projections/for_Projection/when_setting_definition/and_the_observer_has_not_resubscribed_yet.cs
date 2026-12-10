@@ -15,7 +15,7 @@ public class and_the_observer_has_not_resubscribed_yet : given.a_projection_addi
     {
         await _grain.SetDefinition(_candidate);
         await _silo.TimerRegistry.FireAllAsync();
-        _replayedBeforeResubscribing = _observer.ReceivedCalls().Any(_ => _.GetMethodInfo().Name == nameof(Observation.IObserver.Replay));
+        _replayedBeforeResubscribing = _startedReplays.Count > 0;
         _timersWhileWaiting = _silo.TimerRegistry.NumberOfActiveTimers;
 
         SetObserverEventTypes([_existingEventType, _addedEventType]);
@@ -27,5 +27,5 @@ public class and_the_observer_has_not_resubscribed_yet : given.a_projection_addi
 
     [Fact] void should_not_replay_before_the_observer_resubscribed() => _replayedBeforeResubscribing.ShouldBeFalse();
     [Fact] void should_keep_waiting_for_the_subscription() => _timersWhileWaiting.ShouldEqual(1);
-    [Fact] async Task should_replay_once_the_observer_has_the_new_event_types() => await _observer.Received(1).Replay();
+    [Fact] void should_replay_once_the_observer_has_the_new_event_types() => _startedReplays.Count.ShouldEqual(1);
 }
