@@ -42,7 +42,7 @@ public class NamespaceRemover(
     static readonly TimeSpan _maximumGrainRelease = TimeSpan.FromSeconds(30);
     static readonly TimeSpan _minimumGrainRelease = TimeSpan.FromSeconds(1);
 
-    /// <summary>The most a best-effort release may take once a silo is known not to answer, or when no caller deadline exists.</summary>
+    /// <summary>The most a best-effort release may take once a silo is known not to answer, or for the sweep of a store without namespace lifecycles.</summary>
     static readonly TimeSpan _bestEffortRelease = TimeSpan.FromSeconds(2);
 
     /// <summary>One attempt's 30-second window, plus the owner's 5-second wake period that ends an expired attempt, with margin.</summary>
