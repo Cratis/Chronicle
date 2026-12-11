@@ -31,6 +31,10 @@ public class a_running_reactor_replay : a_replay_observer_job
 
     protected virtual ulong? OwnershipEpoch => null;
 
+    protected virtual ulong? ClaimEpochAfterFirstRead => null;
+
+    protected virtual bool StartIsExpectedToSucceed => true;
+
     protected virtual ulong? ClaimEpochAtStart => OwnershipEpoch;
 
     protected static ObserverState StateWithReplayClaim(ulong epoch) =>
@@ -98,12 +102,19 @@ public class a_running_reactor_replay : a_replay_observer_job
 
         if (ClaimEpochAtStart is ulong epoch)
         {
-            _observer.GetState().Returns(StateWithReplayClaim(epoch));
+            if (ClaimEpochAfterFirstRead is ulong later)
+            {
+                _observer.GetState().Returns(StateWithReplayClaim(epoch), StateWithReplayClaim(later));
+            }
+            else
+            {
+                _observer.GetState().Returns(StateWithReplayClaim(epoch));
+            }
         }
 
         _job.PrepareSynchronouslyForTesting = true;
         var started = await _job.Start(_request with { ObserverType = ObserverType.Reactor, EventTypes = [new("d9a13e10-21a4-4cfc-896e-fda8dfeb79bb", EventTypeGeneration.First)], OwnershipEpoch = OwnershipEpoch });
-        started.IsSuccess.ShouldBeTrue();
+        started.IsSuccess.ShouldEqual(StartIsExpectedToSucceed);
     }
 
     IHandleEventsForPartition StepFor(Guid id)

@@ -10,7 +10,6 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Storage;
-using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -191,18 +190,10 @@ public partial class ReplayObserver(
     /// <inheritdoc/>
     protected override async Task OnBeforeStartingJobSteps()
     {
+        await EnsureNotReplaced();
         await EnsureReplaySupported();
-        var observerState = await ObserverStateForFence();
-        if (IsReplacedIn(observerState))
-        {
-            logger.ReplacedReplaySkipsStart(JobId, Request.ObserverKey.ObserverId);
-        }
-        else
-        {
-            await DeleteAllOtherJobsForObserver(observerState);
-            await replayStateServiceClient.BeginReplayFor(State.ObserverDetails);
-        }
-
+        await DeleteAllOtherJobsForObserver();
+        await replayStateServiceClient.BeginReplayFor(State.ObserverDetails);
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 
@@ -311,7 +302,6 @@ public partial class ReplayObserver(
     /// <inheritdoc/>
     protected override Task OnStopped()
     {
-        DisposeReplacementCheck();
         _gauge.Release();
         return base.OnStopped();
     }
@@ -343,6 +333,12 @@ public partial class ReplayObserver(
     /// <inheritdoc/>
     protected override async Task OnAllStepsCompleted()
     {
+        if (_replaced)
+        {
+            // A replaced job rebuilt nothing the replacement does not own: finalizing, abandoning or reporting would act on its replay.
+            return;
+        }
+
         JobFailures.Completed(ServiceProvider, "replay", State.Progress);
         _gauge.Release();
         await EnsureReplaySupported();
@@ -473,7 +469,7 @@ public partial class ReplayObserver(
         }
     }
 
-    async Task DeleteAllOtherJobsForObserver(ObserverState? observerState)
+    async Task DeleteAllOtherJobsForObserver()
     {
         var observerDetails = State.ObserverDetails;
         var (eventStore, namespaceName) = (observerDetails.Key.EventStore, observerDetails.Key.Namespace);
@@ -481,18 +477,22 @@ public partial class ReplayObserver(
         var jobs = await jobsManager.GetAllJobs();
         jobs = jobs.Where(job => job.Request is IObserverJobRequest observerJobRequest && observerJobRequest.ObserverKey == observerDetails.Key).ToImmutableList();
 
-        // A replay job stamped with another epoch than the claim this job holds was replaced. One without an epoch, or a
-        // claim that cannot be read, falls back to creation order.
-        var deleteAllOtherJobsForObserver = jobs
-            .Where(job => job.Id != State.Id && !IsKeptBeside(job, observerState))
+        // Another replay job is deleted only when its epoch is strictly older than this job's. A job without an epoch on
+        // either side falls back to creation order.
+        var deletable = jobs.Where(job => job.Id != State.Id && !IsKeptBeside(job)).ToList();
+
+        // Ownership may have moved to a newer replay while the jobs were listed. Then nothing here is this job's to delete.
+        await EnsureNotReplaced();
+        var deleteAllOtherJobsForObserver = deletable
             .Select(job => jobsManager.Delete(job.Id));
         await Task.WhenAll(deleteAllOtherJobsForObserver);
     }
 
-    bool IsKeptBeside(JobState job, ObserverState? observerState) =>
+    bool IsKeptBeside(JobState job) =>
         job.Request is ReplayObserverRequest other &&
-        !(CanJudgeReplacementIn(observerState) && other.OwnershipEpoch is not null) &&
-        job.Created > State.Created;
+        (Request.OwnershipEpoch is ulong own && other.OwnershipEpoch is ulong otherEpoch
+            ? otherEpoch >= own
+            : job.Created > State.Created);
 
     async Task EnsureReplaySupported(ReplayObserverRequest? request = null)
     {
