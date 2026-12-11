@@ -382,9 +382,7 @@ public partial class HandleEventsForObserver(
             var maxEventsPerCall = await configurationProvider.GetMaxEventsPerSubscriberCallForObserver(currentState.ObserverKey, _subscription.SubscriberType);
             var storageEvents = Storage.EventSequences.BoundedEventCursor.Over(
                 await eventSequenceStorage.GetRange(
-                    currentState.LastSuccessfullyHandledEventSequenceNumber == EventSequenceNumber.Unavailable
-                        ? currentState.StartEventSequenceNumber
-                        : currentState.LastSuccessfullyHandledEventSequenceNumber.Next(),
+                    GetReadStartAndLogRange(currentState),
                     currentState.EndEventSequenceNumber,
                     eventTypes: eventTypesToRead,
                     cancellationToken: cancellationToken),
@@ -415,6 +413,7 @@ public partial class HandleEventsForObserver(
                 var eventsRead = SetObservationStateIfSpecified(currentState.EventObservationState, events)
                     .OrderBy(_ => _.Context.SequenceNumber)
                     .ToArray();
+                LogCatchUpReadBatch(currentState, eventsRead);
                 var eventsToHandle = FilterRedactedEventsForUnsubscribedTypes(eventsRead, nonRedactionEventTypeIds);
                 eventsToHandle = _subscription.Filters.Apply(eventsToHandle);
 
@@ -740,7 +739,8 @@ public partial class HandleEventsForObserver(
                 throw LostWindow(capture, windows);
             }
             var handled = capture.Handled;
-            if (handled.IsActualValue && handled != State.LastSuccessfullyHandledEventSequenceNumber)
+            var previousCheckpoint = State.LastSuccessfullyHandledEventSequenceNumber;
+            if (handled.IsActualValue && handled != previousCheckpoint)
             {
                 // Base timer, status and cancellation writes now see only confirmed durable progress.
                 State.LastSuccessfullyHandledEventSequenceNumber = handled;
@@ -750,6 +750,8 @@ public partial class HandleEventsForObserver(
                     logger.FailedToPersistSuccessfullyHandledEvent(error, handled);
                     writeStateResult.RethrowError();
                 }
+
+                LogCatchUpCheckpoint(State, previousCheckpoint, handled);
             }
 
             // Progress reported while the flush was in flight is not covered by it and stays pending.
@@ -910,6 +912,7 @@ public partial class HandleEventsForObserver(
         switch (eventObserverResult.State)
         {
             case ObserverSubscriberState.Ok:
+                LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
                 RecordSuccessfulObservation(currentState.ObserverKey);
                 if (!await RecordAndReportSubscriberEvents(partition, handledEvents, eventObserverResult.LastSuccessfulObservation, page, cancellationToken))
                 {
@@ -932,6 +935,7 @@ public partial class HandleEventsForObserver(
                     cancellationToken,
                     page);
             case ObserverSubscriberState.Disconnected:
+                LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
                 var lastEventSequenceNumberAttempted = handledEvents[0].Context.SequenceNumber;
                 logger.EventHandlerDisconnected(partition, lastSuccessfullyHandledEventSequenceNumber);
                 if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
@@ -948,6 +952,7 @@ public partial class HandleEventsForObserver(
                         string.Empty)),
                     lastSuccessfullyHandledEventSequenceNumber);
             default:
+                LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
                 return (null, lastSuccessfullyHandledEventSequenceNumber);
         }
     }
@@ -1006,6 +1011,7 @@ public partial class HandleEventsForObserver(
         CancellationToken cancellationToken,
         bool page = false)
     {
+        LogCatchUpPartitionResult(currentState, handledEvents, eventObserverResult);
         var lastEventSequenceNumberAttempted = EventSequenceNumber.Unavailable;
         if (eventObserverResult.HandledAnyEvents)
         {

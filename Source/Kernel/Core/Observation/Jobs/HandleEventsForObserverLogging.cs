@@ -4,6 +4,7 @@
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.Jobs;
@@ -16,6 +17,18 @@ internal static partial class HandleEventsForObserverLogging
 {
     [LoggerMessage(LogLevel.Warning, "Failing job {JobId} step {JobStepId}: the prepared job step state was missing its observer key")]
     internal static partial void MissingObserverKey(this ILogger<HandleEventsForObserver> logger, JobId jobId, JobStepId jobStepId);
+
+    [LoggerMessage(LogLevel.Information, "Catch-up sweep for {ObserverKey}, job {JobId} step {JobStepId} activation {ActivationId}, reading range {From}-{To}")]
+    internal static partial void CatchUpReadingRange(this ILogger<HandleEventsForObserver> logger, ObserverKey observerKey, JobId jobId, JobStepId jobStepId, ActivationId? activationId, EventSequenceNumber from, EventSequenceNumber to);
+
+    [LoggerMessage(LogLevel.Information, "Catch-up sweep for {ObserverKey}, job {JobId} step {JobStepId} activation {ActivationId}, read sequences {Sequences}")]
+    internal static partial void CatchUpReadBatch(this ILogger<HandleEventsForObserver> logger, ObserverKey observerKey, JobId jobId, JobStepId jobStepId, ActivationId? activationId, string sequences);
+
+    [LoggerMessage(LogLevel.Information, "Catch-up sweep for {ObserverKey}, job {JobId} step {JobStepId} activation {ActivationId}, partition batch {Sequences} returned {State} with last acknowledged sequence {LastAcknowledged}")]
+    internal static partial void CatchUpPartitionAcknowledged(this ILogger<HandleEventsForObserver> logger, ObserverKey observerKey, JobId jobId, JobStepId jobStepId, ActivationId? activationId, string sequences, ObserverSubscriberState state, EventSequenceNumber lastAcknowledged);
+
+    [LoggerMessage(LogLevel.Information, "Catch-up sweep for {ObserverKey}, job {JobId} step {JobStepId} activation {ActivationId}, saved checkpoint {Previous} -> {Current}")]
+    internal static partial void CatchUpCheckpointSaved(this ILogger<HandleEventsForObserver> logger, ObserverKey observerKey, JobId jobId, JobStepId jobStepId, ActivationId? activationId, EventSequenceNumber previous, EventSequenceNumber current);
 
     [LoggerMessage(LogLevel.Debug, "Delivering a page of {EventCount} events across {PartitionCount} partitions")]
     internal static partial void DeliveringPage(this ILogger<HandleEventsForObserver> logger, int eventCount, int partitionCount);

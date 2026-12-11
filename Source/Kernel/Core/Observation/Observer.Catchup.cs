@@ -5,6 +5,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.States;
@@ -272,6 +273,7 @@ public partial class Observer
         // preparation and routing all belong to the newer job, which reports back on its own.
         if (!await ShadowHandOverCaughtUpObserverWide(jobId)) return null;
 
+        var previousCursor = State.NextEventSequenceNumber;
         var madeProgress = CatchUpMadeProgress(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         HandleNewLastHandledEvent(lastHandledEventSequenceNumber);
         State.CatchingUpPartitions.ExceptWith(releasable);
@@ -280,7 +282,20 @@ public partial class Observer
             State = State with { NextEventSequenceNumber = lastScannedEventSequenceNumber.Next() };
         }
 
+        LogCatchUpConclusion(jobId, previousCursor, lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         return madeProgress;
+    }
+
+    void LogCatchUpConclusion(JobId jobId, EventSequenceNumber previousCursor, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned)
+    {
+        try
+        {
+            logger.CatchUpCursorApplied(_observerKey, GrainContext?.ActivationId, jobId, previousCursor, State.NextEventSequenceNumber, lastHandled, lastScanned);
+        }
+        catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+        {
+            // Diagnostics must not interrupt handover.
+        }
     }
 
     async Task ContinueAfterCatchUpLap(bool settleInObserving)
