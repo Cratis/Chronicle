@@ -17,7 +17,7 @@ public interface IGrpcCaptureSourceReader
     /// </summary>
     /// <param name="eventStore">The <see cref="EventStoreName"/> the capture belongs to.</param>
     /// <param name="externalService">The gRPC <see cref="ExternalServiceDefinition"/> to call.</param>
-    /// <param name="route">The capture's route, naming the service and method as <c>package.Service/Method</c>.</param>
+    /// <param name="route">The capture's route, naming the service and method as 'package.Service/Method'.</param>
     /// <returns>The items the call answered with.</returns>
     Task<IEnumerable<JsonObject>> Read(EventStoreName eventStore, ExternalServiceDefinition externalService, string? route);
 }

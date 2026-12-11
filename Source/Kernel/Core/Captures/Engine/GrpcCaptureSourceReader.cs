@@ -87,7 +87,7 @@ public class GrpcCaptureSourceReader(IExternalServiceHttpClientFactory httpClien
         return responses;
     }
 
-    static IEnumerable<JsonObject> ItemsOf(MessageDescriptor descriptor, JsonObject response)
+    static JsonObject[] ItemsOf(MessageDescriptor descriptor, JsonObject response)
     {
         var fields = descriptor.Fields.InDeclarationOrder();
         if (fields.Count == 1 && fields[0].IsRepeated && !fields[0].IsMap && fields[0].FieldType == FieldType.Message)

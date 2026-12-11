@@ -20,7 +20,7 @@ public interface IExternalServiceBuilder
     /// enabled, as the capture reads the method's types from it. Authorization and headers apply as for an HTTP endpoint,
     /// the headers being sent as call metadata.
     /// </summary>
-    /// <param name="url">The base URL of the gRPC server, e.g. <c>https://spectrum.example.com</c>.</param>
+    /// <param name="url">The base URL of the gRPC server, e.g. 'https://spectrum.example.com'.</param>
     /// <returns>The builder continuation.</returns>
     IExternalServiceBuilder Grpc(string url);
 
