@@ -96,6 +96,7 @@ A rehearsal reads production's read models as they are now. A branch reads its o
 - Before the origin changes an instance after a branch's fork point, the version the branch sees is copied into the branch, unless the branch already has its own. Each branch gets at most one copy of an instance, and only of instances the origin changes.
 - An instance the origin creates after the fork point does not appear in the branch, and one the origin removes after the fork point stays in the branch.
 - A branch of a rehearsal sees production through the rehearsal as production was when the branch was started, and the rehearsal as it was at the fork point.
+- This holds for read models built from the event log. A read model built from another event sequence, such as an inbox, which stays in production, is read as the origin has it now.
 
 ## Event context
 
