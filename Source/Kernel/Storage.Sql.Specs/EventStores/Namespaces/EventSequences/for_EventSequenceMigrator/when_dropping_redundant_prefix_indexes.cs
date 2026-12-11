@@ -47,6 +47,63 @@ public class when_dropping_redundant_prefix_indexes : given.a_named_tag_migrator
         (await IndexExists(Legacy)).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("(\"EventSequenceId\" COLLATE NOCASE, \"SequenceNumber\")")]
+    [InlineData("(\"EventSequenceId\", \"SequenceNumber\" DESC)")]
+    [InlineData("(\"EventSequenceId\" COLLATE NOCASE DESC, \"SequenceNumber\")")]
+    public async Task should_keep_a_same_name_index_with_another_collation_or_direction(string definition)
+    {
+        await using var context = CreateContext();
+        await context.EnsureTableExists();
+        await Execute($"CREATE INDEX \"{Legacy}\" ON \"{Tags}\" {definition}");
+
+        (await Drop(context)).ShouldBeEmpty();
+        (await IndexExists(Legacy)).ShouldBeTrue();
+    }
+
+    [Fact]
+    async Task should_not_touch_a_temp_index_of_the_same_name()
+    {
+        await using var context = CreateContext();
+        await context.EnsureTableExists();
+        await Execute($"CREATE INDEX \"{Legacy}\" ON \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\" DESC)");
+        await Execute($"CREATE TEMP TABLE \"{Tags}\" (\"EventSequenceId\" TEXT, \"SequenceNumber\" INTEGER, \"Position\" INTEGER, PRIMARY KEY (\"EventSequenceId\", \"SequenceNumber\", \"Position\"))");
+        await Execute($"CREATE INDEX temp.\"{Legacy}\" ON \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\")");
+
+        (await Drop(context)).ShouldBeEmpty();
+
+        (await IndexExists(Legacy)).ShouldBeTrue();
+        (await IndexExists(Legacy, "temp")).ShouldBeTrue();
+    }
+
+    [Fact]
+    async Task should_leave_the_index_pending_at_runtime_when_the_table_has_rows_and_still_append()
+    {
+        await using var context = CreateContext();
+        await context.EnsureTableExists();
+        await Execute($"CREATE INDEX \"{Legacy}\" ON \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\")");
+        await Execute($"INSERT INTO \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\", \"Position\", \"Name\", \"Value\", \"NameHash\", \"ValueHash\", \"CratisNamedTagsVersion\") VALUES ('a', 1, 0, x'00', x'00', x'00', x'00', 1)");
+
+        (await Drop(context, offline: false)).Single().ShouldEqual(Legacy);
+        await Execute($"INSERT INTO \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\", \"Position\", \"Name\", \"Value\", \"NameHash\", \"ValueHash\", \"CratisNamedTagsVersion\") VALUES ('a', 2, 0, x'00', x'00', x'00', x'00', 1)");
+
+        (await IndexExists(Legacy)).ShouldBeTrue();
+        (await Drop(context)).ShouldBeEmpty();
+        (await IndexExists(Legacy)).ShouldBeFalse();
+    }
+
+    [Fact]
+    async Task should_drop_the_index_at_runtime_when_the_table_is_empty()
+    {
+        await using var context = CreateContext();
+        await context.EnsureTableExists();
+        await Execute($"CREATE INDEX \"{Legacy}\" ON \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\")");
+
+        (await Drop(context, offline: false)).ShouldBeEmpty();
+
+        (await IndexExists(Legacy)).ShouldBeFalse();
+    }
+
     [Fact]
     async Task should_drop_it_in_the_background_without_waiting_for_the_caller()
     {
@@ -87,13 +144,15 @@ public class when_dropping_redundant_prefix_indexes : given.a_named_tag_migrator
         }
     }
 
-    static Task<IReadOnlyList<string>> Drop(EventSequenceDbContext context) =>
-        EventSequenceMigrator.DropRedundantPrefixIndexes(context, eventSource: true, tags: true, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
+    static Task<IReadOnlyList<string>> Drop(EventSequenceDbContext context, bool offline = true) =>
+        EventSequenceMigrator.DropRedundantPrefixIndexes(context, eventSource: true, tags: true, offline, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
 
-    async Task<bool> IndexExists(string name)
+    async Task<bool> IndexExists(string name, string schema = "main")
     {
         await using var command = _connection.CreateCommand();
-        command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = @name";
+#pragma warning disable CA2100 // The schema is a fixed test literal.
+        command.CommandText = $"SELECT COUNT(*) FROM {schema}.sqlite_master WHERE type = 'index' AND name = @name";
+#pragma warning restore CA2100
         var parameter = command.CreateParameter();
         parameter.ParameterName = "@name";
         parameter.Value = name;

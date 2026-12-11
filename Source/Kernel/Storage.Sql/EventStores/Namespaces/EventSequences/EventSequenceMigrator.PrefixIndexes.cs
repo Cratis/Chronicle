@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Data;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -33,10 +34,12 @@ public partial class EventSequenceMigrator
     /// <param name="context">The already migrated sequence context.</param>
     /// <param name="eventSource">Whether to consider the sequence table's event source index.</param>
     /// <param name="tags">Whether to consider the named-tags event index.</param>
+    /// <param name="offline">Whether the caller is the operator-run migration, which waits without a bound; at runtime a
+    /// SQLite table with rows is left pending and PostgreSQL waits are bounded.</param>
     /// <param name="logger">The optional-index logger.</param>
     /// <param name="cancellationToken">Cancellation of provisioning or application shutdown.</param>
     /// <returns>The names of the legacy indexes that could not be dropped; failures are logged, never thrown.</returns>
-    internal static async Task<IReadOnlyList<string>> DropRedundantPrefixIndexes(EventSequenceDbContext context, bool eventSource, bool tags, ILogger<EventSequenceMigrator> logger, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyList<string>> DropRedundantPrefixIndexes(EventSequenceDbContext context, bool eventSource, bool tags, bool offline, ILogger<EventSequenceMigrator> logger, CancellationToken cancellationToken)
     {
         var candidates = new List<PrefixIndex>();
         if (eventSource && context.Database.IsNpgsql())
@@ -65,8 +68,8 @@ public partial class EventSequenceMigrator
                     try
                     {
                         var dropped = context.Database.IsNpgsql()
-                            ? await DropPostgreSqlPrefixIndex(context, candidate, cancellationToken)
-                            : await DropSqlitePrefixIndex(context, candidate, cancellationToken);
+                            ? await DropPostgreSqlPrefixIndex(context, candidate, offline, cancellationToken)
+                            : await DropSqlitePrefixIndex(context, candidate, offline, logger, cancellationToken);
                         if (!dropped)
                         {
                             pending.Add(candidate.Index);
@@ -94,7 +97,7 @@ public partial class EventSequenceMigrator
     }
 
 #pragma warning disable CA2100 // Catalog values are parameters; DDL identifiers are delimited by the provider.
-    static async Task<bool> DropPostgreSqlPrefixIndex(EventSequenceDbContext context, PrefixIndex candidate, CancellationToken cancellationToken)
+    static async Task<bool> DropPostgreSqlPrefixIndex(EventSequenceDbContext context, PrefixIndex candidate, bool offline, CancellationToken cancellationToken)
     {
         var sql = context.GetService<ISqlGenerationHelper>();
         await using var command = context.Database.GetDbConnection().CreateCommand();
@@ -105,56 +108,78 @@ public partial class EventSequenceMigrator
             throw new InvalidOperationException("No current schema is available for the redundant index.");
         }
 
-        var found = await ReadPostgreSqlIndexKeys(command, candidate.Table, candidate.Index, primaryKey: false, cancellationToken);
+        var found = await ReadPostgreSqlIndex(command, candidate.Table, candidate.Index, cancellationToken);
         if (found is null)
         {
             return true;
         }
 
-        // A same-name index with another definition, or without its covering index, belongs to the operator.
-        if (!found.Value.Keys.SequenceEqual(candidate.Keys, StringComparer.Ordinal))
+        // A same-name index with another definition belongs to the operator. An invalid one with the right definition is
+        // the leftover of an interrupted drop; it is obsolete too, and stays pending until it is gone.
+        if (found.Unique || found.Primary || found.Constrained || !string.Equals(found.Method, "btree", StringComparison.Ordinal) || found.Partial || found.Expression ||
+            found.KeyCount != found.ColumnCount || !found.Columns.Select(column => column.Name).SequenceEqual(candidate.Keys, StringComparer.Ordinal) ||
+            found.Columns.Any(column => column.Options != "0"))
         {
             return true;
         }
 
         var covering = candidate.CoveringIndex is null
-            ? await ReadPostgreSqlIndexKeys(command, candidate.Table, null, primaryKey: true, cancellationToken)
-            : await ReadPostgreSqlIndexKeys(command, candidate.Table, candidate.CoveringIndex, primaryKey: false, cancellationToken);
-        if (covering?.Keys.Take(candidate.Keys.Length).SequenceEqual(candidate.Keys, StringComparer.Ordinal) != true)
+            ? await ReadPostgreSqlIndex(command, candidate.Table, null, cancellationToken)
+            : await ReadPostgreSqlIndex(command, candidate.Table, candidate.CoveringIndex, cancellationToken);
+        if (!IsCovering(covering, found))
         {
             return true;
         }
 
-        // CONCURRENTLY cannot run in a transaction, and never blocks the appends that use the table.
-        command.Parameters.Clear();
-        command.CommandText = $"DROP INDEX CONCURRENTLY IF EXISTS {sql.DelimitIdentifier(found.Value.Name, schema)}";
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        // The wait for old transactions is bounded at runtime, on its own session; the operator-run migration waits.
+        if (!offline)
+        {
+            command.Parameters.Clear();
+            command.CommandText = "SET lock_timeout = '10s'; SET statement_timeout = '120s'";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        try
+        {
+            // CONCURRENTLY cannot run in a transaction, and never blocks the appends that use the table.
+            command.Parameters.Clear();
+            command.CommandText = $"DROP INDEX CONCURRENTLY IF EXISTS {sql.DelimitIdentifier(found.Name, schema)}";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            if (!offline)
+            {
+                command.CommandText = "RESET lock_timeout; RESET statement_timeout";
+                await command.ExecuteNonQueryAsync(CancellationToken.None);
+            }
+        }
+
         return true;
     }
 
-    static async Task<(string Name, string[] Keys)?> ReadPostgreSqlIndexKeys(DbCommand command, string table, string? index, bool primaryKey, CancellationToken cancellationToken)
+    static bool IsCovering(PostgreSqlIndex? covering, PostgreSqlIndex candidate) =>
+        covering is { Valid: true, Ready: true, Live: true, Partial: false, Expression: false } &&
+        string.Equals(covering.Method, "btree", StringComparison.Ordinal) &&
+        covering.KeyCount > candidate.KeyCount &&
+        covering.Columns.Take(candidate.KeyCount).SequenceEqual(candidate.Columns);
+
+    static async Task<PostgreSqlIndex?> ReadPostgreSqlIndex(DbCommand command, string table, string? index, CancellationToken cancellationToken)
     {
-        // Only a plain, valid btree on plain ascending columns counts; the name only establishes ownership.
+        // Structured catalog metadata: key order, collation, operator class and direction/null ordering per key column.
         command.Parameters.Clear();
-        command.CommandText = "SELECT ix.relname, string_agg(a.attname, ',' ORDER BY k.ord) FROM pg_index i" +
-            " JOIN pg_class ix ON ix.oid = i.indexrelid" +
-            " JOIN pg_class t ON t.oid = i.indrelid" +
-            " JOIN pg_namespace n ON n.oid = t.relnamespace" +
-            " JOIN pg_am am ON am.oid = ix.relam AND am.amname = 'btree'" +
-            " CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)" +
-            " JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum" +
+        command.CommandText = "SELECT ix.relname, i.indisvalid, i.indisready, i.indislive, i.indisunique, i.indisprimary, am.amname," +
+            " i.indpred IS NOT NULL, i.indexprs IS NOT NULL, i.indnkeyatts, i.indnatts," +
+            " EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)," +
+            " (SELECT string_agg(a.attname || ':' || i.indcollation[k.ord - 1]::text || ':' || i.indclass[k.ord - 1]::text || ':' || i.indoption[k.ord - 1]::text, '|' ORDER BY k.ord)" +
+            "  FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord) JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum WHERE k.ord <= i.indnkeyatts)" +
+            " FROM pg_index i JOIN pg_class ix ON ix.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace JOIN pg_am am ON am.oid = ix.relam" +
             " WHERE n.nspname = current_schema() AND t.relname = CAST(@table AS name) AND t.relkind = 'r'" +
-            " AND i.indisvalid AND i.indisready AND i.indislive AND i.indpred IS NULL AND i.indexprs IS NULL" +
-            " AND i.indnkeyatts = i.indnatts AND 0 = ALL (i.indoption::int2[])" +
-            (primaryKey
-                ? " AND i.indisprimary"
-                : " AND ix.relname = CAST(@index AS name) AND NOT i.indisprimary AND NOT i.indisunique AND NOT i.indisexclusion" +
-                  " AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)") +
-            " GROUP BY ix.relname";
+            (index is null ? " AND i.indisprimary" : " AND ix.relname = CAST(@index AS name)");
         command.AddName("table", table);
-        if (!primaryKey)
+        if (index is not null)
         {
-            command.AddName("index", index!);
+            command.AddName("index", index);
         }
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -163,39 +188,105 @@ public partial class EventSequenceMigrator
             return null;
         }
 
-        return (reader.GetString(0), reader.GetString(1).Split(','));
+        var columns = await reader.IsDBNullAsync(12, cancellationToken)
+            ? []
+            : reader.GetString(12).Split('|').Select(key => key.Split(':')).Select(parts => new PostgreSqlColumn(parts[0], parts[1], parts[2], parts[3])).ToArray();
+        return new PostgreSqlIndex(
+            reader.GetString(0),
+            reader.GetBoolean(1),
+            reader.GetBoolean(2),
+            reader.GetBoolean(3),
+            reader.GetBoolean(4),
+            reader.GetBoolean(5),
+            reader.GetString(6),
+            reader.GetBoolean(7),
+            reader.GetBoolean(8),
+            reader.GetInt16(9),
+            reader.GetInt16(10),
+            reader.GetBoolean(11),
+            columns);
     }
 
-    static async Task<bool> DropSqlitePrefixIndex(EventSequenceDbContext context, PrefixIndex candidate, CancellationToken cancellationToken)
+    static async Task<bool> DropSqlitePrefixIndex(EventSequenceDbContext context, PrefixIndex candidate, bool offline, ILogger<EventSequenceMigrator> logger, CancellationToken cancellationToken)
     {
         var sql = context.GetService<ISqlGenerationHelper>();
-        await using var command = context.Database.GetDbConnection().CreateCommand();
+        var connection = context.Database.GetDbConnection();
 
-        // Plain (non-unique, non-partial) index created by CREATE INDEX, on exactly the two plain columns.
-        command.CommandText = "SELECT (SELECT group_concat(COALESCE(name, '<expression>'), ',') FROM (SELECT name FROM pragma_index_info(@index) ORDER BY seqno))" +
-            " FROM pragma_index_list(@table) WHERE name = @index AND \"unique\" = 0 AND partial = 0 AND origin = 'c'";
-        command.AddName("table", candidate.Table);
+        // Check and drop under one writer lock, always in the main schema: a same-name TEMP index is not the one to drop.
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandTimeout = 0;
+
+        command.CommandText = "SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'index' AND name = @index AND tbl_name = @table";
         command.AddName("index", candidate.Index);
-        if (await command.ExecuteScalarAsync(cancellationToken) is not string keys || keys != string.Join(',', candidate.Keys))
-        {
-            return true;
-        }
-
-        command.Parameters.Clear();
-        command.CommandText = "SELECT group_concat(name, ',') FROM (SELECT name FROM pragma_table_info(@table) WHERE pk > 0 ORDER BY pk)";
         command.AddName("table", candidate.Table);
-        var prefix = string.Join(',', candidate.Keys);
-        if (await command.ExecuteScalarAsync(cancellationToken) is not string primaryKey || !(primaryKey + ",").StartsWith(prefix + ",", StringComparison.Ordinal))
+        if (Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) == 0)
         {
             return true;
         }
 
-        command.Parameters.Clear();
-        command.CommandText = $"DROP INDEX IF EXISTS {sql.DelimitIdentifier(candidate.Index)}";
+        // A plain index created by CREATE INDEX: not unique, not partial.
+        command.CommandText = "SELECT COUNT(*) FROM pragma_index_list(@table, 'main') WHERE name = @index AND \"unique\" = 0 AND partial = 0 AND origin = 'c'";
+        if (Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) == 0)
+        {
+            return true;
+        }
+
+        var keys = await ReadSqliteKeys(command, candidate.Index, cancellationToken);
+        if (!keys.Select(key => key.Name).SequenceEqual(candidate.Keys, StringComparer.Ordinal) || keys.Any(key => key.Descending))
+        {
+            return true;
+        }
+
+        command.CommandText = "SELECT name FROM pragma_index_list(@table, 'main') WHERE origin = 'pk' AND partial = 0 AND \"unique\" = 1";
+        if (await command.ExecuteScalarAsync(cancellationToken) is not string primaryKey)
+        {
+            return true;
+        }
+
+        var cover = await ReadSqliteKeys(command, primaryKey, cancellationToken);
+        if (cover.Length <= keys.Length || !cover.Take(keys.Length).SequenceEqual(keys))
+        {
+            return true;
+        }
+
+        // Releasing the pages of a large index holds the single writer lock beyond the busy timeout; only the operator-run migration may.
+        command.CommandText = $"SELECT EXISTS (SELECT 1 FROM main.{sql.DelimitIdentifier(candidate.Table)})";
+        if (!offline && Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken)))
+        {
+            logger.RedundantIndexDeferred(candidate.Table, candidate.Index);
+            return false;
+        }
+
+        command.CommandText = $"DROP INDEX main.{sql.DelimitIdentifier(candidate.Index)}";
         await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    static async Task<SqliteKey[]> ReadSqliteKeys(DbCommand command, string index, CancellationToken cancellationToken)
+    {
+        command.Parameters["@index"].Value = index;
+        command.CommandText = "SELECT COALESCE(name, '<expression>'), \"desc\", coll FROM pragma_index_xinfo(@index, 'main') WHERE key = 1 ORDER BY seqno";
+        var keys = new List<SqliteKey>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                keys.Add(new(reader.GetString(0), reader.GetInt32(1) != 0, reader.GetString(2)));
+            }
+        }
+
+        return [.. keys];
     }
 #pragma warning restore CA2100
 
     sealed record PrefixIndex(string Table, string Index, string[] Keys, string? CoveringIndex);
+
+    sealed record SqliteKey(string Name, bool Descending, string Collation);
+
+    sealed record PostgreSqlColumn(string Name, string Collation, string OperatorClass, string Options);
+
+    sealed record PostgreSqlIndex(string Name, bool Valid, bool Ready, bool Live, bool Unique, bool Primary, string Method, bool Partial, bool Expression, int KeyCount, int ColumnCount, bool Constrained, PostgreSqlColumn[] Columns);
 }

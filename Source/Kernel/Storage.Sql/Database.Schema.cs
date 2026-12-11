@@ -158,7 +158,7 @@ public partial class Database
             }
 
             // The named-tags table is shared by every sequence; it needs one attempt per run.
-            foreach (var index in await EventSequenceMigrator.DropRedundantPrefixIndexes(context, eventSource: true, tags, CorrelationIndexLogger, cancellationToken))
+            foreach (var index in await EventSequenceMigrator.DropRedundantPrefixIndexes(context, eventSource: true, tags, offline: true, CorrelationIndexLogger, cancellationToken))
             {
                 var entry = $"{index} (obsolete)";
                 if (!pending.Contains(entry))

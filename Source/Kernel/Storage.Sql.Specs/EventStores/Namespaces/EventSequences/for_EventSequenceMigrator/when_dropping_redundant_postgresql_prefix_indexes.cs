@@ -43,6 +43,8 @@ public class when_dropping_redundant_postgresql_prefix_indexes(PostgreSqlFixture
     [InlineData("(\"EventSourceId\", \"Type\")")]
     [InlineData("(\"EventSourceId\") WHERE \"Type\" <> ''")]
     [InlineData("(\"EventSourceId\" DESC)")]
+    [InlineData("(\"EventSourceId\" COLLATE \"C\")")]
+    [InlineData("(\"EventSourceId\" text_pattern_ops)")]
     public async Task should_keep_a_same_name_index_with_another_definition(string definition)
     {
         await Execute($"CREATE INDEX {Quote(EventSourceIndex)} ON {Quote(Table)} {definition}");
@@ -67,8 +69,49 @@ public class when_dropping_redundant_postgresql_prefix_indexes(PostgreSqlFixture
         Assert.Equal(before, await Names(Table));
     }
 
+    [Fact]
+    async Task should_keep_the_event_source_index_when_the_cover_is_not_longer()
+    {
+        await Execute($"DROP INDEX {Quote(EventSequenceMigrator.ParentHistoryIndexName(Table))}");
+        await Execute($"CREATE INDEX {Quote(EventSequenceMigrator.ParentHistoryIndexName(Table))} ON {Quote(Table)} (\"EventSourceId\")");
+        await Execute($"CREATE INDEX {Quote(EventSourceIndex)} ON {Quote(Table)} (\"EventSourceId\")");
+        var before = await Names(Table);
+
+        await using var context = Context();
+        (await Drop(context)).ShouldBeEmpty();
+
+        Assert.Equal(before, await Names(Table));
+    }
+
+    [Fact]
+    async Task should_keep_the_event_source_index_when_the_cover_has_another_collation()
+    {
+        await Execute($"DROP INDEX {Quote(EventSequenceMigrator.ParentHistoryIndexName(Table))}");
+        await Execute($"CREATE INDEX {Quote(EventSequenceMigrator.ParentHistoryIndexName(Table))} ON {Quote(Table)} (\"EventSourceId\" COLLATE \"C\", \"Type\")");
+        await Execute($"CREATE INDEX {Quote(EventSourceIndex)} ON {Quote(Table)} (\"EventSourceId\")");
+        var before = await Names(Table);
+
+        await using var context = Context();
+        (await Drop(context)).ShouldBeEmpty();
+
+        Assert.Equal(before, await Names(Table));
+    }
+
+    [Fact]
+    async Task should_drop_an_invalid_leftover_of_an_interrupted_drop()
+    {
+        await Execute($"CREATE INDEX {Quote(EventSourceIndex)} ON {Quote(Table)} (\"EventSourceId\")");
+        await Execute($"UPDATE pg_index SET indisvalid = false WHERE indexrelid = (SELECT oid FROM pg_class WHERE relname = CAST('{EventSourceIndex.Replace("'", "''")}' AS name) AND relnamespace = current_schema()::regnamespace)");
+        var withLeftover = (await Names(Table)).Length;
+
+        await using var context = Context();
+        (await Drop(context)).ShouldBeEmpty();
+
+        (await Names(Table)).Length.ShouldEqual(withLeftover - 1);
+    }
+
     static Task<IReadOnlyList<string>> Drop(EventSequenceDbContext context) =>
-        EventSequenceMigrator.DropRedundantPrefixIndexes(context, eventSource: true, tags: true, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
+        EventSequenceMigrator.DropRedundantPrefixIndexes(context, eventSource: true, tags: true, offline: true, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
 
     async Task<string[]> Names(string table)
     {

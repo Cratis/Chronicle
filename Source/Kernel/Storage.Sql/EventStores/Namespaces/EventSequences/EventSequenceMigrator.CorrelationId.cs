@@ -261,7 +261,7 @@ public partial class EventSequenceMigrator
             }
 
             // After the build: both PostgreSQL statements are CONCURRENTLY on one table and must not overlap.
-            await DropRedundantPrefixIndexes(worker, eventSource, tags, logger, stopping);
+            await DropRedundantPrefixIndexes(worker, eventSource, tags, offline: false, logger, stopping);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {

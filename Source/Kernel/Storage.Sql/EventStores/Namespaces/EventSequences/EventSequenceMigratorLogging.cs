@@ -30,4 +30,7 @@ internal static partial class EventSequenceMigratorLogging
 
     [LoggerMessage(LogLevel.Warning, "Could not drop the redundant index {IndexName} on {TableName}; continuing, it is retried at the next start or with --migrate-only")]
     internal static partial void RedundantIndexNotDropped(this ILogger<EventSequenceMigrator> logger, Exception exception, string tableName, string indexName);
+
+    [LoggerMessage(LogLevel.Warning, "Left the redundant index {IndexName} on populated table {TableName}: dropping it holds the SQLite writer lock; run --migrate-only to drop it")]
+    internal static partial void RedundantIndexDeferred(this ILogger<EventSequenceMigrator> logger, string tableName, string indexName);
 }
