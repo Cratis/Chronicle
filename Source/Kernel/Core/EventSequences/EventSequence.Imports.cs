@@ -66,7 +66,7 @@ public partial class EventSequence
     /// <inheritdoc/>
     public async Task<ImportChunkValidationResult> ValidateImportChunk(ImportId importId, bool first, IReadOnlyList<ImportEventToAppend> events)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         if (first && !TryStartImportClaims(importId)) return ImportChunkValidationResult.Wait;
         if (!_importClaims.TryGetValue(importId, out var entry)) return ImportChunkValidationResult.Restart;
         var claims = entry.Claims;
@@ -118,7 +118,7 @@ public partial class EventSequence
         bool mayBeCommitted,
         IReadOnlyList<ImportEventToAppend> events)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
 
         var outcomes = new Dictionary<long, ImportEventOutcome>();
         if (mayBeCommitted && committedFrom < State.SequenceNumber)

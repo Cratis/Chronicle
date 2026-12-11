@@ -50,6 +50,20 @@ public interface IBranchCatalog : IGrainWithStringKey
     Task<IEnumerable<BranchDescriptor>> GetOpen(BranchName name);
 
     /// <summary>
+    /// Ensure a rehearsal or branch can be appended to, before an append.
+    /// </summary>
+    /// <remarks>
+    /// A rehearsal is declared by the application, so its first use registers it when it is not registered yet - which is
+    /// how a merged rehearsal comes back, fresh and empty. A branch must be open and writable, and the append counts as
+    /// activity that renews its lease.
+    /// </remarks>
+    /// <param name="scope">The <see cref="BranchScope"/> appended to.</param>
+    /// <returns>The catalog entry of the rehearsal or branch.</returns>
+    /// <exception cref="BranchNotFoundForScope">No open branch matches the scope.</exception>
+    /// <exception cref="BranchIsReadOnly">The branch has expired.</exception>
+    Task<BranchDescriptor> EnsureWritable(BranchScope scope);
+
+    /// <summary>
     /// Renew the lease of a branch.
     /// </summary>
     /// <param name="name">The <see cref="BranchName"/>.</param>

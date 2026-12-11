@@ -15,6 +15,36 @@ namespace Cratis.Chronicle.Concepts.Branches;
 public static class BranchLifecycle
 {
     /// <summary>
+    /// The part of a lease that must have passed since it was last renewed before activity renews it again.
+    /// </summary>
+    /// <remarks>
+    /// Activity renews a lease so that a branch in use does not expire, but recording a renewal for every append would
+    /// flood the system sequence. Renewing once a tenth of the lease has passed keeps at least 90% of it ahead.
+    /// </remarks>
+    public const double ActivityRenewalFraction = 0.1;
+
+    /// <summary>
+    /// Prepare a branch for being written to: it must be writable, and activity renews its lease.
+    /// </summary>
+    /// <param name="branch">The <see cref="BranchDescriptor"/>.</param>
+    /// <param name="now">The time of the activity.</param>
+    /// <returns>The <see cref="BranchTransition"/>; without changes for a rehearsal or a lease renewed recently.</returns>
+    /// <exception cref="BranchIsReadOnly">The branch has expired or ended.</exception>
+    public static BranchTransition RenewOnActivity(BranchDescriptor branch, DateTimeOffset now)
+    {
+        if (branch.IsRehearsal)
+        {
+            return new(branch, []);
+        }
+
+        EnsureWritable(branch, now);
+        var lastRenewed = branch.LeaseExpires!.Value - branch.Lease!.Duration;
+        return now - lastRenewed >= branch.Lease.Duration * ActivityRenewalFraction
+            ? Renew(branch, now)
+            : Advance(branch, now);
+    }
+
+    /// <summary>
     /// Get the status a branch has at a given time.
     /// </summary>
     /// <param name="branch">The <see cref="BranchDescriptor"/>.</param>

@@ -39,4 +39,29 @@ public static class BranchRules
 
         throw new UnknownBranchOrigin(origin);
     }
+
+    /// <summary>
+    /// Check whether an event sequence is branched: every event sequence of a namespace is, except the outbox and the
+    /// inboxes, which exchange events between event stores and stay on main.
+    /// </summary>
+    /// <param name="eventSequenceId">The <see cref="EventSequences.EventSequenceId"/> to check.</param>
+    /// <returns>True if a rehearsal or branch has its own copy of the event sequence.</returns>
+    public static bool IsBranched(EventSequences.EventSequenceId eventSequenceId) =>
+        eventSequenceId != EventSequences.EventSequenceId.Outbox &&
+        eventSequenceId != EventSequences.EventSequenceId.Inbox &&
+        !eventSequenceId.Value.StartsWith(EventSequences.EventSequenceId.InboxPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Ensure an event sequence can be appended to from a rehearsal or a branch.
+    /// </summary>
+    /// <param name="eventSequenceId">The <see cref="EventSequences.EventSequenceId"/> appended to.</param>
+    /// <param name="scope">The <see cref="BranchScope"/> appending.</param>
+    /// <exception cref="EventSequenceIsNotBranched">The event sequence stays on main.</exception>
+    public static void EnsureBranched(EventSequences.EventSequenceId eventSequenceId, BranchScope scope)
+    {
+        if (!IsBranched(eventSequenceId))
+        {
+            throw new EventSequenceIsNotBranched(eventSequenceId, scope);
+        }
+    }
 }

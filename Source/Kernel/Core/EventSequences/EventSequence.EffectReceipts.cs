@@ -30,14 +30,14 @@ public partial class EventSequence
         ConcurrencyScopes concurrencyScopes,
         EffectReceipt effectReceipt)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         return await AppendManyValidated(events, correlationId, causation, causedBy, concurrencyScopes, effectReceipt);
     }
 
     /// <inheritdoc/>
     public async Task<RecordEffectReceiptResult> RecordEffectReceipt(EffectReceipt effectReceipt, EffectOutcome outcome, IReadOnlyList<string> reasons)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var id = ReceiptId(effectReceipt);
         var existing = await EffectReceiptStorage.GetEffectReceipt(id);
         if (existing is not null) return new(EffectReceiptStatus.AlreadyRecorded, EffectReceiptConverters.ToDetails(existing));
@@ -172,7 +172,7 @@ public partial class EventSequence
 
     async Task<EffectReceiptWriteResult> WriteEffectReceiptForSettlement(IEnumerable<EventToAppendToStorage> events, StoredEffectReceipt receipt)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         try
         {
             return await EffectReceiptStorage.AppendManyWithEffectReceipt(events, receipt);

@@ -51,7 +51,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     {
         RehearsalName.EnsureValid(rehearsal);
         var id = BranchId.ForRehearsal(rehearsal);
-        var existing = (await _catalog.GetOpen(rehearsal)).FirstOrDefault(entry => entry.IsRehearsal);
+        var existing = await FindRehearsal(rehearsal);
         if (existing is not null && existing.AllowMerge == allowMerge)
         {
             return existing;
@@ -83,7 +83,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             BranchRules.EnsureCanStartFrom(origin, await _catalog.GetOpen(origin.Value));
         }
 
-        var forkPoint = await ForkPointOf();
+        var forkPoint = await ForkPointOf(origin);
         var branch = BranchDescriptor.ForBranch(name, id, origin, forkPoint, tags, lease, _clock.GetUtcNow());
 
         await Append(name, id, new BranchStarted(
@@ -123,6 +123,18 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
         }
 
         return open;
+    }
+
+    /// <inheritdoc/>
+    public async Task<BranchDescriptor> EnsureWritable(BranchScope scope)
+    {
+        if (scope.IsRehearsal)
+        {
+            return await FindRehearsal(scope.Rehearsal!) ?? await RegisterRehearsal(scope.Rehearsal!, allowMerge: false);
+        }
+
+        var branch = (await _catalog.GetOpen()).FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
+        return await Record(BranchLifecycle.RenewOnActivity(branch, _clock.GetUtcNow()));
     }
 
     /// <inheritdoc/>
@@ -222,12 +234,18 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
         }
     }
 
-    async Task<Concepts.Events.EventSequenceNumber> ForkPointOf() =>
+    async Task<Concepts.Events.EventSequenceNumber> ForkPointOf(BranchOrigin origin) =>
         await storage
             .GetEventStore(_key.EventStore)
-            .GetNamespace(_key.Namespace)
+            .GetNamespace(origin.IsMain ? _key.Namespace : BranchScope.ForRehearsal(_key.Namespace, origin.Rehearsal!).ScopedNamespace)
             .GetEventSequence(EventSequenceId.Log)
             .GetTailSequenceNumber();
+
+    async Task<BranchDescriptor?> FindRehearsal(RehearsalName rehearsal)
+    {
+        var suffix = BranchSuffix.For(rehearsal);
+        return (await _catalog.GetOpen()).FirstOrDefault(entry => entry.IsRehearsal && entry.Suffix == suffix);
+    }
 
     async Task EnsureSweeping()
     {

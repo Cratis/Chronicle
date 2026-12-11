@@ -79,6 +79,7 @@ public class an_event_sequence : Specification
     protected virtual TimeProvider EventTimeProvider => TimeProvider.System;
     protected virtual Telemetry Telemetry => new();
     protected virtual EventSequenceId SequenceId => EventSequenceId.Log;
+    protected virtual EventStoreNamespaceName Namespace => EventStoreNamespace;
     protected virtual NamespaceIncarnationId? ActivationIncarnation => null;
 
     protected virtual IEventSequenceStorage CreateEventSequenceStorage() => Substitute.For<IEventSequenceStorage>();
@@ -103,7 +104,7 @@ public class an_event_sequence : Specification
 
     async Task Establish()
     {
-        _eventSequenceKey = new EventSequenceKey(SequenceId, EventStore, EventStoreNamespace);
+        _eventSequenceKey = new EventSequenceKey(SequenceId, EventStore, Namespace);
         _eventSourceId = "some-event-source";
         _eventType = new EventType("some-event", EventTypeGeneration.First);
         _appendedSequenceNumber = EventSequenceNumber.Unavailable;
