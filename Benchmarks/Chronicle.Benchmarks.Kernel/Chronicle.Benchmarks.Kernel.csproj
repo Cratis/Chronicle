@@ -26,5 +26,6 @@
     <ProjectReference Include="../../Source/Kernel/Concepts/Concepts.csproj" />
     <ProjectReference Include="../../Source/Kernel/Grpc/Grpc.csproj" />
     <ProjectReference Include="../../Source/Kernel/Storage.InMemory/Storage.InMemory.csproj" />
+    <ProjectReference Include="../Chronicle.Benchmarks.Shape/Chronicle.Benchmarks.Shape.csproj" />
   </ItemGroup>
 </Project>
