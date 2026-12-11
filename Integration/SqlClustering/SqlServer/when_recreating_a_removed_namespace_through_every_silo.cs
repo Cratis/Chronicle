@@ -3,6 +3,7 @@
 
 namespace Cratis.Chronicle.Integration.SqlClustering.SqlServer;
 
+[Collection(nameof(NamespaceRecreationCollection))]
 public class when_recreating_a_removed_namespace_through_every_silo() : SqlClusterNamespaceRecreation(false)
 {
     [Fact] public void should_start_the_recreated_namespace_empty_and_use_it_through_every_silo() => VerifyEveryRoundRecreatedTheNamespaceThroughAnotherSilo();
