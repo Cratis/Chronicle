@@ -30,16 +30,8 @@ public class when_a_legacy_index_cannot_be_created(MongoDBFixture fixture) : giv
         _indexesAtFirstUse = await IndexNamesFor(collectionName);
         _eventCount = await events.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty);
 
-        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (true)
-        {
-            _indexes = await IndexNamesFor(collectionName);
-            if (_indexes.Contains("eventSourceId_eventTypeId_eventStreamType_eventStreamId"))
-            {
-                break;
-            }
-            await Task.Delay(25, wait.Token);
-        }
+        await _database.CorrelationIndexBuildFor(EventSequenceId.Log);
+        _indexes = await IndexNamesFor(collectionName);
     }
 
     [Fact] void should_allow_first_use_with_the_required_indexes() => _indexesAtFirstUse.ShouldContain("type_sequenceNumber");

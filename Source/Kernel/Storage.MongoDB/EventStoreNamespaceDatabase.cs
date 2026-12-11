@@ -95,6 +95,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     readonly MongoDatabaseRelease? _standaloneClientRelease;
     readonly string _requestedDatabaseName;
     readonly ConcurrentDictionary<EventSequenceId, bool> _indexedEventSequences = [];
+    readonly ConcurrentDictionary<EventSequenceId, Task> _correlationIndexBuilds = [];
     int _disposed;
 
     /// <summary>
@@ -202,7 +203,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
             var logger = IndexLogger;
             var stopping = ApplicationStopping;
             using var flow = ExecutionContext.SuppressFlow();
-            _ = Task.Run(() => EnsureOptionalEventIndexes(collection, missing, logger, stopping), CancellationToken.None);
+            _correlationIndexBuilds[eventSequenceId] = Task.Run(() => EnsureOptionalEventIndexes(collection, missing, logger, stopping), CancellationToken.None);
         }
     }
 
@@ -211,6 +212,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     {
         ThrowIfDisposed();
         _indexedEventSequences.Clear();
+        _correlationIndexBuilds.Clear();
         var databaseName = _database.DatabaseNamespace.DatabaseName;
 
         // A database opened by another casing than this namespace's belongs to the namespace that has that casing.
@@ -383,6 +385,14 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
                 Builders<Event>.IndexKeys.Ascending("NamedTags.Value")),
             new CreateIndexOptions { Name = "namedTags_name_value" });
     }
+
+    /// <summary>
+    /// Gets the background build of the optional indexes, the correlation index among them, started by the first use of an event sequence.
+    /// </summary>
+    /// <param name="eventSequenceId">The event sequence.</param>
+    /// <returns>The build, or a completed task when none was started.</returns>
+    internal Task CorrelationIndexBuildFor(EventSequenceId eventSequenceId) =>
+        _correlationIndexBuilds.TryGetValue(eventSequenceId, out var build) ? build : Task.CompletedTask;
 
     static Task EnsureRequiredEventIndexes(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> missing, CancellationToken cancellationToken = default)
     {
