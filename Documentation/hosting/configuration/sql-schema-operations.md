@@ -67,7 +67,9 @@ Do not set `SchemaAction` on normal replicas: any non-`None` action exits instea
 | `2` | Verification found a missing database, schema, required table or pending migration. |
 | `3` | A database schema lock could not be acquired before its timeout. |
 | `4` | Configuration is invalid, or migration needs a database that creation policy does not permit Chronicle to create. |
-| `1` | An unexpected error occurred. |
+| `1` | An unexpected error occurred, or the action was stopped before it completed. |
+
+Ctrl+C, `SIGTERM` (for example `docker stop` or a Kubernetes pod stop) and `SIGQUIT` cancel a running action. It logs that it was cancelled and exits with code `1`; run it again to finish. An interrupted PostgreSQL index build is repaired on the next run.
 
 Structured logs identify the logical scope, database, pending migrations, elapsed time and final exit code. Correct the reported configuration or run the migration job before retrying; do not treat a timeout as success.
 
