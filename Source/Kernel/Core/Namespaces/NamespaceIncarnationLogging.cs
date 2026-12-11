@@ -12,8 +12,8 @@ internal static partial class NamespaceIncarnationLogging
     [LoggerMessage(LogLevel.Error, "Namespace {Namespace} requires explicit recovery: {Failure}")]
     internal static partial void NamespaceRecoveryRequired(this ILogger logger, EventStoreNamespaceName @namespace, string? failure);
 
-    [LoggerMessage(LogLevel.Warning, "Namespace {Namespace} removal checkpoint {Stage} of operation {OperationId} failed")]
-    internal static partial void NamespaceRemovalEffectFailed(this ILogger logger, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage, Guid operationId, Exception exception);
+    [LoggerMessage(LogLevel.Warning, "Namespace {Namespace} removal checkpoint {Stage} of operation {OperationId} failed with {ExceptionTypes}")]
+    internal static partial void NamespaceRemovalEffectFailed(this ILogger logger, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage, Guid operationId, string exceptionTypes);
 
     [LoggerMessage(LogLevel.Information, "Namespace {Namespace} removal checkpoint {Stage} reconciled from its verified storage outcome; next checkpoint {Next}")]
     internal static partial void NamespaceRemovalReconciled(this ILogger logger, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage, NamespaceRemovalStage next);

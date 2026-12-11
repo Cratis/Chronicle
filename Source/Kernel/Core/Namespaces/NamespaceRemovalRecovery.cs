@@ -247,12 +247,50 @@ public sealed class NamespaceRemovalRecovery(
     async Task<NamespaceRemovalStageOutcome?> Conclude(NamespaceLifecycle current, (NamespaceRemovalStageOutcome Outcome, Exception? Error) result)
     {
         if (result.Error is null) return result.Outcome;
-        logger?.NamespaceRemovalEffectFailed(current.Namespace, current.Stage, current.OperationId, result.Error);
         var failed = current.DestructiveAttemptOutstanding && !NamespaceRemovalStages.IsReissuable(current.Stage)
             ? current.RequireRecovery("NamespaceRemovalOutcomeUnknown")
             : current.FailAttempt("NamespaceRemovalFailed", clock.GetUtcNow());
         await Write(current, failed);
+        ReportFailure(current, result.Error);
         return null;
+    }
+
+    /// <summary>
+    /// Reports the failure behind a failed checkpoint by exception type only, because a provider or connection error
+    /// message can carry connection details. Diagnostics never block the lifecycle transition, which is written first.
+    /// </summary>
+    /// <param name="current">The lifecycle whose checkpoint failed.</param>
+    /// <param name="error">The failure; only its type names are reported.</param>
+    void ReportFailure(NamespaceLifecycle current, Exception error)
+    {
+        try
+        {
+            logger?.NamespaceRemovalEffectFailed(current.Namespace, current.Stage, current.OperationId, ExceptionTypes(error));
+        }
+        catch (Exception logFailure) when (logFailure is not OutOfMemoryException)
+        {
+            // A failing logger must not change the outcome of the removal.
+        }
+
+        static string ExceptionTypes(Exception error)
+        {
+            var types = new List<string>();
+            var pending = new Queue<Exception>([error]);
+            while (pending.Count > 0 && types.Count < 16)
+            {
+                var next = pending.Dequeue();
+                types.Add(next.GetType().FullName ?? next.GetType().Name);
+                if (next is AggregateException aggregate)
+                {
+                    foreach (var inner in aggregate.InnerExceptions) pending.Enqueue(inner);
+                }
+                else if (next.InnerException is { } inner)
+                {
+                    pending.Enqueue(inner);
+                }
+            }
+            return string.Join(" <- ", types);
+        }
     }
 
     NamespaceLifecycle Unfinished(NamespaceLifecycle current, string code) => NamespaceRemovalStages.IsReissuable(current.Stage)
