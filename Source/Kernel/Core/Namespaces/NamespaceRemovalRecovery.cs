@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage.Namespaces;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Namespaces;
 
@@ -16,6 +17,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="inFlight">Where the owner holds a checkpoint it left running between turns; without it every checkpoint is awaited in the turn.</param>
 /// <param name="eventStore">The event store for tracking abandoned effects on this silo.</param>
 /// <param name="abandonedEffects">The silo's tracker for unfinished non-reissuable effects.</param>
+/// <param name="logger">The logger for the failure behind a failed or unknown-outcome checkpoint, when the owner has one.</param>
 /// <remarks>
 /// A deadline bounds observation, not the underlying operation. For a checkpoint that is not reissuable, a timeout or
 /// destructive failure preserves the outstanding intent and stops automatic recovery: neither a late reply nor reactivation
@@ -30,7 +32,8 @@ public sealed class NamespaceRemovalRecovery(
     TimeProvider clock,
     NamespaceRemovalInFlight? inFlight = null,
     EventStoreName? eventStore = null,
-    NamespaceRemovalAbandonedEffects? abandonedEffects = null)
+    NamespaceRemovalAbandonedEffects? abandonedEffects = null,
+    ILogger? logger = null)
 {
     /// <summary>The reason recorded when one or more active silos have not acknowledged cache release.</summary>
     internal const string CachesNotForgottenCode = "NamespaceCachesNotForgotten";
@@ -244,6 +247,7 @@ public sealed class NamespaceRemovalRecovery(
     async Task<NamespaceRemovalStageOutcome?> Conclude(NamespaceLifecycle current, (NamespaceRemovalStageOutcome Outcome, Exception? Error) result)
     {
         if (result.Error is null) return result.Outcome;
+        logger?.NamespaceRemovalEffectFailed(current.Namespace, current.Stage, current.OperationId, result.Error);
         var failed = current.DestructiveAttemptOutstanding && !NamespaceRemovalStages.IsReissuable(current.Stage)
             ? current.RequireRecovery("NamespaceRemovalOutcomeUnknown")
             : current.FailAttempt("NamespaceRemovalFailed", clock.GetUtcNow());
