@@ -5,9 +5,9 @@ namespace Cratis.Chronicle.Captures.Engine;
 
 /// <summary>
 /// Represents the method a capture reads from a gRPC external service, written as the capture's route:
-/// <c>package.Service/Method</c>, optionally with a leading slash as it appears on the wire.
+/// 'package.Service/Method', optionally with a leading slash as it appears on the wire.
 /// </summary>
-/// <param name="Service">The fully qualified name of the gRPC service, e.g. <c>spectrum.Parameters</c>.</param>
+/// <param name="Service">The fully qualified name of the gRPC service, e.g. 'spectrum.Parameters'.</param>
 /// <param name="Method">The name of the method on the service.</param>
 public record GrpcCaptureRoute(string Service, string Method)
 {
@@ -22,7 +22,7 @@ public record GrpcCaptureRoute(string Service, string Method)
     /// <param name="externalService">The name of the external service, for the error message.</param>
     /// <param name="route">The route to parse.</param>
     /// <returns>The parsed <see cref="GrpcCaptureRoute"/>.</returns>
-    /// <exception cref="InvalidGrpcCaptureRoute">The route is not of the form <c>package.Service/Method</c>.</exception>
+    /// <exception cref="InvalidGrpcCaptureRoute">The route is not of the form 'package.Service/Method'.</exception>
     public static GrpcCaptureRoute Parse(string externalService, string? route)
     {
         if (!TryParse(route, out var parsed))

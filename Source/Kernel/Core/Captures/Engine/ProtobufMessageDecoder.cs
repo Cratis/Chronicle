@@ -12,10 +12,10 @@ namespace Cratis.Chronicle.Captures.Engine;
 /// without having its generated types.
 /// </summary>
 /// <remarks>
-/// Properties carry the names the fields have in the <c>.proto</c> file (<c>maker_name</c>), the names a capture's
-/// <c>$.path</c> uses. 64-bit integers are JSON numbers, bytes are base64, enums are their names, maps are objects and
-/// repeated fields are arrays. <c>google.protobuf.Struct</c>, <c>Value</c>, <c>ListValue</c>, <c>Timestamp</c>,
-/// <c>Duration</c> and the wrapper types are the JSON they stand for.
+/// Properties carry the names the fields have in the '.proto' file ('maker_name'), the names a capture's
+/// '$.path' uses. 64-bit integers are JSON numbers, bytes are base64, enums are their names, maps are objects and
+/// repeated fields are arrays. 'google.protobuf.Struct', 'Value', 'ListValue', 'Timestamp',
+/// 'Duration' and the wrapper types are the JSON they stand for.
 /// </remarks>
 public static class ProtobufMessageDecoder
 {
@@ -55,14 +55,14 @@ public static class ProtobufMessageDecoder
         }
 
         var result = new JsonObject();
-        var input = new CodedInputStream(data.ToArray());
+        using var input = new CodedInputStream(data.ToArray());
         uint tag;
         while ((tag = input.ReadTag()) != 0)
         {
             var field = descriptor.FindFieldByNumber(WireFormat.GetTagFieldNumber(tag));
             if (field is null)
             {
-                SkipField(input, tag);
+                input.SkipLastField();
                 continue;
             }
 
@@ -91,7 +91,7 @@ public static class ProtobufMessageDecoder
             result[field.Name] = array;
             if (WireFormat.GetTagWireType(tag) == WireFormat.WireType.LengthDelimited && IsPackable(field.FieldType))
             {
-                var packed = new CodedInputStream(input.ReadBytes().ToByteArray());
+                using var packed = new CodedInputStream(input.ReadBytes().ToByteArray());
                 while (!packed.IsAtEnd)
                 {
                     array.Add(ReadScalar(field, packed));
@@ -109,7 +109,7 @@ public static class ProtobufMessageDecoder
 
     static (string Key, JsonNode? Value) DecodeMapEntry(FieldDescriptor keyField, FieldDescriptor valueField, byte[] data)
     {
-        var input = new CodedInputStream(data);
+        using var input = new CodedInputStream(data);
         JsonNode? key = null;
         JsonNode? value = null;
         uint tag;
@@ -124,7 +124,7 @@ public static class ProtobufMessageDecoder
                     value = ReadValue(valueField, input);
                     break;
                 default:
-                    SkipField(input, tag);
+                    input.SkipLastField();
                     break;
             }
         }
@@ -137,7 +137,7 @@ public static class ProtobufMessageDecoder
             ? DecodeMessage(field.MessageType, input.ReadBytes().ToByteArray())
             : ReadScalar(field, input);
 
-    static JsonNode? ReadScalar(FieldDescriptor field, CodedInputStream input) => field.FieldType switch
+    static JsonValue? ReadScalar(FieldDescriptor field, CodedInputStream input) => field.FieldType switch
     {
         FieldType.Double => JsonValue.Create(input.ReadDouble()),
         FieldType.Float => JsonValue.Create(input.ReadFloat()),
@@ -158,24 +158,22 @@ public static class ProtobufMessageDecoder
         _ => null
     };
 
-    static JsonNode? EnumValue(FieldDescriptor field, int number) =>
+    static JsonValue? EnumValue(FieldDescriptor field, int number) =>
         field.EnumType.FindValueByNumber(number) is { } value ? JsonValue.Create(value.Name) : JsonValue.Create(number);
 
     static bool IsPackable(FieldType type) => type is not (FieldType.String or FieldType.Bytes or FieldType.Message or FieldType.Group);
 
-    static void SkipField(CodedInputStream input, uint tag) => input.SkipLastField();
-
-    static JsonNode? DecodeStruct(MessageDescriptor descriptor, ReadOnlyMemory<byte> data)
+    static JsonObject DecodeStruct(MessageDescriptor descriptor, ReadOnlyMemory<byte> data)
     {
         var result = new JsonObject();
         var fields = descriptor.FindFieldByNumber(1);
-        var input = new CodedInputStream(data.ToArray());
+        using var input = new CodedInputStream(data.ToArray());
         uint tag;
         while ((tag = input.ReadTag()) != 0)
         {
             if (WireFormat.GetTagFieldNumber(tag) != 1)
             {
-                SkipField(input, tag);
+                input.SkipLastField();
                 continue;
             }
 
@@ -190,14 +188,14 @@ public static class ProtobufMessageDecoder
     static JsonNode? DecodeValue(MessageDescriptor descriptor, ReadOnlyMemory<byte> data)
     {
         JsonNode? result = null;
-        var input = new CodedInputStream(data.ToArray());
+        using var input = new CodedInputStream(data.ToArray());
         uint tag;
         while ((tag = input.ReadTag()) != 0)
         {
             var field = descriptor.FindFieldByNumber(WireFormat.GetTagFieldNumber(tag));
             if (field is null)
             {
-                SkipField(input, tag);
+                input.SkipLastField();
                 continue;
             }
 
@@ -218,11 +216,11 @@ public static class ProtobufMessageDecoder
         return null;
     }
 
-    static JsonNode? DecodeListValue(MessageDescriptor descriptor, ReadOnlyMemory<byte> data)
+    static JsonArray DecodeListValue(MessageDescriptor descriptor, ReadOnlyMemory<byte> data)
     {
         var result = new JsonArray();
         var valueDescriptor = descriptor.FindFieldByNumber(1).MessageType;
-        var input = new CodedInputStream(data.ToArray());
+        using var input = new CodedInputStream(data.ToArray());
         uint tag;
         while ((tag = input.ReadTag()) != 0)
         {
@@ -232,21 +230,21 @@ public static class ProtobufMessageDecoder
             }
             else
             {
-                SkipField(input, tag);
+                input.SkipLastField();
             }
         }
 
         return result;
     }
 
-    static JsonNode? DecodeTimestamp(ReadOnlyMemory<byte> data)
+    static JsonValue? DecodeTimestamp(ReadOnlyMemory<byte> data)
     {
         var (seconds, nanos) = ReadSecondsAndNanos(data);
         var instant = DateTimeOffset.UnixEpoch.AddSeconds(seconds).AddTicks(nanos / 100);
         return JsonValue.Create(instant.UtcDateTime.ToString("O"));
     }
 
-    static JsonNode? DecodeDuration(ReadOnlyMemory<byte> data)
+    static JsonValue? DecodeDuration(ReadOnlyMemory<byte> data)
     {
         var (seconds, nanos) = ReadSecondsAndNanos(data);
         var value = seconds + (nanos / 1_000_000_000m);
@@ -257,7 +255,7 @@ public static class ProtobufMessageDecoder
     {
         long seconds = 0;
         var nanos = 0;
-        var input = new CodedInputStream(data.ToArray());
+        using var input = new CodedInputStream(data.ToArray());
         uint tag;
         while ((tag = input.ReadTag()) != 0)
         {
@@ -270,7 +268,7 @@ public static class ProtobufMessageDecoder
                     nanos = input.ReadInt32();
                     break;
                 default:
-                    SkipField(input, tag);
+                    input.SkipLastField();
                     break;
             }
         }
@@ -281,7 +279,7 @@ public static class ProtobufMessageDecoder
     static JsonNode? DecodeWrapper(MessageDescriptor descriptor, ReadOnlyMemory<byte> data)
     {
         var field = descriptor.FindFieldByNumber(1);
-        var input = new CodedInputStream(data.ToArray());
+        using var input = new CodedInputStream(data.ToArray());
         JsonNode? result = null;
         uint tag;
         while ((tag = input.ReadTag()) != 0)
@@ -292,7 +290,7 @@ public static class ProtobufMessageDecoder
             }
             else
             {
-                SkipField(input, tag);
+                input.SkipLastField();
             }
         }
 

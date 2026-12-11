@@ -30,6 +30,26 @@ public static class GrpcServerReflection
     }.ToDictionary(_ => _.Name);
 
     /// <summary>
+    /// Defines a reflection session with a server, in one version of the reflection protocol.
+    /// </summary>
+    interface IReflectionSession
+    {
+        /// <summary>
+        /// Gets the serialized files that contain a symbol, and so describe it.
+        /// </summary>
+        /// <param name="symbol">The fully qualified name of the symbol.</param>
+        /// <returns>The serialized file descriptors.</returns>
+        Task<IReadOnlyList<ByteString>> FileContainingSymbol(string symbol);
+
+        /// <summary>
+        /// Gets the serialized file of a name, for a dependency of another file.
+        /// </summary>
+        /// <param name="filename">The name of the file.</param>
+        /// <returns>The serialized file descriptors.</returns>
+        Task<IReadOnlyList<ByteString>> FileByFilename(string filename);
+    }
+
+    /// <summary>
     /// Find the <see cref="MethodDescriptor"/> of a method on a server.
     /// </summary>
     /// <param name="invoker">The <see cref="CallInvoker"/> to reach the server with.</param>
@@ -82,9 +102,9 @@ public static class GrpcServerReflection
             pending = false;
             foreach (var dependency in protos.Values.SelectMany(_ => _.Dependencies).Distinct().Where(_ => !protos.ContainsKey(_)).ToArray())
             {
-                if (_wellKnown.ContainsKey(dependency))
+                if (_wellKnown.TryGetValue(dependency, out var wellKnown))
                 {
-                    protos[dependency] = FileEntry.From(_wellKnown[dependency].SerializedData);
+                    protos[dependency] = FileEntry.From(wellKnown.SerializedData);
                     pending = true;
                     continue;
                 }
@@ -115,9 +135,19 @@ public static class GrpcServerReflection
         ordered.Add(protos[name].Bytes);
     }
 
+    /// <summary>
+    /// Represents a serialized file descriptor, with the name it has and the files it imports.
+    /// </summary>
+    /// <param name="Name">The name of the file.</param>
+    /// <param name="Dependencies">The names of the files it imports.</param>
+    /// <param name="Bytes">The serialized descriptor.</param>
     sealed record FileEntry(string Name, IReadOnlyList<string> Dependencies, ByteString Bytes)
     {
-        // A serialized FileDescriptorProto: field 1 is the file name and field 3 each file it imports.
+        /// <summary>
+        /// Reads the name and the imports of a serialized file descriptor: field 1 is the name and field 3 each file it imports.
+        /// </summary>
+        /// <param name="bytes">The serialized file descriptor.</param>
+        /// <returns>The <see cref="FileEntry"/>.</returns>
         public static FileEntry From(ByteString bytes)
         {
             var name = string.Empty;
@@ -142,13 +172,6 @@ public static class GrpcServerReflection
 
             return new(name, dependencies, bytes);
         }
-    }
-
-    interface IReflectionSession
-    {
-        Task<IReadOnlyList<ByteString>> FileContainingSymbol(string symbol);
-
-        Task<IReadOnlyList<ByteString>> FileByFilename(string filename);
     }
 
     sealed class V1Session(CallInvoker invoker, CancellationToken cancellationToken) : IReflectionSession
