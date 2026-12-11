@@ -503,6 +503,19 @@ Benchmarks/storage-run.sh --profile smoke --providers sqlite,pg,mongo --repetiti
 - Specs: `Chronicle.Benchmarks.Storage.Specs`.
 - A run exits non-zero when any benchmark fails, produces no report, or any measured operation fails.
 
+### Storage shape load
+
+Use `--shape tenth` or `--shape full` to load the synthetic workload through the real storage providers without BenchmarkDotNet. `--namespaces` selects the first N catalog namespaces; `--events` selects the first N events **per namespace**. Both are optional, and values outside the profile bounds are rejected. `--providers` and `--output` still apply; `--profile`, `--filter` and `--repetition` are ignored.
+
+From the repository root, after a Release build:
+
+```bash
+dotnet Benchmarks/Chronicle.Benchmarks.Storage/bin/Release/net11.0/Chronicle.Benchmarks.Storage.dll \
+  --shape tenth --namespaces 2 --events 2000 --providers sqlite --output .ai-work/6356/s4a-results
+```
+
+An estimated payload over 512 MiB per provider requires `--yes-i-know-this-is-long`. Uncapped `tenth` is about 1 GB of payload per provider; uncapped `full` is about 10.6 GB before storage overhead and is not for local disks. Each provider writes `shape-load.json` and `shape-load.md` with the measured size and an estimate for the uncapped load. Rates and machine load are advisory, not benchmark timings.
+
 ### MongoDB command metrics overhead
 
 Use the same append and catch-up cases with the production subscriber off and on. Both runs keep the benchmark's command counter and use the same Docker topology. Startup issues a ping and checks that it produces a command duration only when the subscriber is on. The ledger records the switch; BenchmarkDotNet reports elapsed time and allocated bytes per invocation. Compare the same batch size and event count in each pair.
