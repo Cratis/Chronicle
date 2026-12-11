@@ -3,6 +3,8 @@
     <Folder Name="/Benchmarks/">
         <Project Path="Benchmarks/Chronicle.Benchmarks.Clustering.Specs/Chronicle.Benchmarks.Clustering.Specs.csproj" />
         <Project Path="Benchmarks/Chronicle.Benchmarks.Kernel/Chronicle.Benchmarks.Kernel.csproj" />
+        <Project Path="Benchmarks/Chronicle.Benchmarks.Shape.Specs/Chronicle.Benchmarks.Shape.Specs.csproj" />
+        <Project Path="Benchmarks/Chronicle.Benchmarks.Shape/Chronicle.Benchmarks.Shape.csproj" />
         <Project Path="Benchmarks/Chronicle.Benchmarks.SqlEventStorage/Chronicle.Benchmarks.SqlEventStorage.csproj" />
         <Project Path="Benchmarks/Chronicle.Benchmarks.Storage.Specs/Chronicle.Benchmarks.Storage.Specs.csproj" />
         <Project Path="Benchmarks/Chronicle.Benchmarks.Storage/Chronicle.Benchmarks.Storage.csproj" />

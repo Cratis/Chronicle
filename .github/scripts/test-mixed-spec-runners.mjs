@@ -49,10 +49,10 @@ function graph(projectPath = v3Projects[0]) {
     };
 }
 
-test('exact 35 executable v3 + 3 shipping boundary, not a Storage prefix heuristic', () => {
-    assert.equal(v3Projects.length, 35);
+test('exact 36 executable v3 + 3 shipping boundary, not a Storage prefix heuristic', () => {
+    assert.equal(v3Projects.length, 36);
     assert.deepEqual(Object.values(shippingRunners), ['none', 'v2', 'v3']);
-    assert.equal(new Set([...v3Projects, ...shippingProjects]).size, 38);
+    assert.equal(new Set([...v3Projects, ...shippingProjects]).size, 39);
     assert.ok(v3Projects.includes(benchmarkProject));
     for (const name of ['Aspire', 'Storage.Vault', 'Storage.AzureKeyVault']) assert.ok(v3Projects.some(x => x.endsWith(`/${name}.Specs.csproj`)));
     assert.equal(v3Projects.filter(x => x.startsWith('Integration/')).length, 7);
@@ -639,7 +639,7 @@ async function ordinaryDispatch(mode) {
             await writeFile(assets, JSON.stringify(g.assets));
             return { code: 0, stdout: JSON.stringify(g.evaluated) };
         }
-        assert.equal(queried.length, 38, 'validate every selection before any child');
+        assert.equal(queried.length, 39, 'validate every selection before any child');
         launched.push(args);
         const directory = path.dirname(args[8]);
         assert.deepEqual(options.specProgress, { directory });
@@ -691,7 +691,7 @@ async function ordinaryDispatch(mode) {
     }
 }
 for (const mode of ['whole', 'shard-1', 'shard-2', 'shard-3', 'shard-4', 'failed-shard']) {
-    test(`MOCK ${mode} dispatch validates all 38 before children and preserves coverage guards`, () => ordinaryDispatch(mode));
+    test(`MOCK ${mode} dispatch validates all 39 before children and preserves coverage guards`, () => ordinaryDispatch(mode));
 }
 
 test('MOCK missing executable and missing DLL never succeed', async () => {

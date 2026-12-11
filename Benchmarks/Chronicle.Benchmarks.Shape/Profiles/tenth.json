@@ -1,0 +1,47 @@
+{
+  "name": "tenth",
+  "catalogSeed": 6356,
+  "namespaces": 14,
+  "eventTypes": 180,
+  "constraints": 8,
+  "reactors": 27,
+  "reducers": 17,
+  "projections": 45,
+  "readModels": 62,
+  "eventSourceTypes": 15,
+  "observers": {
+    "reactorEventTypes": 3,
+    "reducerEventTypes": 4,
+    "projectionEventTypes": 6,
+    "projectionChildEvery": 5,
+    "projectionJoinEvery": 10
+  },
+  "constraintUniqueEventTypePerMille": 200,
+  "eventTypeProperties": { "min": 2, "max": 16 },
+  "readModelProperties": { "min": 4, "max": 40 },
+  "explicitEventSourceTypePerMille": 250,
+  "streamGroupsPerMille": 200,
+  "streamTypes": 4,
+  "streamsPerSource": 3,
+  "subjectGroupsPerMille": 200,
+  "events": {
+    "perNamespace": 10000,
+    "eventSourcesPerType": 200,
+    "start": "2026-01-01T00:00:00+00:00",
+    "meanGapMilliseconds": 500,
+    "taggedPerMille": 300,
+    "maxTagsPerEvent": 3,
+    "tagVocabulary": 40,
+    "namedTaggedPerMille": 100,
+    "namedTagNames": 6,
+    "namedTagValues": 500,
+    "correlationBreakPerMille": 600,
+    "payload": [
+      { "minBytes": 128, "maxBytes": 1024, "weightPerMille": 500 },
+      { "minBytes": 1024, "maxBytes": 8192, "weightPerMille": 400 },
+      { "minBytes": 8192, "maxBytes": 65536, "weightPerMille": 90 },
+      { "minBytes": 65536, "maxBytes": 262144, "weightPerMille": 9 },
+      { "minBytes": 262144, "maxBytes": 1048576, "weightPerMille": 1 }
+    ]
+  }
+}
