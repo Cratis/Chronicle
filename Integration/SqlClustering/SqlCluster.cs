@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Net;
-using System.Net.Sockets;
 using Cratis.Chronicle.Connections;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
@@ -10,7 +8,7 @@ using DotNet.Testcontainers.Networks;
 
 namespace Cratis.Chronicle.Integration.SqlClustering;
 
-public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisposable
+public sealed class SqlCluster(bool postgres, string? image = null, bool stablePorts = false) : IAsyncDisposable
 {
     /// <summary>
     /// The image of the build under test, from the environment when CI supplies one.
@@ -29,9 +27,14 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
 
     internal System.Data.Common.DbConnection CreateDiagnosticConnection() => _database.CreateConnection();
 
-    public ChronicleConnectionString ConnectionString => new ChronicleConnectionString(
-        $"chronicle://{string.Join(',', _nodes.Select((node, index) => $"{node.Hostname}:{_ports[index]}"))}/?skipTlsValidation=true")
-        .WithCredentials(ChronicleConnectionString.DevelopmentClient, ChronicleConnectionString.DevelopmentClientSecret);
+    public ChronicleConnectionString ConnectionString => ConnectTo(string.Join(',', Enumerable.Range(0, _nodes.Count).Select(Endpoint)));
+
+    /// <summary>
+    /// Gets a client connection string that addresses only the selected silo.
+    /// </summary>
+    /// <param name="index">The index of the silo to connect to.</param>
+    /// <returns>The connection string for that silo.</returns>
+    public ChronicleConnectionString ConnectionStringFor(int index) => ConnectTo(Endpoint(index));
 
     public async Task Start()
     {
@@ -39,22 +42,21 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
         await _network.CreateAsync(timeout.Token);
         _database = new(postgres, _network);
         await _database.Start(timeout.Token);
-        _ports.AddRange(Enumerable.Range(0, 3).Select(_ => FreePort()));
         try
         {
             await StartNodes(timeout.Token);
         }
         catch (Exception firstFailure)
         {
-            if (!await IsTransientStartupFailure())
+            var portCollision = stablePorts && firstFailure.Message.Contains("port is already allocated", StringComparison.OrdinalIgnoreCase);
+            if (!portCollision && !await IsTransientStartupFailure())
             {
                 throw;
             }
 
-            // Exactly one retry, and only when a node exited with 70 because a SQL connection timed out while the
-            // cluster was starting: that is overload of the shared database, not behavior the specifications assert.
-            // The first attempt's logs stay in the dump so the failure remains visible.
-            Console.WriteLine($"Cluster start failed on a SQL connection timeout (node exit code 70); retrying once on a fresh cluster id: {firstFailure.Message}");
+            // Retry once for infrastructure failures, keeping the first attempt's logs visible.
+            var reason = portCollision ? "an allocated host port" : "a SQL connection timeout (node exit code 70)";
+            Console.WriteLine($"Cluster start failed on {reason}; retrying once on a fresh cluster id: {firstFailure.Message}");
             await _logs.CaptureAttempt(_nodes, "First start attempt");
             foreach (var node in _nodes)
             {
@@ -74,8 +76,14 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
     /// <param name="index">The node to replace.</param>
     /// <param name="replacementImage">The image the replacement runs.</param>
     /// <returns>Awaitable task.</returns>
+    /// <exception cref="InvalidOperationException">The cluster does not use stable ports.</exception>
     public async Task Replace(int index, string replacementImage)
     {
+        if (!stablePorts)
+        {
+            throw new InvalidOperationException("replacing a node needs stable ports");
+        }
+
         var previous = _nodes[index];
         await previous.StopAsync().WaitAsync(TimeSpan.FromSeconds(90));
         await _logs.CaptureReplaced(previous);
@@ -122,8 +130,19 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
         await _network.DisposeAsync();
     }
 
+    static ChronicleConnectionString ConnectTo(string endpoints) => new ChronicleConnectionString($"chronicle://{endpoints}/?skipTlsValidation=true")
+        .WithCredentials(ChronicleConnectionString.DevelopmentClient, ChronicleConnectionString.DevelopmentClientSecret);
+
+    string Endpoint(int index) => $"{_nodes[index].Hostname}:{_ports[index]}";
+
     async Task StartNodes(CancellationToken token)
     {
+        _ports.Clear();
+        if (stablePorts)
+        {
+            _ports.AddRange(Enumerable.Range(0, 3).Select(_ => StableHostPorts.Next()));
+        }
+
         _nodes.AddRange(Enumerable.Range(0, 3).Select(index => BuildNode(index, _image)));
         try
         {
@@ -132,6 +151,11 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
             await _nodes[0].StartAsync(token);
             await Task.WhenAll(_nodes.Skip(1).Select(node => node.StartAsync(token)));
             await WaitForMembership(entries => entries.Count(entry => entry.Status == (int)SiloStatus.Active) == 3, TimeSpan.FromMinutes(1));
+            if (!stablePorts)
+            {
+                // Cache the mappings while the nodes are running so stopped nodes can still be addressed.
+                _ports.AddRange(_nodes.Select(node => (int)node.GetMappedPublicPort(35000)));
+            }
         }
         catch
         {
@@ -175,42 +199,39 @@ public sealed class SqlCluster(bool postgres, string? image = null) : IAsyncDisp
         return false;
     }
 
-    IContainer BuildNode(int index, string nodeImage) => new ContainerBuilder(nodeImage)
-        .WithHostname($"sql-node-{index}")
-        .WithCreateParameterModifier(parameters => parameters.StopTimeout = TimeSpan.FromSeconds(90))
-        .WithNetwork(_network)
+    IContainer BuildNode(int index, string nodeImage)
+    {
+        var builder = new ContainerBuilder(nodeImage)
+            .WithHostname($"sql-node-{index}")
+            .WithCreateParameterModifier(parameters => parameters.StopTimeout = TimeSpan.FromSeconds(90))
+            .WithNetwork(_network);
 
-        // A fixed host port survives a container restart, so the client keeps reaching every node through one connection string.
-        .WithPortBinding(_ports[index], 35000)
+        // Only restarts and replacements need to keep the same client endpoint.
+        builder = stablePorts ? builder.WithPortBinding(_ports[index], 35000) : builder.WithPortBinding(35000, true);
 
         // Resolve the address inside each container; AdvertisedIP accepts an IP literal, not a DNS name.
-        .WithEntrypoint(
-            "/usr/bin/tini",
-            "--",
-            "/bin/bash",
-            "-c",
-            "export Cratis__Chronicle__Clustering__AdvertisedIP=$(hostname -i); exec /app/entrypoint.sh")
-        .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
-        .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
-        .WithEnvironment("Cratis__Chronicle__Storage__Type", postgres ? "PostgreSql" : "MsSql")
-        .WithEnvironment("Cratis__Chronicle__Storage__ConnectionDetails", _database.KernelConnection)
-        .WithEnvironment("Cratis__Chronicle__Clustering__Type", "Sql")
-        .WithEnvironment("Cratis__Chronicle__Clustering__ClusterId", _id)
-        .WithEnvironment("Cratis__Chronicle__Clustering__ServiceId", _id)
+        return builder
+            .WithEntrypoint(
+                "/usr/bin/tini",
+                "--",
+                "/bin/bash",
+                "-c",
+                "export Cratis__Chronicle__Clustering__AdvertisedIP=$(hostname -i); exec /app/entrypoint.sh")
+            .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
+            .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
+            .WithEnvironment("Cratis__Chronicle__Storage__Type", postgres ? "PostgreSql" : "MsSql")
+            .WithEnvironment("Cratis__Chronicle__Storage__ConnectionDetails", _database.KernelConnection)
+            .WithEnvironment("Cratis__Chronicle__Clustering__Type", "Sql")
+            .WithEnvironment("Cratis__Chronicle__Clustering__ClusterId", _id)
+            .WithEnvironment("Cratis__Chronicle__Clustering__ServiceId", _id)
 
-        // A delivery that times out while its silo is being killed keeps its partition fenced until the abandoned
-        // delivery hold expires: the client may still be handling it and the kernel cannot ask a dead silo. The default
-        // hold is five minutes, longer than these specifications wait for the observer; a shorter one lets them verify
-        // what they are about - that stored events reach the observer promptly - instead of the fence's duration.
-        .WithEnvironment("Cratis__Chronicle__Observers__AbandonedDeliveryHold", "20")
-        .WithWaitStrategy(Wait.ForUnixContainer().AddCustomWaitStrategy(
-            new HttpsHealthWait(35000), options => options.WithRetries(300).WithInterval(TimeSpan.FromSeconds(1))))
-        .Build();
-
-    static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+            // A delivery that times out while its silo is being killed keeps its partition fenced until the abandoned
+            // delivery hold expires: the client may still be handling it and the kernel cannot ask a dead silo. The default
+            // hold is five minutes, longer than these specifications wait for the observer; a shorter one lets them verify
+            // what they are about - that stored events reach the observer promptly - instead of the fence's duration.
+            .WithEnvironment("Cratis__Chronicle__Observers__AbandonedDeliveryHold", "20")
+            .WithWaitStrategy(Wait.ForUnixContainer().AddCustomWaitStrategy(
+                new HttpsHealthWait(35000), options => options.WithRetries(300).WithInterval(TimeSpan.FromSeconds(1))))
+            .Build();
     }
 }
