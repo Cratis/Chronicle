@@ -225,7 +225,16 @@ public class BranchMerger(
 
     async Task Delete(EventStoreName eventStore, BranchScope scope)
     {
-        await namespaceRemover.Remove(eventStore, scope.ScopedNamespace);
+        // The merge is recorded and its events are in the origin, so what is left is unreachable and only takes space:
+        // a failure to delete it is logged rather than reported as a failed merge.
+        try
+        {
+            await namespaceRemover.Remove(eventStore, scope.ScopedNamespace);
+        }
+        catch (Exception exception)
+        {
+            logger.FailedRemovingEvents(exception, scope);
+        }
 
         var eventStoreStorage = storage.GetEventStore(eventStore);
         var @namespace = eventStoreStorage.GetNamespace(scope.Namespace);
@@ -240,7 +249,6 @@ public class BranchMerger(
             }
             catch (Exception exception)
             {
-                // The merge is recorded and its events are in the origin; what is left is unreachable and only takes space.
                 logger.FailedRemovingReadModel(exception, readModel.ContainerName, scope);
             }
         }
