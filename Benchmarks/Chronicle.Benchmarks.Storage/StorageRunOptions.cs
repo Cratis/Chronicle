@@ -1,6 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Benchmarks.Shape;
+using Cratis.Chronicle.Benchmarks.Storage.ShapeLoad;
+
 namespace Cratis.Chronicle.Benchmarks.Storage;
 
 /// <summary>The command line of one storage benchmark run.</summary>
@@ -20,6 +23,9 @@ public sealed class StorageRunOptions
         ["--mongo-command-metrics"] = (options, value) => options.MongoCommandMetrics = ParseBoolean("--mongo-command-metrics", value),
         ["--filter"] = (options, value) => options.Filter = value,
         ["--repetition"] = (options, value) => options.Repetition = ParseInt("--repetition", value),
+        ["--shape"] = (options, value) => options.ShapeName = value,
+        ["--namespaces"] = (options, value) => options.ShapeNamespaceCap = ParseInt("--namespaces", value),
+        ["--events"] = (options, value) => options.ShapeEventCap = ParseInt("--events", value),
     };
 
     int? _payloadBytes;
@@ -54,6 +60,18 @@ public sealed class StorageRunOptions
     /// <summary>Gets the repetition number, recorded in file names so interleaved repetitions do not overwrite each other.</summary>
     public int Repetition { get; private set; } = 1;
 
+    /// <summary>Gets the workload profile name for a shape load, or null for a benchmark run.</summary>
+    public string? ShapeName { get; private set; }
+
+    /// <summary>Gets the optional maximum number of namespaces to load.</summary>
+    public int? ShapeNamespaceCap { get; private set; }
+
+    /// <summary>Gets the optional maximum number of events to load per namespace.</summary>
+    public int? ShapeEventCap { get; private set; }
+
+    /// <summary>Gets the validated shape load plan, if shape mode was requested.</summary>
+    internal ShapeLoadPlan? ShapePlan { get; private set; }
+
     /// <summary>Parses the command line.</summary>
     /// <param name="args">The arguments.</param>
     /// <returns>The options.</returns>
@@ -61,6 +79,7 @@ public sealed class StorageRunOptions
     public static StorageRunOptions Parse(IReadOnlyList<string> args)
     {
         var options = new StorageRunOptions();
+        var shapeMode = HasShapeOption(args);
         for (var index = 0; index < args.Count; index++)
         {
             var name = args[index];
@@ -72,7 +91,9 @@ public sealed class StorageRunOptions
 
             if (!_handlers.TryGetValue(name, out var handler)) throw new ArgumentException($"Unknown argument '{name}'.");
             if (index + 1 >= args.Count) throw new ArgumentException($"{name} needs a value.");
-            handler(options, args[++index]);
+            var value = args[++index];
+            if (shapeMode && (name == "--profile" || name == "--filter" || name == "--repetition")) continue;
+            handler(options, value);
         }
 
         return options.Validated();
@@ -86,6 +107,16 @@ public sealed class StorageRunOptions
         var copy = (StorageRunOptions)MemberwiseClone();
         copy.Providers = [provider];
         return copy;
+    }
+
+    static bool HasShapeOption(IReadOnlyList<string> args)
+    {
+        for (var index = 0; index < args.Count; index += args[index] == ConfirmFlag ? 1 : 2)
+        {
+            if (args[index] == "--shape") return true;
+        }
+
+        return false;
     }
 
     static bool ParseBoolean(string name, string value) =>
@@ -108,6 +139,15 @@ public sealed class StorageRunOptions
         if (Providers.Count == 0) throw new ArgumentException("At least one provider is needed.");
         if (MongoTopology != "single") throw new ArgumentException("Only --mongo-topology single is implemented; rs3 is a follow-up.");
         if (Repetition < 1) throw new ArgumentException("--repetition must be at least 1.");
+        if (ShapeName is { } shapeName)
+        {
+            ShapePlan = ShapeLoadPlan.For(ShapeProfiles.Load(shapeName), ShapeNamespaceCap, ShapeEventCap);
+        }
+        else if (ShapeNamespaceCap is not null || ShapeEventCap is not null)
+        {
+            throw new ArgumentException("`--namespaces`/`--events` need `--shape`.");
+        }
+
         if (_payloadBytes is not null)
         {
             if (_payloadBytes.Value < 1) throw new ArgumentException("--payload-bytes must be at least 1.");

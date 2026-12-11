@@ -1,10 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Benchmarks.Storage.ShapeLoad;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.Events.Constraints;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.UniqueConstraints;
@@ -24,13 +26,14 @@ namespace Cratis.Chronicle.Benchmarks.Storage.Hosts;
 /// interceptor counting every command.
 /// </summary>
 /// <param name="provider">Which SQL provider to host.</param>
-internal sealed class SqlProviderHost(StorageProvider provider) : IStorageProviderHost, IQueryPlanHost
+internal sealed class SqlProviderHost(StorageProvider provider) : IStorageProviderHost, IQueryPlanHost, IShapeLoadHost
 {
     const string PostgreSqlImage = "postgres:16-alpine";
     readonly string _directory = Path.Combine(Path.GetTempPath(), $"chronicle-storage-bench-{Guid.NewGuid():N}");
     IContainer? _container;
     string _connectionString = string.Empty;
     SqlBenchmarkOptions _options = null!;
+    SqlShapeSizes? _shapeSizes;
 
     /// <inheritdoc/>
     public StorageProvider Provider => provider;
@@ -91,23 +94,21 @@ internal sealed class SqlProviderHost(StorageProvider provider) : IStorageProvid
     }
 
     /// <inheritdoc/>
-    public IEventSequenceStorage CreateSequence()
+    public IEventSequenceStorage CreateSequence() => Create($"events_{Guid.NewGuid():N}", BenchmarkEvents.CreateEventTypes(), "test-namespace");
+
+    /// <inheritdoc/>
+    public ShapeTarget CreateShapeSequence(string @namespace, IEventTypesStorage eventTypes)
     {
-        var table = $"events_{Guid.NewGuid():N}";
-        using (var scope = Database.CreateEventSequenceScope(table))
-        {
-            scope.DbContext.EnsureTableExists().GetAwaiter().GetResult();
-        }
-        Counter.Reset();
-        return new EventSequenceStorage(
-            "test-store",
-            "test-namespace",
-            new EventSequenceId(table),
-            Database,
-            BenchmarkEvents.CreateIdentities(),
-            NullLogger<EventSequenceStorage>.Instance,
-            BenchmarkEvents.CreateEventTypes(),
-            new Json.ExpandoObjectConverter(new Schemas.TypeFormats()));
+        var index = @namespace["namespace-".Length..];
+        var table = $"shape{index}_{Guid.NewGuid():N}";
+        return new(@namespace, table, Create(table, eventTypes, @namespace));
+    }
+
+    /// <inheritdoc/>
+    public Task<ShapeStorageSize> MeasureSize(ShapeTarget target)
+    {
+        _shapeSizes ??= new(provider, _connectionString, Path.Combine(_directory, "events.db"));
+        return _shapeSizes.Measure(target.Location);
     }
 
     /// <inheritdoc/>
@@ -206,5 +207,23 @@ internal sealed class SqlProviderHost(StorageProvider provider) : IStorageProvid
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         return await command.ExecuteScalarAsync();
+    }
+
+    EventSequenceStorage Create(string table, IEventTypesStorage eventTypes, string storageNamespace)
+    {
+        using (var scope = Database.CreateEventSequenceScope(table))
+        {
+            scope.DbContext.EnsureTableExists().GetAwaiter().GetResult();
+        }
+        Counter.Reset();
+        return new EventSequenceStorage(
+            "test-store",
+            storageNamespace,
+            new EventSequenceId(table),
+            Database,
+            BenchmarkEvents.CreateIdentities(),
+            NullLogger<EventSequenceStorage>.Instance,
+            eventTypes,
+            new Json.ExpandoObjectConverter(new Schemas.TypeFormats()));
     }
 }

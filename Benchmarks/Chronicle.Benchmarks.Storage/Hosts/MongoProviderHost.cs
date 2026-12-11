@@ -1,10 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using System.Text.Json;
 using Cratis.Arc;
 using Cratis.Arc.MongoDB;
+using Cratis.Chronicle.Benchmarks.Storage.ShapeLoad;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -12,6 +14,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Events.Constraints;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.MongoDB;
 using Cratis.Chronicle.Storage.MongoDB.Events.Constraints;
 using Cratis.Chronicle.Storage.MongoDB.EventSequences;
@@ -32,7 +35,7 @@ namespace Cratis.Chronicle.Benchmarks.Storage.Hosts;
 /// Hosts a single-node MongoDB replica set and builds the real Chronicle MongoDB storage on it, with driver command
 /// monitoring counting every command.
 /// </summary>
-internal sealed class MongoProviderHost : IStorageProviderHost
+internal sealed class MongoProviderHost : IStorageProviderHost, IShapeLoadHost
 {
     const string Image = "mongo:8.2";
     const int Port = 27017;
@@ -42,6 +45,7 @@ internal sealed class MongoProviderHost : IStorageProviderHost
         "if (result.ok !== 1) { throw new Error(\"rs.initiate returned: \" + JSON.stringify(result)); }'; " +
         "tail -f /dev/null";
     static readonly Lazy<bool> _serialization = new(RegisterSerialization);
+    readonly ConcurrentBag<EventStoreNamespaceDatabase> _namespaces = [];
     IContainer? _container;
     CountingClientManager _clientManager = null!;
     ServiceProvider? _services;
@@ -86,25 +90,28 @@ internal sealed class MongoProviderHost : IStorageProviderHost
     }
 
     /// <inheritdoc/>
-    public IEventSequenceStorage CreateSequence()
+    public IEventSequenceStorage CreateSequence() => Create(NewNamespace(), BenchmarkEvents.CreateEventTypes(), "bench-namespace").Storage;
+
+    /// <inheritdoc/>
+    public ShapeTarget CreateShapeSequence(string @namespace, IEventTypesStorage eventTypes)
     {
-        var namespaceDatabase = CreateNamespaceDatabase(NewNamespace());
-        var eventTypes = BenchmarkEvents.CreateEventTypes();
-        var identities = BenchmarkEvents.CreateIdentities();
-        var converter = new Json.ExpandoObjectConverter(new TypeFormats());
-        var storage = new EventSequenceStorage(
-            "bench-store",
-            "bench-namespace",
-            EventSequenceId.Log,
-            namespaceDatabase,
-            new EventConverter("bench-store", "bench-namespace", eventTypes, identities, converter),
-            eventTypes,
-            identities,
-            converter,
-            new JsonSerializerOptions(),
-            NullLogger<EventSequenceStorage>.Instance);
-        storage.EnsureIndexes().GetAwaiter().GetResult();
-        return storage;
+        var (storage, database) = Create(@namespace, eventTypes, @namespace);
+        var collection = database.GetEventSequenceCollectionFor(EventSequenceId.Log).CollectionNamespace;
+        return new(@namespace, $"{collection.DatabaseNamespace.DatabaseName}/{collection.CollectionName}", storage);
+    }
+
+    /// <inheritdoc/>
+    public async Task<ShapeStorageSize> MeasureSize(ShapeTarget target)
+    {
+        var location = target.Location.Split('/');
+        var collection = _clientManager.Client.GetDatabase(location[0]).GetCollection<BsonDocument>(location[1]);
+        PipelineDefinition<BsonDocument, BsonDocument> pipeline = new BsonDocument[]
+        {
+            new("$collStats", new BsonDocument("storageStats", new BsonDocument()))
+        };
+        using var cursor = await collection.AggregateAsync(pipeline, cancellationToken: RunBudget.Current.Token);
+        var stats = (await cursor.SingleAsync(RunBudget.Current.Token))["storageStats"].AsBsonDocument;
+        return new(stats["size"].ToInt64(), stats["totalIndexSize"].ToInt64(), "$collStats.storageStats (logical data size + index size)");
     }
 
     /// <inheritdoc/>
@@ -143,6 +150,7 @@ internal sealed class MongoProviderHost : IStorageProviderHost
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
+        while (_namespaces.TryTake(out var database)) database.Dispose();
         _clientManager?.Dispose();
         _meterProvider?.ForceFlush();
         _meterProvider?.Dispose();
@@ -161,8 +169,32 @@ internal sealed class MongoProviderHost : IStorageProviderHost
 
     static string NewNamespace() => $"ns{Guid.NewGuid():N}";
 
-    EventStoreNamespaceDatabase CreateNamespaceDatabase(string namespaceName) =>
-        new("bench-store", namespaceName, _clientManager, Options.Create(new MongoDBOptions { Server = _connectionString, DirectConnection = true }));
+    (IEventSequenceStorage Storage, EventStoreNamespaceDatabase Database) Create(string namespaceName, IEventTypesStorage eventTypes, string storageNamespace)
+    {
+        var namespaceDatabase = CreateNamespaceDatabase(namespaceName);
+        var identities = BenchmarkEvents.CreateIdentities();
+        var converter = new Json.ExpandoObjectConverter(new TypeFormats());
+        var storage = new EventSequenceStorage(
+            "bench-store",
+            storageNamespace,
+            EventSequenceId.Log,
+            namespaceDatabase,
+            new EventConverter("bench-store", storageNamespace, eventTypes, identities, converter),
+            eventTypes,
+            identities,
+            converter,
+            new JsonSerializerOptions(),
+            NullLogger<EventSequenceStorage>.Instance);
+        storage.EnsureIndexes().GetAwaiter().GetResult();
+        return (storage, namespaceDatabase);
+    }
+
+    EventStoreNamespaceDatabase CreateNamespaceDatabase(string namespaceName)
+    {
+        var database = new EventStoreNamespaceDatabase("bench-store", namespaceName, _clientManager, Options.Create(new MongoDBOptions { Server = _connectionString, DirectConnection = true }));
+        _namespaces.Add(database);
+        return database;
+    }
 
     async Task VerifyCommandMetrics(bool enabled)
     {
