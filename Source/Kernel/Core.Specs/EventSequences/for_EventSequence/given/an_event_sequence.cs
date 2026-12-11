@@ -50,6 +50,7 @@ public class an_event_sequence : Specification
 
     protected List<EventSequenceNumber> _constraintIndexSequenceNumbers;
     protected EventSequenceNumber _appendedSequenceNumber;
+    protected IEnumerable<Causation> _appendedCausation = [];
     protected global::Orleans.Core.IStorage<EventSequenceState> _stateStorage;
 
     protected IStorage _storage;
@@ -203,6 +204,7 @@ public class an_event_sequence : Specification
         {
             var sequenceNumber = callInfo.ArgAt<EventSequenceNumber>(0);
             _appendedSequenceNumber = sequenceNumber;
+            _appendedCausation = [.. callInfo.ArgAt<IEnumerable<Causation>>(7)];
             var appendedEvent = new AppendedEvent(
                 EventContext.From(EventStore, EventStoreNamespace, _eventType, EventSourceType.Default, _eventSourceId, EventStreamType.All, EventStreamId.Default, sequenceNumber, CorrelationId.NotSet),
                 new ExpandoObject());

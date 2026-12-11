@@ -144,6 +144,49 @@ public static class BranchLifecycle
     }
 
     /// <summary>
+    /// Ensure a rehearsal or branch can be merged: a rehearsal only when it was registered to allow it, a branch while it
+    /// is open - active, expiring, or expired within its grace period.
+    /// </summary>
+    /// <param name="branch">The <see cref="BranchDescriptor"/>.</param>
+    /// <param name="now">The time of the merge.</param>
+    /// <exception cref="RehearsalMergeNotAllowed">The rehearsal was not registered to allow merging.</exception>
+    /// <exception cref="BranchIsNotOpen">The branch has ended.</exception>
+    public static void EnsureMergeable(BranchDescriptor branch, DateTimeOffset now)
+    {
+        if (branch.IsRehearsal)
+        {
+            if (!branch.AllowMerge)
+            {
+                throw new RehearsalMergeNotAllowed(branch.Name);
+            }
+
+            EnsureOpen(branch);
+            return;
+        }
+
+        var status = StatusAt(branch, now);
+        if (!status.IsOpen())
+        {
+            throw new BranchIsNotOpen(branch.Name, branch.Id, status);
+        }
+    }
+
+    /// <summary>
+    /// Merge a rehearsal or branch, which ends it.
+    /// </summary>
+    /// <param name="branch">The <see cref="BranchDescriptor"/>.</param>
+    /// <param name="now">The time of the merge.</param>
+    /// <returns>The <see cref="BranchTransition"/>, ending with <see cref="BranchStatus.Merged"/>.</returns>
+    /// <exception cref="RehearsalMergeNotAllowed">The rehearsal was not registered to allow merging.</exception>
+    /// <exception cref="BranchIsNotOpen">The branch has ended.</exception>
+    public static BranchTransition Merge(BranchDescriptor branch, DateTimeOffset now)
+    {
+        var advanced = branch.IsRehearsal ? new(branch, []) : Advance(branch, now);
+        EnsureMergeable(advanced.Branch, now);
+        return new(advanced.Branch with { Status = BranchStatus.Merged, LastChanged = now }, [.. advanced.Entered, BranchStatus.Merged]);
+    }
+
+    /// <summary>
     /// Ensure events can be appended to a branch at a given time.
     /// </summary>
     /// <param name="branch">The <see cref="BranchDescriptor"/>.</param>

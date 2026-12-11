@@ -79,6 +79,19 @@ public interface IBranch
     Task<IBranch> Discard(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Merge the branch into its origin, which ends it. An expired branch can still be merged within its grace period.
+    /// </summary>
+    /// <remarks>
+    /// Merging appends the branch's events to its origin with a reference to the event each came from and never changes
+    /// what the origin already has. It is rejected as a whole when the origin changed an event source after the branch
+    /// last saw it.
+    /// </remarks>
+    /// <param name="events">The sequence numbers of the events in the branch's event log to merge; omit to merge every event of every event sequence.</param>
+    /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
+    /// <returns>A handle describing the merged branch.</returns>
+    Task<IBranch> Merge(IEnumerable<EventSequenceNumber>? events = default, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Get the event store as seen from within the branch: its event log and other event sequences append to the branch,
     /// and its read models read the branch's own read models over those of its origin.
     /// </summary>

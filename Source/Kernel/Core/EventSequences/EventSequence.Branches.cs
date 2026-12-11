@@ -86,6 +86,42 @@ public partial class EventSequence
     }
 
     /// <summary>
+    /// Get the watermark for events appended now: the tail of the origin's event sequence as the rehearsal or branch
+    /// sees it - the current tail for a rehearsal, the fork point for the event log of a branch.
+    /// </summary>
+    /// <returns>The watermark, or null outside a rehearsal or branch.</returns>
+    async Task<Concepts.Events.EventSequenceNumber?> BranchWatermark()
+    {
+        if (_branchScope is null || _branch is null || _eventSequenceId == EventSequenceId.System)
+        {
+            return null;
+        }
+
+        var forkPoint = ForkPointOfThisSequence();
+        if (forkPoint.IsActualValue)
+        {
+            return forkPoint;
+        }
+
+        return await storage
+            .GetEventStore(_eventSequenceKey.EventStore)
+            .GetNamespace(_branchScope.OriginNamespace)
+            .GetEventSequence(_eventSequenceId)
+            .GetTailSequenceNumber();
+    }
+
+    /// <summary>
+    /// Add the watermark to the causation of an event appended in a rehearsal or branch.
+    /// </summary>
+    /// <param name="causation">The causation of the event.</param>
+    /// <param name="watermark">The watermark from <see cref="BranchWatermark"/>, or null outside a rehearsal or branch.</param>
+    /// <returns>The causation, with the watermark last.</returns>
+    IEnumerable<Concepts.Auditing.Causation> WithBranchWatermark(IEnumerable<Concepts.Auditing.Causation> causation, Concepts.Events.EventSequenceNumber? watermark) =>
+        watermark is null
+            ? causation
+            : [.. causation.Where(_ => _.Type != BranchProvenance.Watermark), BranchProvenance.ForWatermark(watermark, _timeProvider.GetUtcNow())];
+
+    /// <summary>
     /// Gets the fork point of this event sequence in a branch. The snapshot is taken of the event log; every other event
     /// sequence of a branch starts empty.
     /// </summary>

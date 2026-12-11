@@ -28,6 +28,22 @@ public interface IBranches
     [Operation]
     Task<CommandResult> DiscardBranch(DiscardBranchRequest request, CallContext callContext = default);
     /// <summary>
+    /// Executes the MergeBranch command.
+    /// </summary>
+    /// <param name = "request">The MergeBranch request.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The command result.</returns>
+    [Operation]
+    Task<CommandResult> MergeBranch(MergeBranchRequest request, CallContext callContext = default);
+    /// <summary>
+    /// Executes the MergeRehearsal command.
+    /// </summary>
+    /// <param name = "request">The MergeRehearsal request.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The command result.</returns>
+    [Operation]
+    Task<CommandResult> MergeRehearsal(MergeRehearsalRequest request, CallContext callContext = default);
+    /// <summary>
     /// Executes the RegisterRehearsal command.
     /// </summary>
     /// <param name = "request">The RegisterRehearsal request.</param>
@@ -98,6 +114,74 @@ public class DiscardBranchRequest
     /// </summary>
     [ProtoMember(4)]
     public string Id { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Represents the MergeBranchRequest message.
+/// </summary>
+[ProtoContract]
+public class MergeBranchRequest
+{
+    /// <summary>
+    /// Gets or sets the EventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Name.
+    /// </summary>
+    [ProtoMember(3)]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Id.
+    /// </summary>
+    [ProtoMember(4)]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the SequenceNumbers.
+    /// </summary>
+    [ProtoMember(5)]
+    public IEnumerable<global::System.UInt64> SequenceNumbers { get; set; } = new List<global::System.UInt64>();
+}
+
+/// <summary>
+/// Represents the MergeRehearsalRequest message.
+/// </summary>
+[ProtoContract]
+public class MergeRehearsalRequest
+{
+    /// <summary>
+    /// Gets or sets the EventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Rehearsal.
+    /// </summary>
+    [ProtoMember(3)]
+    public string Rehearsal { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the SequenceNumbers.
+    /// </summary>
+    [ProtoMember(4)]
+    public IEnumerable<global::System.UInt64> SequenceNumbers { get; set; } = new List<global::System.UInt64>();
 }
 
 /// <summary>

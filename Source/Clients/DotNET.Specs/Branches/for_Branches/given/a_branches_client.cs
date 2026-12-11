@@ -58,6 +58,8 @@ public class a_branches_client : Specification
         _branches.RenewBranch(Arg.Any<RenewBranchRequest>(), Arg.Any<CallContext>()).Returns(success);
         _branches.DiscardBranch(Arg.Any<DiscardBranchRequest>(), Arg.Any<CallContext>()).Returns(success);
         _branches.RegisterRehearsal(Arg.Any<RegisterRehearsalRequest>(), Arg.Any<CallContext>()).Returns(success);
+        _branches.MergeBranch(Arg.Any<MergeBranchRequest>(), Arg.Any<CallContext>()).Returns(success);
+        _branches.MergeRehearsal(Arg.Any<MergeRehearsalRequest>(), Arg.Any<CallContext>()).Returns(success);
         _branches.GetBranch(Arg.Any<GetBranchRequest>(), Arg.Any<CallContext>()).Returns(_ => new QueryResult<BranchInformationResponse?> { Data = _stored });
 
         _client = new(eventStore);

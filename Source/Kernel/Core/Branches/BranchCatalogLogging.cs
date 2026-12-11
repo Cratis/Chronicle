@@ -24,6 +24,9 @@ internal static partial class BranchCatalogLogMessages
     [LoggerMessage(LogLevel.Information, "Discarded branch '{Name}' with id '{Id}'")]
     internal static partial void BranchDiscarded(this ILogger<BranchCatalog> logger, BranchName name, BranchId id);
 
+    [LoggerMessage(LogLevel.Information, "Merged '{Name}' with id '{Id}': {MergedEvents} events")]
+    internal static partial void BranchMerged(this ILogger<BranchCatalog> logger, BranchName name, BranchId id, int mergedEvents);
+
     [LoggerMessage(LogLevel.Information, "Branch '{Name}' with id '{Id}' is now {Status}")]
     internal static partial void BranchStatusChanged(this ILogger<BranchCatalog> logger, BranchName name, BranchId id, BranchStatus status);
 }

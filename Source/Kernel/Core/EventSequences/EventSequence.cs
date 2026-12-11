@@ -738,6 +738,7 @@ public partial class EventSequence(
     {
         var eventsToAppend = new List<EventToAppendToStorage>();
         var constraintContexts = new List<ConstraintValidationContext>();
+        var watermark = await BranchWatermark();
 
         var nextSequenceNumber = State.SequenceNumber;
         foreach (var (eventToAppend, compliantEvent, compliantContent, constraintContext) in validatedEvents)
@@ -758,7 +759,7 @@ public partial class EventSequence(
                 eventToAppend.eventStreamId,
                 eventToAppend.EventType,
                 perEvent?[eventsToAppend.Count].CorrelationId ?? correlationId,
-                CausationForStorage(eventToAppend.Causation ?? causation),
+                CausationForStorage(WithBranchWatermark(eventToAppend.Causation ?? causation, watermark)),
                 perEvent?[eventsToAppend.Count].CausedBy ?? causedByChain,
                 eventToAppend.Tags,
                 eventToAppend.Occurred ?? _timeProvider.GetUtcNow(),
@@ -891,7 +892,7 @@ public partial class EventSequence(
     /// </remarks>
     IEnumerable<Causation> CausationForStorage(IEnumerable<Causation> causation) =>
         options.Value.Events.CausationPropertyRetention == CausationPropertyRetention.Omit
-            ? causation.Select(entry => entry.Type == CausationType.Import ? entry : entry with { Properties = new Dictionary<string, string>() }).ToArray()
+            ? causation.Select(entry => entry.Type == CausationType.Import || Concepts.Branches.BranchProvenance.IsRetained(entry.Type) ? entry : entry with { Properties = new Dictionary<string, string>() }).ToArray()
             : causation;
 
     async Task<AppendResult> AppendValidAndCompliantEvent(
@@ -915,6 +916,7 @@ public partial class EventSequence(
         EventSequenceNumber? compensationFor = null)
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        causation = WithBranchWatermark(causation, await BranchWatermark());
         AppendedEvent committed;
         try
         {

@@ -64,6 +64,25 @@ public interface IBranchCatalog : IGrainWithStringKey
     Task<BranchDescriptor> EnsureWritable(BranchScope scope);
 
     /// <summary>
+    /// Find the open rehearsal or branch a scope addresses.
+    /// </summary>
+    /// <param name="scope">The <see cref="BranchScope"/>.</param>
+    /// <returns>The up to date catalog entry, or null when nothing open matches.</returns>
+    Task<BranchDescriptor?> Find(BranchScope scope);
+
+    /// <summary>
+    /// Record that a rehearsal or branch was merged, which ends it. A merged rehearsal comes back fresh and empty on its
+    /// next use.
+    /// </summary>
+    /// <param name="scope">The <see cref="BranchScope"/> of the rehearsal or branch.</param>
+    /// <param name="mergedEvents">How many events were merged.</param>
+    /// <returns>The catalog entry after the merge.</returns>
+    /// <exception cref="BranchNotFoundForScope">Nothing open matches the scope.</exception>
+    /// <exception cref="RehearsalMergeNotAllowed">The rehearsal was not registered to allow merging.</exception>
+    /// <exception cref="BranchIsNotOpen">The branch has ended.</exception>
+    Task<BranchDescriptor> RecordMerge(BranchScope scope, int mergedEvents);
+
+    /// <summary>
     /// Renew the lease of a branch.
     /// </summary>
     /// <param name="name">The <see cref="BranchName"/>.</param>

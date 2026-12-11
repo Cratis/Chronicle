@@ -37,6 +37,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     BranchCatalogKey _key = default!;
     IBranchCatalogStorage _catalog = default!;
+    int _mergedEvents;
 
     /// <inheritdoc/>
     public override Task OnActivateAsync(CancellationToken cancellationToken)
@@ -138,6 +139,24 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     }
 
     /// <inheritdoc/>
+    public async Task<BranchDescriptor?> Find(BranchScope scope)
+    {
+        var branch = (await _catalog.GetOpen()).FirstOrDefault(scope.Describes);
+        return branch is null ? null : await Record(BranchLifecycle.Advance(branch, _clock.GetUtcNow()));
+    }
+
+    /// <inheritdoc/>
+    public async Task<BranchDescriptor> RecordMerge(BranchScope scope, int mergedEvents)
+    {
+        var branch = (await _catalog.GetOpen()).FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
+        var transition = BranchLifecycle.Merge(branch, _clock.GetUtcNow());
+        _mergedEvents = mergedEvents;
+        var merged = await Record(transition);
+        logger.BranchMerged(merged.Name, merged.Id, mergedEvents);
+        return merged;
+    }
+
+    /// <inheritdoc/>
     public async Task<BranchDescriptor> Renew(BranchName name, BranchId id)
     {
         var current = await Current(name, id);
@@ -184,8 +203,9 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     public Task ReceiveReminder(string reminderName, TickStatus status) =>
         reminderName == SweepReminderName ? Sweep() : Task.CompletedTask;
 
-    static object EventFor(BranchDescriptor branch, BranchStatus entered) => entered switch
+    object EventFor(BranchDescriptor branch, BranchStatus entered) => entered switch
     {
+        BranchStatus.Merged => new BranchMerged(branch.Name, branch.Id, branch.Kind, _mergedEvents),
         BranchStatus.Active => new BranchRenewed(branch.Name, branch.Id, branch.LeaseExpires!.Value),
         BranchStatus.Expiring => new BranchExpiring(branch.Name, branch.Id, branch.LeaseExpires!.Value),
         BranchStatus.Expired => new BranchExpired(branch.Name, branch.Id, branch.GraceEnds!.Value),

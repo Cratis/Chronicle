@@ -5,6 +5,7 @@ using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Commands;
 using Cratis.Chronicle.Contracts.Queries;
+using Cratis.Chronicle.Events;
 using Grpc.Core;
 using ProtoBuf.Grpc;
 
@@ -85,6 +86,22 @@ public class Branches(IEventStore eventStore) : IBranches
     public Task<IEventStore> ForRehearsal(RehearsalName rehearsal, CancellationToken cancellationToken = default) =>
         Open(BranchNamespaces.ForRehearsal(eventStore.Namespace, rehearsal), branch: null);
 
+    /// <inheritdoc/>
+    public async Task MergeRehearsal(RehearsalName rehearsal, IEnumerable<EventSequenceNumber>? events = default, CancellationToken cancellationToken = default)
+    {
+        RehearsalName.EnsureValid(rehearsal);
+        var services = await _servicesAccessor.GetServices(cancellationToken);
+        await services.Branches.MergeRehearsal(
+            new()
+            {
+                EventStore = eventStore.Name,
+                Namespace = eventStore.Namespace,
+                Rehearsal = rehearsal.Value,
+                SequenceNumbers = [.. (events ?? []).Select(_ => _.Value)]
+            },
+            CallContextFor(cancellationToken)).EnsureSuccess();
+    }
+
     /// <summary>
     /// Renew the lease of a branch.
     /// </summary>
@@ -124,6 +141,30 @@ public class Branches(IEventStore eventStore) : IBranches
                 Namespace = eventStore.Namespace,
                 Name = name.Value,
                 Id = id.Value
+            },
+            CallContextFor(cancellationToken)).EnsureSuccess();
+        return await GetRequired(name, id, cancellationToken);
+    }
+
+    /// <summary>
+    /// Merge a branch into its origin.
+    /// </summary>
+    /// <param name="name">The <see cref="BranchName"/>.</param>
+    /// <param name="id">The <see cref="BranchId"/>.</param>
+    /// <param name="events">The sequence numbers of the events in the branch's event log to merge; empty merges every event.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
+    /// <returns>A handle describing the merged branch.</returns>
+    internal async Task<IBranch> Merge(BranchName name, BranchId id, IEnumerable<EventSequenceNumber>? events, CancellationToken cancellationToken)
+    {
+        var services = await _servicesAccessor.GetServices(cancellationToken);
+        await services.Branches.MergeBranch(
+            new()
+            {
+                EventStore = eventStore.Name,
+                Namespace = eventStore.Namespace,
+                Name = name.Value,
+                Id = id.Value,
+                SequenceNumbers = [.. (events ?? []).Select(_ => _.Value)]
             },
             CallContextFor(cancellationToken)).EnsureSuccess();
         return await GetRequired(name, id, cancellationToken);

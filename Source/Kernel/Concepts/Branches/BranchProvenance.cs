@@ -1,0 +1,121 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using System.Globalization;
+using Cratis.Chronicle.Concepts.Auditing;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
+
+namespace Cratis.Chronicle.Concepts.Branches;
+
+/// <summary>
+/// Records how an event relates to rehearsals and branches, as causation stored with the event.
+/// </summary>
+/// <remarks>
+/// <para>
+/// An event appended in a rehearsal or branch records the watermark: the tail of the origin's event sequence it could
+/// see when it was appended. Merging compares it with the origin to find conflicts, and a live rehearsal orders its own
+/// events among its origin's by it.
+/// </para>
+/// <para>
+/// An event merged into the origin records where it came from: the scope, the event sequence and the sequence number.
+/// A live rehearsal skips events that came from itself.
+/// </para>
+/// <para>
+/// Both are kept as causation so every storage keeps them without a schema change, and they are kept even when the
+/// event store omits causation properties.
+/// </para>
+/// </remarks>
+public static class BranchProvenance
+{
+    /// <summary>
+    /// The property holding the origin tail sequence number of a watermark.
+    /// </summary>
+    public const string OriginTailProperty = "originTail";
+
+    /// <summary>
+    /// The property holding the namespace a merged event was appended in.
+    /// </summary>
+    public const string ScopeProperty = "scope";
+
+    /// <summary>
+    /// The property holding the event sequence a merged event was appended to.
+    /// </summary>
+    public const string EventSequenceProperty = "eventSequence";
+
+    /// <summary>
+    /// The property holding the sequence number a merged event had.
+    /// </summary>
+    public const string SequenceNumberProperty = "sequenceNumber";
+
+    /// <summary>
+    /// The <see cref="CausationType"/> recording the watermark of an event appended in a rehearsal or branch.
+    /// </summary>
+    public static readonly CausationType Watermark = new("BranchWatermark");
+
+    /// <summary>
+    /// The <see cref="CausationType"/> recording where a merged event came from.
+    /// </summary>
+    public static readonly CausationType Merge = new("BranchMerge");
+
+    /// <summary>
+    /// Check whether causation of a type must keep its properties.
+    /// </summary>
+    /// <param name="type">The <see cref="CausationType"/>.</param>
+    /// <returns>True for watermarks and merges.</returns>
+    public static bool IsRetained(CausationType type) => type == Watermark || type == Merge;
+
+    /// <summary>
+    /// Create the causation recording a watermark.
+    /// </summary>
+    /// <param name="originTail">The tail of the origin's event sequence, or <see cref="EventSequenceNumber.BeforeFirst"/> when it had none.</param>
+    /// <param name="occurred">When the event was appended.</param>
+    /// <returns>The <see cref="Causation"/>.</returns>
+    public static Causation ForWatermark(EventSequenceNumber originTail, DateTimeOffset occurred) =>
+        new(occurred, Watermark, new Dictionary<string, string> { [OriginTailProperty] = Format(originTail.IsActualValue ? originTail : EventSequenceNumber.BeforeFirst) });
+
+    /// <summary>
+    /// Create the causation recording where a merged event came from.
+    /// </summary>
+    /// <param name="scope">The <see cref="BranchScope"/> the event was appended in.</param>
+    /// <param name="eventSequenceId">The <see cref="EventSequenceId"/> it was appended to.</param>
+    /// <param name="sequenceNumber">The <see cref="EventSequenceNumber"/> it had.</param>
+    /// <param name="occurred">When it was merged.</param>
+    /// <returns>The <see cref="Causation"/>.</returns>
+    public static Causation ForMerge(BranchScope scope, EventSequenceId eventSequenceId, EventSequenceNumber sequenceNumber, DateTimeOffset occurred) =>
+        new(occurred, Merge, new Dictionary<string, string>
+        {
+            [ScopeProperty] = scope.ScopedNamespace.Value,
+            [EventSequenceProperty] = eventSequenceId.Value,
+            [SequenceNumberProperty] = Format(sequenceNumber)
+        });
+
+    /// <summary>
+    /// Get the watermark an event recorded.
+    /// </summary>
+    /// <param name="causation">The causation of the event.</param>
+    /// <returns>The origin tail, <see cref="EventSequenceNumber.BeforeFirst"/> when the origin had none, or null when none was recorded.</returns>
+    public static EventSequenceNumber? WatermarkOf(IEnumerable<Causation> causation)
+    {
+        var entry = causation.LastOrDefault(_ => _.Type == Watermark);
+        if (entry is null || !entry.Properties.TryGetValue(OriginTailProperty, out var value))
+        {
+            return null;
+        }
+
+        return ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var tail) ? new EventSequenceNumber(tail) : null;
+    }
+
+    /// <summary>
+    /// Get the namespace of the rehearsal or branch a merged event came from.
+    /// </summary>
+    /// <param name="causation">The causation of the event.</param>
+    /// <returns>The namespace the event was appended in, or null when it was not merged.</returns>
+    public static EventStoreNamespaceName? MergedFrom(IEnumerable<Causation> causation)
+    {
+        var entry = causation.LastOrDefault(_ => _.Type == Merge);
+        return entry is not null && entry.Properties.TryGetValue(ScopeProperty, out var value) ? new EventStoreNamespaceName(value) : null;
+    }
+
+    static string Format(EventSequenceNumber sequenceNumber) => sequenceNumber.Value.ToString(CultureInfo.InvariantCulture);
+}

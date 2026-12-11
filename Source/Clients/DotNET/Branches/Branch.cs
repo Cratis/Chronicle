@@ -50,5 +50,9 @@ internal sealed class Branch(Branches branches, BranchInformationResponse inform
     public Task<IBranch> Discard(CancellationToken cancellationToken = default) => branches.Discard(Name, Id, cancellationToken);
 
     /// <inheritdoc/>
+    public Task<IBranch> Merge(IEnumerable<EventSequenceNumber>? events = default, CancellationToken cancellationToken = default) =>
+        branches.Merge(Name, Id, events, cancellationToken);
+
+    /// <inheritdoc/>
     public Task<IEventStore> GetEventStore(CancellationToken cancellationToken = default) => branches.Open(Namespace, Name);
 }

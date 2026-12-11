@@ -25,6 +25,18 @@ internal sealed class Branches(
             new global::Cratis.Chronicle.Branches.DiscardBranch((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.Branches.BranchName)request.Name, (global::Cratis.Chronicle.Concepts.Branches.BranchId)request.Id));
 
     /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> MergeBranch(global::Cratis.Chronicle.Contracts.Branches.MergeBranchRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        CommandExecutor.Execute(
+            commandPipeline,
+            new global::Cratis.Chronicle.Branches.MergeBranch((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.Branches.BranchName)request.Name, (global::Cratis.Chronicle.Concepts.Branches.BranchId)request.Id, request.SequenceNumbers));
+
+    /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> MergeRehearsal(global::Cratis.Chronicle.Contracts.Branches.MergeRehearsalRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        CommandExecutor.Execute(
+            commandPipeline,
+            new global::Cratis.Chronicle.Branches.MergeRehearsal((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.Branches.RehearsalName)request.Rehearsal, request.SequenceNumbers));
+
+    /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> RegisterRehearsal(global::Cratis.Chronicle.Contracts.Branches.RegisterRehearsalRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         CommandExecutor.Execute(
             commandPipeline,
