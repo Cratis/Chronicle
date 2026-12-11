@@ -46,7 +46,7 @@ jobs:
       packages: read
     uses: Cratis/Workflows/.github/workflows/affected-tests.yml@main
     with:
-      cli-version: 3.154.0
+      cli-version: 3.179.4
       split-merge: true
       parallelism: 2
       merge-timeout-minutes: 360
