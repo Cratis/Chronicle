@@ -13,20 +13,6 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// </content>
 public partial class HandleEventsForObserver
 {
-    const int BoundedSequenceEdge = 5;
-
-    /// <summary>
-    /// Describes the sequence numbers of a batch with a bounded log size: every sequence for a small batch, otherwise the count with the first and last five.
-    /// </summary>
-    /// <param name="events">The events of the batch.</param>
-    /// <returns>The description.</returns>
-    internal static string SequencesOf(AppendedEvent[] events)
-    {
-        var sequences = events.Select(@event => @event.Context.SequenceNumber.Value).ToArray();
-        if (sequences.Length <= BoundedSequenceEdge * 2) return $"{sequences.Length} [{string.Join(',', sequences)}]";
-        return $"{sequences.Length} [first {string.Join(',', sequences.Take(BoundedSequenceEdge))} ... last {string.Join(',', sequences.Skip(sequences.Length - BoundedSequenceEdge))}]";
-    }
-
     EventSequenceNumber GetReadStartAndLogRange(HandleEventsForObserverState state)
     {
         var from = state.LastSuccessfullyHandledEventSequenceNumber == EventSequenceNumber.Unavailable
@@ -53,7 +39,7 @@ public partial class HandleEventsForObserver
         try
         {
             if (!logger.IsEnabled(LogLevel.Information)) return;
-            logger.CatchUpReadBatch(state.ObserverKey, state.Id.JobId, state.Id.JobStepId, GrainContext?.ActivationId, SequencesOf(events));
+            logger.CatchUpReadBatch(state.ObserverKey, state.Id.JobId, state.Id.JobStepId, GrainContext?.ActivationId, SequenceDescriptions.Of(events));
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {
@@ -69,7 +55,7 @@ public partial class HandleEventsForObserver
             if (!logger.IsEnabled(LogLevel.Information)) return;
 
             // Identify the per-partition batch by its sequence numbers rather than logging the partition key or payload.
-            logger.CatchUpPartitionAcknowledged(state.ObserverKey, state.Id.JobId, state.Id.JobStepId, GrainContext?.ActivationId, SequencesOf(events), result.State, result.LastSuccessfulObservation);
+            logger.CatchUpPartitionAcknowledged(state.ObserverKey, state.Id.JobId, state.Id.JobStepId, GrainContext?.ActivationId, SequenceDescriptions.Of(events), result.State, result.LastSuccessfulObservation);
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {

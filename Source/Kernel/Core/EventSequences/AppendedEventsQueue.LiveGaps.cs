@@ -129,7 +129,7 @@ public partial class AppendedEventsQueue
         try
         {
             if (!_logger.IsEnabled(LogLevel.Warning)) return;
-            var liveSequences = string.Join(',', gap.Eligible.Select(@event => @event.Context.SequenceNumber.Value));
+            var liveSequences = SequenceDescriptions.Of(gap.Eligible);
             _logger.LiveStartDeliveryGap(subscription.ObserverKey, gap.From, gap.Eligible[0].Context.SequenceNumber, gap.Eligible[^1].Context.SequenceNumber, gap.Missing, RuntimeHelpers.GetHashCode(subscription), liveSequences);
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
