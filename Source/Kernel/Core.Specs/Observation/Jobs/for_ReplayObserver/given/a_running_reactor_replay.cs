@@ -29,6 +29,17 @@ public class a_running_reactor_replay : a_replay_observer_job
 
     protected virtual IEnumerable<JobState> OtherJobsForObserver => [];
 
+    protected virtual ulong? OwnershipEpoch => null;
+
+    protected virtual ulong? ClaimEpochAfterFirstRead => null;
+
+    protected virtual bool StartIsExpectedToSucceed => true;
+
+    protected virtual ulong? ClaimEpochAtStart => OwnershipEpoch;
+
+    protected static ObserverState StateWithReplayClaim(ulong epoch) =>
+        ObserverState.Empty with { ObserverWideClaim = new(ClaimHolderKind.ObserverReplay, null, new(epoch), EventSequenceNumber.First, []) };
+
     protected int RetriesOf(int index) => CallsTo(_stepIds[index], nameof(IJobStep.Retry));
 
     protected int Started => _stepIds.Count(id => CallsTo(id, nameof(IJobStep.Start)) > 0);
@@ -89,9 +100,21 @@ public class a_running_reactor_replay : a_replay_observer_job
                     Status = CallsTo(id, nameof(IJobStep.Start)) > 0 ? JobStepStatus.Running : JobStepStatus.Unknown
                 }).ToImmutableList())));
 
+        if (ClaimEpochAtStart is ulong epoch)
+        {
+            if (ClaimEpochAfterFirstRead is ulong later)
+            {
+                _observer.GetState().Returns(StateWithReplayClaim(epoch), StateWithReplayClaim(later));
+            }
+            else
+            {
+                _observer.GetState().Returns(StateWithReplayClaim(epoch));
+            }
+        }
+
         _job.PrepareSynchronouslyForTesting = true;
-        var started = await _job.Start(_request with { ObserverType = ObserverType.Reactor, EventTypes = [new("d9a13e10-21a4-4cfc-896e-fda8dfeb79bb", EventTypeGeneration.First)] });
-        started.IsSuccess.ShouldBeTrue();
+        var started = await _job.Start(_request with { ObserverType = ObserverType.Reactor, EventTypes = [new("d9a13e10-21a4-4cfc-896e-fda8dfeb79bb", EventTypeGeneration.First)], OwnershipEpoch = OwnershipEpoch });
+        started.IsSuccess.ShouldEqual(StartIsExpectedToSucceed);
     }
 
     IHandleEventsForPartition StepFor(Guid id)

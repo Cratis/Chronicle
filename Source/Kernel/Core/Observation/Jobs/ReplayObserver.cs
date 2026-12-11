@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
@@ -25,7 +26,7 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// <param name="jsonSerializerOptions">The serializer options used for JSON serialization.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="jobGauges">The <see cref="IObserverJobGauges"/> the job reports its progress to.</param>
-public class ReplayObserver(
+public partial class ReplayObserver(
     IObserverServiceClient replayStateServiceClient,
     IStorage storage,
     JsonSerializerOptions jsonSerializerOptions,
@@ -189,6 +190,7 @@ public class ReplayObserver(
     /// <inheritdoc/>
     protected override async Task OnBeforeStartingJobSteps()
     {
+        await EnsureNotReplaced();
         await EnsureReplaySupported();
         await DeleteAllOtherJobsForObserver();
         await replayStateServiceClient.BeginReplayFor(State.ObserverDetails);
@@ -331,6 +333,12 @@ public class ReplayObserver(
     /// <inheritdoc/>
     protected override async Task OnAllStepsCompleted()
     {
+        if (_replaced)
+        {
+            // A replaced job rebuilt nothing the replacement does not own: finalizing, abandoning or reporting would act on its replay.
+            return;
+        }
+
         JobFailures.Completed(ServiceProvider, "replay", State.Progress);
         _gauge.Release();
         await EnsureReplaySupported();
@@ -469,12 +477,22 @@ public class ReplayObserver(
         var jobs = await jobsManager.GetAllJobs();
         jobs = jobs.Where(job => job.Request is IObserverJobRequest observerJobRequest && observerJobRequest.ObserverKey == observerDetails.Key).ToImmutableList();
 
-        // A newer replay job means this one was replaced and the observer tracks the newer job. Leave it running.
-        var deleteAllOtherJobsForObserver = jobs
-            .Where(job => job.Id != State.Id && !(job.Request is ReplayObserverRequest && job.Created > State.Created))
+        // Another replay job is deleted only when its epoch is strictly older than this job's. A job without an epoch on
+        // either side falls back to creation order.
+        var deletable = jobs.Where(job => job.Id != State.Id && !IsKeptBeside(job)).ToList();
+
+        // Ownership may have moved to a newer replay while the jobs were listed. Then nothing here is this job's to delete.
+        await EnsureNotReplaced();
+        var deleteAllOtherJobsForObserver = deletable
             .Select(job => jobsManager.Delete(job.Id));
         await Task.WhenAll(deleteAllOtherJobsForObserver);
     }
+
+    bool IsKeptBeside(JobState job) =>
+        job.Request is ReplayObserverRequest other &&
+        (Request.OwnershipEpoch is ulong own && other.OwnershipEpoch is ulong otherEpoch
+            ? otherEpoch >= own
+            : job.Created > State.Created);
 
     async Task EnsureReplaySupported(ReplayObserverRequest? request = null)
     {

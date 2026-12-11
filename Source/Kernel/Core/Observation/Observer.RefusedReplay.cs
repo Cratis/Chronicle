@@ -13,6 +13,7 @@ namespace Cratis.Chronicle.Observation;
 public partial class Observer
 {
     /// <inheritdoc/>
+    /// <remarks>Sent by jobs on silos that predate replay epochs and job ids. Such a report names no job, so it is acted on as before, even if a replacement replay now runs (#6735).</remarks>
     public Task ReleaseRefusedReplay() => ReleaseRefusedReplay(null);
 
     /// <inheritdoc/>
@@ -46,6 +47,7 @@ public partial class Observer
     }
 
     /// <inheritdoc/>
+    /// <remarks>Sent by jobs on silos that predate replay epochs and job ids. Such a report names no job, so it is acted on as before, even if a replacement replay now runs (#6735).</remarks>
     public Task ReplayStepsCouldNotBePrepared() => ReplayStepsCouldNotBePrepared(null);
 
     /// <inheritdoc/>
