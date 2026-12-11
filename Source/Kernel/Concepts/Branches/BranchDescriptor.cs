@@ -39,6 +39,14 @@ public record BranchDescriptor(
     [Id(12)] bool AllowMerge)
 {
     /// <summary>
+    /// Gets the tail of main's event log when the branch was started: the same as <see cref="ForkPoint"/> for a branch of
+    /// main and, for a branch of a rehearsal, how far the branch sees main through the instances the rehearsal has not
+    /// changed. <see cref="EventSequenceNumber.Unavailable"/> for a rehearsal.
+    /// </summary>
+    [Id(13)]
+    public EventSequenceNumber MainForkPoint { get; init; } = EventSequenceNumber.Unavailable;
+
+    /// <summary>
     /// Gets a value indicating whether this is a rehearsal.
     /// </summary>
     public bool IsRehearsal => Kind == BranchKind.Rehearsal;
@@ -88,6 +96,7 @@ public record BranchDescriptor(
     /// <param name="tags">The tags.</param>
     /// <param name="lease">The required <see cref="BranchLease"/>.</param>
     /// <param name="now">The current time.</param>
+    /// <param name="mainForkPoint">The tail of main's event log at the time of the fork, for a branch of a rehearsal; a branch of main uses its fork point.</param>
     /// <returns>The <see cref="BranchDescriptor"/>.</returns>
     /// <exception cref="InvalidBranchIdentity">The name or identifier is not usable.</exception>
     /// <exception cref="BranchLeaseRequired">There is no lease.</exception>
@@ -99,10 +108,11 @@ public record BranchDescriptor(
         EventSequenceNumber forkPoint,
         IEnumerable<string>? tags,
         BranchLease? lease,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        EventSequenceNumber? mainForkPoint = null)
     {
         var validLease = BranchLease.EnsureValid(lease);
-        return new(
+        return new BranchDescriptor(
             BranchName.EnsureValid(name),
             BranchId.EnsureValid(id),
             BranchKind.Branch,
@@ -115,7 +125,10 @@ public record BranchDescriptor(
             now,
             now + validLease.Duration,
             now,
-            true);
+            true)
+        {
+            MainForkPoint = origin.IsMain ? forkPoint : mainForkPoint ?? EventSequenceNumber.Unavailable
+        };
     }
 
     /// <inheritdoc/>
@@ -134,7 +147,8 @@ public record BranchDescriptor(
         Started == other.Started &&
         LeaseExpires == other.LeaseExpires &&
         LastChanged == other.LastChanged &&
-        AllowMerge == other.AllowMerge;
+        AllowMerge == other.AllowMerge &&
+        MainForkPoint == other.MainForkPoint;
 
     /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(Name, Id, Kind, Origin, ForkPoint, Status, Suffix, LeaseExpires);

@@ -28,6 +28,7 @@ public class v20_1_0 : Migration
                 Kind = table.NumberColumn<int>(migrationBuilder, nullable: false),
                 Origin = table.StringColumn(migrationBuilder, maxLength: 100, nullable: false),
                 ForkPoint = table.NumberColumn<long>(migrationBuilder, nullable: false),
+                MainForkPoint = table.NumberColumn<long>(migrationBuilder, nullable: false),
                 TagsJson = table.JsonColumn<string>(migrationBuilder),
                 LeaseDurationTicks = table.NumberColumn<long>(migrationBuilder, nullable: true),
                 LeaseGracePeriodTicks = table.NumberColumn<long>(migrationBuilder, nullable: true),

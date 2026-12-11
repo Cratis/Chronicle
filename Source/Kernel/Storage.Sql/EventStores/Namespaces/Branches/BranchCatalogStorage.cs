@@ -89,6 +89,7 @@ public class BranchCatalogStorage(EventStoreName eventStore, EventStoreNamespace
         Kind = (int)branch.Kind,
         Origin = branch.Origin.Value,
         ForkPoint = unchecked((long)branch.ForkPoint.Value),
+        MainForkPoint = unchecked((long)branch.MainForkPoint.Value),
         TagsJson = JsonSerializer.Serialize(branch.Tags.ToArray()),
         LeaseDurationTicks = branch.Lease?.Duration.Ticks,
         LeaseGracePeriodTicks = branch.Lease?.GracePeriod.Ticks,
@@ -113,7 +114,10 @@ public class BranchCatalogStorage(EventStoreName eventStore, EventStoreNamespace
         entry.Started,
         entry.LeaseExpires,
         entry.LastChanged,
-        entry.AllowMerge);
+        entry.AllowMerge)
+    {
+        MainForkPoint = new EventSequenceNumber(unchecked((ulong)entry.MainForkPoint))
+    };
 
     static BranchLease? LeaseOf(BranchCatalogEntry entry) =>
         entry.LeaseDurationTicks is { } duration && entry.LeaseGracePeriodTicks is { } grace

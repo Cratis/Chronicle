@@ -13,10 +13,16 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// Represents the <see cref="ISinks"/> of a rehearsal or branch: every read model overlays its origin.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The read models of a rehearsal or branch live next to those of the namespace, in collections or tables named
 /// '{container}~{suffix}', so an application can overlay them in one query. Each sink reads through to the origin - the
 /// namespace, or the rehearsal for a branch of a rehearsal - and writes only to its own container, copying an origin
 /// instance on first write and recording removals as tombstones.
+/// </para>
+/// <para>
+/// The sinks of main and of a rehearsal, the origins branches fork from, keep the version a branch must see before they
+/// change an instance after its fork point (see <see cref="SnapshotSinks"/>).
+/// </para>
 /// </remarks>
 /// <param name="scope">The <see cref="BranchScope"/> the sinks belong to.</param>
 /// <param name="eventStore">Provides the <see cref="IEventStoreStorage"/> of the event store, resolved when a sink is asked for.</param>
@@ -32,9 +38,23 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/>, possibly addressing a rehearsal or branch.</param>
     /// <param name="createForNamespace">Creates the <see cref="ISinks"/> of a namespace that is not a rehearsal or branch.</param>
     /// <param name="eventStore">Provides the <see cref="IEventStoreStorage"/> of the event store.</param>
+    /// <param name="snapshots">The <see cref="ISnapshotBranches"/> telling main and rehearsals which branches forked from them, or null when branches are not tracked.</param>
     /// <returns>The <see cref="ISinks"/>.</returns>
-    public static ISinks For(EventStoreNamespaceName @namespace, Func<EventStoreNamespaceName, ISinks> createForNamespace, Func<IEventStoreStorage> eventStore) =>
-        BranchScope.TryParse(@namespace, out var scope) ? new BranchSinks(scope, eventStore) : createForNamespace(@namespace);
+    public static ISinks For(
+        EventStoreNamespaceName @namespace,
+        Func<EventStoreNamespaceName, ISinks> createForNamespace,
+        Func<IEventStoreStorage> eventStore,
+        ISnapshotBranches? snapshots = null)
+    {
+        if (!BranchScope.TryParse(@namespace, out var scope))
+        {
+            var sinks = createForNamespace(@namespace);
+            return snapshots is null ? sinks : new SnapshotSinks(sinks, @namespace, eventStore, snapshots);
+        }
+
+        var branchSinks = new BranchSinks(scope, eventStore);
+        return snapshots is null || scope.IsBranch ? branchSinks : new SnapshotSinks(branchSinks, @namespace, eventStore, snapshots);
+    }
 
     /// <inheritdoc/>
     public bool SupportsFlatCompositeKeys(ReadModelDefinition readModel) => Own.SupportsFlatCompositeKeys(readModel);
@@ -58,12 +78,39 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
     /// <inheritdoc/>
     public Task<IGraphSink> GetGraphFor(ReadModelDefinition readModel) => throw new GraphSinksAreNotBranched(scope, readModel.ContainerName);
 
-    async Task<ISink> Overlay(ReadModelDefinition readModel, bool provision)
+    /// <summary>
+    /// Get the overlay of a read model of the rehearsal or branch, for keeping the versions its origin is about to change.
+    /// </summary>
+    /// <param name="readModel">The <see cref="ReadModelDefinition"/> as main has it.</param>
+    /// <returns>The <see cref="OverlaySink"/>.</returns>
+    public Task<OverlaySink> OverlayFor(ReadModelDefinition readModel) => Overlay(readModel, provision: true, readsAtForkPoint: false);
+
+    async Task<ISink> Overlay(ReadModelDefinition readModel, bool provision) => await Overlay(readModel, provision, readsAtForkPoint: true);
+
+    async Task<OverlaySink> Overlay(ReadModelDefinition readModel, bool provision, bool readsAtForkPoint)
     {
         var suffixed = Suffixed(readModel);
         var own = provision ? await Own.GetFor(suffixed) : await Own.GetWithoutProvisioning(suffixed);
         var origin = provision ? await Origin.GetFor(readModel) : await Origin.GetWithoutProvisioning(readModel);
-        return new OverlaySink(own, origin, new OverlayTombstones(Namespace.BranchTombstones, scope.Suffix, readModel.ContainerName));
+        var forkPoint = readsAtForkPoint ? await ForkPointOfBranchOfMain() : null;
+        return new OverlaySink(own, origin, new OverlayTombstones(Namespace.BranchTombstones, scope.Suffix, readModel.ContainerName), forkPoint);
+    }
+
+    /// <summary>
+    /// Get the fork point a branch of main reads main at. Instances main keeps carry main's sequence numbers, so they can
+    /// be compared with it; through a rehearsal they could carry either numbering, so a branch of a rehearsal relies on
+    /// the versions kept for it alone.
+    /// </summary>
+    /// <returns>The fork point, or null for a rehearsal, a branch of a rehearsal or a branch that is no longer open.</returns>
+    async Task<Concepts.Events.EventSequenceNumber?> ForkPointOfBranchOfMain()
+    {
+        if (!scope.IsBranch || scope.Rehearsal is not null)
+        {
+            return null;
+        }
+
+        var branch = (await Namespace.Branches.GetOpen()).FirstOrDefault(scope.Describes);
+        return branch?.ForkPoint;
     }
 
     ReadModelDefinition Suffixed(ReadModelDefinition readModel) =>

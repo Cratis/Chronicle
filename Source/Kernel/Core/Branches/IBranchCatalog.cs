@@ -71,6 +71,17 @@ public interface IBranchCatalog : IGrainWithStringKey
     Task<BranchDescriptor?> Find(BranchScope scope);
 
     /// <summary>
+    /// Get the fork points of the open branches that see an origin: the branches of main, or of a rehearsal, and for main
+    /// also the branches of every rehearsal, which see main where the rehearsal has not changed an instance.
+    /// </summary>
+    /// <param name="origin">The <see cref="BranchOrigin"/> about to change an instance.</param>
+    /// <returns>The <see cref="BranchForkPoint">fork points</see>, ordered by fork point.</returns>
+    /// <remarks>
+    /// Answered from memory, without advancing any lease. Every branch started before the call returned is included.
+    /// </remarks>
+    Task<IEnumerable<BranchForkPoint>> GetForkPoints(BranchOrigin origin);
+
+    /// <summary>
     /// Record that a rehearsal or branch was merged, which ends it. A merged rehearsal comes back fresh and empty on its
     /// next use.
     /// </summary>

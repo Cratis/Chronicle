@@ -25,6 +25,12 @@ namespace Cratis.Chronicle.Branches;
 /// While there is a branch with a lease, a reminder sweeps the catalog every minute, so a branch nobody looks at still
 /// warns, expires and is purged on time.
 /// </para>
+/// <para>
+/// The open entries are kept in memory, sorted by fork point per origin, for the origins asking which branches forked
+/// before an event (<see cref="GetForkPoints"/>). The catalog is only written by this grain, so the copy stays current.
+/// Starting a branch takes the fork point and records the branch in one turn, so an origin asking after an event was
+/// appended either sees the branch or gets a branch whose fork point is at or after the event.
+/// </para>
 /// </remarks>
 public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, TimeProvider? clock = null) : Grain, IBranchCatalog, IRemindable
 {
@@ -37,6 +43,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     BranchCatalogKey _key = default!;
     IBranchCatalogStorage _catalog = default!;
+    Dictionary<(BranchName Name, BranchId Id), BranchDescriptor>? _open;
     int _mergedEvents;
 
     /// <inheritdoc/>
@@ -64,7 +71,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             : existing with { AllowMerge = allowMerge, LastChanged = now };
 
         await Append(registered.Name, id, new RehearsalRegistered(rehearsal, allowMerge));
-        await _catalog.Save(registered);
+        await Save(registered);
         logger.RehearsalRegistered(rehearsal, allowMerge);
         return registered;
     }
@@ -85,7 +92,8 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
         }
 
         var forkPoint = await ForkPointOf(origin);
-        var branch = BranchDescriptor.ForBranch(name, id, origin, forkPoint, tags, lease, _clock.GetUtcNow());
+        var mainForkPoint = origin.IsMain ? forkPoint : await ForkPointOf(BranchOrigin.Main);
+        var branch = BranchDescriptor.ForBranch(name, id, origin, forkPoint, tags, lease, _clock.GetUtcNow(), mainForkPoint);
 
         await Append(name, id, new BranchStarted(
             branch.Name,
@@ -96,7 +104,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             branch.Lease!.Duration,
             branch.Lease.GracePeriod,
             branch.LeaseExpires!.Value));
-        await _catalog.Save(branch);
+        await Save(branch);
         await EnsureSweeping();
         logger.BranchStarted(name, id, origin, forkPoint);
         return branch;
@@ -143,6 +151,13 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     {
         var branch = (await _catalog.GetOpen()).FirstOrDefault(scope.Describes);
         return branch is null ? null : await Record(BranchLifecycle.Advance(branch, _clock.GetUtcNow()));
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<BranchForkPoint>> GetForkPoints(BranchOrigin origin)
+    {
+        _open ??= (await _catalog.GetOpen()).ToDictionary(branch => (branch.Name, branch.Id));
+        return BranchForkPoint.For(_key.Namespace, _open.Values, origin).All;
     }
 
     /// <inheritdoc/>
@@ -240,9 +255,27 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             await Append(transition.Branch.Name, transition.Branch.Id, EventFor(transition.Branch, entered));
         }
 
-        await _catalog.Save(transition.Branch);
+        await Save(transition.Branch);
         logger.BranchStatusChanged(transition.Branch.Name, transition.Branch.Id, transition.Branch.Status);
         return transition.Branch;
+    }
+
+    async Task Save(BranchDescriptor branch)
+    {
+        await _catalog.Save(branch);
+        if (_open is null)
+        {
+            return;
+        }
+
+        if (branch.Status.IsOpen())
+        {
+            _open[(branch.Name, branch.Id)] = branch;
+        }
+        else
+        {
+            _open.Remove((branch.Name, branch.Id));
+        }
     }
 
     async Task Append(BranchName name, BranchId id, object @event)

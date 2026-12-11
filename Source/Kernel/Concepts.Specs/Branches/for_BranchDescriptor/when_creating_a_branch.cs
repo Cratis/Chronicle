@@ -16,6 +16,9 @@ public class when_creating_a_branch : Specification
     [Fact] void should_expire_the_lease_a_duration_after_it_started() => Create(new(TimeSpan.FromHours(10), TimeSpan.FromHours(1))).LeaseExpires.ShouldEqual(_now.AddHours(10));
     [Fact] void should_derive_the_suffix_from_the_identifier() => Create(new(TimeSpan.FromHours(10), TimeSpan.FromHours(1))).Suffix.ShouldEqual(BranchSuffix.For(new BranchId("run-1")));
     [Fact] void should_keep_the_fork_point() => Create(new(TimeSpan.FromHours(10), TimeSpan.FromHours(1))).ForkPoint.ShouldEqual(new EventSequenceNumber(41));
+    [Fact] void should_see_main_from_its_fork_point() => Create(new(TimeSpan.FromHours(10), TimeSpan.FromHours(1))).MainForkPoint.ShouldEqual(new EventSequenceNumber(41));
+    [Fact] void should_see_main_through_a_rehearsal_from_main_s_tail_when_it_started() =>
+        BranchDescriptor.ForBranch("Simulation", "run-1", "Staging", 3UL, [], new(TimeSpan.FromHours(10), TimeSpan.FromHours(1)), _now, 41UL).MainForkPoint.ShouldEqual(new EventSequenceNumber(41));
     [Fact] void should_be_a_branch() => Create(new(TimeSpan.FromHours(10), TimeSpan.FromHours(1))).Kind.ShouldEqual(BranchKind.Branch);
 
     static BranchDescriptor Create(BranchLease? lease) =>

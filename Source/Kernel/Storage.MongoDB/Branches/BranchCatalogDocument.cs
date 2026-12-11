@@ -61,6 +61,7 @@ internal static class BranchCatalogDocument
         { "kind", (int)branch.Kind },
         { "origin", branch.Origin.Value },
         { "forkPoint", new BsonInt64(unchecked((long)branch.ForkPoint.Value)) },
+        { "mainForkPoint", new BsonInt64(unchecked((long)branch.MainForkPoint.Value)) },
         { "tags", new BsonArray(branch.Tags) },
         { "leaseDuration", branch.Lease is null ? BsonNull.Value : new BsonInt64(branch.Lease.Duration.Ticks) },
         { "leaseGracePeriod", branch.Lease is null ? BsonNull.Value : new BsonInt64(branch.Lease.GracePeriod.Ticks) },
@@ -90,7 +91,12 @@ internal static class BranchCatalogDocument
         ReadTimestamp(document["started"])!.Value,
         ReadTimestamp(document["leaseExpires"]),
         ReadTimestamp(document["lastChanged"])!.Value,
-        document["allowMerge"].AsBoolean);
+        document["allowMerge"].AsBoolean)
+    {
+        MainForkPoint = document.TryGetValue("mainForkPoint", out var mainForkPoint)
+            ? new EventSequenceNumber(unchecked((ulong)mainForkPoint.AsInt64))
+            : EventSequenceNumber.Unavailable
+    };
 
     static BranchLease? LeaseOf(BsonDocument document) =>
         document["leaseDuration"].IsBsonNull

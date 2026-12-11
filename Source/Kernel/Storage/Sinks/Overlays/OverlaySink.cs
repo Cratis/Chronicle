@@ -21,6 +21,7 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// <param name="own">The sink of the rehearsal's or branch's own, suffixed, container.</param>
 /// <param name="origin">The sink of the origin: main's sink, or another <see cref="OverlaySink"/> for a branch of a rehearsal.</param>
 /// <param name="tombstones">The <see cref="OverlayTombstones"/> of the rehearsal or branch for the container.</param>
+/// <param name="forkPoint">For a branch of main, the fork point: an origin instance known to be newer is never seen or copied.</param>
 /// <remarks>
 /// <para>
 /// Reads look in the rehearsal or branch first, then in its origin, and from there on to main. An instance the rehearsal
@@ -35,11 +36,18 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// removing a child from every instance, copy every origin instance they touch first. Removing an instance writes a tombstone.
 /// </para>
 /// <para>
+/// A branch sees its origin as it was at the fork point. Before the origin changes an instance after the fork, the
+/// version the branch must keep is handed to <see cref="Preserve"/>, which copies it unless the branch already has
+/// its own, and an instance the origin creates after the fork is recorded as absent. For a branch of main the overlay
+/// also never reads through to, or copies, an origin instance known to be newer than the fork point, so a copy taken
+/// while the origin was changing it is never the newer version.
+/// </para>
+/// <para>
 /// Replays of an overlay are refused for now: a replay writes to a separate container that the copy-on-first-write
 /// cannot reach, and rebuilding the copies of a rehearsal or branch is its own operation.
 /// </para>
 /// </remarks>
-public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones) : ISink
+public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, EventSequenceNumber? forkPoint = null) : ISink
 {
     /// <summary>
     /// How many origin instances are read at a time when looking for the instances a join touches.
@@ -62,6 +70,41 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones) 
 
     /// <inheritdoc/>
     public bool IsInBulkMode => own.IsInBulkMode;
+
+    /// <summary>
+    /// Keep the version of an instance the origin is about to change, unless the rehearsal or branch already has its own.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="originVersion">The instance as the origin has it before the change, or null when the origin does not have it.</param>
+    /// <returns>True if the version was kept; false if the rehearsal or branch already had its own.</returns>
+    /// <remarks>
+    /// The copy is recorded before any event of the rehearsal or branch, so a write the rehearsal or branch made in the
+    /// meantime supersedes it. An instance the origin does not have yet is recorded as removed, which hides the instance
+    /// the origin is about to create.
+    /// </remarks>
+    public async Task<bool> Preserve(Key key, ExpandoObject? originVersion)
+    {
+        if (await IsShadowedOrRemoved(key))
+        {
+            return false;
+        }
+
+        if (originVersion is null)
+        {
+            await tombstones.MarkRemoved(key);
+            return true;
+        }
+
+        await own.ReplaceIsolated(key, Copyable(originVersion), EventSequenceNumber.First);
+        return true;
+    }
+
+    /// <summary>
+    /// Check whether the rehearsal or branch has its own version of an instance, changed or removed, so it no longer sees the origin's.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <returns>True if it has its own version.</returns>
+    public Task<bool> Shadows(Key key) => IsShadowedOrRemoved(key);
 
     /// <inheritdoc/>
     public async Task EnsureProvenance()
@@ -215,7 +258,7 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones) 
             return await own.GetInstances(occurrence, skip, take, visibility);
         }
 
-        var merged = Merge(await ReadAll(own, visibility), await ReadAll(origin, visibility), await tombstones.All());
+        var merged = Merge(await ReadAll(own, visibility), VisibleAtFork(await ReadAll(origin, visibility)), await tombstones.All());
         return new ReadModelInstances([.. merged.Skip(skip).Take(take)], merged.Count);
     }
 
@@ -235,11 +278,25 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones) 
             .CombineLatest(origin.ObserveInstances(null, 0, int.MaxValue, visibility))
             .Select(pair => Observable.FromAsync(async () =>
             {
-                var merged = Merge([.. pair.First], [.. pair.Second], await tombstones.All());
+                var merged = Merge([.. pair.First], VisibleAtFork([.. pair.Second]), await tombstones.All());
                 return merged.Skip(skip).Take(take).ToArray().AsEnumerable();
             }))
             .Concat();
     }
+
+    /// <summary>
+    /// Find the instances of a sink a change that spans instances touches: the instances a join without a key reaches and
+    /// those holding a child that is removed from all.
+    /// </summary>
+    /// <param name="sink">The <see cref="ISink"/> to look in.</param>
+    /// <param name="change">The <see cref="Change"/>.</param>
+    /// <returns>The keys and instances touched; empty for a change that only touches its own instance.</returns>
+    internal static async Task<IReadOnlyList<(Key Key, ExpandoObject Instance)>> InstancesTouchedBy(ISink sink, Change change) => change switch
+    {
+        Joined joined when joined.Changes.Any() => await Scan(sink, joined.OnProperty, joined.Key),
+        ChildRemovedFromAll childRemoved => await InstancesOf(sink, await sink.FindKeysHoldingChild(childRemoved)),
+        _ => []
+    };
 
     static void EnsureSupported(SinkWriteMode mode)
     {
@@ -331,14 +388,65 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones) 
         };
     }
 
+    static async Task<IReadOnlyList<(Key Key, ExpandoObject Instance)>> InstancesOf(ISink sink, IEnumerable<Key> keys)
+    {
+        var instances = new List<(Key, ExpandoObject)>();
+        foreach (var key in keys)
+        {
+            if (await sink.FindInPrimaryOrDefault(key) is { } instance)
+            {
+                instances.Add((key, instance));
+            }
+        }
+
+        return instances;
+    }
+
+    static async Task<IReadOnlyList<(Key Key, ExpandoObject Instance)>> Scan(ISink sink, PropertyPath path, object value)
+    {
+        var segments = path.Segments.ToArray();
+        var all = await ReadAll(sink, ReadModelInstanceVisibility.IncludeUninitialized);
+        return
+        [
+            .. all
+                .Where(instance => Holds(instance, segments, 0, value))
+                .Select(instance => (Instance: instance, Id: ((IDictionary<string, object?>)instance).TryGetValue("id", out var id) ? id : null))
+                .Where(match => match.Id is not null)
+                .Select(match => (new Key(match.Id!, ArrayIndexers.NoIndexers), match.Instance))
+        ];
+    }
+
     static bool IsAfterFirst(EventSequenceNumber eventSequenceNumber) =>
         eventSequenceNumber.IsActualValue && eventSequenceNumber.Value > EventSequenceNumber.First.Value;
 
     static EventSequenceNumber WatermarkBefore(EventSequenceNumber eventSequenceNumber) =>
         IsAfterFirst(eventSequenceNumber) ? eventSequenceNumber - 1 : EventSequenceNumber.First;
 
-    async Task<ExpandoObject?> ReadThrough(Key key) =>
-        await tombstones.IsRemoved(key) ? null : await origin.FindInPrimaryOrDefault(key);
+    /// <summary>
+    /// Read an instance the rehearsal or branch does not have from the origin.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <returns>The origin's instance, or null.</returns>
+    /// <remarks>
+    /// When the origin's instance is newer than the fork point, the origin changed it after looking for this branch's
+    /// own version and kept the old version here first, so the branch's own version is read instead.
+    /// </remarks>
+    async Task<ExpandoObject?> ReadThrough(Key key)
+    {
+        if (await tombstones.IsRemoved(key))
+        {
+            return null;
+        }
+
+        var instance = await origin.FindInPrimaryOrDefault(key);
+        return IsNewerThanFork(instance) ? await own.FindOrDefault(key) : instance;
+    }
+
+    bool IsNewerThanFork(ExpandoObject? instance) =>
+        forkPoint is { } fork && InstanceVersions.IsNewerThan(instance, fork);
+
+    IReadOnlyList<ExpandoObject> VisibleAtFork(IReadOnlyList<ExpandoObject> instances) =>
+        forkPoint is null ? instances : [.. instances.Where(instance => !IsNewerThanFork(instance))];
 
     async Task<bool> IsShadowedOrRemoved(Key key) =>
         await own.FindOrDefault(key) is not null || await tombstones.IsRemoved(key);
@@ -385,7 +493,7 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones) 
         }
 
         var instance = await origin.FindInPrimaryOrDefault(key);
-        if (instance is null)
+        if (instance is null || IsNewerThanFork(instance))
         {
             return false;
         }
@@ -398,48 +506,13 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones) 
     {
         foreach (var change in changes)
         {
-            var touched = change switch
+            foreach (var (key, instance) in await InstancesTouchedBy(origin, change))
             {
-                Joined joined when joined.Changes.Any() => await ScanOrigin(joined.OnProperty, joined.Key),
-                ChildRemovedFromAll childRemoved => await InstancesOf(await origin.FindKeysHoldingChild(childRemoved)),
-                _ => []
-            };
-
-            foreach (var (key, instance) in touched)
-            {
-                if (!await IsShadowedOrRemoved(key))
+                if (!await IsShadowedOrRemoved(key) && !IsNewerThanFork(instance))
                 {
                     await own.ReplaceIsolated(key, Copyable(instance), WatermarkBefore(eventSequenceNumber));
                 }
             }
         }
-    }
-
-    async Task<IReadOnlyList<(Key Key, ExpandoObject Instance)>> InstancesOf(IEnumerable<Key> keys)
-    {
-        var instances = new List<(Key, ExpandoObject)>();
-        foreach (var key in keys)
-        {
-            if (await origin.FindInPrimaryOrDefault(key) is { } instance)
-            {
-                instances.Add((key, instance));
-            }
-        }
-
-        return instances;
-    }
-
-    async Task<IReadOnlyList<(Key Key, ExpandoObject Instance)>> ScanOrigin(PropertyPath path, object value)
-    {
-        var segments = path.Segments.ToArray();
-        var all = await ReadAll(origin, ReadModelInstanceVisibility.IncludeUninitialized);
-        return
-        [
-            .. all
-                .Where(instance => Holds(instance, segments, 0, value))
-                .Select(instance => (Instance: instance, Id: ((IDictionary<string, object?>)instance).TryGetValue("id", out var id) ? id : null))
-                .Where(match => match.Id is not null)
-                .Select(match => (new Key(match.Id!, ArrayIndexers.NoIndexers), match.Instance))
-        ];
     }
 }

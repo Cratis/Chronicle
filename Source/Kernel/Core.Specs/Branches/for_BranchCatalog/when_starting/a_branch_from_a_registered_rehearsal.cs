@@ -13,5 +13,6 @@ public class a_branch_from_a_registered_rehearsal : given.a_branch_catalog
 
     async Task Because() => _branch = await StartSimulation("Staging");
 
+    [Fact] void should_record_how_far_it_sees_main_through_the_rehearsal() => _branch.MainForkPoint.ShouldEqual(_tail);
     [Fact] void should_have_the_rehearsal_as_origin() => _branch.Origin.Rehearsal!.IsSameAs("Staging").ShouldBeTrue();
 }

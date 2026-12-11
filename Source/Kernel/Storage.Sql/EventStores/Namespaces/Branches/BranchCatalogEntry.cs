@@ -51,6 +51,11 @@ public record BranchCatalogEntry
     public long ForkPoint { get; init; }
 
     /// <summary>
+    /// Gets the tail of main's event log when the branch was started, as its signed 64-bit representation.
+    /// </summary>
+    public long MainForkPoint { get; init; }
+
+    /// <summary>
     /// Gets the tags as a JSON array.
     /// </summary>
     public string TagsJson { get; init; } = "[]";

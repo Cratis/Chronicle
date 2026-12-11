@@ -22,6 +22,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Branches.IBranchCatalog")] Crati
   C19F148C: EnsureWritable(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   1B1AAA33: Find(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   18620FF7: Get(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  E359C78C: GetForkPoints(Cratis.Chronicle.Concepts.Branches.BranchOrigin) -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Branches.BranchForkPoint>>
   7EF2A4D6: GetOpen(Cratis.Chronicle.Concepts.Branches.BranchName) -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>>
   2058F99D: RecordMerge(Cratis.Chronicle.Concepts.Branches.BranchScope, int) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   BB52E242: RegisterRehearsal(Cratis.Chronicle.Concepts.Branches.RehearsalName, bool) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
