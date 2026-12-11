@@ -6,9 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for_EventSequenceMigrator;
 
+[Collection(SqlServerCollection.Name)]
 public class when_ensuring_the_correlation_index_on_sql_server(SqlServerFixture fixture) : given.a_sql_server_correlation_sequence(fixture)
 {
-    const string KeyColumn = "SELECT CONCAT(is_computed, ':', is_persisted) AS Value FROM sys.columns WHERE object_id = OBJECT_ID('{table}') AND name = 'CorrelationIdKey'";
+    const string KeyColumn = "SELECT CONCAT('computed:', is_persisted) AS Value FROM sys.computed_columns WHERE object_id = OBJECT_ID('{table}') AND name = 'CorrelationIdKey'";
     const string IndexKey = "SELECT c.name AS Value FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id" +
         " JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE i.object_id = OBJECT_ID('{table}') AND i.name = 'IX_{table}_correlationId'";
 
@@ -60,13 +61,13 @@ public class when_ensuring_the_correlation_index_on_sql_server(SqlServerFixture 
 
     [Fact] void should_have_ensured_offline() => _firstEnsure.ShouldBeTrue();
     [Fact] void should_have_ensured_again_without_change() => _secondEnsure.ShouldBeTrue();
-    [Fact] void should_add_a_computed_column_that_is_not_persisted() => _column.ShouldEqual(["1:0"]);
-    [Fact] void should_index_the_computed_column() => _indexKey.ShouldEqual(["CorrelationIdKey"]);
+    [Fact] void should_add_a_computed_column_that_is_not_persisted() => Assert.Equal(["computed:0"], _column);
+    [Fact] void should_index_the_computed_column() => Assert.Equal(["CorrelationIdKey"], _indexKey);
     [Fact] void should_find_the_same_events_before_and_after_the_index_exists() => (_countBefore, _countAfter).ShouldEqual((2UL, 2UL));
     [Fact] void should_match_only_the_exact_long_correlation_id_before_the_index_exists() => (_longABefore, _longBBefore).ShouldEqual((1, 1));
     [Fact] void should_match_only_the_exact_long_correlation_id_after_the_index_exists() => (_longAAfter, _longBAfter).ShouldEqual((1, 1));
     [Fact] void should_append_and_read_back_with_the_index_in_place() => _countAfterAppend.ShouldEqual(3UL);
-    [Fact] void should_read_every_column_of_the_table() => _selectAll.ShouldEqual(["6"]);
+    [Fact] void should_read_every_column_of_the_table() => Assert.Equal(["6"], _selectAll);
 
     static Task<int> Matching(EventSequenceDbContext context, string correlationId) =>
         context.Events.WhereCorrelation(context, correlationId).CountAsync();

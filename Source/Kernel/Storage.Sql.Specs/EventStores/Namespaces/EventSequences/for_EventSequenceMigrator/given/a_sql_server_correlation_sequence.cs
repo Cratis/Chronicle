@@ -17,7 +17,6 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for
 /// Hosts one event sequence table on a SQL Server database of its own.
 /// </summary>
 /// <param name="fixture">The SQL Server fixture.</param>
-[Collection(SqlServerCollection.Name)]
 public abstract class a_sql_server_correlation_sequence(SqlServerFixture fixture) : Specification
 {
     protected string? _connectionString;

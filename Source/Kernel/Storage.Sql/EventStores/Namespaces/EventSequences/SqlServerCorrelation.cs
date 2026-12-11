@@ -16,7 +16,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 /// <remarks>
 /// The correlation ID is stored as NVARCHAR(MAX), which SQL Server cannot use as an index key. The table therefore gets a
 /// non-persisted computed column that casts it to NVARCHAR(64). The query repeats the same cast, which SQL Server matches
-/// to the index on that column, followed by the exact comparison on the stored value. The query never names the computed
+/// to the index on that column, with the search value cast by the server in the same way (so both sides truncate identically), followed by the exact comparison on the stored value. The query never names the computed
 /// column, so it works before the column exists and EF never writes it.
 /// </remarks>
 internal static class SqlServerCorrelation
@@ -45,16 +45,16 @@ internal static class SqlServerCorrelation
             return query.Where(e => e.CorrelationId == correlationId);
         }
 
-        var key = KeyOf(correlationId);
-        return query.Where(e => Key(e.CorrelationId) == key && e.CorrelationId == correlationId);
+        return query.Where(e => Key(e.CorrelationId) == Key(correlationId) && e.CorrelationId == correlationId);
     }
 
     /// <summary>
     /// Gets the indexable key of a stored value. Only valid inside a query on SQL Server, where it is the cast the computed column uses.
     /// </summary>
     /// <param name="value">The stored value.</param>
-    /// <returns>The value truncated to <see cref="KeyLength"/> characters.</returns>
-    internal static string Key(string value) => KeyOf(value);
+    /// <returns>The value cast to NVARCHAR(<see cref="KeyLength"/>).</returns>
+    /// <exception cref="NotSupportedException">Always thrown when called outside a query.</exception>
+    internal static string Key(string value) => throw new NotSupportedException();
 
     /// <summary>
     /// Registers the server side key function.
@@ -67,6 +67,4 @@ internal static class SqlServerCorrelation
             .HasDbFunction(typeof(SqlServerCorrelation).GetMethod(nameof(Key), BindingFlags.Static | BindingFlags.NonPublic)!)
             .HasTranslation(args => new SqlUnaryExpression(ExpressionType.Convert, args[0], typeof(string), mapping));
     }
-
-    static string KeyOf(string value) => value.Length <= KeyLength ? value : value[..KeyLength];
 }

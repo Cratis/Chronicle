@@ -76,6 +76,9 @@ public partial class EventSequenceMigrator
 
         try
         {
+            // A computed column and its index need these options, and a session that opted out would fail the DDL with error 1934.
+            command.CommandText = "SET ANSI_NULLS ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET CONCAT_NULL_YIELDS_NULL ON; SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT OFF;";
+            await command.ExecuteNonQueryAsync(cancellationToken);
             if (!offline)
             {
                 command.CommandText = $"SET LOCK_TIMEOUT {RuntimeLockTimeoutMilliseconds}";
@@ -90,6 +93,14 @@ public partial class EventSequenceMigrator
         }
         finally
         {
+            if (!offline)
+            {
+                command.Transaction = null;
+                command.Parameters.Clear();
+                command.CommandText = "SET LOCK_TIMEOUT -1";
+                await command.ExecuteNonQueryAsync(CancellationToken.None);
+            }
+
             await schemaLock.Release(connection, resource);
         }
     }

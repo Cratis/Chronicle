@@ -6,6 +6,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -121,9 +122,19 @@ public partial class EventSequenceMigrator
     static bool ClaimCorrelationIndex(EventSequenceDbContext context)
     {
         var connection = context.Database.GetDbConnection();
-        var searchPath = context.Database.IsNpgsql() ? new NpgsqlConnectionStringBuilder(context.Database.GetConnectionString()).SearchPath : null;
+        var searchPath = context.Database.IsNpgsql() ? new NpgsqlConnectionStringBuilder(context.Database.GetConnectionString()).SearchPath : SqlServerSchemaScope(context);
         return _scheduledCorrelationIndexes.TryAdd((connection.DataSource, connection.Database, searchPath, CorrelationIndexName(context.TableName)), 0);
     }
+
+    /// <summary>
+    /// SQL Server keeps tables in the default schema of the database user, so the login tells the schemas of one database apart.
+    /// </summary>
+    /// <param name="context">The context to scope.</param>
+    /// <returns>The scope, or null when the context is not SQL Server.</returns>
+    static string? SqlServerSchemaScope(EventSequenceDbContext context) =>
+        context.Database.IsSqlServer() && context.Database.GetConnectionString() is { } connectionString
+            ? $"user:{new SqlConnectionStringBuilder(connectionString).UserID}"
+            : null;
 
     static bool SupportsCorrelationIndex(EventSequenceDbContext context)
     {

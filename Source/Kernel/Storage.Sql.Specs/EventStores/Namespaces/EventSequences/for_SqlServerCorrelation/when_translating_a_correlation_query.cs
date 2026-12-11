@@ -22,10 +22,11 @@ public class when_translating_a_correlation_query : Specification
         _sqlite = sqlite.Events.WhereCorrelation(sqlite, correlationId).ToQueryString();
     }
 
-    [Fact] void should_compare_the_indexable_cast_on_sql_server() => _sqlServer.ShouldContain("CAST([e].[CorrelationId] AS nvarchar(64)) = ");
+    [Fact] void should_compare_the_indexable_cast_of_the_column_on_sql_server() => _sqlServer.ShouldContain("CAST([e].[CorrelationId] AS nvarchar(64)) = CAST(@");
     [Fact] void should_still_compare_the_stored_value_exactly_on_sql_server() => _sqlServer.ShouldContain("[e].[CorrelationId] = ");
     [Fact] void should_not_name_the_computed_column() => _sqlServer.ShouldNotContain("CorrelationIdKey");
-    [Fact] void should_truncate_the_key_but_not_the_exact_value() => (_sqlServerLong.Contains(new string('a', 64), StringComparison.Ordinal) && _sqlServerLong.Contains(new string('a', 70), StringComparison.Ordinal)).ShouldBeTrue();
+    [Fact] void should_cast_the_search_value_on_the_server() => _sqlServer.ShouldContain("= CAST(@");
+    [Fact] void should_not_truncate_the_search_value_on_the_client() => _sqlServerLong.ShouldContain(new string('a', 70));
     [Fact] void should_keep_the_plain_comparison_on_other_providers() => _sqlite.ShouldNotContain("CAST");
 
     static EventSequenceDbContext Context(Action<DbContextOptionsBuilder<EventSequenceDbContext>> configure)
