@@ -84,7 +84,9 @@
         <PackageReference Include="Cratis.Choreography.Storage" />
         <PackageReference Include="Cratis.Choreography.Storage.MongoDB" />
         <PackageReference Include="Cratis.Screenplay" />
+        <PackageReference Include="Google.Protobuf" />
         <PackageReference Include="Grpc.AspNetCore.Server" />
+        <PackageReference Include="Grpc.Reflection" />
         <PackageReference Include="JsonCons.JmesPath" />
         <PackageReference Include="Microsoft.AspNetCore.DataProtection" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
