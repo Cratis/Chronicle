@@ -785,6 +785,7 @@ public partial class EventSequenceStorage(
         var query = ApplyCriteria(scope.DbContext, eventSequenceId.Value, criteria);
         var ordered = order.By switch
         {
+            EventSequenceQuerySortBy.Occurred when scope.DbContext.Database.IsSqlite() => order.Descending ? query.OrderByDescending(e => SqliteOccurred.JulianDay(e.Occurred)) : query.OrderBy(e => SqliteOccurred.JulianDay(e.Occurred)),
             EventSequenceQuerySortBy.Occurred => order.Descending ? query.OrderByDescending(e => e.Occurred) : query.OrderBy(e => e.Occurred),
             EventSequenceQuerySortBy.EventType => order.Descending ? query.OrderByDescending(e => e.Type) : query.OrderBy(e => e.Type),
             EventSequenceQuerySortBy.EventSourceId => order.Descending ? query.OrderByDescending(e => e.EventSourceId) : query.OrderBy(e => e.EventSourceId),
@@ -918,19 +919,29 @@ public partial class EventSequenceStorage(
             query = query.WhereExactEventTypes(context, e => e.Type, eventTypeIds);
         }
 
+        query = ApplyOccurredWindow(context, query, criteria);
+
+        return ApplyTagsFilter(query, criteria.Tags);
+    }
+
+    static IQueryable<EventEntry> ApplyOccurredWindow(EventSequenceDbContext context, IQueryable<EventEntry> query, EventSequenceQueryCriteria criteria)
+    {
+        var sqlite = context.Database.IsSqlite();
         if (criteria.OccurredFrom is not null)
         {
             var from = criteria.OccurredFrom.Value;
-            query = query.Where(e => e.Occurred >= from);
+            var fromJulianDay = SqliteOccurred.JulianDay(from);
+            query = sqlite ? query.Where(e => SqliteOccurred.JulianDay(e.Occurred) >= fromJulianDay) : query.Where(e => e.Occurred >= from);
         }
 
         if (criteria.OccurredTo is not null)
         {
             var to = criteria.OccurredTo.Value;
-            query = query.Where(e => e.Occurred < to);
+            var toJulianDay = SqliteOccurred.JulianDay(to);
+            query = sqlite ? query.Where(e => SqliteOccurred.JulianDay(e.Occurred) < toJulianDay) : query.Where(e => e.Occurred < to);
         }
 
-        return ApplyTagsFilter(query, criteria.Tags);
+        return query;
     }
 
     /// <summary>
