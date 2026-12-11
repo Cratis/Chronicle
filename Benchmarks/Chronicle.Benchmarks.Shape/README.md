@@ -55,6 +55,7 @@ Each wave must finish before the next starts; requests in the same wave may run 
 Nothing is sent by this library. Sessions share definitions and store-level requests, which callers
 must not mutate. `Measure()` counts messages and protobuf wire bytes and computes a SHA-256 digest
 of the bytes framed by request type and length.
+`ShapeSubscriber` acknowledges reactor and reducer deliveries immediately, after a caller-timed delay, or not at all until cancellation.
 
 ## Delivery slices
 
