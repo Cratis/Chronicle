@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 
@@ -34,8 +35,8 @@ public partial class EventSequenceMigrator
     /// <param name="context">The already migrated sequence context.</param>
     /// <param name="eventSource">Whether to consider the sequence table's event source index.</param>
     /// <param name="tags">Whether to consider the named-tags event index.</param>
-    /// <param name="offline">Whether the caller is the operator-run migration, which waits without a bound; at runtime a
-    /// SQLite table with rows is left pending and PostgreSQL waits are bounded.</param>
+    /// <param name="offline">Whether the caller is the operator-run migration, which waits without a bound. At runtime SQLite
+    /// is never touched (dropping a large index holds the single writer lock) and PostgreSQL waits are bounded.</param>
     /// <param name="logger">The optional-index logger.</param>
     /// <param name="cancellationToken">Cancellation of provisioning or application shutdown.</param>
     /// <returns>The names of the legacy indexes that could not be dropped; failures are logged, never thrown.</returns>
@@ -47,7 +48,7 @@ public partial class EventSequenceMigrator
             candidates.Add(new(context.TableName, RedundantEventSourceIndexName(context.TableName), ["EventSourceId"], ParentHistoryIndexName(context.TableName)));
         }
 
-        if (tags && (context.Database.IsNpgsql() || context.Database.IsSqlite()))
+        if (tags && (context.Database.IsNpgsql() || (offline && context.Database.IsSqlite())))
         {
             candidates.Add(new(NamedTagsTable, RedundantTagsIndexName, [EventSequenceIdColumn, nameof(NamedTagEntry.SequenceNumber)], null));
         }
@@ -69,7 +70,7 @@ public partial class EventSequenceMigrator
                     {
                         var dropped = context.Database.IsNpgsql()
                             ? await DropPostgreSqlPrefixIndex(context, candidate, offline, cancellationToken)
-                            : await DropSqlitePrefixIndex(context, candidate, offline, logger, cancellationToken);
+                            : await DropSqlitePrefixIndex(context, candidate, cancellationToken);
                         if (!dropped)
                         {
                             pending.Add(candidate.Index);
@@ -117,8 +118,8 @@ public partial class EventSequenceMigrator
         // A same-name index with another definition belongs to the operator. An invalid one with the right definition is
         // the leftover of an interrupted drop; it is obsolete too, and stays pending until it is gone.
         if (found.Unique || found.Primary || found.Constrained || !string.Equals(found.Method, "btree", StringComparison.Ordinal) || found.Partial || found.Expression ||
-            found.KeyCount != found.ColumnCount || !found.Columns.Select(column => column.Name).SequenceEqual(candidate.Keys, StringComparer.Ordinal) ||
-            found.Columns.Any(column => column.Options != "0"))
+            found.KeyCount != found.ColumnCount || found.Columns.Count != found.KeyCount || found.Columns.Count != candidate.Keys.Length || !found.Columns.Select(column => column.Name).SequenceEqual(candidate.Keys, StringComparer.Ordinal) ||
+            found.Columns.Any(column => column.Options != 0))
         {
             return true;
         }
@@ -131,51 +132,54 @@ public partial class EventSequenceMigrator
             return true;
         }
 
-        // The wait for old transactions is bounded at runtime, on its own session; the operator-run migration waits.
-        if (!offline)
+        if (offline)
         {
+            // The operator-run migration waits for old transactions; CONCURRENTLY never blocks the appends using the table.
             command.Parameters.Clear();
-            command.CommandText = "SET lock_timeout = '10s'; SET statement_timeout = '120s'";
+            command.CommandText = DropStatement(sql, found.Name, schema);
             await command.ExecuteNonQueryAsync(cancellationToken);
+            return true;
         }
 
-        try
-        {
-            // CONCURRENTLY cannot run in a transaction, and never blocks the appends that use the table.
-            command.Parameters.Clear();
-            command.CommandText = $"DROP INDEX CONCURRENTLY IF EXISTS {sql.DelimitIdentifier(found.Name, schema)}";
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
-        finally
-        {
-            if (!offline)
-            {
-                command.CommandText = "RESET lock_timeout; RESET statement_timeout";
-                await command.ExecuteNonQueryAsync(CancellationToken.None);
-            }
-        }
-
+        // At runtime the wait is bounded, on a dedicated unpooled session so it never holds a connection of the append pool.
+        var current = (NpgsqlConnection)context.Database.GetDbConnection();
+        var settings = new NpgsqlConnectionStringBuilder(current.ConnectionString) { Pooling = false };
+        settings.ApplicationName = $"{(string.IsNullOrEmpty(settings.ApplicationName) ? "chronicle" : settings.ApplicationName)}-chronicle-maintenance";
+        await using var maintenance = await current.CloneWithAsync(settings.ConnectionString, cancellationToken);
+        await maintenance.OpenAsync(cancellationToken);
+        await using var drop = maintenance.CreateCommand();
+        drop.CommandText = "SET lock_timeout = '10s'; SET statement_timeout = '120s'";
+        await drop.ExecuteNonQueryAsync(cancellationToken);
+        drop.CommandText = DropStatement(sql, found.Name, schema);
+        await drop.ExecuteNonQueryAsync(cancellationToken);
         return true;
     }
+
+    static string DropStatement(ISqlGenerationHelper sql, string index, string schema) =>
+        $"DROP INDEX CONCURRENTLY IF EXISTS {sql.DelimitIdentifier(index, schema)}";
 
     static bool IsCovering(PostgreSqlIndex? covering, PostgreSqlIndex candidate) =>
         covering is { Valid: true, Ready: true, Live: true, Partial: false, Expression: false } &&
         string.Equals(covering.Method, "btree", StringComparison.Ordinal) &&
-        covering.KeyCount > candidate.KeyCount &&
+        covering.Columns.Count == covering.KeyCount && covering.KeyCount > candidate.KeyCount &&
         covering.Columns.Take(candidate.KeyCount).SequenceEqual(candidate.Columns);
 
     static async Task<PostgreSqlIndex?> ReadPostgreSqlIndex(DbCommand command, string table, string? index, CancellationToken cancellationToken)
     {
-        // Structured catalog metadata: key order, collation, operator class and direction/null ordering per key column.
+        // One typed row per key position, so no catalog value is ever concatenated or parsed.
         command.Parameters.Clear();
         command.CommandText = "SELECT ix.relname, i.indisvalid, i.indisready, i.indislive, i.indisunique, i.indisprimary, am.amname," +
-            " i.indpred IS NOT NULL, i.indexprs IS NOT NULL, i.indnkeyatts, i.indnatts," +
+            " i.indpred IS NOT NULL, i.indexprs IS NOT NULL, i.indnkeyatts::int, i.indnatts::int," +
             " EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)," +
-            " (SELECT string_agg(a.attname || ':' || i.indcollation[k.ord - 1]::text || ':' || i.indclass[k.ord - 1]::text || ':' || i.indoption[k.ord - 1]::text, '|' ORDER BY k.ord)" +
-            "  FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord) JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum WHERE k.ord <= i.indnkeyatts)" +
+            " k.ord::int, a.attname::text, i.indcollation[k.ord - 1]::int8, COALESCE(coll.collname::text, ''), i.indclass[k.ord - 1]::int8, COALESCE(opc.opcname::text, ''), i.indoption[k.ord - 1]::int" +
             " FROM pg_index i JOIN pg_class ix ON ix.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace JOIN pg_am am ON am.oid = ix.relam" +
-            " WHERE n.nspname = current_schema() AND t.relname = CAST(@table AS name) AND t.relkind = 'r'" +
-            (index is null ? " AND i.indisprimary" : " AND ix.relname = CAST(@index AS name)");
+            " CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)" +
+            " LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum" +
+            " LEFT JOIN pg_collation coll ON coll.oid = i.indcollation[k.ord - 1]" +
+            " LEFT JOIN pg_opclass opc ON opc.oid = i.indclass[k.ord - 1]" +
+            " WHERE n.nspname = current_schema() AND t.relname = CAST(@table AS name) AND t.relkind = 'r' AND k.ord <= i.indnkeyatts" +
+            (index is null ? " AND i.indisprimary" : " AND ix.relname = CAST(@index AS name)") +
+            " ORDER BY k.ord";
         command.AddName("table", table);
         if (index is not null)
         {
@@ -183,31 +187,38 @@ public partial class EventSequenceMigrator
         }
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
+        var columns = new List<PostgreSqlColumn>();
+        PostgreSqlIndex? result = null;
+        while (await reader.ReadAsync(cancellationToken))
         {
-            return null;
+            result ??= new PostgreSqlIndex(
+                reader.GetString(0),
+                reader.GetBoolean(1),
+                reader.GetBoolean(2),
+                reader.GetBoolean(3),
+                reader.GetBoolean(4),
+                reader.GetBoolean(5),
+                reader.GetString(6),
+                reader.GetBoolean(7),
+                reader.GetBoolean(8),
+                reader.GetInt32(9),
+                reader.GetInt32(10),
+                reader.GetBoolean(11),
+                columns);
+            columns.Add(new PostgreSqlColumn(
+                reader.GetInt32(12),
+                await reader.IsDBNullAsync(13, cancellationToken) ? string.Empty : reader.GetString(13),
+                reader.GetInt64(14),
+                reader.GetString(15),
+                reader.GetInt64(16),
+                reader.GetString(17),
+                reader.GetInt32(18)));
         }
 
-        var columns = await reader.IsDBNullAsync(12, cancellationToken)
-            ? []
-            : reader.GetString(12).Split('|').Select(key => key.Split(':')).Select(parts => new PostgreSqlColumn(parts[0], parts[1], parts[2], parts[3])).ToArray();
-        return new PostgreSqlIndex(
-            reader.GetString(0),
-            reader.GetBoolean(1),
-            reader.GetBoolean(2),
-            reader.GetBoolean(3),
-            reader.GetBoolean(4),
-            reader.GetBoolean(5),
-            reader.GetString(6),
-            reader.GetBoolean(7),
-            reader.GetBoolean(8),
-            reader.GetInt16(9),
-            reader.GetInt16(10),
-            reader.GetBoolean(11),
-            columns);
+        return result;
     }
 
-    static async Task<bool> DropSqlitePrefixIndex(EventSequenceDbContext context, PrefixIndex candidate, bool offline, ILogger<EventSequenceMigrator> logger, CancellationToken cancellationToken)
+    static async Task<bool> DropSqlitePrefixIndex(EventSequenceDbContext context, PrefixIndex candidate, CancellationToken cancellationToken)
     {
         var sql = context.GetService<ISqlGenerationHelper>();
         var connection = context.Database.GetDbConnection();
@@ -251,14 +262,8 @@ public partial class EventSequenceMigrator
             return true;
         }
 
-        // Releasing the pages of a large index holds the single writer lock beyond the busy timeout; only the operator-run migration may.
-        command.CommandText = $"SELECT EXISTS (SELECT 1 FROM main.{sql.DelimitIdentifier(candidate.Table)})";
-        if (!offline && Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken)))
-        {
-            logger.RedundantIndexDeferred(candidate.Table, candidate.Index);
-            return false;
-        }
-
+        // Releasing the pages of a large index holds the single writer lock beyond the busy timeout; only the
+        // operator-run migration reaches this point.
         command.CommandText = $"DROP INDEX main.{sql.DelimitIdentifier(candidate.Index)}";
         await command.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -286,7 +291,7 @@ public partial class EventSequenceMigrator
 
     sealed record SqliteKey(string Name, bool Descending, string Collation);
 
-    sealed record PostgreSqlColumn(string Name, string Collation, string OperatorClass, string Options);
+    sealed record PostgreSqlColumn(int Ordinal, string Name, long Collation, string CollationName, long OperatorClass, string OperatorClassName, int Options);
 
-    sealed record PostgreSqlIndex(string Name, bool Valid, bool Ready, bool Live, bool Unique, bool Primary, string Method, bool Partial, bool Expression, int KeyCount, int ColumnCount, bool Constrained, PostgreSqlColumn[] Columns);
+    sealed record PostgreSqlIndex(string Name, bool Valid, bool Ready, bool Live, bool Unique, bool Primary, string Method, bool Partial, bool Expression, int KeyCount, int ColumnCount, bool Constrained, IReadOnlyList<PostgreSqlColumn> Columns);
 }

@@ -57,6 +57,22 @@ public class when_dropping_redundant_postgresql_prefix_indexes(PostgreSqlFixture
     }
 
     [Fact]
+    async Task should_drop_at_runtime_on_a_dedicated_session_that_leaves_no_connection_behind()
+    {
+        await Execute($"CREATE INDEX {Quote(EventSourceIndex)} ON {Quote(Table)} (\"EventSourceId\")");
+        await Execute($"CREATE INDEX {Quote(TagsIndex)} ON {Quote(Tags)} (\"EventSequenceId\", \"SequenceNumber\")");
+        var withLegacy = (await Names(Table)).Length;
+
+        await using var context = Context();
+        (await Drop(context, offline: false)).ShouldBeEmpty();
+
+        (await Names(Table)).Length.ShouldEqual(withLegacy - 1);
+        (await Names(Tags)).ShouldNotContain(TagsIndex);
+        await using var check = Context();
+        (await check.Database.SqlQueryRaw<long>("SELECT COUNT(*) AS \"Value\" FROM pg_stat_activity WHERE application_name LIKE '%-chronicle-maintenance'").SingleAsync()).ShouldEqual(0L);
+    }
+
+    [Fact]
     async Task should_keep_the_event_source_index_when_the_parent_history_index_is_missing()
     {
         await Execute($"CREATE INDEX {Quote(EventSourceIndex)} ON {Quote(Table)} (\"EventSourceId\")");
@@ -110,8 +126,8 @@ public class when_dropping_redundant_postgresql_prefix_indexes(PostgreSqlFixture
         (await Names(Table)).Length.ShouldEqual(withLeftover - 1);
     }
 
-    static Task<IReadOnlyList<string>> Drop(EventSequenceDbContext context) =>
-        EventSequenceMigrator.DropRedundantPrefixIndexes(context, eventSource: true, tags: true, offline: true, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
+    static Task<IReadOnlyList<string>> Drop(EventSequenceDbContext context, bool offline = true) =>
+        EventSequenceMigrator.DropRedundantPrefixIndexes(context, eventSource: true, tags: true, offline, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
 
     async Task<string[]> Names(string table)
     {

@@ -46,7 +46,7 @@ public partial class EventSequenceMigrator
         {
             var correlation = SupportsCorrelationIndex(context) && ClaimIndex(context, CorrelationIndexName(tableName));
             var eventSource = context.Database.IsNpgsql() && ClaimIndex(context, RedundantEventSourceIndexName(tableName));
-            var tags = (context.Database.IsNpgsql() || context.Database.IsSqlite()) && ClaimIndex(context, RedundantTagsIndexName);
+            var tags = context.Database.IsNpgsql() && ClaimIndex(context, RedundantTagsIndexName);
             if (correlation || eventSource || tags)
             {
                 var create = context.IndependentContextFactory();

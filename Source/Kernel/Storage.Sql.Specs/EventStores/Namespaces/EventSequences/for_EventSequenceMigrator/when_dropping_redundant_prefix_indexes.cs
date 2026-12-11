@@ -76,15 +76,20 @@ public class when_dropping_redundant_prefix_indexes : given.a_named_tag_migrator
         (await IndexExists(Legacy, "temp")).ShouldBeTrue();
     }
 
-    [Fact]
-    async Task should_leave_the_index_pending_at_runtime_when_the_table_has_rows_and_still_append()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_never_drop_the_index_at_runtime_and_still_append(bool populated)
     {
         await using var context = CreateContext();
         await context.EnsureTableExists();
         await Execute($"CREATE INDEX \"{Legacy}\" ON \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\")");
-        await Execute($"INSERT INTO \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\", \"Position\", \"Name\", \"Value\", \"NameHash\", \"ValueHash\", \"CratisNamedTagsVersion\") VALUES ('a', 1, 0, x'00', x'00', x'00', x'00', 1)");
+        if (populated)
+        {
+            await Execute($"INSERT INTO \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\", \"Position\", \"Name\", \"Value\", \"NameHash\", \"ValueHash\", \"CratisNamedTagsVersion\") VALUES ('a', 1, 0, x'00', x'00', x'00', x'00', 1)");
+        }
 
-        (await Drop(context, offline: false)).Single().ShouldEqual(Legacy);
+        (await Drop(context, offline: false)).ShouldBeEmpty();
         await Execute($"INSERT INTO \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\", \"Position\", \"Name\", \"Value\", \"NameHash\", \"ValueHash\", \"CratisNamedTagsVersion\") VALUES ('a', 2, 0, x'00', x'00', x'00', x'00', 1)");
 
         (await IndexExists(Legacy)).ShouldBeTrue();
@@ -93,19 +98,7 @@ public class when_dropping_redundant_prefix_indexes : given.a_named_tag_migrator
     }
 
     [Fact]
-    async Task should_drop_the_index_at_runtime_when_the_table_is_empty()
-    {
-        await using var context = CreateContext();
-        await context.EnsureTableExists();
-        await Execute($"CREATE INDEX \"{Legacy}\" ON \"{Tags}\" (\"EventSequenceId\", \"SequenceNumber\")");
-
-        (await Drop(context, offline: false)).ShouldBeEmpty();
-
-        (await IndexExists(Legacy)).ShouldBeFalse();
-    }
-
-    [Fact]
-    async Task should_drop_it_in_the_background_without_waiting_for_the_caller()
+    async Task should_not_drop_it_from_the_background_worker()
     {
         await using var context = CreateContext();
         await context.EnsureTableExists();
@@ -113,7 +106,7 @@ public class when_dropping_redundant_prefix_indexes : given.a_named_tag_migrator
 
         await EventSequenceMigrator.QueueCorrelationIndex(context, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
 
-        (await IndexExists(Legacy)).ShouldBeFalse();
+        (await IndexExists(Legacy)).ShouldBeTrue();
     }
 
     [Fact]
