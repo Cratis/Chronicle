@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
@@ -15,9 +16,13 @@ public partial class Observer
     public Task ReleaseRefusedReplay() => ReleaseRefusedReplay(null);
 
     /// <inheritdoc/>
-    public async Task ReleaseRefusedReplay(ulong? ownershipEpoch)
+    public Task ReleaseRefusedReplay(ulong? ownershipEpoch) => ReleaseRefusedReplay(ownershipEpoch, JobId.NotSet);
+
+    /// <inheritdoc/>
+    public async Task ReleaseRefusedReplay(ulong? ownershipEpoch, JobId jobId)
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
+        if (await IsFromAReplacedReplayJob(jobId, ReplayRefusalReport)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition || (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying)) return;
 
         Skips.Reset();
@@ -44,9 +49,13 @@ public partial class Observer
     public Task ReplayStepsCouldNotBePrepared() => ReplayStepsCouldNotBePrepared(null);
 
     /// <inheritdoc/>
-    public async Task ReplayStepsCouldNotBePrepared(ulong? ownershipEpoch)
+    public Task ReplayStepsCouldNotBePrepared(ulong? ownershipEpoch) => ReplayStepsCouldNotBePrepared(ownershipEpoch, JobId.NotSet);
+
+    /// <inheritdoc/>
+    public async Task ReplayStepsCouldNotBePrepared(ulong? ownershipEpoch, JobId jobId)
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
+        if (await IsFromAReplacedReplayJob(jobId, ReplayPreparationFailureReport)) return;
         if (IsRetired || _removed || !KeyOwnsDefinition) return;
         if (!State.IsReplaying && State.RunningState != ObserverRunningState.Replaying) return;
 

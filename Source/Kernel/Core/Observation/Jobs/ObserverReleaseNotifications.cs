@@ -12,8 +12,8 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// </summary>
 /// <remarks>
 /// The observer ignores a report whose epoch is no longer its claim's, so a stale job cannot release the claim of the
-/// newer job that superseded it. Replay completions always carry the job id, even when the request carries no epoch.
-/// Jobs on older silos report replay completions through the earlier methods, which the observer still serves.
+/// newer job that superseded it. Replay completions, full replay refusals and preparation failures always carry the job id,
+/// even when the request carries no epoch. Jobs on older silos report them through the earlier methods, which the observer still serves.
 /// Other reports without an epoch use the methods that predate epochs.
 /// </remarks>
 public static class ObserverReleaseNotifications
@@ -89,20 +89,18 @@ public static class ObserverReleaseNotifications
     /// </summary>
     /// <param name="observer">The <see cref="IObserver"/> to report to.</param>
     /// <param name="request">The <see cref="IObserverJobRequest"/> the job runs.</param>
+    /// <param name="jobId">The replay job reporting the refusal.</param>
     /// <returns>Awaitable task.</returns>
-    public static Task ReleaseRefusedReplay(this IObserver observer, IObserverJobRequest request) =>
-        request.OwnershipEpoch is null
-            ? observer.ReleaseRefusedReplay()
-            : observer.ReleaseRefusedReplay(request.OwnershipEpoch);
+    public static Task ReleaseRefusedReplay(this IObserver observer, IObserverJobRequest request, JobId jobId) =>
+        observer.ReleaseRefusedReplay(request.OwnershipEpoch, jobId);
 
     /// <summary>
     /// Reports that a replay could not prepare its steps.
     /// </summary>
     /// <param name="observer">The <see cref="IObserver"/> to report to.</param>
     /// <param name="request">The <see cref="IObserverJobRequest"/> the job runs.</param>
+    /// <param name="jobId">The replay job reporting the preparation failure.</param>
     /// <returns>Awaitable task.</returns>
-    public static Task ReplayStepsCouldNotBePrepared(this IObserver observer, IObserverJobRequest request) =>
-        request.OwnershipEpoch is null
-            ? observer.ReplayStepsCouldNotBePrepared()
-            : observer.ReplayStepsCouldNotBePrepared(request.OwnershipEpoch);
+    public static Task ReplayStepsCouldNotBePrepared(this IObserver observer, IObserverJobRequest request, JobId jobId) =>
+        observer.ReplayStepsCouldNotBePrepared(request.OwnershipEpoch, jobId);
 }

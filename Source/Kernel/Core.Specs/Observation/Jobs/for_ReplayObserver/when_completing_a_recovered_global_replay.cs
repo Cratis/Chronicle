@@ -18,6 +18,6 @@ public class when_completing_a_recovered_global_replay : given.a_recovered_globa
     [Fact] void should_refuse() => _error.ShouldBeOfExactType<GlobalProjectionReplayNotSupported>();
     [Fact] void should_fail_the_job() => _stateStorage.State.Status.ShouldEqual(JobStatus.Failed);
     [Fact] void should_not_promote_or_abandon_a_sink() => _replayServiceClient.ReceivedCalls().ShouldBeEmpty();
-    [Fact] async Task should_release_the_observer_without_claiming_progress() => await _observer.Received(1).ReleaseRefusedReplay();
+    [Fact] async Task should_release_the_observer_without_claiming_progress() => await _observer.Received(1).ReleaseRefusedReplay(Arg.Any<ulong?>(), Arg.Any<JobId>());
     [Fact] void should_not_claim_a_successful_replay() => _observer.ReceivedCalls().Select(call => call.GetMethodInfo().Name).ShouldContainOnly(nameof(IObserver.ReleaseRefusedReplay));
 }

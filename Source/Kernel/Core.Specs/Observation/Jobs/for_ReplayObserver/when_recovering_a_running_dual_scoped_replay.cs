@@ -23,7 +23,7 @@ public class when_recovering_a_running_dual_scoped_replay : given.a_recovered_gl
     [Fact] void should_refuse_recovery_even_when_can_resume_would_be_skipped() => _resumed.ShouldBeFalse();
     [Fact] void should_fail_the_job() => _stateStorage.State.Status.ShouldEqual(JobStatus.Failed);
     [Fact] void should_not_finalize_or_resume_on_silos() => _replayServiceClient.ReceivedCalls().ShouldBeEmpty();
-    [Fact] async Task should_release_the_observer_without_claiming_progress() => await _observer.Received(1).ReleaseRefusedReplay();
+    [Fact] async Task should_release_the_observer_without_claiming_progress() => await _observer.Received(1).ReleaseRefusedReplay(Arg.Any<ulong?>(), Arg.Any<JobId>());
     [Fact] void should_not_visit_steps() => _jobStepStorage.ReceivedCalls().ShouldBeEmpty();
     [Fact] void should_not_claim_a_successful_replay() => _observer.ReceivedCalls().Select(call => call.GetMethodInfo().Name).ShouldContainOnly(nameof(IObserver.ReleaseRefusedReplay));
 }

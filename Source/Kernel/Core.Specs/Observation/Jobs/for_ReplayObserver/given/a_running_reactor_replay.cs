@@ -23,8 +23,11 @@ public class a_running_reactor_replay : a_replay_observer_job
 {
     readonly Dictionary<Guid, IHandleEventsForPartition> _stepsById = [];
     readonly List<Guid> _stepIds = [];
+    protected IJobsManager _jobsManager;
 
     protected virtual int NumberOfPartitions => 1;
+
+    protected virtual IEnumerable<JobState> OtherJobsForObserver => [];
 
     protected int RetriesOf(int index) => CallsTo(_stepIds[index], nameof(IJobStep.Retry));
 
@@ -70,9 +73,9 @@ public class a_running_reactor_replay : a_replay_observer_job
     async Task Establish()
     {
         _observer.GetFailedPartitionKeys().Returns([]);
-        var jobsManager = Substitute.For<IJobsManager>();
-        jobsManager.GetAllJobs().Returns(Task.FromResult<IImmutableList<JobState>>(ImmutableList<JobState>.Empty));
-        _silo.AddProbe(_ => jobsManager);
+        _jobsManager = Substitute.For<IJobsManager>();
+        _jobsManager.GetAllJobs().Returns(_ => Task.FromResult<IImmutableList<JobState>>(OtherJobsForObserver.ToImmutableList()));
+        _silo.AddProbe(_ => _jobsManager);
         _keyIndex.GetKeys(Arg.Any<EventSequenceNumber>())
             .Returns(_ => CreateKeys([.. Enumerable.Range(0, NumberOfPartitions).Select(index => new Key($"partition-{index}", Properties.ArrayIndexers.NoIndexers))]));
         _silo.AddProbe<IHandleEventsForPartition>(identity => StepFor(Guid.Parse(identity.ToString().Split('+')[0])));

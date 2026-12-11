@@ -27,5 +27,5 @@ public class when_resuming_a_replay_while_generation_initialization_is_quiescing
 
     [Fact] void should_not_refuse() => (_error is GenerationInitializationReplayNotSupported).ShouldBeFalse();
     [Fact] void should_not_fail_the_job() => _stateStorage.State.Status.ShouldNotEqual(JobStatus.Failed);
-    [Fact] async Task should_not_release_the_observer_as_refused() => await _observer.DidNotReceive().ReleaseRefusedReplay();
+    [Fact] async Task should_not_release_the_observer_as_refused() => await _observer.DidNotReceive().ReleaseRefusedReplay(Arg.Any<ulong?>(), Arg.Any<JobId>());
 }

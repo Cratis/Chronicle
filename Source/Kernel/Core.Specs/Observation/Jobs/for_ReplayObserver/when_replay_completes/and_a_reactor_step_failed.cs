@@ -27,5 +27,5 @@ public class and_a_reactor_step_failed : given.a_replay_observer_job
     [Fact] void should_finalize_the_replay() => _replayServiceClient.Received(1).EndReplayFor(Arg.Any<ObserverDetails>());
     [Fact] void should_not_abandon_the_replay() => _replayServiceClient.DidNotReceive().AbandonReplayFor(Arg.Any<ObserverDetails>());
     [Fact] void should_report_an_incomplete_replay() => _observer.Received(1).Replayed(42UL, Arg.Any<ulong?>(), Arg.Any<JobId>());
-    [Fact] async Task should_not_release_the_observer() => await _observer.DidNotReceive().ReleaseRefusedReplay();
+    [Fact] async Task should_not_release_the_observer() => await _observer.DidNotReceive().ReleaseRefusedReplay(Arg.Any<ulong?>(), Arg.Any<JobId>());
 }

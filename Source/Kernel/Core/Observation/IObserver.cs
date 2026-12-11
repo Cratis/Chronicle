@@ -21,7 +21,7 @@ namespace Cratis.Chronicle.Observation;
 /// deliberately not part of this grain contract - state transitions are driven from within the observer
 /// implementation, never across a grain reference.
 /// </remarks>
-[Version(14)]
+[Version(15)]
 public interface IObserver : IGrainWithStringKey
 {
     /// <summary>
@@ -481,6 +481,15 @@ public interface IObserver : IGrainWithStringKey
     Task ReleaseRefusedReplay(ulong? ownershipEpoch);
 
     /// <summary>
+    /// Releases a refused full replay without changing progress or resolving failed partitions.
+    /// </summary>
+    /// <param name="ownershipEpoch">The ownership epoch the replay was started under, or null when it carries none.</param>
+    /// <param name="jobId">The replay job reporting the refusal.</param>
+    /// <remarks>Ignored when the replay is now run by another job or when a newer replay holds the observer-wide claim under another epoch. <see cref="JobId.NotSet"/> skips the job check.</remarks>
+    /// <returns>Awaitable task.</returns>
+    Task ReleaseRefusedReplay(ulong? ownershipEpoch, JobId jobId);
+
+    /// <summary>
     /// Quarantines a replaying observer whose replay job could not prepare its steps, keeping the replay pending.
     /// </summary>
     /// <returns>Awaitable task.</returns>
@@ -493,6 +502,15 @@ public interface IObserver : IGrainWithStringKey
     /// <remarks>Ignored when a newer replay holds the observer-wide claim under another epoch.</remarks>
     /// <returns>Awaitable task.</returns>
     Task ReplayStepsCouldNotBePrepared(ulong? ownershipEpoch);
+
+    /// <summary>
+    /// Quarantines a replaying observer whose replay job could not prepare its steps, keeping the replay pending.
+    /// </summary>
+    /// <param name="ownershipEpoch">The ownership epoch the replay was started under, or null when it carries none.</param>
+    /// <param name="jobId">The replay job reporting the preparation failure.</param>
+    /// <remarks>Ignored when the replay is now run by another job or when a newer replay holds the observer-wide claim under another epoch. <see cref="JobId.NotSet"/> skips the job check.</remarks>
+    /// <returns>Awaitable task.</returns>
+    Task ReplayStepsCouldNotBePrepared(ulong? ownershipEpoch, JobId jobId);
 
     /// <summary>
     /// Releases a refused partition replay and probes catch-up from its persisted live-delivery lower bound.

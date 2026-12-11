@@ -333,7 +333,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscripti
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.IDrainableObserverSubscriber")] Cratis.Chronicle.Observation.IDrainableObserverSubscriber [Version(0)]
   99F6A550: Drain() -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.Chronicle.Observation.IObserver [Version(14)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.Chronicle.Observation.IObserver [Version(15)]
   FF1D5EC7: CanResumeFailedPartition(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Observation.FailedPartitionId?, System.Guid?) -> Task<bool>
   906EECAF: CatchUp() -> Task
   E95279C4: CaughtUp(Cratis.Choreography.Jobs.JobId, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
@@ -389,6 +389,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.
   3E8D16CA: ReleaseRefusedPartitionReplay(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber, ulong?) -> Task
   8F78556C: ReleaseRefusedReplay() -> Task
   F2E479E7: ReleaseRefusedReplay(ulong?) -> Task
+  6F8CEDE3: ReleaseRefusedReplay(ulong?, Cratis.Choreography.Jobs.JobId) -> Task
   BF525C50: Remove() -> Task
   59316F29: Replay() -> Task<Cratis.Choreography.Jobs.JobId>
   B1C3B9E8: ReplayForDefinitionChange(Cratis.Chronicle.Observation.DefinitionChangeReplayRequest) -> Task<Cratis.Chronicle.Observation.DefinitionChangeReplay>
@@ -397,6 +398,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.IObserver")] Cratis.
   AA80A13C: ReplayPartitionTo(Cratis.Chronicle.Concepts.Keys.Key, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
   B7ADE783: ReplayStepsCouldNotBePrepared() -> Task
   574A7313: ReplayStepsCouldNotBePrepared(ulong?) -> Task
+  60CEFE90: ReplayStepsCouldNotBePrepared(ulong?, Cratis.Choreography.Jobs.JobId) -> Task
   0E88E52D: Replayed(Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task
   FAA73CC9: Replayed(Cratis.Chronicle.Concepts.Events.EventSequenceNumber, ulong?) -> Task
   D71638E1: Replayed(Cratis.Chronicle.Concepts.Events.EventSequenceNumber, ulong?, Cratis.Choreography.Jobs.JobId) -> Task
