@@ -48,7 +48,7 @@ A rehearsal or branch is worked in through an event store of its own: `Branches.
 
 - Every event sequence of the namespace is branched, not only the event log. The outbox and the inboxes exchange events between event stores and stay in production: appending to them from a rehearsal or branch is refused.
 - A branch sees its origin as it was at the fork point. Its event log reads as one event log: the origin's events up to the fork point, then the branch's own events, which are numbered after it. Events the origin gets after the fork never appear in the branch.
-- Observers in a branch start with the branch's own events, because the branch's read models start from the origin's as they were at the fork point. Replaying an observer in a branch reads the origin up to the fork point before the branch's events.
+- Observers in a branch start with the branch's own events, because the branch's read models start from the origin's as they were at the fork point. Replaying a reactor in a branch reads the origin up to the fork point before the branch's events. Projections and reducers in a rehearsal or branch cannot be replayed yet.
 - Concurrency is checked against the origin as well. When the rehearsal or branch has no events for what you append to, the origin's events count: production as it is now for a rehearsal, as it was at the fork for a branch.
 - Unique constraints hold across the whole path: a value taken in production, or in the rehearsal a branch was started from, cannot be taken again by another event source.
 - The first append to a rehearsal that is not registered registers it with merging off. Appending to a branch that is not open, or that expired, is refused.
