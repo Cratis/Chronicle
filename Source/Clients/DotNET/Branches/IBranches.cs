@@ -62,4 +62,13 @@ public interface IBranches
     /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
     /// <returns>The branches with the name that are active, expiring or expired.</returns>
     Task<IEnumerable<IBranch>> GetOpen(BranchName name, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Get the event store as seen from within a rehearsal: appends go to the rehearsal and read models read the rehearsal
+    /// over production. The first append registers the rehearsal when the application has not registered it.
+    /// </summary>
+    /// <param name="rehearsal">The <see cref="RehearsalName"/>.</param>
+    /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
+    /// <returns>The <see cref="IEventStore"/> of the rehearsal.</returns>
+    Task<IEventStore> ForRehearsal(RehearsalName rehearsal, CancellationToken cancellationToken = default);
 }

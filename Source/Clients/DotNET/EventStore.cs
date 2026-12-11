@@ -333,6 +333,13 @@ public partial class EventStore : IEventStore
             MaxConcurrentPartitions = options.Value.Reactors.MaxConcurrentPartitions
         };
         Reactors = reactors;
+
+        // A branch is for trying things out without effects: no reactor runs in it unless it opts in for the branch name.
+        if (global::Cratis.Chronicle.Branches.BranchNamespaces.IsBranch(@namespace))
+        {
+            reactors.Admits = _ => false;
+        }
+
         var occurrences = new Occurrences.Occurrences(this);
         occurrences.Configure(clientArtifactsProvider, schemaGenerator, jsonSerializerOptions, serviceProvider, artifactActivator, causationManager, identityProvider, loggerFactory.CreateLogger<Occurrences.Occurrences>(), options.Value, registerAgainAfterReconnect: !autoDiscoverAndRegister);
         Occurrences = occurrences;
@@ -446,6 +453,7 @@ public partial class EventStore : IEventStore
 
         Patterns = new Patterns.Patterns(this);
         Branches = new Branches.Branches(this);
+        ((EventLog)EventLog).Branches = Branches;
 
         PII = new Compliance.GDPR.PIIManager(eventStoreName, @namespace, connection);
         Identities = new IdentityManager(eventStoreName, @namespace, connection);
@@ -584,6 +592,12 @@ public partial class EventStore : IEventStore
     /// has started one that has not yet finished.
     /// </summary>
     internal Task? PendingBackgroundRegistrationRetry => _backgroundRegistrationRetryTask;
+
+    /// <summary>
+    /// Gets or sets what opens the event store as seen from within a rehearsal or branch of this one, given the namespace
+    /// the rehearsal or branch is addressed as and, for a branch, its name. Set by the client that created the event store.
+    /// </summary>
+    internal Func<EventStoreNamespaceName, Branches.BranchName?, Task<IEventStore>>? ScopeOpener { get; set; }
 
     /// <inheritdoc/>
     public Task DiscoverAll()

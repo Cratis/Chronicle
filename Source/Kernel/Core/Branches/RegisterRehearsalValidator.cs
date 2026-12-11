@@ -22,6 +22,7 @@ internal class RegisterRehearsalValidator : CommandValidator<RegisterRehearsal>
         RuleFor(_ => _.EventStore).NoKeySeparator();
         RuleFor(_ => _.Namespace).RequiredNamespace();
         RuleFor(_ => _.Namespace).NoKeySeparator();
+        RuleFor(_ => _.Namespace).NotARehearsalOrBranch();
         RuleFor(_ => _.Rehearsal)
             .Must(rehearsal => Concepts.Branches.RehearsalName.IsValid(rehearsal))
             .WithMessage(_ => Concepts.Branches.RehearsalName.GetInvalidReason(_.Rehearsal) ?? string.Empty);

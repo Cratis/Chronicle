@@ -90,6 +90,7 @@ internal sealed class Branches(
             Started = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.Started,
             LeaseExpires = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.LeaseExpires,
             LastChanged = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.LastChanged,
-            AllowMerge = source.AllowMerge
+            AllowMerge = source.AllowMerge,
+            Namespace = source.Namespace
         };
 }

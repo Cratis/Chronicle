@@ -81,6 +81,10 @@ public class Branches(IEventStore eventStore) : IBranches
             .ToArray();
     }
 
+    /// <inheritdoc/>
+    public Task<IEventStore> ForRehearsal(RehearsalName rehearsal, CancellationToken cancellationToken = default) =>
+        Open(BranchNamespaces.ForRehearsal(eventStore.Namespace, rehearsal), branch: null);
+
     /// <summary>
     /// Renew the lease of a branch.
     /// </summary>
@@ -124,6 +128,18 @@ public class Branches(IEventStore eventStore) : IBranches
             CallContextFor(cancellationToken)).EnsureSuccess();
         return await GetRequired(name, id, cancellationToken);
     }
+
+    /// <summary>
+    /// Open the event store as seen from within a rehearsal or branch.
+    /// </summary>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the rehearsal or branch is addressed as.</param>
+    /// <param name="branch">The <see cref="BranchName"/> of a branch, or null for a rehearsal.</param>
+    /// <returns>The <see cref="IEventStore"/> of the rehearsal or branch.</returns>
+    /// <exception cref="BranchesNotSupported">The event store was not created by a Chronicle client.</exception>
+    internal Task<IEventStore> Open(EventStoreNamespaceName @namespace, BranchName? branch) =>
+        eventStore is EventStore { ScopeOpener: { } open }
+            ? open(@namespace, branch)
+            : throw new BranchesNotSupported(eventStore.GetType());
 
     static CallContext CallContextFor(CancellationToken cancellationToken) => new(new CallOptions(cancellationToken: cancellationToken));
 

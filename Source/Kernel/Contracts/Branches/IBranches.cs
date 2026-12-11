@@ -306,6 +306,12 @@ public class BranchInformationResponse
     /// </summary>
     [ProtoMember(14)]
     public bool AllowMerge { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(15)]
+    public string Namespace { get; set; } = string.Empty;
 }
 
 /// <summary>

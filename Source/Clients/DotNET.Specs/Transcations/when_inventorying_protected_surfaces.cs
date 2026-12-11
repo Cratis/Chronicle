@@ -156,6 +156,7 @@ public class when_inventorying_protected_surfaces : Specification
             "IEventSequence.get_AppendOperations`0/0",
             "IEventSequence.get_Transactional`0/0",
             "IEventSequence.Prepare`0/1");
+        Add("Starting a branch administers the branch catalog; it reads no event or read-model state.", "IEventLog.Branch`0/5");
         Add("Materialized accessor obtains a guarded service, not model state.", "IReadModels.get_Materialized`0/0");
         Add(
             "Session cleanup and release of caller-supplied content do not acquire Chronicle decision state.",

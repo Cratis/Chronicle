@@ -41,8 +41,14 @@ internal sealed class Branch(Branches branches, BranchInformationResponse inform
     public DateTimeOffset LeaseExpires { get; } = information.LeaseExpires;
 
     /// <inheritdoc/>
+    public EventStoreNamespaceName Namespace { get; } = information.Namespace;
+
+    /// <inheritdoc/>
     public Task<IBranch> Renew(CancellationToken cancellationToken = default) => branches.Renew(Name, Id, cancellationToken);
 
     /// <inheritdoc/>
     public Task<IBranch> Discard(CancellationToken cancellationToken = default) => branches.Discard(Name, Id, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IEventStore> GetEventStore(CancellationToken cancellationToken = default) => branches.Open(Namespace, Name);
 }

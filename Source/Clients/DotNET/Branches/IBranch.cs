@@ -60,6 +60,11 @@ public interface IBranch
     DateTimeOffset LeaseExpires { get; }
 
     /// <summary>
+    /// Gets the namespace the branch is addressed as.
+    /// </summary>
+    EventStoreNamespaceName Namespace { get; }
+
+    /// <summary>
     /// Renew the lease, which also makes an expired branch writable again.
     /// </summary>
     /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
@@ -72,4 +77,15 @@ public interface IBranch
     /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
     /// <returns>A handle describing the discarded branch.</returns>
     Task<IBranch> Discard(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Get the event store as seen from within the branch: its event log and other event sequences append to the branch,
+    /// and its read models read the branch's own read models over those of its origin.
+    /// </summary>
+    /// <remarks>
+    /// Only reactors marked with <see cref="RunsInBranchAttribute"/> for the name of the branch run in it.
+    /// </remarks>
+    /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
+    /// <returns>The <see cref="IEventStore"/> of the branch.</returns>
+    Task<IEventStore> GetEventStore(CancellationToken cancellationToken = default);
 }

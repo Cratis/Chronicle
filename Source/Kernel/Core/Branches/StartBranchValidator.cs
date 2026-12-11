@@ -22,6 +22,7 @@ internal class StartBranchValidator : CommandValidator<StartBranch>
         RuleFor(_ => _.EventStore).NoKeySeparator();
         RuleFor(_ => _.Namespace).RequiredNamespace();
         RuleFor(_ => _.Namespace).NoKeySeparator();
+        RuleFor(_ => _.Namespace).NotARehearsalOrBranch();
         RuleFor(_ => _.Name).Must(name => !string.IsNullOrWhiteSpace(name)).WithMessage("A branch name is required.");
         RuleFor(_ => _.Id).Must(id => !string.IsNullOrWhiteSpace(id)).WithMessage("A branch identifier is required.");
         RuleFor(_ => _.LeaseDuration).GreaterThan(TimeSpan.Zero).WithMessage("A branch requires a lease duration; there is no default.");

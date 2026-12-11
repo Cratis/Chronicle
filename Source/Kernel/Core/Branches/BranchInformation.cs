@@ -26,6 +26,7 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="LeaseExpires">When its lease runs out; <see cref="DateTimeOffset.MaxValue"/> for a rehearsal.</param>
 /// <param name="LastChanged">When its status, lease or registration last changed.</param>
 /// <param name="AllowMerge">Whether it may be merged into main.</param>
+/// <param name="Namespace">The namespace the rehearsal or branch is addressed as, which clients work in to append and read in it.</param>
 [ReadModel]
 [StoreAccess(StoreAccess.Read)]
 [BelongsTo(WellKnownServices.Branches)]
@@ -43,7 +44,8 @@ public record BranchInformation(
     DateTimeOffset Started,
     DateTimeOffset LeaseExpires,
     DateTimeOffset LastChanged,
-    bool AllowMerge)
+    bool AllowMerge,
+    string Namespace)
 {
     /// <summary>
     /// Get a rehearsal or branch by name and identifier, with its status brought up to date.
@@ -57,7 +59,7 @@ public record BranchInformation(
     public static async Task<BranchInformation?> GetBranch(EventStoreName eventStore, EventStoreNamespaceName @namespace, BranchName name, BranchId id, IGrainFactory grainFactory)
     {
         var branch = await grainFactory.GetGrain<IBranchCatalog>(new BranchCatalogKey(eventStore, @namespace)).Get(name, id);
-        return branch is null ? null : BranchInformationConverters.ToBranchInformation(branch);
+        return branch is null ? null : BranchInformationConverters.ToBranchInformation(branch, @namespace);
     }
 
     /// <summary>
@@ -70,6 +72,6 @@ public record BranchInformation(
     /// <returns>The open rehearsals and branches with the name.</returns>
     public static async Task<IEnumerable<BranchInformation>> GetOpenBranches(EventStoreName eventStore, EventStoreNamespaceName @namespace, BranchName name, IGrainFactory grainFactory) =>
         (await grainFactory.GetGrain<IBranchCatalog>(new BranchCatalogKey(eventStore, @namespace)).GetOpen(name))
-            .Select(BranchInformationConverters.ToBranchInformation)
+            .Select(branch => BranchInformationConverters.ToBranchInformation(branch, @namespace))
             .ToArray();
 }

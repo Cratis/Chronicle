@@ -17,6 +17,7 @@ message BranchInformationResponse {
    SerializableDateTimeOffset LeaseExpires = 12;
    SerializableDateTimeOffset LastChanged = 13;
    bool AllowMerge = 14;
+   string Namespace = 15;
 }
 enum BranchKind {
    Rehearsal = 0;

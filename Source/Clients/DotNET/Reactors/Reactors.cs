@@ -168,6 +168,12 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
     /// </summary>
     internal int MaxConcurrentPartitions { get; init; } = PartitionedDeliveryScheduler.DefaultMaxConcurrentPartitions;
 
+    /// <summary>
+    /// Gets or sets which discovered reactor types the event store hosts. In a branch only reactors that opted in for the
+    /// branch name run; everywhere else every reactor does.
+    /// </summary>
+    internal Func<Type, bool> Admits { get; set; } = _ => true;
+
     /// <summary>Gets the most rejectable deliveries that can be running or queued for one observer.</summary>
     internal int MaxPendingDeliveries { get; init; } = PartitionedDeliveryScheduler.DefaultMaxPendingDeliveries;
 
@@ -219,7 +225,7 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
         _logger.DiscoverAllReactors();
         lock (_registerLock)
         {
-            var reactorTypes = _clientArtifactsProvider.Reactors.ToArray();
+            var reactorTypes = _clientArtifactsProvider.Reactors.Where(Admits).ToArray();
             var runtimeRegistrations = _handlers.Values.Where(_ => _.Handle is not null).ToArray();
             var pendingDefinitions = _pendingDefinitions.Select(_ => Define(_.Id, _.Define)).ToArray();
             var ids = runtimeRegistrations.Select(_ => _.Handler.Id)

@@ -49,7 +49,8 @@ public class a_branches_client : Specification
             Started = _started,
             LeaseExpires = _started.AddHours(10),
             LastChanged = _started,
-            AllowMerge = true
+            AllowMerge = true,
+            Namespace = $"{Namespace}~main~abcdefghij"
         };
 
         var success = new CommandResult();

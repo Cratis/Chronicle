@@ -14,8 +14,9 @@ internal static class BranchInformationConverters
     /// Convert a catalog entry to what clients see.
     /// </summary>
     /// <param name="branch">The <see cref="BranchDescriptor"/>.</param>
+    /// <param name="namespace">The <see cref="Concepts.EventStoreNamespaceName"/> the entry belongs to.</param>
     /// <returns>The <see cref="BranchInformation"/>.</returns>
-    internal static BranchInformation ToBranchInformation(BranchDescriptor branch) => new(
+    internal static BranchInformation ToBranchInformation(BranchDescriptor branch, Concepts.EventStoreNamespaceName @namespace) => new(
         branch.Name.Value,
         branch.Id.Value,
         branch.Kind,
@@ -29,5 +30,6 @@ internal static class BranchInformationConverters
         branch.Started,
         branch.LeaseExpires ?? DateTimeOffset.MaxValue,
         branch.LastChanged,
-        branch.AllowMerge);
+        branch.AllowMerge,
+        BranchScope.For(@namespace, branch).ScopedNamespace.Value);
 }

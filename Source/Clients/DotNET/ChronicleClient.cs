@@ -76,6 +76,7 @@ public class ChronicleClient : IChronicleClient, IDisposable
     /// then handed the loser a store that was no longer the cached one.
     /// </remarks>
     readonly ConcurrentDictionary<EventStoreKey, EventStoreEntry> _eventStores = new();
+    readonly ConcurrentDictionary<(string EventStore, string Namespace), Branches.BranchName> _branchNames = new();
     readonly TimeProvider _startupTimeProvider = TimeProvider.System;
     CancellationTokenSource? _deploymentCheckCancellation;
     int _isDisposed;
@@ -587,6 +588,11 @@ public class ChronicleClient : IChronicleClient, IDisposable
             tracker,
             clientLifetime: _lifetime.Token);
         eventStore.UseGlobalSeedRegistration(_globalSeedRegistration);
+        eventStore.ScopeOpener = (scopedNamespace, branch) => OpenScope(key, scopedNamespace, branch);
+        if (_branchNames.TryGetValue((key.Name.Value, key.Namespace.Value), out var branchName))
+        {
+            eventStore.RunInBranch(branchName);
+        }
 
         try
         {
@@ -600,6 +606,23 @@ public class ChronicleClient : IChronicleClient, IDisposable
             eventStore.ReleaseAfterFailedCreation();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Open the event store as seen from within a rehearsal or branch of an event store this client created.
+    /// </summary>
+    /// <param name="parent">The <see cref="EventStoreKey"/> of the event store the rehearsal or branch belongs to.</param>
+    /// <param name="scopedNamespace">The <see cref="EventStoreNamespaceName"/> the rehearsal or branch is addressed as.</param>
+    /// <param name="branch">The <see cref="Branches.BranchName"/> of a branch, deciding which reactors run in it; null for a rehearsal.</param>
+    /// <returns>The <see cref="IEventStore"/>.</returns>
+    Task<IEventStore> OpenScope(EventStoreKey parent, EventStoreNamespaceName scopedNamespace, Branches.BranchName? branch)
+    {
+        if (branch is not null)
+        {
+            _branchNames.TryAdd((parent.Name.Value, scopedNamespace.Value), branch);
+        }
+
+        return GetEventStore(parent.Name, scopedNamespace, parent.RegistrationMode);
     }
 
     async Task DiscoverConnectAndRegister(EventStore eventStore)
