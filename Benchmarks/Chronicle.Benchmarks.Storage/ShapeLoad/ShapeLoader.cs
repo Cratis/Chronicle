@@ -47,15 +47,17 @@ internal sealed class ShapeLoader(IShapeLoadHost host, ShapeLoadPlan plan, Shape
 
     async Task<ShapeLoadResult> Load()
     {
+        var targets = new List<ShapeTarget>(plan.Namespaces);
         var results = new List<ShapeNamespaceResult>(plan.Namespaces);
         foreach (var index in plan.NamespaceIndexes)
         {
             RunBudget.Current.ThrowIfExpired();
             var target = host.CreateShapeSequence(catalog.Namespaces[index], _types);
+            targets.Add(target);
             var prefix = _source.ForNamespace(index).Take(plan.EventsPerNamespace);
             results.Add(await LoadNamespace(target, prefix));
         }
-        return new(results);
+        return new(results, targets);
     }
 
     async Task<ShapeNamespaceResult> LoadNamespace(ShapeTarget target, IEnumerable<ShapeEvent> prefix)

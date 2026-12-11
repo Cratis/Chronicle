@@ -5,7 +5,8 @@ namespace Cratis.Chronicle.Benchmarks.Storage.ShapeLoad;
 
 /// <summary>The measurements across loaded namespaces.</summary>
 /// <param name="Namespaces">The namespace reports.</param>
-internal sealed record ShapeLoadResult(IReadOnlyList<ShapeNamespaceResult> Namespaces)
+/// <param name="Targets">The corresponding provider targets.</param>
+internal sealed record ShapeLoadResult(IReadOnlyList<ShapeNamespaceResult> Namespaces, IReadOnlyList<ShapeTarget> Targets)
 {
     /// <summary>Gets the total number of events.</summary>
     public long Events => Namespaces.Sum(item => (long)item.Events);

@@ -12,6 +12,8 @@ public sealed class StorageRunOptions
     /// <summary>The flag that confirms a long run.</summary>
     public const string ConfirmFlag = "--yes-i-know-this-is-long";
 
+    const string ExplainFlag = "--explain";
+
     static readonly Dictionary<string, Action<StorageRunOptions, string>> _handlers = new(StringComparer.Ordinal)
     {
         ["--profile"] = (options, value) => options.Profile = BenchmarkProfile.Parse(value),
@@ -69,6 +71,9 @@ public sealed class StorageRunOptions
     /// <summary>Gets the optional maximum number of events to load per namespace.</summary>
     public int? ShapeEventCap { get; private set; }
 
+    /// <summary>Gets whether shape mode also collects index plan evidence.</summary>
+    public bool Explain { get; private set; }
+
     /// <summary>Gets the validated shape load plan, if shape mode was requested.</summary>
     internal ShapeLoadPlan? ShapePlan { get; private set; }
 
@@ -86,6 +91,12 @@ public sealed class StorageRunOptions
             if (name == ConfirmFlag)
             {
                 options.Confirmed = true;
+                continue;
+            }
+
+            if (name == ExplainFlag)
+            {
+                options.Explain = true;
                 continue;
             }
 
@@ -111,7 +122,7 @@ public sealed class StorageRunOptions
 
     static bool HasShapeOption(IReadOnlyList<string> args)
     {
-        for (var index = 0; index < args.Count; index += args[index] == ConfirmFlag ? 1 : 2)
+        for (var index = 0; index < args.Count; index += (args[index] == ConfirmFlag || args[index] == ExplainFlag) ? 1 : 2)
         {
             if (args[index] == "--shape") return true;
         }
@@ -147,6 +158,8 @@ public sealed class StorageRunOptions
         {
             throw new ArgumentException("`--namespaces`/`--events` need `--shape`.");
         }
+
+        if (Explain && ShapePlan is null) throw new ArgumentException("`--explain` needs `--shape`.");
 
         if (_payloadBytes is not null)
         {

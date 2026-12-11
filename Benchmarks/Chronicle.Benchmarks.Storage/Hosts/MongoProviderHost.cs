@@ -7,6 +7,7 @@ using System.Text.Json;
 using Cratis.Arc;
 using Cratis.Arc.MongoDB;
 using Cratis.Chronicle.Benchmarks.Storage.ShapeLoad;
+using Cratis.Chronicle.Benchmarks.Storage.ShapeLoad.Explain;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -35,7 +36,7 @@ namespace Cratis.Chronicle.Benchmarks.Storage.Hosts;
 /// Hosts a single-node MongoDB replica set and builds the real Chronicle MongoDB storage on it, with driver command
 /// monitoring counting every command.
 /// </summary>
-internal sealed class MongoProviderHost : IStorageProviderHost, IShapeLoadHost
+internal sealed class MongoProviderHost : IStorageProviderHost, IShapeLoadHost, IShapeExplainHost
 {
     const string Image = "mongo:8.2";
     const int Port = 27017;
@@ -46,6 +47,7 @@ internal sealed class MongoProviderHost : IStorageProviderHost, IShapeLoadHost
         "tail -f /dev/null";
     static readonly Lazy<bool> _serialization = new(RegisterSerialization);
     readonly ConcurrentBag<EventStoreNamespaceDatabase> _namespaces = [];
+    readonly MongoShapeCapture _shapeCapture = new();
     IContainer? _container;
     CountingClientManager _clientManager = null!;
     ServiceProvider? _services;
@@ -83,7 +85,10 @@ internal sealed class MongoProviderHost : IStorageProviderHost, IShapeLoadHost
             .AddReader(new BaseExportingMetricReader(new SeriesCountExporter()))
 #pragma warning restore CA2000
             .Build();
-        _clientManager = new CountingClientManager(Counter, MongoDBClientSettingsPreparation.GetTelemetry(_services));
+        _clientManager = new CountingClientManager(
+            Counter,
+            MongoDBClientSettingsPreparation.GetTelemetry(_services),
+            StorageRunOptions.Current.Explain ? _shapeCapture.Record : null);
         _clientManager.GetClientFor(MongoClientSettings.FromConnectionString(_connectionString));
         await WaitForPrimary();
         await VerifyCommandMetrics(enabled);
@@ -101,10 +106,12 @@ internal sealed class MongoProviderHost : IStorageProviderHost, IShapeLoadHost
     }
 
     /// <inheritdoc/>
+    public IShapeExplainSession OpenExplain(ShapeTarget target) => new MongoExplainSession(ShapeCollection(target), target, _shapeCapture);
+
+    /// <inheritdoc/>
     public async Task<ShapeStorageSize> MeasureSize(ShapeTarget target)
     {
-        var location = target.Location.Split('/');
-        var collection = _clientManager.Client.GetDatabase(location[0]).GetCollection<BsonDocument>(location[1]);
+        var collection = ShapeCollection(target);
         PipelineDefinition<BsonDocument, BsonDocument> pipeline = new BsonDocument[]
         {
             new("$collStats", new BsonDocument("storageStats", new BsonDocument()))
@@ -168,6 +175,12 @@ internal sealed class MongoProviderHost : IStorageProviderHost, IShapeLoadHost
     }
 
     static string NewNamespace() => $"ns{Guid.NewGuid():N}";
+
+    IMongoCollection<BsonDocument> ShapeCollection(ShapeTarget target)
+    {
+        var location = target.Location.Split('/');
+        return _clientManager.Client.GetDatabase(location[0]).GetCollection<BsonDocument>(location[1]);
+    }
 
     (IEventSequenceStorage Storage, EventStoreNamespaceDatabase Database) Create(string namespaceName, IEventTypesStorage eventTypes, string storageNamespace)
     {

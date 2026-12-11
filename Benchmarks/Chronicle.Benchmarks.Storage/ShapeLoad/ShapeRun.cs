@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Cratis.Chronicle.Benchmarks.Shape;
+using Cratis.Chronicle.Benchmarks.Storage.ShapeLoad.Explain;
 
 namespace Cratis.Chronicle.Benchmarks.Storage.ShapeLoad;
 
@@ -26,6 +27,7 @@ internal static class ShapeRun
         Directory.CreateDirectory(directory);
         await Console.Out.WriteLineAsync($"Results: {directory}");
         var summary = new List<string> { $"# {plan.Profile.Name} shape load summary", string.Empty };
+        var explained = new Dictionary<StorageProvider, ExplainResult>();
         var exitCode = 0;
         try
         {
@@ -36,6 +38,7 @@ internal static class ShapeRun
                 Directory.CreateDirectory(path);
                 StorageRunOptions.Current = options.ForProvider(provider);
                 string line;
+                var restoreFailed = false;
                 try
                 {
                     budget.ThrowIfExpired();
@@ -44,6 +47,15 @@ internal static class ShapeRun
                     {
                         var result = await ShapeLoader.Load(shapeHost, plan, catalog);
                         await ShapeLoadReport.Write(path, plan, catalog, loadAtStart, result);
+                        if (options.Explain && host is IShapeExplainHost explainHost)
+                        {
+                            var evidence = await ShapeExplain.Run(provider, explainHost, result, catalog, plan, path);
+                            explained.Add(provider, evidence);
+                            restoreFailed = !evidence.StateRestored;
+                            if (restoreFailed) exitCode = 1;
+                            await ExplainReport.Write(path, evidence);
+                            summary.Add($"- {name}: index evidence in {name}/explain.md; state restored: {evidence.StateRestored}.");
+                        }
                         line = string.Create(CultureInfo.InvariantCulture, $"{name}: {result.Namespaces.Count} namespaces, {result.Events:N0} events, {result.ContentBytes:N0} content bytes, {result.MeasuredBytes:N0} measured bytes ({result.BytesPerEvent:0.00} bytes/event), {result.ElapsedSeconds:0.00} s (advisory).");
                     }
                     else
@@ -65,13 +77,14 @@ internal static class ShapeRun
 
                 summary.Add($"- {line}");
                 await Console.Out.WriteLineAsync(line);
-                if (exitCode == 4) break;
+                if (exitCode == 4 || restoreFailed) break;
             }
         }
         finally
         {
             await ProviderHosts.DisposeAll();
             await File.WriteAllLinesAsync(Path.Combine(directory, "shape-summary.md"), summary);
+            if (options.Explain) await ExplainReport.WriteCombined(directory, plan, explained);
         }
 
         return exitCode;

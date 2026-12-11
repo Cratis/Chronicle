@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Benchmarks.Storage.ShapeLoad;
+using Cratis.Chronicle.Benchmarks.Storage.ShapeLoad.Explain;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.Events.Constraints;
@@ -26,10 +27,11 @@ namespace Cratis.Chronicle.Benchmarks.Storage.Hosts;
 /// interceptor counting every command.
 /// </summary>
 /// <param name="provider">Which SQL provider to host.</param>
-internal sealed class SqlProviderHost(StorageProvider provider) : IStorageProviderHost, IQueryPlanHost, IShapeLoadHost
+internal sealed class SqlProviderHost(StorageProvider provider) : IStorageProviderHost, IQueryPlanHost, IShapeLoadHost, IShapeExplainHost
 {
     const string PostgreSqlImage = "postgres:16-alpine";
     readonly string _directory = Path.Combine(Path.GetTempPath(), $"chronicle-storage-bench-{Guid.NewGuid():N}");
+    readonly NamedTagCapture _namedTagCapture = new();
     IContainer? _container;
     string _connectionString = string.Empty;
     SqlBenchmarkOptions _options = null!;
@@ -52,6 +54,9 @@ internal sealed class SqlProviderHost(StorageProvider provider) : IStorageProvid
 
     /// <inheritdoc/>
     public Task<string> IndexDefinitions(CapturedQuery query) => new SqlPlanQueries(provider, _connectionString).IndexDefinitions(query);
+
+    /// <inheritdoc/>
+    public IShapeExplainSession OpenExplain(ShapeTarget target) => new SqlExplainSession(new(provider, _connectionString), target, Capture, _namedTagCapture);
 
     /// <inheritdoc/>
     public async Task Start()
@@ -86,7 +91,9 @@ internal sealed class SqlProviderHost(StorageProvider provider) : IStorageProvid
                 throw new ArgumentOutOfRangeException(nameof(provider));
         }
 
-        _options = new SqlBenchmarkOptions(provider, _connectionString, CountingInterceptors.For(Counter, Capture));
+        var interceptors = CountingInterceptors.For(Counter, Capture);
+        if (StorageRunOptions.Current.Explain) interceptors = [.. interceptors, _namedTagCapture];
+        _options = new SqlBenchmarkOptions(provider, _connectionString, interceptors);
         Database = new BenchmarkDatabase(_options);
         await using var context = new NamespaceDbContext(_options.Namespace);
         await context.Database.MigrateAsync();

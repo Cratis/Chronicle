@@ -1,0 +1,1 @@
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan"><RelOp PhysicalOp="Index Seek"><RunTimeInformation><RunTimeCountersPerThread ActualRows="2" ActualRowsRead="5" /></RunTimeInformation><IndexScan><Object Index="[ix_type]" /></IndexScan></RelOp></ShowPlanXML>
