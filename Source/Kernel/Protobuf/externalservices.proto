@@ -72,6 +72,7 @@ enum ExternalServiceEndpointType {
    Http = 0;
    MsSql = 1;
    PostgreSql = 2;
+   Grpc = 3;
 }
 message ExternalServiceResponse {
    string Id = 1;

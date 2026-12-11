@@ -11,7 +11,7 @@ import { HeaderSummary } from 'Components/Headers/HeaderSummary';
 
 export const ExternalServiceDetails = (props: IDetailsComponentProps<ExternalService>) => {
     const endpointTypeName = getEndpointTypeString(props.item.endpointType);
-    const isHttp = props.item.endpointType === ExternalServiceEndpointType.http;
+    const isHttp = props.item.endpointType === ExternalServiceEndpointType.http || props.item.endpointType === ExternalServiceEndpointType.grpc;
 
     return (
         <div className="external-service-details p-4" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>

@@ -133,6 +133,9 @@
         <PackageReference Include="Cratis.Arc.Core" />
         <PackageReference Include="Cratis.Metrics.Roslyn" />
         <PackageReference Include="Cratis.Screenplay" />
+        <PackageReference Include="Google.Protobuf" />
+        <PackageReference Include="Grpc.Net.Client" />
+        <PackageReference Include="Grpc.Reflection" />
         <PackageReference Include="Cratis.Arc" />
         <PackageReference Include="Microsoft.AspNetCore.DataProtection" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />

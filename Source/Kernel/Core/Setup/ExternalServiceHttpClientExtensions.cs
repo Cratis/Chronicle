@@ -33,6 +33,7 @@ public static class ExternalServiceHttpClientExtensions
             .ConfigurePrimaryHttpMessageHandler(services => WebhookHttpClientExtensions.CreateHandler(new WebhookConnection(
                 services.GetRequiredService<IWebhookHostResolver>(),
                 services.GetRequiredService<IExternalServiceTargetPolicy>())))
+            .AddHttpMessageHandler(_ => new ExternalServiceEventStoreHandler())
             .AddHttpMessageHandler(services => new WebhookValidationHandler(
                 services.GetRequiredService<IExternalServiceTargetPolicy>(),
                 services.GetRequiredService<ILogger<WebhookValidationHandler>>(),

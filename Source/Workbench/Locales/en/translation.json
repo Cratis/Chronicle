@@ -352,6 +352,7 @@
                 },
                 "endpointTypes": {
                     "http": "HTTP",
+                    "grpc": "gRPC",
                     "msSql": "Microsoft SQL Server",
                     "postgreSql": "PostgreSQL"
                 },

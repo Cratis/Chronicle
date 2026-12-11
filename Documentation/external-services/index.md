@@ -1,11 +1,11 @@
 ---
 title: Cratis Chronicle external-service connections
-description: Cratis Chronicle External Services store named HTTP and database connections per event store, keeping connection details out of capture declarations.
+description: Cratis Chronicle External Services store named HTTP, gRPC and database connections per event store, keeping connection details out of capture declarations.
 ---
 
 <a id="external-services"></a>
 
-An External Service in Cratis Chronicle is a named HTTP or database connection owned by an event store. Configure one before defining an API [capture](../captures/index.mdx) so the capture can refer to a name instead of carrying the service's URL and authentication.
+An External Service in Cratis Chronicle is a named HTTP, gRPC or database connection owned by an event store. Configure one before defining an API [capture](../captures/index.mdx) so the capture can refer to a name instead of carrying the service's URL and authentication.
 
 ## Why External Services
 
@@ -18,10 +18,11 @@ Choose the endpoint type for the system you want to connect to. Each External Se
 | Type | Connection settings | Used to create |
 | --- | --- | --- |
 | HTTP | Base URL, authorization (None / Basic / Bearer / OAuth), and headers | An HTTP client target |
+| gRPC | Base URL, authorization (None / Basic / Bearer / OAuth), and headers (sent as call metadata) | A gRPC channel a capture calls a method on |
 | MSSQL | Host, port, database, username, password, and options | A Microsoft SQL Server connection string |
 | PostgreSQL | Host, port, database, username, password, and options | A PostgreSQL connection string |
 
-API captures require an HTTP endpoint. Registering a database connection does not make it an API-polling source. For database endpoints, Chronicle builds the connection string through a provider-specific `IFormDatabaseConnectionString` formatter, discovered by convention.
+API captures require an HTTP or gRPC endpoint. Registering a database connection does not make it an API-polling source. For database endpoints, Chronicle builds the connection string through a provider-specific `IFormDatabaseConnectionString` formatter, discovered by convention.
 
 ### Connection string formation
 
@@ -55,6 +56,26 @@ Choose the authorization type expected by the API:
 
 OAuth uses the application's credentials, without an interactive user sign-in. Its discovery and token requests follow the HTTP capture destination policy below, so include the identity and token hosts when configuring host approvals.
 
+## gRPC services
+
+A gRPC External Service is registered like an HTTP one: its base URL (`https://spectrum.example.com` or `http://spectrum:50051`), an authorization type, and headers, which Chronicle sends as call metadata. A capture on it names the method to call instead of an HTTP route, and Chronicle reads what the method answers.
+
+Chronicle calls the method **without the service's generated types**. It asks the server's [reflection service](https://github.com/grpc/grpc/blob/master/doc/server-reflection.md) (v1, and v1alpha for older servers) for the method's descriptor, so **the server must have gRPC server reflection enabled**. The call is made with an empty request message, which suits list-style methods such as `FindParameters`; the declaration language has no setting for a request body yet.
+
+A **unary** or **server-streaming** method can be captured; a method that streams from the client cannot. Each response message becomes JSON the capture's `\$.path` expressions read, with the property names the fields have in the `.proto` file (`maker_name`), 64-bit integers as numbers, enums by name, `bytes` as base64, maps as objects, and `google.protobuf.Struct`, `Timestamp` and `Duration` as the JSON they stand for. A response whose only field is a repeated message is a page of items, which is how a service streams a list in chunks, and each element is one item; any other response is one item.
+
+```cdl
+capture Parameters
+  source api
+    api Spectrum   # a gRPC External Service
+    route spectrum.Parameters/FindParametersStream
+    poll 5m
+  key time_series_id
+  ...
+```
+
+The route is `package.Service/Method`. Everything that applies to HTTP services applies to gRPC ones: the authorization is sent with every call, and the destination policy below approves the host before Chronicle connects to it.
+
 ## Custom header visibility
 
 Custom header values are write-only: configure them when registering an HTTP service. List and observable queries return `HeaderValuesSet`, a map of header names to whether a non-empty value is configured. Whitespace counts as a value; an empty string does not. The compatibility `Headers` map retains the names but contains only empty strings. Workbench shows these names and value-set indicators, never the values.
@@ -65,7 +86,7 @@ An older Kernel still returns legacy header values until upgraded. Upgrade every
 
 ## HTTP capture destination policy
 
-Before polling an HTTP service, configure which destinations the Kernel may call. HTTP captures use the `ExternalServices` destination policy, independently of `Webhooks`: approving a webhook host does not approve a capture source or its OAuth hosts.
+Before polling an HTTP or gRPC service, configure which destinations the Kernel may call. HTTP and gRPC captures use the `ExternalServices` destination policy, independently of `Webhooks`: approving a webhook host does not approve a capture source or its OAuth hosts.
 
 Put the section at the top level of `chronicle.json`:
 
@@ -104,7 +125,7 @@ The policy covers HTTP capture polling and its OAuth discovery and token request
 
 ## Using External Services from captures
 
-Once the HTTP service is registered and its destinations are permitted, reference its name in the capture's API source. This excerpt uses `CustomersApi` for the connection and authentication, then selects `/customers` as the route to poll every five minutes:
+Once the HTTP or gRPC service is registered and its destinations are permitted, reference its name in the capture's API source. This excerpt uses `CustomersApi` for the connection and authentication, then selects `/customers` as the route to poll every five minutes:
 
 ```cdl
 capture Customers

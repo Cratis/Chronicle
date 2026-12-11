@@ -16,6 +16,15 @@ public interface IExternalServiceBuilder
     IExternalServiceBuilder Http(string url);
 
     /// <summary>
+    /// Configures the service as a gRPC endpoint a capture can call a method on. The server must have gRPC server reflection
+    /// enabled, as the capture reads the method's types from it. Authorization and headers apply as for an HTTP endpoint,
+    /// the headers being sent as call metadata.
+    /// </summary>
+    /// <param name="url">The base URL of the gRPC server, e.g. <c>https://spectrum.example.com</c>.</param>
+    /// <returns>The builder continuation.</returns>
+    IExternalServiceBuilder Grpc(string url);
+
+    /// <summary>
     /// Configures basic authentication for an HTTP endpoint.
     /// </summary>
     /// <param name="username">The username.</param>

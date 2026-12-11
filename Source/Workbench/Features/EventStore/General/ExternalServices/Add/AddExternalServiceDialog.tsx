@@ -24,6 +24,7 @@ export const AddExternalServiceDialog = () => {
 
     const endpointTypes = [
         { label: strings.eventStore.general.externalServices.endpointTypes.http, value: ExternalServiceEndpointType.http },
+        { label: strings.eventStore.general.externalServices.endpointTypes.grpc, value: ExternalServiceEndpointType.grpc },
         { label: strings.eventStore.general.externalServices.endpointTypes.msSql, value: ExternalServiceEndpointType.msSql },
         { label: strings.eventStore.general.externalServices.endpointTypes.postgreSql, value: ExternalServiceEndpointType.postgreSql }
     ];
@@ -44,7 +45,7 @@ export const AddExternalServiceDialog = () => {
         }
     };
 
-    const isHttp = endpointType === ExternalServiceEndpointType.http;
+    const isHttp = endpointType === ExternalServiceEndpointType.http || endpointType === ExternalServiceEndpointType.grpc;
     const isValid = isHttp ? urlValid : (hostValid && databaseValid);
 
     return (

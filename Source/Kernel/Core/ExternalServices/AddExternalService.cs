@@ -17,7 +17,7 @@ namespace Cratis.Chronicle.ExternalServices;
 /// <param name="Id">The unique identifier, defaulting to the name when left empty.</param>
 /// <param name="Name">The human-readable name.</param>
 /// <param name="EndpointType">The kind of endpoint the external service exposes.</param>
-/// <param name="Url">The base URL of an HTTP endpoint.</param>
+/// <param name="Url">The base URL of an HTTP or gRPC endpoint.</param>
 /// <param name="AuthorizationType">Which authorization an HTTP endpoint uses.</param>
 /// <param name="BasicUsername">The username for basic authorization.</param>
 /// <param name="BasicPassword">The password for basic authorization.</param>
@@ -80,7 +80,7 @@ public record AddExternalService(
             }.ToKernel());
 
     ExternalServiceEndpoint Endpoint() =>
-        EndpointType == ExternalServiceEndpointType.Http
+        EndpointType is ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc
             ? new() { Type = EndpointType, Http = Http() }
             : new() { Type = EndpointType, Database = DatabaseEndpoint() };
 
