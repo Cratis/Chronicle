@@ -39,7 +39,7 @@ public static class MongoDBSchemaServices
             provider.GetRequiredService<IStorageConnectionResolution>(),
             provider.GetRequiredService<IMongoDBClientManager>(),
             ConnectionPurpose.Schema));
-        services.AddSingleton<IDatabase, Database>();
+        services.AddSingleton<IDatabase>(Database.Create);
         services.AddSingleton<IMongoDBIndexProvisioner, MongoDBIndexProvisioner>();
     }
 }

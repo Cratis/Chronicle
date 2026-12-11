@@ -32,6 +32,7 @@ public partial class EventSequenceMigrator(
             throw new NamedTagsTableCollision();
         }
 
+        var migrated = false;
         await tableMigrator.EnsureTableMigrated(
             tableName,
             context,
@@ -39,12 +40,20 @@ public partial class EventSequenceMigrator(
             {
                 await EnsureNamedTagsTable(db);
                 await CreateTable(db, name);
+                migrated = true;
             },
             async (db, name) =>
             {
                 await EnsureNamedTagsTable(db);
                 await UpgradeTable(db, name);
+                migrated = true;
             });
+
+        // Only the caller that ran the migration attempts the optional index, after the schema lock is released.
+        if (migrated)
+        {
+            await EnsureCorrelationIndex(context, tableName);
+        }
     }
 
     /// <inheritdoc/>

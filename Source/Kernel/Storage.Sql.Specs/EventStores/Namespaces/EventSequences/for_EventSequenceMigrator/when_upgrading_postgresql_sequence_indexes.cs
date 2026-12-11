@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Storage.Sql.Sinks;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for_EventSequenceMigrator;
 
@@ -15,10 +16,36 @@ public class when_upgrading_postgresql_sequence_indexes(PostgreSqlFixture fixtur
     {
         (await LegacyIndex()).ShouldBeEmpty();
         var indexes = await Inventory();
-        indexes.Length.ShouldEqual(7); // Primary key and six retained access paths.
+        indexes.Length.ShouldEqual(8); // Primary key and seven retained access paths.
         indexes.Any(index => index.Contains("UNIQUE INDEX", StringComparison.Ordinal) && index.Contains("(\"SequenceNumber\")", StringComparison.Ordinal)).ShouldBeTrue();
         await using var context = Context();
         context.Model.FindEntityType(typeof(EventEntry))!.FindProperty(nameof(EventEntry.SequenceNumber))!.GetColumnType().ShouldEqual("bigint");
+    }
+
+    [Fact]
+    async Task should_repair_an_invalid_correlation_index()
+    {
+        var name = Quote(EventSequenceMigrator.CorrelationIndexName(Table));
+        var table = Quote(Table);
+        var retained = await Inventory();
+        await Execute($"DROP INDEX {name}");
+        await using (var context = Context())
+        {
+            var correlation = Guid.NewGuid().ToString();
+            context.Events.AddRange(
+                new EventEntry { SequenceNumber = 1, CorrelationId = correlation, Content = "{}" },
+                new EventEntry { SequenceNumber = 2, CorrelationId = correlation, Content = "{}" });
+            await context.SaveChangesAsync();
+        }
+
+        // A failed concurrent unique build leaves an index entry but does not mark it valid.
+        var failure = await Assert.ThrowsAsync<PostgresException>(() => Execute($"CREATE UNIQUE INDEX CONCURRENTLY {name} ON {table} (\"CorrelationId\")"));
+        failure.SqlState.ShouldEqual(PostgresErrorCodes.UniqueViolation);
+        await Restart();
+
+        Assert.Equal(retained, await Inventory());
+        const string InvalidIndexes = "SELECT ix.relname AS \"Value\" FROM pg_class ix JOIN pg_index i ON i.indexrelid = ix.oid JOIN pg_class t ON t.oid = i.indrelid WHERE t.relname = @table AND t.relnamespace = current_schema()::regnamespace AND NOT i.indisvalid";
+        (await Read(InvalidIndexes)).ShouldBeEmpty();
     }
 
     [Fact]

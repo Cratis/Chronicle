@@ -79,8 +79,7 @@ public partial class EventSequenceStorage(
     /// </summary>
     internal static IReadOnlyList<CreateIndexModel<Event>> SequenceIndexes { get; } =
     [
-        new(Builders<Event>.IndexKeys.Ascending(e => e.PublicationId), new CreateIndexOptions { Unique = true, Sparse = true, Name = "publication_identity" }),
-        new(Builders<Event>.IndexKeys.Ascending(e => e.Subject), new CreateIndexOptions { Sparse = true, Name = "subject_index" })
+        new(Builders<Event>.IndexKeys.Ascending(e => e.PublicationId), new CreateIndexOptions { Unique = true, Sparse = true, Name = "publication_identity" })
     ];
 
     /// <inheritdoc/>
