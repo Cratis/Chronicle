@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
@@ -36,33 +37,35 @@ public partial class EventSequenceMigrator
     /// <param name="context">The already migrated sequence context.</param>
     /// <param name="logger">The optional-index logger.</param>
     /// <param name="stopping">The application stopping token.</param>
-    internal static void QueueCorrelationIndex(EventSequenceDbContext context, ILogger<EventSequenceMigrator> logger, CancellationToken stopping)
+    /// <returns>The background attempt; runtime callers do not wait for it.</returns>
+    internal static Task QueueCorrelationIndex(EventSequenceDbContext context, ILogger<EventSequenceMigrator> logger, CancellationToken stopping)
     {
         var tableName = context.TableName;
+        var attempt = Task.CompletedTask;
         try
         {
-            if (!SupportsCorrelationIndex(context) || !ClaimCorrelationIndex(context))
+            if (SupportsCorrelationIndex(context) && ClaimCorrelationIndex(context))
             {
-                return;
+                var create = context.IndependentContextFactory();
+
+                // Do not carry a grain's execution context or ambient transaction into the worker.
+                using var flow = ExecutionContext.SuppressFlow();
+                attempt = Task.Run(() => BuildCorrelationIndexInBackground(create, tableName, logger, stopping), CancellationToken.None);
             }
-
-            var create = context.IndependentContextFactory();
-
-            // Do not carry a grain's execution context or ambient transaction into the worker.
-            using var flow = ExecutionContext.SuppressFlow();
-            _ = Task.Run(() => BuildCorrelationIndexInBackground(create, tableName, logger, stopping), CancellationToken.None);
         }
         catch (Exception exception)
         {
             logger.CorrelationIndexUnavailable(exception, tableName);
         }
+
+        return attempt;
     }
 
     /// <summary>
     /// Attempts the optional index and reports whether it is ready.
     /// </summary>
     /// <param name="context">The already migrated sequence context.</param>
-    /// <param name="offline">Whether to wait for another PostgreSQL builder rather than skipping.</param>
+    /// <param name="offline">Whether to wait for another PostgreSQL builder or permit a build on a populated SQLite table.</param>
     /// <param name="logger">The optional-index logger.</param>
     /// <param name="cancellationToken">Cancellation of provisioning or application shutdown.</param>
     /// <returns>Whether the index is ready or unsupported by the current provider.</returns>
@@ -81,18 +84,21 @@ public partial class EventSequenceMigrator
                 if (context.Database.IsNpgsql())
                 {
                     await EnsurePostgreSqlCorrelationIndex(context, offline, cancellationToken);
+                    return true;
                 }
-                else
+
+                var ready = await EnsureSqliteCorrelationIndex(context, offline, cancellationToken);
+                if (!ready)
                 {
-                    await EnsureSqliteCorrelationIndex(context.Database.GetDbConnection(), context.GetService<ISqlGenerationHelper>(), context.TableName, cancellationToken);
+                    logger.CorrelationIndexPending(context.TableName, CorrelationIndexName(context.TableName));
                 }
+
+                return ready;
             }
             finally
             {
                 await context.Database.CloseConnectionAsync();
             }
-
-            return true;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -178,8 +184,11 @@ public partial class EventSequenceMigrator
         }
     }
 
-    static async Task EnsureSqliteCorrelationIndex(DbConnection connection, ISqlGenerationHelper sql, string tableName, CancellationToken cancellationToken)
+    static async Task<bool> EnsureSqliteCorrelationIndex(EventSequenceDbContext context, bool offline, CancellationToken cancellationToken)
     {
+        var connection = context.Database.GetDbConnection();
+        var sql = context.GetService<ISqlGenerationHelper>();
+        var tableName = context.TableName;
         var indexName = CorrelationIndexName(tableName);
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 0;
@@ -193,7 +202,7 @@ public partial class EventSequenceMigrator
         var state = Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken));
         if (state == 1)
         {
-            return;
+            return true;
         }
 
         if (state == -1)
@@ -202,8 +211,38 @@ public partial class EventSequenceMigrator
         }
 
         command.Parameters.Clear();
-        command.CommandText = $"CREATE INDEX IF NOT EXISTS {sql.DelimitIdentifier(indexName)} ON {sql.DelimitIdentifier(tableName)} ({sql.DelimitIdentifier(nameof(EventEntry.CorrelationId))})";
+        var table = sql.DelimitIdentifier(tableName);
+        var createIndex = $"CREATE INDEX IF NOT EXISTS {sql.DelimitIdentifier(indexName)} ON {table} ({sql.DelimitIdentifier(nameof(EventEntry.CorrelationId))})";
+        if (!offline)
+        {
+            return await IndexEmptySqliteTable(command, table, createIndex, cancellationToken);
+        }
+
+        command.CommandText = createIndex;
         await command.ExecuteNonQueryAsync(cancellationToken);
+        return true;
+    }
+
+    static async Task<bool> IndexEmptySqliteTable(DbCommand command, string table, string createIndex, CancellationToken cancellationToken)
+    {
+        command.CommandText = $"SELECT NOT EXISTS (SELECT 1 FROM {table})";
+        if (!Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken)))
+        {
+            return false;
+        }
+
+        // SQLite uses BEGIN IMMEDIATE for Serializable. Recheck under the writer lock before building.
+        await using var transaction = await command.Connection!.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        command.Transaction = transaction;
+        if (!Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken)))
+        {
+            return false;
+        }
+
+        command.CommandText = createIndex;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 #pragma warning restore CA2100
 

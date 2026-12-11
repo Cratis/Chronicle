@@ -232,7 +232,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
         if (!VerifySchema)
         {
             var stopping = serviceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
-            EventSequenceMigrator.QueueCorrelationIndex(scope.DbContext, CorrelationIndexLogger, stopping);
+            _ = EventSequenceMigrator.QueueCorrelationIndex(scope.DbContext, CorrelationIndexLogger, stopping);
         }
         return scope;
     }

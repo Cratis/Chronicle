@@ -48,14 +48,49 @@ public class when_ensuring_the_correlation_index : given.a_named_tag_migrator
 
         await context.EnsureTableExists();
         (await PrepareCorrelationIndex(context)).ShouldBeFalse();
-        context.Events.Add(new EventEntry { SequenceNumber = 1, CorrelationId = Guid.NewGuid().ToString(), Content = "{}" });
-        await context.SaveChangesAsync();
+        await Append(context, 1);
 
         (await IndexColumn()).ShouldBeNull();
         (await context.Events.CountAsync()).ShouldEqual(1);
         await Execute("DROP TABLE \"IX_event-sequence_correlationId\"");
         await EnsureAfterRestart();
         (await IndexColumn()).ShouldEqual("CorrelationId");
+    }
+
+    [Fact]
+    async Task should_defer_indexing_a_populated_sequence_until_offline_migration()
+    {
+        await using var context = CreateContext();
+        await context.EnsureTableExists();
+        await Append(context, 1);
+
+        await RunQueuedIndexBuild(context);
+        await Append(context, 2);
+
+        (await IndexColumn()).ShouldBeNull();
+        (await context.Events.CountAsync()).ShouldEqual(2);
+        (await PrepareCorrelationIndex(context)).ShouldBeTrue();
+        (await IndexColumn()).ShouldEqual("CorrelationId");
+    }
+
+    [Fact]
+    async Task should_index_an_empty_sequence_in_the_background()
+    {
+        await using var context = CreateContext();
+        await context.EnsureTableExists();
+
+        await RunQueuedIndexBuild(context);
+
+        (await IndexColumn()).ShouldEqual("CorrelationId");
+    }
+
+    static Task RunQueuedIndexBuild(EventSequenceDbContext context) =>
+        EventSequenceMigrator.QueueCorrelationIndex(context, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
+
+    static Task Append(EventSequenceDbContext context, ulong sequenceNumber)
+    {
+        context.Events.Add(new EventEntry { SequenceNumber = sequenceNumber, CorrelationId = Guid.NewGuid().ToString(), Content = "{}" });
+        return context.SaveChangesAsync();
     }
 
     async Task EnsureAfterRestart()
