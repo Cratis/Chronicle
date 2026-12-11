@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.EventSequences;
 
@@ -112,7 +113,7 @@ public partial class AppendedEventsQueue
             {
                 // Partition recovery does not prove every matching hole belongs to that partition. Conservatively
                 // stop live delivery; normal catch-up acquires/adopts ownership without trusting the later batch.
-                _logger.LiveStartDeliveryGap(subscription.ObserverKey, gap.From, gap.FirstLive, gap.LastLive, gap.Missing);
+                LogLiveStartSpill(subscription, gap);
                 SpillLaggingSubscriptionToCatchup(subscription, AppendedEventsQueueSpillReasons.LiveDeliveryGap);
                 return false;
             }
@@ -120,6 +121,20 @@ public partial class AppendedEventsQueue
             // A stale-only batch (or an inactive observer) proves no new boundary and must not consume the check.
             if (through is not null) _verifiedLiveStarts.GetValue(subscription, _ => new(through));
             return true;
+        }
+    }
+
+    void LogLiveStartSpill(AppendedEventsQueueObserverSubscription subscription, LiveStartGap gap)
+    {
+        try
+        {
+            if (!_logger.IsEnabled(LogLevel.Warning)) return;
+            var liveSequences = SequenceDescriptions.Of(gap.Eligible);
+            _logger.LiveStartDeliveryGap(subscription.ObserverKey, gap.From, gap.Eligible[0].Context.SequenceNumber, gap.Eligible[^1].Context.SequenceNumber, gap.Missing, RuntimeHelpers.GetHashCode(subscription), liveSequences);
+        }
+        catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+        {
+            // Diagnostics must not prevent spill recovery.
         }
     }
 
@@ -147,7 +162,7 @@ public partial class AppendedEventsQueue
                 // live events are not holes, but every other stored match must be recovered before dispatch.
                 if (MatchesSubscription(subscription, @event) && !delivered.Contains(@event.Context.SequenceNumber))
                 {
-                    return new(from, eligible[0].Context.SequenceNumber, last, @event.Context.SequenceNumber);
+                    return new(from, eligible, @event.Context.SequenceNumber);
                 }
             }
         }
@@ -159,10 +174,9 @@ public partial class AppendedEventsQueue
     /// The first stored matching event absent from the live batch, with the cursor and batch boundaries used to find it.
     /// </summary>
     /// <param name="From">The observer's next event sequence number.</param>
-    /// <param name="FirstLive">The first cursor-eligible live event sequence number.</param>
-    /// <param name="LastLive">The last live event sequence number, just beyond the probed range.</param>
+    /// <param name="Eligible">The cursor-eligible live events, ending just beyond the probed range.</param>
     /// <param name="Missing">The first missing matching event sequence number returned by storage.</param>
-    sealed record LiveStartGap(EventSequenceNumber From, EventSequenceNumber FirstLive, EventSequenceNumber LastLive, EventSequenceNumber Missing);
+    sealed record LiveStartGap(EventSequenceNumber From, AppendedEvent[] Eligible, EventSequenceNumber Missing);
 
     /// <summary>
     /// Cache the proven no-gap boundary for this subscription epoch. Subsequent batches need no storage/state

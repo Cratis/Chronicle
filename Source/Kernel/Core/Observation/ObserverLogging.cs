@@ -205,6 +205,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Information, "Start new catch up job from event sequence number {EventSequenceNumber} for observer {ObserverKey}")]
     internal static partial void StartCatchUpJob(this ILogger<Observer> logger, EventSequenceNumber eventSequenceNumber, ObserverKey observerKey);
 
+    [LoggerMessage(LogLevel.Information, "Observer {ObserverKey} activation {ActivationId} applied catch-up job {JobId}: cursor {PreviousCursor} -> {NextCursor}, last handled {LastHandled}, last scanned {LastScanned}")]
+    internal static partial void CatchUpCursorApplied(this ILogger<Observer> logger, ObserverKey observerKey, ActivationId? activationId, JobId jobId, EventSequenceNumber previousCursor, EventSequenceNumber nextCursor, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned);
+
     [LoggerMessage(LogLevel.Warning, "No catch-up job took ownership of the preparation - clearing it rather than waiting for a job that will never report")]
     internal static partial void NoCatchUpJobTookOwnership(this ILogger logger);
 
