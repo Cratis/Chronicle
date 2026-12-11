@@ -73,7 +73,20 @@ public class NamespaceStorage(
     public ISubject<IEnumerable<NamespaceState>> ObserveAll() =>
         Subject.Create<IEnumerable<NamespaceState>>(
             System.Reactive.Observer.Create<IEnumerable<NamespaceState>>(_ => { }),
-            Observable.Defer(() => GetCollection().Observe().Select(_ => Observable.FromAsync(() => Admitted(_))).Concat()));
+            Observable.Defer(() => ObserveListing().Select(_ => Observable.FromAsync(() => Admitted(_))).Concat()));
+
+    IObservable<IEnumerable<MongoDBNamespace>> ObserveListing()
+    {
+        var collection = GetCollection();
+        var listing = collection.Observe();
+        if (lifecycles is null) return listing;
+
+        // Both observations share the database watch. Lifecycle revisions only trigger a fresh admission read;
+        // they do not affect the listing's paging, sorting or total count.
+        var revisions = collection.Database.GetCollection<NamespaceLifecycleRevision>(WellKnownCollectionNames.NamespaceLifecycles)
+            .Observe(filter: _ => true, ignoreQueryContext: true);
+        return listing.CombineLatest(revisions, (namespaces, _) => namespaces);
+    }
 
     async Task<IEnumerable<NamespaceState>> Admitted(IEnumerable<MongoDBNamespace> namespaces)
     {
