@@ -27,4 +27,7 @@ internal static partial class EventSequenceMigratorLogging
 
     [LoggerMessage(LogLevel.Warning, "The optional correlation ID index {IndexName} is pending for populated SQLite event sequence table {TableName}; create it with --migrate-only or pre-create it by name")]
     internal static partial void CorrelationIndexPending(this ILogger<EventSequenceMigrator> logger, string tableName, string indexName);
+
+    [LoggerMessage(LogLevel.Warning, "The optional correlation ID index {IndexName} is pending for SQL Server event sequence table {TableName}; it is built when the table is empty or idle, or with --migrate-only")]
+    internal static partial void SqlServerCorrelationIndexPending(this ILogger<EventSequenceMigrator> logger, string tableName, string indexName);
 }

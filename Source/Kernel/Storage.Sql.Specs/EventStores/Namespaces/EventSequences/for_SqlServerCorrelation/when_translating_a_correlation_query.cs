@@ -1,0 +1,37 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Arc.EntityFrameworkCore.Concepts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for_SqlServerCorrelation;
+
+public class when_translating_a_correlation_query : Specification
+{
+    string _sqlServer = string.Empty;
+    string _sqlServerLong = string.Empty;
+    string _sqlite = string.Empty;
+
+    void Because()
+    {
+        var correlationId = Guid.NewGuid().ToString();
+        using var sqlServer = Context(builder => builder.UseSqlServer("Server=.;Database=x"));
+        using var sqlite = Context(builder => builder.UseSqlite("Data Source=:memory:"));
+        _sqlServer = sqlServer.Events.WhereCorrelation(sqlServer, correlationId).ToQueryString();
+        _sqlServerLong = sqlServer.Events.WhereCorrelation(sqlServer, new string('a', 70)).ToQueryString();
+        _sqlite = sqlite.Events.WhereCorrelation(sqlite, correlationId).ToQueryString();
+    }
+
+    [Fact] void should_compare_the_indexable_cast_on_sql_server() => _sqlServer.ShouldContain("CAST([e].[CorrelationId] AS nvarchar(64)) = ");
+    [Fact] void should_still_compare_the_stored_value_exactly_on_sql_server() => _sqlServer.ShouldContain("[e].[CorrelationId] = ");
+    [Fact] void should_not_name_the_computed_column() => _sqlServer.ShouldNotContain("CorrelationIdKey");
+    [Fact] void should_truncate_the_key_but_not_the_exact_value() => (_sqlServerLong.Contains(new string('a', 64), StringComparison.Ordinal) && _sqlServerLong.Contains(new string('a', 70), StringComparison.Ordinal)).ShouldBeTrue();
+    [Fact] void should_keep_the_plain_comparison_on_other_providers() => _sqlite.ShouldNotContain("CAST");
+
+    static EventSequenceDbContext Context(Action<DbContextOptionsBuilder<EventSequenceDbContext>> configure)
+    {
+        var builder = new DbContextOptionsBuilder<EventSequenceDbContext>().AddConceptAsSupport().WithoutServiceProviderCaching();
+        configure(builder);
+        return new(builder.Options, "events", Substitute.For<IEventSequenceMigrator>());
+    }
+}

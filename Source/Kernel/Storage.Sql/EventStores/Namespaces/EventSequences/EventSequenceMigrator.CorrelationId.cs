@@ -87,6 +87,17 @@ public partial class EventSequenceMigrator
                     return true;
                 }
 
+                if (context.Database.IsSqlServer())
+                {
+                    var built = await EnsureSqlServerCorrelationIndex(context, offline, cancellationToken);
+                    if (!built)
+                    {
+                        logger.SqlServerCorrelationIndexPending(context.TableName, CorrelationIndexName(context.TableName));
+                    }
+
+                    return built;
+                }
+
                 var ready = await EnsureSqliteCorrelationIndex(context, offline, cancellationToken);
                 if (!ready)
                 {
@@ -116,8 +127,7 @@ public partial class EventSequenceMigrator
 
     static bool SupportsCorrelationIndex(EventSequenceDbContext context)
     {
-        // SQL Server's NVARCHAR(MAX) cannot be an index key; an indexable representation is a follow-up to #6562.
-        return context.Database.IsNpgsql() || context.Database.IsSqlite();
+        return context.Database.IsNpgsql() || context.Database.IsSqlite() || context.Database.IsSqlServer();
     }
 
 #pragma warning disable CA2100 // Catalog values are parameters; DDL identifiers are delimited by the provider.
