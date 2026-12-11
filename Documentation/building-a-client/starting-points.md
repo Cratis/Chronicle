@@ -53,7 +53,7 @@ The existing contracts packages use these distribution paths:
 | Elixir | `cratis_chronicle_contracts` | Hex |
 | Python | `cratis-chronicle-contracts` | Installed from GitHub with pip (`Source/Clients/Python` in this repository); not on PyPI |
 
-The `Chronicle.Python` repository holds `cratis-chronicle`, the experimental idiomatic Python
+The `Chronicle.Python` repository holds `cratis-chronicle`, the idiomatic Python
 client. Its `pyproject.toml` depends on the contracts straight from this repository's
 `Source/Clients/Python`, which generates the gRPC stubs as pip builds it. Neither Python package
 is published to PyPI; applications install the client from GitHub with pip:
