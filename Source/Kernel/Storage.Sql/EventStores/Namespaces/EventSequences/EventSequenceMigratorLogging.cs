@@ -27,4 +27,7 @@ internal static partial class EventSequenceMigratorLogging
 
     [LoggerMessage(LogLevel.Warning, "The optional correlation ID index {IndexName} is pending for populated SQLite event sequence table {TableName}; create it with --migrate-only or pre-create it by name")]
     internal static partial void CorrelationIndexPending(this ILogger<EventSequenceMigrator> logger, string tableName, string indexName);
+
+    [LoggerMessage(LogLevel.Warning, "Could not drop the redundant index {IndexName} on {TableName}; continuing, it is retried at the next start or with --migrate-only")]
+    internal static partial void RedundantIndexNotDropped(this ILogger<EventSequenceMigrator> logger, Exception exception, string tableName, string indexName);
 }

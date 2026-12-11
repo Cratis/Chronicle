@@ -94,7 +94,11 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
                 .HasKey(tag => new { tag.EventSequenceId, tag.SequenceNumber, tag.Position });
             entity.HasIndex(tag => new { tag.EventSequenceId, tag.NameHash, tag.SequenceNumber });
             entity.HasIndex(tag => new { tag.EventSequenceId, tag.NameHash, tag.ValueHash, tag.SequenceNumber });
-            entity.HasIndex(tag => new { tag.EventSequenceId, tag.SequenceNumber });
+            if (Database.IsSqlServer())
+            {
+                entity.HasIndex(tag => new { tag.EventSequenceId, tag.SequenceNumber });
+            }
+
             entity.Property(tag => tag.EventSequenceId).HasMaxLength(200).IsRequired();
             entity.Property(tag => tag.NameHash).HasMaxLength(32).IsRequired();
             entity.Property(tag => tag.ValueHash).HasMaxLength(32).IsRequired();
@@ -112,7 +116,11 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
             {
                 entity.HasIndex(e => e.SequenceNumber);
             }
-            entity.HasIndex(e => e.EventSourceId);
+            if (!Database.IsNpgsql())
+            {
+                entity.HasIndex(e => e.EventSourceId);
+            }
+
             entity.HasIndex(e => e.Type);
             entity.HasIndex(e => new { e.EventSourceId, e.Type, e.SequenceNumber }).HasDatabaseName(EventSequenceMigrator.ParentHistoryIndexName(tableName));
 
