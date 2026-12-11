@@ -28,7 +28,8 @@ public class and_resolving_both_contracts : Specification
                      _.ServiceType == typeof(NamespaceRemover) ||
                      _.ServiceType == typeof(INamespaceRemover) ||
                      _.ServiceType == typeof(INamespaceRemovalSteps) ||
-                     _.ServiceType == typeof(INamespaceGrainDeactivation)))
+                     _.ServiceType == typeof(INamespaceGrainDeactivation) ||
+                     _.ServiceType == typeof(INamespaceCacheRelease)))
         {
             services.Add(descriptor);
         }
