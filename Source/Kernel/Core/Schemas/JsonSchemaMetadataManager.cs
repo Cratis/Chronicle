@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Storage.Compliance;
 using Cratis.DependencyInjection;
@@ -17,7 +18,9 @@ namespace Cratis.Chronicle.Schemas;
 /// Represents an implementation of <see cref="IJsonSchemaMetadataManager"/>.
 /// </summary>
 /// <remarks>
-/// Initializes a new instance of the <see cref="JsonSchemaMetadataManager"/> class.
+/// Values of a rehearsal or branch are protected and released with the keys of the namespace it belongs to (see
+/// <see cref="BranchScope.KeysNamespaceOf"/>), so the origin's events and read models it reads can be released, and
+/// erasing a subject's key in the namespace reaches every copy.
 /// </remarks>
 /// <param name="propertyValueHandlers">Instances of <see cref="IJsonSchemaMetadataValueHandler"/>, spanning every registered <see cref="SchemaMetadataCategory"/>.</param>
 /// <param name="logger"><see cref="ILogger"/> for logging.</param>
@@ -39,6 +42,7 @@ public partial class JsonSchemaMetadataManager(
     /// <inheritdoc/>
     public async Task<JsonObject> Apply(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
         if (!schema.HasSchemaMetadata())
         {
             return json;
@@ -46,13 +50,14 @@ public partial class JsonSchemaMetadataManager(
 
         using var scope = ReleaseKeys.BeginScope();
         var result = (json.DeepClone() as JsonObject)!;
-        await HandleActionFor(schema, identifier, result, SchemaMetadataActionFailed.ApplyAction, async (h, id, token) => await h.Apply(eventStore, eventStoreNamespace, id, token));
+        await HandleActionFor(schema, identifier, result, SchemaMetadataActionFailed.ApplyAction, async (h, id, token) => await h.Apply(eventStore, keysNamespace, id, token));
         return await ReleaseKeys.Complete(() => result);
     }
 
     /// <inheritdoc/>
     public async Task<(JsonObject Value, IReadOnlyList<ProtectedValueUse> Uses)> ApplyReportingKeys(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
         var result = (JsonObject)json.DeepClone();
         var uses = new List<ProtectedValueUse>();
         if (!schema.HasSchemaMetadata())
@@ -65,7 +70,7 @@ public partial class JsonSchemaMetadataManager(
         {
             ProtectionLocation(path, handlers, subject);
             var plaintext = value.DeepClone();
-            var applied = await handlers[0].ApplyReportingKey(eventStore, eventStoreNamespace, subject, value);
+            var applied = await handlers[0].ApplyReportingKey(eventStore, keysNamespace, subject, value);
             var key = applied.Key ?? throw new ProtectedBoundaryUnsupported(path);
             uses.Add(new(path, key.Kind, plaintext, key));
             return applied.Value;
@@ -94,6 +99,7 @@ public partial class JsonSchemaMetadataManager(
     /// <inheritdoc/>
     public async Task<JsonObject> ApplyToReadModel(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
         if (!schema.HasSchemaMetadata())
         {
             return json;
@@ -104,7 +110,7 @@ public partial class JsonSchemaMetadataManager(
         {
             try
             {
-                return await handler.Apply(eventStore, eventStoreNamespace, subject, value);
+                return await handler.Apply(eventStore, keysNamespace, subject, value);
             }
             catch (EncryptionKeyErased) when (handler.Category == SchemaMetadataCategory.Compliance && handler.Type == ComplianceMetadataType.PII.Value)
             {
@@ -119,6 +125,7 @@ public partial class JsonSchemaMetadataManager(
     /// <inheritdoc/>
     public async Task<JsonObject> Release(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
         if (!schema.HasSchemaMetadata())
         {
             return json;
@@ -126,13 +133,14 @@ public partial class JsonSchemaMetadataManager(
 
         using var scope = ReleaseKeys.BeginScope();
         var result = (json.DeepClone() as JsonObject)!;
-        await HandleActionFor(schema, identifier, result!, SchemaMetadataActionFailed.ReleaseAction, async (h, id, token) => await h.Release(eventStore, eventStoreNamespace, id, token), releaseAddress: (eventStore, eventStoreNamespace));
+        await HandleActionFor(schema, identifier, result!, SchemaMetadataActionFailed.ReleaseAction, async (h, id, token) => await h.Release(eventStore, keysNamespace, id, token), releaseAddress: (eventStore, keysNamespace));
         return await ReleaseKeys.Complete(() => result);
     }
 
     /// <inheritdoc/>
     public async Task<StatusedRelease> ReleaseWithStatus(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
         var result = (JsonObject)json.DeepClone();
         var statuses = new Dictionary<string, ProtectedValueReleaseStatus>(StringComparer.Ordinal);
         var restoration = new StrictJsonSchemaRelease();
@@ -155,25 +163,26 @@ public partial class JsonSchemaMetadataManager(
                     throw new ProtectedBoundaryUnsupported(path);
                 }
 
-                var released = await handlers[0].ReleaseWithStatus(eventStore, eventStoreNamespace, subject, value);
+                var released = await handlers[0].ReleaseWithStatus(eventStore, keysNamespace, subject, value);
                 statuses[path] = released.Status;
                 return released.Status == ProtectedValueReleaseStatus.Decrypted
                     ? restoration.TryRestore(boundarySchema, released.Value) ?? throw new StrictSchemaMetadataReleaseNotSupported()
                     : released.Value;
             },
-            releaseAddress: (eventStore, eventStoreNamespace));
+            releaseAddress: (eventStore, keysNamespace));
         return await ReleaseKeys.Complete(() => new StatusedRelease(result, statuses));
     }
 
     /// <inheritdoc/>
     public async Task<(JsonObject Value, IReadOnlyList<string> ErasedPaths)> ReleaseReportingErasedProperties(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
         using var scope = ReleaseKeys.BeginScope();
         var result = (JsonObject)json.DeepClone();
-        var erasure = new ErasedPathCollector(eventStore, eventStoreNamespace);
+        var erasure = new ErasedPathCollector(eventStore, keysNamespace);
         if (schema.HasSchemaMetadata())
         {
-            await WalkObject(new MetadataWalk { Identifier = identifier, ActionName = SchemaMetadataActionFailed.ReleaseAction, Action = static (_, _, value) => Task.FromResult(value), Erasure = erasure, ReleaseAddress = (eventStore, eventStoreNamespace), LegacyTypes = new() }, schema, result, string.Empty);
+            await WalkObject(new MetadataWalk { Identifier = identifier, ActionName = SchemaMetadataActionFailed.ReleaseAction, Action = static (_, _, value) => Task.FromResult(value), Erasure = erasure, ReleaseAddress = (eventStore, keysNamespace), LegacyTypes = new() }, schema, result, string.Empty);
         }
 
         return await ReleaseKeys.Complete<(JsonObject, IReadOnlyList<string>)>(() => (result, erasure.Paths.Order(StringComparer.Ordinal).ToArray()));
@@ -182,6 +191,7 @@ public partial class JsonSchemaMetadataManager(
     /// <inheritdoc/>
     public async Task<JsonObject?> TryRelease(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
         using var scope = ReleaseKeys.BeginScope();
         if (!schema.HasSchemaMetadata())
         {
@@ -192,7 +202,7 @@ public partial class JsonSchemaMetadataManager(
         {
             var restoration = new StrictJsonSchemaRelease();
             var released = await TryTransformForComparison(schema, json, (current, handler, node) =>
-                restoration.ReleaseValue(current, handler, eventStore, eventStoreNamespace, identifier, node));
+                restoration.ReleaseValue(current, handler, eventStore, keysNamespace, identifier, node));
             return await ReleaseKeys.Complete(() => released);
         }
         catch (Exception exception)
@@ -290,6 +300,7 @@ public partial class JsonSchemaMetadataManager(
     /// <inheritdoc/>
     public async Task<JsonObject> ReleaseStrict(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, JsonSchema schema, string identifier, JsonObject json)
     {
+        var keysNamespace = BranchScope.KeysNamespaceOf(eventStoreNamespace);
         using var scope = ReleaseKeys.BeginScope();
         if (!schema.HasSchemaMetadata())
         {
@@ -297,7 +308,7 @@ public partial class JsonSchemaMetadataManager(
         }
 
         var result = (json.DeepClone() as JsonObject)!;
-        await HandleActionFor(schema, identifier, result, SchemaMetadataActionFailed.ReleaseAction, async (handler, subject, value) => await handler.ReleaseStrict(eventStore, eventStoreNamespace, subject, value), strictRelease: true, releaseAddress: (eventStore, eventStoreNamespace));
+        await HandleActionFor(schema, identifier, result, SchemaMetadataActionFailed.ReleaseAction, async (handler, subject, value) => await handler.ReleaseStrict(eventStore, keysNamespace, subject, value), strictRelease: true, releaseAddress: (eventStore, keysNamespace));
         return await ReleaseKeys.Complete(() => result);
     }
 

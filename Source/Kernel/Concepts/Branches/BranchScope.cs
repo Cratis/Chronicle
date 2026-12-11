@@ -187,6 +187,20 @@ public record BranchScope(
         TryParse(@namespace, out var scope) ? scope.Rehearsal : null;
 
     /// <summary>
+    /// Get the namespace whose encryption keys protect the values of a namespace: the namespace a rehearsal or branch
+    /// belongs to, otherwise the namespace itself.
+    /// </summary>
+    /// <remarks>
+    /// A rehearsal or branch reads its origin's events and read models, which are protected with the namespace's keys, and
+    /// a subject is the same person in all of them. Sharing the keys lets the copies be read, and erasing a subject's key
+    /// in the namespace removes access everywhere: in its events, its read models and every copy a rehearsal or branch keeps.
+    /// </remarks>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/>, possibly addressing a rehearsal or branch.</param>
+    /// <returns>The <see cref="EventStoreNamespaceName"/> the keys belong to.</returns>
+    public static EventStoreNamespaceName KeysNamespaceOf(EventStoreNamespaceName @namespace) =>
+        TryParse(@namespace, out var scope) ? scope.Namespace : @namespace;
+
+    /// <summary>
     /// Check whether the scope is the one an entry in the branch catalog describes.
     /// </summary>
     /// <param name="branch">The <see cref="BranchDescriptor"/> to compare with.</param>
