@@ -63,8 +63,14 @@ public class an_observer_completing_an_empty_partition_replay : for_Observer.giv
     {
         var observer = Substitute.For<IObserver>();
         observer.GetEventTypes().Returns([event_type]);
-        observer.PartitionReplayed(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventType[]>())
-            .Returns(call => _observer.PartitionReplayed(call.ArgAt<Key>(0), call.ArgAt<EventSequenceNumber>(1), call.ArgAt<EventSequenceNumber>(2), call.ArgAt<EventType[]>(3)));
+        observer.PartitionReplayed(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventType[]>(), Arg.Any<ulong?>(), Arg.Any<JobId>())
+            .Returns(call => _observer.PartitionReplayed(
+                call.ArgAt<Key>(0),
+                call.ArgAt<EventSequenceNumber>(1),
+                call.ArgAt<EventSequenceNumber>(2),
+                call.ArgAt<EventType[]>(3),
+                call.ArgAt<ulong?>(4),
+                call.ArgAt<JobId>(5)));
         _jobSilo.AddProbe(_ => observer);
     }
 

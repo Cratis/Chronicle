@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 
@@ -21,5 +22,5 @@ public class and_a_stopped_replay_of_every_event_type_read_nothing : given.a_par
         await _job.CompleteForTesting();
     }
 
-    [Fact] void should_report_coverage_ending_before_the_held_back_position() => _observer.Received(1).PartitionReplayed((Key)"some-partition", EventSequenceNumber.Unavailable, 44UL, Arg.Is<EventType[]>(_ => _.Length == 0));
+    [Fact] void should_report_coverage_ending_before_the_held_back_position() => _observer.Received(1).PartitionReplayed((Key)"some-partition", EventSequenceNumber.Unavailable, 44UL, Arg.Is<EventType[]>(_ => _.Length == 0), Arg.Any<ulong?>(), Arg.Any<JobId>());
 }

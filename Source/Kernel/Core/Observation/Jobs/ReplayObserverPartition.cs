@@ -120,7 +120,7 @@ public class ReplayObserverPartition(
         lastScanned = ScannedBelowHeldBackDeliveryWhenNothingWasRead(lastScanned, replayedEventTypes);
 
         var (handled, scanned) = await CoverageHeldBelowLiveDelivery(observer, State.LastHandledEventSequenceNumber, lastScanned);
-        await observer.PartitionReplayed(Request, Request.Key, handled, scanned, replayedEventTypes);
+        await observer.PartitionReplayed(Request, Request.Key, handled, scanned, replayedEventTypes, JobId);
     }
 
     /// <inheritdoc/>

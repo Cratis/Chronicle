@@ -19,6 +19,8 @@ public partial class Observer
     /// </summary>
     readonly Dictionary<Key, List<PendingPartitionReplay>> _pendingPartitionReplays = [];
 
+    readonly Dictionary<Key, JobId> _partitionReplayJobs = [];
+
     /// <inheritdoc/>
     /// <remarks>
     /// A transition requested while another is in progress is only scheduled, and a later request replaces it. The only
@@ -73,7 +75,11 @@ public partial class Observer
 
     /// <inheritdoc/>
     public Task Replayed(EventSequenceNumber lastHandledEventSequenceNumber, ulong? ownershipEpoch) =>
-        ReplayedSuccessfullySince(lastHandledEventSequenceNumber, new Dictionary<Key, EventSequenceNumber>(), [], DateTimeOffset.MinValue, ownershipEpoch);
+        Replayed(lastHandledEventSequenceNumber, ownershipEpoch, JobId.NotSet);
+
+    /// <inheritdoc/>
+    public Task Replayed(EventSequenceNumber lastHandledEventSequenceNumber, ulong? ownershipEpoch, JobId jobId) =>
+        ReplayedSuccessfullySince(lastHandledEventSequenceNumber, new Dictionary<Key, EventSequenceNumber>(), [], DateTimeOffset.MinValue, ownershipEpoch, jobId);
 
     /// <inheritdoc/>
     public Task ReplayedSuccessfullySince(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt) =>
@@ -81,9 +87,25 @@ public partial class Observer
 
     /// <inheritdoc/>
     public Task ReplayedSuccessfullySince(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, ulong? ownershipEpoch) =>
-        IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)
-            ? Task.CompletedTask
-            : CompleteReplay(lastHandledEventSequenceNumber, replayedPartitions, replayedEventTypes, replayStartedAt);
+        ReplayedSuccessfullySince(lastHandledEventSequenceNumber, replayedPartitions, replayedEventTypes, replayStartedAt, ownershipEpoch, JobId.NotSet);
+
+    /// <inheritdoc/>
+    public async Task ReplayedSuccessfullySince(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, ulong? ownershipEpoch, JobId jobId)
+    {
+        if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
+
+        if (jobId != JobId.NotSet)
+        {
+            var trackedJob = (await GetStates()).OfType<Replay>().First().LastStartedJobId;
+            if (trackedJob != JobId.NotSet && jobId != trackedJob)
+            {
+                IgnoredReplayCompletion(logger, jobId, trackedJob);
+                return;
+            }
+        }
+
+        await CompleteReplay(lastHandledEventSequenceNumber, replayedPartitions, replayedEventTypes, replayStartedAt);
+    }
 
     /// <inheritdoc/>
     public Task PartitionReplayed(Key partition, EventSequenceNumber lastHandledEventSequenceNumber) => CompletePartitionReplay(partition, lastHandledEventSequenceNumber, [], EventSequenceNumber.Unavailable);
@@ -101,12 +123,26 @@ public partial class Observer
 
     /// <inheritdoc/>
     public Task PartitionReplayed(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, EventType[] replayedEventTypes, ulong? ownershipEpoch) =>
-        IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)
-            ? Task.CompletedTask
-            : CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber);
+        PartitionReplayed(partition, lastHandledEventSequenceNumber, lastScannedEventSequenceNumber, replayedEventTypes, ownershipEpoch, JobId.NotSet);
+
+    /// <inheritdoc/>
+    public Task PartitionReplayed(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, EventType[] replayedEventTypes, ulong? ownershipEpoch, JobId jobId)
+    {
+        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch) ||
+            (jobId != JobId.NotSet && _partitionReplayJobs.TryGetValue(partition, out var trackedJob) && jobId != trackedJob))
+        {
+            return Task.CompletedTask;
+        }
+
+        _partitionReplayJobs.Remove(partition);
+        return CompletePartitionReplay(partition, lastHandledEventSequenceNumber, replayedEventTypes, lastScannedEventSequenceNumber);
+    }
 
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
     static partial void FailedFlushingHandledCountsOnReplay(ILogger logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Information, "Observer ignored a replay completion from job {ReportingJob}; the replay is run by job {TrackedJob}")]
+    static partial void IgnoredReplayCompletion(ILogger logger, JobId reportingJob, JobId trackedJob);
 
     /// <summary>
     /// Guards a full replay request, refusing before progress is reset, replay is entered or a job is started.
@@ -194,6 +230,7 @@ public partial class Observer
         State.CatchingUpPartitions.Clear();
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
+        _partitionReplayJobs.Clear();
         _partitionHoldsVersion++;
         await WriteStateAsync();
         if (!IsQuarantined)
@@ -327,13 +364,21 @@ public partial class Observer
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
         try
         {
-            await _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(new(_observerKey, Definition.Type, partition, EventSequenceNumber.First, sequenceNumber, eventTypesToReplay)
+            var result = await _jobsManager.Start<IReplayObserverPartition, ReplayObserverPartitionRequest>(new(_observerKey, Definition.Type, partition, EventSequenceNumber.First, sequenceNumber, eventTypesToReplay)
             {
                 ReplaysAllEventTypes = !retainOtherCounts,
                 ReaderScope = ReaderScope,
                 HeldBackFrom = heldBackFrom,
                 OwnershipEpoch = epochs[partition]
             });
+            if (result?.TryGetResult(out var jobId) is true)
+            {
+                _partitionReplayJobs[partition] = jobId;
+            }
+            else
+            {
+                _partitionReplayJobs.Remove(partition);
+            }
         }
         catch
         {

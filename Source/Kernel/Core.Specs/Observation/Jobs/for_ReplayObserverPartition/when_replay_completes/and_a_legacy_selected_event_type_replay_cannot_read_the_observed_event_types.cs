@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 
@@ -23,6 +24,6 @@ public class and_a_legacy_selected_event_type_replay_cannot_read_the_observed_ev
         await _job.CompleteForTesting();
     }
 
-    [Fact] void should_report_no_coverage_so_catch_up_starts_from_the_first_position() => _observer.Received(1).PartitionReplayed((Key)"some-partition", EventSequenceNumber.Unavailable, EventSequenceNumber.Unavailable, Arg.Is<EventType[]>(_ => _.Length == 0));
-    [Fact] void should_not_report_the_handled_position_as_covered() => _observer.DidNotReceive().PartitionReplayed(Arg.Any<Key>(), 50UL, Arg.Any<EventSequenceNumber>(), Arg.Any<EventType[]>());
+    [Fact] void should_report_no_coverage_so_catch_up_starts_from_the_first_position() => _observer.Received(1).PartitionReplayed((Key)"some-partition", EventSequenceNumber.Unavailable, EventSequenceNumber.Unavailable, Arg.Is<EventType[]>(_ => _.Length == 0), Arg.Any<ulong?>(), Arg.Any<JobId>());
+    [Fact] void should_not_report_the_handled_position_as_covered() => _observer.DidNotReceive().PartitionReplayed(Arg.Any<Key>(), 50UL, Arg.Any<EventSequenceNumber>(), Arg.Any<EventType[]>(), Arg.Any<ulong?>(), Arg.Any<JobId>());
 }

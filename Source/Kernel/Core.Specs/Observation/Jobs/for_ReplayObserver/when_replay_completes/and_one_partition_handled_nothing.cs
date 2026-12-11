@@ -36,5 +36,7 @@ public class and_one_partition_handled_nothing : given.a_replay_observer_job
         42UL,
         Arg.Is<IReadOnlyDictionary<Key, EventSequenceNumber>>(_ => _.Count == 1 && _.ContainsKey(_otherPartition) && !_.ContainsKey(_failedPartition)),
         Arg.Is<EventType[]>(_ => _.Length == 1 && _[0] == _replayedType),
-        Arg.Any<DateTimeOffset>());
+        Arg.Any<DateTimeOffset>(),
+        Arg.Any<ulong?>(),
+        Arg.Any<JobId>());
 }

@@ -435,8 +435,8 @@ public class ReplayObserver(
 
     Task NotifyObserverOfCompletion(IObserver observer, bool canResolve, IReadOnlyDictionary<Key, EventSequenceNumber> coveredPartitions, EventType[] eventTypes, EventSequenceNumber lastHandledEventSequenceNumber) =>
         NotifyObserverWithRetry(() => canResolve
-            ? observer.ReplayedSuccessfullySince(Request, lastHandledEventSequenceNumber, coveredPartitions, eventTypes, State.ReplayStartedAt)
-            : observer.Replayed(Request, lastHandledEventSequenceNumber));
+            ? observer.ReplayedSuccessfullySince(Request, lastHandledEventSequenceNumber, coveredPartitions, eventTypes, State.ReplayStartedAt, JobId)
+            : observer.Replayed(Request, lastHandledEventSequenceNumber, JobId));
 
     async Task NotifyObserverWithRetry(Func<Task> notify)
     {

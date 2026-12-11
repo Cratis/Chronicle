@@ -21,7 +21,7 @@ namespace Cratis.Chronicle.Observation;
 /// deliberately not part of this grain contract - state transitions are driven from within the observer
 /// implementation, never across a grain reference.
 /// </remarks>
-[Version(13)]
+[Version(14)]
 public interface IObserver : IGrainWithStringKey
 {
     /// <summary>
@@ -456,6 +456,16 @@ public interface IObserver : IGrainWithStringKey
     Task Replayed(EventSequenceNumber lastHandledEventSequenceNumber, ulong? ownershipEpoch);
 
     /// <summary>
+    /// Notify that a replay job finished without proving complete coverage.
+    /// </summary>
+    /// <param name="lastHandledEventSequenceNumber">The last event handled by the replay.</param>
+    /// <param name="ownershipEpoch">The ownership epoch the replay was started under, or null when it carries none.</param>
+    /// <param name="jobId">The replay job reporting completion.</param>
+    /// <remarks>Ignored when the replay is now run by another job or when a newer replay holds the observer-wide claim under another epoch. <see cref="JobId.NotSet"/> skips the job check.</remarks>
+    /// <returns>Awaitable task.</returns>
+    Task Replayed(EventSequenceNumber lastHandledEventSequenceNumber, ulong? ownershipEpoch, JobId jobId);
+
+    /// <summary>
     /// Releases a refused full replay without changing progress or resolving failed partitions.
     /// </summary>
     /// <remarks>Leaves retired, removed and non-replaying observers unchanged; quarantined observers remain quarantined.</remarks>
@@ -526,6 +536,19 @@ public interface IObserver : IGrainWithStringKey
     Task ReplayedSuccessfullySince(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, ulong? ownershipEpoch);
 
     /// <summary>
+    /// Complete a replay job, resolving only failures already present when it began.
+    /// </summary>
+    /// <param name="lastHandledEventSequenceNumber">The last event handled by the replay.</param>
+    /// <param name="replayedPartitions">Partitions and their successfully handled sequence numbers.</param>
+    /// <param name="replayedEventTypes">The event types read during the replay.</param>
+    /// <param name="replayStartedAt">The time before replay steps were prepared.</param>
+    /// <param name="ownershipEpoch">The ownership epoch the replay was started under, or null when it carries none.</param>
+    /// <param name="jobId">The replay job reporting completion.</param>
+    /// <remarks>Ignored when the replay is now run by another job or when a newer replay holds the observer-wide claim under another epoch. <see cref="JobId.NotSet"/> skips the job check.</remarks>
+    /// <returns>Awaitable task.</returns>
+    Task ReplayedSuccessfullySince(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, ulong? ownershipEpoch, JobId jobId);
+
+    /// <summary>
     /// Notify that the partition has been replayed.
     /// </summary>
     /// <param name="partition">The partition that has been replayed.</param>
@@ -571,6 +594,19 @@ public interface IObserver : IGrainWithStringKey
     /// <remarks>Ignored when a newer replay holds the partition's claim under another epoch.</remarks>
     /// <returns>Awaitable task.</returns>
     Task PartitionReplayed(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, EventType[] replayedEventTypes, ulong? ownershipEpoch);
+
+    /// <summary>
+    /// Notify that a partition replay job finished, including how far the replay read.
+    /// </summary>
+    /// <param name="partition">The partition being replayed.</param>
+    /// <param name="lastHandledEventSequenceNumber">The last event sequence number handled by the replay, or <see cref="EventSequenceNumber.Unavailable"/> when it handled nothing.</param>
+    /// <param name="lastScannedEventSequenceNumber">The last event sequence number read, as for <see cref="PartitionReplayed(Key, EventSequenceNumber, EventSequenceNumber, EventType[])"/>.</param>
+    /// <param name="replayedEventTypes">The event types included in the replay, as for <see cref="PartitionReplayed(Key, EventSequenceNumber, EventSequenceNumber, EventType[])"/>.</param>
+    /// <param name="ownershipEpoch">The ownership epoch the replay was started under, or null when it carries none.</param>
+    /// <param name="jobId">The partition replay job reporting completion.</param>
+    /// <remarks>Ignored when the replay is now run by another job or when a newer replay holds the partition's claim under another epoch. <see cref="JobId.NotSet"/> skips the job check.</remarks>
+    /// <returns>Awaitable task.</returns>
+    Task PartitionReplayed(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, EventType[] replayedEventTypes, ulong? ownershipEpoch, JobId jobId);
 
     /// <summary>
     /// Notify that the partition has failed.
