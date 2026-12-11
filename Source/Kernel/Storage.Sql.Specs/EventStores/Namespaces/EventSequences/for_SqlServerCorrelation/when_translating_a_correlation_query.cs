@@ -10,6 +10,7 @@ public class when_translating_a_correlation_query : Specification
 {
     string _sqlServer = string.Empty;
     string _sqlServerLong = string.Empty;
+    string _sqlServerSurrogate = string.Empty;
     string _sqlite = string.Empty;
 
     void Because()
@@ -19,6 +20,7 @@ public class when_translating_a_correlation_query : Specification
         using var sqlite = Context(builder => builder.UseSqlite("Data Source=:memory:"));
         _sqlServer = sqlServer.Events.WhereCorrelation(sqlServer, correlationId).ToQueryString();
         _sqlServerLong = sqlServer.Events.WhereCorrelation(sqlServer, new string('a', 70)).ToQueryString();
+        _sqlServerSurrogate = sqlServer.Events.WhereCorrelation(sqlServer, "id-\U0001F600").ToQueryString();
         _sqlite = sqlite.Events.WhereCorrelation(sqlite, correlationId).ToQueryString();
     }
 
@@ -27,6 +29,7 @@ public class when_translating_a_correlation_query : Specification
     [Fact] void should_not_name_the_computed_column() => _sqlServer.ShouldNotContain("CorrelationIdKey");
     [Fact] void should_cast_the_search_value_on_the_server() => _sqlServer.ShouldContain("= CAST(@");
     [Fact] void should_not_truncate_the_search_value_on_the_client() => _sqlServerLong.ShouldContain(new string('a', 70));
+    [Fact] void should_use_only_the_exact_comparison_for_a_value_with_a_surrogate_pair() => _sqlServerSurrogate.ShouldNotContain("CAST");
     [Fact] void should_keep_the_plain_comparison_on_other_providers() => _sqlite.ShouldNotContain("CAST");
 
     static EventSequenceDbContext Context(Action<DbContextOptionsBuilder<EventSequenceDbContext>> configure)

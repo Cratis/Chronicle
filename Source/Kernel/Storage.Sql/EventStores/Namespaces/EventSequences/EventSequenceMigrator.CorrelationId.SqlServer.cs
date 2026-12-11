@@ -93,15 +93,20 @@ public partial class EventSequenceMigrator
         }
         finally
         {
-            if (!offline)
+            try
             {
-                command.Transaction = null;
-                command.Parameters.Clear();
-                command.CommandText = "SET LOCK_TIMEOUT -1";
-                await command.ExecuteNonQueryAsync(CancellationToken.None);
+                if (!offline)
+                {
+                    command.Transaction = null;
+                    command.Parameters.Clear();
+                    command.CommandText = "SET LOCK_TIMEOUT -1";
+                    await command.ExecuteNonQueryAsync(CancellationToken.None);
+                }
             }
-
-            await schemaLock.Release(connection, resource);
+            finally
+            {
+                await schemaLock.Release(connection, resource);
+            }
         }
     }
 

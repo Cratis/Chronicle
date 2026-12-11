@@ -45,6 +45,12 @@ internal static class SqlServerCorrelation
             return query.Where(e => e.CorrelationId == correlationId);
         }
 
+        // Truncation of a surrogate pair can differ between the collations of the column and the parameter, so those values use the exact comparison alone.
+        if (correlationId.Any(char.IsSurrogate))
+        {
+            return query.Where(e => e.CorrelationId == correlationId);
+        }
+
         return query.Where(e => Key(e.CorrelationId) == Key(correlationId) && e.CorrelationId == correlationId);
     }
 
