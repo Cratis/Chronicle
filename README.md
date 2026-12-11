@@ -83,13 +83,13 @@ Chronicle's declarative projections map events onto **read models**, views shape
 
 For personal data, Chronicle encrypts fields marked as **personally identifiable information (PII)** under a subject's key and supports erasing that key without removing the event's position in the log. These mechanisms support your compliance work; they do not make an application compliant by themselves. Read [Compliance](https://www.cratis.io/chronicle/compliance/) before recording personal data.
 
-The Orleans-based .NET kernel has a first-class .NET SDK and additional TypeScript, Kotlin/Java (JVM), and Elixir clients; a Python client is coming soon. Storage providers include MongoDB (default), PostgreSQL, SQL Server, SQLite, and in-memory implementations. Client and provider capabilities differ, so use the guide for your chosen setup. Chronicle and its bundled web workbench run without Studio, Arc, or Components. Chronicle is free to use and MIT licensed; free [AI skills](https://github.com/Cratis/AI) are also available for working with the code and documentation.
+The Orleans-based .NET kernel has a first-class .NET SDK and additional TypeScript, Kotlin/Java (JVM), Python, and Elixir clients. Storage providers include MongoDB (default), PostgreSQL, SQL Server, SQLite, and in-memory implementations. Client and provider capabilities differ, so use the guide for your chosen setup. Chronicle and its bundled web workbench run without Studio, Arc, or Components. Chronicle is free to use and MIT licensed; free [AI skills](https://github.com/Cratis/AI) are also available for working with the code and documentation.
 
 Chronicle ships with:
 
 - ⚙️ **Chronicle Kernel** — the server that manages event storage, processing, and querying, built on [Microsoft Orleans](https://github.com/dotnet/orleans) for distributed, stateful processing
 - 🧩 **.NET Client SDK** — a rich C# library for interacting with Chronicle from any .NET application
-- 🌍 **Language-agnostic gRPC contracts** — protobuf contracts that any language can implement, with clients for [TypeScript](https://github.com/Cratis/Chronicle.TypeScript), [Kotlin/Java](https://github.com/Cratis/Chronicle.Kotlin), and [Elixir](https://github.com/Cratis/Chronicle.Elixir), and a [Python](https://github.com/Cratis/Chronicle.Python) client coming soon
+- 🌍 **Language-agnostic gRPC contracts** — protobuf contracts that any language can implement, with clients for [TypeScript](https://github.com/Cratis/Chronicle.TypeScript), [Kotlin/Java](https://github.com/Cratis/Chronicle.Kotlin), [Python](https://github.com/Cratis/Chronicle.Python), and [Elixir](https://github.com/Cratis/Chronicle.Elixir)
 - 🗄️ **Pluggable storage** — MongoDB (default), PostgreSQL, SQL Server, SQLite, and in-memory providers
 - 🖥️ **Web Workbench** — a bundled browser tool for browsing events, inspecting observer state, and trying supported projection mappings
 - ⌨️ **CLI** — the [Cratis CLI](https://github.com/Cratis/cli) brings event, observer, projection, and read-model inspection to the terminal
@@ -150,7 +150,7 @@ Chronicle's boundary is a set of language-agnostic gRPC/protobuf contracts — a
 | **TypeScript / Node.js** | [`@cratis/chronicle` on npm](https://www.npmjs.com/package/@cratis/chronicle) | [Chronicle.TypeScript](https://github.com/Cratis/Chronicle.TypeScript) |
 | **Kotlin / Java (JVM)** | [`io.cratis:chronicle` on Maven Central](https://central.sonatype.com/artifact/io.cratis/chronicle) | [Chronicle.Kotlin](https://github.com/Cratis/Chronicle.Kotlin) |
 | **Elixir** | [`cratis_chronicle` on Hex](https://hex.pm/packages/cratis_chronicle) | [Chronicle.Elixir](https://github.com/Cratis/Chronicle.Elixir) |
-| **Python** | Coming soon (not yet published) | [Chronicle.Python](https://github.com/Cratis/Chronicle.Python) |
+| **Python** | Install from [GitHub](https://github.com/Cratis/Chronicle.Python) (not on PyPI) | [Chronicle.Python](https://github.com/Cratis/Chronicle.Python) |
 
 Building a client for another language? The [building a client](https://www.cratis.io/chronicle/building-a-client/) guide distills everything the existing clients learned along the way.
 
@@ -339,7 +339,7 @@ Full documentation is available at **[https://www.cratis.io/chronicle/](https://
 This project is part of [Cratis Platform](https://www.cratis.io) — tools for building event-sourced and CQRS applications.
 
 - **[Chronicle](https://github.com/Cratis/Chronicle)** — event-sourcing database and runtime. Orleans-based kernel, pluggable storage (MongoDB default; PostgreSQL, SQL Server, SQLite, in-memory), language-agnostic gRPC contracts. [Docs](https://www.cratis.io/chronicle/)
-- **Chronicle clients** — first-class [.NET SDK](https://github.com/Cratis/Chronicle), plus [TypeScript](https://github.com/Cratis/Chronicle.TypeScript), [Kotlin/Java](https://github.com/Cratis/Chronicle.Kotlin), and [Elixir](https://github.com/Cratis/Chronicle.Elixir); [Python](https://github.com/Cratis/Chronicle.Python) coming soon. AI agents connect through the [Chronicle MCP server](https://github.com/Cratis/Chronicle.Mcp).
+- **Chronicle clients** — first-class [.NET SDK](https://github.com/Cratis/Chronicle), plus [TypeScript](https://github.com/Cratis/Chronicle.TypeScript), [Kotlin/Java](https://github.com/Cratis/Chronicle.Kotlin), [Python](https://github.com/Cratis/Chronicle.Python), and [Elixir](https://github.com/Cratis/Chronicle.Elixir). AI agents connect through the [Chronicle MCP server](https://github.com/Cratis/Chronicle.Mcp).
 - **[Arc](https://github.com/Cratis/Arc)** — opinionated CQRS framework for ASP.NET Core with commands, queries, validation, authorization, and TypeScript proxy generation. Works without event sourcing. [Docs](https://www.cratis.io/arc/)
 - **[Components](https://github.com/Cratis/Components)** — React components aligned with Arc patterns. [Docs](https://www.cratis.io/components/)
 - **[CLI](https://github.com/Cratis/cli) + Workbench** — inspect and diagnose Chronicle from the terminal or the browser. [Docs](https://www.cratis.io/cli/)
