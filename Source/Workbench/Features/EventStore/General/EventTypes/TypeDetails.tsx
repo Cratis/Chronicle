@@ -15,6 +15,7 @@ import { Tabs, TabPanel } from 'Components/Tabs';
 import { useParams } from 'react-router-dom';
 import { type EventStoreAndNamespaceParams } from 'Shared';
 import { ObserversForEventType } from './ObserversForEventType';
+import { markNullableFormatsForDisplay, restoreNullableFormats, stripNullableFormats } from 'Components/NullableFormat';
 import strings from 'Strings';
 
 interface GenerationOption {
@@ -80,10 +81,11 @@ export const TypeDetails = (props: IDetailsComponentProps<EventTypeDetails>) => 
     const [typeFormatsQuery] = AllTypeFormats.use();
 
     const handleSchemaChange = (newSchema: JsonSchema) => {
-        setSchema(newSchema);
+        setSchema(restoreNullableFormats(newSchema, schema));
     };
 
     const canEdit = currentRegistration.source !== EventTypeSource.code;
+    const displaySchema = canEdit ? stripNullableFormats(schema) : markNullableFormatsForDisplay(schema);
     const canEditReason = !canEdit ? strings.eventStore.general.eventTypes.cannotEditReason : undefined;
 
     return (
@@ -108,7 +110,7 @@ export const TypeDetails = (props: IDetailsComponentProps<EventTypeDetails>) => 
                 <TabPanel header={strings.eventStore.general.eventTypes.tabs.schema}>
                     <div className='flex flex-col flex-1 min-h-0'>
                         <SchemaEditor
-                            schema={schema}
+                            schema={displaySchema}
                             eventTypeName={currentRegistration.type.id}
                             canEdit={canEdit}
                             canNotEditReason={canEditReason}

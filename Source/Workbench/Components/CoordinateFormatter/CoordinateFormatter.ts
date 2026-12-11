@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+import { baseFormat } from 'Components/NullableFormat';
+
 const CoordinateFormat = 'coordinate';
 
 interface CoordinateValue {
@@ -63,7 +65,7 @@ export function applyCoordinateFormatting(
     const transformedSchemaProperties: Record<string, JsonSchemaProperty> = {};
 
     for (const [key, propertySchema] of Object.entries(schema.properties)) {
-        if (propertySchema.format === CoordinateFormat && isCoordinateValue(transformedContent[key])) {
+        if (baseFormat(propertySchema.format) === CoordinateFormat && isCoordinateValue(transformedContent[key])) {
             transformedContent[key] = formatCoordinate(transformedContent[key] as CoordinateValue);
             transformedSchemaProperties[key] = { type: 'string' };
         } else {
