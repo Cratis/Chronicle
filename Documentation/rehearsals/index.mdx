@@ -91,12 +91,22 @@ A projection or reducer working in a rehearsal or branch starts from the origin'
 - Removing an instance records a tombstone, so the origin's instance is no longer seen. Creating it again removes the tombstone.
 - Joins and removing a child from every instance copy each origin instance they change. Lookups by child value ignore origin instances the rehearsal or branch has changed or removed.
 
-A rehearsal reads production's read models as they are now. A branch reads its origin's read models as they were at the fork point:
+A rehearsal reads production's read models as they are now, until it changes an instance: from then on it reads its own copy, and production's later changes to that instance do not reach the copy. A branch reads its origin's read models as they were at the fork point:
 
 - Before the origin changes an instance after a branch's fork point, the version the branch sees is copied into the branch, unless the branch already has its own. Each branch gets at most one copy of an instance, and only of instances the origin changes.
 - An instance the origin creates after the fork point does not appear in the branch, and one the origin removes after the fork point stays in the branch.
 - A branch of a rehearsal sees production through the rehearsal as production was when the branch was started, and the rehearsal as it was at the fork point.
 - This holds for read models built from the event log. A read model built from another event sequence, such as an inbox, which stays in production, is read as the origin has it now.
+
+Projections, reducers and event types are defined once for the event store, so a rehearsal or branch always runs production's definitions. Trying out a changed definition means changing it for production too.
+
+## Personal data
+
+A rehearsal or branch protects personal data with the encryption keys of its namespace. A subject is the same person in production, in a rehearsal and in a branch, so:
+
+- Production's events and read models, and the copies a rehearsal or branch keeps of them, can be read in the rehearsal or branch.
+- Erasing a subject in production removes access everywhere: in production, in the copies and in what the rehearsals and branches appended for the subject.
+- A subject can only be erased, or allowed a new key, in production. Erasing in a rehearsal or branch is refused, because it would erase the subject in production as well and cannot be undone.
 
 ## Event context
 
