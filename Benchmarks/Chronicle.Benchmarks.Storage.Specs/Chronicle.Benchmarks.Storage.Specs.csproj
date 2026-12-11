@@ -10,6 +10,7 @@
     <CratisSpecificationsReadableNames>false</CratisSpecificationsReadableNames>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="for_ShapeExplain/fixtures/*" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="NSubstitute" />
     <Using Include="NSubstitute" />
     <!-- Unmodified legacy control, never used by the clean executable. -->
