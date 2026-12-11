@@ -33,6 +33,15 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
     }
 
     /// <inheritdoc/>
+    public IExternalServiceBuilder Grpc(string url)
+    {
+        _type = ExternalServiceEndpointType.Grpc;
+        _url = url;
+
+        return this;
+    }
+
+    /// <inheritdoc/>
     public IExternalServiceBuilder WithBasicAuth(string username, string password)
     {
         _authorization = new(new BasicAuthorization { Username = username, Password = password });
@@ -97,7 +106,7 @@ public class ExternalServiceBuilder : IExternalServiceBuilder
     {
         var endpoint = new ExternalServiceEndpoint { Type = _type };
 
-        if (_type == ExternalServiceEndpointType.Http)
+        if (_type is ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc)
         {
             endpoint.Http = new HttpEndpointConfiguration
             {

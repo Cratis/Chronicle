@@ -16,7 +16,7 @@ public class ExternalServiceEndpoint
     public ExternalServiceEndpointType Type { get; set; }
 
     /// <summary>
-    /// Gets or sets the HTTP configuration, set when <see cref="Type"/> is <see cref="ExternalServiceEndpointType.Http"/>.
+    /// Gets or sets the HTTP configuration, set when <see cref="Type"/> is <see cref="ExternalServiceEndpointType.Http"/> or <see cref="ExternalServiceEndpointType.Grpc"/>, whose URL, authorization and headers it carries.
     /// </summary>
     [ProtoMember(2)]
     public HttpEndpointConfiguration? Http { get; set; }

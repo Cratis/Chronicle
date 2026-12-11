@@ -25,7 +25,7 @@ internal class AddExternalServicesValidator : CommandValidator<AddExternalServic
         {
             service.RuleFor(_ => _.Name).NotEmpty().WithMessage("External service name is required.");
             service.RuleFor(_ => _.Endpoint.Http!.Headers).SetValidator(new CustomHttpHeadersValidator())
-                .When(_ => _.Endpoint.Type == Contracts.ExternalServices.ExternalServiceEndpointType.Http && _.Endpoint.Http is not null);
+                .When(_ => _.Endpoint.Type is Contracts.ExternalServices.ExternalServiceEndpointType.Http or Contracts.ExternalServices.ExternalServiceEndpointType.Grpc && _.Endpoint.Http is not null);
         });
     }
 }

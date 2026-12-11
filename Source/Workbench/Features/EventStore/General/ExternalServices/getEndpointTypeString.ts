@@ -8,6 +8,8 @@ export const getEndpointTypeString = (endpointType: ExternalServiceEndpointType)
     switch (endpointType) {
         case ExternalServiceEndpointType.http:
             return strings.eventStore.general.externalServices.endpointTypes.http;
+        case ExternalServiceEndpointType.grpc:
+            return strings.eventStore.general.externalServices.endpointTypes.grpc;
         case ExternalServiceEndpointType.msSql:
             return strings.eventStore.general.externalServices.endpointTypes.msSql;
         case ExternalServiceEndpointType.postgreSql:

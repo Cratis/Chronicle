@@ -165,6 +165,9 @@
          which reads the request of a call through its GetHttpContext extension. -->
     <PackageVersion Include="Grpc.AspNetCore.Server" Version="2.85.0" />
     <PackageVersion Include="Grpc.Net.Client" Version="2.85.0" />
+    <!-- A capture reads a gRPC external service by asking its server reflection for the method's types. -->
+    <PackageVersion Include="Grpc.Reflection" Version="2.85.0" />
+    <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
     <PackageVersion Include="AspNetCore.HealthChecks.MongoDb" Version="9.0.0" />
     <PackageVersion Include="Swashbuckle.AspNetCore" Version="10.2.3" />
     <PackageVersion Include="Swashbuckle.AspNetCore.Filters" Version="10.0.1" />

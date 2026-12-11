@@ -90,7 +90,7 @@ Source properties:
 - Message: `topic`
 - Events: `from` (repeatable)
 
-For API sources, `api` identifies a configured [External Service](../../external-services/index.md) by name. The External Service holds the base URL and the authentication for the connection. `route` is optional and is appended to that base URL; if omitted, the base URL is used as-is. An absolute route is accepted only when it has the External Service's scheme, host and port.
+For API sources, `api` identifies a configured [External Service](../../external-services/index.md) by name. The External Service holds the base URL and the authentication for the connection. `route` is optional and is appended to that base URL; if omitted, the base URL is used as-is. An absolute route is accepted only when it has the External Service's scheme, host and port. When the External Service is a gRPC service, `route` instead names the method to call as `package.Service/Method`, and is required; see [gRPC services](../../external-services/index.md#grpc-services).
 
 > [!NOTE]
 > Configure API authentication on the referenced External Service, not in CDL text. Webhook sources do not support authentication. See [Configuring authentication](#configuring-authentication) below.

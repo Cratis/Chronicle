@@ -75,7 +75,7 @@ public class a_reader_with_a_guarded_client : Specification
         storage.GetEventStore(_eventStore).Returns(store);
         store.ExternalServices.Returns(definitions);
         definitions.GetAll().Returns([new ExternalServiceDefinition("orders", "OrdersApi", new(ExternalServiceEndpointType.Http, Http: new("https://capture.example", new BearerTokenAuthorization("token"), new Dictionary<string, string> { ["X-Api-Key"] = "key" })))]);
-        _reader = new(storage, ActivatorUtilities.CreateInstance<ExternalServiceHttpClientFactory>(_services));
+        _reader = new(storage, ActivatorUtilities.CreateInstance<ExternalServiceHttpClientFactory>(_services), Substitute.For<IGrpcCaptureSourceReader>());
     }
 
     void Destroy() => _services?.Dispose();

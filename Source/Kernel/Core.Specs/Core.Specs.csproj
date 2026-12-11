@@ -45,4 +45,17 @@
         <None Update="Projections/Engine/DefinitionLanguage/for_ScreenplayConformance/Cases/*.play" CopyToOutputDirectory="PreserveNewest" />
         <None Update="Projections/Engine/Graphs/Views/for_GraphViewEvaluator/Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
+
+    <!-- Google.Protobuf and protobuf-net.Reflection both declare Google.Protobuf.Reflection.DescriptorProto. The specs of the
+         gRPC capture reader use Google.Protobuf through this alias, which leaves protobuf-net's types unambiguous. -->
+    <Target Name="AliasGoogleProtobuf" AfterTargets="FindReferenceAssembliesForReferences;ResolveReferences">
+        <ItemGroup>
+            <ReferencePathWithRefAssemblies Condition="'%(FileName)' == 'Google.Protobuf'">
+                <Aliases>GoogleProtobuf</Aliases>
+            </ReferencePathWithRefAssemblies>
+            <ReferencePath Condition="'%(FileName)' == 'Google.Protobuf'">
+                <Aliases>GoogleProtobuf</Aliases>
+            </ReferencePath>
+        </ItemGroup>
+    </Target>
 </Project>

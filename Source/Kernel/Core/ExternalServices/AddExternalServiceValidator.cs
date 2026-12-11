@@ -32,13 +32,13 @@ internal class AddExternalServiceValidator : CommandValidator<AddExternalService
         RuleFor(_ => _.EventStore).NotSystemEventStore();
         RuleFor(_ => _.Name).NotEmpty().WithMessage("External service name is required.");
 
-        When(_ => _.EndpointType == ExternalServiceEndpointType.Http, () =>
+        When(_ => _.EndpointType is ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc, () =>
         {
-            RuleFor(_ => _.Url).NotEmpty().WithMessage("Url is required for an HTTP endpoint.");
+            RuleFor(_ => _.Url).NotEmpty().WithMessage("Url is required for an HTTP or gRPC endpoint.");
             RuleFor(_ => _.Headers).SetValidator(new CustomHttpHeadersValidator());
         });
 
-        When(_ => _.EndpointType != ExternalServiceEndpointType.Http, () =>
+        When(_ => _.EndpointType is ExternalServiceEndpointType.MsSql or ExternalServiceEndpointType.PostgreSql, () =>
         {
             RuleFor(_ => _.Host).NotEmpty().WithMessage("Host is required for a database endpoint.");
             RuleFor(_ => _.Database).NotEmpty().WithMessage("Database is required for a database endpoint.");

@@ -39,7 +39,7 @@ public class an_api_capture_source_reader : Specification
         _client = new(handler) { BaseAddress = new Uri("https://orders.example/") };
         var factory = Substitute.For<IExternalServiceHttpClientFactory>();
         factory.Create(Arg.Any<ExternalServiceDefinition>()).Returns(_client);
-        _reader = new(storage, factory);
+        _reader = new(storage, factory, Substitute.For<IGrpcCaptureSourceReader>());
         _source = new(SourceType.Api, Api: "OrdersApi", Route: "orders");
     }
 

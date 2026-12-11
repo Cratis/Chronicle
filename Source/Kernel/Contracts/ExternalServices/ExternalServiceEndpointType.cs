@@ -21,5 +21,11 @@ public enum ExternalServiceEndpointType
     /// <summary>
     /// A PostgreSQL database endpoint.
     /// </summary>
-    PostgreSql = 2
+    PostgreSql = 2,
+
+    /// <summary>
+    /// A gRPC endpoint, read by a capture through the server's reflection. It is configured like an HTTP endpoint:
+    /// a URL, the authorization to call it with and headers, which are sent as call metadata.
+    /// </summary>
+    Grpc = 3
 }

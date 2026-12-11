@@ -79,9 +79,13 @@ public class CaptureValidator(IStorage storage) : ICaptureValidator
             {
                 messages.Add(new($"There is no external service named '{source.Api}'"));
             }
-            else if (externalService.Endpoint.Type != ExternalServiceEndpointType.Http)
+            else if (externalService.Endpoint.Type is not (ExternalServiceEndpointType.Http or ExternalServiceEndpointType.Grpc))
             {
-                messages.Add(new($"The external service '{source.Api}' is not an HTTP service"));
+                messages.Add(new($"The external service '{source.Api}' is not an HTTP or gRPC service"));
+            }
+            else if (externalService.Endpoint.Type == ExternalServiceEndpointType.Grpc && !GrpcCaptureRoute.TryParse(source.Route, out _))
+            {
+                messages.Add(new($"The route of an api source on the gRPC external service '{source.Api}' must name a service and a method, e.g. 'package.Service/Method'"));
             }
         }
 
