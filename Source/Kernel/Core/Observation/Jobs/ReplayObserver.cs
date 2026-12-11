@@ -4,11 +4,13 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -25,7 +27,7 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// <param name="jsonSerializerOptions">The serializer options used for JSON serialization.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="jobGauges">The <see cref="IObserverJobGauges"/> the job reports its progress to.</param>
-public class ReplayObserver(
+public partial class ReplayObserver(
     IObserverServiceClient replayStateServiceClient,
     IStorage storage,
     JsonSerializerOptions jsonSerializerOptions,
@@ -190,8 +192,17 @@ public class ReplayObserver(
     protected override async Task OnBeforeStartingJobSteps()
     {
         await EnsureReplaySupported();
-        await DeleteAllOtherJobsForObserver();
-        await replayStateServiceClient.BeginReplayFor(State.ObserverDetails);
+        var observerState = await ObserverStateForFence();
+        if (IsReplacedIn(observerState))
+        {
+            logger.ReplacedReplaySkipsStart(JobId, Request.ObserverKey.ObserverId);
+        }
+        else
+        {
+            await DeleteAllOtherJobsForObserver(observerState);
+            await replayStateServiceClient.BeginReplayFor(State.ObserverDetails);
+        }
+
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
 
@@ -300,6 +311,7 @@ public class ReplayObserver(
     /// <inheritdoc/>
     protected override Task OnStopped()
     {
+        DisposeReplacementCheck();
         _gauge.Release();
         return base.OnStopped();
     }
@@ -461,7 +473,7 @@ public class ReplayObserver(
         }
     }
 
-    async Task DeleteAllOtherJobsForObserver()
+    async Task DeleteAllOtherJobsForObserver(ObserverState? observerState)
     {
         var observerDetails = State.ObserverDetails;
         var (eventStore, namespaceName) = (observerDetails.Key.EventStore, observerDetails.Key.Namespace);
@@ -469,12 +481,18 @@ public class ReplayObserver(
         var jobs = await jobsManager.GetAllJobs();
         jobs = jobs.Where(job => job.Request is IObserverJobRequest observerJobRequest && observerJobRequest.ObserverKey == observerDetails.Key).ToImmutableList();
 
-        // A newer replay job means this one was replaced and the observer tracks the newer job. Leave it running.
+        // A replay job stamped with another epoch than the claim this job holds was replaced. One without an epoch, or a
+        // claim that cannot be read, falls back to creation order.
         var deleteAllOtherJobsForObserver = jobs
-            .Where(job => job.Id != State.Id && !(job.Request is ReplayObserverRequest && job.Created > State.Created))
+            .Where(job => job.Id != State.Id && !IsKeptBeside(job, observerState))
             .Select(job => jobsManager.Delete(job.Id));
         await Task.WhenAll(deleteAllOtherJobsForObserver);
     }
+
+    bool IsKeptBeside(JobState job, ObserverState? observerState) =>
+        job.Request is ReplayObserverRequest other &&
+        !(CanJudgeReplacementIn(observerState) && other.OwnershipEpoch is not null) &&
+        job.Created > State.Created;
 
     async Task EnsureReplaySupported(ReplayObserverRequest? request = null)
     {

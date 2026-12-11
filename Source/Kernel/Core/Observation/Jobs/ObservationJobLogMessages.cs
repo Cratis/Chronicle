@@ -24,6 +24,15 @@ internal static partial class ObservationJobLogMessages
     [LoggerMessage(LogLevel.Information, "Replay progress: {CompletedSteps}/{TotalSteps} partitions completed ({PercentComplete:F1}%). Last handled sequence number: {LastSequenceNumber}")]
     internal static partial void ReplayProgress(this ILogger<ReplayObserver> logger, int completedSteps, int totalSteps, double percentComplete, EventSequenceNumber lastSequenceNumber);
 
+    [LoggerMessage(LogLevel.Information, "Replay job {JobId} for observer {ObserverId} was replaced by a newer replay; it neither cleans up jobs nor begins replay")]
+    internal static partial void ReplacedReplaySkipsStart(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Information, "Stopping replay job {JobId} for observer {ObserverId}; a newer replay holds the observer")]
+    internal static partial void StoppingReplacedReplay(this ILogger<ReplayObserver> logger, JobId jobId, ObserverId observerId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read the observer's claim to check whether this replay job was replaced")]
+    internal static partial void CouldNotCheckForReplacement(this ILogger<ReplayObserver> logger, Exception exception);
+
     [LoggerMessage(LogLevel.Warning, "Not every partition of the replay of observer '{ObserverId}' was rebuilt. Abandoning the replay and keeping the read model as it was before it started")]
     internal static partial void AbandoningReplay(this ILogger<ReplayObserver> logger, ObserverId observerId);
 

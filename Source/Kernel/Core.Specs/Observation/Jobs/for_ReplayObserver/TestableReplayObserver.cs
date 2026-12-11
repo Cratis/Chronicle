@@ -43,6 +43,12 @@ public class TestableReplayObserver(
         PrepareSteps(request);
 
     /// <summary>
+    /// Runs the replacement check a timer tick would run, for testing.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    public Task CheckForReplacementForTesting() => StopIfReplaced();
+
+    /// <summary>
     /// Records a step result for testing the replay's per-partition coverage.
     /// </summary>
     /// <param name="stepId">The step that completed.</param>
