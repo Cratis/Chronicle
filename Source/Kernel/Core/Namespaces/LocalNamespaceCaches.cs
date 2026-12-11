@@ -18,9 +18,17 @@ public sealed class LocalNamespaceCaches(
     ILocalSiloDetails localSilo) : ILocalNamespaceCaches
 {
     /// <inheritdoc/>
+    /// <remarks>
+    /// Admission and cache release are not atomic. With namespace lifecycles, the window runs from the
+    /// <see cref="INamespaceIncarnations.IsAdmitted"/> read until the eviction completes: a namespace recreated and
+    /// used on this silo in that window can have its cached handles released. Without lifecycles there is no admission to check, so a
+    /// late request always releases the handles. Only other providers are affected by this fallback; both built-in
+    /// providers support lifecycles. Handles are recreated on next use, but an operation already holding them may
+    /// fail once. Closing the window requires a storage contract change: eviction under the admission check or
+    /// handles keyed by incarnation.
+    /// </remarks>
     public async Task<bool> Forget(SiloAddress addressed, EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
-        // A call can outlive its caller's wait and arrive after the namespace was recreated.
         if (!incarnations.SupportsLifecycle(eventStore) || !await incarnations.IsAdmitted(eventStore, @namespace))
         {
             await storage.GetEventStore(eventStore).ForgetNamespace(@namespace);

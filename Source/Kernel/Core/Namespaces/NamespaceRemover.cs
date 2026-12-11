@@ -42,6 +42,9 @@ public class NamespaceRemover(
     static readonly TimeSpan _maximumGrainRelease = TimeSpan.FromSeconds(30);
     static readonly TimeSpan _minimumGrainRelease = TimeSpan.FromSeconds(1);
 
+    /// <summary>The most a best-effort release may take once a silo is known not to answer, or for the sweep of a store without namespace lifecycles.</summary>
+    static readonly TimeSpan _bestEffortRelease = TimeSpan.FromSeconds(2);
+
     /// <summary>One attempt's 30-second window, plus the owner's 5-second wake period that ends an expired attempt, with margin.</summary>
     static readonly TimeSpan _lifecycleWaitLimit = TimeSpan.FromSeconds(45);
     static readonly TimeSpan _lifecyclePollInterval = TimeSpan.FromMilliseconds(250);
@@ -83,7 +86,7 @@ public class NamespaceRemover(
         // Grains activated by calls that raced removal may still hold released storage or stale state.
         // Deactivate them so the next call activates against fresh storage and can create the namespace again.
         await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false);
-        await SweepCaches(eventStore, @namespace, deadline: null);
+        await SweepCaches(eventStore, @namespace, deadline: null, _bestEffortRelease);
         logger.RemovedNamespace(eventStore, @namespace);
     }
 
@@ -120,7 +123,7 @@ public class NamespaceRemover(
 
     /// <inheritdoc/>
     public Task ReleaseReconciledListing(EventStoreName eventStore, NamespaceLifecycle state) =>
-        ReleaseListing(eventStore, state.Namespace, _clock.GetUtcNow() + _maximumGrainRelease + _maximumGrainRelease);
+        ReleaseListing(eventStore, state.Namespace, _clock.GetUtcNow() + _maximumGrainRelease + _maximumGrainRelease, _maximumGrainRelease);
 
     /// <inheritdoc/>
     public async Task<EventSequenceNumber?> GetReactionsSettleThrough()
@@ -332,32 +335,35 @@ public class NamespaceRemover(
     {
         if (cacheReleaseTimedOut) logger.NamespaceCacheReleaseDeadline(eventStore, @namespace);
         await storage.GetEventStore(eventStore).Namespaces.Delete(@namespace);
-        await ReleaseListing(eventStore, @namespace, deadline);
+
+        // After the bypass, the 30-second deadline, 5-second wake period and two releases of at most 2 seconds each
+        // put completion at about 39 seconds plus storage time from the attempt's start, within the caller's 45-second wait.
+        await ReleaseListing(eventStore, @namespace, deadline, cacheReleaseTimedOut ? _bestEffortRelease : _maximumGrainRelease);
     }
 
-    async Task ReleaseListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    async Task ReleaseListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline, TimeSpan maximum)
     {
         namespaceCasing.Forget(eventStore, @namespace);
 
         // Grains activated by calls that raced removal may still hold released storage or stale state.
-        await ReleaseGrains(eventStore, @namespace, deadline);
-        await SweepCaches(eventStore, @namespace, deadline);
+        await ReleaseGrains(eventStore, @namespace, deadline, maximum);
+        await SweepCaches(eventStore, @namespace, deadline, maximum);
     }
 
-    async Task SweepCaches(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    async Task SweepCaches(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline, TimeSpan maximum)
     {
-        var budget = GrainReleaseBudget(deadline);
+        var budget = GrainReleaseBudget(deadline, maximum);
         if (budget >= _minimumGrainRelease) await cacheRelease.TryForgetEverywhere(eventStore, @namespace, budget);
     }
 
-    async Task ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    async Task ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline, TimeSpan maximum)
     {
         // The inventory is taken and the requests are sent before the stage completes, so the sweep cannot select a grain
         // of a namespace recreated after removal. Only the acknowledgements are left to complete on their own.
         // Releasing grains is best effort: the closed marker already refuses their fenced writes, so an inventory that fails
         // or times out (for instance an unreachable silo) is logged and must not fail the destructive stage.
-        // The sweep only spends half of the attempt time left, keeping the rest for the storage work and later stages.
-        var budget = GrainReleaseBudget(deadline);
+        // The sweep only spends up to half of the attempt time left, keeping the rest for the storage work and later stages.
+        var budget = GrainReleaseBudget(deadline, maximum);
         if (budget < _minimumGrainRelease)
         {
             logger.SkippingGrainRelease(eventStore, @namespace);
@@ -383,11 +389,13 @@ public class NamespaceRemover(
             TaskScheduler.Current);
     }
 
-    TimeSpan GrainReleaseBudget(DateTimeOffset? deadline)
+    TimeSpan GrainReleaseBudget(DateTimeOffset? deadline) => GrainReleaseBudget(deadline, _maximumGrainRelease);
+
+    TimeSpan GrainReleaseBudget(DateTimeOffset? deadline, TimeSpan maximum)
     {
-        if (deadline is null) return _maximumGrainRelease;
+        if (deadline is null) return maximum;
         var half = (deadline.Value - _clock.GetUtcNow()) / 2;
-        return half < _maximumGrainRelease ? half : _maximumGrainRelease;
+        return half < maximum ? half : maximum;
     }
 
     async Task RemoveObservers(EventStoreName eventStore, EventStoreNamespaceName @namespace)

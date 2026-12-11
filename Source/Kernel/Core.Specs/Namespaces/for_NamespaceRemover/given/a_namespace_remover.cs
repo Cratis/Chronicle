@@ -34,6 +34,7 @@ public class a_namespace_remover : Specification
     protected INamespaceCasing _namespaceCasing;
     protected INamespaceIncarnations _incarnations;
     protected INamespaceGrainDeactivation _grainDeactivation;
+    protected INamespaceCacheRelease _cacheRelease;
 
     void Establish()
     {
@@ -76,7 +77,8 @@ public class a_namespace_remover : Specification
         _incarnations = Substitute.For<INamespaceIncarnations>();
         _grainDeactivation = Substitute.For<INamespaceGrainDeactivation>();
         _grainDeactivation.RequestDeactivationOf(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<TimeSpan>()).Returns(Task.FromResult(Task.CompletedTask));
-        _remover = new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, _namespaceCasing, _grainDeactivation, Substitute.For<INamespaceCacheRelease>(), _incarnations);
+        _cacheRelease = Substitute.For<INamespaceCacheRelease>();
+        _remover = new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, _namespaceCasing, _grainDeactivation, _cacheRelease, _incarnations);
     }
 
     protected static NamespaceLifecycle InStage(NamespaceRemovalStage stage) =>

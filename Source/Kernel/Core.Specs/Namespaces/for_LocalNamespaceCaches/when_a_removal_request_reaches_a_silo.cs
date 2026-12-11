@@ -10,10 +10,11 @@ namespace Cratis.Chronicle.Namespaces.for_LocalNamespaceCaches;
 public class when_a_removal_request_reaches_a_silo
 {
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public async Task should_preserve_readmitted_caches_and_only_acknowledge_its_own_address(bool admitted, bool onAddressedSilo)
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    public async Task should_preserve_readmitted_caches_and_only_acknowledge_its_own_address(bool supportsLifecycle, bool admitted, bool onAddressedSilo)
     {
         EventStoreName store = "store";
         EventStoreNamespaceName name = "tenant";
@@ -24,7 +25,7 @@ public class when_a_removal_request_reaches_a_silo
         var eventStore = Substitute.For<IEventStoreStorage>();
         storage.GetEventStore(store).Returns(eventStore);
         var incarnations = Substitute.For<INamespaceIncarnations>();
-        incarnations.SupportsLifecycle(store).Returns(true);
+        incarnations.SupportsLifecycle(store).Returns(supportsLifecycle);
         incarnations.IsAdmitted(store, name).Returns(admitted);
         var casing = NamespaceCasingContext.Create();
         var caches = new LocalNamespaceCaches(storage, incarnations, casing, localSilo);
@@ -32,7 +33,9 @@ public class when_a_removal_request_reaches_a_silo
         var acknowledged = await caches.Forget(addressedSilo, store, name);
 
         acknowledged.ShouldEqual(onAddressedSilo);
-        await eventStore.Received(admitted ? 0 : 1).ForgetNamespace(name);
-        casing.Received(admitted ? 0 : 1).Forget(store, name);
+        var forgets = !supportsLifecycle || !admitted ? 1 : 0;
+        await eventStore.Received(forgets).ForgetNamespace(name);
+        casing.Received(forgets).Forget(store, name);
+        if (!supportsLifecycle) await incarnations.DidNotReceive().IsAdmitted(store, name);
     }
 }
