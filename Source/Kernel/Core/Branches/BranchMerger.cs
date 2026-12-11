@@ -243,7 +243,7 @@ public class BranchMerger(
         }
         catch (Exception exception)
         {
-            logger.FailedRemovingEvents(exception, scope);
+            logger.FailedRemovingEvents(exception, scope.ScopedNamespace.Value);
         }
 
         var eventStoreStorage = storage.GetEventStore(eventStore);
@@ -259,7 +259,7 @@ public class BranchMerger(
             }
             catch (Exception exception)
             {
-                logger.FailedRemovingReadModel(exception, readModel.ContainerName, scope);
+                logger.FailedRemovingReadModel(exception, readModel.ContainerName.Value, scope.ScopedNamespace.Value);
             }
         }
     }
