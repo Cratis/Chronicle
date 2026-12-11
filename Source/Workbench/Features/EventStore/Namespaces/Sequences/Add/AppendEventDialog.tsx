@@ -16,6 +16,7 @@ import strings from 'Strings';
 import { useParams } from 'react-router-dom';
 import { type EventStoreAndNamespaceParams } from 'Shared';
 import type { Json, JsonSchema } from '@cratis/components/types';
+import { hasEmptyNullableValue, hasMissingRequiredValue, omitEmptyNullableValues, stripNullableFormats } from 'Components/NullableFormat';
 
 export const AppendEventDialog = () => {
     const params = useParams<EventStoreAndNamespaceParams>();
@@ -29,6 +30,8 @@ export const AppendEventDialog = () => {
     const [eventStreamType, setEventStreamType] = useState('All');
     const [eventStreamId, setEventStreamId] = useState('Default');
     const [eventContent, setEventContent] = useState<Json>({});
+    // The schema as registered, carrying the nullable markers, and the one the editor gets with them stripped.
+    const [registeredSchema, setRegisteredSchema] = useState<JsonSchema>({ type: 'object', properties: {} });
     const [schema, setSchema] = useState<JsonSchema>({ type: 'object', properties: {} });
     const [hasValidationErrors, setHasValidationErrors] = useState(true);
 
@@ -40,7 +43,8 @@ export const AppendEventDialog = () => {
         if (selectedEventType) {
             try {
                 const parsedSchema = JSON.parse(selectedEventType.schema) as JsonSchema;
-                setSchema(parsedSchema);
+                setRegisteredSchema(parsedSchema);
+                setSchema(stripNullableFormats(parsedSchema));
 
                 // Initialize eventContent with default values based on schema
                 const initialContent: Record<string, Json> = {};
@@ -64,10 +68,12 @@ export const AppendEventDialog = () => {
                 setEventContent(initialContent);
             } catch (error) {
                 console.error('Failed to parse schema:', error);
+                setRegisteredSchema({ type: 'object', properties: {} });
                 setSchema({ type: 'object', properties: {} });
                 setEventContent({});
             }
         } else {
+            setRegisteredSchema({ type: 'object', properties: {} });
             setSchema({ type: 'object', properties: {} });
             setEventContent({});
         }
@@ -94,13 +100,19 @@ export const AppendEventDialog = () => {
         appendEvent.eventStreamType = eventStreamType;
         appendEvent.eventStreamId = eventStreamId;
         appendEvent.eventType = selectedEventType.type;
-        appendEvent.content = JSON.stringify(eventContent);
+        appendEvent.content = JSON.stringify(omitEmptyNullableValues(eventContent as Record<string, Json>, registeredSchema));
 
         const executeResult = await appendEvent.execute();
         return executeResult.isSuccess;
     };
 
-    const isValid = selectedEventType !== null && eventSourceId.trim() !== '' && !hasValidationErrors;
+    // The editor requires a value for every property; nullable ones are allowed to be empty, so when one is
+    // empty the editor's verdict can't be trusted and only the required values are checked.
+    const content = eventContent as Record<string, Json>;
+    const contentIsValid = hasEmptyNullableValue(content, registeredSchema)
+        ? !hasMissingRequiredValue(content, registeredSchema)
+        : !hasValidationErrors;
+    const isValid = selectedEventType !== null && eventSourceId.trim() !== '' && contentIsValid;
 
     return (
         <Dialog
