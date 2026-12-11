@@ -81,7 +81,7 @@ public class BranchMerger(
         var plans = new List<SequenceMerge>();
         foreach (var sequenceId in sequences)
         {
-            var events = await Read(source.GetEventSequence(sequenceId), sequenceId.IsEventLog ? selected : []);
+            var events = await Read(source.GetEventSequence(sequenceId), FirstOwnEvent(branch, sequenceId), sequenceId.IsEventLog ? selected : []);
             if (sequenceId.IsEventLog && selected.Count > 0)
             {
                 EnsureSelectionExists(scope, selected, events);
@@ -122,10 +122,20 @@ public class BranchMerger(
         return [.. sequences.Where(id => id != EventSequenceId.System && BranchRules.IsBranched(id)).OrderBy(id => id.IsEventLog ? 0 : 1)];
     }
 
-    static async Task<List<AppendedEvent>> Read(IEventSequenceStorage sequence, HashSet<ulong> selected)
+    /// <summary>
+    /// Get the first event a rehearsal or branch appended itself. The event log of a branch reads its origin up to the
+    /// fork point before its own events, which are numbered after it.
+    /// </summary>
+    /// <param name="branch">The <see cref="BranchDescriptor"/> being merged.</param>
+    /// <param name="sequenceId">The <see cref="EventSequenceId"/> being merged.</param>
+    /// <returns>The <see cref="EventSequenceNumber"/> to read from.</returns>
+    static EventSequenceNumber FirstOwnEvent(BranchDescriptor branch, EventSequenceId sequenceId) =>
+        !branch.IsRehearsal && sequenceId.IsEventLog && branch.ForkPoint.IsActualValue ? branch.ForkPoint.Next() : EventSequenceNumber.First;
+
+    static async Task<List<AppendedEvent>> Read(IEventSequenceStorage sequence, EventSequenceNumber from, HashSet<ulong> selected)
     {
         var events = new List<AppendedEvent>();
-        using var cursor = await sequence.GetFromSequenceNumber(EventSequenceNumber.First);
+        using var cursor = await sequence.GetFromSequenceNumber(from);
         while (await cursor.MoveNext())
         {
             events.AddRange(cursor.Current.Where(@event => selected.Count == 0 || selected.Contains(@event.Context.SequenceNumber.Value)));

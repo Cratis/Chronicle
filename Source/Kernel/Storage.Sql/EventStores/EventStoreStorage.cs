@@ -197,7 +197,17 @@ public class EventStoreStorage(
 
     /// <inheritdoc/>
     public IEventStoreNamespaceStorage GetNamespace(EventStoreNamespaceName @namespace)
-        => new Namespaces.EventStoreNamespaceStorage(eventStore, @namespace, database, sinkFactories, jobsStorage, jsonSerializerOptions, EventTypes, converter, mutationDigestKeys);
+        => new Namespaces.EventStoreNamespaceStorage(
+            eventStore,
+            @namespace,
+            database,
+            sinkFactories,
+            jobsStorage,
+            jsonSerializerOptions,
+            EventTypes,
+            converter,
+            mutationDigestKeys,
+            (eventSequenceId, eventSequence) => Chronicle.Storage.EventSequences.Branches.BranchEventSequences.For(@namespace, eventSequenceId, eventSequence, () => this));
 
     /// <inheritdoc/>
     public INamespaceMarkerStorage GetNamespaceMarker(EventStoreNamespaceName @namespace) =>
