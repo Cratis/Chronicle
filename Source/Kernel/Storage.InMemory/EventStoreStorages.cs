@@ -178,5 +178,8 @@ public sealed class EventStoreStorages(
     }
 
     SinksFactory CreateDefaultSinksFactory(EventStoreName eventStore) =>
-        @namespace => new Cratis.Chronicle.Storage.Sinks.Sinks(eventStore, @namespace, sinkFactories, sinkConfigurations);
+        @namespace => Cratis.Chronicle.Storage.Sinks.Overlays.BranchSinks.For(
+            @namespace,
+            name => new Cratis.Chronicle.Storage.Sinks.Sinks(eventStore, name, sinkFactories, sinkConfigurations),
+            () => GetOrCreate(eventStore));
 }

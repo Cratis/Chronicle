@@ -225,7 +225,8 @@ public class Webhooks(
 
     async Task<bool> SubscribeIfNotSubscribed(WebhookDefinition definition, EventStoreNamespaceName namespaceName, bool automatic = false, TimeSpan? retryDelay = null)
     {
-        if (!definition.IsActive)
+        // Webhooks reach systems outside the event store, so they stay on main: rehearsals and branches never call them.
+        if (!definition.IsActive || Concepts.Branches.BranchScope.IsScoped(namespaceName))
         {
             return true;
         }

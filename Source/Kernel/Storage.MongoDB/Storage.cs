@@ -110,12 +110,16 @@ public class Storage(
             .GetAwaiter()
             .GetResult();
 
-        var created = new EventStoreStorage(
+        EventStoreStorage? created = null;
+        created = new EventStoreStorage(
             eventStore,
             database.GetEventStoreDatabase(eventStore),
             expandoObjectConverter,
             jsonSerializerOptions,
-            @namespace => new Chronicle.Storage.Sinks.Sinks(eventStore, @namespace, sinkFactories, sinkConfigurations),
+            @namespace => Chronicle.Storage.Sinks.Overlays.BranchSinks.For(
+                @namespace,
+                name => new Chronicle.Storage.Sinks.Sinks(eventStore, name, sinkFactories, sinkConfigurations),
+                () => created!),
             jobsStorage,
             options,
             loggerFactory,

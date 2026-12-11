@@ -61,7 +61,7 @@ internal static class EventContextConverters
         NamedTags = context.NamedTags.Select(tag => new NamedTag(tag.Name.Value, tag.Value)).ToArray(),
         EventSource = context.EventSource.Value,
         CompensationFor = context.CompensationFor is { } compensationFor ? compensationFor.Value : null,
-        Rehearsal = context.Rehearsal?.Value ?? string.Empty,
+        Rehearsal = (context.Rehearsal ?? Concepts.Branches.BranchScope.RehearsalOf(context.Namespace))?.Value ?? string.Empty,
         BranchName = context.Branch?.Name.Value ?? string.Empty,
         BranchId = context.Branch?.Id.Value ?? string.Empty
     };

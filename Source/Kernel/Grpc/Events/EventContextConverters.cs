@@ -39,7 +39,7 @@ internal static class EventContextConverters
         EventSource = context.EventSource.Value,
         AppendedGeneration = context.AppendedGeneration is { } generation ? generation.Value : 0,
         CompensationFor = context.CompensationFor is { } compensationFor ? compensationFor.Value : null,
-        Rehearsal = context.Rehearsal?.Value ?? string.Empty,
+        Rehearsal = (context.Rehearsal ?? Concepts.Branches.BranchScope.RehearsalOf(context.Namespace))?.Value ?? string.Empty,
         Branch = context.Branch is { } branch ? new Contracts.Events.BranchReference { Name = branch.Name.Value, Id = branch.Id.Value } : null
     };
 

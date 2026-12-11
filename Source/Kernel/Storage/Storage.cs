@@ -82,10 +82,14 @@ public class Storage(
         // directly with GetAwaiter().GetResult() from within a grain method.
         // The storage is created first: creating it validates the name and throws for one that cannot be resolved,
         // and such a name must never be registered.
-        var created = clusterStorage.CreateStorageForEventStore(
+        // A rehearsal or branch gets sinks overlaying its origin, resolved through this event store once it exists.
+        IEventStoreStorage? created = null;
+        created = clusterStorage.CreateStorageForEventStore(
             eventStore,
-            (eventStoreNamespaceName) =>
-                new Sinks.Sinks(eventStore, eventStoreNamespaceName, sinkFactories, sinkConfigurations));
+            (eventStoreNamespaceName) => Sinks.Overlays.BranchSinks.For(
+                eventStoreNamespaceName,
+                @namespace => new Sinks.Sinks(eventStore, @namespace, sinkFactories, sinkConfigurations),
+                () => created!));
 
         var eventStores = Task.Run(clusterStorage.GetEventStores).GetAwaiter().GetResult();
         var existingEventStore = eventStores.SingleOrDefault(e => e == eventStore);

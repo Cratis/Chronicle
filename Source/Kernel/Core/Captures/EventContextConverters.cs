@@ -42,7 +42,7 @@ internal static class EventContextConverters
         Hash = context.Hash,
         ObservationState = context.ObservationState.ToContract(),
         CompensationFor = context.CompensationFor is { } compensationFor ? compensationFor.Value : null,
-        Rehearsal = context.Rehearsal?.Value ?? string.Empty,
+        Rehearsal = (context.Rehearsal ?? Concepts.Branches.BranchScope.RehearsalOf(context.Namespace))?.Value ?? string.Empty,
         Branch = context.Branch is { } branch ? new Contracts.Events.BranchReference { Name = branch.Name.Value, Id = branch.Id.Value } : null
     };
 

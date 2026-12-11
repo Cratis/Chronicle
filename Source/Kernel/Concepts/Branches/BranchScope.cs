@@ -179,6 +179,14 @@ public record BranchScope(
     }
 
     /// <summary>
+    /// Get the rehearsal an event in a namespace belongs to: the rehearsal itself, or the rehearsal a branch was started from.
+    /// </summary>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> the event lives in.</param>
+    /// <returns>The lowercased <see cref="RehearsalName"/>, or null for main and a branch of main.</returns>
+    public static RehearsalName? RehearsalOf(EventStoreNamespaceName @namespace) =>
+        TryParse(@namespace, out var scope) ? scope.Rehearsal : null;
+
+    /// <summary>
     /// Check whether the scope is the one an entry in the branch catalog describes.
     /// </summary>
     /// <param name="branch">The <see cref="BranchDescriptor"/> to compare with.</param>
