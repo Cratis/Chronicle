@@ -22,6 +22,8 @@ public class snapshot_branches : Specification
         _catalog = Substitute.For<IBranchCatalog>();
         _grainFactory.GetGrain<IBranchCatalog>(new BranchCatalogKey("shop", "tenant-a").ToString(), null).Returns(_catalog);
         _catalog.GetForkPoints(BranchOrigin.Main).Returns([_branch]);
-        _snapshots = new(_grainFactory);
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(IGrainFactory)).Returns(_grainFactory);
+        _snapshots = new(services);
     }
 }

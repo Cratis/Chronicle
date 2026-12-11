@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.Sinks.Overlays;
 using Cratis.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle.Branches;
 
@@ -14,7 +15,7 @@ namespace Cratis.Chronicle.Branches;
 /// Represents an implementation of <see cref="ISnapshotBranches"/> that keeps the fork points of each origin in memory and
 /// asks the branch catalog only for events it has not been asked about.
 /// </summary>
-/// <param name="grainFactory">The <see cref="IGrainFactory"/> for reaching the branch catalog.</param>
+/// <param name="services">The <see cref="IServiceProvider"/> the <see cref="IGrainFactory"/> for reaching the branch catalog is resolved from when first needed, since storage depends on this and the grain factory on storage.</param>
 /// <param name="clock">Optional <see cref="TimeProvider"/>; defaults to <see cref="TimeProvider.System"/>.</param>
 /// <remarks>
 /// <para>
@@ -29,7 +30,7 @@ namespace Cratis.Chronicle.Branches;
 /// </para>
 /// </remarks>
 [Singleton]
-public class SnapshotBranches(IGrainFactory grainFactory, TimeProvider? clock = null) : ISnapshotBranches
+public class SnapshotBranches(IServiceProvider services, TimeProvider? clock = null) : ISnapshotBranches
 {
     /// <summary>
     /// How long fork points are used before the branch catalog is asked again, even for events it already answered for.
@@ -61,7 +62,7 @@ public class SnapshotBranches(IGrainFactory grainFactory, TimeProvider? clock = 
             current = known.Current;
             if (current?.Covers(eventSequenceNumber, now) != true)
             {
-                var catalog = grainFactory.GetGrain<IBranchCatalog>(catalogKey);
+                var catalog = services.GetRequiredService<IGrainFactory>().GetGrain<IBranchCatalog>(catalogKey);
                 var forkPoints = new BranchForkPoints(await catalog.GetForkPoints(branchOrigin));
                 var coveredUpTo = current?.CoveredUpTo.Value > eventSequenceNumber.Value ? current.CoveredUpTo : eventSequenceNumber;
                 current = new Answer(forkPoints, coveredUpTo, now);
