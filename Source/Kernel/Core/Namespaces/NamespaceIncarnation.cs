@@ -212,7 +212,7 @@ public sealed class NamespaceIncarnation(
             : null;
 
     NamespaceIncarnationCoordinator Coordinator(EventStoreNamespaceName name) => new(
-        name, _capability.NamespaceLifecycles, _capability.GetNamespaceMarker(name), this, _clock, _inFlight, _eventStore, abandonedEffects);
+        name, _capability.NamespaceLifecycles, _capability.GetNamespaceMarker(name), this, _clock, _inFlight, _eventStore, abandonedEffects, logger);
 
     void GuardDefaultNamespace()
     {

@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage.Namespaces;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Namespaces;
 
@@ -15,6 +16,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="inFlight">Where the owner holds a removal checkpoint it left running between turns.</param>
 /// <param name="eventStore">The event store owning the namespace.</param>
 /// <param name="abandonedEffects">The silo's tracker for unfinished non-reissuable effects.</param>
+/// <param name="logger">The logger for the failure behind a failed removal checkpoint.</param>
 /// <remarks>
 /// The owning grain must serialize Ensure, Remove, and recovery calls and refuse default-namespace removal before calling
 /// this coordinator. Creation effects must not call back into an INamespaces grain awaiting Ensure. A lost effect reply
@@ -28,7 +30,8 @@ public sealed partial class NamespaceIncarnationCoordinator(
     TimeProvider clock,
     NamespaceRemovalInFlight? inFlight = null,
     EventStoreName? eventStore = null,
-    NamespaceRemovalAbandonedEffects? abandonedEffects = null)
+    NamespaceRemovalAbandonedEffects? abandonedEffects = null,
+    ILogger? logger = null)
 {
     readonly NamespaceRemovalRecovery _recovery = new(
         lifecycle,
@@ -41,7 +44,8 @@ public sealed partial class NamespaceIncarnationCoordinator(
         clock,
         inFlight,
         eventStore,
-        abandonedEffects);
+        abandonedEffects,
+        logger);
 
     /// <summary>Installs the reserved marker, acknowledges creation, and opens admission last.</summary>
     /// <param name="listed">Whether an uninitialized legacy namespace is already listed; never overrides persisted intent.</param>
