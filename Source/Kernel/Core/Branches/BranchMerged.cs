@@ -13,5 +13,5 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="Id">The <see cref="BranchId"/>.</param>
 /// <param name="Kind">The <see cref="BranchKind"/>: a rehearsal or a branch.</param>
 /// <param name="MergedEvents">How many events were merged.</param>
-[EventType]
+[EventType, AllEventStores]
 public record BranchMerged(BranchName Name, BranchId Id, BranchKind Kind, int MergedEvents);

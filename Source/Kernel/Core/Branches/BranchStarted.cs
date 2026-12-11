@@ -17,7 +17,7 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="LeaseDuration">How long it lives without being renewed.</param>
 /// <param name="GracePeriod">How long it stays, read-only, after its lease ran out.</param>
 /// <param name="LeaseExpires">When its lease runs out.</param>
-[EventType]
+[EventType, AllEventStores]
 public record BranchStarted(
     BranchName Name,
     BranchId Id,

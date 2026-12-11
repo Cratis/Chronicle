@@ -11,5 +11,5 @@ namespace Cratis.Chronicle.Branches;
 /// </summary>
 /// <param name="Name">The <see cref="BranchName"/>.</param>
 /// <param name="Id">The <see cref="BranchId"/>.</param>
-[EventType]
+[EventType, AllEventStores]
 public record BranchPurged(BranchName Name, BranchId Id);

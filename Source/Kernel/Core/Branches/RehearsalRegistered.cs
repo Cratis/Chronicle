@@ -11,5 +11,5 @@ namespace Cratis.Chronicle.Branches;
 /// </summary>
 /// <param name="Rehearsal">The <see cref="RehearsalName"/>.</param>
 /// <param name="AllowMerge">Whether the rehearsal may be merged into main.</param>
-[EventType]
+[EventType, AllEventStores]
 public record RehearsalRegistered(RehearsalName Rehearsal, bool AllowMerge);

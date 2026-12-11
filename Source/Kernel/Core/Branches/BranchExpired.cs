@@ -12,5 +12,5 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="Name">The <see cref="BranchName"/>.</param>
 /// <param name="Id">The <see cref="BranchId"/>.</param>
 /// <param name="GraceEnds">When the grace period ends and the branch is purged unless it is renewed or merged before.</param>
-[EventType]
+[EventType, AllEventStores]
 public record BranchExpired(BranchName Name, BranchId Id, DateTimeOffset GraceEnds);

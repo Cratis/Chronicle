@@ -17,7 +17,7 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="Name">The <see cref="BranchName"/>.</param>
 /// <param name="Id">The <see cref="BranchId"/>.</param>
 /// <param name="SequenceNumbers">The sequence numbers of the events in the branch's event log to merge; empty merges every event.</param>
-[StoreAccess(StoreAccess.Append)]
+[StoreAccess(StoreAccess.Manage)]
 [Command]
 [BelongsTo(WellKnownServices.Branches)]
 public record MergeBranch(EventStoreName EventStore, EventStoreNamespaceName Namespace, BranchName Name, BranchId Id, IEnumerable<ulong> SequenceNumbers)

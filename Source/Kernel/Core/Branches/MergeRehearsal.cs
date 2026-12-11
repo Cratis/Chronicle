@@ -17,7 +17,7 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="Namespace">The <see cref="EventStoreNamespaceName"/> the rehearsal belongs to.</param>
 /// <param name="Rehearsal">The <see cref="RehearsalName"/>.</param>
 /// <param name="SequenceNumbers">The sequence numbers of the events in the rehearsal's event log to merge; empty merges every event.</param>
-[StoreAccess(StoreAccess.Append)]
+[StoreAccess(StoreAccess.Manage)]
 [Command]
 [BelongsTo(WellKnownServices.Branches)]
 public record MergeRehearsal(EventStoreName EventStore, EventStoreNamespaceName Namespace, RehearsalName Rehearsal, IEnumerable<ulong> SequenceNumbers)

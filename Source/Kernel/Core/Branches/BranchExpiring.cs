@@ -12,5 +12,5 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="Name">The <see cref="BranchName"/>.</param>
 /// <param name="Id">The <see cref="BranchId"/>.</param>
 /// <param name="LeaseExpires">When the lease runs out.</param>
-[EventType]
+[EventType, AllEventStores]
 public record BranchExpiring(BranchName Name, BranchId Id, DateTimeOffset LeaseExpires);
