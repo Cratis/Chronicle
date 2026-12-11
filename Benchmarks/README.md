@@ -7,6 +7,7 @@ There are two suites:
 - **`Chronicle.Benchmarks`** — single node, against the Chronicle container. Run in CI, results published.
 - **`Chronicle.Benchmarks.Clustering`** — the same kinds of workload measured at one silo and at two, to
   answer whether clustering helps. Run on demand, see [below](#clustering-benchmarks).
+- **[`Chronicle.Benchmarks.Shape`](Chronicle.Benchmarks.Shape/README.md)** — deterministic catalogs and index-shaped synthetic events for benchmark workloads.
 
 ## Running Benchmarks
 
