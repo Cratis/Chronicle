@@ -41,6 +41,18 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
         await migrator.EnsureTableMigrated(tableName, this);
     }
 
+    /// <summary>
+    /// Captures the construction inputs for a background worker without retaining this context.
+    /// </summary>
+    /// <returns>A factory for an independent context.</returns>
+    internal Func<EventSequenceDbContext> IndependentContextFactory()
+    {
+        var workerOptions = options;
+        var workerTable = tableName;
+        var workerMigrator = migrator;
+        return () => new(workerOptions, workerTable, workerMigrator);
+    }
+
     /// <inheritdoc/>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

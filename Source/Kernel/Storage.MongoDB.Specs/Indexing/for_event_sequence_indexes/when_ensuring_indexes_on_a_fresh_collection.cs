@@ -19,7 +19,16 @@ public class when_ensuring_indexes_on_a_fresh_collection(MongoDBFixture fixture)
         _collectionName = _database.GetEventSequenceCollectionFor(EventSequenceId.Log).CollectionNamespace.CollectionName;
         await _database.EnsureIndexesForEventSequence(EventSequenceId.Log);
         await _database.EnsureIndexesForEventSequence(EventSequenceId.Log);
-        _indexes = await IndexNamesFor(_collectionName);
+        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            _indexes = await IndexNamesFor(_collectionName);
+            if (_indexes.Contains("correlationId"))
+            {
+                break;
+            }
+            await Task.Delay(25, wait.Token);
+        }
         _correlationIndexKeys = (await IndexFor(_collectionName, "correlationId"))["key"].AsBsonDocument;
     }
 

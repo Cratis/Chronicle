@@ -1,18 +1,21 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 
 public partial class EventSequenceMigrator
 {
-    const int CorrelationIndexTimeoutSeconds = 30;
+    static readonly ConcurrentDictionary<(string Server, string Database, string? SearchPath, string Index), byte> _scheduledCorrelationIndexes = new();
 
     /// <summary>
     /// Gets a correlation index name that fits PostgreSQL's identifier limit.
@@ -27,32 +30,131 @@ public partial class EventSequenceMigrator
         return $"IX_{hash}_correlationId";
     }
 
-#pragma warning disable CA2100 // Catalog values are parameters; DDL identifiers are delimited by the provider.
-    static async Task EnsurePostgreSqlCorrelationIndex(DbConnection connection, ISqlGenerationHelper sql, string tableName, CancellationToken cancellationToken)
+    /// <summary>
+    /// Queues the optional index on a connection independent of the caller's scoped context.
+    /// </summary>
+    /// <param name="context">The already migrated sequence context.</param>
+    /// <param name="logger">The optional-index logger.</param>
+    /// <param name="stopping">The application stopping token.</param>
+    internal static void QueueCorrelationIndex(EventSequenceDbContext context, ILogger<EventSequenceMigrator> logger, CancellationToken stopping)
     {
+        var tableName = context.TableName;
+        try
+        {
+            if (!SupportsCorrelationIndex(context) || !ClaimCorrelationIndex(context))
+            {
+                return;
+            }
+
+            var create = context.IndependentContextFactory();
+
+            // Do not carry a grain's execution context or ambient transaction into the worker.
+            using var flow = ExecutionContext.SuppressFlow();
+            _ = Task.Run(() => BuildCorrelationIndexInBackground(create, tableName, logger, stopping), CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            logger.CorrelationIndexUnavailable(exception, tableName);
+        }
+    }
+
+    /// <summary>
+    /// Attempts the optional index and reports whether it is ready.
+    /// </summary>
+    /// <param name="context">The already migrated sequence context.</param>
+    /// <param name="offline">Whether to wait for another PostgreSQL builder rather than skipping.</param>
+    /// <param name="logger">The optional-index logger.</param>
+    /// <param name="cancellationToken">Cancellation of provisioning or application shutdown.</param>
+    /// <returns>Whether the index is ready or unsupported by the current provider.</returns>
+    internal static async Task<bool> EnsureCorrelationIndex(EventSequenceDbContext context, bool offline, ILogger<EventSequenceMigrator> logger, CancellationToken cancellationToken)
+    {
+        if (!SupportsCorrelationIndex(context))
+        {
+            return true;
+        }
+
+        try
+        {
+            await context.Database.OpenConnectionAsync(cancellationToken);
+            try
+            {
+                if (context.Database.IsNpgsql())
+                {
+                    await EnsurePostgreSqlCorrelationIndex(context, offline, cancellationToken);
+                }
+                else
+                {
+                    await EnsureSqliteCorrelationIndex(context.Database.GetDbConnection(), context.GetService<ISqlGenerationHelper>(), context.TableName, cancellationToken);
+                }
+            }
+            finally
+            {
+                await context.Database.CloseConnectionAsync();
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.CorrelationIndexUnavailable(exception, context.TableName);
+            return false;
+        }
+    }
+
+    static bool ClaimCorrelationIndex(EventSequenceDbContext context)
+    {
+        var connection = context.Database.GetDbConnection();
+        var searchPath = context.Database.IsNpgsql() ? new NpgsqlConnectionStringBuilder(context.Database.GetConnectionString()).SearchPath : null;
+        return _scheduledCorrelationIndexes.TryAdd((connection.DataSource, connection.Database, searchPath, CorrelationIndexName(context.TableName)), 0);
+    }
+
+    static bool SupportsCorrelationIndex(EventSequenceDbContext context)
+    {
+        // SQL Server's NVARCHAR(MAX) cannot be an index key; an indexable representation is a follow-up to #6562.
+        return context.Database.IsNpgsql() || context.Database.IsSqlite();
+    }
+
+#pragma warning disable CA2100 // Catalog values are parameters; DDL identifiers are delimited by the provider.
+    static async Task EnsurePostgreSqlCorrelationIndex(EventSequenceDbContext context, bool offline, CancellationToken cancellationToken)
+    {
+        var connection = context.Database.GetDbConnection();
+        var sql = context.GetService<ISqlGenerationHelper>();
+        var tableName = context.TableName;
         var indexName = CorrelationIndexName(tableName);
         await using var command = connection.CreateCommand();
-        command.CommandTimeout = CorrelationIndexTimeoutSeconds;
+        command.CommandTimeout = 0;
         command.CommandText = "SELECT current_schema()";
         if (await command.ExecuteScalarAsync(cancellationToken) is not string schema)
         {
-            return;
+            throw new InvalidOperationException("No current schema is available for the correlation index.");
         }
 
         // A concurrent build is marked invalid while in progress. Keep other kernels from treating it as abandoned
         // without holding the database-wide schema lock during the build.
         var schemaLock = PostgreSqlDatabaseSchemaLock.Instance;
         var resource = $"Cratis.Chronicle.CorrelationIndex:{schema}:{indexName}";
-        await schemaLock.Acquire(connection, resource, TimeSpan.Zero, cancellationToken);
+        if (offline)
+        {
+            command.CommandText = "SELECT pg_advisory_lock(@key)";
+            var key = command.CreateParameter();
+            key.ParameterName = "key";
+            key.Value = PostgreSqlDatabaseSchemaLock.KeyFor(resource);
+            command.Parameters.Add(key);
+            await command.ExecuteScalarAsync(cancellationToken);
+            command.Parameters.Clear();
+        }
+        else
+        {
+            await schemaLock.Acquire(connection, resource, TimeSpan.Zero, cancellationToken);
+        }
+
         try
         {
             command.CommandText = "SELECT i.indisvalid FROM pg_index i " +
                 "JOIN pg_class ix ON ix.oid = i.indexrelid " +
-                "JOIN pg_class t ON t.oid = i.indrelid AND t.relnamespace = ix.relnamespace " +
                 "JOIN pg_namespace n ON n.oid = ix.relnamespace " +
-                "WHERE n.nspname = @schema AND t.relname = @table AND ix.relname = @index";
+                "WHERE n.nspname = @schema AND ix.relname = @index";
             command.AddName("schema", schema);
-            command.AddName("table", tableName);
             command.AddName("index", indexName);
             var valid = await command.ExecuteScalarAsync(cancellationToken);
             if (valid is true)
@@ -80,17 +182,23 @@ public partial class EventSequenceMigrator
     {
         var indexName = CorrelationIndexName(tableName);
         await using var command = connection.CreateCommand();
-        command.CommandTimeout = CorrelationIndexTimeoutSeconds;
+        command.CommandTimeout = 0;
 
         // SQLite can interpret a quoted missing column as a string literal, creating an expression index instead.
-        command.CommandText = "SELECT EXISTS (SELECT 1 FROM pragma_table_xinfo(@table) WHERE name = @column) " +
-            "AND NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND tbl_name = @table AND name = @index)";
+        command.CommandText = "SELECT CASE WHEN EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND tbl_name = @table AND name = @index) THEN 1 " +
+            "WHEN EXISTS (SELECT 1 FROM pragma_table_xinfo(@table) WHERE name = @column) THEN 0 ELSE -1 END";
         command.AddName("table", tableName);
         command.AddName("column", nameof(EventEntry.CorrelationId));
         command.AddName("index", indexName);
-        if (Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) == 0)
+        var state = Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken));
+        if (state == 1)
         {
             return;
+        }
+
+        if (state == -1)
+        {
+            throw new InvalidOperationException("The sequence table has no correlation ID column to index.");
         }
 
         command.Parameters.Clear();
@@ -99,36 +207,16 @@ public partial class EventSequenceMigrator
     }
 #pragma warning restore CA2100
 
-    async Task EnsureCorrelationIndex(EventSequenceDbContext context, string tableName)
+    static async Task BuildCorrelationIndexInBackground(Func<EventSequenceDbContext> create, string tableName, ILogger<EventSequenceMigrator> logger, CancellationToken stopping)
     {
-        // SQL Server's NVARCHAR(MAX) cannot be an index key; an indexable representation is a follow-up to #6562.
-        var postgres = context.Database.IsNpgsql();
-        if (!postgres && !context.Database.IsSqlite())
-        {
-            return;
-        }
-
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(CorrelationIndexTimeoutSeconds));
-            await context.Database.OpenConnectionAsync(timeout.Token);
-            try
-            {
-                var sql = context.GetService<ISqlGenerationHelper>();
-                var connection = context.Database.GetDbConnection();
-                if (postgres)
-                {
-                    await EnsurePostgreSqlCorrelationIndex(connection, sql, tableName, timeout.Token);
-                }
-                else
-                {
-                    await EnsureSqliteCorrelationIndex(connection, sql, tableName, timeout.Token);
-                }
-            }
-            finally
-            {
-                await context.Database.CloseConnectionAsync();
-            }
+            stopping.ThrowIfCancellationRequested();
+            await using var worker = create();
+            await EnsureCorrelationIndex(worker, offline: false, logger, stopping);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
         }
         catch (Exception exception)
         {

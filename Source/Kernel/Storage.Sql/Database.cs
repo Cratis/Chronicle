@@ -18,6 +18,7 @@ using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.UniqueConstraints;
 using Cratis.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -222,12 +223,18 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     public async Task<DbContextScope<EventSequenceDbContext>> EventSequenceTable(EventStoreName eventStore, EventStoreNamespaceName @namespace, string eventSequenceName)
     {
         await RefuseWhenSharingTableWithBuiltIn(eventStore, @namespace, eventSequenceName);
-        return await GetOrCreateTableDbContext(
+        var scope = await GetOrCreateTableDbContext(
             eventStore,
             @namespace,
             eventSequenceName,
             _eventSequenceOptions,
             (options, name) => new EventSequenceDbContext(options, name, eventSequenceMigrator));
+        if (!VerifySchema)
+        {
+            var stopping = serviceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
+            EventSequenceMigrator.QueueCorrelationIndex(scope.DbContext, CorrelationIndexLogger, stopping);
+        }
+        return scope;
     }
 
     /// <inheritdoc/>

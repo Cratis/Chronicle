@@ -47,6 +47,7 @@ public class when_ensuring_the_correlation_index : given.a_named_tag_migrator
         await using var context = CreateContext();
 
         await context.EnsureTableExists();
+        (await PrepareCorrelationIndex(context)).ShouldBeFalse();
         context.Events.Add(new EventEntry { SequenceNumber = 1, CorrelationId = Guid.NewGuid().ToString(), Content = "{}" });
         await context.SaveChangesAsync();
 
@@ -63,7 +64,11 @@ public class when_ensuring_the_correlation_index : given.a_named_tag_migrator
         var migrator = new TableMigrator<EventSequenceDbContext>(NullLogger<TableMigrator<EventSequenceDbContext>>.Instance);
         migrator.ClearMigrationCacheForConnectionString(context.Database.GetConnectionString()!);
         await context.EnsureTableExists();
+        (await PrepareCorrelationIndex(context)).ShouldBeTrue();
     }
+
+    static Task<bool> PrepareCorrelationIndex(EventSequenceDbContext context) =>
+        EventSequenceMigrator.EnsureCorrelationIndex(context, offline: true, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
 
     async Task<string?> IndexColumn()
     {

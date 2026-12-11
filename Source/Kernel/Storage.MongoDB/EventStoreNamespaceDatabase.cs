@@ -147,6 +147,9 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     /// <summary>Gets the logger for optional index failures.</summary>
     internal ILogger IndexLogger { get; init; } = NullLogger.Instance;
 
+    /// <summary>Gets the kernel shutdown token for background index builds.</summary>
+    internal CancellationToken ApplicationStopping { get; init; }
+
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? name = null)
     {
@@ -180,8 +183,15 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
             await collection.Indexes.DropOneAsync(obsolete).ConfigureAwait(false);
         }
 
-        await EnsureEventIndexes(collection, DesiredEventIndexes(), existing, IndexLogger).ConfigureAwait(false);
-        _indexedEventSequences.TryAdd(eventSequenceId, true);
+        var missing = DesiredEventIndexes().Where(model => !existing.Contains(model.Options.Name)).ToArray();
+        await EnsureRequiredEventIndexes(collection, missing).ConfigureAwait(false);
+        if (_indexedEventSequences.TryAdd(eventSequenceId, true))
+        {
+            var logger = IndexLogger;
+            var stopping = ApplicationStopping;
+            using var flow = ExecutionContext.SuppressFlow();
+            _ = Task.Run(() => EnsureCorrelationIndex(collection, missing, logger, stopping), CancellationToken.None);
+        }
     }
 
     /// <inheritdoc/>
@@ -261,37 +271,20 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     }
 
     /// <summary>
-    /// Creates missing required indexes, then attempts the optional correlation index independently.
+    /// Prepares all desired event indexes for an offline schema command.
     /// </summary>
     /// <param name="collection">The event sequence collection.</param>
     /// <param name="models">The desired index models.</param>
-    /// <param name="existing">The existing index names.</param>
     /// <param name="logger">The logger for optional index failures.</param>
+    /// <param name="cancellationToken">Cancellation of offline provisioning.</param>
     /// <returns>The task that ensures the indexes.</returns>
-    internal static async Task EnsureEventIndexes(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> models, IReadOnlySet<string> existing, ILogger logger)
+    internal static async Task PrepareEventIndexes(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> models, ILogger logger, CancellationToken cancellationToken)
     {
+        var existing = await collection.GetIndexNamesAsync(cancellationToken).ConfigureAwait(false);
         var missing = models.Where(model => !existing.Contains(model.Options.Name)).ToArray();
-        var required = missing.Where(model => model.Options.Name != CorrelationIndexName).ToArray();
-        if (required.Length > 0)
-        {
-            await collection.Indexes.CreateManyAsync(required).ConfigureAwait(false);
-        }
-
-        var correlation = missing.SingleOrDefault(model => model.Options.Name == CorrelationIndexName);
-        if (correlation is null)
-        {
-            return;
-        }
-
-        try
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await collection.Indexes.CreateOneAsync(correlation, cancellationToken: timeout.Token).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            logger.CorrelationIndexUnavailable(exception, collection.CollectionNamespace.CollectionName);
-        }
+        await EnsureRequiredEventIndexes(collection, missing, cancellationToken).ConfigureAwait(false);
+        await EnsureCorrelationIndex(collection, missing, logger, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     /// <summary>
@@ -377,6 +370,30 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
                 Builders<Event>.IndexKeys.Ascending("NamedTags.Name"),
                 Builders<Event>.IndexKeys.Ascending("NamedTags.Value")),
             new CreateIndexOptions { Name = "namedTags_name_value" });
+    }
+
+    static Task EnsureRequiredEventIndexes(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> missing, CancellationToken cancellationToken = default)
+    {
+        var required = missing.Where(model => model.Options.Name != CorrelationIndexName).ToArray();
+        return required.Length == 0 ? Task.CompletedTask : collection.Indexes.CreateManyAsync(required, cancellationToken);
+    }
+
+    static async Task EnsureCorrelationIndex(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> missing, ILogger logger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!cancellationToken.IsCancellationRequested && missing.SingleOrDefault(model => model.Options.Name == CorrelationIndexName) is { } correlation)
+            {
+                await collection.Indexes.CreateOneAsync(correlation, cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            logger.CorrelationIndexUnavailable(exception, collection.CollectionNamespace.CollectionName);
+        }
     }
 
     static CreateIndexModel<Event> BackgroundEventIndex(IndexKeysDefinition<Event> keys, string name) =>

@@ -25,27 +25,20 @@ public class when_upgrading_postgresql_sequence_indexes(PostgreSqlFixture fixtur
     [Fact]
     async Task should_repair_an_invalid_correlation_index()
     {
-        var name = Quote(EventSequenceMigrator.CorrelationIndexName(Table));
-        var table = Quote(Table);
-        var retained = await Inventory();
-        await Execute($"DROP INDEX {name}");
-        await using (var context = Context())
-        {
-            var correlation = Guid.NewGuid().ToString();
-            context.Events.AddRange(
-                new EventEntry { SequenceNumber = 1, CorrelationId = correlation, Content = "{}" },
-                new EventEntry { SequenceNumber = 2, CorrelationId = correlation, Content = "{}" });
-            await context.SaveChangesAsync();
-        }
+        var longTable = Table + new string('é', 33);
+        var table = Quote(longTable);
+        var indexName = EventSequenceMigrator.CorrelationIndexName(longTable);
+        await Execute($"CREATE TABLE {table} (\"CorrelationId\" text); INSERT INTO {table} VALUES ('duplicate'), ('duplicate')");
 
-        // A failed concurrent unique build leaves an index entry but does not mark it valid.
-        var failure = await Assert.ThrowsAsync<PostgresException>(() => Execute($"CREATE UNIQUE INDEX CONCURRENTLY {name} ON {table} (\"CorrelationId\")"));
+        // A failed concurrent unique build leaves an invalid index on a table whose name PostgreSQL truncated.
+        var failure = await Assert.ThrowsAsync<PostgresException>(() => Execute($"CREATE UNIQUE INDEX CONCURRENTLY {Quote(indexName)} ON {table} (\"CorrelationId\")"));
         failure.SqlState.ShouldEqual(PostgresErrorCodes.UniqueViolation);
-        await Restart();
+        await using var context = Context(longTable);
 
-        Assert.Equal(retained, await Inventory());
-        const string InvalidIndexes = "SELECT ix.relname AS \"Value\" FROM pg_class ix JOIN pg_index i ON i.indexrelid = ix.oid JOIN pg_class t ON t.oid = i.indrelid WHERE t.relname = @table AND t.relnamespace = current_schema()::regnamespace AND NOT i.indisvalid";
-        (await Read(InvalidIndexes)).ShouldBeEmpty();
+        (await PrepareCorrelationIndex(context)).ShouldBeTrue();
+
+        const string Valid = "SELECT i.indisvalid AND NOT i.indisunique AS \"Value\" FROM pg_index i JOIN pg_class ix ON ix.oid = i.indexrelid WHERE ix.relnamespace = current_schema()::regnamespace AND ix.relname = @name";
+        (await context.Database.SqlQueryRaw<bool>(Valid, new NpgsqlParameter("name", indexName)).SingleAsync()).ShouldBeTrue();
     }
 
     [Fact]

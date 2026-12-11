@@ -89,21 +89,21 @@ internal static class MongoDBIndexCatalogue
         var indexLogger = loggerFactory.CreateLogger<EventStoreNamespaceDatabase>();
         foreach (var id in ids)
         {
-            definitions.Add(ForEventSequence(database.GetCollection<Event>(id), indexLogger));
+            definitions.Add(ForEventSequence(database.GetCollection<Event>(id), indexLogger, cancellationToken));
             definitions.Add(MongoDBIndexDefinition.For(database.GetCollection<ClosedStreamDocument>($"{id}+closed_streams"), ClosedStreamsConstraintStorage.ClosedStreamsIndexes));
         }
         var unclassified = await AddConstraints(database, definitions, constraints, ids, loggerFactory.CreateLogger<UniqueConstraintsStorage>(), cancellationToken);
         return new(definitions, unclassified);
     }
 
-    static MongoDBIndexDefinition ForEventSequence(IMongoCollection<Event> collection, ILogger logger)
+    static MongoDBIndexDefinition ForEventSequence(IMongoCollection<Event> collection, ILogger logger, CancellationToken cancellationToken)
     {
         var models = EventStoreNamespaceDatabase.DesiredEventIndexes().Concat(EventSequenceStorage.SequenceIndexes).ToArray();
         return MongoDBIndexDefinition.For(
             collection,
             models,
             EventStoreNamespaceDatabase.ObsoleteEventIndexNames,
-            async () => await EventStoreNamespaceDatabase.EnsureEventIndexes(collection, models, await collection.GetIndexNamesAsync(), logger));
+            () => EventStoreNamespaceDatabase.PrepareEventIndexes(collection, models, logger, cancellationToken));
     }
 
     static async Task<IReadOnlyList<string>> AddConstraints(IMongoDatabase database, List<MongoDBIndexDefinition> definitions, IReadOnlyList<UniqueConstraintDefinition> constraints, IReadOnlyList<string> sequences, ILogger<UniqueConstraintsStorage> logger, CancellationToken cancellationToken)

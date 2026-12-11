@@ -7,6 +7,7 @@ using Cratis.Choreography.Storage.MongoDB.Serialization;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -68,6 +69,8 @@ public class Database : IDatabase
 
     ILogger<EventStoreNamespaceDatabase> IndexLogger { get; init; } = NullLogger<EventStoreNamespaceDatabase>.Instance;
 
+    CancellationToken ApplicationStopping { get; init; }
+
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? collectionName = null)
     {
@@ -88,7 +91,8 @@ public class Database : IDatabase
                 () => new EventStoreDatabase(name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections)
                 {
                     ReleaseReadModels = owner.ForgetReadModels,
-                    IndexLogger = owner.IndexLogger
+                    IndexLogger = owner.IndexLogger,
+                    ApplicationStopping = owner.ApplicationStopping
                 },
                 LazyThreadSafetyMode.ExecutionAndPublication),
             this);
@@ -142,7 +146,8 @@ public class Database : IDatabase
         provider.GetService<IOptions<MongoDBStorageOptions>>(),
         provider.GetService<IMongoDBStorageConnections>())
     {
-        IndexLogger = provider.GetService<ILogger<EventStoreNamespaceDatabase>>() ?? NullLogger<EventStoreNamespaceDatabase>.Instance
+        IndexLogger = provider.GetService<ILogger<EventStoreNamespaceDatabase>>() ?? NullLogger<EventStoreNamespaceDatabase>.Instance,
+        ApplicationStopping = provider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None
     };
 
     /// <summary>Releases the cached read-model database of a removed namespace.</summary>
