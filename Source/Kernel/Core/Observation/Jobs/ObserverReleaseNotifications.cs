@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 
@@ -11,8 +12,9 @@ namespace Cratis.Chronicle.Observation.Jobs;
 /// </summary>
 /// <remarks>
 /// The observer ignores a report whose epoch is no longer its claim's, so a stale job cannot release the claim of the
-/// newer job that superseded it. A request without an epoch was issued by a silo that grants no claims; it reports
-/// through the methods that predate epochs, which every silo in a mixed-version cluster serves.
+/// newer job that superseded it. Replay completions always carry the job id, even when the request carries no epoch.
+/// Jobs on older silos report replay completions through the earlier methods, which the observer still serves.
+/// Other reports without an epoch use the methods that predate epochs.
 /// </remarks>
 public static class ObserverReleaseNotifications
 {
@@ -39,11 +41,10 @@ public static class ObserverReleaseNotifications
     /// <param name="lastHandled">The last handled event.</param>
     /// <param name="lastScanned">The last event read.</param>
     /// <param name="replayedEventTypes">The event types included in the replay.</param>
+    /// <param name="jobId">The partition replay job reporting completion.</param>
     /// <returns>Awaitable task.</returns>
-    public static Task PartitionReplayed(this IObserver observer, IObserverJobRequest request, Key partition, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned, EventType[] replayedEventTypes) =>
-        request.OwnershipEpoch is null
-            ? observer.PartitionReplayed(partition, lastHandled, lastScanned, replayedEventTypes)
-            : observer.PartitionReplayed(partition, lastHandled, lastScanned, replayedEventTypes, request.OwnershipEpoch);
+    public static Task PartitionReplayed(this IObserver observer, IObserverJobRequest request, Key partition, EventSequenceNumber lastHandled, EventSequenceNumber lastScanned, EventType[] replayedEventTypes, JobId jobId) =>
+        observer.PartitionReplayed(partition, lastHandled, lastScanned, replayedEventTypes, request.OwnershipEpoch, jobId);
 
     /// <summary>
     /// Releases a refused partition replay.
@@ -64,11 +65,10 @@ public static class ObserverReleaseNotifications
     /// <param name="observer">The <see cref="IObserver"/> to report to.</param>
     /// <param name="request">The <see cref="IObserverJobRequest"/> the job runs.</param>
     /// <param name="lastHandled">The last handled event.</param>
+    /// <param name="jobId">The replay job reporting completion.</param>
     /// <returns>Awaitable task.</returns>
-    public static Task Replayed(this IObserver observer, IObserverJobRequest request, EventSequenceNumber lastHandled) =>
-        request.OwnershipEpoch is null
-            ? observer.Replayed(lastHandled)
-            : observer.Replayed(lastHandled, request.OwnershipEpoch);
+    public static Task Replayed(this IObserver observer, IObserverJobRequest request, EventSequenceNumber lastHandled, JobId jobId) =>
+        observer.Replayed(lastHandled, request.OwnershipEpoch, jobId);
 
     /// <summary>
     /// Reports that a replay completed successfully.
@@ -79,11 +79,10 @@ public static class ObserverReleaseNotifications
     /// <param name="replayedPartitions">Partitions and their successfully handled sequence numbers.</param>
     /// <param name="replayedEventTypes">The event types read during the replay.</param>
     /// <param name="replayStartedAt">The time before replay steps were prepared.</param>
+    /// <param name="jobId">The replay job reporting completion.</param>
     /// <returns>Awaitable task.</returns>
-    public static Task ReplayedSuccessfullySince(this IObserver observer, IObserverJobRequest request, EventSequenceNumber lastHandled, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt) =>
-        request.OwnershipEpoch is null
-            ? observer.ReplayedSuccessfullySince(lastHandled, replayedPartitions, replayedEventTypes, replayStartedAt)
-            : observer.ReplayedSuccessfullySince(lastHandled, replayedPartitions, replayedEventTypes, replayStartedAt, request.OwnershipEpoch);
+    public static Task ReplayedSuccessfullySince(this IObserver observer, IObserverJobRequest request, EventSequenceNumber lastHandled, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, JobId jobId) =>
+        observer.ReplayedSuccessfullySince(lastHandled, replayedPartitions, replayedEventTypes, replayStartedAt, request.OwnershipEpoch, jobId);
 
     /// <summary>
     /// Releases a refused full replay.

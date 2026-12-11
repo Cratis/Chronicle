@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 
@@ -26,6 +27,6 @@ public class and_all_events_were_handled : given.a_replay_observer_job
     }
 
     [Fact] void should_notify_observer_of_successful_replay() => _observer.Received(1).ReplayedSuccessfullySince(
-        _lastHandled, Arg.Is<IReadOnlyDictionary<Key, EventSequenceNumber>>(_ => _[_failedPartition] == _lastHandled), Arg.Any<EventType[]>(), Arg.Is<DateTimeOffset>(_ => _ > DateTimeOffset.MinValue));
-    [Fact] void should_not_notify_observer_of_partial_replay() => _observer.DidNotReceive().Replayed(Arg.Any<EventSequenceNumber>());
+        _lastHandled, Arg.Is<IReadOnlyDictionary<Key, EventSequenceNumber>>(_ => _[_failedPartition] == _lastHandled), Arg.Any<EventType[]>(), Arg.Is<DateTimeOffset>(_ => _ > DateTimeOffset.MinValue), Arg.Any<ulong?>(), Arg.Any<JobId>());
+    [Fact] void should_not_notify_observer_of_partial_replay() => _observer.DidNotReceive().Replayed(Arg.Any<EventSequenceNumber>(), Arg.Any<ulong?>(), Arg.Any<JobId>());
 }

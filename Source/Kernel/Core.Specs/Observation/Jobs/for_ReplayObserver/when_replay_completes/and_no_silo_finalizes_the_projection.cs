@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 
@@ -27,6 +28,6 @@ public class and_no_silo_finalizes_the_projection : given.a_replay_observer_job
     }
 
     [Fact] void should_not_resolve_failed_partitions() => _observer.DidNotReceive().ReplayedSuccessfullySince(
-        Arg.Any<EventSequenceNumber>(), Arg.Any<IReadOnlyDictionary<Key, EventSequenceNumber>>(), Arg.Any<EventType[]>(), Arg.Any<DateTimeOffset>());
-    [Fact] void should_report_an_incomplete_replay() => _observer.Received(1).Replayed(42UL);
+        Arg.Any<EventSequenceNumber>(), Arg.Any<IReadOnlyDictionary<Key, EventSequenceNumber>>(), Arg.Any<EventType[]>(), Arg.Any<DateTimeOffset>(), Arg.Any<ulong?>(), Arg.Any<JobId>());
+    [Fact] void should_report_an_incomplete_replay() => _observer.Received(1).Replayed(42UL, Arg.Any<ulong?>(), Arg.Any<JobId>());
 }

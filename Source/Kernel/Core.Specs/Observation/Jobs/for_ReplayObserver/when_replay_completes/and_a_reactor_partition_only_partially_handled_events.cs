@@ -34,5 +34,7 @@ public class and_a_reactor_partition_only_partially_handled_events : given.a_rep
         42UL,
         Arg.Is<IReadOnlyDictionary<Key, EventSequenceNumber>>(_ => _.Count == 0),
         Arg.Any<EventType[]>(),
-        Arg.Any<DateTimeOffset>());
+        Arg.Any<DateTimeOffset>(),
+        Arg.Any<ulong?>(),
+        Arg.Any<JobId>());
 }

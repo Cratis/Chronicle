@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver.when_replay_completes;
@@ -17,7 +18,7 @@ public class and_the_observer_does_not_take_the_notification_at_first : given.a_
     {
         _stateStorage.State.LastHandledEventSequenceNumber = 42UL;
         _job.NotificationRetryDelay = TimeSpan.Zero;
-        _observer.Replayed(Arg.Any<EventSequenceNumber>()).Returns(_ => ++_calls == 1
+        _observer.Replayed(Arg.Any<EventSequenceNumber>(), Arg.Any<ulong?>(), Arg.Any<JobId>()).Returns(_ => ++_calls == 1
             ? Task.FromException(new TimeoutException())
             : Task.CompletedTask);
     }
@@ -29,5 +30,5 @@ public class and_the_observer_does_not_take_the_notification_at_first : given.a_
         await _job.CompletionNotification;
     }
 
-    [Fact] void should_notify_the_observer_again() => _observer.Received(2).Replayed(42UL);
+    [Fact] void should_notify_the_observer_again() => _observer.Received(2).Replayed(42UL, Arg.Any<ulong?>(), Arg.Any<JobId>());
 }
