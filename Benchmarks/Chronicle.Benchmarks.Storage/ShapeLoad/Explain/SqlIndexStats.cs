@@ -75,15 +75,16 @@ internal sealed class SqlIndexStats(SqlExplainDatabase database, string sequence
                 string.Empty,
                 row => (Name: row.GetString(0), Bytes: row.GetInt64(1)),
                 RunBudget.Current.Token);
+            var sizes = rows.ToDictionary(row => row.Name, row => row.Bytes, StringComparer.Ordinal);
             return new(
-                rows.Where(row => indexes.Contains(row.Name)).ToDictionary(row => row.Name, row => row.Bytes, StringComparer.Ordinal),
+                sizes.Where(row => indexes.Contains(row.Key)).ToDictionary(StringComparer.Ordinal),
                 null,
-                [.. rows.Where(row => relations.Contains(row.Name, StringComparer.Ordinal)).Select(row => new RelationSize(row.Name, null, row.Bytes, null))],
-                "SQLite dbstat page bytes; logical bytes and index usage are unavailable.");
+                [.. relations.Select(name => new RelationSize(name, null, sizes.TryGetValue(name, out var bytes) ? bytes : null, null))],
+                "SQLite dbstat page bytes; logical data bytes and index usage are not exposed.");
         }
         catch (SqliteException error) when (error.Message.Contains("no such table: dbstat", StringComparison.Ordinal))
         {
-            return new(null, null, [], "dbstat unavailable; no SQLite index usage counters.");
+            return new(null, null, [.. relations.Select(name => new RelationSize(name, null, null, null))], "dbstat unavailable; logical data bytes and index usage are not exposed.");
         }
     }
 

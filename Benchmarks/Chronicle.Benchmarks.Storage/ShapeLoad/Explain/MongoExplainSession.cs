@@ -43,6 +43,9 @@ internal sealed class MongoExplainSession(IMongoCollection<BsonDocument> collect
     /// <inheritdoc/>
     public async Task<IndexStats> Usage()
     {
+        // The client belongs to the benchmark container. Flush without taking a write lock.
+        var admin = collection.Database.Client.GetDatabase("admin");
+        await admin.RunCommandAsync<BsonDocument>(new BsonDocument("fsync", 1), cancellationToken: RunBudget.Current.Token);
         var stats = (await Aggregate(new("$collStats", new BsonDocument("storageStats", new BsonDocument())))).Single()["storageStats"].AsBsonDocument;
         var indexes = await Aggregate(new("$indexStats", new BsonDocument()));
         var usage = indexes.ToDictionary(row => row["name"].AsString, Counters, StringComparer.Ordinal);
@@ -50,7 +53,7 @@ internal sealed class MongoExplainSession(IMongoCollection<BsonDocument> collect
             stats["indexSizes"].AsBsonDocument.Elements.ToDictionary(field => field.Name, field => field.Value.ToInt64(), StringComparer.Ordinal),
             usage,
             [new(_name, stats["size"].ToInt64(), stats["storageSize"].ToInt64(), stats["totalSize"].ToInt64())],
-            "Mongo size is logical; storageSize is physical compressed data and can lag writes until checkpoint; totalSize includes indexes. Explain can bypass usage counters; hide/unhide resets the affected index's counter.",
+            "Mongo size is logical; storageSize is physical compressed data measured after fsync; totalSize includes indexes. Explain can bypass usage counters; hide/unhide resets the affected index's counter.",
             stats["totalIndexSize"].ToInt64());
     }
 

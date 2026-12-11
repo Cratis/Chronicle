@@ -22,11 +22,18 @@ public class when_comparing_index_variants
     }
 
     [Fact]
-    void should_report_a_full_scan_regression()
+    void should_report_a_full_scan_regression_for_the_affected_shape_only()
     {
-        var before = new PlanEvidence(["ix_type"], "IXSCAN", ExaminedRows: 5);
-        var after = new PlanEvidence([], "COLLSCAN", ExaminedRows: 50);
-        Assert.Equal("plan regresses to COLLSCAN (examined ×10)", ExplainReport.Verdict(before, after, ["ix_type"], removing: true));
+        var before = new PlanEvidence(["ix_type"], "IXSCAN", ExaminedKeys: 5, ExaminedRows: 5);
+        var after = new PlanEvidence([], "COLLSCAN", ExaminedKeys: 0, ExaminedRows: 50);
+        ShapeComparison[] shapes = [new("filtered-page", "compared", before, after), new("tail", "compared", before, before)];
+        var evidence = new CandidateEvidence("D1", "ix_type", CandidateKind.Drop, true, "compared", null, ["ix_type"], shapes);
+
+        var cell = ExplainReport.Cell(evidence);
+
+        Assert.Contains("filtered-page: plan regresses to COLLSCAN (examined ×10)", cell);
+        Assert.Contains("IXSCAN [ix_type] → COLLSCAN [no named index], keys examined 5 → 0, rows/docs examined 5 → 50", cell);
+        Assert.Contains("tail: no plan change", cell);
     }
 
     [Fact]

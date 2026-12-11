@@ -43,7 +43,7 @@ internal static class ExplainReport
             $"Logical event-content bytes loaded: {Format(result.LogicalPayloadBytes)} (excludes metadata).", result.Stats.Note, string.Empty,
             "| Relation | Logical data bytes | Physical data bytes | Total bytes |", "| --- | ---: | ---: | ---: |"
         };
-        lines.AddRange(result.Stats.Relations.Select(row => $"| {row.Name} | {Format(row.LogicalBytes)} | {Format(row.PhysicalBytes)} | {Format(row.TotalBytes)} |"));
+        lines.AddRange(result.Stats.Relations.Select(row => $"| {row.Name} | {Format(row.LogicalBytes, "not exposed")} | {Format(row.PhysicalBytes)} | {Format(row.TotalBytes)} |"));
         lines.AddRange([string.Empty, "## Index sizes", string.Empty]);
         if (result.Stats.TotalIndexBytes is { } totalIndexBytes) lines.Add($"Total index bytes: {Format(totalIndexBytes)}.");
         if (result.Stats.IndexSizes is { } sizes)
@@ -64,7 +64,7 @@ internal static class ExplainReport
                 var deltas = candidate.IndexNames.Where(usage.ContainsKey).Select(name => $"{name}: {string.Join(", ", usage[name].Select(stat => $"{stat.Key} {Format(stat.Value)}"))}");
                 lines.Add($"Candidate usage Δ (unavailable/reset counters omitted): {string.Join("; ", deltas)}");
             }
-            AddShapes(lines, candidate.Shapes);
+            AddShapes(lines, candidate.Shapes, candidate);
         }
         lines.AddRange([string.Empty, "## Controls"]);
         AddShapes(lines, result.Controls);
@@ -94,29 +94,31 @@ internal static class ExplainReport
         lines.AddRange([string.Empty, $"This is evidence, not a decision. Loaded {plan.Namespaces} namespaces × {plan.EventsPerNamespace} events; examined the first namespace only.",
             "Timing is advisory: a single run on a laptop. SQLite reports planner text and five EXPLAIN wall-time samples, not examined rows.",
             "Synthetic JSON compresses under PostgreSQL TOAST and WiredTiger (snappy/zstd). The 4a PostgreSQL fixture compressed about 8×; do not assume the same ratio for every provider. Physical sizes understate real-world payload cost; compare logical sizes.",
-            "PostgreSQL `pg_table_size` includes TOAST. MongoDB reports physical `storageSize` next to logical `size`; physical size can lag writes until checkpoint.",
+            "PostgreSQL `pg_table_size` includes TOAST. MongoDB reports physical `storageSize` after a checkpoint, next to logical `size`.",
             "A2 measures a PostgreSQL lower-bound proxy, not a tag table. A4 tests a fixture without the backfill, not whether deployed databases lack the backfill. D5 append timings do not measure the savings from dropping an index."]);
         foreach (var result in results.Values)
         {
             var relation = result.Stats.Relations.Count == 0 ? null : result.Stats.Relations[0];
-            lines.Add($"- {StorageProviderNames.NameOf(result.Provider)}: logical payload {Format(result.LogicalPayloadBytes)} bytes; logical table/collection data {Format(relation?.LogicalBytes)} bytes; physical data {Format(relation?.PhysicalBytes)} bytes; state restored: {result.StateRestored}.");
+            var logical = relation?.LogicalBytes is { } logicalBytes ? $"{Format(logicalBytes)} bytes" : "not exposed";
+            var physical = relation?.PhysicalBytes is { } physicalBytes ? $"{Format(physicalBytes)} bytes" : "not available";
+            lines.Add($"- {StorageProviderNames.NameOf(result.Provider)}: logical payload {Format(result.LogicalPayloadBytes)} bytes; logical table/collection data: {logical}; physical data: {physical}; state restored: {result.StateRestored}.");
         }
         return File.WriteAllLinesAsync(Path.Combine(directory, "explain-6562.md"), lines);
     }
 
-    /// <summary>Describes the relevant winning-plan change.</summary>
-    /// <param name="before">The baseline plan.</param>
-    /// <param name="after">The plan with the counterfactual applied.</param>
-    /// <param name="candidateIndexes">Physical names of candidate indexes.</param>
-    /// <param name="removing">Whether the counterfactual makes an index unavailable.</param>
-    /// <returns>The comparison verdict.</returns>
-    internal static string Verdict(PlanEvidence before, PlanEvidence after, string[] candidateIndexes, bool removing)
+    /// <summary>Formats a combined report cell without merging evidence from distinct shapes.</summary>
+    /// <param name="candidate">The provider's candidate evidence.</param>
+    /// <returns>A shape-labelled evidence summary.</returns>
+    internal static string Cell(CandidateEvidence candidate)
     {
-        if (before.Scan == after.Scan && before.Indexes.SequenceEqual(after.Indexes))
-            return !removing && !after.Indexes.Intersect(candidateIndexes, StringComparer.Ordinal).Any() ? "not chosen; no plan change" : "no plan change";
-        if (removing && FullScan(after) && !FullScan(before)) return $"plan regresses to {FullScanName(after)}{Ratio(after, before, "×")}";
-        if (!removing && after.Indexes.Intersect(candidateIndexes, StringComparer.Ordinal).Any()) return $"candidate chosen{Ratio(before, after, "÷")}";
-        return removing ? "plan changed" : "not chosen (plan changed)";
+        if (!candidate.Applicable) return $"n/a ({Escape(candidate.Note ?? "not applicable")})";
+        if (candidate.Status == "append-only")
+        {
+            var ops = candidate.UsageDelta?.GetValueOrDefault("subject_index")?.GetValueOrDefault("ops");
+            return $"no reader; ops Δ {Format(ops)}; {Format(candidate.SizeBytes)} B; append A/B";
+        }
+        if (candidate.Shapes.Count == 0) return candidate.Status;
+        return string.Join("; ", candidate.Shapes.Select(shape => Escape($"{shape.Shape}: {ShapeVerdict(shape, candidate)}{ComparisonDetails(shape)}")));
     }
 
     static string CellForProvider(StorageProvider provider, string candidate, IReadOnlyDictionary<StorageProvider, ExplainResult> results)
@@ -125,30 +127,52 @@ internal static class ExplainReport
         return provider == StorageProvider.SqlServer ? "n/a (CI only)" : "n/a (not measured)";
     }
 
-    static string Cell(CandidateEvidence candidate)
+    static string ShapeVerdict(ShapeComparison shape, CandidateEvidence? candidate) => (shape.Status, candidate) switch
     {
-        if (!candidate.Applicable) return $"n/a ({Escape(candidate.Note ?? "not applicable")})";
-        if (candidate.Status == "append-only")
-        {
-            var ops = candidate.UsageDelta?.GetValueOrDefault("subject_index")?.GetValueOrDefault("ops");
-            return $"no reader; ops Δ {Format(ops)}; {Format(candidate.SizeBytes)} B; append A/B";
-        }
-        var comparisons = candidate.Shapes.Select(shape => shape.Status switch
-        {
-            "compared" => Verdict(shape.Before!, shape.After!, candidate.IndexNames, candidate.Kind == CandidateKind.Drop || candidate.Id == "A4"),
-            "baseline-only" => "baseline only",
-            _ => shape.Status
-        }).Distinct(StringComparer.Ordinal);
-        var summary = string.Join("; ", comparisons);
-        return summary.Length == 0 ? candidate.Status : summary;
+        ("compared", not null) => Verdict(shape.Before!, shape.After!, candidate.IndexNames, candidate.Kind == CandidateKind.Drop || candidate.Id == "A4"),
+        ("baseline-only", _) => "baseline only",
+        _ => shape.Status
+    };
+
+    static string Verdict(PlanEvidence before, PlanEvidence after, string[] candidateIndexes, bool removing)
+    {
+        if (!PlanChanged(before, after))
+            return !removing && !after.Indexes.Intersect(candidateIndexes, StringComparer.Ordinal).Any() ? "not chosen; no plan change" : "no plan change";
+        if (removing && FullScan(after) && !FullScan(before)) return $"plan regresses to {FullScanName(after)}{Ratio(after, before, "×")}";
+        if (!removing && after.Indexes.Intersect(candidateIndexes, StringComparer.Ordinal).Any()) return $"candidate chosen{Ratio(before, after, "÷")}";
+        return removing ? "plan changed" : "not chosen (plan changed)";
     }
 
-    static void AddShapes(List<string> lines, IReadOnlyList<ShapeComparison> shapes)
+    static bool PlanChanged(PlanEvidence before, PlanEvidence after) => before.Scan != after.Scan || !before.Indexes.SequenceEqual(after.Indexes);
+
+    static string ComparisonDetails(ShapeComparison shape)
+    {
+        var details = new List<string>();
+        if (shape is { Before: { } before, After: { } after } && PlanChanged(before, after))
+            details.Add($"{DescribeAccess(before)} → {DescribeAccess(after)}");
+        AddExamined(details, "keys", shape.Before?.ExaminedKeys, shape.After?.ExaminedKeys);
+        AddExamined(details, "rows/docs", shape.Before?.ExaminedRows, shape.After?.ExaminedRows);
+        return details.Count == 0 ? string.Empty : $" ({string.Join(", ", details)})";
+    }
+
+    static void AddExamined(List<string> details, string unit, long? before, long? after)
+    {
+        if (after is not null) details.Add($"{unit} examined {Format(before)} → {Format(after)}");
+        else if (before is not null) details.Add($"{unit} examined {Format(before)}");
+    }
+
+    static string DescribeAccess(PlanEvidence plan) => $"{plan.Scan} [{(plan.Indexes.Length == 0 ? "no named index" : string.Join(", ", plan.Indexes))}]";
+
+    static void AddShapes(List<string> lines, IReadOnlyList<ShapeComparison> shapes, CandidateEvidence? candidate = null)
     {
         if (shapes.Count == 0) return;
-        lines.AddRange([string.Empty, "| Shape | Before | After | Δ examined rows/docs | Note |", "| --- | --- | --- | ---: | --- |"]);
+        lines.AddRange([string.Empty, "| Shape | Before | After | Δ examined rows/docs | Verdict / note |", "| --- | --- | --- | ---: | --- |"]);
         foreach (var shape in shapes)
-            lines.Add($"| {shape.Shape} | {Describe(shape.Before)} | {Describe(shape.After)} | {Format(shape.After?.ExaminedRows - shape.Before?.ExaminedRows)} | {shape.Status}: {Escape(shape.Note ?? string.Empty)} |");
+        {
+            var verdict = ShapeVerdict(shape, candidate);
+            var note = shape.Note is null ? verdict : $"{verdict}: {shape.Note}";
+            lines.Add($"| {shape.Shape} | {Describe(shape.Before)} | {Describe(shape.After)} | {Format(shape.After?.ExaminedRows - shape.Before?.ExaminedRows)} | {Escape(note)} |");
+        }
     }
 
     static string Describe(PlanEvidence? plan) => plan is null
@@ -163,7 +187,7 @@ internal static class ExplainReport
         ? string.Create(CultureInfo.InvariantCulture, $" (examined {symbol}{(double)numerator.ExaminedRows.Value / denominator.ExaminedRows.Value:0.##})")
         : string.Empty;
 
-    static string Format(long? value) => value?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
+    static string Format(long? value, string missing = "—") => value?.ToString("N0", CultureInfo.InvariantCulture) ?? missing;
 
     static string Escape(string text) => text.Replace("|", "\\|", StringComparison.Ordinal).ReplaceLineEndings(" ");
 }
