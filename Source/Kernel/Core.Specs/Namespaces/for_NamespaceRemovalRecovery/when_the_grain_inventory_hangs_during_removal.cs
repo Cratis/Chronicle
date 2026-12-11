@@ -40,6 +40,7 @@ public class when_the_grain_inventory_hangs_during_removal : given.a_removal
             NullLogger<NamespaceRemover>.Instance,
             NamespaceCasingContext.Create(),
             deactivation,
+            Substitute.For<INamespaceCacheRelease>(),
             clock: _clock);
 
         _execute = state => state.Stage is NamespaceRemovalStage.Deactivate or NamespaceRemovalStage.Drop or NamespaceRemovalStage.VerifyDropped or NamespaceRemovalStage.DeleteListing

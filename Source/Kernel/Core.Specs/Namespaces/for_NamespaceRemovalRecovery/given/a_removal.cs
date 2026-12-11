@@ -37,12 +37,13 @@ public class a_removal : Specification
         _recovery = CreateRecovery();
     }
 
-    protected NamespaceRemovalRecovery CreateRecovery() => new(
+    protected NamespaceRemovalRecovery CreateRecovery(Func<NamespaceLifecycle, Task<NamespaceRemovalStageOutcome>>? execute = null) => new(
         _storage,
         async state =>
         {
             _effects.Add(state.Stage);
             _issued.Add(_state);
+            if (execute is not null) return await execute(state);
             await _execute(state);
             return NamespaceRemovalStageOutcome.Completed;
         },

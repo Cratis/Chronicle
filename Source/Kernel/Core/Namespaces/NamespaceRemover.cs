@@ -22,6 +22,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="logger">The <see cref="ILogger{TCategoryName}"/>.</param>
 /// <param name="namespaceCasing">The namespace casing cache.</param>
 /// <param name="grainDeactivation">The service for deactivating the namespace's grains across the cluster.</param>
+/// <param name="cacheRelease">The service for forgetting the namespace's caches across the cluster.</param>
 /// <param name="incarnations">The optional lifecycle routing, used whenever the event store's storage supports it.</param>
 /// <param name="clock">The clock for the lifecycle attempt deadline.</param>
 public class NamespaceRemover(
@@ -31,6 +32,7 @@ public class NamespaceRemover(
     ILogger<NamespaceRemover> logger,
     INamespaceCasing namespaceCasing,
     INamespaceGrainDeactivation grainDeactivation,
+    INamespaceCacheRelease cacheRelease,
     INamespaceIncarnations? incarnations = null,
     TimeProvider? clock = null) : INamespaceRemover, INamespaceRemovalSteps
 {
@@ -81,6 +83,7 @@ public class NamespaceRemover(
         // Grains activated by calls that raced removal may still hold released storage or stale state.
         // Deactivate them so the next call activates against fresh storage and can create the namespace again.
         await grainDeactivation.DeactivateGrainsOf(eventStore, @namespace, waitUntilDeactivated: false);
+        await SweepCaches(eventStore, @namespace, deadline: null);
         logger.RemovedNamespace(eventStore, @namespace);
     }
 
@@ -96,8 +99,9 @@ public class NamespaceRemover(
         {
             NamespaceRemovalStage.SettleReactions => SettleReactions(state.ReactionsSettleThrough),
             NamespaceRemovalStage.Deactivate => Deactivate(eventStore, state.Namespace, state.Deadline),
-            NamespaceRemovalStage.VerifyDropped => VerifyDropped(eventStore, state.Namespace, state.Deadline),
+            NamespaceRemovalStage.VerifyDropped => VerifyDropped(eventStore, state),
             NamespaceRemovalStage.Drop => Completed(storage.GetEventStore(eventStore).DropNamespaceForIncarnation(state)),
+            NamespaceRemovalStage.DeleteListing => Completed(DeleteListing(eventStore, state.Namespace, state.Deadline, state.LastFailure == NamespaceRemovalRecovery.CachesNotForgottenCode)),
             _ => Completed(Execute(eventStore, state.Namespace, state.Stage, state.Deadline))
         };
     }
@@ -302,28 +306,48 @@ public class NamespaceRemover(
             : NamespaceRemovalStageOutcome.Waiting;
     }
 
-    async Task<NamespaceRemovalStageOutcome> VerifyDropped(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    async Task<NamespaceRemovalStageOutcome> VerifyDropped(EventStoreName eventStore, NamespaceLifecycle state)
     {
         // A grain activated by a call that raced removal, or a late flush, may have recreated the namespace's data.
         // Either sends removal back to deactivating the namespace's grains and dropping it again.
+        var @namespace = state.Namespace;
         if (await storage.GetEventStore(eventStore).NamespaceDataRemains(@namespace)) return NamespaceRemovalStageOutcome.RequiresDeactivation;
-        return await Deactivate(eventStore, @namespace, deadline) == NamespaceRemovalStageOutcome.Completed
+        var budget = GrainReleaseBudget(state.Deadline);
+        if (budget < _minimumGrainRelease)
+        {
+            // Too little time for another inventory is not evidence that grains returned after the previous drain.
+            return state.LastFailure == NamespaceRemovalRecovery.CachesNotForgottenCode
+                ? NamespaceRemovalStageOutcome.Waiting
+                : NamespaceRemovalStageOutcome.RequiresDeactivation;
+        }
+        if (!await grainDeactivation.TryDrain(eventStore, @namespace, budget)) return NamespaceRemovalStageOutcome.RequiresDeactivation;
+
+        budget = GrainReleaseBudget(state.Deadline);
+        return budget >= _minimumGrainRelease && await cacheRelease.TryForgetEverywhere(eventStore, @namespace, budget)
             ? NamespaceRemovalStageOutcome.Completed
-            : NamespaceRemovalStageOutcome.RequiresDeactivation;
+            : NamespaceRemovalStageOutcome.Waiting;
     }
 
-    async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline, bool cacheReleaseTimedOut = false)
     {
+        if (cacheReleaseTimedOut) logger.NamespaceCacheReleaseDeadline(eventStore, @namespace);
         await storage.GetEventStore(eventStore).Namespaces.Delete(@namespace);
         await ReleaseListing(eventStore, @namespace, deadline);
     }
 
-    Task ReleaseListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    async Task ReleaseListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
     {
         namespaceCasing.Forget(eventStore, @namespace);
 
         // Grains activated by calls that raced removal may still hold released storage or stale state.
-        return ReleaseGrains(eventStore, @namespace, deadline);
+        await ReleaseGrains(eventStore, @namespace, deadline);
+        await SweepCaches(eventStore, @namespace, deadline);
+    }
+
+    async Task SweepCaches(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
+    {
+        var budget = GrainReleaseBudget(deadline);
+        if (budget >= _minimumGrainRelease) await cacheRelease.TryForgetEverywhere(eventStore, @namespace, budget);
     }
 
     async Task ReleaseGrains(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)

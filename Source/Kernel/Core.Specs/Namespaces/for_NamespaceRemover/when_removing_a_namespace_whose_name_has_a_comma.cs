@@ -67,7 +67,7 @@ public class when_removing_a_namespace_whose_name_has_a_comma : Specification
         _grainFactory.GetGrain<IObserver>(new ObserverKey(_observerId, _eventStore, _namespace, EventSequenceId.Log)).Returns(_observer);
     }
 
-    async Task Because() => await new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, NamespaceCasingContext.Create(), Substitute.For<INamespaceGrainDeactivation>())
+    async Task Because() => await new NamespaceRemover(_grainFactory, _storage, _reminderTable, NullLogger<NamespaceRemover>.Instance, NamespaceCasingContext.Create(), Substitute.For<INamespaceGrainDeactivation>(), Substitute.For<INamespaceCacheRelease>())
         .Remove(_eventStore, _namespace);
 
     [Fact] async Task should_remove_the_observer_while_the_namespace_is_still_listed() => await _observer.Received(1).Remove();

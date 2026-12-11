@@ -15,6 +15,9 @@ internal static partial class NamespaceRemoverLogging
     [LoggerMessage(LogLevel.Information, "Removed namespace '{Namespace}' from event store '{EventStore}'")]
     internal static partial void RemovedNamespace(this ILogger<NamespaceRemover> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace);
 
+    [LoggerMessage(LogLevel.Warning, "The cache acknowledgement deadline passed for namespace '{Namespace}' in event store '{EventStore}'; continuing removal with a best-effort sweep")]
+    internal static partial void NamespaceCacheReleaseDeadline(this ILogger<NamespaceRemover> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace);
+
     [LoggerMessage(LogLevel.Debug, "Skipping observer address '{ObserverKey}' that is on another event sequence")]
     internal static partial void SkippingMismatchingObserverAddress(this ILogger<NamespaceRemover> logger, ObserverKey observerKey);
 
