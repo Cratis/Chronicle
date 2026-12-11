@@ -92,7 +92,7 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
         var suffixed = Suffixed(readModel);
         var own = provision ? await Own.GetFor(suffixed) : await Own.GetWithoutProvisioning(suffixed);
         var origin = provision ? await Origin.GetFor(readModel) : await Origin.GetWithoutProvisioning(readModel);
-        var forkPoint = readsAtForkPoint ? await ForkPointOfBranchOfMain() : null;
+        var forkPoint = readsAtForkPoint ? await ForkPointOfBranchOfMain(readModel) : null;
         return new OverlaySink(own, origin, new OverlayTombstones(Namespace.BranchTombstones, scope.Suffix, readModel.ContainerName), forkPoint);
     }
 
@@ -101,10 +101,11 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
     /// be compared with it; through a rehearsal they could carry either numbering, so a branch of a rehearsal relies on
     /// the versions kept for it alone.
     /// </summary>
-    /// <returns>The fork point, or null for a rehearsal, a branch of a rehearsal or a branch that is no longer open.</returns>
-    async Task<Concepts.Events.EventSequenceNumber?> ForkPointOfBranchOfMain()
+    /// <param name="readModel">The <see cref="ReadModelDefinition"/> being read.</param>
+    /// <returns>The fork point, or null for a rehearsal, a branch of a rehearsal, a read model not built from the event log or a branch that is no longer open.</returns>
+    async Task<Concepts.Events.EventSequenceNumber?> ForkPointOfBranchOfMain(ReadModelDefinition readModel)
     {
-        if (!scope.IsBranch || scope.Rehearsal is not null)
+        if (!scope.IsBranch || scope.Rehearsal is not null || !await EventLogReadModels.IsBuiltFromEventLog(eventStore(), readModel))
         {
             return null;
         }

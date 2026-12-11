@@ -17,7 +17,8 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// <param name="eventStore">Provides the <see cref="IEventStoreStorage"/> of the event store, resolved when a sink writes.</param>
 /// <param name="snapshots">The <see cref="ISnapshotBranches"/> telling which branches forked before an event.</param>
 /// <remarks>
-/// Graph sinks are not branched, so they are returned as they are.
+/// Graph sinks are not branched, and a read model not built from the event log only is read by branches as it is (see
+/// <see cref="EventLogReadModels"/>), so those sinks are returned as they are.
 /// </remarks>
 public class SnapshotSinks(ISinks inner, EventStoreNamespaceName origin, Func<IEventStoreStorage> eventStore, ISnapshotBranches snapshots) : ISinks
 {
@@ -31,10 +32,10 @@ public class SnapshotSinks(ISinks inner, EventStoreNamespaceName origin, Func<IE
     public ISinkProvenanceStorage GetProvenance(ReadModelDefinition readModel) => inner.GetProvenance(readModel);
 
     /// <inheritdoc/>
-    public async Task<ISink> GetFor(ReadModelDefinition readModel) => Snapshot(await inner.GetFor(readModel), readModel);
+    public async Task<ISink> GetFor(ReadModelDefinition readModel) => await Snapshot(await inner.GetFor(readModel), readModel);
 
     /// <inheritdoc/>
-    public async Task<ISink> GetWithoutProvisioning(ReadModelDefinition readModel) => Snapshot(await inner.GetWithoutProvisioning(readModel), readModel);
+    public async Task<ISink> GetWithoutProvisioning(ReadModelDefinition readModel) => await Snapshot(await inner.GetWithoutProvisioning(readModel), readModel);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -45,6 +46,11 @@ public class SnapshotSinks(ISinks inner, EventStoreNamespaceName origin, Func<IE
     /// <inheritdoc/>
     public Task<IGraphSink> GetGraphFor(ReadModelDefinition readModel) => inner.GetGraphFor(readModel);
 
-    SnapshotSink Snapshot(ISink sink, ReadModelDefinition readModel) =>
-        new(sink, eventStore().EventStore, origin, snapshots, scope => new BranchSinks(scope, eventStore).OverlayFor(readModel));
+    async Task<ISink> Snapshot(ISink sink, ReadModelDefinition readModel)
+    {
+        var storage = eventStore();
+        return await EventLogReadModels.IsBuiltFromEventLog(storage, readModel)
+            ? new SnapshotSink(sink, storage.EventStore, origin, snapshots, scope => new BranchSinks(scope, eventStore).OverlayFor(readModel))
+            : sink;
+    }
 }

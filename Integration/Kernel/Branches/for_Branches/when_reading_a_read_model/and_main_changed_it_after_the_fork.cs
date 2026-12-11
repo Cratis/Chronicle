@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Branches;
-using Cratis.Chronicle.Kernel.Integration.Branches.for_Branches.when_making_a_round_trip;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Registrations;
 using context = Cratis.Chronicle.Kernel.Integration.Branches.for_Branches.when_reading_a_read_model.and_main_changed_it_after_the_fork.context;
@@ -26,7 +25,7 @@ public class and_main_changed_it_after_the_fork(context context) : Given<context
         public Product? InMainAfterBranchChanged;
 
         public override bool AutoDiscoverArtifacts => false;
-        public override IEnumerable<Type> EventTypes => [typeof(PriceChanged)];
+        public override IEnumerable<Type> EventTypes => [typeof(ProductPriced)];
         public override IEnumerable<Type> Projections => [typeof(ProductProjection)];
 
         async Task Establish()
@@ -36,7 +35,7 @@ public class and_main_changed_it_after_the_fork(context context) : Given<context
             (await EventStore.WaitForRegistration(TimeSpan.FromSeconds(30))).IsSuccess.ShouldBeTrue();
             var projection = EventStore.Projections.GetHandlerFor<ProductProjection>();
             await projection.WaitTillActive();
-            var placed = await EventStore.EventLog.Append(ProductId, new PriceChanged(10));
+            var placed = await EventStore.EventLog.Append(ProductId, new ProductPriced(10));
             await projection.WaitTillReachesEventSequenceNumber(placed.SequenceNumber);
         }
 
@@ -46,12 +45,12 @@ public class and_main_changed_it_after_the_fork(context context) : Given<context
             var simulation = await branch.GetEventStore();
             var projection = EventStore.Projections.GetHandlerFor<ProductProjection>();
 
-            var changed = await EventStore.EventLog.Append(ProductId, new PriceChanged(99));
+            var changed = await EventStore.EventLog.Append(ProductId, new ProductPriced(99));
             await projection.WaitTillReachesEventSequenceNumber(changed.SequenceNumber);
             InMainAfterMainChanged = await EventStore.ReadModels.GetInstanceById<Product>(ProductId);
             InBranchAfterMainChanged = await simulation.ReadModels.GetInstanceById<Product>(ProductId);
 
-            var inBranch = await simulation.EventLog.Append(ProductId, new PriceChanged(20));
+            var inBranch = await simulation.EventLog.Append(ProductId, new ProductPriced(20));
             await simulation.Projections.GetHandlerFor<ProductProjection>().WaitTillReachesEventSequenceNumber(inBranch.SequenceNumber);
             InBranchAfterBranchChanged = await simulation.ReadModels.GetInstanceById<Product>(ProductId);
             InMainAfterBranchChanged = await EventStore.ReadModels.GetInstanceById<Product>(ProductId);
