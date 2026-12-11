@@ -34,6 +34,8 @@
   href: tenancy/toc.yml
 - name: Manage namespaces
   href: namespaces/toc.yml
+- name: Rehearsals and branches
+  href: rehearsals/toc.yml
 - name: Define constraints
   href: constraints/toc.yml
 - name: Closing Streams

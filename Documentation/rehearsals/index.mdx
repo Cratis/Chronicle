@@ -1,0 +1,64 @@
+---
+title: "Cratis Chronicle rehearsals and branches: try things out next to production"
+description: Register Cratis Chronicle rehearsals and start leased branches of a namespace, so work can be tried out next to production data without changing it.
+---
+
+A rehearsal is a stage inside the production deployment with its own data. It sees production, and nothing it does changes production. A branch is a copy of production, or of a rehearsal, that application code starts at runtime for a simulation or a long-running process, and that lives only as long as its lease is renewed.
+
+Both belong to a namespace. Each namespace keeps a catalog of its rehearsals and branches, including the ones that have ended.
+
+## Rehearsals
+
+The application declares its rehearsals and registers them when it starts. A rehearsal name starts with a letter and holds at most 32 letters, digits and `-`. `Production` and `Main` are reserved, and names are compared ignoring case. A rehearsal is always forked from production; a rehearsal of a rehearsal cannot be declared.
+
+Merging a rehearsal into production is off unless the application opts in when registering it:
+
+<ChronicleClientTabs snippet="rehearsals/register-rehearsal" />
+
+Registering the same rehearsal again changes nothing, unless the merge setting differs. Rehearsals have no lease and are never discarded or purged by Chronicle.
+
+## Branches
+
+A branch has a name that says what kind of work it holds, such as `Simulation`, and an identifier your application chooses so it can get the same branch back later. It starts from production or from a registered rehearsal, never from another branch, and remembers the sequence number of the event log's tail at that moment as its fork point.
+
+Starting a branch requires a lease: how long it lives without being renewed, and how long it stays after that before it is removed. Chronicle has no default and no upper limit, because only your application knows how long its work takes. An abandoned branch therefore cannot live forever by accident.
+
+<ChronicleClientTabs snippet="rehearsals/start-branch" />
+
+### Lease
+
+| Status | When | What you can do |
+| --- | --- | --- |
+| Active | From start or the last renewal | Read, write, renew, discard |
+| Expiring | The last fifth of the lease | Read, write, renew, discard; this is the warning |
+| Expired | The lease ran out | Read, renew or discard; writing is refused |
+| Purged | The grace period after expiry ran out | Nothing; the branch has ended |
+| Discarded | Discarded on purpose | Nothing; the branch has ended |
+
+Renewing an expiring or expired branch gives it a full lease again from that moment. Chronicle checks leases every minute while a namespace has a leased branch, so a branch nobody looks at still warns, expires and is purged on time.
+
+Every transition is recorded as an event in the namespace's system sequence: `BranchStarted`, `BranchRenewed`, `BranchExpiring`, `BranchExpired`, `BranchDiscarded` and `BranchPurged`, and `RehearsalRegistered` for rehearsals. When a branch passed several statuses without anybody looking, each one is recorded in order.
+
+## Where the data lives
+
+Production keeps every database, collection and table name it has; nothing about existing data changes.
+
+- A rehearsal has its own event store database, named like the namespace's with `~` and the lowercased rehearsal name: `shop+es+tenant-a~staging`. New namespace names cannot hold `~`.
+- The read models of rehearsals and branches live next to production's in the namespace's read model database, as `{collection}~{suffix}`.
+- A rehearsal's suffix is its lowercased name. A branch's suffix is ten characters of lowercase base32 derived from its identifier, so it is short and safe whatever identifier the application chose.
+- On MongoDB, a name longer than the database (63 bytes) or namespace (255 bytes) limits is refused. On SQL providers, a name that does not fit keeps the whole suffix and clips the base name, with a hash between them.
+
+## Reading and writing read models
+
+A projection or reducer working in a rehearsal or branch starts from the origin's instance when the rehearsal or branch has none of its own. The origin is production, or the rehearsal a branch was started from.
+
+- Reading looks in the rehearsal or branch first, then in its origin.
+- The first change to an instance copies the whole instance from the origin, then applies the change. Writes never reach the origin.
+- Removing an instance records a tombstone, so the origin's instance is no longer seen. Creating it again removes the tombstone.
+- Joins and removing a child from every instance copy each origin instance they change. Lookups by child value ignore origin instances the rehearsal or branch has changed or removed.
+
+## Event context
+
+Events carry the rehearsal and the branch they belong to. Both are empty for production:
+
+<ChronicleClientTabs snippet="rehearsals/event-context" />
