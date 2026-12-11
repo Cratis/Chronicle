@@ -150,6 +150,26 @@ The watchdog of every observer asks whether its client connection is still regis
 
 What the harness does not cover: it is a single silo with in-memory storage, so it has no cross-silo grain calls, no serialization of grain-call payloads and no MongoDB or SQL reads, which is where most of an idle kernel's per-call cost is. A grain call here is local and returns as soon as it is scheduled.
 
+## Production shape
+
+`--shape` measures generation and registration of a synthetic production profile. It starts an in-process silo with in-memory storage and connects one shape client per namespace through the kernel contract services. Each client ensures the event store and namespace, registers event types and sources, registers read models, then submits constraints, projections, reactors and reducers. Requests within a wave can run concurrently; each client waits for a wave before sending the next one. Shape subscribers answer reactor and reducer deliveries. Nothing is appended.
+
+```sh
+dotnet build Benchmarks/Chronicle.Benchmarks.Kernel/Chronicle.Benchmarks.Kernel.csproj -c Release
+dotnet Benchmarks/Chronicle.Benchmarks.Kernel/bin/Release/net11.0/Chronicle.Benchmarks.Kernel.dll --shape tenth --settle 300
+dotnet Benchmarks/Chronicle.Benchmarks.Kernel/bin/Release/net11.0/Chronicle.Benchmarks.Kernel.dll --shape full --generate-only
+```
+
+- `shape`: profile name and hash, catalog digest, event seed and expected observer count. `--seed <ulong>` changes the reported seed only.
+- `generation`: time and process-wide allocated bytes for the profile, catalog, contracts and sessions, with the sampled peak managed heap for that phase.
+- `messages`: total registration requests, their protobuf wire bytes, and a SHA-256 digest of the namespace digests in profile order. Measuring the wire bytes is timed separately from generation.
+- `startup` and `registration`: time to start the silo (and whether it ran the kernel startup task), then time to connect the clients, send the registration requests and open the streams. Opening a stream does not mean the observer has subscribed yet.
+- `subscribed`: counts by kind and namespace, then the total and time to count and settle. `--settle` defaults to 180 seconds. The counts cover only observers named in the catalog: 1,246 for `tenth` and 12,376 for `full`, across 14 namespaces each.
+- `live heap`: managed heap after full collections before and after registration, its growth and the number of resident observer grain activations (including any outside the catalog). `kernel sampled peak heap` covers registration and settling; `process peak working set` is printed when the OS reports it.
+- `faulted streams`: the count and, on failure, the first error. A kernel run succeeds only when all catalog observers are subscribed and no stream has faulted.
+
+`--generate-only` never starts a silo. Running `full` against a kernel is a manual run for an idle machine because it opens thousands of streams and takes substantially more time and memory than `tenth`.
+
 ## Comparing a change with a baseline
 
 1. Build the project on the baseline (for example `origin/main`) and copy `bin/Release/net11.0/` somewhere outside the repository.

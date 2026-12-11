@@ -34,5 +34,10 @@ if (args.Contains("--idle-calls"))
     return await IdleCalls.Run(args);
 }
 
+if (args.Contains("--shape"))
+{
+    return await ShapeFootprint.Run(args);
+}
+
 var summaries = (await BenchmarkSwitcher.FromAssembly(typeof(AppendGenerationProtectionBenchmark).Assembly).RunAsync(args)).ToArray();
 return summaries.Length > 0 && summaries.All(summary => !summary.HasCriticalValidationErrors && summary.Reports.All(report => report.Success)) ? 0 : 1;
