@@ -40,6 +40,22 @@ ordered definitions, and `ShapeDigest.Of` hashes a stream in enumeration order. 
 SplitMix64, and Zipf sampling use fixed byte order and integer arithmetic. Generation does not
 consult a clock or use hash-set enumeration order or floating-point calculations.
 
+## Contract messages and sessions
+
+`ShapeContracts.Create(catalog, eventStore, sinkTypeId)` builds registration messages with the
+caller's sink type (for example, `InMemory`). `SessionFor(namespace, connectionId, registrant)`
+uses the caller's connection and registrant and groups requests into four ordered waves:
+
+1. Ensure the event store and the namespace required by the harness.
+2. Register event types and explicit event sources.
+3. Register read models.
+4. Register constraints, projections, reactors, and reducers.
+
+Each wave must finish before the next starts; requests in the same wave may run concurrently.
+Nothing is sent by this library. Sessions share definitions and store-level requests, which callers
+must not mutate. `Measure()` counts messages and protobuf wire bytes and computes a SHA-256 digest
+of the bytes framed by request type and length.
+
 ## Delivery slices
 
 1. Profiles, catalog with event type registrations, lazy event data, and specs (this slice).

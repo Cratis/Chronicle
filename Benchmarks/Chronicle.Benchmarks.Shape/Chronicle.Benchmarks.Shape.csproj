@@ -8,6 +8,7 @@
     <DisableProxyGenerator>true</DisableProxyGenerator>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="protobuf-net" />
     <ProjectReference Include="../../Source/Kernel/Contracts/Contracts.csproj" />
     <EmbeddedResource Include="Profiles/*.json" LogicalName="Cratis.Chronicle.Benchmarks.Shape.Profiles.%(Filename)%(Extension)" />
   </ItemGroup>

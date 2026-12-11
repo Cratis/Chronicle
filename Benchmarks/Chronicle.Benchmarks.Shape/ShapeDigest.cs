@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using ProtoBuf.Meta;
 
 namespace Cratis.Chronicle.Benchmarks.Shape;
 
@@ -82,6 +83,31 @@ public static class ShapeDigest
         }
 
         return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    /// <summary>
+    /// Counts and hashes registration requests in enumeration order, framing each protobuf payload by type and length.
+    /// </summary>
+    /// <param name="messages">The registration requests to measure.</param>
+    /// <returns>The message count, wire byte count, and lowercase hexadecimal digest.</returns>
+    internal static ShapeMessageMeasure Measure(IEnumerable<object> messages)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var stream = new MemoryStream();
+        var count = 0;
+        var bytes = 0L;
+        foreach (var message in messages)
+        {
+            RuntimeTypeModel.Default.Serialize(stream, message);
+            var length = (int)stream.Length;
+            Add(hash, string.Create(CultureInfo.InvariantCulture, $"{message.GetType().FullName}|{length}\n"));
+            hash.AppendData(stream.GetBuffer().AsSpan(0, length));
+            bytes += length;
+            count++;
+            stream.SetLength(0);
+        }
+
+        return new(count, bytes, Convert.ToHexStringLower(hash.GetHashAndReset()));
     }
 
     static string Join(IEnumerable<string> values) => string.Join(',', values);
