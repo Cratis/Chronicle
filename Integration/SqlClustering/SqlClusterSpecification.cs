@@ -8,7 +8,7 @@ namespace Cratis.Chronicle.Integration.SqlClustering;
 
 public abstract class SqlClusterSpecification(bool postgres, ClusterChange change, string? initialImage = null, bool verifyReconnect = false) : Specification
 {
-    readonly SqlCluster _cluster = new(postgres, initialImage);
+    readonly SqlCluster _cluster = new(postgres, initialImage, stablePorts: change is ClusterChange.Restart or ClusterChange.RollingUpgrade);
     readonly ClusterLoad _load = new(TransitionsFor(change));
     int _verifiedRestarts;
 
