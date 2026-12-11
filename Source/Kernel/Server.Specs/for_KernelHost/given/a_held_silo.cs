@@ -41,19 +41,27 @@ public class a_held_silo : Specification
     protected ISingleWriterLeaseStorage _leaseStorage;
     protected volatile bool _leaseFree;
     protected readonly TaskCompletionSource _leaseContended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    ListenOptions _mainListener;
+    ListenOptions _healthListener;
 
     void Establish()
     {
-        _mainPort = FreePort();
-        _healthPort = FreePort();
         _startup = new();
         _hold = new();
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(options =>
         {
-            options.Listen(IPAddress.Loopback, _mainPort, listen => listen.Protocols = HttpProtocols.Http2);
-            options.Listen(IPAddress.Loopback, _healthPort, listen => listen.Protocols = HttpProtocols.Http1);
+            options.Listen(IPAddress.Loopback, 0, listen =>
+            {
+                listen.Protocols = HttpProtocols.Http2;
+                _mainListener = listen;
+            });
+            options.Listen(IPAddress.Loopback, 0, listen =>
+            {
+                listen.Protocols = HttpProtocols.Http1;
+                _healthListener = listen;
+            });
         });
         if (DiscoverConventions)
         {
@@ -75,7 +83,6 @@ public class a_held_silo : Specification
         // (TTL/10) stays short enough for a quick takeover.
         var chronicleOptions = new ChronicleOptions
         {
-            Health = new Health { Port = _healthPort, Exclusive = true },
             Storage = new Configuration.Storage { Type = StorageType.InMemory },
             Clustering = new Clustering { SingleWriterLease = new SingleWriterLease { Standby = Standby, Ttl = TimeSpan.FromSeconds(15) } },
             Authentication = new Configuration.Authentication { Enabled = AuthenticationEnabled, EnforceStoreEntitlements = EnforceStoreEntitlements, Authority = "https://identity.example" }
@@ -99,7 +106,9 @@ public class a_held_silo : Specification
         _app = builder.Build();
         _app.Use(async (context, next) =>
         {
-            if (HealthOnlyPortPolicy.ShouldReject(new ChronicleOptions { Health = new Health { Port = _healthPort, Exclusive = true } }, context.Connection.LocalPort, context.Request.Path))
+            // Only the request policy needs the ports, which are assigned by Kestrel after the startup options are created.
+            var listenerOptions = new ChronicleOptions { Port = _mainPort, Health = new Health { Port = _healthPort, Exclusive = true } };
+            if (HealthOnlyPortPolicy.ShouldReject(listenerOptions, context.Connection.LocalPort, context.Request.Path))
             {
                 context.Response.StatusCode = 404;
                 return;
@@ -110,7 +119,6 @@ public class a_held_silo : Specification
         _app.UseMiddleware<KernelStartupGate>();
         _app.MapKernelHealthChecks("/health");
         _app.MapGet("/workbench", () => "workbench");
-        _client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_healthPort}"), Timeout = TimeSpan.FromSeconds(10) };
     }
 
     protected async Task StartHeld()
@@ -119,6 +127,15 @@ public class a_held_silo : Specification
         _start = _app.StartAsync(_startup.Token);
         _hold.Diagnostics.ObserveStartup(_start);
         await _hold.Diagnostics.WaitForActive(_start, _hold, _startup.Token);
+        CaptureBoundListeners();
+    }
+
+    protected void CaptureBoundListeners()
+    {
+        // Both the Active hold and the standby lease attempt happen after Kestrel binds.
+        _mainPort = _mainListener.IPEndPoint!.Port;
+        _healthPort = _healthListener.IPEndPoint!.Port;
+        _client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_healthPort}"), Timeout = TimeSpan.FromSeconds(10) };
     }
 
     async Task Destroy()
@@ -138,13 +155,14 @@ public class a_held_silo : Specification
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await _app.StopAsync(timeout.Token);
             await _app.DisposeAsync();
-            _client.Dispose();
+            _client?.Dispose();
             _startup.Dispose();
         }
     }
 
     void ConfigureSilo(ISiloBuilder silo, IStorage storage)
     {
+        // Keep probing for Orleans ports: localhost clustering advertises a silo port and gateway port 0 disables the gateway.
         silo
             .UseLocalhostClustering(FreePort(), FreePort(), serviceId: Guid.NewGuid().ToString(), clusterId: Guid.NewGuid().ToString())
             .Services.AddKeyedSingleton<IGrainStorage>(WellKnownGrainStorageProviders.DataProtectionKeys, (_, _) => new DataProtectionKeysStorageProvider(storage));

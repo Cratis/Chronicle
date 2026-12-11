@@ -31,6 +31,7 @@ public class when_standby_is_enabled_and_another_kernel_holds_the_lease : given.
     {
         _start = _app.StartAsync(_startup.Token);
         await _leaseContended.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        CaptureBoundListeners();
         using var ready = await _client.GetAsync("/health/ready");
         _standbyReady = ready.StatusCode;
         _standbyBody = await ready.Content.ReadAsStringAsync();
