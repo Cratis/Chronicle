@@ -1,0 +1,73 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.Branches;
+
+namespace Cratis.Chronicle.Branches;
+
+/// <summary>
+/// Defines the branch catalog of a namespace: registers rehearsals, starts branches and moves them through their lease.
+/// </summary>
+/// <remarks>
+/// The grain is keyed by <see cref="BranchCatalogKey"/>. It serializes every change to the catalog of its namespace,
+/// so two callers starting the same branch cannot both succeed, and records every lifecycle transition as a system
+/// event before the catalog entry is saved.
+/// </remarks>
+public interface IBranchCatalog : IGrainWithStringKey
+{
+    /// <summary>
+    /// Register a rehearsal declared by the application, or change its merge setting.
+    /// </summary>
+    /// <param name="rehearsal">The <see cref="RehearsalName"/>.</param>
+    /// <param name="allowMerge">Whether the rehearsal may be merged into main.</param>
+    /// <returns>The catalog entry of the rehearsal.</returns>
+    Task<BranchDescriptor> RegisterRehearsal(RehearsalName rehearsal, bool allowMerge);
+
+    /// <summary>
+    /// Start a branch.
+    /// </summary>
+    /// <param name="name">The <see cref="BranchName"/>.</param>
+    /// <param name="id">The <see cref="BranchId"/> supplied by the application.</param>
+    /// <param name="origin">The <see cref="BranchOrigin"/>: main or a registered rehearsal.</param>
+    /// <param name="tags">The tags to give the branch.</param>
+    /// <param name="lease">The required <see cref="BranchLease"/>.</param>
+    /// <returns>The catalog entry of the branch.</returns>
+    Task<BranchDescriptor> Start(BranchName name, BranchId id, BranchOrigin origin, IEnumerable<string> tags, BranchLease lease);
+
+    /// <summary>
+    /// Get a rehearsal or branch, with its status brought up to date.
+    /// </summary>
+    /// <param name="name">The <see cref="BranchName"/>.</param>
+    /// <param name="id">The <see cref="BranchId"/>.</param>
+    /// <returns>The catalog entry, or <see langword="null"/> if there is none.</returns>
+    Task<BranchDescriptor?> Get(BranchName name, BranchId id);
+
+    /// <summary>
+    /// Get the open rehearsals and branches with a name, with their status brought up to date.
+    /// </summary>
+    /// <param name="name">The <see cref="BranchName"/>.</param>
+    /// <returns>The open catalog entries with the name.</returns>
+    Task<IEnumerable<BranchDescriptor>> GetOpen(BranchName name);
+
+    /// <summary>
+    /// Renew the lease of a branch.
+    /// </summary>
+    /// <param name="name">The <see cref="BranchName"/>.</param>
+    /// <param name="id">The <see cref="BranchId"/>.</param>
+    /// <returns>The catalog entry after the renewal.</returns>
+    Task<BranchDescriptor> Renew(BranchName name, BranchId id);
+
+    /// <summary>
+    /// Discard a branch.
+    /// </summary>
+    /// <param name="name">The <see cref="BranchName"/>.</param>
+    /// <param name="id">The <see cref="BranchId"/>.</param>
+    /// <returns>The catalog entry after the branch was discarded.</returns>
+    Task<BranchDescriptor> Discard(BranchName name, BranchId id);
+
+    /// <summary>
+    /// Bring every open branch up to date with its lease.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    Task Sweep();
+}

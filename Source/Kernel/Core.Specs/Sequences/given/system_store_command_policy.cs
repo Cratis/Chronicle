@@ -10,6 +10,10 @@ public static class system_store_command_policy
 
     public static IReadOnlySet<string> Guarded { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
+        "Cratis.Chronicle.Branches.DiscardBranch",
+        "Cratis.Chronicle.Branches.RegisterRehearsal",
+        "Cratis.Chronicle.Branches.RenewBranch",
+        "Cratis.Chronicle.Branches.StartBranch",
         "Cratis.Chronicle.Captures.DeleteCapture",
         "Cratis.Chronicle.Captures.SaveCapture",
         "Cratis.Chronicle.Captures.StartCapture",

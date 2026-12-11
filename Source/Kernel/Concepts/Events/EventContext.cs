@@ -84,6 +84,18 @@ public record EventContext(
     public EventTypeGeneration? AppendedGeneration { get; init; }
 
     /// <summary>
+    /// Gets the rehearsal the event belongs to, or <see langword="null"/> for production.
+    /// </summary>
+    [Id(20)]
+    public Branches.RehearsalName? Rehearsal { get; init; }
+
+    /// <summary>
+    /// Gets the branch the event belongs to, or <see langword="null"/> when it is not in a branch.
+    /// </summary>
+    [Id(21)]
+    public Branches.BranchReference? Branch { get; init; }
+
+    /// <summary>
     /// Gets the structured named tags associated with the event.
     /// </summary>
     /// <exception cref="InvalidNamedTag">The supplied collection contains a null named tag.</exception>

@@ -1,0 +1,239 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts.Branches;
+using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Branches;
+using Microsoft.Extensions.Logging;
+
+namespace Cratis.Chronicle.Branches;
+
+/// <summary>
+/// Represents an implementation of <see cref="IBranchCatalog"/>.
+/// </summary>
+/// <param name="storage">The <see cref="IStorage"/> holding the catalog.</param>
+/// <param name="logger">The <see cref="ILogger"/> for logging.</param>
+/// <param name="clock">Optional <see cref="TimeProvider"/>; defaults to <see cref="TimeProvider.System"/>.</param>
+/// <remarks>
+/// <para>
+/// Every lifecycle transition is appended to the namespace's system event sequence before the catalog entry is saved:
+/// a failed append leaves the catalog as it was, and a retry records the transition again.
+/// </para>
+/// <para>
+/// While there is a branch with a lease, a reminder sweeps the catalog every minute, so a branch nobody looks at still
+/// warns, expires and is purged on time.
+/// </para>
+/// </remarks>
+public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, TimeProvider? clock = null) : Grain, IBranchCatalog, IRemindable
+{
+    /// <summary>
+    /// The name of the reminder that sweeps the catalog.
+    /// </summary>
+    internal const string SweepReminderName = "chronicle-branches:sweep";
+
+    static readonly TimeSpan _sweepPeriod = TimeSpan.FromMinutes(1);
+    readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    BranchCatalogKey _key = default!;
+    IBranchCatalogStorage _catalog = default!;
+
+    /// <inheritdoc/>
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        _key = BranchCatalogKey.Parse(this.GetPrimaryKeyString());
+        _catalog = storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Branches;
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public async Task<BranchDescriptor> RegisterRehearsal(RehearsalName rehearsal, bool allowMerge)
+    {
+        RehearsalName.EnsureValid(rehearsal);
+        var id = BranchId.ForRehearsal(rehearsal);
+        var existing = (await _catalog.GetOpen(rehearsal)).FirstOrDefault(entry => entry.IsRehearsal);
+        if (existing is not null && existing.AllowMerge == allowMerge)
+        {
+            return existing;
+        }
+
+        var now = _clock.GetUtcNow();
+        var registered = existing is null
+            ? BranchDescriptor.ForRehearsal(rehearsal, allowMerge, now)
+            : existing with { AllowMerge = allowMerge, LastChanged = now };
+
+        await Append(registered.Name, id, new RehearsalRegistered(rehearsal, allowMerge));
+        await _catalog.Save(registered);
+        logger.RehearsalRegistered(rehearsal, allowMerge);
+        return registered;
+    }
+
+    /// <inheritdoc/>
+    public async Task<BranchDescriptor> Start(BranchName name, BranchId id, BranchOrigin origin, IEnumerable<string> tags, BranchLease lease)
+    {
+        BranchName.EnsureValid(name);
+        BranchId.EnsureValid(id);
+        if (await _catalog.Get(name, id) is not null)
+        {
+            throw new BranchAlreadyExists(name, id);
+        }
+
+        if (!origin.IsMain)
+        {
+            BranchRules.EnsureCanStartFrom(origin, await _catalog.GetOpen(origin.Value));
+        }
+
+        var forkPoint = await ForkPointOf();
+        var branch = BranchDescriptor.ForBranch(name, id, origin, forkPoint, tags, lease, _clock.GetUtcNow());
+
+        await Append(name, id, new BranchStarted(
+            branch.Name,
+            branch.Id,
+            branch.Origin,
+            branch.ForkPoint,
+            branch.Tags,
+            branch.Lease!.Duration,
+            branch.Lease.GracePeriod,
+            branch.LeaseExpires!.Value));
+        await _catalog.Save(branch);
+        await EnsureSweeping();
+        logger.BranchStarted(name, id, origin, forkPoint);
+        return branch;
+    }
+
+    /// <inheritdoc/>
+    public async Task<BranchDescriptor?> Get(BranchName name, BranchId id)
+    {
+        var branch = await _catalog.Get(name, id);
+        return branch is null ? null : await Record(BranchLifecycle.Advance(branch, _clock.GetUtcNow()));
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<BranchDescriptor>> GetOpen(BranchName name)
+    {
+        var now = _clock.GetUtcNow();
+        var open = new List<BranchDescriptor>();
+        foreach (var branch in await _catalog.GetOpen(name))
+        {
+            var current = await Record(BranchLifecycle.Advance(branch, now));
+            if (current.Status.IsOpen())
+            {
+                open.Add(current);
+            }
+        }
+
+        return open;
+    }
+
+    /// <inheritdoc/>
+    public async Task<BranchDescriptor> Renew(BranchName name, BranchId id)
+    {
+        var current = await Current(name, id);
+        var renewed = await Record(BranchLifecycle.Renew(current, _clock.GetUtcNow()));
+        logger.BranchRenewed(name, id, renewed.LeaseExpires);
+        return renewed;
+    }
+
+    /// <inheritdoc/>
+    public async Task<BranchDescriptor> Discard(BranchName name, BranchId id)
+    {
+        var current = await Current(name, id);
+        var discarded = await Record(BranchLifecycle.Discard(current, _clock.GetUtcNow()));
+        logger.BranchDiscarded(name, id);
+        return discarded;
+    }
+
+    /// <inheritdoc/>
+    public async Task Sweep()
+    {
+        var now = _clock.GetUtcNow();
+        var leased = 0;
+        foreach (var branch in await _catalog.GetOpen())
+        {
+            if (branch.IsRehearsal)
+            {
+                continue;
+            }
+
+            var current = await Record(BranchLifecycle.Advance(branch, now));
+            if (current.Status.IsOpen())
+            {
+                leased++;
+            }
+        }
+
+        if (leased == 0 && await this.GetReminder(SweepReminderName) is { } reminder)
+        {
+            await this.UnregisterReminder(reminder);
+        }
+    }
+
+    /// <inheritdoc/>
+    public Task ReceiveReminder(string reminderName, TickStatus status) =>
+        reminderName == SweepReminderName ? Sweep() : Task.CompletedTask;
+
+    static object EventFor(BranchDescriptor branch, BranchStatus entered) => entered switch
+    {
+        BranchStatus.Active => new BranchRenewed(branch.Name, branch.Id, branch.LeaseExpires!.Value),
+        BranchStatus.Expiring => new BranchExpiring(branch.Name, branch.Id, branch.LeaseExpires!.Value),
+        BranchStatus.Expired => new BranchExpired(branch.Name, branch.Id, branch.GraceEnds!.Value),
+        BranchStatus.Discarded => new BranchDiscarded(branch.Name, branch.Id),
+        BranchStatus.Purged => new BranchPurged(branch.Name, branch.Id),
+        _ => throw new ArgumentOutOfRangeException(nameof(entered), entered, "There is no lifecycle event for entering the status.")
+    };
+
+    /// <summary>
+    /// Get a branch with every transition it reached on its own recorded, so a refused renewal or discard still
+    /// leaves the record of what happened, and each event describes the lease as it was when the status was entered.
+    /// </summary>
+    /// <param name="name">The <see cref="BranchName"/>.</param>
+    /// <param name="id">The <see cref="BranchId"/>.</param>
+    /// <returns>The up to date <see cref="BranchDescriptor"/>.</returns>
+    /// <exception cref="BranchNotFound">There is no branch with the name and identifier.</exception>
+    async Task<BranchDescriptor> Current(BranchName name, BranchId id)
+    {
+        var branch = await _catalog.Get(name, id) ?? throw new BranchNotFound(name, id);
+        return await Record(BranchLifecycle.Advance(branch, _clock.GetUtcNow()));
+    }
+
+    async Task<BranchDescriptor> Record(BranchTransition transition)
+    {
+        if (!transition.HasChanges)
+        {
+            return transition.Branch;
+        }
+
+        foreach (var entered in transition.Entered)
+        {
+            await Append(transition.Branch.Name, transition.Branch.Id, EventFor(transition.Branch, entered));
+        }
+
+        await _catalog.Save(transition.Branch);
+        logger.BranchStatusChanged(transition.Branch.Name, transition.Branch.Id, transition.Branch.Status);
+        return transition.Branch;
+    }
+
+    async Task Append(BranchName name, BranchId id, object @event)
+    {
+        var result = await GrainFactory.GetSystemEventSequence(_key.EventStore, _key.Namespace).Append($"{name}/{id}", @event);
+        if (!result.IsSuccess)
+        {
+            throw new BranchLifecycleEventCouldNotBeAppended(name, id, @event.GetType());
+        }
+    }
+
+    async Task<Concepts.Events.EventSequenceNumber> ForkPointOf() =>
+        await storage
+            .GetEventStore(_key.EventStore)
+            .GetNamespace(_key.Namespace)
+            .GetEventSequence(EventSequenceId.Log)
+            .GetTailSequenceNumber();
+
+    async Task EnsureSweeping()
+    {
+        if (await this.GetReminder(SweepReminderName) is null)
+        {
+            await this.RegisterOrUpdateReminder(SweepReminderName, _sweepPeriod, _sweepPeriod);
+        }
+    }
+}

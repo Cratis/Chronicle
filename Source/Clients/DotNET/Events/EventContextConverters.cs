@@ -37,7 +37,9 @@ internal static class EventContextConverters
         NamedTags = context.NamedTags.Select(_ => new Contracts.Events.NamedTag { Name = _.Name.Value, Value = _.Value }).ToList(),
         EventSource = context.EventSource?.Value ?? string.Empty,
         AppendedGeneration = context.AppendedGeneration is { } generation ? generation.Value : 0,
-        CompensationFor = context.CompensationFor is { } compensationFor ? compensationFor.Value : null
+        CompensationFor = context.CompensationFor is { } compensationFor ? compensationFor.Value : null,
+        Rehearsal = context.Rehearsal?.Value ?? string.Empty,
+        Branch = context.Branch is { } branch ? new Contracts.Events.BranchReference { Name = branch.Name.Value, Id = branch.Id.Value } : null
     };
 
     /// <summary>
@@ -66,7 +68,9 @@ internal static class EventContextConverters
         NamedTags = (context.NamedTags ?? []).Select(tag => new NamedTag(tag.Name, tag.Value)).ToArray(),
         EventSource = ResolveEventSource(context.EventSource),
         AppendedGeneration = context.AppendedGeneration == 0 ? null : new EventTypeGeneration(context.AppendedGeneration),
-        CompensationFor = context.CompensationFor is { } compensationFor ? new EventSequenceNumber(compensationFor) : null
+        CompensationFor = context.CompensationFor is { } compensationFor ? new EventSequenceNumber(compensationFor) : null,
+        Rehearsal = string.IsNullOrEmpty(context.Rehearsal) ? null : new Branches.RehearsalName(context.Rehearsal),
+        Branch = context.Branch is { } branch && !string.IsNullOrEmpty(branch.Name) ? new Branches.BranchReference(branch.Name, branch.Id) : null
     };
 
     /// <summary>
@@ -112,7 +116,9 @@ internal static class EventContextConverters
         NamedTags = (context.NamedTags ?? []).Select(tag => tag.ToClient()).ToArray(),
         EventSource = ResolveEventSource(context.EventSource),
         CompensationFor = context.CompensationFor is { } compensationFor ? new EventSequenceNumber(compensationFor) : null,
-        ErasedProperties = erasedProperties
+        ErasedProperties = erasedProperties,
+        Rehearsal = string.IsNullOrEmpty(context.Rehearsal) ? null : new Branches.RehearsalName(context.Rehearsal),
+        Branch = string.IsNullOrEmpty(context.BranchName) ? null : new Branches.BranchReference(context.BranchName, context.BranchId)
     };
 
     /// <summary>

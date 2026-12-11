@@ -41,7 +41,9 @@ internal static class EventContextConverters
         NamedTags = context.NamedTags.Select(tag => new Contracts.Events.NamedTag { Name = tag.Name.Value, Value = tag.Value }).ToList(),
         Hash = context.Hash,
         ObservationState = context.ObservationState.ToContract(),
-        CompensationFor = context.CompensationFor is { } compensationFor ? compensationFor.Value : null
+        CompensationFor = context.CompensationFor is { } compensationFor ? compensationFor.Value : null,
+        Rehearsal = context.Rehearsal?.Value ?? string.Empty,
+        Branch = context.Branch is { } branch ? new Contracts.Events.BranchReference { Name = branch.Name.Value, Id = branch.Id.Value } : null
     };
 
     static Contracts.Auditing.Causation ToContract(this Concepts.Auditing.Causation causation) => new()

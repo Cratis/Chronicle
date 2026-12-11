@@ -158,6 +158,16 @@ public interface IEventStore
     IPatterns Patterns => throw new PatternsNotSupported(GetType());
 
     /// <summary>
+    /// Gets the <see cref="Branches.IBranches"/>: the rehearsals and branches of the namespace.
+    /// </summary>
+    /// <remarks>
+    /// Optional for the same reason as <see cref="Patterns"/>: the real event store implements it, and anything that does
+    /// not says so by throwing.
+    /// </remarks>
+    /// <exception cref="Branches.BranchesNotSupported">Thrown when the implementation does not support rehearsals and branches.</exception>
+    Branches.IBranches Branches => throw new Branches.BranchesNotSupported(GetType());
+
+    /// <summary>
     /// Gets the <see cref="IPIIManager"/> for managing PII encryption keys (GDPR right-to-erasure) for the event store.
     /// </summary>
     IPIIManager PII { get; }

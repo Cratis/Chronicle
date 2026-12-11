@@ -2,6 +2,10 @@ syntax = "proto3";
 package Cratis.Chronicle.Contracts.Captures;
 import "protobuf-net/bcl.proto"; // schema for protobuf-net's handling of core .NET types
 
+message BranchReference {
+   string Name = 1;
+   string Id = 2;
+}
 message CaptureDetailsResponse {
    string Id = 1;
    string Name = 2;
@@ -93,6 +97,8 @@ message EventContext {
    string EventSource = 18;
    uint32 AppendedGeneration = 19;
    uint64 CompensationFor = 20;
+   string Rehearsal = 21;
+   BranchReference Branch = 22;
 }
 enum EventObservationState {
    None = 0;

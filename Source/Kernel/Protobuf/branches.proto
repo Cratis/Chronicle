@@ -1,0 +1,118 @@
+syntax = "proto3";
+package Cratis.Chronicle.Contracts.Branches;
+import "protobuf-net/bcl.proto"; // schema for protobuf-net's handling of core .NET types
+
+message BranchInformationResponse {
+   string Name = 1;
+   string Id = 2;
+   BranchKind Kind = 3;
+   string Origin = 4;
+   uint64 ForkPoint = 5;
+   repeated string Tags = 6;
+   .bcl.TimeSpan LeaseDuration = 7;
+   .bcl.TimeSpan GracePeriod = 8;
+   BranchStatus Status = 9;
+   string Suffix = 10;
+   SerializableDateTimeOffset Started = 11;
+   SerializableDateTimeOffset LeaseExpires = 12;
+   SerializableDateTimeOffset LastChanged = 13;
+   bool AllowMerge = 14;
+}
+enum BranchKind {
+   Rehearsal = 0;
+   Branch = 1;
+}
+enum BranchStatus {
+   Active = 0;
+   Expiring = 1;
+   Expired = 2;
+   Merged = 3;
+   Discarded = 4;
+   Purged = 5;
+}
+message CommandResult {
+   .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   bool IsAuthorized = 2;
+   repeated ValidationResult ValidationResults = 3;
+   repeated string ExceptionMessages = 4;
+   string ExceptionStackTrace = 5;
+   string AuthorizationFailureReason = 6;
+}
+message DiscardBranchRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string Name = 3;
+   string Id = 4;
+}
+message GetBranchRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string Name = 3;
+   string Id = 4;
+}
+message GetOpenBranchesRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string Name = 3;
+}
+message QueryResult_BranchInformationResponse {
+   .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   bool IsAuthorized = 2;
+   repeated ValidationResult ValidationResults = 3;
+   repeated string ExceptionMessages = 4;
+   string ExceptionStackTrace = 5;
+   BranchInformationResponse Data = 6;
+}
+message QueryResult_IEnumerable_BranchInformationResponse {
+   .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   bool IsAuthorized = 2;
+   repeated ValidationResult ValidationResults = 3;
+   repeated string ExceptionMessages = 4;
+   string ExceptionStackTrace = 5;
+   repeated BranchInformationResponse Data = 6;
+}
+message RegisterRehearsalRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string Rehearsal = 3;
+   bool AllowMerge = 4;
+}
+message RenewBranchRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string Name = 3;
+   string Id = 4;
+}
+// Represents a DateTimeOffset value as an ISO 8601 string (e.g., "2024-01-15T12:30:00.0000000+02:00").
+message SerializableDateTimeOffset {
+   string Value = 1;
+}
+message StartBranchRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string Name = 3;
+   string Id = 4;
+   string Origin = 5;
+   repeated string Tags = 6;
+   .bcl.TimeSpan LeaseDuration = 7;
+   .bcl.TimeSpan GracePeriod = 8;
+}
+message ValidationResult {
+   ValidationResultSeverity Severity = 1; // default value could not be applied: Error
+   string Message = 2;
+   repeated string Members = 3;
+}
+enum ValidationResultSeverity {
+   Unknown = 0;
+   Information = 1;
+   Warning = 2;
+   Error = 3;
+}
+service Branches {
+   rpc DiscardBranch (DiscardBranchRequest) returns (CommandResult);
+   rpc GetBranch (GetBranchRequest) returns (QueryResult_BranchInformationResponse);
+   rpc GetOpenBranches (GetOpenBranchesRequest) returns (QueryResult_IEnumerable_BranchInformationResponse);
+   rpc RegisterRehearsal (RegisterRehearsalRequest) returns (CommandResult);
+   rpc RenewBranch (RenewBranchRequest) returns (CommandResult);
+   rpc StartBranch (StartBranchRequest) returns (CommandResult);
+}

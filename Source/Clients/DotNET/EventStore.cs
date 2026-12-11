@@ -445,6 +445,7 @@ public partial class EventStore : IEventStore
         ((EventSeeding)Seeding).UseGlobalSetOwner(options?.Value.ProgramIdentifier ?? "[N/A]");
 
         Patterns = new Patterns.Patterns(this);
+        Branches = new Branches.Branches(this);
 
         PII = new Compliance.GDPR.PIIManager(eventStoreName, @namespace, connection);
         Identities = new IdentityManager(eventStoreName, @namespace, connection);
@@ -526,6 +527,9 @@ public partial class EventStore : IEventStore
 
     /// <inheritdoc/>
     public IPatterns Patterns { get; }
+
+    /// <inheritdoc/>
+    public Branches.IBranches Branches { get; }
 
     /// <inheritdoc/>
     public Compliance.GDPR.IPIIManager PII { get; }

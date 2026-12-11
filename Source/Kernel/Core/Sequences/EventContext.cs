@@ -60,4 +60,19 @@ public record EventContext(
     /// Gets the sequence number of the event this event compensates for. Null when the event is not a compensation.
     /// </summary>
     public ulong? CompensationFor { get; init; }
+
+    /// <summary>
+    /// Gets the rehearsal the event belongs to. Empty for production.
+    /// </summary>
+    public string Rehearsal { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Gets the name of the branch the event belongs to. Empty when it is not in a branch.
+    /// </summary>
+    public string BranchName { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Gets the identifier of the branch the event belongs to. Empty when it is not in a branch.
+    /// </summary>
+    public string BranchId { get; init; } = string.Empty;
 }

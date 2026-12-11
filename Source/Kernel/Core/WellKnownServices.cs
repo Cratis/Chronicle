@@ -155,6 +155,11 @@ public static class WellKnownServices
     public const string Imports = "Imports";
 
     /// <summary>
+    /// The name of the Branches service, holding the rehearsals and branches of a namespace.
+    /// </summary>
+    public const string Branches = "Branches";
+
+    /// <summary>
     /// The administrative federation service: peer bindings, producer grants and link state.
     /// </summary>
     public const string Federation = "Federation";
