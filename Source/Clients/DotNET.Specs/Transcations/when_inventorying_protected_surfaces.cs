@@ -127,6 +127,7 @@ public class when_inventorying_protected_surfaces : Specification
             "IEventStore.get_ReadModelReactors`0/0",
             "IEventStore.get_Seeding`0/0",
             "IEventStore.get_Patterns`0/0",
+            "IEventStore.get_Branches`0/0",
             "IEventStore.get_PII`0/0",
             "IEventStore.get_Identities`0/0",
             "IEventStore.get_Registration`0/0",
