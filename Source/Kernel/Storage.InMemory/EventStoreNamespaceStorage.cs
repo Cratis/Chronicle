@@ -73,6 +73,9 @@ public sealed class EventStoreNamespaceStorage(
     public Chronicle.Storage.Branches.IBranchCatalogStorage Branches { get; } = new Branches.BranchCatalogStorage();
 
     /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchTombstoneStorage BranchTombstones { get; } = new Branches.BranchTombstoneStorage();
+
+    /// <inheritdoc/>
     public IChangesetStorage Changesets { get; } = new ChangesetStorage();
 
     /// <inheritdoc/>

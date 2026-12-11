@@ -187,6 +187,11 @@ public static class WellKnownCollectionNames
     public const string Branches = "branches";
 
     /// <summary>
+    /// The collection that holds the tombstones of read model instances rehearsals and branches removed.
+    /// </summary>
+    public const string BranchTombstones = "branch-tombstones";
+
+    /// <summary>
     /// The collection that holds reactor definitions.
     /// </summary>
     public const string ReactorDefinitions = "reactors";

@@ -156,6 +156,11 @@ public static class WellKnownTableNames
     public const string Branches = "Branches";
 
     /// <summary>
+    /// The table that holds the tombstones of read model instances rehearsals and branches removed.
+    /// </summary>
+    public const string BranchTombstones = "BranchTombstones";
+
+    /// <summary>
     /// The table that holds observer definitions.
     /// </summary>
     public const string ObserverDefinitions = "ObserverDefinitions";

@@ -99,6 +99,9 @@ public class EventStoreNamespaceStorage(
     public Chronicle.Storage.Branches.IBranchCatalogStorage Branches { get; } = new Branches.BranchCatalogStorage(eventStore, @namespace, database);
 
     /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchTombstoneStorage BranchTombstones { get; } = new Branches.BranchTombstoneStorage(eventStore, @namespace, database);
+
+    /// <inheritdoc/>
     public IInFlightEventsStorage InFlightEvents { get; } = new InFlightEvents.InFlightEventsStorage(eventStore, @namespace, database);
 
     /// <inheritdoc/>

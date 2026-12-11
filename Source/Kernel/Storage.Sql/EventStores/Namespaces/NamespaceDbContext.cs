@@ -57,6 +57,11 @@ public class NamespaceDbContext(DbContextOptions<NamespaceDbContext> options) : 
     public DbSet<Branches.BranchCatalogEntry> Branches { get; set; } = null!;
 
     /// <summary>
+    /// Gets or sets the branch tombstones DbSet.
+    /// </summary>
+    public DbSet<Branches.BranchTombstoneEntry> BranchTombstones { get; set; } = null!;
+
+    /// <summary>
     /// Gets or sets the replay contexts DbSet.
     /// </summary>
     public DbSet<ReplayContexts.ReplayContextEntry> ReplayContexts { get; set; } = null!;
@@ -214,6 +219,11 @@ public class NamespaceDbContext(DbContextOptions<NamespaceDbContext> options) : 
                 entity.ToTable(WellKnownTableNames.Branches);
                 entity.HasKey(e => new { e.NameKey, e.BranchId });
                 entity.HasIndex(e => new { e.NameKey, e.Status });
+            })
+            .Entity<Branches.BranchTombstoneEntry>(entity =>
+            {
+                entity.ToTable(WellKnownTableNames.BranchTombstones);
+                entity.HasKey(e => new { e.Suffix, e.Container, e.KeyHash });
             })
             .Entity<EventSequenceMutationHeadEntry>(entity =>
             {

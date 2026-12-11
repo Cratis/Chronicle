@@ -50,6 +50,12 @@ public interface IEventStoreNamespaceStorage
     Branches.IBranchCatalogStorage Branches => throw new Branches.BranchCatalogStorageNotSupported();
 
     /// <summary>
+    /// Gets the tombstones of the read model instances rehearsals and branches removed while their origin still has them.
+    /// </summary>
+    /// <exception cref="Branches.BranchCatalogStorageNotSupported">The custom provider has not implemented rehearsals and branches.</exception>
+    Branches.IBranchTombstoneStorage BranchTombstones => throw new Branches.BranchCatalogStorageNotSupported();
+
+    /// <summary>
     /// Gets the <see cref="IEventSequenceStorage"/> for the event store namespace.
     /// </summary>
     IChangesetStorage Changesets { get; }
