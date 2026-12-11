@@ -429,9 +429,9 @@ public class ReplayObserver(
         return true;
     }
 
-    Task NotifyObserverOfRefusal(IObserver observer, ReplayObserverRequest request) => NotifyObserverWithRetry(() => observer.ReleaseRefusedReplay(request));
+    Task NotifyObserverOfRefusal(IObserver observer, ReplayObserverRequest request) => NotifyObserverWithRetry(() => observer.ReleaseRefusedReplay(request, JobId));
 
-    Task NotifyObserverOfUnpreparedReplay(IObserver observer) => NotifyObserverWithRetry(() => observer.ReplayStepsCouldNotBePrepared(Request));
+    Task NotifyObserverOfUnpreparedReplay(IObserver observer) => NotifyObserverWithRetry(() => observer.ReplayStepsCouldNotBePrepared(Request, JobId));
 
     Task NotifyObserverOfCompletion(IObserver observer, bool canResolve, IReadOnlyDictionary<Key, EventSequenceNumber> coveredPartitions, EventType[] eventTypes, EventSequenceNumber lastHandledEventSequenceNumber) =>
         NotifyObserverWithRetry(() => canResolve
@@ -469,7 +469,10 @@ public class ReplayObserver(
         var jobs = await jobsManager.GetAllJobs();
         jobs = jobs.Where(job => job.Request is IObserverJobRequest observerJobRequest && observerJobRequest.ObserverKey == observerDetails.Key).ToImmutableList();
 
-        var deleteAllOtherJobsForObserver = jobs.Where(job => job.Id != State.Id).Select(job => jobsManager.Delete(job.Id));
+        // A newer replay job means this one was replaced and the observer tracks the newer job. Leave it running.
+        var deleteAllOtherJobsForObserver = jobs
+            .Where(job => job.Id != State.Id && !(job.Request is ReplayObserverRequest && job.Created > State.Created))
+            .Select(job => jobsManager.Delete(job.Id));
         await Task.WhenAll(deleteAllOtherJobsForObserver);
     }
 

@@ -14,6 +14,10 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
+    const string ReplayCompletionReport = "a replay completion";
+    const string ReplayRefusalReport = "a replay refusal";
+    const string ReplayPreparationFailureReport = "a replay preparation failure";
+
     /// <summary>
     /// Activation-local pending partition replays. Partition replay requests and their release callbacks are non-interleaving grain calls.
     /// </summary>
@@ -93,16 +97,7 @@ public partial class Observer
     public async Task ReplayedSuccessfullySince(EventSequenceNumber lastHandledEventSequenceNumber, IReadOnlyDictionary<Key, EventSequenceNumber> replayedPartitions, EventType[] replayedEventTypes, DateTimeOffset replayStartedAt, ulong? ownershipEpoch, JobId jobId)
     {
         if (IgnoresStaleRelease(ClaimHolderKind.ObserverReplay, null, ownershipEpoch)) return;
-
-        if (jobId != JobId.NotSet)
-        {
-            var trackedJob = (await GetStates()).OfType<Replay>().First().LastStartedJobId;
-            if (trackedJob != JobId.NotSet && jobId != trackedJob)
-            {
-                IgnoredReplayCompletion(logger, jobId, trackedJob);
-                return;
-            }
-        }
+        if (await IsFromAReplacedReplayJob(jobId, ReplayCompletionReport)) return;
 
         await CompleteReplay(lastHandledEventSequenceNumber, replayedPartitions, replayedEventTypes, replayStartedAt);
     }
@@ -128,9 +123,10 @@ public partial class Observer
     /// <inheritdoc/>
     public Task PartitionReplayed(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, EventSequenceNumber lastScannedEventSequenceNumber, EventType[] replayedEventTypes, ulong? ownershipEpoch, JobId jobId)
     {
-        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch) ||
-            (jobId != JobId.NotSet && _partitionReplayJobs.TryGetValue(partition, out var trackedJob) && jobId != trackedJob))
+        if (IgnoresStaleRelease(ClaimHolderKind.PartitionReplay, partition, ownershipEpoch)) return Task.CompletedTask;
+        if (jobId != JobId.NotSet && _partitionReplayJobs.TryGetValue(partition, out var trackedJob) && jobId != trackedJob)
         {
+            IgnoredPartitionReplayCompletion(logger, partition, jobId, trackedJob);
             return Task.CompletedTask;
         }
 
@@ -141,8 +137,22 @@ public partial class Observer
     [LoggerMessage(LogLevel.Warning, "Could not flush handled-event counts while completing replay; counts remain pending")]
     static partial void FailedFlushingHandledCountsOnReplay(ILogger logger, Exception exception);
 
-    [LoggerMessage(LogLevel.Information, "Observer ignored a replay completion from job {ReportingJob}; the replay is run by job {TrackedJob}")]
-    static partial void IgnoredReplayCompletion(ILogger logger, JobId reportingJob, JobId trackedJob);
+    [LoggerMessage(LogLevel.Information, "Observer ignored {Report} from replay job {ReportingJob}; the replay is run by job {TrackedJob}")]
+    static partial void IgnoredReportFromReplacedReplayJob(ILogger logger, string report, JobId reportingJob, JobId trackedJob);
+
+    [LoggerMessage(LogLevel.Information, "Observer ignored a partition replay completion for {Partition} from job {ReportingJob}; the partition replay is run by job {TrackedJob}")]
+    static partial void IgnoredPartitionReplayCompletion(ILogger logger, Key partition, JobId reportingJob, JobId trackedJob);
+
+    async Task<bool> IsFromAReplacedReplayJob(JobId jobId, string report)
+    {
+        if (jobId == JobId.NotSet) return false;
+
+        var trackedJob = (await GetStates()).OfType<Replay>().First().LastStartedJobId;
+        if (trackedJob == JobId.NotSet || jobId == trackedJob) return false;
+
+        IgnoredReportFromReplacedReplayJob(logger, report, jobId, trackedJob);
+        return true;
+    }
 
     /// <summary>
     /// Guards a full replay request, refusing before progress is reset, replay is entered or a job is started.

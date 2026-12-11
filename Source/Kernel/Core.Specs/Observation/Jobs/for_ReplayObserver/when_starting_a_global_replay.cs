@@ -26,6 +26,6 @@ public class when_starting_a_global_replay : given.a_recovered_global_replay
     [Fact] void should_record_the_scope_refusal() => _stateStorage.State.StatusChanges[^1].ExceptionMessages.ShouldContain(GlobalProjectionReplay.RefusalReason);
     [Fact] void should_not_start_steps() => _jobStepStorage.ReceivedCalls().ShouldBeEmpty();
     [Fact] void should_not_contact_silos() => _replayServiceClient.ReceivedCalls().ShouldBeEmpty();
-    [Fact] async Task should_release_the_observer_without_claiming_progress() => await _observer.Received(1).ReleaseRefusedReplay();
+    [Fact] async Task should_release_the_observer_without_claiming_progress() => await _observer.Received(1).ReleaseRefusedReplay(Arg.Any<ulong?>(), Arg.Any<JobId>());
     [Fact] void should_not_claim_a_successful_replay() => _observer.ReceivedCalls().Select(call => call.GetMethodInfo().Name).ShouldContainOnly(nameof(IObserver.ReleaseRefusedReplay));
 }
