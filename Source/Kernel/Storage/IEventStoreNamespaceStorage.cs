@@ -44,6 +44,12 @@ public interface IEventStoreNamespaceStorage
     Imports.IImportStorage Imports => throw new Imports.ImportStorageNotSupported();
 
     /// <summary>
+    /// Gets the branch catalog: the rehearsals and branches of the namespace.
+    /// </summary>
+    /// <exception cref="Branches.BranchCatalogStorageNotSupported">The custom provider has not implemented the branch catalog.</exception>
+    Branches.IBranchCatalogStorage Branches => throw new Branches.BranchCatalogStorageNotSupported();
+
+    /// <summary>
     /// Gets the <see cref="IEventSequenceStorage"/> for the event store namespace.
     /// </summary>
     IChangesetStorage Changesets { get; }

@@ -182,6 +182,11 @@ public static class WellKnownCollectionNames
     public const string BehaviorPatterns = "behavior-patterns";
 
     /// <summary>
+    /// The collection that holds the branch catalog: the rehearsals and branches of a namespace.
+    /// </summary>
+    public const string Branches = "branches";
+
+    /// <summary>
     /// The collection that holds reactor definitions.
     /// </summary>
     public const string ReactorDefinitions = "reactors";

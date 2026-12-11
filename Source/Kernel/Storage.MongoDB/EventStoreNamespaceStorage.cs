@@ -115,6 +115,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
         ObserverHandledCounts = new ObserverHandledCountsStorage(eventStoreNamespaceDatabase);
         Recommendations = new RecommendationStorage(eventStoreNamespaceDatabase);
         Patterns = new BehaviorPatternStorage(eventStoreNamespaceDatabase);
+        Branches = new Branches.BranchCatalogStorage(eventStoreNamespaceDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Branches));
         ObserverKeyIndexes = new ObserverKeyIndexes(eventStoreNamespaceDatabase);
         Sinks = sinks;
         ReplayContexts = new ReplayContexts(new ReplayContextsStorage(eventStoreNamespaceDatabase));
@@ -137,6 +138,9 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
 
     /// <inheritdoc/>
     public Chronicle.Storage.Imports.IImportStorage Imports { get; }
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchCatalogStorage Branches { get; }
 
     /// <inheritdoc/>
     public Chronicle.Storage.Occurrences.IOccurrencesStorage Occurrences => _occurrences;

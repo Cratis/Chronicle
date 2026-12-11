@@ -70,6 +70,9 @@ public sealed class EventStoreNamespaceStorage(
     public Chronicle.Storage.Imports.IImportStorage Imports { get; } = new Imports.ImportStorage();
 
     /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchCatalogStorage Branches { get; } = new Branches.BranchCatalogStorage();
+
+    /// <inheritdoc/>
     public IChangesetStorage Changesets { get; } = new ChangesetStorage();
 
     /// <inheritdoc/>

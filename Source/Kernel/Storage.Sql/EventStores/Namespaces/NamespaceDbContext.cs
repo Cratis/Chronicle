@@ -52,6 +52,11 @@ public class NamespaceDbContext(DbContextOptions<NamespaceDbContext> options) : 
     public DbSet<Patterns.BehaviorPattern> BehaviorPatterns { get; set; } = null!;
 
     /// <summary>
+    /// Gets or sets the branch catalog DbSet.
+    /// </summary>
+    public DbSet<Branches.BranchCatalogEntry> Branches { get; set; } = null!;
+
+    /// <summary>
     /// Gets or sets the replay contexts DbSet.
     /// </summary>
     public DbSet<ReplayContexts.ReplayContextEntry> ReplayContexts { get; set; } = null!;
@@ -203,6 +208,12 @@ public class NamespaceDbContext(DbContextOptions<NamespaceDbContext> options) : 
             {
                 entity.ToTable(WellKnownTableNames.BehaviorPatterns);
                 entity.HasKey(e => new { e.GroupingKey, e.FacetSetHash });
+            })
+            .Entity<Branches.BranchCatalogEntry>(entity =>
+            {
+                entity.ToTable(WellKnownTableNames.Branches);
+                entity.HasKey(e => new { e.NameKey, e.BranchId });
+                entity.HasIndex(e => new { e.NameKey, e.Status });
             })
             .Entity<EventSequenceMutationHeadEntry>(entity =>
             {
