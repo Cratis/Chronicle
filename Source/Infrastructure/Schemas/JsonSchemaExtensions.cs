@@ -114,18 +114,11 @@ public static class JsonSchemaExtensions
     {
         foreach (var segment in propertyPath.Segments)
         {
-            var properties = schema!.GetFlattenedProperties();
+            var properties = schema.GetFlattenedProperties();
             var schemaProperty = properties.SingleOrDefault(_ => _.Name.Equals(segment.Value, StringComparison.OrdinalIgnoreCase));
             if (schemaProperty is not null)
             {
-                if (schemaProperty.IsArray)
-                {
-                    schema = schemaProperty.Item!.Reference ?? schemaProperty.Item;
-                }
-                else
-                {
-                    schema = schemaProperty.ActualTypeSchema;
-                }
+                schema = schemaProperty.GetSchemaToDescendInto();
             }
         }
 
@@ -143,7 +136,7 @@ public static class JsonSchemaExtensions
         var segments = propertyPath.Segments.ToArray();
         for (var segmentIndex = 0; segmentIndex < segments.Length; segmentIndex++)
         {
-            var properties = schema!.GetFlattenedProperties();
+            var properties = schema.GetFlattenedProperties();
             var segment = segments[segmentIndex];
 
             var schemaProperty = properties.SingleOrDefault(_ => _.Name.Equals(segment.Value, StringComparison.OrdinalIgnoreCase));
@@ -154,14 +147,7 @@ public static class JsonSchemaExtensions
                     return schemaProperty;
                 }
 
-                if (schemaProperty.IsArray)
-                {
-                    schema = schemaProperty.Item!.Reference ?? schemaProperty.Item;
-                }
-                else
-                {
-                    schema = schemaProperty.ActualTypeSchema;
-                }
+                schema = schemaProperty.GetSchemaToDescendInto();
             }
         }
 
@@ -308,5 +294,24 @@ public static class JsonSchemaExtensions
 
         var asLong = Convert.ToInt64(value, CultureInfo.InvariantCulture);
         return schemaProperty.Enumeration.Any(member => member is not null && Convert.ToInt64(member, CultureInfo.InvariantCulture) == asLong);
+    }
+
+    static JsonSchema GetSchemaToDescendInto(this JsonSchemaProperty schemaProperty)
+    {
+        if (schemaProperty.IsArray)
+        {
+            return schemaProperty.Item!.Reference ?? schemaProperty.Item;
+        }
+
+        var actual = schemaProperty.ActualTypeSchema;
+
+        // A property that references an array (#/definitions/... or #/properties/...) continues into the item
+        // schema of the array it points to, just as a property declaring the array inline does.
+        if (schemaProperty.HasReference && actual.IsArray && actual.Item is not null)
+        {
+            return actual.Item.Reference ?? actual.Item;
+        }
+
+        return actual;
     }
 }
