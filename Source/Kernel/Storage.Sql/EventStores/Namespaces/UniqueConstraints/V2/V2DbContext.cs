@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 using Cratis.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 
@@ -91,7 +92,7 @@ sealed class V2DbContext(DbContextOptions options, string? table = null, UniqueC
         entity.Property(row => row.Id).HasMaxLength(64);
         entity.Property(row => row.Sequence).IsRequired();
         entity.Property(row => row.Constraint).IsRequired();
-        if (Database.IsSqlServer()) entity.Property(row => row.Id).UseCollation(V2Identity.BinaryCollation);
+        if (Database.IsSqlServer()) entity.Property(row => row.Id).UseCollation(V2Identity.BinaryCollation).Metadata.SetValueComparer(new ValueComparer<string>(false));
     }
 
     void ConfigureBinding(ModelBuilder modelBuilder)
@@ -106,7 +107,7 @@ sealed class V2DbContext(DbContextOptions options, string? table = null, UniqueC
         entity.HasIndex(row => row.Table).IsUnique().HasDatabaseName("IX_UC2Bindings_Table");
         if (Database.IsSqlServer())
         {
-            entity.Property(row => row.Id).UseCollation(V2Identity.BinaryCollation);
+            entity.Property(row => row.Id).UseCollation(V2Identity.BinaryCollation).Metadata.SetValueComparer(new ValueComparer<string>(false));
             entity.Property(row => row.Table).UseCollation(V2Identity.BinaryCollation);
         }
     }
@@ -129,9 +130,9 @@ sealed class V2DbContext(DbContextOptions options, string? table = null, UniqueC
         {
             ConfigureByteLength(modelBuilder);
             entity.HasKey(mode == UniqueConstraintMode.PerValue ? [nameof(V2Claim.Scope), nameof(V2Claim.Value)] : [nameof(V2Claim.Scope), nameof(V2Claim.EventSourceId)]).IsClustered(false);
-            entity.Property(row => row.Scope).UseCollation(V2Identity.BinaryCollation);
-            entity.Property(row => row.Value).UseCollation(V2Identity.BinaryCollation);
-            entity.Property(row => row.EventSourceId).UseCollation(V2Identity.BinaryCollation);
+            entity.Property(row => row.Scope).UseCollation(V2Identity.BinaryCollation).Metadata.SetValueComparer(new ValueComparer<string>(false));
+            entity.Property(row => row.Value).UseCollation(V2Identity.BinaryCollation).Metadata.SetValueComparer(new ValueComparer<string>(false));
+            entity.Property(row => row.EventSourceId).UseCollation(V2Identity.BinaryCollation).Metadata.SetValueComparer(new ValueComparer<string>(false));
         }
         if (Database.IsNpgsql())
         {
