@@ -248,18 +248,24 @@ public partial class EventStoreSubscriptionsManager(
 
         // Stop the observers before the definition leaves committed state: a batch that finds no committed definition is
         // moved past without being forwarded, so deleting first would skip whatever is delivered in between. If stopping
-        // fails, the definition stays and the removal is retried.
-        var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-        await Unsubscribe(namespaces, definition);
-        await RevokeUnobserved(definition, namespaces);
+        // fails, the definition is still removed so the subscription fails closed - a rolled-back reservation has no
+        // removal event that would retry it - and the failure is surfaced to the caller.
+        try
+        {
+            var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
+            await Unsubscribe(namespaces, definition);
+            await RevokeUnobserved(definition, namespaces);
+        }
+        finally
+        {
+            var subscriptions = State.Subscriptions.ToList();
+            subscriptions.RemoveAll(s => s.Identifier == subscriptionId);
+            State.Subscriptions = subscriptions;
+            await WriteStateAsync();
 
-        var subscriptions = State.Subscriptions.ToList();
-        subscriptions.RemoveAll(s => s.Identifier == subscriptionId);
-        State.Subscriptions = subscriptions;
-        await WriteStateAsync();
-
-        await RemoveReminder(GetSubscriptionReminderName(subscriptionId));
-        _pendingRevocations.Remove(subscriptionId);
+            await RemoveReminder(GetSubscriptionReminderName(subscriptionId));
+            _pendingRevocations.Remove(subscriptionId);
+        }
     }
 
     async Task<bool> HasCurrentEventTypesWithoutFailing(EventStoreSubscriptionDefinition definition)
