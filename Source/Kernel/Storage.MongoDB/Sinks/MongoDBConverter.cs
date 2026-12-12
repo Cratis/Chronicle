@@ -268,15 +268,16 @@ public class MongoDBConverter(
     static bool IsListOfChildDocuments(object input, JsonSchemaProperty schemaProperty, out IEnumerable children)
     {
         children = (input as IEnumerable)!;
+        var collectionSchema = schemaProperty.ActualTypeSchema;
         return input is not (string or IDictionary<string, object?>) and IEnumerable &&
-            schemaProperty.Type.HasFlag(JsonObjectType.Array) &&
-            schemaProperty.Item is not null &&
+            collectionSchema.Type.HasFlag(JsonObjectType.Array) &&
+            collectionSchema.Item is not null &&
             children.Cast<object?>().Any(_ => _ is ExpandoObject);
     }
 
     BsonArray ToChildDocuments(IEnumerable children, JsonSchemaProperty schemaProperty)
     {
-        var itemSchema = schemaProperty.Item!.Reference ?? schemaProperty.Item;
+        var itemSchema = schemaProperty.ActualTypeSchema.Item!.ActualSchema;
         var array = new BsonArray();
         foreach (var child in children)
         {
