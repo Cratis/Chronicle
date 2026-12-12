@@ -85,6 +85,12 @@ internal static partial class ProjectionsManagerLogging
     [LoggerMessage(LogLevel.Warning, "The full set of projections for owner '{Owner}' registered by client version {IncomingVersion} is older than what is stored - not retiring any projections")]
     internal static partial void NotRetiringForOlderRegistration(this ILogger<ProjectionsManager> logger, ProjectionOwner owner, string incomingVersion);
 
+    [LoggerMessage(LogLevel.Warning, "{Count} projection observer(s) in event store {EventStore} namespace {Namespace} were disconnected, with nothing to explain it; subscribing them again")]
+    internal static partial void SubscribingDisconnectedProjections(this ILogger<ProjectionsManager> logger, int count, EventStoreName eventStore, EventStoreNamespaceName @namespace);
+
+    [LoggerMessage(LogLevel.Warning, "Could not look for disconnected projection observers in event store {EventStore}; the next pass looks again")]
+    internal static partial void FailedLookingForDisconnectedProjections(this ILogger<ProjectionsManager> logger, Exception exception, EventStoreName eventStore);
+
     [LoggerMessage(LogLevel.Information, "Silos {Silos} left the cluster; reconciling every projection subscription in event store {EventStore}")]
     internal static partial void SilosLeftReconcilingSubscriptions(this ILogger<ProjectionsManager> logger, IEnumerable<string> silos, EventStoreName eventStore);
 }

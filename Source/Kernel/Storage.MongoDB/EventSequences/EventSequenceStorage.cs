@@ -79,8 +79,7 @@ public partial class EventSequenceStorage(
     /// </summary>
     internal static IReadOnlyList<CreateIndexModel<Event>> SequenceIndexes { get; } =
     [
-        new(Builders<Event>.IndexKeys.Ascending(e => e.PublicationId), new CreateIndexOptions { Unique = true, Sparse = true, Name = "publication_identity" }),
-        new(Builders<Event>.IndexKeys.Ascending(e => e.Subject), new CreateIndexOptions { Sparse = true, Name = "subject_index" })
+        new(Builders<Event>.IndexKeys.Ascending(e => e.PublicationId), new CreateIndexOptions { Unique = true, Sparse = true, Name = "publication_identity" })
     ];
 
     /// <inheritdoc/>
@@ -160,7 +159,11 @@ public partial class EventSequenceStorage(
             .ToCursorAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return new EventCursor(converter, cursor);
+        return new EventCursor(converter, cursor)
+        {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = nameof(GetPage)
+        };
     }
 
     /// <inheritdoc/>
@@ -205,7 +208,11 @@ public partial class EventSequenceStorage(
         var find = _collection.Find(filter);
         var sorted = descending ? find.SortByDescending(_ => _.SequenceNumber) : find.SortBy(_ => _.SequenceNumber);
         var cursor = await sorted.Limit(limit).ToCursorAsync(cancellationToken).ConfigureAwait(false);
-        return new EventCursor(converter, cursor);
+        return new EventCursor(converter, cursor)
+        {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = nameof(GetWindow)
+        };
     }
 
     /// <inheritdoc/>
@@ -409,7 +416,11 @@ public partial class EventSequenceStorage(
         var collection = _collection.WithReadConcern(ReadConcern.Majority).WithReadPreference(ReadPreference.Primary);
         var filter = Builders<Event>.Filter.Gte(e => e.SequenceNumber, first) & Builders<Event>.Filter.Lte(e => e.SequenceNumber, last);
         var cursor = await collection.Find(filter).SortByAscendingSequenceNumber().ToCursorAsync(cancellationToken).ConfigureAwait(false);
-        return new EventCursor(converter, cursor);
+        return new EventCursor(converter, cursor)
+        {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = nameof(ReadBackAppend)
+        };
     }
 
     /// <inheritdoc/>
@@ -853,7 +864,7 @@ public partial class EventSequenceStorage(
     }
 
     /// <inheritdoc/>
-    public async Task<IEventCursor> GetFromSequenceNumber(
+    public Task<IEventCursor> GetFromSequenceNumber(
         EventSequenceNumber sequenceNumber,
         EventSourceId? eventSourceId = null,
         EventSourceType? eventSourceType = default,
@@ -863,50 +874,7 @@ public partial class EventSequenceStorage(
         IEnumerable<Concepts.Events.Tag>? tags = default,
         CancellationToken cancellationToken = default)
     {
-        logger.GettingFromSequenceNumber(eventSequenceId, sequenceNumber);
-
-        var collection = _collection;
-        var filters = new List<FilterDefinition<Event>>
-            {
-                Builders<Event>.Filter.Gte(_ => _.SequenceNumber, sequenceNumber)
-            };
-
-        if (eventSourceId?.IsSpecified == true)
-        {
-            filters.Add(Builders<Event>.Filter.Eq(e => e.EventSourceId, eventSourceId));
-        }
-
-        if (eventSourceType?.IsDefaultOrUnspecified == false)
-        {
-            filters.Add(Builders<Event>.Filter.Eq(e => e.EventSourceType, eventSourceType));
-        }
-
-        if (eventStreamType?.IsAll == false)
-        {
-            filters.Add(Builders<Event>.Filter.Eq(e => e.EventStreamType, eventStreamType));
-        }
-
-        if (eventStreamId?.IsDefault == false)
-        {
-            filters.Add(Builders<Event>.Filter.Eq(e => e.EventStreamId, eventStreamId));
-        }
-
-        if (eventTypes?.Any() == true)
-        {
-            filters.Add(Builders<Event>.Filter.In(e => e.Type, eventTypes.Select(_ => _.Id).ToArray()));
-        }
-
-        if (tags?.Any() == true)
-        {
-            filters.Add(Builders<Event>.Filter.AnyIn(e => e.Tags, tags.Select(_ => _.Value).ToArray()));
-        }
-
-        var filter = Builders<Event>.Filter.And([.. filters]);
-        var cursor = await collection.Find(filter, _cursorFindOptions)
-                                     .SortByAscendingSequenceNumber()
-                                     .ToCursorAsync(cancellationToken)
-                                     .ConfigureAwait(false);
-        return new EventCursor(converter, cursor);
+        return ReadFromSequenceNumber(sequenceNumber, eventSourceId, eventSourceType, eventStreamType, eventStreamId, eventTypes, tags, nameof(GetFromSequenceNumber), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -915,14 +883,14 @@ public partial class EventSequenceStorage(
 
     /// <inheritdoc/>
     public Task<IEventCursor> GetRangeWithHistory(EventSequenceNumber start, EventSequenceNumber end, EventSourceId? eventSourceId = default, IEnumerable<EventType>? eventTypes = default, IEnumerable<Concepts.Events.Tag>? tags = default, CancellationToken cancellationToken = default) =>
-        GetRange(start, end, eventSourceId, eventTypes, tags, cancellationToken);
+        ReadRange(start, end, eventSourceId, eventTypes, tags, null, null, nameof(GetRangeWithHistory), cancellationToken);
 
     /// <inheritdoc/>
     public Task<IEventCursor> GetFromSequenceNumberWithHistory(EventSequenceNumber sequenceNumber, EventSourceId? eventSourceId = default, EventSourceType? eventSourceType = default, EventStreamType? eventStreamType = default, EventStreamId? eventStreamId = default, IEnumerable<EventType>? eventTypes = default, IEnumerable<Concepts.Events.Tag>? tags = default, CancellationToken cancellationToken = default) =>
-        GetFromSequenceNumber(sequenceNumber, eventSourceId, eventSourceType, eventStreamType, eventStreamId, eventTypes, tags, cancellationToken);
+        ReadFromSequenceNumber(sequenceNumber, eventSourceId, eventSourceType, eventStreamType, eventStreamId, eventTypes, tags, nameof(GetFromSequenceNumberWithHistory), cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<IEventCursor> GetRange(
+    public Task<IEventCursor> GetRange(
         EventSequenceNumber start,
         EventSequenceNumber end,
         EventSourceId? eventSourceId,
@@ -932,46 +900,7 @@ public partial class EventSequenceStorage(
         EventStreamType? eventStreamType,
         CancellationToken cancellationToken)
     {
-        logger.GettingRange(eventSequenceId, start, end);
-        var collection = _collection;
-        var filters = new List<FilterDefinition<Event>>
-            {
-                Builders<Event>.Filter.Gte(_ => _.SequenceNumber, start),
-                Builders<Event>.Filter.Lte(_ => _.SequenceNumber, end)
-            };
-
-        if (eventSourceId?.IsSpecified == true)
-        {
-            filters.Add(Builders<Event>.Filter.Eq(e => e.EventSourceId, eventSourceId));
-        }
-
-        if (eventSourceType?.IsDefaultOrUnspecified == false)
-        {
-            filters.Add(Builders<Event>.Filter.Eq(e => e.EventSourceType, eventSourceType));
-        }
-
-        if (eventStreamType?.IsAll == false)
-        {
-            filters.Add(Builders<Event>.Filter.Eq(e => e.EventStreamType, eventStreamType));
-        }
-
-        if (eventTypes?.Any() == true)
-        {
-            filters.Add(Builders<Event>.Filter.In(e => e.Type, eventTypes.Select(_ => _.Id).ToArray()));
-        }
-
-        if (tags?.Any() == true)
-        {
-            filters.Add(Builders<Event>.Filter.AnyIn(e => e.Tags, tags.Select(_ => _.Value).ToArray()));
-        }
-
-        var filter = Builders<Event>.Filter.And([.. filters]);
-
-        var cursor = await collection.Find(filter, _cursorFindOptions)
-                                     .SortByAscendingSequenceNumber()
-                                     .ToCursorAsync(cancellationToken)
-                                     .ConfigureAwait(false);
-        return new EventCursor(converter, cursor);
+        return ReadRange(start, end, eventSourceId, eventTypes, tags, eventSourceType, eventStreamType, nameof(GetRange), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -1025,7 +954,11 @@ public partial class EventSequenceStorage(
                                      .Limit(limit)
                                      .ToCursorAsync(cancellationToken)
                                      .ConfigureAwait(false);
-        return new EventCursor(converter, cursor);
+        return new EventCursor(converter, cursor)
+        {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = nameof(GetEventsWithLimit)
+        };
     }
 
     /// <inheritdoc/>
@@ -1216,6 +1149,124 @@ public partial class EventSequenceStorage(
 
     BsonDocument SerializeContent(ExpandoObject content, JsonSchema schema) =>
         EventContentBson.FromJson(JsonSerializer.Serialize(expandoObjectConverter.ToJsonObject(content, schema), jsonSerializerOptions), schema);
+
+    async Task<IEventCursor> ReadFromSequenceNumber(
+        EventSequenceNumber sequenceNumber,
+        EventSourceId? eventSourceId,
+        EventSourceType? eventSourceType,
+        EventStreamType? eventStreamType,
+        EventStreamId? eventStreamId,
+        IEnumerable<EventType>? eventTypes,
+        IEnumerable<Concepts.Events.Tag>? tags,
+        string operation,
+        CancellationToken cancellationToken)
+    {
+        logger.GettingFromSequenceNumber(eventSequenceId, sequenceNumber);
+
+        var collection = _collection;
+        var filters = new List<FilterDefinition<Event>>
+            {
+                Builders<Event>.Filter.Gte(_ => _.SequenceNumber, sequenceNumber)
+            };
+
+        if (eventSourceId?.IsSpecified == true)
+        {
+            filters.Add(Builders<Event>.Filter.Eq(e => e.EventSourceId, eventSourceId));
+        }
+
+        if (eventSourceType?.IsDefaultOrUnspecified == false)
+        {
+            filters.Add(Builders<Event>.Filter.Eq(e => e.EventSourceType, eventSourceType));
+        }
+
+        if (eventStreamType?.IsAll == false)
+        {
+            filters.Add(Builders<Event>.Filter.Eq(e => e.EventStreamType, eventStreamType));
+        }
+
+        if (eventStreamId?.IsDefault == false)
+        {
+            filters.Add(Builders<Event>.Filter.Eq(e => e.EventStreamId, eventStreamId));
+        }
+
+        if (eventTypes?.Any() == true)
+        {
+            filters.Add(Builders<Event>.Filter.In(e => e.Type, eventTypes.Select(_ => _.Id).ToArray()));
+        }
+
+        if (tags?.Any() == true)
+        {
+            filters.Add(Builders<Event>.Filter.AnyIn(e => e.Tags, tags.Select(_ => _.Value).ToArray()));
+        }
+
+        var filter = Builders<Event>.Filter.And([.. filters]);
+        var cursor = await collection.Find(filter, _cursorFindOptions)
+                                     .SortByAscendingSequenceNumber()
+                                     .ToCursorAsync(cancellationToken)
+                                     .ConfigureAwait(false);
+        return new EventCursor(converter, cursor)
+        {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = operation
+        };
+    }
+
+    async Task<IEventCursor> ReadRange(
+        EventSequenceNumber start,
+        EventSequenceNumber end,
+        EventSourceId? eventSourceId,
+        IEnumerable<EventType>? eventTypes,
+        IEnumerable<Concepts.Events.Tag>? tags,
+        EventSourceType? eventSourceType,
+        EventStreamType? eventStreamType,
+        string operation,
+        CancellationToken cancellationToken)
+    {
+        logger.GettingRange(eventSequenceId, start, end);
+        var collection = _collection;
+        var filters = new List<FilterDefinition<Event>>
+            {
+                Builders<Event>.Filter.Gte(_ => _.SequenceNumber, start),
+                Builders<Event>.Filter.Lte(_ => _.SequenceNumber, end)
+            };
+
+        if (eventSourceId?.IsSpecified == true)
+        {
+            filters.Add(Builders<Event>.Filter.Eq(e => e.EventSourceId, eventSourceId));
+        }
+
+        if (eventSourceType?.IsDefaultOrUnspecified == false)
+        {
+            filters.Add(Builders<Event>.Filter.Eq(e => e.EventSourceType, eventSourceType));
+        }
+
+        if (eventStreamType?.IsAll == false)
+        {
+            filters.Add(Builders<Event>.Filter.Eq(e => e.EventStreamType, eventStreamType));
+        }
+
+        if (eventTypes?.Any() == true)
+        {
+            filters.Add(Builders<Event>.Filter.In(e => e.Type, eventTypes.Select(_ => _.Id).ToArray()));
+        }
+
+        if (tags?.Any() == true)
+        {
+            filters.Add(Builders<Event>.Filter.AnyIn(e => e.Tags, tags.Select(_ => _.Value).ToArray()));
+        }
+
+        var filter = Builders<Event>.Filter.And([.. filters]);
+
+        var cursor = await collection.Find(filter, _cursorFindOptions)
+                                     .SortByAscendingSequenceNumber()
+                                     .ToCursorAsync(cancellationToken)
+                                     .ConfigureAwait(false);
+        return new EventCursor(converter, cursor)
+        {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = operation
+        };
+    }
 
     async Task<DuplicateEventSequenceNumber> AbortAndResolveNextAvailableSequenceNumber(IClientSessionHandle session)
     {

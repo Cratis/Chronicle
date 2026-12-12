@@ -13,6 +13,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Storage.Sql;
 
@@ -21,6 +23,8 @@ namespace Cratis.Chronicle.Storage.Sql;
 /// </content>
 public partial class Database
 {
+    ILogger<EventSequenceMigrator> CorrelationIndexLogger => serviceProvider.GetService<ILogger<EventSequenceMigrator>>() ?? NullLogger<EventSequenceMigrator>.Instance;
+
     /// <summary>
     /// Opens and prepares a scope using its schema identity.
     /// </summary>
@@ -136,15 +140,23 @@ public partial class Database
     /// </summary>
     /// <param name="identity">The namespace identity.</param>
     /// <param name="names">The sequence names.</param>
-    /// <returns>The preparation task.</returns>
-    internal async Task PrepareSequences(DatabaseIdentity identity, IEnumerable<string> names)
+    /// <param name="cancellationToken">Cancellation of the schema command.</param>
+    /// <returns>The optional indexes still pending after preparation.</returns>
+    internal async Task<IReadOnlyList<string>> PrepareSequences(DatabaseIdentity identity, IEnumerable<string> names, CancellationToken cancellationToken)
     {
         var target = await Target(identity, ConnectionPurpose.Schema);
+        var pending = new List<string>();
         foreach (var name in names)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             await using var context = new EventSequenceDbContext(BuildOptions<EventSequenceDbContext>(target), name, eventSequenceMigrator);
             await EnsureTableMigrated(context, target);
+            if (!await EventSequenceMigrator.EnsureCorrelationIndex(context, offline: true, CorrelationIndexLogger, cancellationToken))
+            {
+                pending.Add(EventSequenceMigrator.CorrelationIndexName(name));
+            }
         }
+        return pending;
     }
 
     async Task VerifyDatabase(DbContext context, Connections.SqlTarget target, CancellationToken cancellationToken = default)

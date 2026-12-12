@@ -24,42 +24,45 @@ public class SchemaProvisioner(Database database, ILogger<SchemaProvisioner> log
     static readonly string[] _sequences = [WellKnownEventSequences.EventLog, WellKnownEventSequences.System, WellKnownEventSequences.Outbox];
 
     /// <inheritdoc/>
-    public Task<SchemaReport> Migrate(SchemaScope scope) => Run(scope, false);
+    public Task<SchemaReport> Migrate(SchemaScope scope) => Migrate(scope, CancellationToken.None);
 
     /// <inheritdoc/>
-    public Task<SchemaReport> Verify(SchemaScope scope) => Run(scope, true);
+    public Task<SchemaReport> Migrate(SchemaScope scope, CancellationToken cancellationToken) => Run(scope, false, cancellationToken);
 
-    async Task<SchemaReport> Run(SchemaScope scope, bool verify)
+    /// <inheritdoc/>
+    public Task<SchemaReport> Verify(SchemaScope scope) => Run(scope, true, CancellationToken.None);
+
+    async Task<SchemaReport> Run(SchemaScope scope, bool verify, CancellationToken cancellationToken)
     {
-        var results = new List<SchemaScopeResult>();
-        await Visit<ClusterDbContext>(DatabaseIdentity.Cluster, static opts => new ClusterDbContext(opts), verify, results, async cluster =>
+        var traversal = new Traversal(verify, cancellationToken);
+        await Visit<ClusterDbContext>(DatabaseIdentity.Cluster, static opts => new ClusterDbContext(opts), traversal, async cluster =>
         {
             var stores = (await cluster.EventStores.Select(store => store.Name).ToListAsync())
                 .Concat(scope.EventStores).Append(EventStoreName.System.Value).Distinct(StringComparer.Ordinal);
             foreach (var store in stores)
             {
-                await VisitStore(store, scope, verify, results);
-                if (!verify && !await cluster.EventStores.AnyAsync(row => row.Name == store))
+                await VisitStore(store, scope, traversal);
+                if (!traversal.Verify && !await cluster.EventStores.AnyAsync(row => row.Name == store))
                 {
                     cluster.EventStores.Add(new EventStore { Name = store });
                     await cluster.SaveChangesAsync();
                 }
             }
         });
-        return new(results);
+        return new(traversal.Results);
     }
 
-    Task VisitStore(string store, SchemaScope scope, bool verify, List<SchemaScopeResult> results) =>
-        Visit<EventStoreDbContext>(DatabaseIdentity.Store(store), static opts => new EventStoreDbContext(opts), verify, results, async context =>
+    Task VisitStore(string store, SchemaScope scope, Traversal traversal) =>
+        Visit<EventStoreDbContext>(DatabaseIdentity.Store(store), static opts => new EventStoreDbContext(opts), traversal, async context =>
         {
             var namespaces = (await context.Namespaces.Select(ns => ns.Name).ToListAsync())
                 .Concat(scope.EventStores.Contains(store, StringComparer.Ordinal) ? scope.Namespaces : []).Append(EventStoreNamespaceName.Default.Value).Distinct(StringComparer.Ordinal);
             foreach (var ns in namespaces)
             {
                 var identity = new DatabaseIdentity(DatabaseKind.Namespace, store, ns);
-                await Visit<NamespaceDbContext>(identity, static opts => new NamespaceDbContext(opts), verify, results, ctx => PrepareNamespace(identity, ctx, verify, results));
-                await Visit<JobsDbContext>(identity, static opts => new JobsDbContext(opts), verify, results, _ => Task.CompletedTask);
-                if (!verify && !await context.Namespaces.AnyAsync(row => row.Name == ns))
+                await Visit<NamespaceDbContext>(identity, static opts => new NamespaceDbContext(opts), traversal, ctx => PrepareNamespace(identity, ctx, traversal));
+                await Visit<JobsDbContext>(identity, static opts => new JobsDbContext(opts), traversal, _ => Task.CompletedTask);
+                if (!traversal.Verify && !await context.Namespaces.AnyAsync(row => row.Name == ns))
                 {
                     context.Namespaces.Add(new Namespace { Name = ns, Created = DateTimeOffset.UtcNow });
                     await context.SaveChangesAsync();
@@ -67,13 +70,13 @@ public class SchemaProvisioner(Database database, ILogger<SchemaProvisioner> log
             }
         });
 
-    async Task PrepareNamespace(DatabaseIdentity identity, NamespaceDbContext context, bool verify, List<SchemaScopeResult> results)
+    async Task PrepareNamespace(DatabaseIdentity identity, NamespaceDbContext context, Traversal traversal)
     {
         var tables = await SchemaTables.Read(context);
-        if (verify)
+        if (traversal.Verify)
         {
             var missing = _sequences.Append(EventSequenceMigrator.NamedTagsTable).Where(name => !tables.ContainsKey(name)).ToArray();
-            results.Add(new($"{identity}:sequences", context.Database.GetDbConnection().Database, missing, []));
+            traversal.Results.Add(new($"{identity}:sequences", context.Database.GetDbConnection().Database, missing, []));
             if (missing.Length != 0)
             {
                 SchemaProvisionerLogging.ScopePending(logger, identity.ToString(), context.Database.GetDbConnection().Database, string.Join(", ", missing));
@@ -81,32 +84,34 @@ public class SchemaProvisioner(Database database, ILogger<SchemaProvisioner> log
         }
         else
         {
-            await database.PrepareSequences(identity, _sequences.Concat(tables.Where(table => SchemaTables.IsSequence(table.Value)).Select(table => table.Key)).Distinct(StringComparer.Ordinal));
+            var sequences = _sequences.Concat(tables.Where(table => SchemaTables.IsSequence(table.Value)).Select(table => table.Key)).Distinct(StringComparer.Ordinal);
+            var pending = await database.PrepareSequences(identity, sequences, traversal.CancellationToken);
+            traversal.Results.Add(new($"{identity}:sequences", context.Database.GetDbConnection().Database, pending, []));
         }
 
         try
         {
-            var name = await database.PrepareReadModels(identity, verify);
-            results.Add(new($"{identity}:read-models", name, [], []));
+            var name = await database.PrepareReadModels(identity, traversal.Verify);
+            traversal.Results.Add(new($"{identity}:read-models", name, [], []));
         }
-        catch (SchemaNotCurrent error) when (verify)
+        catch (SchemaNotCurrent error) when (traversal.Verify)
         {
-            results.Add(new($"{identity}:read-models", error.Database, error.Pending, []));
+            traversal.Results.Add(new($"{identity}:read-models", error.Database, error.Pending, []));
         }
     }
 
-    async Task Visit<TContext>(DatabaseIdentity identity, Func<DbContextOptions<TContext>, TContext> create, bool verify, List<SchemaScopeResult> results, Func<TContext, Task> visit)
+    async Task Visit<TContext>(DatabaseIdentity identity, Func<DbContextOptions<TContext>, TContext> create, Traversal traversal, Func<TContext, Task> visit)
         where TContext : DbContext
     {
         var scope = $"{identity}:{typeof(TContext).Name}";
         var timer = Stopwatch.StartNew();
         try
         {
-            await using var context = await database.SchemaContext(identity, create, verify);
+            await using var context = await database.SchemaContext(identity, create, traversal.Verify);
             var applied = (await context.Database.GetAppliedMigrationsAsync()).ToArray();
             var unknown = applied.Except(context.Database.GetMigrations(), StringComparer.Ordinal).ToArray();
             var name = context.Database.GetDbConnection().Database;
-            results.Add(new(scope, name, [], unknown));
+            traversal.Results.Add(new(scope, name, [], unknown));
             SchemaProvisionerLogging.ScopeCurrent(logger, scope, name, timer.Elapsed);
             if (unknown.Length != 0)
             {
@@ -115,10 +120,15 @@ public class SchemaProvisioner(Database database, ILogger<SchemaProvisioner> log
 
             await visit(context);
         }
-        catch (SchemaNotCurrent error) when (verify)
+        catch (SchemaNotCurrent error) when (traversal.Verify)
         {
-            results.Add(new(scope, error.Database, error.Pending, []));
+            traversal.Results.Add(new(scope, error.Database, error.Pending, []));
             SchemaProvisionerLogging.ScopePending(logger, scope, error.Database, string.Join(", ", error.Pending));
         }
+    }
+
+    sealed record Traversal(bool Verify, CancellationToken CancellationToken)
+    {
+        public List<SchemaScopeResult> Results { get; } = [];
     }
 }

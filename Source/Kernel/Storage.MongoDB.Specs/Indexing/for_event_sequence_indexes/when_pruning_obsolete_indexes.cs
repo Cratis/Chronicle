@@ -31,7 +31,10 @@ public class when_pruning_obsolete_indexes(MongoDBFixture fixture) : given.a_rea
                 new CreateIndexOptions { Name = "eventTypeId" }),
             new CreateIndexModel<Event>(
                 Builders<Event>.IndexKeys.Ascending(_ => _.EventStreamType),
-                new CreateIndexOptions { Name = "eventStreamType" })
+                new CreateIndexOptions { Name = "eventStreamType" }),
+            new CreateIndexModel<Event>(
+                Builders<Event>.IndexKeys.Ascending(_ => _.Subject),
+                new CreateIndexOptions { Name = "subject_index", Sparse = true })
         ]);
 
         _before = await IndexNamesFor(collectionName);
@@ -45,5 +48,6 @@ public class when_pruning_obsolete_indexes(MongoDBFixture fixture) : given.a_rea
     [Fact] void should_drop_the_wildcard_index() => _after.ShouldNotContain("contentHashes");
     [Fact] void should_drop_the_single_field_event_type_index() => _after.ShouldNotContain("eventTypeId");
     [Fact] void should_drop_the_single_field_event_stream_type_index() => _after.ShouldNotContain("eventStreamType");
+    [Fact] void should_drop_the_obsolete_subject_index() => _after.ShouldNotContain("subject_index");
     [Fact] void should_create_the_per_type_tail_index() => _after.ShouldContain("type_sequenceNumber");
 }

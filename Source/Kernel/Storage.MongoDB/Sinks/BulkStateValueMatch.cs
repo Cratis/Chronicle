@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using System.Globalization;
+using Cratis.Chronicle.Dynamic;
 using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
@@ -12,6 +13,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// </summary>
 static class BulkStateValueMatch
 {
+    const string CompositeBucket = "composite";
     const string NullBucket = "\0null";
 
     /// <summary>
@@ -58,6 +60,12 @@ static class BulkStateValueMatch
     /// <returns>The bucket keys.</returns>
     public static IEnumerable<string> BucketKeys(object value)
     {
+        if (value is IDictionary<string, object?>)
+        {
+            yield return CompositeBucket;
+            yield break;
+        }
+
         yield return $"s:{value.ToString() ?? NullBucket}";
 
         // These types are equal under Equals while their ToString differ, so they need a normalized key of their own.
@@ -79,19 +87,21 @@ static class BulkStateValueMatch
     }
 
     /// <summary>
-    /// Gets whether the two values are considered the same value.
+    /// Compares composite dictionaries structurally and other values by equality or text.
+    /// A composite dictionary never matches a non-dictionary value, including JSON text.
     /// </summary>
     /// <param name="value">The cached value.</param>
     /// <param name="targetValue">The value to look for.</param>
     /// <returns>True if equal, false if not.</returns>
     public static bool ValuesAreEqual(object value, object targetValue)
     {
-        if (value.Equals(targetValue))
+        if (value is IDictionary<string, object?>)
         {
-            return true;
+            return targetValue is IDictionary<string, object?> && KeyValueEquality.AreEqual(value, targetValue);
         }
 
-        return value.ToString() == targetValue.ToString();
+        return targetValue is not IDictionary<string, object?> &&
+            (value.Equals(targetValue) || value.ToString() == targetValue.ToString());
     }
 
     static IEnumerable<object> ExtractLeafValues(ExpandoObject document, IPropertyPathSegment[] pathSegments, int segmentIndex)

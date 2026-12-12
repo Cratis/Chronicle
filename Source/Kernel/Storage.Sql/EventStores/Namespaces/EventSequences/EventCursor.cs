@@ -77,6 +77,12 @@ public class EventCursor(
     /// </summary>
     internal Func<EventEntry, IReadOnlyCollection<NamedTag>, Task<AppendedEvent>>? ConvertEntry { get; init; }
 
+    /// <summary>Gets the recorder for events handed out by this cursor.</summary>
+    internal EventReadBatchMetrics? ReadBatchMetrics { get; init; }
+
+    /// <summary>Gets the storage operation that opened this cursor.</summary>
+    internal string ReadOperation { get; init; } = EventReadBatchMetrics.Other;
+
     /// <inheritdoc/>
     public async Task<bool> MoveNext()
     {
@@ -109,6 +115,7 @@ public class EventCursor(
         }
 
         Current = appendedEvents;
+        ReadBatchMetrics?.Record(ReadOperation, EventReadBatchMetrics.Sql, eventEntries.Count);
         _lastSequenceNumber = eventEntries[^1].SequenceNumber;
         _hasMore = eventEntries.Count == _batchSize;
 

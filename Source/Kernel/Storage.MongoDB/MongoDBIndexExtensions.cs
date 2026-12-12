@@ -43,23 +43,7 @@ public static class MongoDBIndexExtensions
     /// <param name="collection">The <see cref="IMongoCollection{T}"/> to get index names for.</param>
     /// <typeparam name="T">Type of document in the collection.</typeparam>
     /// <returns>The set of existing index names.</returns>
-    public static async Task<IReadOnlySet<string>> GetIndexNamesAsync<T>(this IMongoCollection<T> collection)
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        try
-        {
-            using var cursor = await collection.Indexes.ListAsync().ConfigureAwait(false);
-            await cursor.ForEachAsync(index =>
-            {
-                if (index.TryGetValue("name", out var name)) names.Add(name.AsString);
-            }).ConfigureAwait(false);
-        }
-        catch (MongoCommandException exception) when (exception.Code == 26)
-        {
-            // A namespace without a collection has no indexes yet.
-        }
-        return names;
-    }
+    public static Task<IReadOnlySet<string>> GetIndexNamesAsync<T>(this IMongoCollection<T> collection) => GetIndexNamesAsync(collection, CancellationToken.None);
 
     /// <summary>
     /// Ensures the given indexes exist on the collection, creating only the ones that are missing in a single operation.
@@ -78,5 +62,32 @@ public static class MongoDBIndexExtensions
         }
 
         await collection.Indexes.CreateManyAsync(missing).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gets the set of existing index names for a collection.
+    /// </summary>
+    /// <typeparam name="T">Type of document in the collection.</typeparam>
+    /// <param name="collection">The collection.</param>
+    /// <param name="cancellationToken">Cancellation of the index listing.</param>
+    /// <returns>The set of existing index names.</returns>
+    internal static async Task<IReadOnlySet<string>> GetIndexNamesAsync<T>(this IMongoCollection<T> collection, CancellationToken cancellationToken)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            using var cursor = await collection.Indexes.ListAsync(cancellationToken).ConfigureAwait(false);
+            await cursor.ForEachAsync(
+                index =>
+                {
+                    if (index.TryGetValue("name", out var name)) names.Add(name.AsString);
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (MongoCommandException exception) when (exception.Code == 26)
+        {
+            // A namespace without a collection has no indexes yet.
+        }
+        return names;
     }
 }

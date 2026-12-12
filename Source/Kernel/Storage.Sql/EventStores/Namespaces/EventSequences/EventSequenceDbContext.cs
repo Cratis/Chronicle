@@ -41,6 +41,18 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
         await migrator.EnsureTableMigrated(tableName, this);
     }
 
+    /// <summary>
+    /// Captures the construction inputs for a background worker without retaining this context.
+    /// </summary>
+    /// <returns>A factory for an independent context.</returns>
+    internal Func<EventSequenceDbContext> IndependentContextFactory()
+    {
+        var workerOptions = options;
+        var workerTable = tableName;
+        var workerMigrator = migrator;
+        return () => new(workerOptions, workerTable, workerMigrator);
+    }
+
     /// <inheritdoc/>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -73,6 +85,7 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
         if (Database.IsSqlServer())
         {
             ExactIdentifiers.RegisterByteLength(modelBuilder);
+            SqlServerCorrelation.Register(modelBuilder);
         }
 
 #pragma warning disable RCS1201 // Separate EF entity configurations cannot be combined into a fluent chain.
@@ -103,6 +116,12 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
             entity.HasIndex(e => e.EventSourceId);
             entity.HasIndex(e => e.Type);
             entity.HasIndex(e => new { e.EventSourceId, e.Type, e.SequenceNumber }).HasDatabaseName(EventSequenceMigrator.ParentHistoryIndexName(tableName));
+
+            if (Database.IsNpgsql() || Database.IsSqlite())
+            {
+                entity.HasIndex(e => e.CorrelationId).HasDatabaseName(EventSequenceMigrator.CorrelationIndexName(tableName));
+            }
+
             entity.Property(e => e.PublicationIdentityHash).HasMaxLength(32);
             entity.HasIndex(e => e.PublicationIdentityHash).IsUnique()
                 .HasFilter(Database.IsSqlServer() ? "[PublicationIdentityHash] IS NOT NULL" : "\"PublicationIdentityHash\" IS NOT NULL");
@@ -117,5 +136,10 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
             entity.Property(e => e.Revisions).Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
             entity.Property(e => e.Occurred).IsRequired();
         });
+
+        if (Database.IsSqlite())
+        {
+            SqliteOccurred.Map(modelBuilder);
+        }
     }
 }

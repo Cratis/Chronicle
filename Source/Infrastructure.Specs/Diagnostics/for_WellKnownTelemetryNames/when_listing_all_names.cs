@@ -15,6 +15,9 @@ public partial class when_listing_all_names : given.all_telemetry_names
         ["Attributes.TenantId"] = "cratis.tenant.id",
         ["Attributes.EventSequenceId"] = "cratis.event_sequence.id",
         ["Attributes.EventSequenceNumber"] = "cratis.event_sequence.number",
+        ["Attributes.EventSequenceReadOperation"] = "cratis.chronicle.event_sequence.read.operation",
+        ["Attributes.StorageKind"] = "cratis.chronicle.storage.kind",
+        ["Attributes.StorageReadOperation"] = "cratis.chronicle.storage.read.operation",
         ["Attributes.EventTypeId"] = "cratis.event_type.id",
         ["Attributes.EventTypeGeneration"] = "cratis.event_type.generation",
         ["Attributes.EventSourceType"] = "cratis.event_source.type",
@@ -170,6 +173,8 @@ public partial class when_listing_all_names : given.all_telemetry_names
         ["Metrics.ObserverJobTotalSteps"] = "cratis.chronicle.observer.job.total_steps",
         ["Metrics.ObserverSubscriberCallDuration"] = "cratis.chronicle.observer.subscriber_call.duration",
         ["Metrics.EventSequenceAppendDuration"] = "cratis.chronicle.event_sequence.append.duration",
+        ["Metrics.StorageEventReadBatchEvents"] = "cratis.chronicle.storage.event_read.batch.events",
+        ["Metrics.EventSequenceLargeReads"] = "cratis.chronicle.event_sequence.read.large",
         ["Spans.EventSequenceAppend"] = "cratis.chronicle.event_sequence.append",
         ["Spans.EventSequenceAppendMany"] = "cratis.chronicle.event_sequence.append_many",
         ["Spans.ObserverHandle"] = "cratis.chronicle.observer.handle",
@@ -297,7 +302,9 @@ public partial class when_listing_all_names : given.all_telemetry_names
         ["Metrics.ObserverJobHandledStepsUnit"] = "{step}",
         ["Metrics.ObserverJobTotalStepsUnit"] = "{step}",
         ["Metrics.ObserverSubscriberCallDurationUnit"] = "s",
-        ["Metrics.EventSequenceAppendDurationUnit"] = "s"
+        ["Metrics.EventSequenceAppendDurationUnit"] = "s",
+        ["Metrics.StorageEventReadBatchEventsUnit"] = "{event}",
+        ["Metrics.EventSequenceLargeReadsUnit"] = "{read}"
     };
 
     static string Render(IEnumerable<KeyValuePair<string, string>> names) =>

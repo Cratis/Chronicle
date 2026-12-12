@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
+using MongoDB.Bson;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Indexing.for_event_sequence_indexes;
 
@@ -11,15 +12,20 @@ public class when_ensuring_indexes_on_a_fresh_collection(MongoDBFixture fixture)
 {
     string _collectionName;
     IReadOnlyList<string> _indexes;
+    BsonDocument _correlationIndexKeys;
 
     async Task Because()
     {
         _collectionName = _database.GetEventSequenceCollectionFor(EventSequenceId.Log).CollectionNamespace.CollectionName;
         await _database.EnsureIndexesForEventSequence(EventSequenceId.Log);
+        await _database.EnsureIndexesForEventSequence(EventSequenceId.Log);
+        await _database.CorrelationIndexBuildFor(EventSequenceId.Log);
         _indexes = await IndexNamesFor(_collectionName);
+        _correlationIndexKeys = (await IndexFor(_collectionName, "correlationId"))["key"].AsBsonDocument;
     }
 
     [Fact] void should_create_the_per_type_tail_index() => _indexes.ShouldContain("type_sequenceNumber");
+    [Fact] void should_index_correlation_id() => _correlationIndexKeys.ShouldEqual(new BsonDocument("correlationId", 1));
     [Fact] void should_keep_the_event_source_and_type_compound() => _indexes.ShouldContain("eventSourceId_eventTypeId");
     [Fact] void should_keep_the_tags_index() => _indexes.ShouldContain("tags");
     [Fact] void should_not_create_the_single_field_event_type_index() => _indexes.ShouldNotContain("eventTypeId");
