@@ -25,6 +25,7 @@ using Cratis.Chronicle.EventStoreSubscriptions;
 using Cratis.Chronicle.ExternalServices;
 using Cratis.Chronicle.Identities;
 using Cratis.Chronicle.Jobs;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Occurrences;
 using Cratis.Chronicle.Patterns;
@@ -648,6 +649,10 @@ public partial class EventStore : IEventStore
         var namespaces = await (await _servicesAccessor.GetServices(cancellationToken)).Namespaces.AllNamespaces(new AllNamespacesRequest { EventStore = _eventStoreName }, new CallContext(new CallOptions(cancellationToken: cancellationToken))).EnsureSuccess();
         return namespaces.Select(_ => (EventStoreNamespaceName)_.Name).ToArray();
     }
+
+    /// <inheritdoc/>
+    public Task RemoveNamespaceIncarnation(EventStoreNamespaceName @namespace, NamespaceIncarnationId incarnation, CancellationToken cancellationToken = default) =>
+        new NamespaceRemoval(_eventStoreName, _servicesAccessor).Remove(@namespace, incarnation, cancellationToken);
 
     /// <inheritdoc/>
     public async Task RemoveNamespace(EventStoreNamespaceName @namespace, CancellationToken cancellationToken = default) =>

@@ -43,8 +43,9 @@ public interface INamespaceIncarnations
     /// <summary>Removes a namespace through its owner.</summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="namespace">The requested namespace.</param>
+    /// <param name="expectedIncarnation">The optional incarnation the caller means to remove, checked in the owner's turn.</param>
     /// <returns>Acknowledged deletion, never merely pending work.</returns>
-    Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace);
+    Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceIncarnationId? expectedIncarnation = default);
 
     /// <summary>Resumes the exact observed removal without refreshing its identity or revision.</summary>
     /// <param name="eventStore">The event store.</param>

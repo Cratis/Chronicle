@@ -238,4 +238,19 @@ public interface IEventStore
     /// <exception cref="NotSupportedException">The event store does not support removing namespaces.</exception>
     Task RemoveNamespace(EventStoreNamespaceName @namespace, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Removing a namespace is not supported by this event store");
+
+    /// <summary>
+    /// Remove a namespace from the event store only when its current incarnation is the one the caller captured. A
+    /// different current incarnation refuses the removal and changes nothing; removing an incarnation that is already
+    /// removed succeeds. Otherwise as <see cref="RemoveNamespace(EventStoreNamespaceName, CancellationToken)"/>.
+    /// </summary>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> to remove.</param>
+    /// <param name="incarnation">The <see cref="NamespaceIncarnationId"/> the caller means to remove.</param>
+    /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="NotSupportedException">The event store does not support removing namespaces.</exception>
+    /// <exception cref="ArgumentException">The incarnation is empty.</exception>
+    /// <exception cref="Namespaces.NamespaceBindingsNotSupported">The kernel predates removal of a pinned incarnation. Nothing was removed.</exception>
+    Task RemoveNamespaceIncarnation(EventStoreNamespaceName @namespace, NamespaceIncarnationId incarnation, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Removing a namespace is not supported by this event store");
 }
