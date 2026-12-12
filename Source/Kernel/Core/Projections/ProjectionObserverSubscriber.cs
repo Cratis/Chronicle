@@ -57,6 +57,7 @@ public class ProjectionObserverSubscriber(
     ILogger<ProjectionObserverSubscriber> logger) : Grain, IProjectionObserverSubscriber, ICollapsingProjectionObserverSubscriber, INotifyProjectionDefinitionsChanged
 {
     ObserverSubscriberKey _key = ObserverSubscriberKey.Unspecified;
+    ObserverKey _observerKey = ObserverKey.NotSet;
     IProjectionPipeline? _pipeline;
     EngineProjection? _projection;
     IProjectionChangesetNotifier? _changesetNotifier;
@@ -68,7 +69,7 @@ public class ProjectionObserverSubscriber(
     /// <inheritdoc/>
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        (_, _key) = this.GetKeys();
+        (_observerKey, _key) = this.GetKeys();
 
         // Direct grain-to-observer notification — the previous Orleans MemoryStreams pub-sub
         // propagated subscribers to the producer's PullingAgent on a periodic refresh that
@@ -110,7 +111,7 @@ public class ProjectionObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var (result, notification) = await HandleRun(partition, events);
+        var (result, notification) = await HandleRun(partition, events, context.Origin);
         ScheduleAffectedParentNotifications();
         if (result.State != ObserverSubscriberState.Ok)
         {
@@ -157,7 +158,7 @@ public class ProjectionObserverSubscriber(
                 }
 
                 var run = page[start..offset];
-                var (result, notification) = await HandleRun(partition, run);
+                var (result, notification) = await HandleRun(partition, run, context.Origin);
                 if (result.State != ObserverSubscriberState.Ok)
                 {
                     var failedEvent = result.HandledAnyEvents
@@ -402,7 +403,7 @@ public class ProjectionObserverSubscriber(
         _definition.IsActive &&
         ((_projection is not null && ProjectionInitialization.IsChildOnly(_projection)) || !ReadModelInitialization.IsUninitialized(state));
 
-    async Task<(ObserverSubscriberResult Result, ReadModelChangeNotification? Notification)> HandleRun(Key partition, IEnumerable<AppendedEvent> events)
+    async Task<(ObserverSubscriberResult Result, ReadModelChangeNotification? Notification)> HandleRun(Key partition, IEnumerable<AppendedEvent> events, ObservationOrigin origin)
     {
         // Retry the build on every delivery: a pipeline that failed to build (e.g. from a stale definition)
         // heals as soon as the definition is corrected, without requiring the grain to be reactivated.
@@ -412,6 +413,14 @@ public class ProjectionObserverSubscriber(
         if (_pipeline is null)
         {
             return PipelineUnavailable();
+        }
+
+        // In a live rehearsal production's projection must have handled what the rehearsal saw before an instance is copied from it.
+        if (Branches.ProductionCatchUp.WatermarkToWaitFor(_observerKey, events) is { } watermark &&
+            !await Branches.ProductionCatchUp.WaitFor(GrainFactory, storage, _observerKey, partition, watermark, TimeProvider.System))
+        {
+            logger.WaitingForProduction(_key, watermark);
+            return (Branches.ProductionCatchUp.NotCaughtUp(events, origin, TimeProvider.System), null);
         }
 
         AppendedEvent? lastSuccessfullyObservedEvent = default;

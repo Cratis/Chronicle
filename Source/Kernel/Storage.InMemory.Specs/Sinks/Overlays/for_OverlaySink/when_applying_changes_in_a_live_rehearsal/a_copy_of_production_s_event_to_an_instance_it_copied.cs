@@ -22,6 +22,6 @@ public class a_copy_of_production_s_event_to_an_instance_it_copied : given.a_liv
 
     [Fact] void should_apply_production_s_change_on_top_of_the_rehearsal_s() => Row(_own, "a")!["customerName"].ShouldEqual("renamed");
     [Fact] void should_keep_the_rehearsal_s_change() => Row(_own, "a")!["status"].ShouldEqual("held");
-    [Fact] void should_need_no_splice_point_when_the_copy_holds_nothing_after_the_watermark() => _splicePoint.ShouldBeNull();
+    [Fact] void should_splice_at_the_watermark_when_the_copy_holds_nothing_after_it() => _splicePoint.ShouldEqual(new EventSequenceNumber(SeededAt));
     [Fact] void should_never_write_to_production() => Row(_origin, "a")!["customerName"].ShouldEqual("first customer");
 }

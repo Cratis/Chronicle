@@ -63,9 +63,36 @@ public partial class ReducerObserverSubscriber
 
         try
         {
-            var contexts = batches.Select(_ => new ReducerContext(_.Events, _.Partition)).ToArray();
+            var settled = new Dictionary<Key, ObserverSubscriberResult>();
+            var toReduce = new List<ObserverPartitionBatch>(batches.Count);
+            foreach (var batch in batches)
+            {
+                var rehearsal = await InRehearsal(batch.Partition, batch.Events, context.Origin);
+                if (rehearsal.Settled is { } result)
+                {
+                    settled[batch.Partition] = result;
+                }
+                else
+                {
+                    toReduce.Add(batch with { Events = rehearsal.Events });
+                }
+            }
+
+            if (toReduce.Count == 0)
+            {
+                return new(settled);
+            }
+
+            var contexts = toReduce.Select(_ => new ReducerContext(_.Events, _.Partition)).ToArray();
             var outcome = await _pipeline.ReducePage(contexts, CreatePageReducerDelegate(connectedClient, context), await IsWatched());
-            return await Settle(batches, outcome);
+            var reduced = await Settle(toReduce, outcome);
+            foreach (var batch in batches.Where(_ => !settled.ContainsKey(_.Partition)))
+            {
+                var folded = toReduce.First(_ => Equals(_.Partition, batch.Partition)).Events;
+                settled[batch.Partition] = ProductionEventsInRehearsals.Settled(reduced.Results[batch.Partition], folded, batch.Events);
+            }
+
+            return new(settled);
         }
         catch (AbandonedDeliveryDiscarded)
         {

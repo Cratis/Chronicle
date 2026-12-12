@@ -33,6 +33,7 @@ namespace Cratis.Chronicle.Observation.Reducers.Clients;
 /// <param name="timeProvider"><see cref="TimeProvider"/> for deciding when the cached pipeline is due for a refresh.</param>
 /// <param name="options">The telemetry configuration.</param>
 /// <param name="configurationProvider">The <see cref="IConfigurationForObserverProvider"/> holding the kernel's page maximums, read for every delivery.</param>
+/// <param name="storage">The <see cref="Storage.IStorage"/>, for finding out whether production's reducer handled what a rehearsal saw.</param>
 [ConnectedObserverPlacement]
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.Reducers)]
 public partial class ReducerObserverSubscriber(
@@ -41,7 +42,8 @@ public partial class ReducerObserverSubscriber(
     ILogger<ReducerObserverSubscriber> logger,
     TimeProvider? timeProvider = null,
     IOptions<ChronicleOptions>? options = null,
-    IConfigurationForObserverProvider? configurationProvider = null) : Grain<ReducerDefinition>, IReducerObserverSubscriber, IReducerPageObserverSubscriber
+    IConfigurationForObserverProvider? configurationProvider = null,
+    Storage.IStorage? storage = null) : Grain<ReducerDefinition>, IReducerObserverSubscriber, IReducerPageObserverSubscriber
 {
     /// <summary>
     /// How long a built pipeline - and the sink it resolved the target read model's definition to - is
@@ -165,15 +167,22 @@ public partial class ReducerObserverSubscriber(
             throw new MissingStateForReducerSubscriber(_key.ObserverId);
         }
 
+        var batch = events as IReadOnlyList<AppendedEvent> ?? events.ToArray();
+        var rehearsal = await InRehearsal(partition, batch, context.Origin);
+        if (rehearsal.Settled is { } settled)
+        {
+            return settled;
+        }
+
         var tcs = new TaskCompletionSource<ObserverSubscriberResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             var reducerContext = new ReducerContext(
-                events,
+                rehearsal.Events,
                 partition);
 
             var notification = _pipeline is null ? null : await _pipeline.Reduce(reducerContext, CreateReducerDelegate(reducerContext, connectedClient, context, tcs), await IsWatched());
-            return await NotifyChange(await tcs.Task, notification);
+            return ProductionEventsInRehearsals.Settled(await NotifyChange(await tcs.Task, notification), rehearsal.Events, batch);
         }
         catch (AbandonedDeliveryDiscarded)
         {

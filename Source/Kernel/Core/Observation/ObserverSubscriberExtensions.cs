@@ -139,12 +139,21 @@ public static class ObserverSubscriberExtensions
         SubscriberCallMeasurement measurement,
         CancellationToken cancellationToken)
     {
-        if (subscriber is IUnpartitionedObserverSubscriber)
+        // Copies of production's events in a live rehearsal reach only subscribers that build read models.
+        if (ProductionEventsInRehearsals.AreHiddenFrom(subscriber) && ProductionEventsInRehearsals.Holds(events))
         {
-            return await OnNextInBoundedCalls(subscriber, timeout, partition, events, context, measurement, cancellationToken);
+            var batch = events.ToArray();
+            var delivered = ProductionEventsInRehearsals.Without(batch);
+            if (delivered.Count == 0)
+            {
+                return ObserverSubscriberResult.Ok(batch[^1].Context.SequenceNumber);
+            }
+
+            var result = await OnNextWithinBounds(subscriber, timeout, partition, delivered, context, measurement, cancellationToken);
+            return ProductionEventsInRehearsals.Settled(result, delivered, batch);
         }
 
-        return await OnNextWithinOneCall(subscriber, timeout, partition, events, context, measurement, cancellationToken);
+        return await OnNextWithinBounds(subscriber, timeout, partition, events, context, measurement, cancellationToken);
     }
 
     /// <summary>
@@ -166,23 +175,20 @@ public static class ObserverSubscriberExtensions
         SubscriberCallMeasurement measurement,
         CancellationToken cancellationToken)
     {
-        var started = Stopwatch.GetTimestamp();
-        using var pending = BeginPending(subscriber, measurement.Subject, _onNextPage);
-        ObserverSubscriberResult result;
-        try
+        if (ProductionEventsInRehearsals.AreHiddenFrom(subscriber) && ProductionEventsInRehearsals.Holds(events))
         {
-            var call = subscriber.OnNextPage(events, context);
-            result = await WaitForAnswer(call, timeout, ObserverSubscriberKey.AllPartitions, started, cancellationToken, pending);
-        }
-        catch (Exception exception)
-        {
-            if (exception is TimeoutException transportTimeout) SubscriberTimeoutIdentity.Attach(transportTimeout, pending.Subject);
-            measurement.Record(started, exception);
-            throw;
+            var batch = events.ToArray();
+            var delivered = ProductionEventsInRehearsals.Without(batch);
+            if (delivered.Count == 0)
+            {
+                return ObserverSubscriberResult.Ok(batch[^1].Context.SequenceNumber);
+            }
+
+            var result = await OnNextPageWithinBounds(subscriber, timeout, delivered, context, measurement, cancellationToken);
+            return ProductionEventsInRehearsals.Settled(result, delivered, batch);
         }
 
-        measurement.Record(started, result);
-        return result;
+        return await OnNextPageWithinBounds(subscriber, timeout, events, context, measurement, cancellationToken);
     }
 
     /// <summary>
@@ -202,32 +208,32 @@ public static class ObserverSubscriberExtensions
         ObserverSubscriberContext context,
         SubscriberCallMeasurement measurement)
     {
-        using var pending = BeginPending(subscriber, measurement.Subject, _onNextPartitions);
-        var started = measurement.Start();
-        ObserverPageResult result;
-        try
+        if (!ProductionEventsInRehearsals.AreHiddenFrom(subscriber) || !batches.Any(_ => ProductionEventsInRehearsals.Holds(_.Events)))
         {
-            var call = subscriber.OnNextPartitions(batches, context);
-            try
-            {
-                result = timeout <= TimeSpan.Zero ? await call : await call.WaitAsync(timeout);
-            }
-            catch (TimeoutException) when (timeout > TimeSpan.Zero)
-            {
-                _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
-                pending.Abandon();
-                throw new SubscriberCallTimedOut(timeout, pending.Subject);
-            }
-        }
-        catch (Exception exception)
-        {
-            if (exception is TimeoutException transportTimeout) SubscriberTimeoutIdentity.Attach(transportTimeout, pending.Subject);
-            measurement.Record(started, exception);
-            throw;
+            return await OnNextPartitionsWithinBounds(subscriber, timeout, batches, context, measurement);
         }
 
-        measurement.Record(started, result, batches);
-        return result;
+        var delivered = batches.Select(_ => new ObserverPartitionBatch(_.Partition, ProductionEventsInRehearsals.Without(_.Events))).ToArray();
+        var toDeliver = delivered.Where(_ => _.Events.Count > 0).ToArray();
+        var answered = toDeliver.Length == 0 ? new ObserverPageResult(new Dictionary<Key, ObserverSubscriberResult>()) : await OnNextPartitionsWithinBounds(subscriber, timeout, toDeliver, context, measurement);
+        var results = new Dictionary<Key, ObserverSubscriberResult>();
+        for (var index = 0; index < batches.Count; index++)
+        {
+            var batch = batches[index];
+            var seen = delivered[index].Events;
+            if (seen.Count == 0)
+            {
+                results[batch.Partition] = batch.Events.Count == 0
+                    ? ObserverSubscriberResult.Ok(EventSequenceNumber.Unavailable)
+                    : ObserverSubscriberResult.Ok(batch.Events[^1].Context.SequenceNumber);
+            }
+            else if (answered.Results.TryGetValue(batch.Partition, out var result))
+            {
+                results[batch.Partition] = ProductionEventsInRehearsals.Settled(result, seen, batch.Events);
+            }
+        }
+
+        return new(results);
     }
 
     /// <summary>
@@ -456,6 +462,85 @@ public static class ObserverSubscriberExtensions
         }
 
         return ObserverSubscriberResult.Ok(lastSuccessful);
+    }
+
+    static async Task<ObserverSubscriberResult> OnNextWithinBounds(
+        IObserverSubscriber subscriber,
+        TimeSpan timeout,
+        Key partition,
+        IEnumerable<AppendedEvent> events,
+        ObserverSubscriberContext context,
+        SubscriberCallMeasurement measurement,
+        CancellationToken cancellationToken)
+    {
+        if (subscriber is IUnpartitionedObserverSubscriber)
+        {
+            return await OnNextInBoundedCalls(subscriber, timeout, partition, events, context, measurement, cancellationToken);
+        }
+
+        return await OnNextWithinOneCall(subscriber, timeout, partition, events, context, measurement, cancellationToken);
+    }
+
+    static async Task<ObserverSubscriberResult> OnNextPageWithinBounds(
+        IObserverPageSubscriber subscriber,
+        TimeSpan timeout,
+        IEnumerable<AppendedEvent> events,
+        ObserverSubscriberContext context,
+        SubscriberCallMeasurement measurement,
+        CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.GetTimestamp();
+        using var pending = BeginPending(subscriber, measurement.Subject, _onNextPage);
+        ObserverSubscriberResult result;
+        try
+        {
+            var call = subscriber.OnNextPage(events, context);
+            result = await WaitForAnswer(call, timeout, ObserverSubscriberKey.AllPartitions, started, cancellationToken, pending);
+        }
+        catch (Exception exception)
+        {
+            if (exception is TimeoutException transportTimeout) SubscriberTimeoutIdentity.Attach(transportTimeout, pending.Subject);
+            measurement.Record(started, exception);
+            throw;
+        }
+
+        measurement.Record(started, result);
+        return result;
+    }
+
+    static async Task<ObserverPageResult> OnNextPartitionsWithinBounds(
+        IObserverPartitionPageSubscriber subscriber,
+        TimeSpan timeout,
+        IReadOnlyList<ObserverPartitionBatch> batches,
+        ObserverSubscriberContext context,
+        SubscriberCallMeasurement measurement)
+    {
+        using var pending = BeginPending(subscriber, measurement.Subject, _onNextPartitions);
+        var started = measurement.Start();
+        ObserverPageResult result;
+        try
+        {
+            var call = subscriber.OnNextPartitions(batches, context);
+            try
+            {
+                result = timeout <= TimeSpan.Zero ? await call : await call.WaitAsync(timeout);
+            }
+            catch (TimeoutException) when (timeout > TimeSpan.Zero)
+            {
+                _ = call.ContinueWith(static abandoned => _ = abandoned.Exception, TaskScheduler.Default);
+                pending.Abandon();
+                throw new SubscriberCallTimedOut(timeout, pending.Subject);
+            }
+        }
+        catch (Exception exception)
+        {
+            if (exception is TimeoutException transportTimeout) SubscriberTimeoutIdentity.Attach(transportTimeout, pending.Subject);
+            measurement.Record(started, exception);
+            throw;
+        }
+
+        measurement.Record(started, result, batches);
+        return result;
     }
 
     static string GateKeyFor(IObserverSubscriber subscriber) =>
