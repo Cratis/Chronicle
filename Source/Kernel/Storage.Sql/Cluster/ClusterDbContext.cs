@@ -91,6 +91,7 @@ public class ClusterDbContext(DbContextOptions<ClusterDbContext> options) : Base
 
         MembershipModel.Configure(modelBuilder, Database.ProviderName);
         SingleWriterLeaseModel.Configure(modelBuilder, Database.ProviderName);
+        modelBuilder.Entity<Reminder>().HasIndex(row => row.GrainHash).HasDatabaseName("IX_Reminders_GrainHash");
         var collation = Database.ProviderName switch
         {
             "Microsoft.EntityFrameworkCore.SqlServer" => "Latin1_General_100_BIN2",
