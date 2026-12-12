@@ -139,6 +139,7 @@ public class when_inventorying_protected_surfaces : Specification
             "IEventStore.RegisterAll`0/0",
             "IEventStore.RegisterDefinitions`0/2",
             "IEventStore.RemoveNamespace`0/2",
+            "IEventStore.RemoveNamespaceIncarnation`0/3",
             "IReadModels.Register`0/0",
             "IReadModels.Register`1/0",
             "IProjections.Discover`0/0",

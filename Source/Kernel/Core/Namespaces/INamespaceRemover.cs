@@ -17,7 +17,12 @@ public interface INamespaceRemover
     /// </summary>
     /// <param name="eventStore">The <see cref="EventStoreName"/> the namespace belongs to.</param>
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> to remove.</param>
+    /// <param name="expectedIncarnation">
+    /// The optional incarnation the caller means to remove. When set, it is checked against the namespace lifecycle
+    /// before the removal starts or resumes, and a different current incarnation refuses the removal.
+    /// </param>
     /// <returns>Awaitable task.</returns>
     /// <exception cref="NamespaceCannotBeRemoved">The namespace is the default namespace.</exception>
-    Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace);
+    /// <exception cref="NamespaceIncarnationUnavailable">An expected incarnation was given and the event store keeps no namespace lifecycles.</exception>
+    Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceIncarnationId? expectedIncarnation = default);
 }

@@ -132,8 +132,8 @@ internal static class QueryExecutor
     static QueryResult<TData> Failed<TData>(Guid correlationId, Exception exception, Action<Exception>? onError)
     {
         onError?.Invoke(exception);
-        var code = NamespaceExceptionCodes.For(exception);
-        if (code is null)
+        var codes = NamespaceExceptionCodes.CodesFor(exception);
+        if (codes.Count == 0)
         {
             return QueryResult<TData>.Error(correlationId, exception);
         }
@@ -141,7 +141,7 @@ internal static class QueryExecutor
         return new()
         {
             CorrelationId = correlationId,
-            ExceptionMessages = [code]
+            ExceptionMessages = [.. codes]
         };
     }
 }

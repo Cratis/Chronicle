@@ -156,15 +156,14 @@ public class MongoDBConverter(
     /// <inheritdoc/>
     public BsonValue ToBsonValue(object? input, PropertyPath property)
     {
-        var schemaProperty = ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), property, out _);
+        var schemaProperty = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(property);
         return schemaProperty is not null ? ToBsonValue(input, schemaProperty) : ToBsonValue(input!);
     }
 
     /// <inheritdoc/>
     public bool IsReferencedChildPath(PropertyPath identifierPath)
     {
-        ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), identifierPath, out var throughReference);
-        return throughReference;
+        return ReferencedChildPaths.GoesThroughReference(readModel.GetSchemaForLatestGeneration(), identifierPath, includingLast: false);
     }
 
     /// <inheritdoc/>
@@ -272,14 +271,14 @@ public class MongoDBConverter(
     {
         children = (input as IEnumerable)!;
         return input is not (string or IDictionary<string, object?>) and IEnumerable &&
-            ReferencedSchemaPaths.ItemSchemaOf(schemaProperty) is not null &&
+            schemaProperty.GetCollectionItemSchema() is not null &&
             children.Cast<object?>().Any(_ => _ is ExpandoObject);
     }
 
     BsonArray ToChildDocuments(IEnumerable children, JsonSchemaProperty schemaProperty)
     {
         // The same item schema adding a child converts it with (ExpandoObjectConverter), so both writes agree.
-        var itemSchema = ReferencedSchemaPaths.ItemSchemaOf(schemaProperty)!;
+        var itemSchema = schemaProperty.GetCollectionItemSchema()!;
         var declaresIdentifier = itemSchema.GetFlattenedPropertiesByExactName().Keys.Any(_ => _.Equals("id", StringComparison.OrdinalIgnoreCase));
         var array = new BsonArray();
         foreach (var child in children)
@@ -357,16 +356,16 @@ public class MongoDBConverter(
 
         // The schema is looked up by the name it declares, whatever way the caller spelled it.
         var schema = readModel.GetSchemaForLatestGeneration();
-        var name = ReferencedSchemaPaths.PropertyFor(schema, identifierPath, out _)?.Name ?? segments[^1].Value;
+        var name = schema.GetSchemaPropertyForPropertyPath(identifierPath)?.Name ?? segments[^1].Value;
         var member = new ExpandoObject();
         ((IDictionary<string, object?>)member)[name] = value;
-        var itemSchema = ReferencedSchemaPaths.SchemaFor(schema, itemPath);
+        var itemSchema = schema.GetSchemaForPropertyPath(itemPath);
         return expandoObjectConverter.ToBsonDocument(member, itemSchema)[name.ToMongoDBPropertyName()];
     }
 
     BsonValue ToBsonValueForArrayIndexer(object? input, PropertyPath property)
     {
-        var schemaProperty = ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), property, out _);
+        var schemaProperty = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(property);
         return schemaProperty is null ? ToBsonValue(input!) : ToBsonValue(input, schemaProperty);
     }
 }

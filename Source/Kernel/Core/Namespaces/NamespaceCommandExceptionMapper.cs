@@ -12,8 +12,8 @@ public sealed class NamespaceCommandExceptionMapper : ICommandExceptionMapper
     /// <inheritdoc/>
     public bool TryMap(CommandContext context, Exception exception, [NotNullWhen(true)] out CommandResult? result)
     {
-        var code = NamespaceExceptionCodes.For(exception);
-        if (code is null)
+        var codes = NamespaceExceptionCodes.CodesFor(exception);
+        if (codes.Count == 0)
         {
             result = null;
             return false;
@@ -22,7 +22,7 @@ public sealed class NamespaceCommandExceptionMapper : ICommandExceptionMapper
         result = new CommandResult
         {
             CorrelationId = context.CorrelationId,
-            ExceptionMessages = [code],
+            ExceptionMessages = [.. codes],
             ExceptionStackTrace = string.Empty
         };
         return true;
