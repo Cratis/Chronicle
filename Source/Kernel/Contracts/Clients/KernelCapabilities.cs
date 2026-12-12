@@ -52,4 +52,10 @@ public static class KernelCapabilities
     /// The kernel serves every reactor and reducer of a connection over one stream, with the registrations of many observers in one write.
     /// </summary>
     public const string MultiplexedObservation = "multiplexed-observation";
+
+    /// <summary>
+    /// The kernel checks the optional expected incarnation of a namespace removal before it starts or resumes the removal.
+    /// A kernel without this capability ignores the field and removes whatever incarnation is current.
+    /// </summary>
+    public const string NamespaceRemovalIncarnations = "namespace-removal-incarnations";
 }

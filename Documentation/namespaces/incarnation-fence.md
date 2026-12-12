@@ -29,7 +29,7 @@ Read, Append, and Manage are independent grants. A grant for another event store
 
 ## Capture the lifetime before deciding
 
-An authorized binding lookup returns the canonical namespace name, lifecycle status, protocol version, and an incarnation identity only when the namespace is Open. Lookup does not Ensure, create, or reopen a namespace. An absent lifecycle rejects the lookup with `NamespaceIncarnationUnavailable`.
+An authorized binding lookup returns the canonical namespace name, lifecycle status, protocol version, and an incarnation identity only when the namespace is Open. Lookup does not Ensure, create, or reopen a namespace. An absent lifecycle rejects the lookup with `NamespaceIncarnationUnavailable` plus the detail code `NamespaceLifecycleNotFound`, so you can tell an absent namespace from a kernel that cannot fence.
 
 The non-open states are Preparing, Closing, Removed, and RecoveryRequired. None admits a bound writer. Do not generate an identity locally or treat a namespace spelling, creation timestamp, or cached event-store instance as an incarnation.
 
@@ -50,7 +50,9 @@ Recognized typed namespace failures are normalized to the following literal code
 | `NamespaceRecoveryRequired` | Automatic lifecycle progress cannot safely continue. | Treat as terminal for automatic retries. Stop tenant work and use the authorized recovery workflow. |
 | `NamespaceIncarnationMismatch` | The installed marker belongs to another lifetime. | Discard the old decision. Only explicit application intent may start a fresh operation against a newly captured binding. |
 | `NamespaceIncarnationClosed` | The expected lifetime's marker is closed. | Do not replay the old decision or switch its identity. Inspect the lifecycle before deciding what new work is valid. |
-| `NamespaceIncarnationUnavailable` | No admissible identity/provider capability is available, or coordination is disabled. | Check feature rollout, lifecycle initialization, and provider support. Never fall back to an unfenced append. |
+| `NamespaceIncarnationUnavailable` | No admissible identity/provider capability is available, coordination is disabled, or the namespace has no lifecycle. Always the first entry, followed by one of the two detail codes below. | Read the detail code. Never fall back to an unfenced append. |
+| `NamespaceLifecycleNotFound` | Detail of `NamespaceIncarnationUnavailable`: the namespace is absent or never had a lifecycle. | Ensure the namespace through an intentional operation, or treat it as already gone. A pinned removal of an absent namespace fails with this code. |
+| `NamespaceIncarnationFencingUnavailable` | Detail of `NamespaceIncarnationUnavailable`: coordination is disabled or the provider keeps no lifecycles or transactions. | Check feature rollout and provider support. The kernel cannot fence anything yet. |
 | `NamespaceIncarnationRequiresReactivation` | The server activation was loaded for a different lifetime. | Server-side reactivation/reconciliation is needed. Keep the supplied binding unchanged; repeatedly acquiring a client writer is not a substitute. |
 | `NamespaceWriteConflict` | A conditional lifecycle write or operator operation/revision precondition lost. | Re-read status and re-evaluate the action. Do not blindly substitute a newer revision or operation id. |
 | `NamespaceRemovalCannotBeAborted` | Aborting would risk destructive or unresolved work. | Leave admission closed. Investigate the prior outcome; do not force the old identity open. |
@@ -62,6 +64,25 @@ A lookup's non-open status is also a refusal to enroll; not every such snapshot 
 `NamespaceRecoveryRequired` stops the .NET client's automatic namespace-registration retry loop. Do not wrap that terminal result in an application policy that retries indefinitely.
 
 **HTTP behavior is unchanged.** Phase 1 adds no namespace-specific HTTP status mapping, including no new promise of 409 or 503 responses. Existing HTTP result handling and exception-detail redaction still apply. The stable-code contract above is for Core/gRPC envelopes; do not bypass HTTP redaction or infer a namespace state from HTTP status alone.
+
+Treat `NamespaceIncarnationUnavailable` without a detail code as unfenced and fail closed: an older kernel sends only the generic code, and you cannot tell from it whether the namespace is absent.
+
+## Remove a pinned incarnation
+
+Removal can also be pinned to the incarnation you captured, so a removal decided for one lifetime cannot delete its replacement. The kernel advertises the `namespace-removal-incarnations` capability when it checks the optional expected incarnation on `RemoveNamespace`. **Check the capability before setting the field.** An older kernel ignores the unknown field and removes whatever incarnation is current, without any check. The .NET client does this check and throws `NamespaceBindingsNotSupported` when the capability is absent or unknown. Other SDKs must do the same themselves.
+
+The kernel compares the expected incarnation in the namespace owner's turn, before it closes admission or resumes a closing removal:
+
+| Current lifecycle | Result |
+| --- | --- |
+| Same incarnation, open or closing | Removal starts or resumes. |
+| Same incarnation, already Removed | Success; nothing is written. Removal is idempotent for that incarnation. |
+| A different incarnation | `NamespaceIncarnationMismatch`; nothing changes, including a removal already closing for the other incarnation. |
+| No lifecycle and no listed namespace | `NamespaceIncarnationUnavailable` with `NamespaceLifecycleNotFound`. |
+| A listed namespace that predates lifecycles | `NamespaceIncarnationMismatch`; no caller can hold an incarnation for it. |
+| Storage keeps no lifecycles | `NamespaceIncarnationUnavailable` with `NamespaceIncarnationFencingUnavailable`; the removal is not attempted unpinned. |
+
+An empty expected incarnation (all zero) fails validation. Omitting the field keeps the previous behavior of removing whatever is current.
 
 ## Retries and deadlines
 

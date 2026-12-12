@@ -10,6 +10,25 @@ namespace Cratis.Chronicle.Namespaces;
 /// <summary>Recognizes typed namespace failures before an envelope loses their structure.</summary>
 public static class NamespaceExceptionCodes
 {
+    /// <summary>
+    /// Gets every stable code for a failure. A refusal with the generic <see cref="NamespaceErrorCodes.IncarnationUnavailable"/> code
+    /// also carries a second, specific code that tells an absent lifecycle from unavailable fencing. The generic code stays first,
+    /// so consumers that match on it keep working.
+    /// </summary>
+    /// <param name="exception">The failure, possibly inside a recognized invocation or Orleans wrapper.</param>
+    /// <returns>The literal codes, or an empty list for an unrelated, ambiguous, or unknown-outcome failure.</returns>
+    public static IReadOnlyList<string> CodesFor(Exception exception) => exception switch
+    {
+        NamespaceLifecycleNotFound => [NamespaceErrorCodes.IncarnationUnavailable, NamespaceErrorCodes.LifecycleNotFound],
+        NamespaceCommitNotSupported => [NamespaceErrorCodes.IncarnationUnavailable, NamespaceErrorCodes.IncarnationFencingUnavailable],
+        NamespaceIncarnationUnavailable when exception.GetType() == typeof(NamespaceIncarnationUnavailable) =>
+            [NamespaceErrorCodes.IncarnationUnavailable, NamespaceErrorCodes.IncarnationFencingUnavailable],
+        AggregateException { InnerExceptions.Count: 1 } aggregate => CodesFor(aggregate.InnerExceptions[0]),
+        TargetInvocationException { InnerException: { } inner } => CodesFor(inner),
+        OrleansException { InnerException: { } inner } => CodesFor(inner),
+        _ => For(exception) is { } code ? [code] : []
+    };
+
     /// <summary>Gets a stable code without parsing messages or exception type names.</summary>
     /// <param name="exception">The failure, possibly inside a recognized invocation or Orleans wrapper.</param>
     /// <returns>The literal code, or null for an unrelated, ambiguous, or unknown-outcome failure.</returns>

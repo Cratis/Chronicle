@@ -30,6 +30,8 @@ When retiring a tenant, stop requests and background clients that use its namesp
 
 On storage that keeps a namespace lifecycle, removal closes the name before deleting data. While it runs, Chronicle hides the name from namespace listings and refuses requests to use it. Do not retry a writer by recreating the name. Wait for removal to finish, and only reuse the name if you intend to start a new incarnation. A writer bound to the old incarnation must not replay an old decision into the replacement.
 
+To make sure you remove the lifetime you mean to, pass the incarnation you captured as the expected incarnation. A different current incarnation refuses the removal and changes nothing; removing an incarnation that is already removed succeeds. Without it, whatever incarnation is current is removed. See [Remove a pinned incarnation](incarnation-fence.md#remove-a-pinned-incarnation).
+
 Chronicle clears the namespace registration and removes observers and their reminders. It waits for reactions to earlier namespace additions to finish, then asks the namespace's grains (server-side workers) to stop and waits for their final writes before dropping data. If data still exists after the drop, Chronicle checks for active workers and repeats the drop before marking the namespace Removed.
 
 If removal is interrupted, Chronicle can repeat safe steps for the same incarnation. If it cannot continue safely or runs out of retries, the name stays closed. Inspect the [namespace recovery status](../operations/recover-a-namespace.md) before taking action. Closing and RecoveryRequired are not successful deletion.

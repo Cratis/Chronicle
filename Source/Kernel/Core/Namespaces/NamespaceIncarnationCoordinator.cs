@@ -89,11 +89,21 @@ public sealed partial class NamespaceIncarnationCoordinator(
     }
 
     /// <summary>Closes admission before driving one bounded removal attempt, preserving terminal outcomes.</summary>
+    /// <param name="expected">The optional incarnation the caller means to remove, checked before anything is written.</param>
     /// <returns>The latest removal state; Closing and RecoveryRequired are not successful deletion.</returns>
+    /// <exception cref="NamespaceLifecycleNotFound">An expected incarnation was given and no lifecycle exists.</exception>
+    /// <exception cref="NamespaceCommitRejected">The expected incarnation is not the current one.</exception>
     /// <exception cref="NamespaceLifecycleChanged">A conditional control write lost or the control state disappeared.</exception>
-    public async Task<NamespaceLifecycle> Remove()
+    public async Task<NamespaceLifecycle> Remove(NamespaceIncarnationId? expected = null)
     {
         var current = await lifecycle.Get(name);
+
+        // Checked in the owner's turn and before anything is written or woken; the write below is a compare-and-swap on this read.
+        if (expected is not null)
+        {
+            if (current is null) throw new NamespaceLifecycleNotFound(eventStore ?? string.Empty, name);
+            if (current.Incarnation != expected) throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.IncarnationMismatch);
+        }
         if (current is null || current.Status == NamespaceLifecycleStatus.Preparing) current = await Ensure(true);
         if (current.Status is NamespaceLifecycleStatus.Removed or NamespaceLifecycleStatus.RecoveryRequired) return current;
         await effects.EnsureWake(current.Status == NamespaceLifecycleStatus.Open ? current.Revision + 1 : current.Revision);

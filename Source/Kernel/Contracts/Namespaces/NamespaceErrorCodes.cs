@@ -24,6 +24,17 @@ public static class NamespaceErrorCodes
     /// <summary>The namespace identity or provider capability is unavailable.</summary>
     public const string IncarnationUnavailable = "NamespaceIncarnationUnavailable";
 
+    /// <summary>
+    /// The namespace is absent or never had a lifecycle. Always carried together with <see cref="IncarnationUnavailable"/>.
+    /// </summary>
+    public const string LifecycleNotFound = "NamespaceLifecycleNotFound";
+
+    /// <summary>
+    /// Incarnation fencing is unavailable: the feature is off, or the provider keeps no lifecycles or transactions.
+    /// Always carried together with <see cref="IncarnationUnavailable"/>.
+    /// </summary>
+    public const string IncarnationFencingUnavailable = "NamespaceIncarnationFencingUnavailable";
+
     /// <summary>The calling activation must reload its state.</summary>
     public const string IncarnationRequiresReactivation = "NamespaceIncarnationRequiresReactivation";
 

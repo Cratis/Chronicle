@@ -17,6 +17,6 @@ public class when_no_lifecycle_exists : given.a_binding_lookup
 
     async Task Because() => _error = await Catch.Exception(Lookup);
 
-    [Fact] void should_refuse_binding() => _error.ShouldBeOfExactType<NamespaceIncarnationUnavailable>();
+    [Fact] void should_refuse_binding() => _error.ShouldBeOfExactType<NamespaceLifecycleNotFound>();
     [Fact] void should_not_create_a_namespace() => _grains.ReceivedCalls().ShouldBeEmpty();
 }

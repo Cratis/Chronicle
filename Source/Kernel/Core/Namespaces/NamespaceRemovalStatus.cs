@@ -44,10 +44,10 @@ public record NamespaceRemovalStatus(
     /// <param name="namespace">The namespace.</param>
     /// <param name="incarnations">The capability-gated namespace owners.</param>
     /// <returns>The persisted operator snapshot.</returns>
-    /// <exception cref="NamespaceIncarnationUnavailable">No lifecycle exists for this namespace.</exception>
+    /// <exception cref="NamespaceLifecycleNotFound">No lifecycle exists for this namespace.</exception>
     public static async Task<NamespaceRemovalStatus> GetNamespaceRemovalStatus(EventStoreName eventStore, EventStoreNamespaceName @namespace, INamespaceIncarnations incarnations)
     {
-        var current = await incarnations.GetStorage(eventStore).NamespaceLifecycles.Get(@namespace) ?? throw new NamespaceIncarnationUnavailable(eventStore);
+        var current = await incarnations.GetStorage(eventStore).NamespaceLifecycles.Get(@namespace) ?? throw new NamespaceLifecycleNotFound(eventStore, @namespace);
         return NamespaceRemovalStatusConverters.ToStatus(current);
     }
 }

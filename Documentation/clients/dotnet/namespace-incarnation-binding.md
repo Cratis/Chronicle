@@ -65,6 +65,12 @@ Repeating the same binding is allowed; replacing it is not. A different target, 
 
 A failed commit or rollback does not authorize rebinding the old work. If the application intentionally starts work for a replacement namespace, create a fresh operation/unit, capture a new binding, and repeat the decision reads. Never change only the binding while retaining the old decision or staged events.
 
+## Remove a pinned incarnation
+
+`IEventStore.RemoveNamespace(namespace, expectedIncarnation, cancellationToken)` removes the namespace only when its current incarnation is the one you captured in a binding. The client first requires the kernel's `namespace-removal-incarnations` capability and throws `NamespaceBindingsNotSupported`, without calling the kernel, when the capability is absent or unknown; an older kernel would otherwise ignore the incarnation and remove whatever is current. The overload without an incarnation is unchanged and needs no capability.
+
+A different current incarnation fails with `NamespaceIncarnationMismatch`; an already-removed one succeeds. On a failed result, check `ExceptionMessages` against `NamespaceErrorCodes` (`IncarnationUnavailable`, then `LifecycleNotFound` or `IncarnationFencingUnavailable`). See [Remove a pinned incarnation](../../namespaces/incarnation-fence.md#remove-a-pinned-incarnation).
+
 ## Handle refusals
 
 - `NamespaceBindingsNotSupported` means a required client/kernel capability or binding protocol is unsupported, including an older kernel returning Unimplemented. Upgrade the compatible components or reject the operation; do not silently retry through an unbound writer.

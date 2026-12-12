@@ -22,7 +22,8 @@ public record NamespaceBinding(EventStoreNamespaceName Namespace, NamespaceIncar
     /// <param name="namespace">The requested namespace, matched case-insensitively.</param>
     /// <param name="incarnations">The opt-in incarnation capability.</param>
     /// <returns>The existing lifecycle, with an identity only when open. Lookup never calls Ensure.</returns>
-    /// <exception cref="NamespaceIncarnationUnavailable">The feature or provider is unavailable, or no lifecycle has been initialized.</exception>
+    /// <exception cref="NamespaceIncarnationUnavailable">The feature or provider is unavailable, or the provider keeps no lifecycles.</exception>
+    /// <exception cref="NamespaceLifecycleNotFound">No lifecycle has been initialized.</exception>
     public static async Task<NamespaceBinding> LookupNamespaceBinding(
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
@@ -32,7 +33,7 @@ public record NamespaceBinding(EventStoreNamespaceName Namespace, NamespaceIncar
         if (!incarnations.Enabled) throw new NamespaceIncarnationUnavailable(eventStore);
         var capability = incarnations.GetStorage(eventStore);
         var canonical = await incarnations.GetCanonical(eventStore, @namespace) ?? @namespace;
-        var lifecycle = await capability.NamespaceLifecycles.Get(canonical) ?? throw new NamespaceIncarnationUnavailable(eventStore);
+        var lifecycle = await capability.NamespaceLifecycles.Get(canonical) ?? throw new NamespaceLifecycleNotFound(eventStore, canonical);
 
         return new(lifecycle.Namespace, lifecycle.Status == NamespaceLifecycleStatus.Open ? lifecycle.Incarnation : null, lifecycle.Status, 1);
     }
