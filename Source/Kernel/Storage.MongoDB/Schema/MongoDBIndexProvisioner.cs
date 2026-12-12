@@ -73,7 +73,7 @@ public class MongoDBIndexProvisioner(
             foreach (var name in await NamespaceNames(namespaceCollection, extra, startupOnly, cancellationToken))
             {
                 var namespaceDatabase = storeDatabase.GetNamespaceDatabase(name).GetCollection<BsonDocument>(WellKnownCollectionNames.EventSequences).Database;
-                var indexes = await MongoDBIndexCatalogue.ForNamespace(namespaceDatabase, constraints, loggerFactory.CreateLogger<UniqueConstraintsStorage>(), cancellationToken);
+                var indexes = await MongoDBIndexCatalogue.ForNamespace(namespaceDatabase, constraints, loggerFactory, cancellationToken);
                 await Visit($"namespace:{store}/{name}", namespaceDatabase, indexes.Definitions, migrate, results, indexes.Unclassified, cancellationToken);
 
                 // The shared Orleans jobs adapter deliberately uses the configured server, not namespace routing.
@@ -114,10 +114,10 @@ public class MongoDBIndexProvisioner(
             {
                 foreach (var name in old) await definition.Drop(name);
                 await definition.Ensure();
-                created += pending.Length;
                 dropped += old.Length;
                 listed = await definition.Inspect();
                 existing = listed.Select(index => index["name"].AsString).ToHashSet(StringComparer.Ordinal);
+                created += pending.Count(existing.Contains);
             }
             missing.AddRange(definition.Names.Except(existing, StringComparer.Ordinal).Select(name => $"{definition.Collection}/{name}"));
             obsolete.AddRange(definition.Obsolete.Where(existing.Contains).Select(name => $"{definition.Collection}/{name}"));

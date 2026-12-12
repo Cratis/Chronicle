@@ -21,4 +21,10 @@ internal static partial class EventSequenceMigratorLogging
 
     [LoggerMessage(LogLevel.Information, "Adding CompensationFor column to existing event sequence table {TableName}")]
     internal static partial void AddingCompensationForColumn(this ILogger<EventSequenceMigrator> logger, string tableName);
+
+    [LoggerMessage(LogLevel.Warning, "Could not ensure the optional correlation ID index for event sequence table {TableName}; continuing without it")]
+    internal static partial void CorrelationIndexUnavailable(this ILogger<EventSequenceMigrator> logger, Exception exception, string tableName);
+
+    [LoggerMessage(LogLevel.Warning, "The optional correlation ID index {IndexName} is pending for populated SQLite event sequence table {TableName}; create it with --migrate-only or pre-create it by name")]
+    internal static partial void CorrelationIndexPending(this ILogger<EventSequenceMigrator> logger, string tableName, string indexName);
 }

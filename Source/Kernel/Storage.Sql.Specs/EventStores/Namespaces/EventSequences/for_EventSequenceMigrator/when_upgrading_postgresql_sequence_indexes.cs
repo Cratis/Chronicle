@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Storage.Sql.Sinks;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for_EventSequenceMigrator;
 
@@ -15,10 +16,29 @@ public class when_upgrading_postgresql_sequence_indexes(PostgreSqlFixture fixtur
     {
         (await LegacyIndex()).ShouldBeEmpty();
         var indexes = await Inventory();
-        indexes.Length.ShouldEqual(7); // Primary key and six retained access paths.
+        indexes.Length.ShouldEqual(8); // Primary key and seven retained access paths.
         indexes.Any(index => index.Contains("UNIQUE INDEX", StringComparison.Ordinal) && index.Contains("(\"SequenceNumber\")", StringComparison.Ordinal)).ShouldBeTrue();
         await using var context = Context();
         context.Model.FindEntityType(typeof(EventEntry))!.FindProperty(nameof(EventEntry.SequenceNumber))!.GetColumnType().ShouldEqual("bigint");
+    }
+
+    [Fact]
+    async Task should_repair_an_invalid_correlation_index()
+    {
+        var longTable = Table + new string('é', 33);
+        var table = Quote(longTable);
+        var indexName = EventSequenceMigrator.CorrelationIndexName(longTable);
+        await Execute($"CREATE TABLE {table} (\"CorrelationId\" text); INSERT INTO {table} VALUES ('duplicate'), ('duplicate')");
+
+        // A failed concurrent unique build leaves an invalid index on a table whose name PostgreSQL truncated.
+        var failure = await Assert.ThrowsAsync<PostgresException>(() => Execute($"CREATE UNIQUE INDEX CONCURRENTLY {Quote(indexName)} ON {table} (\"CorrelationId\")"));
+        failure.SqlState.ShouldEqual(PostgresErrorCodes.UniqueViolation);
+        await using var context = Context(longTable);
+
+        (await PrepareCorrelationIndex(context)).ShouldBeTrue();
+
+        const string Valid = "SELECT i.indisvalid AND NOT i.indisunique AS \"Value\" FROM pg_index i JOIN pg_class ix ON ix.oid = i.indexrelid WHERE ix.relnamespace = current_schema()::regnamespace AND ix.relname = @name";
+        (await context.Database.SqlQueryRaw<bool>(Valid, new NpgsqlParameter("name", indexName)).SingleAsync()).ShouldBeTrue();
     }
 
     [Fact]

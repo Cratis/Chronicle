@@ -42,13 +42,15 @@ internal static class SchemaCommandRunner
         var timer = Stopwatch.StartNew();
         SchemaProvisionerLogging.SchemaActionStarting(logger, action.ToString());
         var exit = 0;
+        using var cancellation = new CancellationTokenSource();
+        Console.CancelKeyPress += Cancel;
         try
         {
             await using var provider = BuildServices(options, configuration, builder => builder.AddConsole());
             if (string.Equals(options.Storage.Type, StorageType.MongoDB, StringComparison.OrdinalIgnoreCase))
             {
                 var provisioner = provider.GetRequiredService<IMongoDBIndexProvisioner>();
-                exit = await RunMongoAction(provisioner, command, action);
+                exit = await RunMongoAction(provisioner, command, action, cancellation.Token);
             }
             else if (!IsSql(options.Storage.Type))
             {
@@ -59,7 +61,7 @@ internal static class SchemaCommandRunner
                 var provisioner = provider.GetRequiredService<ISchemaProvisioner>();
                 var report = action == SchemaAction.VerifyAndExit
                     ? await provisioner.Verify(command.Scope)
-                    : await provisioner.Migrate(command.Scope);
+                    : await provisioner.Migrate(command.Scope, cancellation.Token);
                 exit = report.IsCurrent ? 0 : 2;
             }
         }
@@ -68,9 +70,19 @@ internal static class SchemaCommandRunner
             SchemaProvisionerLogging.SchemaActionFailed(logger, exception);
             exit = ExitCode(exception, action);
         }
+        finally
+        {
+            Console.CancelKeyPress -= Cancel;
+        }
 
         SchemaProvisionerLogging.SchemaActionCompleted(logger, action.ToString(), exit, timer.Elapsed);
         return exit;
+
+        void Cancel(object? sender, ConsoleCancelEventArgs args)
+        {
+            args.Cancel = true;
+            cancellation.Cancel();
+        }
     }
 
     /// <summary>
@@ -88,12 +100,13 @@ internal static class SchemaCommandRunner
     /// <param name="provisioner">The index provisioner.</param>
     /// <param name="command">The parsed command and scopes.</param>
     /// <param name="action">The configured action.</param>
+    /// <param name="cancellationToken">Cancellation of the schema command.</param>
     /// <returns>The process exit code.</returns>
-    internal static async Task<int> RunMongoAction(IMongoDBIndexProvisioner provisioner, SchemaCommand command, SchemaAction action)
+    internal static async Task<int> RunMongoAction(IMongoDBIndexProvisioner provisioner, SchemaCommand command, SchemaAction action, CancellationToken cancellationToken = default)
     {
         var report = action == SchemaAction.VerifyAndExit
-            ? await provisioner.Verify(command.Scope.EventStores, command.Scope.Namespaces)
-            : await provisioner.Migrate(command.Scope.EventStores, command.Scope.Namespaces);
+            ? await provisioner.Verify(command.Scope.EventStores, command.Scope.Namespaces, cancellationToken)
+            : await provisioner.Migrate(command.Scope.EventStores, command.Scope.Namespaces, cancellationToken);
         return report.IsCurrent ? 0 : 2;
     }
 

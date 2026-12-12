@@ -118,7 +118,7 @@ public static class MongoDBChronicleBuilderExtensions
                 sp.GetRequiredService<IConnectionResolverFactory>()));
             services.AddSingleton<IMongoDBStorageConnections, MongoDBStorageConnections>();
             services.AddSingleton<ICanPerformKernelStateReset, MongoDBKernelStateResetHandler>();
-            services.AddSingleton<IDatabase, Database>();
+            services.AddSingleton<IDatabase>(Database.Create);
 
             // One process-wide registry of the change streams read models are observed through, so every observer
             // of a collection shares one stream. Registered here as well as by convention, so it does not depend on
