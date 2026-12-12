@@ -31,19 +31,7 @@ public class ReminderTable(IDatabase database) : IReminderTable
             {
                 token.ThrowIfCancellationRequested();
                 await using var scope = await Cluster(token);
-                var dbContext = scope.DbContext;
-                var reminders = await dbContext.Reminders.ToListAsync(token);
-                var remindersWithStaleHash = reminders
-                    .Select(reminder => (Reminder: reminder, GrainHash: ReminderEntryConverters.GetGrainHash(GrainId.Parse(reminder.GrainId))))
-                    .Where(_ => _.Reminder.GrainHash != _.GrainHash);
-
-                foreach (var (reminder, grainHash) in remindersWithStaleHash)
-                {
-                    reminder.GrainHash = grainHash;
-                }
-
-                // Recomputing the stable hash is idempotent, so an attempt that failed after saving is safe to repeat.
-                return await dbContext.SaveChangesAsync(token);
+                return await RepairStaleHashes(scope.DbContext, token);
             },
             cancellationToken: cancellationToken);
 
@@ -70,10 +58,7 @@ public class ReminderTable(IDatabase database) : IReminderTable
             async token =>
             {
                 await using var scope = await Cluster(token);
-                var dbContext = scope.DbContext;
-                var reminders = await dbContext.Reminders
-                    .WhereExact(dbContext, r => r.GrainId, grainId.ToString())
-                    .ToListAsync(token);
+                var reminders = await ForGrain(scope.DbContext, grainId).ToListAsync(token);
 
                 return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
             },
@@ -93,11 +78,7 @@ public class ReminderTable(IDatabase database) : IReminderTable
             async token =>
             {
                 await using var scope = await Cluster(token);
-                var dbContext = scope.DbContext;
-                var query = begin < end
-                    ? dbContext.Reminders.Where(r => r.GrainHash > begin && r.GrainHash <= end)
-                    : dbContext.Reminders.Where(r => r.GrainHash > begin || r.GrainHash <= end);
-                var reminders = await query.ToListAsync(token);
+                var reminders = await InRange(scope.DbContext, begin, end).ToListAsync(token);
 
                 return new ReminderTableData(reminders.Select(r => r.ToOrleans()));
             },
@@ -146,6 +127,65 @@ public class ReminderTable(IDatabase database) : IReminderTable
         }
         await dbContext.Reminders.Upsert(entity);
         return entity.ETag;
+    }
+
+    /// <summary>
+    /// Queries the half-open ring range from just after <paramref name="begin"/> through <paramref name="end"/>.
+    /// </summary>
+    /// <param name="dbContext">The cluster database context.</param>
+    /// <param name="begin">The exclusive lower bound.</param>
+    /// <param name="end">The inclusive upper bound.</param>
+    /// <returns>The reminders in the ring range.</returns>
+    internal static IQueryable<Reminder> InRange(ClusterDbContext dbContext, uint begin, uint end) => begin < end
+        ? dbContext.Reminders.Where(r => r.GrainHash > begin && r.GrainHash <= end)
+        : dbContext.Reminders.Where(r => r.GrainHash > begin).Concat(dbContext.Reminders.Where(r => r.GrainHash <= end));
+
+    /// <summary>
+    /// Queries a grain's reminders by hash while excluding other grains that share that hash.
+    /// </summary>
+    /// <param name="dbContext">The cluster database context.</param>
+    /// <param name="grainId">The exact grain identifier.</param>
+    /// <returns>The reminders for the grain.</returns>
+    internal static IQueryable<Reminder> ForGrain(ClusterDbContext dbContext, GrainId grainId)
+    {
+        var grainHash = ReminderEntryConverters.GetGrainHash(grainId);
+        return dbContext.Reminders.Where(r => r.GrainHash == grainHash).WhereExact(dbContext, r => r.GrainId, grainId.ToString());
+    }
+
+    static async Task<int> RepairStaleHashes(ClusterDbContext dbContext, CancellationToken cancellationToken)
+    {
+        var staleHashes = await FindStaleHashes(dbContext, cancellationToken);
+
+        // Recomputing the stable hash is idempotent, so an attempt that failed after saving is safe to repeat.
+        var updated = 0;
+        foreach (var group in staleHashes.GroupBy(row => row.GrainHash, row => row.Id))
+        {
+            var grainHash = group.Key;
+            foreach (var ids in group.Chunk(500))
+            {
+                updated += await dbContext.Reminders
+                    .Where(r => ids.Contains(r.Id) && r.GrainHash != grainHash)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.GrainHash, grainHash), cancellationToken);
+            }
+        }
+
+        return updated;
+    }
+
+    static async Task<List<(string Id, uint GrainHash)>> FindStaleHashes(ClusterDbContext dbContext, CancellationToken cancellationToken)
+    {
+        var staleHashes = new List<(string Id, uint GrainHash)>();
+        var rows = dbContext.Reminders.AsNoTracking().Select(r => new { r.Id, r.GrainId, r.GrainHash });
+        await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            var grainHash = ReminderEntryConverters.GetGrainHash(GrainId.Parse(row.GrainId));
+            if (row.GrainHash != grainHash)
+            {
+                staleHashes.Add((row.Id, grainHash));
+            }
+        }
+
+        return staleHashes;
     }
 
     static async Task<Reminder?> FindReminder(ClusterDbContext dbContext, GrainId grainId, string reminderName, CancellationToken cancellationToken = default)
