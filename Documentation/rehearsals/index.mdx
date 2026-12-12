@@ -48,7 +48,7 @@ A rehearsal or branch is worked in through an event store of its own: `Branches.
 
 - Every event sequence of the namespace is branched, not only the event log. The outbox and the inboxes exchange events between event stores and stay in production: appending to them from a rehearsal or branch is refused.
 - A branch sees its origin as it was at the fork point. Its event log reads as one event log: the origin's events up to the fork point, then the branch's own events, which are numbered after it. Events the origin gets after the fork never appear in the branch.
-- Observers in a branch start with the branch's own events, because the branch's read models start from the origin's as they were at the fork point. Replaying a reactor in a branch reads the origin up to the fork point before the branch's events. Projections and reducers in a rehearsal or branch cannot be replayed yet.
+- Observers in a branch start with the branch's own events, because the branch's read models start from the origin's as they were at the fork point. Replaying a reactor in a branch reads the origin up to the fork point before the branch's events. Replaying a projection or reducer is described in [Replaying](#replaying).
 - Concurrency is checked against the origin as well. When the rehearsal or branch has no events for what you append to, the origin's events count: production as it is now for a rehearsal, as it was at the fork for a branch.
 - Unique constraints hold across the whole path: a value taken in production, or in the rehearsal a branch was started from, cannot be taken again by another event source.
 - The first append to a rehearsal that is not registered registers it with merging off. Appending to a branch that is not open, or that expired, is refused.
@@ -102,6 +102,28 @@ A rehearsal reads production's read models as they are now, and keeps seeing pro
 
 Projections, reducers and event types are defined once for the event store, so a rehearsal or branch always runs production's definitions. Trying out a changed definition means changing it for production too.
 
+## Replaying
+
+The event log of a rehearsal or branch holds everything it sees of its origin, so a projection or reducer replayed in it rebuilds its read model from that event log and reaches the result it had live:
+
+- A branch's event log reads its origin up to the fork point, then the branch's own events.
+- A rehearsal's event log reads production's event log up to the rehearsal's first own event, which is numbered right after production's tail at that moment, then the rehearsal's own events and the copies of production's later events. Production's events read this way count as copies too, so outside a replay they never change anything: the instances the rehearsal took over already hold them. New observers in a rehearsal start after them.
+- A replay never reads its origin's read model: every event applies to every instance, in the order of the event log, into a replay container of the rehearsal's or branch's own suffixed container. Afterwards the rehearsal or branch holds its own version of every instance it sees, and for a rehearsal, production's later events apply to all of them.
+- Removals the replay makes are recorded apart and join the rehearsal's or branch's removals when the replay ends, so an instance removed in the rehearsal or branch, or by its origin before the fork point, stays hidden.
+- Only read models built from the event log can be replayed in a rehearsal or branch. Its other event sequences start empty, so a read model built from one of them, such as an inbox, cannot be rebuilt there, and replaying it is refused.
+
+Replaying a projection or reducer in production, as is done after its definition changed, replays it in every open rehearsal and branch of the namespace as well. Each of them rebuilds from its own event log, so the copies they hold are rebuilt with the new definition.
+
+## Redaction and revision
+
+What production redacts or revises reaches the rehearsals and branches that see the event:
+
+- A rehearsal changes its copies of production's events the same way and replays the projections and reducers observing them, together with the branches started from it. Production's events from before the rehearsal's first own event are read from production's event log, so they already are as production has them.
+- A branch of production replays its projections and reducers when it was forked after the event. A branch forked before the event never saw it.
+- A redaction or revision made in a rehearsal or branch stays there. It reaches only the rehearsal's or branch's own events, including a rehearsal's copies; an event it reads from its origin's event log is its origin's, and changing it there is refused.
+
+Reactors are not replayed for a redaction or revision: production's events never reach a rehearsal's reactors, and replaying them would repeat their effects.
+
 ## Seeing production live
 
 A rehearsal sees production as it is now, also for the instances it has changed: when production changes an instance the rehearsal copied, the change is applied to the rehearsal's copy, on top of the rehearsal's own changes. Production's changes to instances the rehearsal never changed need nothing: the rehearsal reads them from production.
@@ -136,7 +158,7 @@ Copying starts with the rehearsal's first event of its own: until then the rehea
 A rehearsal or branch protects personal data with the encryption keys of its namespace. A subject is the same person in production, in a rehearsal and in a branch, so:
 
 - Production's events and read models, and the copies a rehearsal or branch keeps of them, can be read in the rehearsal or branch.
-- Erasing a subject in production removes access everywhere: in production, in the copies and in what the rehearsals and branches appended for the subject.
+- Erasing a subject in production removes access everywhere: in production, in the copies of production's events and read models, in what the rehearsals and branches appended for the subject, and in what a replay rebuilds from them.
 - A subject can only be erased, or allowed a new key, in production. Erasing in a rehearsal or branch is refused, because it would erase the subject in production as well and cannot be undone.
 
 ## Event context
