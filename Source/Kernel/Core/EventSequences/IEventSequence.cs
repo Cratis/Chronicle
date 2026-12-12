@@ -79,6 +79,17 @@ public partial interface IEventSequence : IGrainWithStringKey
     Task DrainAppends();
 
     /// <summary>
+    /// Copy the events production appended since the last copy into the event log of a rehearsal.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Production's event log calls this on the event logs of its open rehearsals after it appended, without waiting. It
+    /// does nothing on any other event sequence, or on a rehearsal that has no event of its own yet.
+    /// </remarks>
+    [OneWay]
+    Task MirrorOrigin();
+
+    /// <summary>
     /// Re-read the constraints registered for the event store and rebuild the validators from them.
     /// </summary>
     /// <returns>Awaitable task.</returns>

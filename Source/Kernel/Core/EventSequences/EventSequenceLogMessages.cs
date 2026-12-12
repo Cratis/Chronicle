@@ -114,4 +114,7 @@ internal static partial class EventSequenceLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Refused appending event type '{EventType}' to event sequence {EventSequenceId} for event store '{EventStore}' on namespace {Namespace}: {Reason}")]
     internal static partial void EventTypeVisibilityRefused(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, EventType eventType, string reason);
+
+    [LoggerMessage(LogLevel.Warning, "Failed telling the rehearsals of namespace {Namespace} in event store '{EventStore}' that production appended; they copy the events before their next event or at the next notification")]
+    internal static partial void FailedNotifyingRehearsals(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
 }

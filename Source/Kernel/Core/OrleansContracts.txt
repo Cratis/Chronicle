@@ -172,6 +172,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.EventSequences.IEventSequence")]
   CB92F1D6: GetTailSequenceNumberForEventTypes(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>) -> Task<Cratis.Chronicle.Concepts.Events.EventSequenceNumber>
   3D42A3CC: IsStreamCompleted(Cratis.Chronicle.Concepts.Events.Constraints.ClosedStreamScope) -> Task<bool>
   7DFE10E1: IsStreamCompleted(Cratis.Chronicle.Concepts.Events.EventStreamType, Cratis.Chronicle.Concepts.Events.EventStreamId) -> Task<bool>
+  FBC10F52: MirrorOrigin() -> Task
   8C7CF4EE: ReconcileSubscriptions() -> Task
   26DFA581: RecordEffectReceipt(Cratis.Chronicle.Occurrences.EffectReceipt, Cratis.Chronicle.Storage.Occurrences.EffectOutcome, System.Collections.Generic.IReadOnlyList<string>) -> Task<Cratis.Chronicle.Occurrences.RecordEffectReceiptResult>
   66AA9C8D: RecordEffectReceiptToNamespace(Cratis.Chronicle.Concepts.NamespaceIncarnationId, Cratis.Chronicle.Occurrences.EffectReceipt, Cratis.Chronicle.Storage.Occurrences.EffectOutcome, System.Collections.Generic.IReadOnlyList<string>) -> Task<Cratis.Chronicle.Occurrences.RecordEffectReceiptResult>

@@ -133,7 +133,10 @@ public class BranchMerger(
         using var cursor = await sequence.GetFromSequenceNumber(from);
         while (await cursor.MoveNext())
         {
-            events.AddRange(cursor.Current.Where(@event => selected.Count == 0 || selected.Contains(@event.Context.SequenceNumber.Value)));
+            // A rehearsal's copies of production's events are production's already; only its own events are merged.
+            events.AddRange(cursor.Current.Where(@event =>
+                !BranchProvenance.IsMirrored(@event.Context.Causation) &&
+                (selected.Count == 0 || selected.Contains(@event.Context.SequenceNumber.Value))));
         }
 
         return events;

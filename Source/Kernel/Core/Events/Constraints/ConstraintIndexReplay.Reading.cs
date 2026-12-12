@@ -65,6 +65,9 @@ public partial class ConstraintIndexReplay
     {
         _operationConstraint = null;
         _operationPosition = @event.Context.SequenceNumber;
+
+        // A rehearsal's copy of a production event claims in production's index, which the rehearsal checks as well.
+        if (Concepts.Branches.BranchProvenance.IsMirrored(@event.Context.Causation)) return true;
         var applicableScopes = _scopes.Where(scope => @event.Context.SequenceNumber >= scope.From && !IsPoison(scope.Definition.Name, @event.Context.SequenceNumber)).ToArray();
         if (applicableScopes.Length == 0) return true;
         var plaintext = await content.Release(@event, cancellationToken);

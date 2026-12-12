@@ -22,6 +22,10 @@ namespace Cratis.Chronicle.Concepts.Branches;
 /// A live rehearsal skips events that came from itself.
 /// </para>
 /// <para>
+/// An event of the origin's event log that a live rehearsal copied into its own event log records the sequence number it
+/// has in the origin. Observers of the rehearsal apply it only to instances the rehearsal has copied, and only once.
+/// </para>
+/// <para>
 /// Both are kept as causation so every storage keeps them without a schema change, and they are kept even when the
 /// event store omits causation properties.
 /// </para>
@@ -49,6 +53,11 @@ public static class BranchProvenance
     public const string SequenceNumberProperty = "sequenceNumber";
 
     /// <summary>
+    /// The property holding the sequence number a mirrored event has in the origin.
+    /// </summary>
+    public const string OriginSequenceNumberProperty = "originSequenceNumber";
+
+    /// <summary>
     /// The <see cref="CausationType"/> recording the watermark of an event appended in a rehearsal or branch.
     /// </summary>
     public static readonly CausationType Watermark = new("BranchWatermark");
@@ -59,11 +68,48 @@ public static class BranchProvenance
     public static readonly CausationType Merge = new("BranchMerge");
 
     /// <summary>
+    /// The <see cref="CausationType"/> recording that an event in a rehearsal's event log is a copy of an event of the origin's.
+    /// </summary>
+    public static readonly CausationType Mirror = new("BranchMirror");
+
+    /// <summary>
     /// Check whether causation of a type must keep its properties.
     /// </summary>
     /// <param name="type">The <see cref="CausationType"/>.</param>
-    /// <returns>True for watermarks and merges.</returns>
-    public static bool IsRetained(CausationType type) => type == Watermark || type == Merge;
+    /// <returns>True for watermarks, merges and mirrors.</returns>
+    public static bool IsRetained(CausationType type) => type == Watermark || type == Merge || type == Mirror;
+
+    /// <summary>
+    /// Create the causation recording that an event is a copy of an event of the origin's event log.
+    /// </summary>
+    /// <param name="originSequenceNumber">The sequence number the event has in the origin.</param>
+    /// <param name="occurred">When the copy was made.</param>
+    /// <returns>The <see cref="Causation"/>.</returns>
+    public static Causation ForMirror(EventSequenceNumber originSequenceNumber, DateTimeOffset occurred) =>
+        new(occurred, Mirror, new Dictionary<string, string> { [OriginSequenceNumberProperty] = Format(originSequenceNumber) });
+
+    /// <summary>
+    /// Get the sequence number an event has in the origin, when it is a copy of an event of the origin's event log.
+    /// </summary>
+    /// <param name="causation">The causation of the event.</param>
+    /// <returns>The origin's sequence number, or null for an event of the rehearsal itself.</returns>
+    public static EventSequenceNumber? MirroredFrom(IEnumerable<Causation> causation)
+    {
+        var entry = causation.LastOrDefault(_ => _.Type == Mirror);
+        if (entry is null || !entry.Properties.TryGetValue(OriginSequenceNumberProperty, out var value))
+        {
+            return null;
+        }
+
+        return ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var sequenceNumber) ? new EventSequenceNumber(sequenceNumber) : null;
+    }
+
+    /// <summary>
+    /// Check whether an event is a copy of an event of the origin's event log.
+    /// </summary>
+    /// <param name="causation">The causation of the event.</param>
+    /// <returns>True for a mirrored event.</returns>
+    public static bool IsMirrored(IEnumerable<Causation> causation) => causation.Any(_ => _.Type == Mirror);
 
     /// <summary>
     /// Create the causation recording a watermark.

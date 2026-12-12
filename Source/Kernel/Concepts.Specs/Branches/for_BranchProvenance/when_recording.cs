@@ -19,4 +19,9 @@ public class when_recording : Specification
     [Fact] void should_find_no_origin_for_an_event_that_was_not_merged() => BranchProvenance.MergedFrom([]).ShouldBeNull();
     [Fact] void should_keep_watermarks_when_causation_properties_are_omitted() => BranchProvenance.IsRetained(BranchProvenance.Watermark).ShouldBeTrue();
     [Fact] void should_keep_merges_when_causation_properties_are_omitted() => BranchProvenance.IsRetained(BranchProvenance.Merge).ShouldBeTrue();
+    [Fact] void should_keep_mirrors_when_causation_properties_are_omitted() => BranchProvenance.IsRetained(BranchProvenance.Mirror).ShouldBeTrue();
+    [Fact] void should_read_back_where_a_mirrored_event_came_from() => BranchProvenance.MirroredFrom([BranchProvenance.ForMirror(17UL, _now)]).ShouldEqual(new EventSequenceNumber(17UL));
+    [Fact] void should_recognize_a_mirrored_event() => BranchProvenance.IsMirrored([BranchProvenance.ForWatermark(3UL, _now), BranchProvenance.ForMirror(17UL, _now)]).ShouldBeTrue();
+    [Fact] void should_not_take_an_event_of_the_rehearsal_for_a_mirrored_one() => BranchProvenance.IsMirrored([BranchProvenance.ForWatermark(3UL, _now)]).ShouldBeFalse();
+    [Fact] void should_find_no_origin_sequence_number_for_an_event_of_the_rehearsal() => BranchProvenance.MirroredFrom([BranchProvenance.ForWatermark(3UL, _now)]).ShouldBeNull();
 }

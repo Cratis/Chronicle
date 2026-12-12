@@ -90,6 +90,10 @@ public partial class EventSequence
     /// sees it - the current tail for a rehearsal, the fork point for the event log of a branch.
     /// </summary>
     /// <returns>The watermark, or null outside a rehearsal or branch.</returns>
+    /// <remarks>
+    /// The event log of a rehearsal first copies every event production has now (see <see cref="RehearsalMirroring"/>),
+    /// so the events appended next are numbered after them, and the tail it copied up to is their watermark.
+    /// </remarks>
     async Task<Concepts.Events.EventSequenceNumber?> BranchWatermark()
     {
         if (_branchScope is null || _branch is null || _eventSequenceId == EventSequenceId.System)
@@ -101,6 +105,11 @@ public partial class EventSequence
         if (forkPoint.IsActualValue)
         {
             return forkPoint;
+        }
+
+        if (MirrorsOrigin)
+        {
+            return await MirrorOriginForAppend();
         }
 
         return await storage
