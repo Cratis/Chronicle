@@ -22,5 +22,7 @@ public class when_the_queue_cannot_keep_the_subscription : given.a_subscribed_cl
     async Task Because() => await Deactivate();
 
     [Fact] async Task should_have_asked_to_be_released() => await _appendedEventsQueues.Received(1).TryMarkDormant(_observerKey);
-    [Fact] async Task should_unsubscribe_as_it_always_did() => await _appendedEventsQueues.Received().Unsubscribe(Arg.Any<AppendedEventsQueueSubscription>());
+    [Fact] async Task should_leave_the_queue() => await _appendedEventsQueues.Received().Unsubscribe(Arg.Any<AppendedEventsQueueSubscription>());
+    [Fact] void should_not_store_it_as_disconnected() => _stateStorage.State.RunningState.ShouldNotEqual(ObserverRunningState.Disconnected);
+    [Fact] void should_keep_the_record_of_its_subscription() => Recorded.ShouldNotBeNull();
 }

@@ -95,13 +95,30 @@ public class Observing(
         return state;
     }
 
+    /// <summary>
+    /// Leaves the appended events queue without leaving the state, so that nothing about the observer is written.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// For an activation that is going away while the stored state is still the right one: the observer is dormant and the queue
+    /// could not keep its entry, so it only has to stop being delivered to.
+    /// </remarks>
+    internal async Task LeaveQueue()
+    {
+        if (_subscription is null)
+        {
+            return;
+        }
+
+        var subscription = _subscription;
+        _subscription = null;
+        await appendedEventsQueues.Unsubscribe(subscription);
+    }
+
     /// <inheritdoc/>
     protected override async Task<ObserverState> Leave(ObserverState state)
     {
-        if (_subscription is not null)
-        {
-            await appendedEventsQueues.Unsubscribe(_subscription);
-        }
+        await LeaveQueue();
         return state;
     }
 }

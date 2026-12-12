@@ -51,6 +51,12 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
             .ToArray());
 
     /// <inheritdoc/>
+    public Task<IEnumerable<ObserverId>> GetDisconnected(IEnumerable<ObserverId> observerIds) =>
+        Task.FromResult<IEnumerable<ObserverId>>(observerIds.Distinct()
+            .Where(id => _states.TryGetValue(id, out var state) && state.State.RunningState == ObserverRunningState.Disconnected)
+            .ToArray());
+
+    /// <inheritdoc/>
     public Task<ObserverStateSaveResult> Save(ObserverState state, EventSequenceId owner, ObserverStateRevision expectedRevision)
     {
         var proposed = ObserverStateRevision.New();

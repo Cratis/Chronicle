@@ -21,8 +21,7 @@ public class and_every_observer_is_connected : given.a_projections_manager_grain
             .Returns(ProjectionDefinitionCompareResult.Same);
         await _grain.Register([definition]);
         await _silo.TimerRegistry.FireAllAsync();
-        _observerStates.GetAll().Returns(Task.FromResult<IEnumerable<ObserverState>>(
-            [new ObserverState(definition.Identifier.Value, EventSequenceNumber.First, ObserverRunningState.Active, new HashSet<Concepts.Keys.Key>(), new HashSet<Concepts.Keys.Key>(), [], FailedPartitionCount.Zero, false, false)]));
+        _observerStates.GetDisconnected(Arg.Any<IEnumerable<ObserverId>>()).Returns(Task.FromResult<IEnumerable<ObserverId>>([]));
         _observerGrain.ClearReceivedCalls();
     }
 

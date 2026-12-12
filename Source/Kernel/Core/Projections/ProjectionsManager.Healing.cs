@@ -19,8 +19,13 @@ namespace Cratis.Chronicle.Projections;
 /// nothing happens it stays disconnected, and every event of its types is read by nobody (#6789).
 /// </para>
 /// <para>
-/// So the manager also looks, on a slow timer, at what is stored. One read of the observer states of a namespace tells which
-/// projection observers are disconnected; only those are asked again, and a namespace where none is costs that read.
+/// The cause found in production was the dormant release: an observer whose queue could not keep its entry persisted itself as
+/// disconnected, which the observer no longer does. This look stays as a slow safety net for whatever else strands one, and it
+/// is meant to find nothing: every heal is logged as a warning.
+/// </para>
+/// <para>
+/// It asks storage which of the active projections are stored as disconnected, by identifier and without loading any state,
+/// a few namespaces at a time, so a cluster with many namespaces costs few small reads every ten minutes.
 /// </para>
 /// </remarks>
 public partial class ProjectionsManager
@@ -31,10 +36,15 @@ public partial class ProjectionsManager
     internal static readonly GrainTimerCreationOptions DisconnectedProjectionTimerOptions = new()
     {
         DueTime = TimeSpan.FromMinutes(2),
-        Period = TimeSpan.FromMinutes(2),
+        Period = TimeSpan.FromMinutes(10),
         Interleave = true,
         KeepAlive = true
     };
+
+    /// <summary>
+    /// How many namespaces are looked at at the same time.
+    /// </summary>
+    internal const int MaxNamespacesLookedAtTogether = 4;
 
     IGrainTimer? _disconnectedProjectionTimer;
     bool _lookingForDisconnectedProjections;
@@ -60,7 +70,10 @@ public partial class ProjectionsManager
             }
 
             var namespaces = await GrainFactory.GetGrain<Namespaces.INamespaces>(_eventStoreName).GetAll();
-            await Task.WhenAll(namespaces.Select(@namespace => SubscribeDisconnectedProjectionsIn(@namespace, active)));
+            await Parallel.ForEachAsync(
+                namespaces,
+                new ParallelOptions { MaxDegreeOfParallelism = MaxNamespacesLookedAtTogether, CancellationToken = _subscriptionCancellation.Token },
+                (@namespace, _) => new ValueTask(SubscribeDisconnectedProjectionsIn(@namespace, active)));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -84,11 +97,7 @@ public partial class ProjectionsManager
     {
         try
         {
-            var states = await storage.GetEventStore(_eventStoreName).GetNamespace(@namespace).Observers.GetAll();
-            var disconnected = states
-                .Where(state => state.RunningState == ObserverRunningState.Disconnected && active.Contains(state.Identifier))
-                .Select(state => state.Identifier)
-                .ToArray();
+            var disconnected = (await storage.GetEventStore(_eventStoreName).GetNamespace(@namespace).Observers.GetDisconnected(active)).ToArray();
             if (disconnected.Length == 0)
             {
                 return;

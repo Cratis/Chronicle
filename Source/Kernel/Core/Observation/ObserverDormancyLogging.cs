@@ -13,6 +13,9 @@ internal static partial class ObserverDormancyLogging
     [LoggerMessage(LogLevel.Warning, "The appended events queue could not keep the subscription of the observer that is being released; it leaves the ordinary way")]
     internal static partial void KeepingDormantEntryFailed(this ILogger<Observer> logger, Exception exception);
 
+    [LoggerMessage(LogLevel.Warning, "The appended events queue did not keep the subscription of the observer that is being released; its stored state is left as it is and the queue wakes it from its cursor")]
+    internal static partial void DormantReleaseWasNotKept(this ILogger<Observer> logger);
+
     [LoggerMessage(LogLevel.Warning, "Resuming the observer from its durable subscription failed; it catches up from its cursor")]
     internal static partial void ResumeFromDormancyFailed(this ILogger<Observer> logger, Exception exception);
 
