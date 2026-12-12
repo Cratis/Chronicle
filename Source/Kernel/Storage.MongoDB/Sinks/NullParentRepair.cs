@@ -27,11 +27,18 @@ internal record NullParentRepair(string Path, IReadOnlyList<BsonDocumentArrayFil
         var predicate = new BsonDocument();
         foreach (var field in filter.Elements)
         {
-            predicate.Add(field.Name[(identifier.Length + 1)..], field.Value);
+            // A logical clause (such as the $or a referenced child identifier adds) holds filters of its own; keep it and strip inside it.
+            predicate.Add(field.Name.StartsWith('$') ? field.Name : field.Name[(identifier.Length + 1)..], ToPredicateValue(field.Value, identifier));
         }
 
         return predicate;
     }
+
+    static BsonValue ToPredicateValue(BsonValue value, string identifier) => value switch
+    {
+        BsonArray clauses => new BsonArray(clauses.Select(_ => _ is BsonDocument clause ? ToPredicate(clause, identifier) : _)),
+        _ => value
+    };
 
     FilterDefinition<BsonDocument> ToNullArrayParentFilter()
     {
@@ -40,11 +47,14 @@ internal record NullParentRepair(string Path, IReadOnlyList<BsonDocumentArrayFil
         var segments = Path.Split('.');
         BsonDocument? elementMatch = null;
         var childMarkerIndex = segments.Length;
+
+        // The identifiers are the markers positioning the filters in the path, in the order the filters were added.
+        var markers = segments.Select((segment, index) => (Segment: segment, Index: index)).Where(_ => _.Segment.StartsWith("$[", StringComparison.Ordinal)).ToArray();
         for (var index = Filters.Count - 1; index >= 0; index--)
         {
             var filter = Filters[index].Document;
-            var identifier = filter.GetElement(0).Name.Split('.')[0];
-            var markerIndex = Array.IndexOf(segments, $"$[{identifier}]");
+            var (marker, markerIndex) = markers[index];
+            var identifier = marker[2..^1];
             var predicate = ToPredicate(filter, identifier);
 
             if (elementMatch is not null)

@@ -102,14 +102,15 @@ internal static class ReferencedSchemaPaths
     }
 
     /// <summary>
-    /// Whether a schema is, or is composed of, a reference. A nullable collection that declares its items inline resolves
-    /// to an array as well, but is not one: the shared helpers have never entered it and so neither does this.
+    /// Whether a schema is, or is composed of, a reference to an array definition. A nullable collection that declares its
+    /// items inline resolves to an array as well, but is not one - the reference beside it is to null: the shared helpers
+    /// have never entered it and so neither does this.
     /// </summary>
     /// <param name="schema">The schema to check.</param>
     /// <returns>True when a reference is involved.</returns>
     static bool IsReference(JsonSchema schema) =>
         schema.Reference is not null ||
-        schema.AnyOf.Concat(schema.OneOf).Concat(schema.AllOf).Any(_ => _.Reference is not null);
+        schema.AnyOf.Concat(schema.OneOf).Concat(schema.AllOf).Any(_ => _.Reference is not null && _.ActualSchema.Type.HasFlag(JsonObjectType.Array));
 
     static JsonSchemaProperty? FindProperty(JsonSchema schema, IPropertyPathSegment segment) =>
         schema.GetFlattenedProperties().SingleOrDefault(_ => _.Name.Equals(segment.Value, StringComparison.OrdinalIgnoreCase));

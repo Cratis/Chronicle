@@ -355,10 +355,12 @@ public class MongoDBConverter(
             itemPath += segment;
         }
 
-        var name = segments[^1].Value;
+        // The schema is looked up by the name it declares, whatever way the caller spelled it.
+        var schema = readModel.GetSchemaForLatestGeneration();
+        var name = ReferencedSchemaPaths.PropertyFor(schema, identifierPath, out _)?.Name ?? segments[^1].Value;
         var member = new ExpandoObject();
         ((IDictionary<string, object?>)member)[name] = value;
-        var itemSchema = ReferencedSchemaPaths.SchemaFor(readModel.GetSchemaForLatestGeneration(), itemPath);
+        var itemSchema = ReferencedSchemaPaths.SchemaFor(schema, itemPath);
         return expandoObjectConverter.ToBsonDocument(member, itemSchema)[name.ToMongoDBPropertyName()];
     }
 
