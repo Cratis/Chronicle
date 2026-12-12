@@ -953,23 +953,41 @@ public partial class JsonSchema
         return properties;
     }
 
-    void CollectPropertiesInto(List<JsonSchemaProperty> properties)
+    void CollectPropertiesInto(List<JsonSchemaProperty> properties, HashSet<string>? active = null)
     {
+        var allOf = AllOf;
+        if (allOf.Count == 0)
+        {
+            properties.AddRange(Properties.Values);
+            return;
+        }
+
+        // Guard the composition being walked by what the schema describes: a $ref resolves to a fresh copy of its
+        // target every time, so a composition that reaches itself can only be recognised by content, not instance.
+        active ??= [];
+        var key = Node.ToJsonString();
+        if (!active.Add(key))
+        {
+            return;
+        }
+
         // Direct properties on this schema.
         properties.AddRange(Properties.Values);
 
         // Traverse allOf schemas (handles both inheritance refs and inline property groups).
-        foreach (var allOfSchema in AllOf)
+        foreach (var allOfSchema in allOf)
         {
             if (allOfSchema.HasReference)
             {
-                allOfSchema.Reference?.CollectPropertiesInto(properties);
+                allOfSchema.Reference?.CollectPropertiesInto(properties, active);
             }
             else
             {
-                allOfSchema.CollectPropertiesInto(properties);
+                allOfSchema.CollectPropertiesInto(properties, active);
             }
         }
+
+        active.Remove(key);
     }
 
     Dictionary<string, JsonSchemaProperty> BuildFlattenedPropertiesByExactName()
