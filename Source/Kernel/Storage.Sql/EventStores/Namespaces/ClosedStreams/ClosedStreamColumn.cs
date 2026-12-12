@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ClosedStreams;
 
@@ -30,6 +31,15 @@ internal static class ClosedStreamColumn
     /// The character appended to a value that ends with a space or with the character itself. It is DEL, which sorts after the space: SQL Server compares a shorter string as if padded with spaces, so a lower terminator would sort wrong against values that end with a space.
     /// </summary>
     internal const char Terminator = '\u007F';
+
+    /// <summary>
+    /// Gets the comparer Entity Framework uses for these columns, including when it resolves the identity of a row. It
+    /// compares by code point, like <see cref="Collation"/>.
+    /// </summary>
+    internal static ValueComparer<string> Comparer { get; } = new(
+        (left, right) => string.Equals(left, right, StringComparison.Ordinal),
+        value => StringComparer.Ordinal.GetHashCode(value),
+        value => value);
 
     /// <summary>
     /// Gets the value to store and compare for an identifier.
