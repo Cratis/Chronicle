@@ -8,7 +8,6 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.EventSequences.Branches;
-using Microsoft.Extensions.Logging;
 using IObserver = Cratis.Chronicle.Observation.IObserver;
 
 namespace Cratis.Chronicle.EventSequences;
@@ -31,12 +30,6 @@ public partial class EventSequence
             await ReplayReadModelsIn(branch.ScopedNamespace, affected);
         }
     }
-
-    [LoggerMessage(LogLevel.Warning, "Could not find the rehearsals and branches a changed event reaches")]
-    static partial void FailedFindingRehearsalsAndBranchesForChange(ILogger logger, Exception exception);
-
-    [LoggerMessage(LogLevel.Warning, "Could not replay the read models of {Scoped} after an event they see was changed")]
-    static partial void FailedReplayingAfterChange(ILogger logger, Exception exception, EventStoreNamespaceName scoped);
 
     static RedactionReason ReasonOf(AppendedEvent redacted) =>
         redacted.Content.FirstOrDefault(_ => string.Equals(_.Key, "reason", StringComparison.OrdinalIgnoreCase)).Value is { } reason
@@ -77,7 +70,7 @@ public partial class EventSequence
         }
         catch (Exception exception)
         {
-            FailedFindingRehearsalsAndBranchesForChange(logger, exception);
+            logger.FailedFindingRehearsalsAndBranchesForChange(exception);
             return;
         }
 
@@ -243,7 +236,7 @@ public partial class EventSequence
         }
         catch (Exception exception)
         {
-            FailedReplayingAfterChange(logger, exception, scoped);
+            logger.FailedReplayingAfterChange(exception, scoped);
         }
     }
 }

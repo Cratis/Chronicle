@@ -5,18 +5,11 @@ using Cratis.Chronicle.Branches;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.EventSequences.Branches;
-using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
-    [LoggerMessage(LogLevel.Warning, "Could not find the rehearsals and branches to replay the observer in after it was replayed")]
-    static partial void FailedFindingRehearsalsAndBranchesToReplay(ILogger logger, Exception exception);
-
-    [LoggerMessage(LogLevel.Warning, "Could not replay the observer in {Scoped} after it was replayed in production")]
-    static partial void FailedReplayingInRehearsalOrBranch(ILogger logger, Exception exception, Concepts.EventStoreNamespaceName scoped);
-
     /// <summary>
     /// Position an observer of the event log of a rehearsal or branch after what it reads of its origin, when it has nothing to do there.
     /// </summary>
@@ -96,7 +89,7 @@ public partial class Observer
         }
         catch (Exception exception)
         {
-            FailedFindingRehearsalsAndBranchesToReplay(logger, exception);
+            logger.FailedFindingRehearsalsAndBranchesToReplay(exception);
             return;
         }
 
@@ -115,7 +108,7 @@ public partial class Observer
         }
         catch (Exception exception)
         {
-            FailedReplayingInRehearsalOrBranch(logger, exception, scoped);
+            logger.FailedReplayingInRehearsalOrBranch(exception, scoped);
         }
     }
 

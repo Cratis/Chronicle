@@ -423,6 +423,12 @@ internal static partial class ObserverLogMessages
         EventStoreNamespaceName @namespace,
         EventSequenceId eventSequenceId,
         Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Could not find the rehearsals and branches to replay the observer in after it was replayed")]
+    internal static partial void FailedFindingRehearsalsAndBranchesToReplay(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Could not replay the observer in {Scoped} after it was replayed in production")]
+    internal static partial void FailedReplayingInRehearsalOrBranch(this ILogger<Observer> logger, Exception exception, EventStoreNamespaceName scoped);
 }
 
 internal static class ObserverScopes

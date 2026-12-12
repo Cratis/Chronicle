@@ -13,6 +13,12 @@ namespace Cratis.Chronicle.EventSequences;
 /// </summary>
 internal static partial class EventSequenceLogMessages
 {
+    [LoggerMessage(LogLevel.Warning, "Could not find the rehearsals and branches a changed event reaches")]
+    internal static partial void FailedFindingRehearsalsAndBranchesForChange(this ILogger<EventSequence> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Could not replay the read models of {Scoped} after an event they see was changed")]
+    internal static partial void FailedReplayingAfterChange(this ILogger<EventSequence> logger, Exception exception, EventStoreNamespaceName scoped);
+
     [LoggerMessage(LogLevel.Debug, "Settled append key {Key} at sequence number {SequenceNumber}")]
     internal static partial void KeyedAppendSettled(this ILogger<EventSequence> logger, IdempotencyKey key, EventSequenceNumber sequenceNumber);
 
