@@ -952,10 +952,23 @@ public partial class Observer(
             // An observer released as idle is disconnected already and has nothing left to write, the same as at shutdown.
             // One released as dormant keeps its subscription - the record in its state and the entry in the queue - so an event wakes it.
             // If the queue cannot keep it (an event reached its lane since the release was asked for), it leaves the ordinary way.
-            var keepsSubscription = reason.ReasonCode != DeactivationReasonCode.ShuttingDown &&
-                IsReleasedAsDormant &&
-                await KeepQueueEntryForDormantRelease();
-            if (reason.ReasonCode != DeactivationReasonCode.ShuttingDown && !IsReleasedAsIdle && !keepsSubscription)
+            var releasedAsDormant = reason.ReasonCode != DeactivationReasonCode.ShuttingDown && IsReleasedAsDormant;
+            var keepsSubscription = releasedAsDormant && await KeepQueueEntryForDormantRelease();
+            if (releasedAsDormant && !keepsSubscription)
+            {
+                // The queue could not keep the entry (it was collected, is draining, holds none or has events in a lane), but
+                // nothing the observer owns is lost: its stored state is still running with the record of its subscription, and
+                // the routing table and its cursor are what wake it. Disconnecting it here would persist a loss that nothing
+                // repairs for an observer no client serves, so it leaves the queue and the stored state stays as it is.
+                logger.DormantReleaseWasNotKept();
+                if (await GetCurrentState() is Observing observing)
+                {
+                    await observing.LeaveQueue();
+                }
+
+                await base.OnDeactivateAsync(reason, cancellationToken);
+            }
+            else if (reason.ReasonCode != DeactivationReasonCode.ShuttingDown && !IsReleasedAsIdle && !keepsSubscription)
             {
                 ForgetDurableSubscription();
                 await TransitionTo<Disconnected>();

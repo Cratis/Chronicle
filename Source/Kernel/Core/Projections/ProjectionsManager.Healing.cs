@@ -3,106 +3,100 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Projections.Definitions;
 
 namespace Cratis.Chronicle.Projections;
 
 /// <content>
-/// Notices projection observers that lost their subscription without the manager being told, and subscribes them again.
+/// Notices projection observers that lost their subscription without the manager being told, so the repair pass subscribes them again.
 /// </content>
 /// <remarks>
 /// <para>
 /// A projection is the kernel's own: no client holds its subscription, so a projection observer that is disconnected has no
 /// reason to be, and nothing else would subscribe it. The manager knows which pairs it subscribed from an activation-local
 /// cache, and only re-asks an observer when something happens in its namespace: a registration, a namespace being added, a
-/// silo leaving, this grain activating. An observer that loses its subscription some other way - an activation collected
-/// outside the dormant release, a queue that lost its entry - is not announced to the manager, so in a namespace where
-/// nothing happens it stays disconnected, and every event of its types is read by nobody (#6789).
+/// silo leaving, this grain activating. An observer that loses its subscription some other way is not announced to the
+/// manager, so in a namespace where nothing happens it stays disconnected, and every event of its types is read by nobody
+/// (#6789).
 /// </para>
 /// <para>
-/// So the manager also looks, on a slow timer, at what is stored. One read of the observer states of a namespace tells which
-/// projection observers are disconnected; only those are asked again, and a namespace where none is costs that read.
+/// The cause found in production was the dormant release: an observer whose queue could not keep its entry persisted itself as
+/// disconnected, which the observer no longer does. This look stays as a slow safety net for whatever else strands one, and it
+/// is meant to find nothing: every projection it finds is logged as a warning.
+/// </para>
+/// <para>
+/// It is a step of the repair pass (<see cref="ResubscribeMissingProjections"/>), not a second pass: it only marks what storage
+/// says is disconnected as owed, and the pass subscribes the owed pairs the way it does for a registration. It runs on the
+/// timer that already watches for departed silos, every <see cref="StoredStateCheckInterval"/>, and asks storage which of the
+/// active projections are stored as disconnected, by identifier and without loading any state, a few namespaces at a time.
 /// </para>
 /// </remarks>
 public partial class ProjectionsManager
 {
     /// <summary>
-    /// How often the manager looks for projection observers that are disconnected, and how long after activation it first does.
+    /// How many namespaces are examined concurrently.
     /// </summary>
-    internal static readonly GrainTimerCreationOptions DisconnectedProjectionTimerOptions = new()
-    {
-        DueTime = TimeSpan.FromMinutes(2),
-        Period = TimeSpan.FromMinutes(2),
-        Interleave = true,
-        KeepAlive = true
-    };
-
-    IGrainTimer? _disconnectedProjectionTimer;
-    bool _lookingForDisconnectedProjections;
+    internal const int MaxNamespacesLookedAtTogether = 4;
 
     /// <summary>
-    /// Subscribes again every projection observer that is stored as disconnected, in every namespace.
+    /// How often the repair pass also looks at what is stored.
+    /// </summary>
+    internal static readonly TimeSpan StoredStateCheckInterval = TimeSpan.FromMinutes(10);
+
+    bool _checkStoredObserverStates;
+
+    /// <summary>
+    /// Looks at what is stored and subscribes every projection observer that is stored as disconnected, in every namespace.
     /// </summary>
     /// <returns>Awaitable task.</returns>
-    internal async Task SubscribeDisconnectedProjections()
+    internal Task SubscribeDisconnectedProjections()
     {
-        if (_lookingForDisconnectedProjections || _subscriptionCancellation.IsCancellationRequested)
+        _checkStoredObserverStates = true;
+        return ResubscribeProjectionsThatAreNotSubscribed();
+    }
+
+    /// <summary>
+    /// Marks the projection observers that are stored as disconnected as owed a subscription, when a check of the stored states is due.
+    /// </summary>
+    /// <param name="namespaces">The namespaces of the event store.</param>
+    /// <param name="activeDefinitions">The active projection definitions.</param>
+    /// <returns>Awaitable task.</returns>
+    async Task MarkDisconnectedProjectionsOwed(IEnumerable<EventStoreNamespaceName> namespaces, IReadOnlyCollection<ProjectionDefinition> activeDefinitions)
+    {
+        if (!_checkStoredObserverStates)
         {
             return;
         }
 
-        _lookingForDisconnectedProjections = true;
+        _checkStoredObserverStates = false;
+        var active = activeDefinitions.Select(definition => (ObserverId)definition.Identifier).ToHashSet();
+        if (active.Count == 0)
+        {
+            return;
+        }
+
         try
         {
-            var active = State.Projections.Where(definition => definition.IsActive).Select(definition => (ObserverId)definition.Identifier).ToHashSet();
-            if (active.Count == 0)
-            {
-                return;
-            }
+            await Parallel.ForEachAsync(
+                namespaces,
+                new ParallelOptions { MaxDegreeOfParallelism = MaxNamespacesLookedAtTogether, CancellationToken = _subscriptionCancellation.Token },
+                async (@namespace, cancellationToken) =>
+                {
+                    var disconnected = (await storage.GetEventStore(_eventStoreName).GetNamespace(@namespace).Observers.GetDisconnected(active)).ToArray();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (disconnected.Length == 0)
+                    {
+                        return;
+                    }
 
-            var namespaces = await GrainFactory.GetGrain<Namespaces.INamespaces>(_eventStoreName).GetAll();
-            await Task.WhenAll(namespaces.Select(@namespace => SubscribeDisconnectedProjectionsIn(@namespace, active)));
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            logger.FailedLookingForDisconnectedProjections(exception, _eventStoreName);
-        }
-        finally
-        {
-            _lookingForDisconnectedProjections = false;
-        }
-    }
-
-    void WatchForDisconnectedProjections()
-    {
-        _disconnectedProjectionTimer?.Dispose();
-        _disconnectedProjectionTimer = this.RegisterGrainTimer(
-            _ => SubscribeDisconnectedProjections(),
-            DisconnectedProjectionTimerOptions);
-    }
-
-    async Task SubscribeDisconnectedProjectionsIn(EventStoreNamespaceName @namespace, HashSet<ObserverId> active)
-    {
-        try
-        {
-            var states = await storage.GetEventStore(_eventStoreName).GetNamespace(@namespace).Observers.GetAll();
-            var disconnected = states
-                .Where(state => state.RunningState == ObserverRunningState.Disconnected && active.Contains(state.Identifier))
-                .Select(state => state.Identifier)
-                .ToArray();
-            if (disconnected.Length == 0)
-            {
-                return;
-            }
-
-            logger.SubscribingDisconnectedProjections(disconnected.Length, _eventStoreName, @namespace);
-            foreach (var definition in State.Projections.Where(definition => disconnected.Contains(definition.Identifier)))
-            {
-                // Owed, so the observer is asked to subscribe afresh instead of being believed when it says it is established.
-                _subscribed.TryRemove((definition.Identifier, @namespace), out _);
-                _owedResubscribe.TryAdd((definition.Identifier, @namespace), default);
-            }
-
-            await EnsureSubscribedIn(@namespace);
+                    logger.SubscribingDisconnectedProjections(disconnected.Length, _eventStoreName, @namespace);
+                    foreach (var definition in activeDefinitions.Where(definition => disconnected.Contains(definition.Identifier)))
+                    {
+                        // Owed, so the observer is asked to subscribe afresh instead of being believed when it says it is established.
+                        _subscribed.TryRemove((definition.Identifier, @namespace), out _);
+                        _owedResubscribe.TryAdd((definition.Identifier, @namespace), default);
+                    }
+                });
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
