@@ -953,7 +953,7 @@ public partial class JsonSchema
         return properties;
     }
 
-    void CollectPropertiesInto(List<JsonSchemaProperty> properties, HashSet<string>? active = null)
+    void CollectPropertiesInto(List<JsonSchemaProperty> properties, HashSet<(Uri Resource, JsonObject Root, string Origin)>? active = null)
     {
         var allOf = AllOf;
         if (allOf.Count == 0)
@@ -962,10 +962,11 @@ public partial class JsonSchema
             return;
         }
 
-        // Guard the composition being walked by what the schema describes: a $ref resolves to a fresh copy of its
-        // target every time, so a composition that reaches itself can only be recognised by content, not instance.
+        // Guard the composition being walked by its original location and resource scope: a $ref resolves to a fresh copy
+        // of its target every time, so instance identity cannot recognise a composition that reaches itself.
         active ??= [];
-        var key = Node.ToJsonString();
+        var scope = ResolutionScope;
+        var key = (scope.ResourceBase, scope.OriginRoot, scope.Origin);
         if (!active.Add(key))
         {
             return;

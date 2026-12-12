@@ -331,7 +331,7 @@ public static class JsonSchemaExtensions
                 .ToArray();
             if (nonNull.Length == 1 && nonNull[0].HasReference)
             {
-                return nonNull[0].Reference;
+                return nonNull[0].ReferenceChain[^1];
             }
         }
 
