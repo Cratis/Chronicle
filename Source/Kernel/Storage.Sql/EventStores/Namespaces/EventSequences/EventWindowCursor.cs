@@ -25,6 +25,12 @@ public class EventWindowCursor(
     /// <inheritdoc/>
     public IEnumerable<AppendedEvent> Current { get; private set; } = [];
 
+    /// <summary>Gets the recorder for events handed out by this cursor.</summary>
+    internal EventReadBatchMetrics? ReadBatchMetrics { get; init; }
+
+    /// <summary>Gets the storage operation that opened this cursor.</summary>
+    internal string ReadOperation { get; init; } = EventReadBatchMetrics.Other;
+
     /// <inheritdoc/>
     public async Task<bool> MoveNext()
     {
@@ -44,6 +50,7 @@ public class EventWindowCursor(
         }
 
         Current = events;
+        ReadBatchMetrics?.Record(ReadOperation, EventReadBatchMetrics.Sql, entries.Count);
         return entries.Count > 0;
     }
 
