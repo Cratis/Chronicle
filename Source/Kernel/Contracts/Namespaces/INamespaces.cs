@@ -191,6 +191,12 @@ public class RemoveNamespaceRequest
     /// </summary>
     [ProtoMember(2)]
     public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the ExpectedIncarnation.
+    /// </summary>
+    [ProtoMember(3)]
+    public Guid? ExpectedIncarnation { get; set; }
 }
 
 /// <summary>

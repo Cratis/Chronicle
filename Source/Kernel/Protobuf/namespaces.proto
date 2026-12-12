@@ -98,6 +98,7 @@ message ReconcileNamespaceRemovalRequest {
 message RemoveNamespaceRequest {
    string EventStore = 1;
    string Namespace = 2;
+   .bcl.Guid ExpectedIncarnation = 3;
 }
 message ResumeNamespaceRemovalRequest {
    string EventStore = 1;
