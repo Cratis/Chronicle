@@ -7,6 +7,7 @@ using System.Dynamic;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Auditing;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Events.Constraints;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -449,6 +450,7 @@ public partial class EventSequence(
             _eventSequenceId,
             sequenceNumber);
 
+        await EnsureNotHeldByOrigin(sequenceNumber);
         var @event = await EventSequenceStorage.GetEventAt(sequenceNumber);
         if (@event.Context.EventType.Id != eventType.Id)
         {
@@ -467,13 +469,14 @@ public partial class EventSequence(
             sequenceNumber,
             eventType,
             correlationId,
-            CausationForStorage(causation),
+            CausationForStorage(WithRetainedProvenance(causation, @event)),
             revisedBy,
             DateTimeOffset.UtcNow,
             contentAsExpandoObject,
             hash));
 
         await ReplayForContentMutation(@event.Context.EventSourceId, [@event.Context.EventType]);
+        await ReachRehearsalsAndBranches(@event.Context.EventSourceId, [@event.Context.EventType], sequenceNumber);
     }
 
     /// <inheritdoc/>
@@ -497,6 +500,12 @@ public partial class EventSequence(
 
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var redactedBy = await IdentityStorage.GetFor(causedBy.WithoutDuplicates());
+        if (BranchScope.IsScoped(_eventSequenceKey.Namespace))
+        {
+            await EnsureNotHeldByOrigin(sequenceNumber);
+            causation = WithRetainedProvenance(causation, await EventSequenceStorage.GetEventAt(sequenceNumber));
+        }
+
         var affectedEvent = await Mutating(() => EventSequenceStorage.Redact(
             sequenceNumber,
             reason,
@@ -518,6 +527,7 @@ public partial class EventSequence(
         }
 
         await ReplayForContentMutation(affectedEvent.Context.EventSourceId, [affectedEvent.Context.EventType]);
+        await ReachRehearsalsAndBranches(affectedEvent.Context.EventSourceId, [affectedEvent.Context.EventType], sequenceNumber);
     }
 
     /// <inheritdoc/>
@@ -543,15 +553,18 @@ public partial class EventSequence(
 
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var redactedBy = await IdentityStorage.GetFor(causedBy.WithoutDuplicates());
-        var affectedEventTypes = await Mutating(() => EventSequenceStorage.Redact(
-            eventSourceId,
-            reason,
-            eventTypes,
-            correlationId,
-            CausationForStorage(causation),
-            redactedBy,
-            DateTimeOffset.UtcNow));
+        var affectedEventTypes = BranchScope.IsScoped(_eventSequenceKey.Namespace)
+            ? await RedactInScope(eventSourceId, reason, eventTypes, correlationId, causation, redactedBy)
+            : await Mutating(() => EventSequenceStorage.Redact(
+                eventSourceId,
+                reason,
+                eventTypes,
+                correlationId,
+                CausationForStorage(causation),
+                redactedBy,
+                DateTimeOffset.UtcNow));
         await ReplayForContentMutation(eventSourceId, affectedEventTypes);
+        await ReachRehearsalsAndBranches(eventSourceId, affectedEventTypes);
     }
 
     /// <inheritdoc/>
