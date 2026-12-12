@@ -56,9 +56,11 @@ public partial class EventStoreSubscriptionsManager(
     /// <inheritdoc/>
     public async Task Add(EventStoreSubscriptionDefinition definition)
     {
-        // A committed registration supersedes every pending reservation of the subscription.
+        // A committed registration supersedes every pending reservation of the subscription. It widens the committed
+        // definition, never the provisional one a reservation put in its place, so reserved-only types do not survive it.
+        var widened = WidenAgainstCommitted(definition);
         _reservations.Remove(definition.Identifier);
-        await Apply(WidenAgainstCurrent(definition));
+        await Apply(widened);
     }
 
     /// <inheritdoc/>
@@ -222,9 +224,11 @@ public partial class EventStoreSubscriptionsManager(
         return true;
     }
 
-    EventStoreSubscriptionDefinition WidenAgainstCurrent(EventStoreSubscriptionDefinition definition)
+    EventStoreSubscriptionDefinition WidenAgainstCommitted(EventStoreSubscriptionDefinition definition)
     {
-        var existing = State.Subscriptions.FirstOrDefault(s => s.Identifier == definition.Identifier);
+        var existing = _reservations.TryGetValue(definition.Identifier, out var pending)
+            ? pending.Fallback
+            : State.Subscriptions.FirstOrDefault(s => s.Identifier == definition.Identifier);
         var omitted = EventStoreSubscriptionDefinitionWidening.Omitted(existing, definition);
         if (omitted.Length > 0)
         {

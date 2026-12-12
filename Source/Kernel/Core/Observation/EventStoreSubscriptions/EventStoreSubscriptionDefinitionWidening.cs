@@ -25,7 +25,7 @@ internal static class EventStoreSubscriptionDefinitionWidening
             return incoming;
         }
 
-        return incoming with { EventTypes = [.. incoming.EventTypes, .. Omitted(existing, incoming)] };
+        return incoming with { EventTypes = [.. Distinct(incoming.EventTypes), .. Omitted(existing, incoming)] };
     }
 
     /// <summary>
@@ -42,21 +42,16 @@ internal static class EventStoreSubscriptionDefinitionWidening
         }
 
         var incomingIds = incoming.EventTypes.Select(eventType => eventType.Id).ToHashSet();
-        return [.. existing.EventTypes.Where(eventType => !incomingIds.Contains(eventType.Id))];
+        return [.. Distinct(existing.EventTypes.Where(eventType => !incomingIds.Contains(eventType.Id)))];
     }
 
     /// <summary>
-    /// Gets whether the held definition equals the incoming registration exactly, so registering it again changes nothing.
-    /// A registration that merely lists a subset is not the same: the held definition may be about to be removed, and the
-    /// registration must then recreate it.
+    /// Lists each event type once, by identifier and generation: a duplicate key breaks schema loading, and a stored definition may already hold one.
     /// </summary>
-    /// <param name="existing">The definition held.</param>
-    /// <param name="incoming">The definition being registered.</param>
-    /// <returns>True when source, generation delivery, tags and the set of event types are all equal.</returns>
-    internal static bool IsSameRegistration(EventStoreSubscriptionDefinition existing, EventStoreSubscriptionDefinition incoming) =>
-        !IsRedefinition(existing, incoming) &&
-        existing.NamedTags.ToHashSet().SetEquals(incoming.NamedTags) &&
-        existing.EventTypes.ToHashSet().SetEquals(incoming.EventTypes);
+    /// <param name="eventTypes">The event types.</param>
+    /// <returns>The event types without duplicates, in their original order.</returns>
+    static IEnumerable<EventType> Distinct(IEnumerable<EventType> eventTypes) =>
+        eventTypes.DistinctBy(eventType => (eventType.Id, eventType.Generation));
 
     static bool IsRedefinition(EventStoreSubscriptionDefinition existing, EventStoreSubscriptionDefinition incoming) =>
         existing.SourceEventStore != incoming.SourceEventStore || existing.GenerationDelivery != incoming.GenerationDelivery;
