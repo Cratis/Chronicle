@@ -68,6 +68,14 @@ public interface IBranches
     [Operation]
     Task<CommandResult> StartBranch(StartBranchRequest request, CallContext callContext = default);
     /// <summary>
+    /// Executes the GetBranchHistory query.
+    /// </summary>
+    /// <param name = "request">The query request parameters.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The query result.</returns>
+    [Operation]
+    Task<QueryResult<IEnumerable<BranchHistoryEntryResponse>>> GetBranchHistory(GetBranchHistoryRequest request, CallContext callContext = default);
+    /// <summary>
     /// Executes the GetBranch query.
     /// </summary>
     /// <param name = "request">The query request parameters.</param>
@@ -83,6 +91,14 @@ public interface IBranches
     /// <returns>The query result.</returns>
     [Operation]
     Task<QueryResult<IEnumerable<BranchInformationResponse>>> GetOpenBranches(GetOpenBranchesRequest request, CallContext callContext = default);
+    /// <summary>
+    /// Executes the AllBranches query.
+    /// </summary>
+    /// <param name = "request">The query request parameters.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The query result.</returns>
+    [Operation]
+    Task<QueryResult<IEnumerable<BranchInformationResponse>>> AllBranches(AllBranchesRequest request, CallContext callContext = default);
 }
 
 /// <summary>
@@ -302,6 +318,68 @@ public class StartBranchRequest
 }
 
 /// <summary>
+/// Represents the BranchHistoryEntryResponse message.
+/// </summary>
+[ProtoContract]
+public class BranchHistoryEntryResponse
+{
+    /// <summary>
+    /// Gets or sets the SequenceNumber.
+    /// </summary>
+    [ProtoMember(1)]
+    public global::System.UInt64 SequenceNumber { get; set; }
+
+    /// <summary>
+    /// Gets or sets the EventType.
+    /// </summary>
+    [ProtoMember(2)]
+    public string EventType { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Occurred.
+    /// </summary>
+    [ProtoMember(3)]
+    public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset Occurred { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the Content.
+    /// </summary>
+    [ProtoMember(4)]
+    public string Content { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Represents the GetBranchHistoryRequest message.
+/// </summary>
+[ProtoContract]
+public class GetBranchHistoryRequest
+{
+    /// <summary>
+    /// Gets or sets the eventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the name.
+    /// </summary>
+    [ProtoMember(3)]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the id.
+    /// </summary>
+    [ProtoMember(4)]
+    public string Id { get; set; } = string.Empty;
+}
+
+/// <summary>
 /// Represents the BranchInformationResponse message.
 /// </summary>
 [ProtoContract]
@@ -452,4 +530,23 @@ public class GetOpenBranchesRequest
     /// </summary>
     [ProtoMember(3)]
     public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Represents the AllBranchesRequest message.
+/// </summary>
+[ProtoContract]
+public class AllBranchesRequest
+{
+    /// <summary>
+    /// Gets or sets the eventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
 }

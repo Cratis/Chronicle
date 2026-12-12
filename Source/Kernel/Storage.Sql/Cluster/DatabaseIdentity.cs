@@ -25,7 +25,7 @@ internal sealed record DatabaseIdentity(DatabaseKind Kind, string EventStore, st
     public string Namespace { get; init; } = Kind switch
     {
         DatabaseKind.Namespace => Concepts.Branches.BranchScope.EventStoreNamespaceOf(Namespace).Value,
-        DatabaseKind.ReadModels => Concepts.Branches.BranchScope.ReadModelsNamespaceOf(Namespace).Value,
+        DatabaseKind.ReadModels => Concepts.Branches.BranchScope.NamespaceOf(Namespace).Value,
         _ => Namespace
     };
 

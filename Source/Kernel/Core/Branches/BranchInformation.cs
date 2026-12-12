@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Grpc;
 using Cratis.Chronicle.Security;
+using Cratis.Chronicle.Storage;
 
 namespace Cratis.Chronicle.Branches;
 
@@ -74,4 +75,25 @@ public record BranchInformation(
         (await grainFactory.GetGrain<IBranchCatalog>(new BranchCatalogKey(eventStore, @namespace)).GetOpen(name))
             .Select(branch => BranchInformationConverters.ToBranchInformation(branch, @namespace))
             .ToArray();
+
+    /// <summary>
+    /// Get every rehearsal and branch of a namespace, ended ones included, each with the status it has now.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/>.</param>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/>; a rehearsal or branch lists the catalog of the namespace it belongs to.</param>
+    /// <param name="storage">The <see cref="IStorage"/> holding the branch catalog.</param>
+    /// <returns>The rehearsals and branches, in the order they were started.</returns>
+    /// <remarks>
+    /// The status is worked out for the moment of asking and not recorded: the branch catalog records a lease running out
+    /// when it next sweeps or is asked for the branch.
+    /// </remarks>
+    public static async Task<IEnumerable<BranchInformation>> AllBranches(EventStoreName eventStore, EventStoreNamespaceName @namespace, IStorage storage)
+    {
+        var owner = BranchScope.NamespaceOf(@namespace);
+        var now = DateTimeOffset.UtcNow;
+        return (await storage.GetEventStore(eventStore).GetNamespace(owner).Branches.GetAll())
+            .Select(branch => BranchInformationConverters.ToBranchInformation(branch with { Status = BranchLifecycle.StatusAt(branch, now) }, owner))
+            .OrderBy(branch => branch.Started)
+            .ToArray();
+    }
 }

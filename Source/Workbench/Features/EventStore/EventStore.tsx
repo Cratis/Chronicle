@@ -15,6 +15,7 @@ import { FailedPartitions } from "./Namespaces/FailedPartitions/FailedPartitions
 import { FailedPartitionGroups } from "./Namespaces/FailedPartitionGroups/FailedPartitionGroups";
 import { Recommendations } from "./Namespaces/Recommendations/Recommendations";
 import { Jobs } from './Namespaces/Jobs/Jobs';
+import { Branches } from './Namespaces/Branches/Branches';
 import { Identities } from './Namespaces/Identities/Identities';
 import { ClosedStreams } from './Namespaces/ClosedStreams/ClosedStreams';
 import { Constraints } from './Namespaces/Constraints/Constraints';
@@ -67,6 +68,7 @@ export const EventStore = () => {
                 { label: strings.mainMenu.failedPartitions, url: ':namespace/failed-partitions', icon: mdIcons.MdErrorOutline },
                 { label: strings.mainMenu.failedPartitionGroups, url: ':namespace/failed-partition-groups', icon: mdIcons.MdCategory },
                 { label: strings.mainMenu.readModels, url: ':namespace/read-models', icon: mdIcons.MdTableView },
+                { label: strings.mainMenu.branches, url: ':namespace/branches', icon: mdIcons.MdCallSplit },
                 { label: strings.mainMenu.identities, url: ':namespace/identities', icon: mdIcons.MdPeople },
                 { label: strings.mainMenu.closedStreams, url: ':namespace/closed-streams', icon: mdIcons.MdLock },
                 { label: strings.mainMenu.constraints, url: ':namespace/constraints', icon: mdIcons.MdRule },
@@ -152,6 +154,7 @@ export const EventStore = () => {
                     <Route path={'failed-partitions'} element={<FailedPartitions />} />
                     <Route path={'failed-partition-groups'} element={<FailedPartitionGroups />} />
                     <Route path={'read-models/*'} element={<ReadModels />} />
+                    <Route path={'branches'} element={<Branches />} />
                     <Route path={'projections'} element={<Projections />} />
                     <Route path={'identities'} element={<Identities />} />
                     <Route path={'closed-streams'} element={<ClosedStreams />} />

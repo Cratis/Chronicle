@@ -77,6 +77,7 @@
         "observers": "Observers",
         "failedPartitions": "Failed partitions",
         "failedPartitionGroups": "Failed partition groups",
+        "branches": "Rehearsals & branches",
         "readModels": "Read Models",
         "identities": "Identities",
         "closedStreams": "Closed Streams",
@@ -959,6 +960,67 @@
                     "lastObserved": "Last observed",
                     "examples": "Example partitions (most recent, up to 10)",
                     "viewFailedPartitions": "View failed partitions"
+                }
+            },
+            "branches": {
+                "title": "Rehearsals & branches",
+                "empty": "This namespace has no rehearsals or branches",
+                "notAvailable": "Not available",
+                "noLease": "No lease",
+                "main": "Production",
+                "columns": {
+                    "name": "Name",
+                    "id": "Id",
+                    "kind": "Kind",
+                    "origin": "Origin",
+                    "forkPoint": "Fork point",
+                    "lease": "Lease expires",
+                    "status": "Status"
+                },
+                "kinds": {
+                    "rehearsal": "Rehearsal",
+                    "branch": "Branch"
+                },
+                "statuses": {
+                    "active": "Active",
+                    "expiring": "Expiring",
+                    "expired": "Expired",
+                    "merged": "Merged",
+                    "discarded": "Discarded",
+                    "purged": "Purged",
+                    "unknown": "Unknown"
+                },
+                "details": {
+                    "namespace": "Works in namespace",
+                    "suffix": "Storage suffix",
+                    "started": "Started",
+                    "lastChanged": "Last changed",
+                    "graceEnds": "Grace period ends",
+                    "allowMerge": "Can be merged",
+                    "tags": "Tags",
+                    "yes": "Yes",
+                    "no": "No",
+                    "browseEvents": "Browse events",
+                    "browseReadModels": "Browse read models",
+                    "ended": "It has ended, so its events and read models are gone.",
+                    "history": "Lifecycle",
+                    "historyEmpty": "No lifecycle events recorded",
+                    "historyColumns": {
+                        "sequenceNumber": "#",
+                        "event": "Event",
+                        "occurred": "Occurred",
+                        "content": "Details"
+                    }
+                },
+                "events": {
+                    "RehearsalRegistered": "Registered",
+                    "BranchStarted": "Started",
+                    "BranchRenewed": "Renewed",
+                    "BranchExpiring": "Expiring",
+                    "BranchExpired": "Expired",
+                    "BranchMerged": "Merged",
+                    "BranchDiscarded": "Discarded",
+                    "BranchPurged": "Purged"
                 }
             },
             "constraints": {

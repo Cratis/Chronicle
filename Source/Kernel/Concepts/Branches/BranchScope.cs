@@ -256,12 +256,12 @@ public record BranchScope(
         TryParse(@namespace, out var scope) ? scope.EventStoreSuffix : BranchSuffix.None;
 
     /// <summary>
-    /// Get the namespace whose read model database holds the read models of a namespace: the namespace a rehearsal or
-    /// branch belongs to, otherwise the namespace itself.
+    /// Get the namespace a rehearsal or branch belongs to, otherwise the namespace itself. Its read model database holds
+    /// the read models of the rehearsal or branch, and its branch catalog the entry for it.
     /// </summary>
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/>, possibly addressing a rehearsal or branch.</param>
-    /// <returns>The <see cref="EventStoreNamespaceName"/> whose read model database holds the read models.</returns>
-    public static EventStoreNamespaceName ReadModelsNamespaceOf(EventStoreNamespaceName @namespace) =>
+    /// <returns>The <see cref="EventStoreNamespaceName"/> the rehearsal or branch belongs to.</returns>
+    public static EventStoreNamespaceName NamespaceOf(EventStoreNamespaceName @namespace) =>
         TryParse(@namespace, out var scope) ? scope.Namespace : @namespace;
 
     /// <summary>

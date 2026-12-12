@@ -297,7 +297,7 @@ public class BranchCatalog(IStorage storage, IBranchStorageRemover storageRemove
 
     async Task Append(BranchName name, BranchId id, object @event)
     {
-        var result = await GrainFactory.GetSystemEventSequence(_key.EventStore, _key.Namespace).Append($"{name}/{id}", @event);
+        var result = await GrainFactory.GetSystemEventSequence(_key.EventStore, _key.Namespace).Append(BranchHistoryEntryConverters.EventSourceFor(name, id), @event);
         if (!result.IsSuccess)
         {
             throw new BranchLifecycleEventCouldNotBeAppended(name, id, @event.GetType());
