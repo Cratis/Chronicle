@@ -50,26 +50,11 @@ public class ScopedReplays(IServiceProvider services, IEventStore eventStore, st
     /// <typeparam name="TReadModel">The type of read model.</typeparam>
     /// <param name="read">Reads the instance.</param>
     /// <param name="condition">The condition.</param>
-    /// <returns>The instance, or the last one read when the condition never held.</returns>
-    public static async Task<TReadModel?> WaitFor<TReadModel>(Func<Task<TReadModel>> read, Func<TReadModel, bool> condition)
-        where TReadModel : class
-    {
-        var deadline = DateTime.UtcNow + _timeout;
-        TReadModel? last = null;
-        while (DateTime.UtcNow < deadline)
-        {
-            last = await read();
-            if (last is not null && condition(last))
-            {
-                return last;
-            }
-
-            // Task.Delay: poll interval while waiting for the read model to be rebuilt, bounded by the deadline.
-            await Task.Delay(100);
-        }
-
-        return last;
-    }
+    /// <returns>The instance satisfying the condition.</returns>
+    /// <exception cref="TimeoutException">The instance did not satisfy the condition in time.</exception>
+    public static async Task<TReadModel> WaitFor<TReadModel>(Func<Task<TReadModel>> read, Func<TReadModel, bool> condition)
+        where TReadModel : class =>
+        (await ReadinessWait.Until<TReadModel?>(async () => await read(), _ => _ is not null && condition(_), _timeout))!;
 
     /// <summary>
     /// Wait until the projection of the rehearsal or branch is no longer replaying and a condition holds.
@@ -79,19 +64,14 @@ public class ScopedReplays(IServiceProvider services, IEventStore eventStore, st
     /// <exception cref="TimeoutException">The replay did not finish in time.</exception>
     public async Task WaitTillReplayed(Func<Task<bool>> condition)
     {
-        var deadline = DateTime.UtcNow + _timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            var state = await Observer.GetState();
-            if (!state.IsReplaying && state.RunningState == ObserverRunningState.Active && await condition())
+        await ReadinessWait.Until(
+            async () =>
             {
-                return;
-            }
-
-            // Task.Delay: poll interval while waiting for the replay job, bounded by the deadline.
-            await Task.Delay(100);
-        }
-
-        throw new TimeoutException($"The projection '{projectionId}' in '{eventStore.Namespace}' did not finish replaying.");
+                var state = await Observer.GetState();
+                return !state.IsReplaying && state.RunningState == ObserverRunningState.Active && await condition();
+            },
+            replayed => replayed,
+            _timeout,
+            $"the projection '{projectionId}' in '{eventStore.Namespace}' to finish replaying");
     }
 }
