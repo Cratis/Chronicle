@@ -1,9 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Observation.Jobs;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_reconciling_subscription;
 
@@ -16,6 +19,12 @@ public class and_a_partition_is_replaying : given.an_observer
     {
         await _observer.Subscribe<NullObserverSubscriber>(ObserverType.Projection, [EventType.Unknown], SiloAddress.Zero);
         _stateStorage.State.ReplayingPartitions.Add("partition");
+        HasOutstandingJobs(new JobState
+        {
+            Id = JobId.New(),
+            Status = JobStatus.Running,
+            Request = new ReplayObserverPartitionRequest(_observerKey, ObserverType.Projection, "partition", EventSequenceNumber.First, EventSequenceNumber.Max, [EventType.Unknown])
+        });
         _storageStats.ResetCounts();
     }
 
