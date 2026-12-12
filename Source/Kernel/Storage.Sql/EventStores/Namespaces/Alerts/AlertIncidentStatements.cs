@@ -26,7 +26,7 @@ public static class AlertIncidentStatements
     public static (string Sql, object[] Values) For(NamespaceDbContext context, AlertIncidentEntity row, AlertIncidentTransitionKind kind)
     {
         var helper = context.GetService<ISqlGenerationHelper>();
-        var table = helper.DelimitIdentifier(WellKnownTableNames.AlertIncidents);
+        var table = helper.DelimitIdentifier(Sql.Branches.TableSuffixes.Name(context, WellKnownTableNames.AlertIncidents));
         var id = helper.DelimitIdentifier(nameof(row.Id));
         var sequence = helper.DelimitIdentifier(nameof(row.LastTransitionSequenceNumber));
         var open = helper.DelimitIdentifier(nameof(row.IsOpen));

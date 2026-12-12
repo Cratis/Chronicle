@@ -189,4 +189,15 @@ public class EventStoreNamespaceStorage(
 
     /// <inheritdoc/>
     public Task PrepareJobsStorage() => database is Database sql ? sql.PrepareJobsStorage(eventStore, @namespace) : Task.CompletedTask;
+
+    /// <inheritdoc/>
+    public async Task PrepareBranchStorage()
+    {
+        // Opening the namespace runs main's migrations against the suffixed tables of the rehearsal or branch.
+        await using (await database.Namespace(eventStore, @namespace))
+        {
+        }
+
+        await PrepareJobsStorage();
+    }
 }

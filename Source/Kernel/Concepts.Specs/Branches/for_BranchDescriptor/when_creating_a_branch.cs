@@ -19,6 +19,9 @@ public class when_creating_a_branch : Specification
     [Fact] void should_see_main_from_its_fork_point() => Create(new(TimeSpan.FromHours(10), TimeSpan.FromHours(1))).MainForkPoint.ShouldEqual(new EventSequenceNumber(41));
     [Fact] void should_see_main_through_a_rehearsal_from_main_s_tail_when_it_started() =>
         BranchDescriptor.ForBranch("Simulation", "run-1", "Staging", 3UL, [], new(TimeSpan.FromHours(10), TimeSpan.FromHours(1)), _now, 41UL).MainForkPoint.ShouldEqual(new EventSequenceNumber(41));
+    [Fact] void should_combine_the_rehearsal_s_suffix_and_its_own_for_a_branch_of_a_rehearsal() =>
+        BranchDescriptor.ForBranch("Simulation", "run-1", "Staging", 3UL, [], new(TimeSpan.FromHours(10), TimeSpan.FromHours(1)), _now, 41UL).Suffix
+            .ShouldEqual(new BranchSuffix($"staging~{BranchSuffix.For(new BranchId("run-1")).Value}"));
     [Fact] void should_be_a_branch() => Create(new(TimeSpan.FromHours(10), TimeSpan.FromHours(1))).Kind.ShouldEqual(BranchKind.Branch);
 
     static BranchDescriptor Create(BranchLease? lease) =>

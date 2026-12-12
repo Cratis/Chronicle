@@ -103,7 +103,7 @@ public partial class Database
             return null;
         }
 
-        var context = request.Create(OptionsFor(request.Cache, $"{request.Key}:{nameof(ConnectionPurpose.Runtime)}", target));
+        var context = request.Create(OptionsFor(request.Cache, $"{request.Key}:{nameof(ConnectionPurpose.Runtime)}", target, request.Suffix));
         try
         {
             request.Admit?.Invoke(context);
@@ -176,6 +176,7 @@ public partial class Database
         ConcurrentDictionary<string, CachedDbContextOptions<TDbContext>> Cache,
         Func<DbContextOptions<TDbContext>, TDbContext> Create,
         Func<TDbContext, SqlTarget, Task<bool>> Exists,
-        Action<TDbContext>? Admit = null)
+        Action<TDbContext>? Admit = null,
+        Concepts.Branches.BranchSuffix? Suffix = null)
         where TDbContext : DbContext;
 }

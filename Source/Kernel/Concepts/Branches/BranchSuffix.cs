@@ -62,6 +62,20 @@ public record BranchSuffix(string Value) : ConceptAs<string>(Value)
     }
 
     /// <summary>
+    /// Get the suffix of a branch started from an origin: the branch's own for a branch of main, and the rehearsal's
+    /// followed by the branch's own for a branch of a rehearsal.
+    /// </summary>
+    /// <param name="origin">The <see cref="BranchOrigin"/> of the branch.</param>
+    /// <param name="id">The <see cref="BranchId"/>.</param>
+    /// <returns>The <see cref="BranchSuffix"/>.</returns>
+    /// <remarks>
+    /// Combining both keeps a branch of a rehearsal apart from a branch of main with the same identifier, and says
+    /// which rehearsal its storage belongs to.
+    /// </remarks>
+    public static BranchSuffix For(BranchOrigin origin, BranchId id) =>
+        origin.IsMain ? For(id) : new($"{For(origin.Rehearsal!).Value}{Separator}{For(id).Value}");
+
+    /// <summary>
     /// Get the suffix for an optional rehearsal: the rehearsal's, or <see cref="None"/> for main.
     /// </summary>
     /// <param name="rehearsal">The optional <see cref="RehearsalName"/>.</param>

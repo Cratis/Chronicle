@@ -8,7 +8,9 @@ using Cratis.Arc.EntityFrameworkCore.Concepts;
 using Cratis.Arc.EntityFrameworkCore.Connections;
 using Cratis.Choreography.Storage.Sql.Jobs;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Storage.Sql.Branches;
 using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.EventStores;
@@ -62,9 +64,10 @@ public partial class Database
     /// </summary>
     /// <param name="target">The resolved database target.</param>
     /// <param name="schemaMode">An optional schema-policy override for read-only probes.</param>
+    /// <param name="suffix">The <see cref="BranchSuffix"/> of the rehearsal or branch the context works for; none for main.</param>
     /// <typeparam name="TDbContext">The database context type.</typeparam>
     /// <returns>The configured context options.</returns>
-    internal DbContextOptions<TDbContext> BuildOptions<TDbContext>(SqlTarget target, SchemaMode? schemaMode = null)
+    internal DbContextOptions<TDbContext> BuildOptions<TDbContext>(SqlTarget target, SchemaMode? schemaMode = null, BranchSuffix? suffix = null)
         where TDbContext : DbContext
     {
         var mode = schemaMode ?? options.Value.Storage.SchemaMode;
@@ -77,7 +80,7 @@ public partial class Database
 
         if (target.Request is null)
         {
-            return builder.Options;
+            return WithSuffix(builder, suffix, target);
         }
 
         if (_resolution.PostgreSqlEntra is null || target.ConnectionString.GetDatabaseType() != DatabaseType.PostgreSql)
@@ -98,6 +101,13 @@ public partial class Database
                 break;
         }
 
+        return WithSuffix(builder, suffix, target);
+    }
+
+    static DbContextOptions<TDbContext> WithSuffix<TDbContext>(DbContextOptionsBuilder<TDbContext> builder, BranchSuffix? suffix, SqlTarget target)
+        where TDbContext : DbContext
+    {
+        TableSuffixes.Configure(builder, suffix ?? BranchSuffix.None, target.ConnectionString.GetDatabaseType());
         return builder.Options;
     }
 
@@ -196,8 +206,8 @@ public partial class Database
             _resolution.IsConfigured ? _resolution.RequestFor(identity, ConnectionPurpose.Runtime) : null);
     }
 
-    DbContextOptions<JobsDbContext> JobsOptions(DatabaseIdentity identity, SqlTarget target) =>
-        OptionsFor(_jobsOptions, $"jobs:{identity.EventStore}:{identity.Namespace}", target);
+    DbContextOptions<JobsDbContext> JobsOptions(DatabaseIdentity identity, SqlTarget target, BranchSuffix? suffix = null) =>
+        OptionsFor(_jobsOptions, $"jobs:{identity.EventStore}:{identity.Namespace}:{suffix?.Value}", target, suffix);
 
     Task<string> KnownJobsConnectionString(DatabaseIdentity identity) => Task.FromResult(VerifySchema
         ? KnownVerifiedConnectionString(identity)
@@ -239,8 +249,9 @@ public partial class Database
     /// <param name="cache">The cache to keep the options in.</param>
     /// <param name="key">The key — what the context is for and for which purpose, never the credential.</param>
     /// <param name="target">The <see cref="SqlTarget"/>.</param>
+    /// <param name="suffix">The <see cref="BranchSuffix"/> of the rehearsal or branch the context works for; the key must tell it apart.</param>
     /// <returns>The options.</returns>
-    DbContextOptions<TDbContext> OptionsFor<TDbContext>(ConcurrentDictionary<string, CachedDbContextOptions<TDbContext>> cache, string key, SqlTarget target)
+    DbContextOptions<TDbContext> OptionsFor<TDbContext>(ConcurrentDictionary<string, CachedDbContextOptions<TDbContext>> cache, string key, SqlTarget target, BranchSuffix? suffix = null)
         where TDbContext : DbContext
     {
         if (cache.TryGetValue(key, out var cached) && cached.ConnectionString == target.ConnectionString)
@@ -248,7 +259,7 @@ public partial class Database
             return cached.Options;
         }
 
-        var built = new CachedDbContextOptions<TDbContext>(target.ConnectionString, BuildOptions<TDbContext>(target));
+        var built = new CachedDbContextOptions<TDbContext>(target.ConnectionString, BuildOptions<TDbContext>(target, suffix: suffix));
         cache[key] = built;
         return built.Options;
     }
@@ -264,6 +275,7 @@ public partial class Database
     /// <param name="prepare">Creates or migrates what the context needs, given a context and where it connects.</param>
     /// <param name="purpose">The <see cref="ConnectionPurpose"/> of the context that is returned.</param>
     /// <param name="admit">Checks actual read-model targets before preparation.</param>
+    /// <param name="suffix">The <see cref="BranchSuffix"/> of the rehearsal or branch the context works for; none for main.</param>
     /// <returns>The context. The caller owns it.</returns>
     /// <remarks>
     /// With connection resolution configured, the preparation runs on its own short-lived context connected for
@@ -276,11 +288,12 @@ public partial class Database
         Func<DbContextOptions<TDbContext>, TDbContext> create,
         Func<TDbContext, SqlTarget, Task> prepare,
         ConnectionPurpose purpose = ConnectionPurpose.Runtime,
-        Action<TDbContext>? admit = null)
+        Action<TDbContext>? admit = null,
+        BranchSuffix? suffix = null)
         where TDbContext : DbContext
     {
         var target = await Target(identity, purpose);
-        var context = create(OptionsFor(cache, $"{key}:{purpose}", target));
+        var context = create(OptionsFor(cache, $"{key}:{purpose}", target, suffix));
         try
         {
             admit?.Invoke(context);
@@ -292,7 +305,7 @@ public partial class Database
             }
 
             var schemaTarget = await Target(identity, ConnectionPurpose.Schema);
-            await using var schemaContext = create(OptionsFor(cache, $"{key}:{nameof(ConnectionPurpose.Schema)}", schemaTarget));
+            await using var schemaContext = create(OptionsFor(cache, $"{key}:{nameof(ConnectionPurpose.Schema)}", schemaTarget, suffix));
             admit?.Invoke(schemaContext);
             if (context is EventStores.Namespaces.ReadModels.ReadModelDbContext runtime && schemaContext is EventStores.Namespaces.ReadModels.ReadModelDbContext schema)
             {

@@ -142,7 +142,9 @@ public static class MongoDBChronicleBuilderExtensions
             // The names are matched to the casing a database already has on the server, as every other database is.
             services.AddSingleton<Choreography.Storage.IJobsStorage>(sp =>
             {
-                var jobsClient = sp.GetRequiredService<IMongoDBClientManager>().GetClientFor(settings);
+                // A rehearsal or branch keeps its jobs in suffixed collections of the namespace's database.
+                var nativeClient = sp.GetRequiredService<IMongoDBClientManager>().GetClientFor(settings);
+                var jobsClient = new BranchJobsMongoClient(nativeClient);
                 var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<MongoDBJobsStorage>();
                 return new MongoDBJobsStorage(
                     jobsClient,
@@ -150,10 +152,12 @@ public static class MongoDBChronicleBuilderExtensions
                     sp.GetRequiredService<ICustomSerializers>(),
                     Options.Create(new MongoDBJobsStorageOptions
                     {
-                        DatabaseNameResolver = (scope, @namespace) => DatabaseNameCasing.Resolve(
-                            jobsClient,
-                            Storage.MongoDB.DatabaseNames.ForEventStoreNamespace(scope, @namespace, databaseNamePrefix, systemDatabaseName),
-                            logger)
+                        DatabaseNameResolver = (scope, @namespace) => jobsClient.NameFor(
+                            DatabaseNameCasing.Resolve(
+                                nativeClient,
+                                Storage.MongoDB.DatabaseNames.ForEventStoreNamespace(scope, @namespace, databaseNamePrefix, systemDatabaseName),
+                                logger),
+                            @namespace)
                     }));
             });
             services.AddSingleton<ICustomSerializers, CustomSerializers>();

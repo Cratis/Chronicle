@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using Cratis.Arc.MongoDB;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.MongoDB.Observation;
@@ -74,7 +75,9 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         WellKnownCollectionNames.EffectReceipts
     };
 
+    readonly IMongoDatabase _handle;
     readonly IMongoDatabase _database;
+    readonly BranchSuffix _suffix;
     readonly IMongoDBStorageConnections? _connections;
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "The client wrapper shares the database release state and does not own the client.")]
     readonly IMongoClient _client;
@@ -100,20 +103,24 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         IOptions<MongoDBStorageOptions>? storageOptions = null,
         IMongoDBStorageConnections? connections = null)
     {
-        var databaseName = DatabaseNames.ForEventStoreNamespace(eventStore, @namespace, storageOptions?.Value.DatabaseNamePrefix ?? string.Empty, storageOptions?.Value.SystemDatabaseName ?? Configuration.Storage.DefaultSystemDatabaseName);
+        var storageNamespace = BranchScope.StorageNamespaceOf(@namespace);
+        _suffix = BranchScope.SuffixOf(@namespace);
+        var databaseName = DatabaseNames.ForEventStoreNamespace(eventStore, storageNamespace, storageOptions?.Value.DatabaseNamePrefix ?? string.Empty, storageOptions?.Value.SystemDatabaseName ?? Configuration.Storage.DefaultSystemDatabaseName);
         _requestedDatabaseName = databaseName;
         if (connections is not null)
         {
             _connections = connections;
-            _database = connections.GetDatabase(StorageConnectionKind.Namespace, databaseName, eventStore.Value, @namespace.Value);
-            if (_database is ReleasableMongoDatabase)
+            _handle = connections.GetDatabase(StorageConnectionKind.Namespace, databaseName, eventStore.Value, storageNamespace.Value);
+            if (_handle is ReleasableMongoDatabase releasable)
             {
-                _client = _database.Client;
+                _client = _handle.Client;
+                _database = _suffix.IsNone ? _handle : releasable.WithSuffix(_suffix);
             }
             else
             {
                 _standaloneClientRelease = new(databaseName);
-                _client = new ReleasableMongoClient(_database.Client, _standaloneClientRelease);
+                _client = new ReleasableMongoClient(_handle.Client, _standaloneClientRelease);
+                _database = _suffix.IsNone ? _handle : new ReleasableMongoDatabase(_handle, _standaloneClientRelease, _suffix);
             }
             return;
         }
@@ -127,9 +134,10 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         // TODO: Performance optimization - separate reads from writes in a clustered setup. Read from secondary.
         // settings.ReadPreference = ReadPreference.SecondaryPreferred;
         var client = clientManager.GetClientFor(settings);
-        _database = client.GetDatabaseByExistingCasing(databaseName);
+        _handle = client.GetDatabaseByExistingCasing(databaseName);
         _standaloneClientRelease = new(databaseName);
         _client = new ReleasableMongoClient(client, _standaloneClientRelease);
+        _database = _suffix.IsNone ? _handle : new ReleasableMongoDatabase(_handle, _standaloneClientRelease, _suffix);
     }
 
     /// <inheritdoc/>
@@ -189,6 +197,17 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     {
         ThrowIfDisposed();
         _indexedEventSequences.Clear();
+        if (!_suffix.IsNone)
+        {
+            // A rehearsal or branch owns only its suffixed collections; the database is the namespace's.
+            foreach (var collection in await OwnCollectionNames().ConfigureAwait(false))
+            {
+                await _database.DropCollectionAsync(collection).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
         var databaseName = _database.DatabaseNamespace.DatabaseName;
 
         // A database opened by another casing than this namespace's belongs to the namespace that has that casing.
@@ -199,10 +218,10 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
             return;
         }
 
-        if (_connections is not null && _database is ReleasableMongoDatabase)
+        if (_connections is not null && _handle is ReleasableMongoDatabase)
         {
             // Closes admission and waits for operations already admitted before dropping.
-            await _connections.Remove(_database).ConfigureAwait(false);
+            await _connections.Remove(_handle).ConfigureAwait(false);
             return;
         }
 
@@ -236,14 +255,18 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     public async Task<bool> HasAnyCollections()
     {
         ThrowIfDisposed();
-        using var cursor = await _database.ListCollectionNamesAsync().ConfigureAwait(false);
-        var names = await cursor.ToListAsync().ConfigureAwait(false);
-        return names.Count > 0;
+        return (await OwnCollectionNames().ConfigureAwait(false)).Count > 0;
     }
 
     /// <inheritdoc/>
     public async Task<bool> HasOwnDatabase()
     {
+        if (!_suffix.IsNone)
+        {
+            // A rehearsal or branch has no database of its own; its data is its suffixed collections.
+            return await HasAnyCollections().ConfigureAwait(false);
+        }
+
         using var databases = await Client.ListDatabaseNamesAsync().ConfigureAwait(false);
         return (await databases.ToListAsync().ConfigureAwait(false)).Contains(_requestedDatabaseName, StringComparer.Ordinal);
     }
@@ -255,7 +278,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         {
             _standaloneClientRelease?.Release();
             _standaloneClientRelease?.Dispose();
-            _connections?.Release(_database);
+            _connections?.Release(_handle);
             GC.SuppressFinalize(this);
         }
     }
@@ -365,6 +388,12 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         ThrowIfDisposed();
         MongoDBCollectionClassification.Register(_database, collection, MongoDBCollectionClassification.EventSequence);
         return _database.GetCollection<T>(collection);
+    }
+
+    async Task<IReadOnlyList<string>> OwnCollectionNames()
+    {
+        using var cursor = await _database.ListCollectionNamesAsync().ConfigureAwait(false);
+        return await cursor.ToListAsync().ConfigureAwait(false);
     }
 
     void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);

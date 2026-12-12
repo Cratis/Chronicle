@@ -23,6 +23,9 @@ public class a_branch_catalog : Specification
     protected IBranchCatalogStorage _storage;
     protected IEventSequence _systemSequence;
     protected List<object> _appended;
+    protected IBranchStorageRemover _storageRemover;
+    protected IEventStoreStorage _eventStoreStorage;
+    protected IEventStoreNamespaceStorage _branchNamespaceStorage;
 
     async Task Establish()
     {
@@ -31,13 +34,15 @@ public class a_branch_catalog : Specification
         _storage = new Storage.InMemory.Branches.BranchCatalogStorage();
 
         var storage = Substitute.For<IStorage>();
-        var eventStoreStorage = Substitute.For<IEventStoreStorage>();
+        var eventStoreStorage = _eventStoreStorage = Substitute.For<IEventStoreStorage>();
         var namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
+        _branchNamespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
         var eventLog = Substitute.For<IEventSequenceStorage>();
         storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
-        eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(namespaceStorage);
+        eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(call => BranchScope.IsScoped(call.Arg<EventStoreNamespaceName>()) ? _branchNamespaceStorage : namespaceStorage);
         namespaceStorage.Branches.Returns(_storage);
         namespaceStorage.GetEventSequence(EventSequenceId.Log).Returns(eventLog);
+        _branchNamespaceStorage.GetEventSequence(EventSequenceId.Log).Returns(eventLog);
         eventLog.GetTailSequenceNumber().Returns(_tail);
 
         _systemSequence = Substitute.For<IEventSequence>();
@@ -48,7 +53,9 @@ public class a_branch_catalog : Specification
                 return AppendResult.Success(CorrelationId.NotSet, EventSequenceNumber.First);
             });
 
+        _storageRemover = Substitute.For<IBranchStorageRemover>();
         _silo.AddService(storage);
+        _silo.AddService(_storageRemover);
         _silo.AddService<TimeProvider>(_clock);
         _silo.AddProbe<IEventSequence>(_ => _systemSequence);
         _catalog = await _silo.CreateGrainAsync<BranchCatalog>(new BranchCatalogKey("shop", "tenant-a").ToString());

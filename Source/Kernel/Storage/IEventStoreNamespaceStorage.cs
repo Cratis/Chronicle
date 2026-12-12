@@ -189,6 +189,16 @@ public interface IEventStoreNamespaceStorage
     Task PrepareJobsStorage() => Task.CompletedTask;
 
     /// <summary>
+    /// Prepares the storage of a rehearsal or branch when it starts: the suffixed tables it keeps in the database of its
+    /// namespace, created by the migrations main runs.
+    /// </summary>
+    /// <returns>The preparation task.</returns>
+    /// <remarks>
+    /// Providers that create what they store on first use, such as MongoDB with its collections, have nothing to prepare.
+    /// </remarks>
+    Task PrepareBranchStorage() => Task.CompletedTask;
+
+    /// <summary>
     /// Get the <see cref="IEventSequenceStorage"/> for a specific <see cref="EventSequenceId"/>.
     /// </summary>
     /// <param name="eventSequenceId"><see cref="EventSequenceId"/> to get for.</param>

@@ -121,7 +121,7 @@ public record BranchDescriptor(
             [.. (tags ?? []).Distinct(StringComparer.Ordinal)],
             validLease,
             BranchStatus.Active,
-            BranchSuffix.For(id),
+            BranchSuffix.For(origin, id),
             now,
             now + validLease.Duration,
             now,

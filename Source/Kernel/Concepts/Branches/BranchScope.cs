@@ -14,6 +14,11 @@ namespace Cratis.Chronicle.Concepts.Branches;
 /// The scoped namespace is the namespace followed by the physical suffixes: '{namespace}~{rehearsal}' for a
 /// rehearsal, '{namespace}~main~{branch}' for a branch of main and '{namespace}~{rehearsal}~{branch}' for a
 /// branch of a rehearsal. 'Main' is a reserved rehearsal name, so the two forms can never be confused.
+/// <para>
+/// The scoped namespace is an address, not a place: a rehearsal or branch has no databases of its own. Storage keeps it
+/// in the databases of the namespace it belongs to (<see cref="StorageNamespaceOf"/>), in collections and tables named
+/// with its <see cref="Suffix"/> (<see cref="SuffixOf"/>).
+/// </para>
 /// </remarks>
 /// <param name="Namespace">The <see cref="EventStoreNamespaceName"/> the rehearsal or branch belongs to.</param>
 /// <param name="Rehearsal">The rehearsal, which is the origin of a branch of a rehearsal; null for main.</param>
@@ -51,9 +56,21 @@ public record BranchScope(
     public BranchOrigin Origin => IsBranch ? BranchOrigin.From(Rehearsal) : BranchOrigin.Main;
 
     /// <summary>
-    /// Gets the <see cref="BranchSuffix"/> the scope adds to the names of its read-model collections and tables.
+    /// Gets the <see cref="BranchSuffix"/> the scope adds to the names of its collections and tables: the rehearsal's
+    /// for a rehearsal, the branch's for a branch of main, and both for a branch of a rehearsal.
     /// </summary>
-    public BranchSuffix Suffix => IsBranch ? Branch : BranchSuffix.For(Rehearsal!);
+    public BranchSuffix Suffix
+    {
+        get
+        {
+            if (!IsBranch)
+            {
+                return BranchSuffix.For(Rehearsal!);
+            }
+
+            return Rehearsal is null ? Branch : new($"{Rehearsal.Physical}{BranchSuffix.Separator}{Branch.Value}");
+        }
+    }
 
     /// <summary>
     /// Gets the namespace the scope is addressed as.
@@ -199,6 +216,23 @@ public record BranchScope(
     /// <returns>The <see cref="EventStoreNamespaceName"/> the keys belong to.</returns>
     public static EventStoreNamespaceName KeysNamespaceOf(EventStoreNamespaceName @namespace) =>
         TryParse(@namespace, out var scope) ? scope.Namespace : @namespace;
+
+    /// <summary>
+    /// Get the namespace whose databases hold the data of a namespace: the namespace a rehearsal or branch belongs to,
+    /// otherwise the namespace itself.
+    /// </summary>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/>, possibly addressing a rehearsal or branch.</param>
+    /// <returns>The <see cref="EventStoreNamespaceName"/> whose databases hold the data.</returns>
+    public static EventStoreNamespaceName StorageNamespaceOf(EventStoreNamespaceName @namespace) =>
+        TryParse(@namespace, out var scope) ? scope.Namespace : @namespace;
+
+    /// <summary>
+    /// Get the suffix the collections and tables of a namespace are named with.
+    /// </summary>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/>, possibly addressing a rehearsal or branch.</param>
+    /// <returns>The <see cref="BranchSuffix"/> of the rehearsal or branch, or <see cref="BranchSuffix.None"/> for main.</returns>
+    public static BranchSuffix SuffixOf(EventStoreNamespaceName @namespace) =>
+        TryParse(@namespace, out var scope) ? scope.Suffix : BranchSuffix.None;
 
     /// <summary>
     /// Check whether the scope is the one an entry in the branch catalog describes.

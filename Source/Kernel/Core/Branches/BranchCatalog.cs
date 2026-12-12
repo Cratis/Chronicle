@@ -14,6 +14,7 @@ namespace Cratis.Chronicle.Branches;
 /// Represents an implementation of <see cref="IBranchCatalog"/>.
 /// </summary>
 /// <param name="storage">The <see cref="IStorage"/> holding the catalog.</param>
+/// <param name="storageRemover">The <see cref="IBranchStorageRemover"/> deleting what a discarded or purged branch stored.</param>
 /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <param name="clock">Optional <see cref="TimeProvider"/>; defaults to <see cref="TimeProvider.System"/>.</param>
 /// <remarks>
@@ -23,7 +24,9 @@ namespace Cratis.Chronicle.Branches;
 /// </para>
 /// <para>
 /// While there is a branch with a lease, a reminder sweeps the catalog every minute, so a branch nobody looks at still
-/// warns, expires and is purged on time.
+/// warns, expires and is purged on time. Registering a rehearsal or starting a branch prepares its storage - the suffixed
+/// tables it keeps in the namespace's databases - and discarding or purging a branch deletes what it stored: its suffixed collections
+/// and tables in the namespace's databases.
 /// </para>
 /// <para>
 /// The open entries are kept in memory, sorted by fork point per origin, for the origins asking which branches forked
@@ -32,7 +35,7 @@ namespace Cratis.Chronicle.Branches;
 /// appended either sees the branch or gets a branch whose fork point is at or after the event.
 /// </para>
 /// </remarks>
-public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, TimeProvider? clock = null) : Grain, IBranchCatalog, IRemindable
+public class BranchCatalog(IStorage storage, IBranchStorageRemover storageRemover, ILogger<BranchCatalog> logger, TimeProvider? clock = null) : Grain, IBranchCatalog, IRemindable
 {
     /// <summary>
     /// The name of the reminder that sweeps the catalog.
@@ -72,6 +75,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
 
         await Append(registered.Name, id, new RehearsalRegistered(rehearsal, allowMerge));
         await Save(registered);
+        await PrepareStorage(registered);
         logger.RehearsalRegistered(rehearsal, allowMerge);
         return registered;
     }
@@ -105,6 +109,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             branch.Lease.GracePeriod,
             branch.LeaseExpires!.Value));
         await Save(branch);
+        await PrepareStorage(branch);
         await EnsureSweeping();
         logger.BranchStarted(name, id, origin, forkPoint);
         return branch;
@@ -257,6 +262,13 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
 
         await Save(transition.Branch);
         logger.BranchStatusChanged(transition.Branch.Name, transition.Branch.Id, transition.Branch.Status);
+
+        // A discarded or purged branch can never be used again; what it stored is unreachable and only takes space.
+        if (transition.Entered.Any(_ => _ is BranchStatus.Discarded or BranchStatus.Purged))
+        {
+            await storageRemover.Remove(_key.EventStore, BranchScope.For(_key.Namespace, transition.Branch));
+        }
+
         return transition.Branch;
     }
 
@@ -277,6 +289,9 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             _open.Remove((branch.Name, branch.Id));
         }
     }
+
+    Task PrepareStorage(BranchDescriptor branch) =>
+        storage.GetEventStore(_key.EventStore).GetNamespace(BranchScope.For(_key.Namespace, branch).ScopedNamespace).PrepareBranchStorage();
 
     async Task Append(BranchName name, BranchId id, object @event)
     {

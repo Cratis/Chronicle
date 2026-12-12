@@ -14,6 +14,7 @@ public class when_addressing : Specification
     [Fact] void should_read_a_branch_of_a_rehearsal_through_the_rehearsal() => BranchScope.ForBranch("tenant-a", "Staging", "run-1").OriginNamespace.Value.ShouldEqual("tenant-a~staging");
     [Fact] void should_see_a_branch_of_a_rehearsal_through_the_rehearsal_and_main() => BranchScope.ForBranch("tenant-a", "Staging", "run-1").Path.Select(_ => _.Value).ShouldContainOnly("tenant-a~staging", "tenant-a");
     [Fact] void should_suffix_rehearsal_read_models_with_the_rehearsal() => BranchScope.ForRehearsal("tenant-a", "Staging").Suffix.Value.ShouldEqual("staging");
-    [Fact] void should_suffix_branch_read_models_with_the_branch() => BranchScope.ForBranch("tenant-a", "Staging", "run-1").Suffix.ShouldEqual(_run);
+    [Fact] void should_suffix_a_branch_of_main_with_the_branch() => BranchScope.ForBranch("tenant-a", BranchOrigin.Main, "run-1").Suffix.ShouldEqual(_run);
+    [Fact] void should_suffix_a_branch_of_a_rehearsal_with_the_rehearsal_and_the_branch() => BranchScope.ForBranch("tenant-a", "Staging", "run-1").Suffix.ShouldEqual(new BranchSuffix($"staging~{_run.Value}"));
     [Fact] void should_refuse_a_namespace_that_is_already_scoped() => Catch.Exception(() => BranchScope.ForRehearsal("tenant-a~staging", "Other")).ShouldBeOfExactType<InvalidBranchScope>();
 }

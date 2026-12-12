@@ -54,7 +54,9 @@ public class SchemaProvisioner(Database database, ILogger<SchemaProvisioner> log
         {
             var namespaces = (await context.Namespaces.Select(ns => ns.Name).ToListAsync())
                 .Concat(scope.EventStores.Contains(store, StringComparer.Ordinal) ? scope.Namespaces : []).Append(EventStoreNamespaceName.Default.Value).Distinct(StringComparer.Ordinal);
-            foreach (var ns in namespaces)
+
+            // A rehearsal or branch has no database of its own; its suffixed tables are created on its first use.
+            foreach (var ns in namespaces.Where(ns => !Concepts.Branches.BranchScope.IsScoped(ns)))
             {
                 var identity = new DatabaseIdentity(DatabaseKind.Namespace, store, ns);
                 await Visit<NamespaceDbContext>(identity, static opts => new NamespaceDbContext(opts), verify, results, ctx => PrepareNamespace(identity, ctx, verify, results));

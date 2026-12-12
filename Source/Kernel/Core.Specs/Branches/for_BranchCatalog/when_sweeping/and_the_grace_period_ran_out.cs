@@ -23,6 +23,7 @@ public class and_the_grace_period_ran_out : given.a_branch_catalog
     }
 
     [Fact] void should_purge_the_branch() => _branch!.Status.ShouldEqual(BranchStatus.Purged);
+    [Fact] void should_delete_what_it_stored() => _storageRemover.Received(1).Remove("shop", BranchScope.ForBranch("tenant-a", BranchOrigin.Main, "run-1"));
 
     [Fact]
     void should_record_every_transition_in_order() => _appended.ShouldEqualInOrder(

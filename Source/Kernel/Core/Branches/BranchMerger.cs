@@ -11,12 +11,9 @@ using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
-using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
-using Cratis.Chronicle.Storage.Sinks.Overlays;
-using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Branches;
 
@@ -25,11 +22,10 @@ namespace Cratis.Chronicle.Branches;
 /// </summary>
 /// <param name="grainFactory">The <see cref="IGrainFactory"/> for the branch catalog and the event sequences merged into.</param>
 /// <param name="storage">The <see cref="IStorage"/> holding the events of the rehearsal or branch.</param>
-/// <param name="namespaceRemover">The <see cref="INamespaceRemover"/> deleting what the rehearsal or branch stored.</param>
+/// <param name="storageRemover">The <see cref="IBranchStorageRemover"/> deleting what the rehearsal or branch stored.</param>
 /// <param name="metadataManager">The <see cref="IJsonSchemaMetadataManager"/> releasing personal data before it is appended again.</param>
 /// <param name="converter">The <see cref="IExpandoObjectConverter"/>.</param>
 /// <param name="schemaCache">The <see cref="IEventTypeSchemaCache"/>.</param>
-/// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <param name="clock">Optional <see cref="TimeProvider"/>; defaults to <see cref="TimeProvider.System"/>.</param>
 /// <remarks>
 /// <para>
@@ -51,11 +47,10 @@ namespace Cratis.Chronicle.Branches;
 public class BranchMerger(
     IGrainFactory grainFactory,
     IStorage storage,
-    INamespaceRemover namespaceRemover,
+    IBranchStorageRemover storageRemover,
     IJsonSchemaMetadataManager metadataManager,
     IExpandoObjectConverter converter,
     IEventTypeSchemaCache schemaCache,
-    ILogger<BranchMerger> logger,
     TimeProvider? clock = null) : IBranchMerger
 {
     /// <summary>
@@ -107,7 +102,7 @@ public class BranchMerger(
 
         var merged = plans.Sum(plan => plan.Events.Count);
         await catalog.RecordMerge(scope, merged);
-        await Delete(eventStore, scope);
+        await storageRemover.Remove(eventStore, scope);
         return merged;
     }
 
@@ -229,37 +224,6 @@ public class BranchMerger(
             if (!result.IsSuccess)
             {
                 throw new BranchMergeAppendFailed(scope, plan.EventSequenceId, result);
-            }
-        }
-    }
-
-    async Task Delete(EventStoreName eventStore, BranchScope scope)
-    {
-        // The merge is recorded and its events are in the origin, so what is left is unreachable and only takes space:
-        // a failure to delete it is logged rather than reported as a failed merge.
-        try
-        {
-            await namespaceRemover.Remove(eventStore, scope.ScopedNamespace);
-        }
-        catch (Exception exception)
-        {
-            logger.FailedRemovingEvents(exception, scope.ScopedNamespace.Value);
-        }
-
-        var eventStoreStorage = storage.GetEventStore(eventStore);
-        var @namespace = eventStoreStorage.GetNamespace(scope.Namespace);
-        foreach (var readModel in await eventStoreStorage.ReadModels.GetAll())
-        {
-            try
-            {
-                var container = new Concepts.ReadModels.ReadModelContainerName(scope.Suffix.Apply(readModel.ContainerName.Value));
-                var sink = await @namespace.Sinks.GetWithoutProvisioning(readModel with { ContainerName = container });
-                await sink.Remove(container);
-                await new OverlayTombstones(@namespace.BranchTombstones, scope.Suffix, readModel.ContainerName).Clear();
-            }
-            catch (Exception exception)
-            {
-                logger.FailedRemovingReadModel(exception, readModel.ContainerName.Value, scope.ScopedNamespace.Value);
             }
         }
     }

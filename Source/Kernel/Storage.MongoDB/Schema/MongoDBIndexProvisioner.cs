@@ -76,6 +76,13 @@ public class MongoDBIndexProvisioner(
                 var indexes = await MongoDBIndexCatalogue.ForNamespace(namespaceDatabase, constraints, loggerFactory.CreateLogger<UniqueConstraintsStorage>(), cancellationToken);
                 await Visit($"namespace:{store}/{name}", namespaceDatabase, indexes.Definitions, migrate, results, indexes.Unclassified, cancellationToken);
 
+                // A rehearsal or branch keeps its jobs in suffixed collections of the namespace's database, which the
+                // job storage indexes when it first uses them; the namespace's own jobs are provisioned with it.
+                if (Concepts.Branches.BranchScope.IsScoped(name))
+                {
+                    continue;
+                }
+
                 // The shared Orleans jobs adapter deliberately uses the configured server, not namespace routing.
                 var jobs = clients.GetClientFor(MongoDBChronicleBuilderExtensions.GetMongoClientSettings(mongoOptions.Value.Server))
                     .GetDatabaseByExistingCasing(DatabaseNames.ForEventStoreNamespace(store, name, storageOptions.Value.DatabaseNamePrefix, storageOptions.Value.SystemDatabaseName), _logger);

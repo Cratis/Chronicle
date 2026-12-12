@@ -14,12 +14,10 @@ using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
-using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.Branches.for_BranchMerger.given;
@@ -34,7 +32,7 @@ public class a_branch_merger : Specification
     protected BranchMerger _merger;
     protected IBranchCatalog _catalog;
     protected IEventSequence _originSequence;
-    protected INamespaceRemover _remover;
+    protected IBranchStorageRemover _remover;
     protected IEventStoreNamespaceStorage _source;
     protected IEventSequenceStorage _sourceLog;
     protected IEventSequenceStorage _originLog;
@@ -99,7 +97,7 @@ public class a_branch_merger : Specification
         var converter = Substitute.For<IExpandoObjectConverter>();
         converter.ToJsonObject(Arg.Any<ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject());
 
-        _remover = Substitute.For<INamespaceRemover>();
+        _remover = Substitute.For<IBranchStorageRemover>();
         _merger = new BranchMerger(
             grainFactory,
             storage,
@@ -107,7 +105,6 @@ public class a_branch_merger : Specification
             Substitute.For<IJsonSchemaMetadataManager>(),
             converter,
             schemaCache,
-            NullLogger<BranchMerger>.Instance,
             new FixedClock());
     }
 

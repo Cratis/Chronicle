@@ -25,4 +25,5 @@ public class a_branch : given.a_branch_catalog
     [Fact] void should_be_discarded() => _branch.Status.ShouldEqual(BranchStatus.Discarded);
     [Fact] void should_record_it() => _appended.ShouldContainOnly(new BranchDiscarded("Simulation", "run-1"));
     [Fact] void should_no_longer_be_open() => _open.ShouldBeEmpty();
+    [Fact] void should_delete_what_it_stored() => _storageRemover.Received(1).Remove("shop", BranchScope.ForBranch("tenant-a", BranchOrigin.Main, "run-1"));
 }

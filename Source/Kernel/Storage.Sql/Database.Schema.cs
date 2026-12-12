@@ -5,6 +5,7 @@ using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Choreography.Storage.Sql.Jobs;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
@@ -95,8 +96,9 @@ public partial class Database
 
         var identity = new DatabaseIdentity(DatabaseKind.Namespace, eventStore.Value, @namespace.Value);
         var target = await JobsTarget(identity, KnownJobsConnectionStringAsync);
-        await using var context = new JobsDbContext(JobsOptions(identity, target));
-        await MigrateWithLock(context, target, $"jobs:{target.Schema}");
+        var suffix = BranchScope.SuffixOf(@namespace);
+        await using var context = new JobsDbContext(JobsOptions(identity, target, suffix));
+        await MigrateWithLock(context, target, $"jobs:{target.Schema}:{suffix.Value}");
     }
 
     /// <summary>

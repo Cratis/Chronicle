@@ -5,6 +5,8 @@ using System.Collections.Concurrent;
 using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
+using Cratis.Chronicle.Storage.Sql.Branches;
 using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ReadModels;
@@ -444,13 +446,16 @@ public partial class Database
         Func<DbContextOptions<TDbContext>, string, TDbContext> createDbContext)
         where TDbContext : DbContext, ITableDbContext
     {
+        // A rehearsal or branch keeps its tables in the namespace's database, named with its suffix.
+        var suffix = BranchScope.SuffixOf(@namespace);
+
         // DbContext ownership transfers to DbContextScope, which disposes it.
 #pragma warning disable CA2000
         var dbContext = await CreateContext(
             new(DatabaseKind.Namespace, eventStore.Value, @namespace.Value),
             $"{eventStore.Value}:{@namespace.Value}:{tableName}",
             optionsCache,
-            options => createDbContext(options, tableName),
+            options => createDbContext(options, TableSuffixes.Name(suffix, tableName, TableSuffixes.ProviderOf(options))),
             async (context, target) =>
             {
                 // Every event store / namespace pair lives in its own database, and PostgreSQL / SQL Server
@@ -463,7 +468,8 @@ public partial class Database
                 // SQLite skips already-ensured tables in the current reset generation without
                 // taking the file lock; other providers retain their table migrator's own cache.
                 await EnsureTableMigrated(context, target);
-            });
+            },
+            suffix: suffix);
 #pragma warning restore CA2000
 
         return new DbContextScope<TDbContext>(dbContext, static () => { });

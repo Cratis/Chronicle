@@ -1,0 +1,26 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
+
+namespace Cratis.Chronicle.Branches;
+
+/// <summary>
+/// Defines a system that deletes what a rehearsal or branch stored once it has ended.
+/// </summary>
+public interface IBranchStorageRemover
+{
+    /// <summary>
+    /// Delete what a rehearsal or branch stored: its suffixed collections and tables in the namespace's event store
+    /// database - event sequences, observers, constraints and jobs - and its read models and tombstones next to the
+    /// namespace's.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> the rehearsal or branch belongs to.</param>
+    /// <param name="scope">The <see cref="BranchScope"/> of the rehearsal or branch.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// What is left of an ended rehearsal or branch is unreachable and only takes space, so a failure is logged rather than thrown.
+    /// </remarks>
+    Task Remove(EventStoreName eventStore, BranchScope scope);
+}

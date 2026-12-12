@@ -70,17 +70,18 @@ Merging appends the events of a rehearsal or branch to its origin: production, o
 - Every event appended in a rehearsal or branch records the tail of its origin it could see. A merge is rejected as a whole when the origin got events for an event source after that, so a merge never builds on a state it did not see. Nothing is merged then.
 - Each merged event records the rehearsal or branch and the sequence number it came from. A merge that fails part way can be repeated: events already merged are not appended again.
 - A rehearsal can only be merged when it was registered to allow it. A branch can be merged while it is active, expiring, or expired within its grace period.
-- Merging ends the rehearsal or branch and deletes what it stored: its events, its observers and its read models. A merged rehearsal comes back fresh and empty the next time it is used.
+- Merging ends the rehearsal or branch and deletes what it stored: its events, its observers and its read models. A merged rehearsal comes back fresh and empty the next time it is used. Discarding a branch, or its grace period running out, deletes what it stored the same way.
 
 ## Where the data lives
 
-Production keeps every database, collection and table name it has; nothing about existing data changes.
+Production keeps every database, collection and table name it has; nothing about existing data changes. Rehearsals and branches create no databases of their own: everything they store lives in the namespace's databases, in collections and tables named with their suffix.
 
-- A rehearsal has its own event store database, named like the namespace's with `~` and the lowercased rehearsal name: `shop+es+tenant-a~staging`. New namespace names cannot hold `~`.
-- A branch has its own event store database too, named after its origin and its suffix: `shop+es+tenant-a~main~{suffix}` for a branch of production and `shop+es+tenant-a~staging~{suffix}` for a branch of a rehearsal.
+- The event sequences of a rehearsal or branch, and everything else it keeps per namespace - observer state, failed partitions, constraints, jobs - live in the namespace's event store database, as `{collection}~{suffix}` on MongoDB and `{table}~{suffix}` on SQLite, PostgreSQL and SQL Server: `event-log~staging` next to production's `event-log`.
 - The read models of rehearsals and branches live next to production's in the namespace's read model database, as `{collection}~{suffix}`.
-- A rehearsal's suffix is its lowercased name. A branch's suffix is ten characters of lowercase base32 derived from its identifier, so it is short and safe whatever identifier the application chose.
-- On MongoDB, a name longer than the database (63 bytes) or namespace (255 bytes) limits is refused. On SQL providers, a name that does not fit keeps the whole suffix and clips the base name, with a hash between them.
+- A rehearsal's suffix is its lowercased name. A branch's suffix is ten characters of lowercase base32 derived from its identifier, so it is short and safe whatever identifier the application chose. A branch of a rehearsal combines both: `event-log~staging~{branch suffix}`. New namespace names cannot hold `~`.
+- On SQL providers, a rehearsal or branch gets its tables when it is registered or started, created by the same migrations production's tables have, and recorded in a migration history of its own (`__EFMigrationsHistory~{suffix}`).
+- Ending a rehearsal or branch drops its suffixed collections and tables, and leaves production's untouched.
+- On MongoDB, a collection name longer than the namespace limit (255 bytes, with the database name) is refused. On SQL providers, a table name longer than the provider's limit (63 bytes on PostgreSQL, 128 characters on SQL Server) keeps the whole suffix and clips the base name, with a hash between them.
 
 ## Reading and writing read models
 
