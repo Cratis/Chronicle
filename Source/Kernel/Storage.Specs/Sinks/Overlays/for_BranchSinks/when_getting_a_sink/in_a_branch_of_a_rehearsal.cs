@@ -14,6 +14,6 @@ public class in_a_branch_of_a_rehearsal : given.branch_sinks
     async Task Because() => _sink = await SinksFor(_scope).GetFor(_orders);
 
     [Fact] void should_overlay_the_origin() => _sink.ShouldBeOfExactType<OverlaySink>();
-    [Fact] async Task should_write_to_a_container_suffixed_with_the_branch() => await _namespaceSinks.Received(1).GetFor(Arg.Is<ReadModelDefinition>(_ => _.ContainerName.Value == $"orders~{_scope.Branch}"));
+    [Fact] async Task should_write_to_a_container_suffixed_with_the_branch() => await _namespaceSinks.Received(1).GetFor(Arg.Is<ReadModelDefinition>(_ => _.ContainerName.Value == _scope.Suffix.Apply("orders")));
     [Fact] async Task should_read_through_to_the_rehearsal() => await _rehearsalSinks.Received(1).GetFor(Arg.Is<ReadModelDefinition>(_ => _.ContainerName.Value == "orders"));
 }
