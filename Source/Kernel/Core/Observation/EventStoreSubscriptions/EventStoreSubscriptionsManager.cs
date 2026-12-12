@@ -246,16 +246,19 @@ public partial class EventStoreSubscriptionsManager(
             return;
         }
 
+        // Stop the observers before the definition leaves committed state: a batch that finds no committed definition is
+        // moved past without being forwarded, so deleting first would skip whatever is delivered in between. If stopping
+        // fails, the definition stays and the removal is retried.
+        var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
+        await Unsubscribe(namespaces, definition);
+        await RevokeUnobserved(definition, namespaces);
+
         var subscriptions = State.Subscriptions.ToList();
         subscriptions.RemoveAll(s => s.Identifier == subscriptionId);
         State.Subscriptions = subscriptions;
         await WriteStateAsync();
 
         await RemoveReminder(GetSubscriptionReminderName(subscriptionId));
-
-        var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-        await Unsubscribe(namespaces, definition);
-        await RevokeUnobserved(definition, namespaces);
         _pendingRevocations.Remove(subscriptionId);
     }
 
