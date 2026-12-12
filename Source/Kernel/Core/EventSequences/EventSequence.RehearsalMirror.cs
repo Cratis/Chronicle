@@ -51,6 +51,7 @@ public partial class EventSequence
     BranchScope? _rehearsalOfThisLog;
     bool _rehearsalOfThisLogResolved;
     bool _mirrorPositionRead;
+    DateTimeOffset? _mirroredIncarnation;
     EventSequenceNumber? _mirroredThrough;
     IGrainTimer? _rehearsalNotificationTimer;
     IReadOnlyList<BranchScope> _openRehearsals = [];
@@ -91,12 +92,24 @@ public partial class EventSequence
     /// <inheritdoc/>
     public async Task MirrorOrigin()
     {
-        if (!MirrorsOrigin || await MirroredThrough() is not { } mirroredThrough)
+        if (!MirrorsOrigin)
         {
             return;
         }
 
-        await MirrorFrom(mirroredThrough);
+        // A merged rehearsal is deleted, and comes back empty on its next use: nothing is copied into it in between.
+        var scope = RehearsalOfThisLog!;
+        var open = (await storage.GetEventStore(_eventSequenceKey.EventStore).GetNamespace(scope.Namespace).Branches.GetOpen() ?? []).FirstOrDefault(scope.Describes);
+        if (open is null)
+        {
+            _mirrorPositionRead = false;
+            return;
+        }
+
+        if (await MirroredThrough(open.Started) is { } mirroredThrough)
+        {
+            await MirrorFrom(mirroredThrough);
+        }
     }
 
     /// <summary>
@@ -105,7 +118,7 @@ public partial class EventSequence
     /// <returns>The tail of production copied, which is the watermark of the events appended next.</returns>
     async Task<EventSequenceNumber> MirrorOriginForAppend()
     {
-        if (await MirroredThrough() is { } mirroredThrough)
+        if (await MirroredThrough(_branch!.Started) is { } mirroredThrough)
         {
             return await MirrorFrom(mirroredThrough);
         }
@@ -116,8 +129,19 @@ public partial class EventSequence
         return _mirroredThrough;
     }
 
-    async Task<EventSequenceNumber?> MirroredThrough()
+    /// <summary>
+    /// Get how far production has been copied, reading it from the rehearsal's event log when not known.
+    /// </summary>
+    /// <param name="incarnation">When the rehearsal, as it is registered now, was started: a merged rehearsal starts over.</param>
+    /// <returns>How far production has been copied, or null when copying has not started.</returns>
+    async Task<EventSequenceNumber?> MirroredThrough(DateTimeOffset incarnation)
     {
+        if (_mirroredIncarnation != incarnation)
+        {
+            _mirroredIncarnation = incarnation;
+            _mirrorPositionRead = false;
+        }
+
         if (_mirrorPositionRead)
         {
             return _mirroredThrough;

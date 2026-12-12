@@ -25,6 +25,7 @@ public class an_event_sequence_in_a_live_rehearsal : an_event_sequence
     protected readonly List<AppendedEvent> _rehearsal = [];
     protected readonly List<EventToAppendToStorage> _copies = [];
     protected IEventSequenceStorage _productionLog;
+    protected bool _rehearsalIsOpen = true;
 
     protected override EventStoreNamespaceName Namespace => _scope.ScopedNamespace;
 
@@ -49,11 +50,13 @@ public class an_event_sequence_in_a_live_rehearsal : an_event_sequence
     protected override void ConfigureSequenceName()
     {
         DescribeHistory();
+        var rehearsal = BranchDescriptor.ForRehearsal("Staging", false, DateTimeOffset.UnixEpoch);
         var catalog = Substitute.For<IBranchCatalog>();
-        catalog.EnsureWritable(Arg.Any<BranchScope>()).Returns(BranchDescriptor.ForRehearsal("staging", false, DateTimeOffset.UtcNow));
+        catalog.EnsureWritable(Arg.Any<BranchScope>()).Returns(rehearsal);
         _silo.AddProbe(_ => catalog);
 
         var productionNamespace = Substitute.For<IEventStoreNamespaceStorage>();
+        productionNamespace.Branches.GetOpen().Returns(_ => _rehearsalIsOpen ? [rehearsal] : []);
         _productionLog = Substitute.For<IEventSequenceStorage>();
         _eventStoreStorage.GetNamespace(EventStoreNamespace).Returns(productionNamespace);
         productionNamespace.GetEventSequence(Arg.Any<EventSequenceId>()).Returns(_productionLog);
