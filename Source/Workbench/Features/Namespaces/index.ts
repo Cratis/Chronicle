@@ -11,4 +11,5 @@ export * from './NamespaceRemovalStatus';
 export * from './ObserveNamespaces';
 export * from './ReconcileNamespaceRemoval';
 export * from './RemoveNamespace';
+export * from './RemoveNamespaceIncarnation';
 export * from './ResumeNamespaceRemoval';
