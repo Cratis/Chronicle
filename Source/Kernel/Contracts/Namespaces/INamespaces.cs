@@ -52,6 +52,14 @@ public interface INamespaces
     [Operation]
     Task<CommandResult> RemoveNamespace(RemoveNamespaceRequest request, CallContext callContext = default);
     /// <summary>
+    /// Executes the RemoveNamespaceIncarnation command.
+    /// </summary>
+    /// <param name = "request">The RemoveNamespaceIncarnation request.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The command result.</returns>
+    [Operation]
+    Task<CommandResult> RemoveNamespaceIncarnation(RemoveNamespaceIncarnationRequest request, CallContext callContext = default);
+    /// <summary>
     /// Executes the ResumeNamespaceRemoval command.
     /// </summary>
     /// <param name = "request">The ResumeNamespaceRemoval request.</param>
@@ -191,12 +199,31 @@ public class RemoveNamespaceRequest
     /// </summary>
     [ProtoMember(2)]
     public string Namespace { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Represents the RemoveNamespaceIncarnationRequest message.
+/// </summary>
+[ProtoContract]
+public class RemoveNamespaceIncarnationRequest
+{
+    /// <summary>
+    /// Gets or sets the EventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the ExpectedIncarnation.
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Incarnation.
     /// </summary>
     [ProtoMember(3)]
-    public Guid? ExpectedIncarnation { get; set; }
+    public Guid Incarnation { get; set; } = new();
 }
 
 /// <summary>

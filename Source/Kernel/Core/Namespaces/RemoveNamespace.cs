@@ -12,18 +12,14 @@ namespace Cratis.Chronicle.Namespaces;
 /// </summary>
 /// <param name="EventStore">The event store the namespace belongs to.</param>
 /// <param name="Namespace">The namespace to remove.</param>
-/// <param name="ExpectedIncarnation">
-/// The incarnation the caller means to remove. When set and the namespace's current incarnation differs, the removal is
-/// refused and nothing is changed. When not set, whatever incarnation is current is removed.
-/// </param>
 [Command]
 [BelongsTo(WellKnownServices.Namespaces)]
-public record RemoveNamespace(EventStoreName EventStore, EventStoreNamespaceName Namespace, NamespaceIncarnationId? ExpectedIncarnation = default)
+public record RemoveNamespace(EventStoreName EventStore, EventStoreNamespaceName Namespace)
 {
     /// <summary>
     /// Handles the command.
     /// </summary>
     /// <param name="remover">The <see cref="INamespaceRemover"/> that performs the removal.</param>
     /// <returns>Awaitable task.</returns>
-    public Task Handle(INamespaceRemover remover) => remover.Remove(EventStore, Namespace, ExpectedIncarnation);
+    public Task Handle(INamespaceRemover remover) => remover.Remove(EventStore, Namespace);
 }

@@ -20,6 +20,5 @@ internal class RemoveNamespaceValidator : CommandValidator<RemoveNamespace>
         RuleFor(_ => _.EventStore).NotEmpty().WithMessage("Event store name is required.");
         RuleFor(_ => _.EventStore).NotSystemEventStore();
         RuleFor(_ => _.Namespace).NotEmpty().WithMessage("Namespace name is required.");
-        RuleFor(_ => _.ExpectedIncarnation!.Value).NotEqual(Guid.Empty).When(_ => _.ExpectedIncarnation is not null).WithMessage("Expected incarnation must not be empty.");
     }
 }
