@@ -161,7 +161,7 @@ public class MongoDBConverter(
     /// <inheritdoc/>
     public BsonValue ToBsonValue(object? input, PropertyPath property)
     {
-        var schemaProperty = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(property);
+        var schemaProperty = ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), property, out _);
         return schemaProperty is not null ? ToBsonValue(input, schemaProperty) : ToBsonValue(input!);
     }
 
@@ -263,22 +263,21 @@ public class MongoDBConverter(
     /// <remarks>
     /// Such a list must be stored in the shape adding each child stores it in: id renamed to _id and values typed by
     /// the item schema. Otherwise the children are written raw, and later lookups, updates and removals keyed on the
-    /// stored shape miss them. Lists of scalars keep their existing representation, and so does a collection whose
-    /// schema is a reference: the schema-path lookups do not resolve one yet, so converting it would make it unfindable.
+    /// stored shape miss them. Lists of scalars keep their existing representation. A collection that is a reference to
+    /// an array definition is a list of child documents like an inline one, through the item schema of the definition.
     /// </remarks>
     static bool IsListOfChildDocuments(object input, JsonSchemaProperty schemaProperty, out IEnumerable children)
     {
         children = (input as IEnumerable)!;
         return input is not (string or IDictionary<string, object?>) and IEnumerable &&
-            schemaProperty.Type.HasFlag(JsonObjectType.Array) &&
-            schemaProperty.Item is not null &&
+            ReferencedSchemaPaths.ItemSchemaOf(schemaProperty) is not null &&
             children.Cast<object?>().Any(_ => _ is ExpandoObject);
     }
 
     BsonArray ToChildDocuments(IEnumerable children, JsonSchemaProperty schemaProperty)
     {
         // The same item schema adding a child converts it with (ExpandoObjectConverter), so both writes agree.
-        var itemSchema = schemaProperty.Item!.Reference ?? schemaProperty.Item;
+        var itemSchema = ReferencedSchemaPaths.ItemSchemaOf(schemaProperty)!;
         var declaresIdentifier = itemSchema.GetFlattenedPropertiesByExactName().Keys.Any(_ => _.Equals("id", StringComparison.OrdinalIgnoreCase));
         var array = new BsonArray();
         foreach (var child in children)
@@ -314,7 +313,7 @@ public class MongoDBConverter(
 
     BsonValue ToBsonValueForArrayIndexer(object? input, PropertyPath property)
     {
-        var schemaProperty = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(property);
+        var schemaProperty = ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), property, out _);
         return schemaProperty is null ? ToBsonValue(input!) : ToBsonValue(input, schemaProperty);
     }
 }

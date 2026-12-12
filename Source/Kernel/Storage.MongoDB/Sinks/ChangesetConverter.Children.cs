@@ -5,7 +5,6 @@ using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Properties;
-using Cratis.Chronicle.Schemas;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using ChildrenSortDirection = Cratis.Chronicle.Changes.SortDirection;
@@ -108,7 +107,7 @@ public partial class ChangesetConverter
             return state.ToBsonValue();
         }
 
-        var schema = readModel.GetSchemaForLatestGeneration().GetSchemaForPropertyPath(childrenProperty);
+        var schema = ReferencedSchemaPaths.SchemaFor(readModel.GetSchemaForLatestGeneration(), childrenProperty);
         return expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, schema);
     }
 }
