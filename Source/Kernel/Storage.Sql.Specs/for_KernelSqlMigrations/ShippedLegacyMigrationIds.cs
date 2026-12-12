@@ -6,7 +6,7 @@ namespace Cratis.Chronicle.Storage.Sql.for_KernelSqlMigrations;
 internal static class ShippedLegacyMigrationIds
 {
     /// <summary>
-    /// Gets the nonconforming IDs already shipped in v19.238.0. Never add a new migration to bypass the convention.
+    /// Gets the nonconforming IDs already shipped in v19.239.0. Never add a new migration to bypass the convention.
     /// </summary>
     internal static IReadOnlyList<string> All { get; } =
     [
@@ -54,6 +54,8 @@ internal static class ShippedLegacyMigrationIds
         "NS-AlertIncidents-v19_32_0",
         "NS-AlertIncidents-v19_33_0",
         "NS-BehaviorPatterns-v16_39_0",
+        "NS-BranchCatalog-v20_1_0",
+        "NS-BranchTombstones-v20_1_0",
         "NS-Changesets-v15_0_0",
         "NS-ClosedStreams-v15_0_0",
         "NS-ClosedStreams-v19_38_0",
