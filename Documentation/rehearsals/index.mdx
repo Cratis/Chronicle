@@ -57,7 +57,7 @@ A rehearsal or branch is worked in through an event store of its own: `Branches.
 
 ### Reactors
 
-Reactors run in rehearsals like they do in production. A branch is for trying things out without effects, so no reactor runs in a branch unless it opts in for the branch name:
+Reactors run in rehearsals like they do in production, on the rehearsal's own events: production's events reach a rehearsal's read models (see [Seeing production live](#seeing-production-live)), never its reactors, because production has already had their effects. A branch is for trying things out without effects, so no reactor runs in a branch unless it opts in for the branch name:
 
 <ChronicleClientTabs snippet="rehearsals/reactor-in-branch" />
 
@@ -67,7 +67,8 @@ Merging appends the events of a rehearsal or branch to its origin: production, o
 
 <ChronicleClientTabs snippet="rehearsals/merge" />
 
-- Every event appended in a rehearsal or branch records the tail of its origin it could see. A merge is rejected as a whole when the origin got events for an event source after that, so a merge never builds on a state it did not see. Nothing is merged then.
+- Every event appended in a rehearsal or branch records the tail of its origin it could see. A merge is rejected as a whole when the origin got events for an event source after that, so a merge never builds on a state it did not see. Nothing is merged then. This holds for a rehearsal that saw production's later events live too: seeing them is not deciding on them.
+- The copies a rehearsal keeps of production's events are never merged: production has them already.
 - Each merged event records the rehearsal or branch and the sequence number it came from. A merge that fails part way can be repeated: events already merged are not appended again.
 - A rehearsal can only be merged when it was registered to allow it. A branch can be merged while it is active, expiring, or expired within its grace period.
 - Merging ends the rehearsal or branch and deletes what it stored: its events, its observers and its read models. A merged rehearsal comes back fresh and empty the next time it is used. Discarding a branch, or its grace period running out, deletes what it stored the same way.
@@ -92,7 +93,7 @@ A projection or reducer working in a rehearsal or branch starts from the origin'
 - Removing an instance records a tombstone, so the origin's instance is no longer seen. Creating it again removes the tombstone.
 - Joins and removing a child from every instance copy each origin instance they change. Lookups by child value ignore origin instances the rehearsal or branch has changed or removed.
 
-A rehearsal reads production's read models as they are now, until it changes an instance: from then on it reads its own copy, and production's later changes to that instance do not reach the copy. A branch reads its origin's read models as they were at the fork point:
+A rehearsal reads production's read models as they are now, and keeps seeing production's later changes to the instances it copied (see [Seeing production live](#seeing-production-live)). A branch reads its origin's read models as they were at the fork point:
 
 - Before the origin changes an instance after a branch's fork point, the version the branch sees is copied into the branch, unless the branch already has its own. Each branch gets at most one copy of an instance, and only of instances the origin changes.
 - An instance the origin creates after the fork point does not appear in the branch, and one the origin removes after the fork point stays in the branch.
@@ -100,6 +101,35 @@ A rehearsal reads production's read models as they are now, until it changes an 
 - This holds for read models built from the event log. A read model built from another event sequence, such as an inbox, which stays in production, is read as the origin has it now.
 
 Projections, reducers and event types are defined once for the event store, so a rehearsal or branch always runs production's definitions. Trying out a changed definition means changing it for production too.
+
+## Seeing production live
+
+A rehearsal sees production as it is now, also for the instances it has changed: when production changes an instance the rehearsal copied, the change is applied to the rehearsal's copy, on top of the rehearsal's own changes. Production's changes to instances the rehearsal never changed need nothing: the rehearsal reads them from production.
+
+### One order for production's events and the rehearsal's
+
+The rehearsal's event log holds copies of production's events next to its own. Before the rehearsal numbers an event of its own, it copies every event production has at that moment, and records production's tail as the event's watermark. Production also tells its open rehearsals when it appended, and they copy its new events right away. So the rehearsal's event log reads production's events and the rehearsal's own in the order they happened, as the rehearsal saw it: an event of the rehearsal comes after every production event it could see, and before every production event it could not.
+
+That order is stored, so the rehearsal's projections and reducers see the same order live, when they catch up and when they recover after a failure, and reach the same read models each time.
+
+- A copy keeps everything the production event had, and records the sequence number it has in production.
+- A copy reaches the rehearsal's projections and reducers only. Reactors, webhooks and event store subscriptions in the rehearsal see the rehearsal's own events.
+- A production event changes only the instances the rehearsal has its own version of: copied, changed or removed. It never copies an instance from production. A join or removing a child from every instance reaches only the rehearsal's own instances too.
+- Copies claim nothing in the rehearsal's unique constraints: production's events claim in production's, which the rehearsal checks as well.
+- Production events that were merged from the rehearsal are not copied back.
+
+### When production's read model is behind, or ahead
+
+An instance is copied from production's read model the first time the rehearsal changes it, and production's observer of that read model runs on its own. The rehearsal must get every production event into its copy exactly once, wherever production's observer is at that moment:
+
+- **Behind.** The rehearsal's event was appended after production events that production's observer has not handled yet. Copying now would leave them out, and their copies come before the rehearsal's event, so they would never reach the copy. The rehearsal's observer therefore waits for production's observer to handle every event up to the event's watermark before it copies the instance. If that takes more than a few seconds, it lets go and tries the events again shortly. A failed partition in production holds the rehearsal's partition back the same way.
+- **Ahead.** Production's observer has already handled production events that come after the rehearsal's event. The copy holds them, and their copies are still to come in the rehearsal's event log. The copy records the last production event it holds as its splice point, and later copies up to it are not applied to that instance again.
+
+Every instance a rehearsal copied thus holds production up to its splice point, then the rehearsal's event log after it.
+
+### What it costs
+
+Copying starts with the rehearsal's first event of its own: until then the rehearsal has nothing production could change. From then on, its event log grows with production's: every production event is stored again, once per open rehearsal. Copying only the event types a rehearsal's observers subscribe to was considered and left out: an observer registered later, or a changed projection definition, would find the events it needs missing. Rehearsals are few and declared, and merging or ending a rehearsal deletes its copies with the rest of what it stored.
 
 ## Personal data
 
