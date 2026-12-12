@@ -23,6 +23,7 @@ public static class ComparerRows
         TypeSetControl = "control",
         Initialization = "init",
         DeliveryFences = "fences",
+        InFlightPartitions = "in-flight",
         AlertLifecycleId = Guid.Parse("11111111-1111-1111-1111-111111111111"),
         AlertRevision = 4,
         AlertDisposition = AlertDisposition.Active,

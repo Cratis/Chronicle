@@ -94,7 +94,13 @@ public partial class EventSequenceMigrator(
             constraints: table => table.PrimaryKey("PK_cratis_named_tags", x => new { x.EventSequenceId, x.SequenceNumber, x.Position }));
         migration.CreateIndex("IX_cratis_tags_name", tableName, ["EventSequenceId", "NameHash", "SequenceNumber"]);
         migration.CreateIndex("IX_cratis_tags_value", tableName, ["EventSequenceId", "NameHash", "ValueHash", "SequenceNumber"]);
-        migration.CreateIndex("IX_cratis_tags_event", tableName, ["EventSequenceId", "SequenceNumber"]);
+
+        // PostgreSQL and SQLite serve (EventSequenceId, SequenceNumber) from the primary key's leading keys.
+        if (context.Database.IsSqlServer())
+        {
+            migration.CreateIndex(RedundantTagsIndexName, tableName, ["EventSequenceId", "SequenceNumber"]);
+        }
+
         try
         {
             await tableMigrator.ExecuteMigrationOperations(context, migration);
@@ -164,10 +170,14 @@ public partial class EventSequenceMigrator(
                 column: "SequenceNumber");
         }
 
-        migrationBuilder.CreateIndex(
-            name: $"IX_{tableName}_EventSourceId",
-            table: tableName,
-            column: "EventSourceId");
+        // PostgreSQL serves EventSourceId from the leading key of the parent history index.
+        if (!context.Database.IsNpgsql())
+        {
+            migrationBuilder.CreateIndex(
+                name: RedundantEventSourceIndexName(tableName),
+                table: tableName,
+                column: "EventSourceId");
+        }
 
         migrationBuilder.CreateIndex(
             name: $"IX_{tableName}_Type",

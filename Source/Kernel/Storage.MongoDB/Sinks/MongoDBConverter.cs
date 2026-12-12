@@ -66,12 +66,7 @@ public class MongoDBConverter(
                             propertyBuilder.AppendFormat("{0}.$[{1}]", arrayPropertyName, collectionIdentifier);
                             var identifierPropertyName = arrayIndexer.IdentifierProperty.ToMongoDB();
                             var identifierPath = currentPropertyPath + arrayIndexer.IdentifierProperty;
-                            var identifierBsonValue = ToBsonValueForArrayIndexer(arrayIndexer.Identifier, identifierPath);
-                            if (ChildIdentifierFilter.IsComposite(arrayIndexer.Identifier))
-                            {
-                                identifierBsonValue = ChildIdentifierFilter.Condition(identifierBsonValue, arrayIndexer.Identifier);
-                            }
-                            var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = identifierBsonValue };
+                            var filterDocument = ToArrayFilterDocument(collectionIdentifier, identifierPropertyName, arrayIndexer.Identifier, identifierPath);
                             arrayFilters.Add(new BsonDocumentArrayFilterDefinition<BsonDocument>(filterDocument));
                         }
                         else
@@ -161,8 +156,15 @@ public class MongoDBConverter(
     /// <inheritdoc/>
     public BsonValue ToBsonValue(object? input, PropertyPath property)
     {
-        var schemaProperty = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(property);
+        var schemaProperty = ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), property, out _);
         return schemaProperty is not null ? ToBsonValue(input, schemaProperty) : ToBsonValue(input!);
+    }
+
+    /// <inheritdoc/>
+    public bool IsReferencedChildPath(PropertyPath identifierPath)
+    {
+        ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), identifierPath, out var throughReference);
+        return throughReference;
     }
 
     /// <inheritdoc/>
@@ -182,7 +184,7 @@ public class MongoDBConverter(
 
         try
         {
-            return ToBsonValue(value, identifierPath);
+            return IsReferencedChildPath(identifierPath) ? ToWrittenChildIdentifier(value, identifierPath) : ToBsonValue(value, identifierPath);
         }
         catch (Exception)
         {
@@ -220,6 +222,11 @@ public class MongoDBConverter(
             return expandoObjectConverter.ToBsonDocument(expandoObject, schemaProperty.ActualTypeSchema);
         }
 
+        if (IsListOfChildDocuments(input, schemaProperty, out var children))
+        {
+            return ToChildDocuments(children, schemaProperty);
+        }
+
         var bsonValue = input.ToBsonValue();
         if (bsonValue != BsonNull.Value)
         {
@@ -247,9 +254,119 @@ public class MongoDBConverter(
         return value == BsonNull.Value ? BsonNull.Value : value;
     }
 
+    /// <summary>
+    /// Checks whether a value is a whole child collection, as a projection replacing the list through a property change
+    /// writes it.
+    /// </summary>
+    /// <param name="input">The value to check.</param>
+    /// <param name="schemaProperty">The schema of the property the value is written to.</param>
+    /// <param name="children">The children, when the value is a child collection.</param>
+    /// <returns>True if the value is a list holding child documents.</returns>
+    /// <remarks>
+    /// Such a list must be stored in the shape adding each child stores it in: id renamed to _id and values typed by
+    /// the item schema. Otherwise the children are written raw, and later lookups, updates and removals keyed on the
+    /// stored shape miss them. Lists of scalars keep their existing representation. A collection that is a reference to
+    /// an array definition is a list of child documents like an inline one, through the item schema of the definition.
+    /// </remarks>
+    static bool IsListOfChildDocuments(object input, JsonSchemaProperty schemaProperty, out IEnumerable children)
+    {
+        children = (input as IEnumerable)!;
+        return input is not (string or IDictionary<string, object?>) and IEnumerable &&
+            ReferencedSchemaPaths.ItemSchemaOf(schemaProperty) is not null &&
+            children.Cast<object?>().Any(_ => _ is ExpandoObject);
+    }
+
+    BsonArray ToChildDocuments(IEnumerable children, JsonSchemaProperty schemaProperty)
+    {
+        // The same item schema adding a child converts it with (ExpandoObjectConverter), so both writes agree.
+        var itemSchema = ReferencedSchemaPaths.ItemSchemaOf(schemaProperty)!;
+        var declaresIdentifier = itemSchema.GetFlattenedPropertiesByExactName().Keys.Any(_ => _.Equals("id", StringComparison.OrdinalIgnoreCase));
+        var array = new BsonArray();
+        foreach (var child in children)
+        {
+            array.Add(child switch
+            {
+                // Reading renames _id back only when the item schema declares an identifier. Without one, a
+                // converted child would come back with _id where it was written - and read - as id until now.
+                ExpandoObject document when !declaresIdentifier && ((IDictionary<string, object?>)document).ContainsKey("id") => document.ToBsonValue(),
+                ExpandoObject document => ToChildDocument(document, itemSchema, schemaProperty.Name),
+                _ => child.ToBsonValue()
+            });
+        }
+
+        return array;
+    }
+
+    BsonValue ToChildDocument(ExpandoObject document, JsonSchema itemSchema, string property)
+    {
+        try
+        {
+            return expandoObjectConverter.ToBsonDocument(document, itemSchema);
+        }
+        catch (Exception)
+        {
+            // Before whole child collections were converted they were stored untyped, so a value its schema
+            // cannot represent (see #3844) was written as is. Keep writing such a child untyped rather than
+            // failing the write and freezing the partition.
+            logger.KeyNotConvertible(readModel.Identifier, property);
+            return document.ToBsonValue();
+        }
+    }
+
+    BsonDocument ToArrayFilterDocument(string collectionIdentifier, string identifierPropertyName, object identifier, PropertyPath identifierPath)
+    {
+        var condition = ToArrayFilterCondition(identifier, identifierPath);
+        var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = condition };
+        if (ChildIdentifierFilter.IsComposite(identifier) || !IsReferencedChildPath(identifierPath))
+        {
+            return filterDocument;
+        }
+
+        // A list replaced as a whole before referenced collections were typed kept the identifier's own name.
+        var rawName = ChildIdentifierFilter.RawField(identifierPropertyName, identifierPath);
+        return rawName == identifierPropertyName
+            ? filterDocument
+            : new BsonDocument("$or", new BsonArray { filterDocument, new BsonDocument($"{collectionIdentifier}.{rawName}", condition) });
+    }
+
+    BsonValue ToArrayFilterCondition(object identifier, PropertyPath identifierPath)
+    {
+        var referenced = IsReferencedChildPath(identifierPath);
+
+        // Under a referenced collection the identifier is converted the way writing the child converts it, as Matching does.
+        var stored = referenced ? ToStoredChildIdentifier(identifier, identifierPath) : ToBsonValueForArrayIndexer(identifier, identifierPath);
+        if (!ChildIdentifierFilter.IsComposite(identifier))
+        {
+            return referenced ? ChildIdentifierFilter.ScalarCondition(stored, identifier) : stored;
+        }
+
+        var legacy = referenced ? ToBsonValue(ChildIdentifierFilter.ToExpando(identifier)) as BsonDocument : null;
+        return ChildIdentifierFilter.Condition(stored, identifier, legacy);
+    }
+
+    BsonValue ToWrittenChildIdentifier(object value, PropertyPath identifierPath)
+    {
+        // Writing a child converts it member by member against the schema of its item; the identifier is converted as
+        // the member it is of that item, whatever its shape.
+        var segments = identifierPath.Segments.ToArray();
+        var itemPath = new PropertyPath(string.Empty);
+        foreach (var segment in segments[..^1])
+        {
+            itemPath += segment;
+        }
+
+        // The schema is looked up by the name it declares, whatever way the caller spelled it.
+        var schema = readModel.GetSchemaForLatestGeneration();
+        var name = ReferencedSchemaPaths.PropertyFor(schema, identifierPath, out _)?.Name ?? segments[^1].Value;
+        var member = new ExpandoObject();
+        ((IDictionary<string, object?>)member)[name] = value;
+        var itemSchema = ReferencedSchemaPaths.SchemaFor(schema, itemPath);
+        return expandoObjectConverter.ToBsonDocument(member, itemSchema)[name.ToMongoDBPropertyName()];
+    }
+
     BsonValue ToBsonValueForArrayIndexer(object? input, PropertyPath property)
     {
-        var schemaProperty = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(property);
+        var schemaProperty = ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), property, out _);
         return schemaProperty is null ? ToBsonValue(input!) : ToBsonValue(input, schemaProperty);
     }
 }

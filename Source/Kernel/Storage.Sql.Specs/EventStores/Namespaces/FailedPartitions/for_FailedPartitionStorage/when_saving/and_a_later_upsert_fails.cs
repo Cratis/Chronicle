@@ -32,7 +32,10 @@ public class and_a_later_upsert_fails : given.a_failed_partition_storage
         _state = new() { Partitions = [resolved] };
         _state.Remove(resolved.Partition);
         existing.Partition = new Key("updated", ArrayIndexers.NoIndexers);
-        _state.Partitions = [existing, new KernelFailedPartition { Id = _failingId, ObserverId = "observer" }];
+
+        // Put the failing row beyond the largest allowed first batch.
+        var otherPartitions = Enumerable.Range(0, 499).Select(index => new KernelFailedPartition { ObserverId = "observer", Partition = $"other-{index}" });
+        _state.Partitions = [existing, .. otherPartitions, new KernelFailedPartition { Id = _failingId, ObserverId = "observer" }];
         var failure = new fail_upsert(_failingId);
         _database.Namespace(_eventStore, _namespace)
             .Returns(_ => new DbContextScope<NamespaceDbContext>(CreateContext(failure), () => { }));

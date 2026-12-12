@@ -953,23 +953,42 @@ public partial class JsonSchema
         return properties;
     }
 
-    void CollectPropertiesInto(List<JsonSchemaProperty> properties)
+    void CollectPropertiesInto(List<JsonSchemaProperty> properties, HashSet<(Uri Resource, JsonObject Root, string Origin)>? active = null)
     {
+        var allOf = AllOf;
+        if (allOf.Count == 0)
+        {
+            properties.AddRange(Properties.Values);
+            return;
+        }
+
+        // Guard the composition being walked by its original location and resource scope: a $ref resolves to a fresh copy
+        // of its target every time, so instance identity cannot recognise a composition that reaches itself.
+        active ??= [];
+        var scope = ResolutionScope;
+        var key = (scope.ResourceBase, scope.OriginRoot, scope.Origin);
+        if (!active.Add(key))
+        {
+            return;
+        }
+
         // Direct properties on this schema.
         properties.AddRange(Properties.Values);
 
         // Traverse allOf schemas (handles both inheritance refs and inline property groups).
-        foreach (var allOfSchema in AllOf)
+        foreach (var allOfSchema in allOf)
         {
             if (allOfSchema.HasReference)
             {
-                allOfSchema.Reference?.CollectPropertiesInto(properties);
+                allOfSchema.Reference?.CollectPropertiesInto(properties, active);
             }
             else
             {
-                allOfSchema.CollectPropertiesInto(properties);
+                allOfSchema.CollectPropertiesInto(properties, active);
             }
         }
+
+        active.Remove(key);
     }
 
     Dictionary<string, JsonSchemaProperty> BuildFlattenedPropertiesByExactName()

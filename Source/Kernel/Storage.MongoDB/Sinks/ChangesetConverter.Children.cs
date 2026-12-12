@@ -108,7 +108,20 @@ public partial class ChangesetConverter
             return state.ToBsonValue();
         }
 
-        var schema = readModel.GetSchemaForLatestGeneration().GetSchemaForPropertyPath(childrenProperty);
-        return expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, schema);
+        var root = readModel.GetSchemaForLatestGeneration();
+        var schema = ReferencedSchemaPaths.SchemaFor(root, childrenProperty, out var throughReference);
+        try
+        {
+            return expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, schema);
+        }
+        catch (Exception) when (throughReference)
+        {
+            // Before the items of a referenced collection were typed a child was stored untyped, so a member its schema
+            // cannot represent (see #3844) was written as it came. Keep doing so rather than failing the write and
+            // freezing the partition, as converting a whole list does. The schema is deliberately empty: the shared path
+            // helper now also resolves through referenced collections (#6788), so asking it would convert typed again.
+            logger.ChildNotConvertible(readModel.Identifier, childrenProperty);
+            return expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, new JsonSchema());
+        }
     }
 }

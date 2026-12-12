@@ -60,6 +60,8 @@ public abstract class a_sink_with_composite_keyed_children<THarness> : Specifica
     protected static readonly Guid G3 = new("00000000-0000-0000-0000-000000000003");
     protected static readonly Guid G9 = new("00000000-0000-0000-0000-000000000009");
 
+    protected virtual string Schema => SchemaJson;
+
     protected THarness _harness;
     protected ISink _sink;
 
@@ -120,7 +122,7 @@ public abstract class a_sink_with_composite_keyed_children<THarness> : Specifica
             ReadModelObserverType.Projection,
             ReadModelObserverIdentifier.Unspecified,
             SinkDefinition.None,
-            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = await JsonSchema.FromJsonAsync(SchemaJson) },
+            new Dictionary<ReadModelGeneration, JsonSchema> { [ReadModelGeneration.First] = await JsonSchema.FromJsonAsync(Schema) },
             []);
         _sink = _harness.CreateSink(definition);
         await Seed(First, (Target, KeyParts(("id", "a"), ("tenant", G1))), (Sibling, KeyParts(("id", "a"), ("tenant", G2))));

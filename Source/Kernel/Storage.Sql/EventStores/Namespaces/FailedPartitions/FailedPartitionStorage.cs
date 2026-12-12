@@ -21,6 +21,8 @@ public class FailedPartitionStorage(
     EventStoreNamespaceName @namespace,
     IDatabase database) : IFailedPartitionsStorage
 {
+    const int ResolvedIdsPerDelete = 500;
+
     /// <inheritdoc/>
     public ISubject<IEnumerable<Concepts.Observation.FailedPartition>> ObserveAllFor(ObserverId? observerId = default) =>
         LiveQuery.Observe(
@@ -34,30 +36,18 @@ public class FailedPartitionStorage(
     {
         await using var scope = await database.Namespace(eventStore, @namespace);
 
-        await scope.DbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        var context = scope.DbContext;
+        await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            scope.DbContext.ChangeTracker.Clear();
-            await using var transaction = await scope.DbContext.Database.BeginTransactionAsync();
+            context.ChangeTracker.Clear();
+            await using var transaction = await context.Database.BeginTransactionAsync();
 
-            // Remove resolved partitions
-            foreach (var resolvedPartition in failedPartitions.ResolvedPartitions)
+            foreach (var ids in failedPartitions.ResolvedPartitions.Select(partition => partition.Id.Value).Chunk(ResolvedIdsPerDelete))
             {
-                var entity = await scope.DbContext.FailedPartitions.FirstOrDefaultAsync(fp => fp.Id == resolvedPartition.Id.Value);
-                if (entity is not null)
-                {
-                    scope.DbContext.FailedPartitions.Remove(entity);
-                }
+                await context.FailedPartitions.Where(partition => ids.Contains(partition.Id)).ExecuteDeleteAsync();
             }
 
-            await scope.DbContext.SaveChangesAsync();
-
-            // Save or update failed partitions
-            foreach (var failedPartition in failedPartitions.Partitions)
-            {
-                var entity = failedPartition.ToEntity();
-                await scope.DbContext.FailedPartitions.Upsert(entity);
-            }
-
+            await FailedPartitionUpserts.Write(context, failedPartitions.Partitions.Select(partition => partition.ToEntity()));
             await transaction.CommitAsync();
         });
     }

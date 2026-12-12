@@ -148,9 +148,12 @@ internal sealed class UpdateAccumulator
     static BsonDocumentArrayFilterDefinition<BsonDocument> RestrictToNullParent(string parentProperty, BsonDocumentArrayFilterDefinition<BsonDocument> innermostFilter)
     {
         var innermost = innermostFilter.Document.DeepClone().AsBsonDocument;
-        var identifier = innermost.GetElement(0).Name.Split('.')[0];
-        var marker = $".$[{identifier}].";
-        var relativePath = parentProperty[(parentProperty.LastIndexOf(marker, StringComparison.Ordinal) + marker.Length)..];
+
+        // The identifier is the innermost marker of the path the filter positions, not whatever field the filter starts with.
+        var markerStart = parentProperty.LastIndexOf(".$[", StringComparison.Ordinal) + 1;
+        var markerEnd = parentProperty.IndexOf(']', markerStart);
+        var identifier = parentProperty[(markerStart + 2)..markerEnd];
+        var relativePath = parentProperty[(markerEnd + 2)..];
         innermost[$"{identifier}.{relativePath}"] = new BsonDocument("$type", "null");
         return new BsonDocumentArrayFilterDefinition<BsonDocument>(innermost);
     }
