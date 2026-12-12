@@ -127,6 +127,15 @@ public abstract class a_real_collection_of_roots_with_children(MongoDBFixture fi
         }
     }
 
+    protected async Task<LookupMeasurement> Measure(string lookup, Option<Key> result)
+    {
+        var (stage, returned, keys, documents, profiler) = await LastQueryStats();
+        var outcome = result.TryGetValue(out var key) ? key.Value?.ToString() : null;
+        var measurement = new LookupMeasurement(lookup, outcome, stage, returned, keys, documents, profiler);
+        TestContext.Current.SendDiagnosticMessage(measurement.ToString());
+        return measurement;
+    }
+
     static BsonDocument Root(string id, BsonDocument item) => new()
     {
         { "_id", id },
@@ -162,15 +171,6 @@ public abstract class a_real_collection_of_roots_with_children(MongoDBFixture fi
     }
 
     Task<Option<Key>> Lookup(string value) => _sink.TryFindRootKeyByChildValue(ChildPath, value);
-
-    async Task<LookupMeasurement> Measure(string lookup, Option<Key> result)
-    {
-        var (stage, returned, keys, documents, profiler) = await LastQueryStats();
-        var outcome = result.TryGetValue(out var key) ? key.Value?.ToString() : null;
-        var measurement = new LookupMeasurement(lookup, outcome, stage, returned, keys, documents, profiler);
-        TestContext.Current.SendDiagnosticMessage(measurement.ToString());
-        return measurement;
-    }
 
     async Task<(string Stage, int Returned, int Keys, int Documents, ProfilerStats Profiler)> LastQueryStats()
     {
