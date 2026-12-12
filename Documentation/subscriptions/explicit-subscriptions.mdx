@@ -100,8 +100,6 @@ Register the same definition at application startup rather than checking whether
 Identical registrations leave existing definitions unchanged. A deliberately changed registration updates
 the same subscription, including its exact pins and delivery policy when you opt in.
 
-Registering an existing subscription ID widens its event types and never narrows them. A registration that lists fewer types keeps the earlier ones, so older and newer releases of an application can register side by side without dropping each other's types. To drop types, call `Unsubscribe` and then subscribe again with the smaller list. Forwarding resumes from the saved position, so outbox events wait rather than get lost. A type added by a registration is forwarded from the current position only; the kernel recommends a replay for earlier events, as described in [Subscription recovery](recovery). Types that no running client handles any more keep flowing into the inbox until you unsubscribe, which matters for event types that carry personal data.
-
 ## Subscription Lifecycle
 
 The kernel persists the definition under the ID you supply and manages forwarding independently of the client connection. Subscriptions survive client disconnections and are re-established when the kernel starts, even if the consuming application is offline. Remove a subscription explicitly when the relationship is no longer needed.
