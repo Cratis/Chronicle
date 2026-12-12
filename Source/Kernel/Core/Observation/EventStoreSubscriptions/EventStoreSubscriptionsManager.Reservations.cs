@@ -21,7 +21,7 @@ public partial class EventStoreSubscriptionsManager
             ? pending.Fallback
             : State.Subscriptions.FirstOrDefault(s => s.Identifier == reserved.Identifier);
         _reservations[reserved.Identifier] = (reservation, fallback);
-        return Apply(WidenAgainstCurrent(reserved));
+        return Apply(WidenAgainstCommitted(reserved));
     }
 
     /// <inheritdoc/>

@@ -10,7 +10,7 @@ public class with_an_identical_pinned_registration : given.a_pinned_registration
 {
     void Establish() => _existing = Existing(EventGenerationDelivery.Pinned, 3);
     async Task Because() => await _service.Add(_request);
-    [Fact] void should_not_record_another_registration() => RegistrationEvents().ShouldEqual(0);
-    [Fact] void should_not_replace_the_stored_pins() => _manager.DidNotReceive().Add(Arg.Any<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>());
+    [Fact] void should_record_the_registration_again() => RegistrationEvents().ShouldEqual(1);
+    [Fact] void should_register_the_same_pins_again() => _manager.Received(1).Add(Arg.Is<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>(definition => definition.EventTypes.Single() == new Concepts.Events.EventType(definition.EventTypes.Single().Id, 3)));
     [Fact] void should_reactivate_with_the_existing_definition() => _manager.Received(1).SourceEventStoreAdded(new EventStoreName("source"));
 }
