@@ -66,18 +66,7 @@ public class MongoDBConverter(
                             propertyBuilder.AppendFormat("{0}.$[{1}]", arrayPropertyName, collectionIdentifier);
                             var identifierPropertyName = arrayIndexer.IdentifierProperty.ToMongoDB();
                             var identifierPath = currentPropertyPath + arrayIndexer.IdentifierProperty;
-                            var identifierBsonValue = ToBsonValueForArrayIndexer(arrayIndexer.Identifier, identifierPath);
-                            if (ChildIdentifierFilter.IsComposite(arrayIndexer.Identifier))
-                            {
-                                var legacyIdentifier = IsReferencedChildPath(identifierPath)
-                                    ? ToBsonValue(ChildIdentifierFilter.ToExpando(arrayIndexer.Identifier)) as BsonDocument
-                                    : null;
-                                identifierBsonValue = ChildIdentifierFilter.Condition(identifierBsonValue, arrayIndexer.Identifier, legacyIdentifier);
-                            }
-                            else if (IsReferencedChildPath(identifierPath))
-                            {
-                                identifierBsonValue = ChildIdentifierFilter.ScalarCondition(identifierBsonValue, arrayIndexer.Identifier);
-                            }
+                            var identifierBsonValue = ToArrayFilterCondition(arrayIndexer.Identifier, identifierPath);
                             var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = identifierBsonValue };
                             arrayFilters.Add(new BsonDocumentArrayFilterDefinition<BsonDocument>(filterDocument));
                         }
@@ -323,6 +312,19 @@ public class MongoDBConverter(
             logger.KeyNotConvertible(readModel.Identifier, property);
             return document.ToBsonValue();
         }
+    }
+
+    BsonValue ToArrayFilterCondition(object identifier, PropertyPath identifierPath)
+    {
+        var stored = ToBsonValueForArrayIndexer(identifier, identifierPath);
+        var referenced = IsReferencedChildPath(identifierPath);
+        if (!ChildIdentifierFilter.IsComposite(identifier))
+        {
+            return referenced ? ChildIdentifierFilter.ScalarCondition(stored, identifier) : stored;
+        }
+
+        var legacy = referenced ? ToBsonValue(ChildIdentifierFilter.ToExpando(identifier)) as BsonDocument : null;
+        return ChildIdentifierFilter.Condition(stored, identifier, legacy);
     }
 
     BsonValue ToBsonValueForArrayIndexer(object? input, PropertyPath property)
