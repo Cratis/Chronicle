@@ -394,6 +394,10 @@
             "weight": 0.0005847741465367492
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_ProductionEventsInRehearsals.",
+            "weight": 0.0005174992447227868
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_ProjectionBulkFailures.",
             "weight": 0.0005174992447227868
         },
