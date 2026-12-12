@@ -85,6 +85,7 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
         if (Database.IsSqlServer())
         {
             ExactIdentifiers.RegisterByteLength(modelBuilder);
+            SqlServerCorrelation.Register(modelBuilder);
         }
 
 #pragma warning disable RCS1201 // Separate EF entity configurations cannot be combined into a fluent chain.
@@ -143,5 +144,10 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
             entity.Property(e => e.Revisions).Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
             entity.Property(e => e.Occurred).IsRequired();
         });
+
+        if (Database.IsSqlite())
+        {
+            SqliteOccurred.Map(modelBuilder);
+        }
     }
 }

@@ -44,6 +44,14 @@ public interface IMongoDBConverter
     BsonValue ToBsonValue(object? input, PropertyPath property);
 
     /// <summary>
+    /// The value the write path stores for a composite child identifier at this path.
+    /// </summary>
+    /// <param name="value">The composite identifier.</param>
+    /// <param name="identifierPath">The path to the identifier in the read model.</param>
+    /// <returns>The stored BSON representation.</returns>
+    BsonValue ToStoredChildIdentifier(object value, PropertyPath identifierPath);
+
+    /// <summary>
     /// Convert an value within an object to a <see cref="BsonValue"/> based on its <see cref="JsonSchemaProperty"/>.
     /// </summary>
     /// <param name="input">Input object that holds the property.</param>

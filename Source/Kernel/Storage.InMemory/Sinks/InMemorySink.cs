@@ -518,18 +518,23 @@ public partial class InMemorySink(
         return false;
     }
 
+    /// <summary>
+    /// Compares composite dictionaries structurally and other values by equality or text.
+    /// A composite dictionary never matches a non-dictionary value, including JSON text.
+    /// </summary>
+    /// <param name="value">The stored value.</param>
+    /// <param name="targetValue">The value to look for.</param>
+    /// <returns>True if equal, false if not.</returns>
 #pragma warning disable SA1204 // Static elements should appear before instance elements
     static bool ValuesAreEqual(object value, object targetValue)
 #pragma warning restore SA1204
     {
-        if (value.Equals(targetValue))
+        if (value is IDictionary<string, object?>)
         {
-            return true;
+            return targetValue is IDictionary<string, object?> && KeyValueEquality.AreEqual(value, targetValue);
         }
 
-        var valueString = value.ToString();
-        var targetString = targetValue.ToString();
-
-        return valueString == targetString;
+        return targetValue is not IDictionary<string, object?> &&
+            (value.Equals(targetValue) || value.ToString() == targetValue.ToString());
     }
 }

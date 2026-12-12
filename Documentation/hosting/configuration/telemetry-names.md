@@ -146,6 +146,8 @@ These instruments were added after the convention. They have no legacy name and 
 | `observer.job.total_steps` | `{step}` |
 | `observer.subscriber_call.duration` | `s` |
 | `event_sequence.append.duration` | `s` |
+| `storage.event_read.batch.events` | `{event}` |
+| `event_sequence.read.large` | `{read}` |
 | `projection.cached_graphs` | `{graph}` |
 | `projection.pipelines` | `{pipeline}` |
 | `startup.phase.duration` | `s` |
@@ -223,6 +225,8 @@ The convention series use only the shared keys below, not both sets of keys on e
 | `kind` | `cratis.chronicle.sql.live_query.failure_kind` |
 | `operation` | `cratis.chronicle.sql.upsert.operation` |
 | `grain_type` | `cratis.chronicle.grain.type` |
+
+The storage read keys `cratis.chronicle.storage.read.operation`, `cratis.chronicle.storage.kind` and `cratis.chronicle.event_sequence.read.operation` are also convention-only.
 
 The keys `cratis.replay`, `cratis.observer.type`, `cratis.chronicle.observer.subscriber_call.outcome`, `cratis.chronicle.observer.state`, `cratis.chronicle.job.type`, `cratis.chronicle.grain.type`, `cratis.chronicle.grain.method` and `cratis.chronicle.grain.caller` have no legacy key. Instruments with a legacy name never carry them on their legacy series.
 

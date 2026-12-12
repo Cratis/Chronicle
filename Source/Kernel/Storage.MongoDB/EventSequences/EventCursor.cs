@@ -30,6 +30,12 @@ public class EventCursor(
     /// <inheritdoc/>
     public IEnumerable<AppendedEvent> Current { get; private set; } = [];
 
+    /// <summary>Gets the recorder for events handed out by this cursor.</summary>
+    internal EventReadBatchMetrics? ReadBatchMetrics { get; init; }
+
+    /// <summary>Gets the storage operation that opened this cursor.</summary>
+    internal string ReadOperation { get; init; } = EventReadBatchMetrics.Other;
+
     /// <inheritdoc/>
     public async Task<bool> MoveNext()
     {
@@ -39,7 +45,12 @@ public class EventCursor(
         var result = await _innerCursor.MoveNextAsync(_cancellationToken);
         if (_innerCursor.Current is not null)
         {
-            Current = await Task.WhenAll(_innerCursor.Current.Select(_converter.ToAppendedEvent));
+            var events = await Task.WhenAll(_innerCursor.Current.Select(_converter.ToAppendedEvent));
+            Current = events;
+            if (result)
+            {
+                ReadBatchMetrics?.Record(ReadOperation, EventReadBatchMetrics.MongoDB, events.Length);
+            }
         }
         else
         {

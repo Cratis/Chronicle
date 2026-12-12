@@ -6,6 +6,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -90,6 +91,17 @@ public partial class EventSequenceMigrator
                     return true;
                 }
 
+                if (context.Database.IsSqlServer())
+                {
+                    var built = await EnsureSqlServerCorrelationIndex(context, offline, cancellationToken);
+                    if (!built)
+                    {
+                        logger.SqlServerCorrelationIndexPending(context.TableName, CorrelationIndexName(context.TableName));
+                    }
+
+                    return built;
+                }
+
                 var ready = await EnsureSqliteCorrelationIndex(context, offline, cancellationToken);
                 if (!ready)
                 {
@@ -113,14 +125,23 @@ public partial class EventSequenceMigrator
     static bool ClaimIndex(EventSequenceDbContext context, string indexName)
     {
         var connection = context.Database.GetDbConnection();
-        var searchPath = context.Database.IsNpgsql() ? new NpgsqlConnectionStringBuilder(context.Database.GetConnectionString()).SearchPath : null;
+        var searchPath = context.Database.IsNpgsql() ? new NpgsqlConnectionStringBuilder(context.Database.GetConnectionString()).SearchPath : SqlServerSchemaScope(context);
         return _scheduledCorrelationIndexes.TryAdd((connection.DataSource, connection.Database, searchPath, indexName), 0);
     }
 
+    /// <summary>
+    /// SQL Server keeps tables in the default schema of the database user, so the login tells the schemas of one database apart.
+    /// </summary>
+    /// <param name="context">The context to scope.</param>
+    /// <returns>The scope, or null when the context is not SQL Server.</returns>
+    static string? SqlServerSchemaScope(EventSequenceDbContext context) =>
+        context.Database.IsSqlServer() && context.Database.GetConnectionString() is { } connectionString
+            ? $"user:{new SqlConnectionStringBuilder(connectionString).UserID}"
+            : null;
+
     static bool SupportsCorrelationIndex(EventSequenceDbContext context)
     {
-        // SQL Server's NVARCHAR(MAX) cannot be an index key; an indexable representation is a follow-up to #6562.
-        return context.Database.IsNpgsql() || context.Database.IsSqlite();
+        return context.Database.IsNpgsql() || context.Database.IsSqlite() || context.Database.IsSqlServer();
     }
 
 #pragma warning disable CA2100 // Catalog values are parameters; DDL identifiers are delimited by the provider.

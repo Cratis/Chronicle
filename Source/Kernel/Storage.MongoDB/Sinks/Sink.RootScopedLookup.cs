@@ -26,7 +26,7 @@ public partial class Sink
 
         var collection = Collection;
         var filter = Builders<BsonDocument>.Filter.Eq("_id", rootId) &
-            Builders<BsonDocument>.Filter.Eq(childPropertyPath.ToMongoDB(), childValue.ToBsonValue());
+            ChildIdentifierFilter.Matching(childPropertyPath.ToMongoDB(), childValue, converter, childPropertyPath);
         using var result = await collection.FindAsync(
             filter,
             new FindOptions<BsonDocument>

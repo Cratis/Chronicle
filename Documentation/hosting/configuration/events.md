@@ -31,6 +31,8 @@ Put these settings at the root of `chronicle.json`, not inside a `Cratis` or `Ch
 | `constraintsVersionCheckInterval` | `00:00:01` | Maximum frequency of constraint-version polling during appends. A zero interval checks on every append. |
 | `causationPropertyRetention` | `Retain` | `Retain` or `Omit`. See [Causation property retention](#causation-property-retention). |
 | `queueDepletionWaitTimeoutMilliseconds` | `500` | Bounds the final queue-empty wait when awaiting depletion outside a debugger. |
+| `largeReadWarningEvents` | `10000` | Warn when an unpaged reply contains more events than this. `0` disables this threshold. |
+| `largeReadWarningContentCharacters` | `16777216` | Warn when the combined primary event content in an unpaged reply exceeds this many UTF-16 code units. This measures string length, not bytes, and can be up to three times smaller than the UTF-8 byte count for non-ASCII content. `0` disables this threshold. |
 
 The state snapshot interval does not determine sequence-number correctness: activation can rebuild state from the event tail.
 

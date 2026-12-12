@@ -13,6 +13,7 @@ using Cratis.Chronicle.Events.for_PublicEventContentRedactor.given;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Microsoft.Extensions.Logging.Abstractions;
+using ILargeReadWarnings = Cratis.Chronicle.Sequences.ILargeReadWarnings;
 
 namespace Cratis.Chronicle.Services.Sequences.for_EventSequences;
 
@@ -48,6 +49,7 @@ public class when_reading_a_page_of_header_events : for_QueryExecutor.given.a_ro
             compliance,
             header_events.Options,
             Substitute.For<IQueryContextManager>(),
+            Substitute.For<ILargeReadWarnings>(),
             Substitute.For<IGrainFactory>(),
             NamespaceCasingContext.Create(),
             NullLogger<EventSequences>.Instance);

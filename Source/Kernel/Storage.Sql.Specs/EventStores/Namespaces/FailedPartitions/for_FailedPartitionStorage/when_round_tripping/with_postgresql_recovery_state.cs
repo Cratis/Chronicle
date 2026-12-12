@@ -3,21 +3,19 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Storage.Sql.Sinks;
 
 using KernelFailedPartition = Cratis.Chronicle.Concepts.Observation.FailedPartition;
 
-namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.for_ObserverStateStorage.when_round_tripping;
+namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.FailedPartitions.for_FailedPartitionStorage.when_round_tripping;
 
 [Collection(PostgreSqlCollection.Name)]
-public class with_postgresql_failed_partition_recovery(PostgreSqlFixture fixture) : Specification
+public class with_postgresql_recovery_state(PostgreSqlFixture fixture) : Specification
 {
     string _connectionString;
-    ObserverStateStorage _storage;
+    FailedPartitionStorage _storage;
     KernelFailedPartition _partition;
     KernelFailedPartition _restored;
-    ObserverInitialization _initialization;
 
     async Task Establish()
     {
@@ -32,6 +30,8 @@ public class with_postgresql_failed_partition_recovery(PostgreSqlFixture fixture
             ObserverId = "observer",
             Partition = "partition",
             IsQuarantined = true,
+            WebhookDisposition = WebhookFailureDisposition.Gone,
+            WebhookRecoveryId = Guid.Parse("d41d0b25-f1e7-4da1-97eb-e64d3fa6b104"),
             ReplayEpoch = Guid.Parse("aaaaaaaa-0000-0000-0000-00000000000b"),
             AttemptsBeforeBudgetReset = 1,
             RecoveryCursor = new(new(51), FailedPartitionRecoveryMode.Replay, new(80)),
@@ -47,16 +47,11 @@ public class with_postgresql_failed_partition_recovery(PostgreSqlFixture fixture
 
     async Task Because()
     {
-        (await _storage.Save(new() { Identifier = "observer", FailedPartitions = [_partition], Initialization = new(ObserverInitializationState.NotInitialized, ["unfinished job", "unsettled handover"]) }, Concepts.EventSequences.EventSequenceId.Log, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
-        var saved = await _storage.Get("observer");
-        _restored = saved.FailedPartitions.Single();
-        _initialization = saved.Initialization;
+        await _storage.Save("observer", new() { Partitions = [_partition] });
+        _restored = (await _storage.GetFor((ObserverId)"observer")).Partitions.Single();
     }
 
-    [Fact] void should_keep_initialization() => _initialization.State.ShouldEqual(ObserverInitializationState.NotInitialized);
-    [Fact] void should_keep_every_refusal_reason() => _initialization.RefusalReasons.ShouldEqual("unfinished job", "unsettled handover");
     [Fact] void should_keep_the_exact_cursor_and_replay_boundary() => _restored.RecoveryCursor.ShouldEqual(_partition.RecoveryCursor);
-    [Fact] void should_keep_the_replay_epoch() => _restored.ReplayEpoch.ShouldEqual(new ReplayEpoch(Guid.Parse("aaaaaaaa-0000-0000-0000-00000000000b")));
     [Fact] void should_keep_the_whole_recovery_owner() => _restored.RecoveryOwner.ShouldEqual(_partition.RecoveryOwner);
     [Fact] void should_keep_the_hold_reason_type_and_start() => _restored.Hold.ShouldEqual(_partition.Hold);
     [Fact] void should_keep_attempts() => _restored.Attempts.Count().ShouldEqual(2);
@@ -64,6 +59,9 @@ public class with_postgresql_failed_partition_recovery(PostgreSqlFixture fixture
     [Fact] void should_keep_the_attempts_before_the_budget_reset() => _restored.AttemptsBeforeBudgetReset.ShouldEqual(1);
     [Fact] void should_keep_the_current_retry_budget() => _restored.AttemptsInCurrentBudget.ShouldEqual(1);
     [Fact] void should_keep_quarantine() => _restored.IsQuarantined.ShouldBeTrue();
+    [Fact] void should_keep_the_replay_epoch() => _restored.ReplayEpoch.ShouldEqual(new ReplayEpoch(Guid.Parse("aaaaaaaa-0000-0000-0000-00000000000b")));
+    [Fact] void should_keep_explicit_webhook_policy() => _restored.WebhookDisposition.ShouldEqual(WebhookFailureDisposition.Gone);
+    [Fact] void should_keep_the_webhook_recovery_id() => _restored.WebhookRecoveryId.ShouldEqual(_partition.WebhookRecoveryId);
 
     async Task Destroy() => await fixture.DropDatabase(_connectionString);
 
