@@ -263,25 +263,34 @@ public class MongoDBConverter(
     /// <remarks>
     /// Such a list must be stored in the shape adding each child stores it in: id renamed to _id and values typed by
     /// the item schema. Otherwise the children are written raw, and later lookups, updates and removals keyed on the
-    /// stored shape miss them. Lists of scalars keep their existing representation.
+    /// stored shape miss them. Lists of scalars keep their existing representation, and so does a collection whose
+    /// schema is a reference: the schema-path lookups do not resolve one yet, so converting it would make it unfindable.
     /// </remarks>
     static bool IsListOfChildDocuments(object input, JsonSchemaProperty schemaProperty, out IEnumerable children)
     {
         children = (input as IEnumerable)!;
-        var collectionSchema = schemaProperty.ActualTypeSchema;
         return input is not (string or IDictionary<string, object?>) and IEnumerable &&
-            collectionSchema.Type.HasFlag(JsonObjectType.Array) &&
-            collectionSchema.Item is not null &&
+            schemaProperty.Type.HasFlag(JsonObjectType.Array) &&
+            schemaProperty.Item is not null &&
             children.Cast<object?>().Any(_ => _ is ExpandoObject);
     }
 
     BsonArray ToChildDocuments(IEnumerable children, JsonSchemaProperty schemaProperty)
     {
-        var itemSchema = schemaProperty.ActualTypeSchema.Item!.ActualSchema;
+        // The same item schema adding a child converts it with (ExpandoObjectConverter), so both writes agree.
+        var itemSchema = schemaProperty.Item!.Reference ?? schemaProperty.Item;
+        var declaresIdentifier = itemSchema.GetFlattenedPropertiesByExactName().Keys.Any(_ => _.Equals("id", StringComparison.OrdinalIgnoreCase));
         var array = new BsonArray();
         foreach (var child in children)
         {
-            array.Add(child is ExpandoObject document ? ToChildDocument(document, itemSchema, schemaProperty.Name) : child.ToBsonValue());
+            array.Add(child switch
+            {
+                // Reading renames _id back only when the item schema declares an identifier. Without one, a
+                // converted child would come back with _id where it was written - and read - as id until now.
+                ExpandoObject document when !declaresIdentifier && ((IDictionary<string, object?>)document).ContainsKey("id") => document.ToBsonValue(),
+                ExpandoObject document => ToChildDocument(document, itemSchema, schemaProperty.Name),
+                _ => child.ToBsonValue()
+            });
         }
 
         return array;
