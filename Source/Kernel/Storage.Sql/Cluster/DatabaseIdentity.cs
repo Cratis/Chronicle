@@ -14,6 +14,17 @@ namespace Cratis.Chronicle.Storage.Sql.Cluster;
 internal sealed record DatabaseIdentity(DatabaseKind Kind, string EventStore, string Namespace)
 {
     /// <summary>
+    /// Gets the namespace whose databases the identity names.
+    /// </summary>
+    /// <remarks>
+    /// A rehearsal or branch has no databases of its own: it is addressed as a namespace of its own, but its tables live
+    /// in the databases of the namespace it belongs to, named with its suffix (<see cref="Branches.TableSuffixes"/>).
+    /// </remarks>
+    public string Namespace { get; init; } = Kind is DatabaseKind.Namespace or DatabaseKind.ReadModels
+        ? Concepts.Branches.BranchScope.StorageNamespaceOf(Namespace).Value
+        : Namespace;
+
+    /// <summary>
     /// Gets the reserved cluster identity.
     /// </summary>
     internal static DatabaseIdentity Cluster { get; } = new(DatabaseKind.Cluster, string.Empty, EventStoreNamespaceName.Default.Value);

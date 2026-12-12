@@ -16,10 +16,12 @@ namespace Cratis.Chronicle.EventSequences.Concurrency;
 /// <param name="eventSequenceStorage">The <see cref="IEventSequenceStorage"/>.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="currentMutationEpoch">The <see cref="EventSequenceMutationEpoch"/> the event sequence is at right now.</param>
+/// <param name="origin">The optional <see cref="ConcurrencyOrigin"/> of a rehearsal or branch, counted when it has no matching events of its own.</param>
 public class ConcurrencyValidator(
     IEventSequenceStorage eventSequenceStorage,
     ILogger<ConcurrencyValidator> logger,
-    EventSequenceMutationEpoch currentMutationEpoch) : IConcurrencyValidator
+    EventSequenceMutationEpoch currentMutationEpoch,
+    ConcurrencyOrigin? origin = null) : IConcurrencyValidator
 {
     /// <inheritdoc/>
     public async ValueTask<Option<ConcurrencyViolation>> Validate(EventSourceId eventSourceId, ConcurrencyScope scope)
@@ -42,6 +44,18 @@ public class ConcurrencyValidator(
             scope.EventSourceType,
             scope.EventStreamId,
             scope.EventStreamType);
+
+        // The own events of a rehearsal or branch are always newer than what it sees of its origin, so its own tail wins
+        // when it has one; without one, the origin's events are what the caller's expectation was formed against.
+        if (!tailSequenceNumber.IsActualValue && origin is not null)
+        {
+            tailSequenceNumber = await origin.GetTailSequenceNumber(
+                scope.EventTypes,
+                scope.EventSourceId ? eventSourceId : null,
+                scope.EventSourceType,
+                scope.EventStreamId,
+                scope.EventStreamType);
+        }
 
         if (!tailSequenceNumber.IsActualValue)
         {

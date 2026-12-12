@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Storage.Namespaces;
 using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.Connections;
@@ -28,6 +29,13 @@ public partial class Database
     /// <returns>Awaitable task.</returns>
     internal async Task DropNamespace(EventStoreName store, NamespaceLifecycle removal, INamespaceLifecycleStorage lifecycles)
     {
+        if (BranchScope.IsScoped(removal.Namespace))
+        {
+            // A rehearsal or branch owns its suffixed tables, never the namespace's database.
+            await DropScopeTables(store, removal.Namespace);
+            return;
+        }
+
         var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, removal.Namespace.Value);
         var logger = serviceProvider.GetService<ILogger<Database>>() ?? NullLogger<Database>.Instance;
         var target = await FindDropTarget(identity, logger);
@@ -69,6 +77,12 @@ public partial class Database
     /// <remarks>Covers every namespace database Chronicle named, with or without creation proof, because the proof is cleared once a drop succeeds; the permanent name binding is kept.</remarks>
     internal async Task ForgetNamespace(EventStoreName store, EventStoreNamespaceName @namespace)
     {
+        if (BranchScope.IsScoped(@namespace))
+        {
+            // The database binding is the namespace's; a rehearsal or branch has nothing of its own to forget.
+            return;
+        }
+
         var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, @namespace.Value);
         var target = await FindDropTarget(identity, requireCreationProof: false);
         if (target is not null)
@@ -92,6 +106,11 @@ public partial class Database
     /// <returns>Whether the namespace's own database exists.</returns>
     internal async Task<bool> NamespaceDatabaseExists(EventStoreName store, EventStoreNamespaceName @namespace)
     {
+        if (BranchScope.IsScoped(@namespace))
+        {
+            return await ScopeTablesExist(store, @namespace);
+        }
+
         var target = await FindDropTarget(new(DatabaseKind.Namespace, store.Value, @namespace.Value));
         return target is not null && await DropTargetExists(target);
     }

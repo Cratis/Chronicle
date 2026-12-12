@@ -243,6 +243,7 @@ public partial class Observer
         _partitionReplayJobs.Clear();
         _partitionHoldsVersion++;
         await WriteStateAsync();
+        await ReplayInRehearsalsAndBranches();
         if (!IsQuarantined)
         {
             await TransitionTo<Routing>();

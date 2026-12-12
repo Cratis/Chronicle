@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
@@ -22,6 +23,15 @@ public partial class EventSequence
         {
             var key = new ObserverKey(observer.Identifier, _eventSequenceKey.EventStore, _eventSequenceKey.Namespace, _eventSequenceId);
             var grain = GrainFactory.GetGrain<IObserver>(key);
+
+            // A projection or reducer of a rehearsal or branch keeps its own versions of its origin's instances, which a
+            // partition replay cannot rebuild: it is rebuilt from the whole event log instead.
+            if (BranchScope.IsScoped(_eventSequenceKey.Namespace) && observer.Type is ObserverType.Projection or ObserverType.Reducer)
+            {
+                await grain.Replay();
+                continue;
+            }
+
             if (observer.Type == ObserverType.Projection)
             {
                 projectionDefinitions.TryGetValue(observer.Identifier.Value, out var definition);

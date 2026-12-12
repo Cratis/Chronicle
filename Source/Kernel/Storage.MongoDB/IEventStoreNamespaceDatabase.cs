@@ -78,6 +78,9 @@ public interface IEventStoreNamespaceDatabase
     /// Checks for the exact requested database name, without resolving casing or creating data.
     /// </summary>
     /// <returns>Whether the exact database exists.</returns>
+    /// <remarks>
+    /// A rehearsal or branch has no database of its own; for it this checks for any of its suffixed collections.
+    /// </remarks>
     Task<bool> HasOwnDatabase();
 
     /// <summary>

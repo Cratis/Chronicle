@@ -44,6 +44,8 @@ public partial class EventSequence : IDisposable
         _metrics = null;
         _spillRetryTimer?.Dispose();
         _spillRetryTimer = null;
+        _rehearsalNotificationTimer?.Dispose();
+        _rehearsalNotificationTimer = null;
         _constraintIndexRepairTimer?.Dispose();
         _constraintIndexRepairTimer = null;
     }

@@ -103,6 +103,7 @@ public static class ChronicleServerSiloBuilderExtensions
         builder.Services.AddSingleton(sp => sp.GetRequiredService<IStorage>().System.Users);
         builder.Services.AddSingleton(sp => sp.GetRequiredService<IStorage>().System.Applications);
         builder.Services.TryAddSingleton<IBusySilos, BusySilos>();
+        builder.Services.TryAddSingleton<Cratis.Chronicle.Storage.Sinks.Overlays.ISnapshotBranches, Cratis.Chronicle.Branches.SnapshotBranches>();
         builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>, ChronicleServerStartupTask>();
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, ProcessMemoryMetricsStartup>());
         builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>, Cratis.Chronicle.Configuration.ShutdownStageTimings>();
@@ -218,6 +219,7 @@ public static class ChronicleServerSiloBuilderExtensions
                 ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.EventSources.EventSources>(sp))
             {
                 Imports = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Imports.Imports>(sp),
+                Branches = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Branches.Branches>(sp),
                 ConstraintIndexes = ActivatorUtilities.CreateInstance<Cratis.Chronicle.Services.Events.Constraints.Operator.ConstraintIndexes>(sp)
             };
 

@@ -13,6 +13,12 @@ namespace Cratis.Chronicle.EventSequences;
 /// </summary>
 internal static partial class EventSequenceLogMessages
 {
+    [LoggerMessage(LogLevel.Warning, "Could not find the rehearsals and branches a changed event reaches")]
+    internal static partial void FailedFindingRehearsalsAndBranchesForChange(this ILogger<EventSequence> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Could not replay the read models of {Scoped} after an event they see was changed")]
+    internal static partial void FailedReplayingAfterChange(this ILogger<EventSequence> logger, Exception exception, EventStoreNamespaceName scoped);
+
     [LoggerMessage(LogLevel.Debug, "Settled append key {Key} at sequence number {SequenceNumber}")]
     internal static partial void KeyedAppendSettled(this ILogger<EventSequence> logger, IdempotencyKey key, EventSequenceNumber sequenceNumber);
 
@@ -114,4 +120,7 @@ internal static partial class EventSequenceLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Refused appending event type '{EventType}' to event sequence {EventSequenceId} for event store '{EventStore}' on namespace {Namespace}: {Reason}")]
     internal static partial void EventTypeVisibilityRefused(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceId eventSequenceId, EventType eventType, string reason);
+
+    [LoggerMessage(LogLevel.Warning, "Failed telling the rehearsals of namespace {Namespace} in event store '{EventStore}' that production appended; they copy the events before their next event or at the next notification")]
+    internal static partial void FailedNotifyingRehearsals(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
 }

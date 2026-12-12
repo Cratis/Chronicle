@@ -202,7 +202,8 @@ public class EventStoreStorage(
             options,
             loggerFactory,
             mutationDigestKeys,
-            createObserverStateStorage);
+            createObserverStateStorage,
+            (eventSequenceId, eventSequence) => Chronicle.Storage.EventSequences.Branches.BranchEventSequences.For(@namespace, eventSequenceId, eventSequence, () => this));
 
         return _namespaces.GetOrAdd(@namespace, created);
     }

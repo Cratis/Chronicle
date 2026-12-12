@@ -161,6 +161,13 @@ public partial class EventSequence
                 cancellationToken.ThrowIfCancellationRequested();
                 if (@event.Context.SequenceNumber >= State.SequenceNumber) break;
                 if (count >= 1000) return count;
+                if (Concepts.Branches.BranchProvenance.IsMirrored(@event.Context.Causation))
+                {
+                    // A rehearsal's copy of a production event claims in production's index, which the rehearsal checks as well.
+                    _catchUpExcludedThrough = @event.Context.SequenceNumber.Next();
+                    continue;
+                }
+
                 var context = await TryCreateCatchUpContext(content, @event, cancellationToken);
                 _catchUpExcludedThrough = @event.Context.SequenceNumber.Next();
                 count++;

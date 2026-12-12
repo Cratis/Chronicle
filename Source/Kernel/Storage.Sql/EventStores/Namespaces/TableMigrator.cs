@@ -31,6 +31,8 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
     /// <inheritdoc/>
     public async Task EnsureTableMigrated(string tableName, TContext context, Func<TContext, string, Task> createTableAction, Func<TContext, string, Task>? upgradeTableAction = null)
     {
+        // A rehearsal or branch migrates the table main has, named with its suffix.
+        tableName = Sql.Branches.TableSuffixes.Name(context, tableName);
         var key = $"{context.Database.GetConnectionString()}:{tableName}";
 
         if (_migratedTables.ContainsKey(key))
@@ -135,6 +137,7 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
     /// <inheritdoc/>
     public async Task<bool> ColumnExists(TContext context, string tableName, string columnName)
     {
+        tableName = Sql.Branches.TableSuffixes.Name(context, tableName);
         var query = context.Database switch
         {
             var database when database.IsSqlServer() => "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA COLLATE DATABASE_DEFAULT = SCHEMA_NAME() COLLATE DATABASE_DEFAULT AND TABLE_NAME COLLATE DATABASE_DEFAULT = @table COLLATE DATABASE_DEFAULT AND COLUMN_NAME COLLATE DATABASE_DEFAULT = @column COLLATE DATABASE_DEFAULT",
@@ -152,6 +155,7 @@ public class TableMigrator<TContext>(ILogger<TableMigrator<TContext>> logger, IO
     /// <returns>True if the table exists; false otherwise.</returns>
     internal static async Task<bool> TableExists(TContext context, string tableName)
     {
+        tableName = Sql.Branches.TableSuffixes.Name(context, tableName);
         var query = context.Database switch
         {
             var database when database.IsSqlServer() => "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA COLLATE DATABASE_DEFAULT = SCHEMA_NAME() COLLATE DATABASE_DEFAULT AND TABLE_NAME COLLATE DATABASE_DEFAULT = @table COLLATE DATABASE_DEFAULT",

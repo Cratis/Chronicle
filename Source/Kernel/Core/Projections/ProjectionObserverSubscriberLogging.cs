@@ -41,4 +41,7 @@ internal static partial class ProjectionObserverSubscriberLogging
 
     [LoggerMessage(LogLevel.Warning, "Notifying the parents affected by a join removal failed for key {Key}; watchers may miss those changes")]
     internal static partial void NotifyingAffectedParentsFailed(this ILogger<ProjectionObserverSubscriber> logger, Exception ex, ObserverSubscriberKey key);
+
+    [LoggerMessage(LogLevel.Information, "Projection {Key} of a rehearsal waits for production's projection to handle the events up to {Watermark}; the events are delivered again shortly")]
+    internal static partial void WaitingForProduction(this ILogger<ProjectionObserverSubscriber> logger, ObserverSubscriberKey key, EventSequenceNumber watermark);
 }

@@ -33,6 +33,11 @@ public class a_pii_manager : Specification
     protected List<TimeSpan> _delays = [];
 
     /// <summary>
+    /// Gets the namespace the manager is for.
+    /// </summary>
+    protected virtual EventStoreNamespaceName ManagerNamespace => EventStoreNamespace;
+
+    /// <summary>
     /// Gets the stable one-way binding the log records the subject as, instead of the identifier itself.
     /// </summary>
     protected static string SubjectBinding =>
@@ -61,7 +66,7 @@ public class a_pii_manager : Specification
         _silo.AddService(_storage);
         _silo.AddService<Microsoft.Extensions.Logging.ILogger<PIIManager>>(_logger);
 
-        _manager = await _silo.CreateGrainAsync<PIIManager>(Guid.Empty, new PIIManagerKey(EventStore, EventStoreNamespace));
+        _manager = await _silo.CreateGrainAsync<PIIManager>(Guid.Empty, new PIIManagerKey(EventStore, ManagerNamespace));
     }
 
     /// <summary>
