@@ -162,6 +162,32 @@ public class MongoDBConverter(
     }
 
     /// <inheritdoc/>
+    public BsonValue ToStoredChildIdentifier(object value, PropertyPath identifierPath)
+    {
+        if (value is IDictionary<string, object?> parts and not ExpandoObject)
+        {
+            var expando = new ExpandoObject();
+            var members = (IDictionary<string, object?>)expando;
+            foreach (var (name, part) in parts)
+            {
+                members.Add(name, part);
+            }
+
+            value = expando;
+        }
+
+        try
+        {
+            return ToBsonValue(value, identifierPath);
+        }
+        catch (Exception)
+        {
+            logger.CompositeChildKeyNotConvertible(readModel.Identifier, identifierPath);
+            return ToBsonValue(value);
+        }
+    }
+
+    /// <inheritdoc/>
     public BsonValue ToBsonValue(object? input, JsonSchemaProperty schemaProperty)
     {
         if (input is null) return BsonNull.Value;
