@@ -898,7 +898,7 @@ public partial class EventSequenceStorage(
         {
             // Stored the same way the writer serializes it, so the comparison stays a plain string match.
             var correlationId = criteria.CorrelationId!.ToString();
-            query = query.Where(e => e.CorrelationId == correlationId);
+            query = query.WhereCorrelation(context, correlationId);
         }
 
         if (criteria.HasEventTypes)
