@@ -12,6 +12,8 @@ public class on_sqlite : given.a_rehearsal_on_sqlite
     [Fact] void should_name_the_rehearsal_s_tables_with_its_suffix() => _tables.ShouldContain("EventSequences~staging");
     [Fact] void should_record_the_rehearsal_s_migrations_apart() => _tables.ShouldContain("__EFMigrationsHistory~staging");
     [Fact] void should_keep_main_s_tables() => _tables.ShouldContain("EventSequences");
+    [Fact] void should_keep_the_rehearsal_s_jobs_in_suffixed_tables() => _tables.Count(_ => _.EndsWith("~staging", StringComparison.Ordinal)).ShouldBeGreaterThan(_tables.Count(_ => _.StartsWith("EventSequences", StringComparison.Ordinal)) + 2);
+    [Fact] void should_give_every_table_of_main_but_the_migration_lock_a_suffixed_twin() => _tables.Where(_ => !_.Contains('~') && !_.StartsWith("sqlite_", StringComparison.Ordinal) && _ != "__EFMigrationsLock").Except(_tables.Where(_ => _.EndsWith("~staging", StringComparison.Ordinal)).Select(_ => _[..^"~staging".Length])).ShouldBeEmpty();
 
     [Fact]
     async Task should_keep_the_rows_of_main_and_the_rehearsal_apart()

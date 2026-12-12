@@ -34,6 +34,8 @@ public class a_rehearsal_on_sqlite : for_Database.given.a_sqlite_database
             await rehearsal.DbContext.SaveChangesAsync();
         }
 
+        await _database.PrepareJobsStorage(Store, Namespace);
+        await _database.PrepareJobsStorage(Store, _rehearsal);
         _tables = await Tables(_mainFile);
     }
 
