@@ -1,0 +1,1 @@
+{"queryPlanner":{"winningPlan":{"queryPlan":{"stage":"FETCH","inputStage":{"stage":"IXSCAN","indexName":"ix_type"}}},"rejectedPlans":[{"stage":"IXSCAN","indexName":"rejected"}]},"executionStats":{"totalKeysExamined":7,"totalDocsExamined":5,"nReturned":2,"executionTimeMillis":1}}

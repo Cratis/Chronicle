@@ -8,6 +8,7 @@ using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
 using BenchmarkDotNet.Toolchains.InProcess.NoEmit;
 using Cratis.Chronicle.Benchmarks.Storage;
+using Cratis.Chronicle.Benchmarks.Storage.ShapeLoad;
 
 StorageRunOptions options;
 try
@@ -27,6 +28,8 @@ if (!preflight.CanStart)
     await Console.Error.WriteLineAsync(preflight.Message);
     return preflight.ExitCode;
 }
+
+if (options.ShapeName is not null) return await ShapeRun.Execute(options, loadAtStart);
 
 using var budget = new RunBudget(TimeSpan.FromMinutes(options.Profile.TimeoutMinutes));
 RunBudget.Current = budget;
