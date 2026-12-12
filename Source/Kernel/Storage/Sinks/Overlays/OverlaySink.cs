@@ -24,6 +24,8 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// <param name="tombstones">The <see cref="OverlayTombstones"/> of the rehearsal or branch for the container.</param>
 /// <param name="forkPoint">For a branch of main, the fork point: an origin instance known to be newer is never seen or copied.</param>
 /// <param name="live">Whether this is the overlay of a live rehearsal, whose event log holds copies of production's events.</param>
+/// <param name="replay">The <see cref="OverlayReplay"/> shared by every overlay of the read model, or null for one of its own.</param>
+/// <param name="isReplayable">Checks whether the read model can be replayed in the rehearsal or branch, or null when it always can.</param>
 /// <remarks>
 /// <para>
 /// Reads look in the rehearsal or branch first, then in its origin, and from there on to main. An instance the rehearsal
@@ -54,11 +56,24 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// never applied to the instance; the ones after it are.
 /// </para>
 /// <para>
-/// Replays of an overlay are refused for now: a replay writes to a separate container that the copy-on-first-write
-/// cannot reach, and rebuilding the copies of a rehearsal or branch is its own operation.
+/// The event log of a rehearsal or branch holds everything it sees of its origin: a branch reads its origin up to the
+/// fork point, a rehearsal reads production's event log up to its first own event and copies of production's later
+/// events. A replay rebuilds the read model from that whole sequence without reading through: every event is applied in
+/// the order of the event log, to every instance, into the replay container of the rehearsal's or branch's own container.
+/// That rebuilds every instance the rehearsal or branch sees, its own versions and the ones it read through alike, so
+/// when the replay ends it holds its own version of each, and the copies of production's events apply to all of them
+/// from then on. The removals the replay records are kept apart until it ends. Only read models built from the event log
+/// can be replayed; the other event sequences of a rehearsal or branch start empty.
 /// </para>
 /// </remarks>
-public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, EventSequenceNumber? forkPoint = null, bool live = false) : ISink
+public class OverlaySink(
+    ISink own,
+    ISink origin,
+    OverlayTombstones tombstones,
+    EventSequenceNumber? forkPoint = null,
+    bool live = false,
+    OverlayReplay? replay = null,
+    Func<Task<bool>>? isReplayable = null) : ISink
 {
     /// <summary>
     /// How many origin instances are read at a time when looking for the instances a join touches.
@@ -75,6 +90,9 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
         WellKnownProperties.LastHandledByNamespace
     ];
 
+    readonly OverlayReplay _replay = replay ?? new();
+    readonly OverlayTombstones _replayTombstones = tombstones.ForReplay();
+
     /// <inheritdoc/>
     public SinkTypeId TypeId => own.TypeId;
 
@@ -90,6 +108,11 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     public bool IsLive => live;
 
     /// <summary>
+    /// Gets whether the read model is being replayed, rebuilt from the whole event log without reading through.
+    /// </summary>
+    public bool IsReplaying => _replay.IsActive;
+
+    /// <summary>
     /// Check whether an event changes an instance, following the rules of a live rehearsal.
     /// </summary>
     /// <param name="key">The <see cref="Key"/> of the instance.</param>
@@ -97,8 +120,9 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     /// <returns>True for an event of the rehearsal itself, and for a copy of production's event when the rehearsal has its own version of the instance and the event is newer than its splice point.</returns>
     public async Task<bool> Applies(Key key, AppendedEvent @event) =>
         !live ||
+        _replay.IsActive ||
         BranchProvenance.MirroredFrom(@event.Context.Causation) is not { } originSequenceNumber ||
-        await AppliesFromProduction(key, originSequenceNumber);
+        (!IsFromBeforeTheRehearsal(@event, originSequenceNumber) && await AppliesFromProduction(key, originSequenceNumber));
 
     /// <summary>
     /// Check whether the copy of a production event changes an instance the rehearsal owns.
@@ -130,7 +154,7 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     /// </remarks>
     public async Task<IReadOnlyList<AppendedEvent>> EventsToFold(Key key, IReadOnlyList<AppendedEvent> events)
     {
-        if (!live)
+        if (!live || _replay.IsActive)
         {
             return events;
         }
@@ -142,7 +166,7 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
         {
             if (BranchProvenance.MirroredFrom(@event.Context.Causation) is { } originSequenceNumber)
             {
-                if (owned && IsAfter(originSequenceNumber, splicePoint))
+                if (owned && !IsFromBeforeTheRehearsal(@event, originSequenceNumber) && IsAfter(originSequenceNumber, splicePoint))
                 {
                     folded.Add(@event);
                 }
@@ -175,7 +199,7 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     /// </remarks>
     public async Task TakeOver(Key key, AppendedEvent cause)
     {
-        if (await IsShadowedOrRemoved(key))
+        if (_replay.IsActive || await IsShadowedOrRemoved(key))
         {
             return;
         }
@@ -246,7 +270,8 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     public async Task<ExpandoObject?> FindOrDefault(Key key, SinkWriteMode mode)
     {
         EnsureSupported(mode);
-        return await own.FindOrDefault(key, mode) ?? await ReadThrough(key);
+        var mine = await own.FindOrDefault(key, mode);
+        return mine is not null || _replay.IsActive ? mine : await ReadThrough(key);
     }
 
     /// <inheritdoc/>
@@ -257,7 +282,7 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     public async Task<Option<Key>> TryFindRootKeyByChildValue(PropertyPath childPropertyPath, object childValue)
     {
         var mine = await own.TryFindRootKeyByChildValue(childPropertyPath, childValue);
-        if (mine.TryGetValue(out _))
+        if (_replay.IsActive || mine.TryGetValue(out _))
         {
             return mine;
         }
@@ -269,7 +294,7 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     /// <inheritdoc/>
     public async Task<Option<Key>> TryFindRootKeyByChildValueInRoot(PropertyPath childPropertyPath, object childValue, Key rootKey)
     {
-        if (await own.FindOrDefault(rootKey) is not null)
+        if (_replay.IsActive || await own.FindOrDefault(rootKey) is not null)
         {
             return await own.TryFindRootKeyByChildValueInRoot(childPropertyPath, childValue, rootKey);
         }
@@ -283,6 +308,11 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     public async Task<IReadOnlyCollection<Key>> FindKeysHoldingChild(ChildRemovedFromAll childRemoved)
     {
         var mine = await own.FindKeysHoldingChild(childRemoved);
+        if (_replay.IsActive)
+        {
+            return mine;
+        }
+
         var keys = new List<Key>(mine);
         var known = mine.Select(OverlayKeys.Canonical).ToHashSet(StringComparer.Ordinal);
         foreach (var key in await origin.FindKeysHoldingChild(childRemoved))
@@ -324,24 +354,72 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     public Task<IEnumerable<FailedPartition>> EndBulk(CancellationToken cancellationToken) => own.EndBulk(cancellationToken);
 
     /// <inheritdoc/>
-    /// <exception cref="OverlayReplayNotSupported">Always; a rehearsal's or branch's copies are rebuilt by their own operation.</exception>
-    public Task BeginReplay(ReplayContext context) => throw new OverlayReplayNotSupported(context.ContainerName);
+    /// <remarks>
+    /// The replay rebuilds the rehearsal's or branch's own container, in the replay container of its own suffixed
+    /// container, and the container it is moved aside to when the replay ends carries the suffix too.
+    /// </remarks>
+    /// <exception cref="OverlayReplayNotSupported">The read model is not built from the event log only.</exception>
+    public async Task BeginReplay(ReplayContext context)
+    {
+        await EnsureReplayable(context);
+        await _replayTombstones.Clear();
+        await own.BeginReplay(OwnContext(context));
+        _replay.Begin();
+    }
 
     /// <inheritdoc/>
-    /// <exception cref="OverlayReplayNotSupported">Always; a rehearsal's or branch's copies are rebuilt by their own operation.</exception>
-    public Task ResumeReplay(ReplayContext context) => throw new OverlayReplayNotSupported(context.ContainerName);
+    /// <exception cref="OverlayReplayNotSupported">The read model is not built from the event log only.</exception>
+    public async Task ResumeReplay(ReplayContext context)
+    {
+        await EnsureReplayable(context);
+        await own.ResumeReplay(OwnContext(context));
+        _replay.Begin();
+    }
 
     /// <inheritdoc/>
-    public Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context) => own.EndReplay(context);
+    /// <remarks>
+    /// Once the rebuilt container is the rehearsal's or branch's own, the removals the replay recorded join the ones it had.
+    /// </remarks>
+    public async Task<IEnumerable<FailedPartition>> EndReplay(ReplayContext context)
+    {
+        try
+        {
+            var failed = await own.EndReplay(OwnContext(context));
+            await tombstones.TakeFrom(_replayTombstones);
+            return failed;
+        }
+        finally
+        {
+            _replay.End();
+        }
+    }
 
     /// <inheritdoc/>
-    public Task LeaveReplay() => own.LeaveReplay();
+    public async Task LeaveReplay()
+    {
+        try
+        {
+            await own.LeaveReplay();
+        }
+        finally
+        {
+            _replay.End();
+        }
+    }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The name is the read model's, or a container a replay moved it aside to, as main names it; the rehearsal's or
+    /// branch's version of it carries its suffix. Its removals only go with its own container.
+    /// </remarks>
     public async Task Remove(ReadModelContainerName containerName)
     {
-        await own.Remove(containerName);
-        await tombstones.Clear();
+        var suffixed = Suffixed(containerName);
+        await own.Remove(suffixed);
+        if (suffixed.Value == Suffixed(tombstones.Container).Value)
+        {
+            await tombstones.Clear();
+        }
     }
 
     /// <inheritdoc/>
@@ -542,6 +620,21 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
         return changeset;
     }
 
+    /// <summary>
+    /// Check whether a copy of production's event is one of production's events from before the rehearsal's first own event.
+    /// </summary>
+    /// <param name="event">The copy.</param>
+    /// <param name="originSequenceNumber">The sequence number the event has in production.</param>
+    /// <returns>True when the rehearsal reads the event from production's event log, at the sequence number it has there.</returns>
+    /// <remarks>
+    /// A rehearsal's event log is numbered on from production's tail at its first own event, so production's earlier
+    /// events have the same number in both, and every later copy comes after an event of the rehearsal and has a higher
+    /// number in the rehearsal than in production. Nothing of the rehearsal comes before its first own event, so outside
+    /// a replay those events never change anything.
+    /// </remarks>
+    static bool IsFromBeforeTheRehearsal(AppendedEvent @event, EventSequenceNumber originSequenceNumber) =>
+        @event.Context.SequenceNumber == originSequenceNumber;
+
     static bool IsAfter(EventSequenceNumber originSequenceNumber, EventSequenceNumber? splicePoint) =>
         splicePoint is not { IsActualValue: true } || originSequenceNumber.Value > splicePoint.Value;
 
@@ -580,6 +673,55 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
     async Task<bool> IsShadowedOrRemoved(Key key) =>
         await own.FindOrDefault(key) is not null || await tombstones.IsRemoved(key);
 
+    async Task EnsureReplayable(ReplayContext context)
+    {
+        if (isReplayable is not null && !await isReplayable())
+        {
+            throw new OverlayReplayNotSupported(context.ContainerName);
+        }
+    }
+
+    ReplayContext OwnContext(ReplayContext context) => context with
+    {
+        ContainerName = Suffixed(context.ContainerName),
+        RevertContainerName = Suffixed(context.RevertContainerName)
+    };
+
+    ReadModelContainerName Suffixed(ReadModelContainerName name)
+    {
+        var suffix = tombstones.Suffix;
+        var suffixed = suffix.Apply(string.Empty);
+        return name.Value.EndsWith(suffixed, StringComparison.Ordinal) ? name : new(suffix.Apply(name.Value));
+    }
+
+    /// <summary>
+    /// Write the changes of an event while the read model is being replayed: to the rehearsal's or branch's own replay
+    /// container, whatever the event is, recording removals apart.
+    /// </summary>
+    /// <remarks>
+    /// An instance created again after it was removed keeps its tombstone: the rehearsal or branch reads its own version
+    /// first, so the tombstone hides nothing, and the next change made to it outside a replay forgets it.
+    /// </remarks>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="changeset">The changes.</param>
+    /// <param name="mode">The <see cref="SinkWriteMode"/>.</param>
+    /// <param name="write">Writes changes to the rehearsal's or branch's own container.</param>
+    /// <returns>The failed partitions.</returns>
+    async Task<IEnumerable<FailedPartition>> WriteInReplay(
+        Key key,
+        IChangeset<AppendedEvent, ExpandoObject> changeset,
+        SinkWriteMode mode,
+        Func<Key, IChangeset<AppendedEvent, ExpandoObject>, SinkWriteMode, Task<IEnumerable<FailedPartition>>> write)
+    {
+        var failed = await write(key, changeset, mode);
+        if (changeset.HasBeenRemoved())
+        {
+            await _replayTombstones.MarkRemoved(key);
+        }
+
+        return failed;
+    }
+
     async Task<IEnumerable<FailedPartition>> Write(
         Key key,
         IChangeset<AppendedEvent, ExpandoObject> changeset,
@@ -588,9 +730,16 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
         Func<Key, IChangeset<AppendedEvent, ExpandoObject>, SinkWriteMode, Task<IEnumerable<FailedPartition>>> write)
     {
         EnsureSupported(mode);
+        if (_replay.IsActive)
+        {
+            return await WriteInReplay(key, changeset, mode, write);
+        }
+
         if (live && BranchProvenance.MirroredFrom(changeset.Incoming.Context.Causation) is { } originSequenceNumber)
         {
-            return await WriteFromProduction(key, changeset, originSequenceNumber, mode, write);
+            return IsFromBeforeTheRehearsal(changeset.Incoming, originSequenceNumber)
+                ? []
+                : await WriteFromProduction(key, changeset, originSequenceNumber, mode, write);
         }
 
         var changes = changeset.Changes.ToArray();

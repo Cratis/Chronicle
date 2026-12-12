@@ -18,11 +18,56 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 public class OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suffix, ReadModelContainerName container)
 {
     /// <summary>
+    /// The suffix of the container name a replay keeps its tombstones under; no container name has it.
+    /// </summary>
+    const string ReplayContainerSuffix = "#replay";
+
+    /// <summary>
+    /// Gets the <see cref="BranchSuffix"/> of the rehearsal or branch.
+    /// </summary>
+    public BranchSuffix Suffix => suffix;
+
+    /// <summary>
+    /// Gets the <see cref="ReadModelContainerName"/> of the container, as main names it.
+    /// </summary>
+    public ReadModelContainerName Container => container;
+
+    /// <summary>
     /// Check whether an instance has been removed in the rehearsal or branch.
     /// </summary>
     /// <param name="key">The <see cref="Key"/> of the instance.</param>
     /// <returns>True if it has been removed.</returns>
     public Task<bool> IsRemoved(Key key) => storage.Contains(suffix, container, OverlayKeys.Canonical(key));
+
+    /// <summary>
+    /// Gets the tombstones a replay of the container records, kept apart until the replay ends.
+    /// </summary>
+    /// <returns>The <see cref="OverlayTombstones"/> of the replay.</returns>
+    public OverlayTombstones ForReplay() => new(storage, suffix, new($"{container.Value}{ReplayContainerSuffix}"));
+
+    /// <summary>
+    /// Make the tombstones a replay recorded the container's: every instance either removed is removed, and no splice
+    /// point is kept, since the replay rebuilt every instance from the whole event log.
+    /// </summary>
+    /// <param name="replay">The <see cref="OverlayTombstones"/> of the replay.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// An instance the replay holds is read from the rehearsal or branch first, so its tombstone does nothing; one it does not
+    /// hold was removed, by the rehearsal or branch or by its origin, or never existed at the fork point of a branch, and
+    /// must stay hidden.
+    /// </remarks>
+    public async Task TakeFrom(OverlayTombstones replay)
+    {
+        var removed = new HashSet<string>(await All(), StringComparer.Ordinal);
+        removed.UnionWith(await replay.All());
+        await Clear();
+        foreach (var key in removed)
+        {
+            await storage.Add(suffix, container, key);
+        }
+
+        await replay.Clear();
+    }
 
     /// <summary>
     /// Get the canonical keys of every removed instance.

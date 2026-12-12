@@ -14,6 +14,7 @@ using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.EventSequences.Branches;
 
 namespace Cratis.Chronicle.Branches;
 
@@ -76,7 +77,8 @@ public class BranchMerger(
         var plans = new List<SequenceMerge>();
         foreach (var sequenceId in sequences)
         {
-            var events = await Read(source.GetEventSequence(sequenceId), FirstOwnEvent(branch, sequenceId), sequenceId.IsEventLog ? selected : []);
+            var sequence = source.GetEventSequence(sequenceId);
+            var events = await Read(sequence, await FirstOwnEvent(branch, sequenceId, sequence), sequenceId.IsEventLog ? selected : []);
             if (sequenceId.IsEventLog && selected.Count > 0)
             {
                 EnsureSelectionExists(scope, selected, events);
@@ -119,13 +121,24 @@ public class BranchMerger(
 
     /// <summary>
     /// Get the first event a rehearsal or branch appended itself. The event log of a branch reads its origin up to the
-    /// fork point before its own events, which are numbered after it.
+    /// fork point before its own events, which are numbered after it; the event log of a rehearsal reads production's
+    /// event log up to its first own event.
     /// </summary>
     /// <param name="branch">The <see cref="BranchDescriptor"/> being merged.</param>
     /// <param name="sequenceId">The <see cref="EventSequenceId"/> being merged.</param>
+    /// <param name="sequence">The <see cref="IEventSequenceStorage"/> of the event sequence being merged.</param>
     /// <returns>The <see cref="EventSequenceNumber"/> to read from.</returns>
-    static EventSequenceNumber FirstOwnEvent(BranchDescriptor branch, EventSequenceId sequenceId) =>
-        !branch.IsRehearsal && sequenceId.IsEventLog && branch.ForkPoint.IsActualValue ? branch.ForkPoint.Next() : EventSequenceNumber.First;
+    static async Task<EventSequenceNumber> FirstOwnEvent(BranchDescriptor branch, EventSequenceId sequenceId, IEventSequenceStorage sequence)
+    {
+        if (!branch.IsRehearsal && sequenceId.IsEventLog && branch.ForkPoint.IsActualValue)
+        {
+            return branch.ForkPoint.Next();
+        }
+
+        return sequence is IBranchEventSequenceStorage composed && await composed.GetForkPoint() is { IsActualValue: true } readUpTo
+            ? readUpTo.Next()
+            : EventSequenceNumber.First;
+    }
 
     static async Task<List<AppendedEvent>> Read(IEventSequenceStorage sequence, EventSequenceNumber from, HashSet<ulong> selected)
     {

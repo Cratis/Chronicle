@@ -15,10 +15,12 @@ namespace Cratis.Chronicle.Storage.EventSequences.Branches;
 /// <param name="own">The <see cref="IEventSequenceStorage"/> holding the branch's own events, committing within a namespace fence.</param>
 /// <param name="origin">The <see cref="IEventSequenceStorage"/> of the origin's event log.</param>
 /// <param name="forkPoint">Gets the fork point of the branch, or null when the branch is no longer open.</param>
+/// <param name="rememberForkPoint">Whether a fork point found is kept.</param>
 public class FencedBranchEventSequenceStorage(
     IEventSequenceStorage own,
     IEventSequenceStorage origin,
-    Func<Task<EventSequenceNumber?>> forkPoint) : BranchEventSequenceStorage(own, origin, forkPoint), INamespaceFencedEventSequenceStorage
+    Func<Task<EventSequenceNumber?>> forkPoint,
+    bool rememberForkPoint = true) : BranchEventSequenceStorage(own, origin, forkPoint, rememberForkPoint), INamespaceFencedEventSequenceStorage
 {
     INamespaceFencedEventSequenceStorage Fenced => (INamespaceFencedEventSequenceStorage)Own;
 

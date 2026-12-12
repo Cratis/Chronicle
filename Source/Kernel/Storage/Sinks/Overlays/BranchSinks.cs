@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.ReadModels;
@@ -28,6 +29,8 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// <param name="eventStore">Provides the <see cref="IEventStoreStorage"/> of the event store, resolved when a sink is asked for.</param>
 public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore) : ISinks
 {
+    readonly ConcurrentDictionary<string, OverlayReplay> _replays = new(StringComparer.Ordinal);
+
     IEventStoreNamespaceStorage Namespace => eventStore().GetNamespace(scope.Namespace);
     ISinks Own => Namespace.Sinks;
     ISinks Origin => eventStore().GetNamespace(scope.OriginNamespace).Sinks;
@@ -93,7 +96,14 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
         var own = provision ? await Own.GetFor(suffixed) : await Own.GetWithoutProvisioning(suffixed);
         var origin = provision ? await Origin.GetFor(readModel) : await Origin.GetWithoutProvisioning(readModel);
         var forkPoint = readsAtForkPoint ? await ForkPointOfBranchOfMain(readModel) : null;
-        return new OverlaySink(own, origin, new OverlayTombstones(Namespace.BranchTombstones, scope.Suffix, readModel.ContainerName), forkPoint, live: scope.IsRehearsal);
+        return new OverlaySink(
+            own,
+            origin,
+            new OverlayTombstones(Namespace.BranchTombstones, scope.Suffix, readModel.ContainerName),
+            forkPoint,
+            live: scope.IsRehearsal,
+            replay: _replays.GetOrAdd(readModel.ContainerName.Value, _ => new()),
+            isReplayable: () => EventLogReadModels.IsBuiltFromEventLog(eventStore(), readModel));
     }
 
     /// <summary>

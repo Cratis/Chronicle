@@ -14,6 +14,7 @@ namespace Cratis.Chronicle.Storage.EventSequences.Branches;
 /// <param name="own">The <see cref="IEventSequenceStorage"/> holding the branch's own events.</param>
 /// <param name="origin">The <see cref="IEventSequenceStorage"/> of the origin's event log: main's, or the rehearsal's.</param>
 /// <param name="forkPoint">Gets the fork point of the branch, or null when the branch is no longer open and only its own events are read.</param>
+/// <param name="rememberForkPoint">Whether a fork point found is kept; false when it can change, as a rehearsal's does when it is merged and used again.</param>
 /// <remarks>
 /// <para>
 /// Everything that reads events by position, by event source or by event type reads through to the origin up to the
@@ -27,7 +28,8 @@ namespace Cratis.Chronicle.Storage.EventSequences.Branches;
 public partial class BranchEventSequenceStorage(
     IEventSequenceStorage own,
     IEventSequenceStorage origin,
-    Func<Task<EventSequenceNumber?>> forkPoint) : IEventSequenceStorage
+    Func<Task<EventSequenceNumber?>> forkPoint,
+    bool rememberForkPoint = true) : IBranchEventSequenceStorage
 {
     Task<EventSequenceNumber?>? _forkPoint;
 
@@ -367,11 +369,18 @@ public partial class BranchEventSequenceStorage(
     public Task<IEnumerable<HistogramBucket>> GetHistogram(HistogramResolution resolution, EventSequenceQueryCriteria criteria) =>
         own.GetHistogram(resolution, criteria);
 
+    /// <inheritdoc/>
+    public Task<EventSequenceNumber?> GetForkPoint() => ForkPoint();
+
     /// <summary>
-    /// Get the fork point, asking for it once; a failed attempt is asked again next time.
+    /// Get the fork point, asking for it once it is known; a failed attempt, or one that found none, is asked again next time.
     /// </summary>
     /// <returns>The fork point, or null when the branch is no longer open.</returns>
-    protected Task<EventSequenceNumber?> ForkPoint()
+    /// <remarks>
+    /// A rehearsal has no fork point until its first own event is appended, and a branch that is no longer open has none,
+    /// so only a fork point that was found is kept.
+    /// </remarks>
+    protected async Task<EventSequenceNumber?> ForkPoint()
     {
         var current = _forkPoint;
         if (current?.IsFaulted != false || current.IsCanceled)
@@ -379,7 +388,13 @@ public partial class BranchEventSequenceStorage(
             current = _forkPoint = forkPoint();
         }
 
-        return current;
+        var found = await current;
+        if (found is null || !rememberForkPoint)
+        {
+            _ = Interlocked.CompareExchange(ref _forkPoint, null, current);
+        }
+
+        return found;
     }
 
     static bool IsUpTo(EventSequenceNumber sequenceNumber, EventSequenceNumber fork) =>

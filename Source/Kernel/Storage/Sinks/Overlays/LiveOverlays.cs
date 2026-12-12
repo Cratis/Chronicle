@@ -12,10 +12,10 @@ public static class LiveOverlays
     /// Get the overlay of a live rehearsal a sink writes through, if any.
     /// </summary>
     /// <param name="sink">The <see cref="ISink"/>.</param>
-    /// <returns>The <see cref="OverlaySink"/> of the live rehearsal, or null when the sink does not belong to one.</returns>
+    /// <returns>The <see cref="OverlaySink"/> of the live rehearsal, or null when the sink does not belong to one or it is being replayed, which rebuilds it from the whole event log.</returns>
     public static OverlaySink? Of(ISink sink) => sink switch
     {
-        OverlaySink { IsLive: true } overlay => overlay,
+        OverlaySink { IsLive: true, IsReplaying: false } overlay => overlay,
         SnapshotSink snapshot => Of(snapshot.Inner),
         _ => null
     };

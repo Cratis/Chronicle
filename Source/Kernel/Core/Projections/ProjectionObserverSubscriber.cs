@@ -416,7 +416,9 @@ public class ProjectionObserverSubscriber(
         }
 
         // In a live rehearsal production's projection must have handled what the rehearsal saw before an instance is copied from it.
-        if (Branches.ProductionCatchUp.WatermarkToWaitFor(_observerKey, events) is { } watermark &&
+        // A replay copies nothing: it rebuilds every instance from the rehearsal's whole event log.
+        if (!_pipeline.IsReplaying() &&
+            Branches.ProductionCatchUp.WatermarkToWaitFor(_observerKey, events) is { } watermark &&
             !await Branches.ProductionCatchUp.WaitFor(GrainFactory, storage, _observerKey, partition, watermark, TimeProvider.System))
         {
             logger.WaitingForProduction(_key, watermark);

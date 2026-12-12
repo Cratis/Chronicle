@@ -28,6 +28,7 @@ public partial class ReducerObserverSubscriber
     /// <returns>The events to reduce, or the result of the batch when nothing is to be reduced now.</returns>
     async Task<RehearsalBatch> InRehearsal(Key partition, IReadOnlyList<AppendedEvent> events, ObservationOrigin origin)
     {
+        // A replay copies nothing: it rebuilds every instance from the rehearsal's whole event log, so it is not a live overlay.
         if (_pipeline is null || LiveOverlays.Of(_pipeline.Sink) is not { } overlay || events.Count == 0)
         {
             return new(events, null);

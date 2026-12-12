@@ -124,8 +124,11 @@ public partial class EventSequence
         }
 
         // The rehearsal's first event: copying starts here, since nothing before it can change a copy of the rehearsal.
+        // It is numbered right after production's tail, so the rehearsal's event log reads production's event log up to
+        // it and its own events after it as one sequence, which a replay rebuilds the rehearsal's read models from.
         var tail = await OriginEventLog.GetTailSequenceNumber();
         _mirroredThrough = tail.IsActualValue ? tail : EventSequenceNumber.BeforeFirst;
+        State.SequenceNumber = tail.IsActualValue ? tail.Next() : EventSequenceNumber.First;
         return _mirroredThrough;
     }
 
