@@ -225,7 +225,8 @@ public partial class ProjectionsManager
 
     /// <summary>
     /// Repairs registration subscriptions using the activation-local cache. Only namespace-local
-    /// triggers check real observer state, so idle tenants do not cause a whole-store observer sweep.
+    /// triggers check real observer state, so idle tenants do not cause a whole-store observer sweep; the one exception is the
+    /// slow check of the stored states (see <see cref="StoredStateCheckInterval"/>).
     /// </summary>
     /// <returns>A task representing the subscription repair.</returns>
     async Task ResubscribeProjectionsThatAreNotSubscribed()
@@ -263,6 +264,8 @@ public partial class ProjectionsManager
         // After a silo departure the cache cannot be trusted: a pass that started before it can have re-added entries.
         var reconcileAll = _reconcileAllNamespaces;
         _reconcileAllNamespaces = false;
+
+        await MarkDisconnectedProjectionsOwed(namespaces, activeDefinitions);
 
         // A pair a registration still owes is repaired even when it is cached: a pass that began before the
         // registration can have cached the subscription made with the definition it replaced.

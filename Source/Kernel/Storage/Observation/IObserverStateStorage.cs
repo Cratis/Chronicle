@@ -47,6 +47,13 @@ public interface IObserverStateStorage
     Task<IEnumerable<ObserverId>> GetRetired(IEnumerable<ObserverId> observerIds);
 
     /// <summary>
+    /// Gets the identifiers of observers stored as disconnected among the submitted candidates without loading their state.
+    /// </summary>
+    /// <param name="observerIds">The candidate observer identifiers.</param>
+    /// <returns>The identifiers of candidates whose stored running state is <see cref="ObserverRunningState.Disconnected"/>.</returns>
+    Task<IEnumerable<ObserverId>> GetDisconnected(IEnumerable<ObserverId> observerIds);
+
+    /// <summary>
     /// Save the state of an observer.
     /// </summary>
     /// <param name="state"><see cref="ObserverState"/> to save.</param>
