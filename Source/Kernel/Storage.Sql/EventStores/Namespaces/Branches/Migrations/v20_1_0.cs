@@ -12,8 +12,10 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Branches.Migration
 #nullable disable
 #pragma warning disable SA1600, SA1402, MA0048
 
+// Named BranchCatalog rather than after the table: "NS-Branches" and "NS-BranchTombstones" sort differently with and
+// without regard to case, so migrations would be applied in a different order than the history lists them.
 [DbContext(typeof(NamespaceDbContext))]
-[Migration($"NS-{WellKnownTableNames.Branches}-{nameof(v20_1_0)}")]
+[Migration($"NS-BranchCatalog-{nameof(v20_1_0)}")]
 public class v20_1_0 : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
