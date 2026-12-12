@@ -116,6 +116,31 @@ public partial class ChangesetConverter(
         return new(property, ToFilterValue(joined.Key, joined.OnProperty));
     }
 
+    /// <summary>
+    /// Build the filter selecting the documents a <see cref="Joined"/> change updates.
+    /// </summary>
+    /// <param name="key">The resolved <see cref="Key"/> the change is applied under.</param>
+    /// <param name="target">The <see cref="JoinFilterTarget"/> created for the change.</param>
+    /// <returns>The filter.</returns>
+    /// <remarks>
+    /// Under a collection that is a reference to an array definition the child may have been stored before it was typed,
+    /// so it is matched the way every other lookup of such a child is.
+    /// </remarks>
+    internal FilterDefinition<BsonDocument> CreateJoinFilter(Key key, JoinFilterTarget target)
+    {
+        if (!key.ArrayIndexers.IsEmpty)
+        {
+            var lastIndexer = key.ArrayIndexers.All.Last();
+            var filterPath = lastIndexer.ArrayProperty + lastIndexer.IdentifierProperty;
+            if (converter.IsReferencedChildPath(filterPath))
+            {
+                return ChildIdentifierFilter.Matching(target.Property, lastIndexer.Identifier, converter, filterPath);
+            }
+        }
+
+        return Builders<BsonDocument>.Filter.Eq(target.Property, target.Value);
+    }
+
     async Task<UpdateDefinitionAndArrayFilters> ToUpdateDefinition(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkMultiDocumentWrites directWrites)
     {
         var context = new ChangesetWriteContext(key, eventSequenceNumber, directWrites, _ => Task.CompletedTask);
@@ -230,7 +255,7 @@ public partial class ChangesetConverter(
             return;
         }
 
-        var joinFilter = Builders<BsonDocument>.Filter.Eq(target.Property, target.Value);
+        var joinFilter = CreateJoinFilter(key, target);
         await RepairNullParents(joinFilter, joinUpdates, directWrites);
 
         AddLastHandledEventSequenceNumber(joinUpdates, eventSequenceNumber);
