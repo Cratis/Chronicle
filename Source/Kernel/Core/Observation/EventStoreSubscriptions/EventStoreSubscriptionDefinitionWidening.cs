@@ -46,15 +46,17 @@ internal static class EventStoreSubscriptionDefinitionWidening
     }
 
     /// <summary>
-    /// Gets whether the held definition already carries the incoming registration, so registering it changes nothing.
+    /// Gets whether the held definition equals the incoming registration exactly, so registering it again changes nothing.
+    /// A registration that merely lists a subset is not the same: the held definition may be about to be removed, and the
+    /// registration must then recreate it.
     /// </summary>
     /// <param name="existing">The definition held.</param>
     /// <param name="incoming">The definition being registered.</param>
-    /// <returns>True when source, generation delivery and tags are equal and every incoming event type is in the existing definition.</returns>
-    internal static bool Covers(EventStoreSubscriptionDefinition existing, EventStoreSubscriptionDefinition incoming) =>
+    /// <returns>True when source, generation delivery, tags and the set of event types are all equal.</returns>
+    internal static bool IsSameRegistration(EventStoreSubscriptionDefinition existing, EventStoreSubscriptionDefinition incoming) =>
         !IsRedefinition(existing, incoming) &&
         existing.NamedTags.ToHashSet().SetEquals(incoming.NamedTags) &&
-        incoming.EventTypes.ToHashSet().IsSubsetOf(existing.EventTypes.ToHashSet());
+        existing.EventTypes.ToHashSet().SetEquals(incoming.EventTypes);
 
     static bool IsRedefinition(EventStoreSubscriptionDefinition existing, EventStoreSubscriptionDefinition incoming) =>
         existing.SourceEventStore != incoming.SourceEventStore || existing.GenerationDelivery != incoming.GenerationDelivery;

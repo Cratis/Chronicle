@@ -37,8 +37,8 @@ public class an_existing_subscription_with_a_subset_of_event_types : given.a_ser
         ]
     });
 
-    [Fact] async Task should_not_append_a_subscription_added_event() =>
-        await _eventSequence.Received(0).Append(
+    [Fact] async Task should_append_a_subscription_added_event_because_a_removal_may_be_in_flight() =>
+        await _eventSequence.Received(1).Append(
             Arg.Any<EventSourceId>(),
             Arg.Any<EventStoreSubscriptionAdded>(),
             Arg.Any<CorrelationId>(),

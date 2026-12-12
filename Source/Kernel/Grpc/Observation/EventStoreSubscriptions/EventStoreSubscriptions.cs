@@ -96,7 +96,7 @@ internal sealed class EventStoreSubscriptions(
                 var existingSubscriptions = await subscriptionsManager.GetSubscriptionDefinitions();
                 var existing = existingSubscriptions.FirstOrDefault(s => s.Identifier == definition.Identifier);
 
-                var needsRegistration = existing is null || !EventStoreSubscriptionDefinitionWidening.Covers(existing, definition);
+                var needsRegistration = existing is null || !EventStoreSubscriptionDefinitionWidening.IsSameRegistration(existing, definition);
                 if (!needsRegistration && creator is not null)
                 {
                     // A reservation is not proof: an identical re-add is only a no-op when the committed registration proves this caller.
