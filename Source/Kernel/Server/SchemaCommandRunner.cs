@@ -20,6 +20,11 @@ namespace Cratis.Chronicle.Server;
 internal static class SchemaCommandRunner
 {
     /// <summary>
+    /// The exit code of a schema action cancelled by a stop signal: the documented non-success code for an action that did not complete.
+    /// </summary>
+    internal const int CancelledExitCode = 1;
+
+    /// <summary>
     /// Determines whether storage has a versioned SQL schema.
     /// </summary>
     /// <param name="type">The storage type.</param>
@@ -42,8 +47,7 @@ internal static class SchemaCommandRunner
         var timer = Stopwatch.StartNew();
         SchemaProvisionerLogging.SchemaActionStarting(logger, action.ToString());
         var exit = 0;
-        using var cancellation = new CancellationTokenSource();
-        Console.CancelKeyPress += Cancel;
+        using var cancellation = SchemaCommandCancellation.Register();
         try
         {
             await using var provider = BuildServices(options, configuration, builder => builder.AddConsole());
@@ -65,24 +69,19 @@ internal static class SchemaCommandRunner
                 exit = report.IsCurrent ? 0 : 2;
             }
         }
+        catch (OperationCanceledException) when (cancellation.Token.IsCancellationRequested)
+        {
+            logger.SchemaActionCancelled(action.ToString());
+            exit = CancelledExitCode;
+        }
         catch (Exception exception)
         {
             SchemaProvisionerLogging.SchemaActionFailed(logger, exception);
             exit = ExitCode(exception, action);
         }
-        finally
-        {
-            Console.CancelKeyPress -= Cancel;
-        }
 
         SchemaProvisionerLogging.SchemaActionCompleted(logger, action.ToString(), exit, timer.Elapsed);
         return exit;
-
-        void Cancel(object? sender, ConsoleCancelEventArgs args)
-        {
-            args.Cancel = true;
-            cancellation.Cancel();
-        }
     }
 
     /// <summary>
