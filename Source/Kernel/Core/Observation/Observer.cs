@@ -1196,7 +1196,7 @@ public partial class Observer(
         bool reconcile = false)
         where TObserverSubscriber : IObserverSubscriber
     {
-        if (reconcile && CannotReconcileSubscription(typeof(Webhooks.IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber)))) return;
+        if (reconcile && CannotReconcileSubscription(typeof(Webhooks.IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber)), subscriberArgs is not ConnectedClient && _subscription.IsSubscribed)) return;
         var owner = GetOwner<TObserverSubscriber>();
         logger.Subscribing();
         var eventTypeIds = eventTypes.Select(et => et.Id).ToArray();
@@ -1213,7 +1213,7 @@ public partial class Observer(
         };
         await observerDefinition.WriteStateAsync();
 
-        if (reconcile && CannotReconcileSubscription(typeof(Webhooks.IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber)))) return;
+        if (reconcile && CannotReconcileSubscription(typeof(Webhooks.IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber)), subscriberArgs is not ConnectedClient && _subscription.IsSubscribed)) return;
         ApplySubscription<TObserverSubscriber>(eventTypes, siloAddress, subscriberArgs, isReplayable, filters, generationDelivery);
         RecordDurableSubscription();
 
@@ -1230,7 +1230,7 @@ public partial class Observer(
         bool reconcile = false)
         where TObserverSubscriber : IObserverSubscriber
     {
-        if (reconcile && CannotReconcileSubscription(typeof(Webhooks.IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber)))) return;
+        if (reconcile && CannotReconcileSubscription(typeof(Webhooks.IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber)), subscriberArgs is not ConnectedClient && _subscription.IsSubscribed)) return;
         observerDefinition.State = observerDefinition.State with
         {
             EventSequenceId = _observerKey.EventSequenceId,
@@ -1241,7 +1241,7 @@ public partial class Observer(
         };
         await observerDefinition.WriteStateAsync();
 
-        if (reconcile && CannotReconcileSubscription(typeof(Webhooks.IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber)))) return;
+        if (reconcile && CannotReconcileSubscription(typeof(Webhooks.IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber)), subscriberArgs is not ConnectedClient && _subscription.IsSubscribed)) return;
         _subscription = new(
             _observerId,
             _observerKey,
