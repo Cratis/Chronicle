@@ -17,9 +17,18 @@ public class and_the_child_key_is_a_composite_and_an_index_covers_it(MongoDBFixt
     void should_find_the_root_through_the_index()
     {
         WriteCompositeMeasurements();
-        _sameOrder.Root.ShouldEqual(RootId);
-        _sameOrder.Stage.ShouldEqual("IXSCAN");
+        foreach (var result in new[] { _sameOrder, _reordered })
+        {
+            result.Root.ShouldEqual(RootId);
+            result.Stage.ShouldEqual("IXSCAN");
+            (result.Keys <= 2).ShouldBeTrue();
+        }
     }
 
-    [Fact] void should_only_examine_one_document_when_scoped() => _scoped.Documents.ShouldEqual(1);
+    [Fact]
+    void should_find_the_scoped_root_after_examining_one_document()
+    {
+        _scoped.Root.ShouldEqual(RootId);
+        _scoped.Documents.ShouldEqual(1);
+    }
 }

@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.Monads;
+using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -86,6 +87,10 @@ public abstract class a_real_collection_of_roots_with_children(MongoDBFixture fi
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema> { { ReadModelGeneration.First, _schema } },
             indexes);
+        var typeFormats = new TypeFormats();
+        var realConverter = new MongoDBConverter(new ExpandoObjectConverter(typeFormats), typeFormats, readModel, NullLogger<MongoDBConverter>.Instance);
+        converter.ToStoredChildIdentifier(Arg.Any<object>(), Arg.Any<PropertyPath>())
+            .Returns(call => realConverter.ToStoredChildIdentifier(call.ArgAt<object>(0), call.ArgAt<PropertyPath>(1)));
         return new Sink(
             readModel,
             converter,
