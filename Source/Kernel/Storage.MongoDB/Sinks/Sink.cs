@@ -1346,7 +1346,7 @@ public partial class Sink(
 
         var mongoPropertyPath = childPropertyPath.ToMongoDB();
 
-        // Deliberately NOT converted through the schema, unlike the join filter in ChangesetConverter. The two
+        // Scalar values are deliberately NOT converted through the schema, unlike the join filter in ChangesetConverter. The two
         // look like the same defect and are not, because this lookup only ever RESOLVES A KEY and the join write
         // no longer depends on it having found one:
         //
@@ -1365,9 +1365,8 @@ public partial class Sink(
         // What it would take: JoinKey propagation in KeyResolvers.ForJoin, the same conversion in the bulk
         // branch, a parity pass over the SQL and in-memory sinks, and specs covering a root-level join on a
         // string column against a Guid-keyed read model in every one of them.
-        var bsonValue = childValue.ToBsonValue();
-
-        var filter = Builders<BsonDocument>.Filter.Eq(mongoPropertyPath, bsonValue);
+        // ChildIdentifierFilter converts composites to their stored shape and matches them order-tolerantly (#6329); scalars stay raw.
+        var filter = ChildIdentifierFilter.Matching(mongoPropertyPath, childValue, converter, childPropertyPath);
 
         using var result = await collection.FindAsync(
             filter,

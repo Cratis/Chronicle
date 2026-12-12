@@ -67,6 +67,10 @@ public class MongoDBConverter(
                             var identifierPropertyName = arrayIndexer.IdentifierProperty.ToMongoDB();
                             var identifierPath = currentPropertyPath + arrayIndexer.IdentifierProperty;
                             var identifierBsonValue = ToBsonValueForArrayIndexer(arrayIndexer.Identifier, identifierPath);
+                            if (ChildIdentifierFilter.IsComposite(arrayIndexer.Identifier))
+                            {
+                                identifierBsonValue = ChildIdentifierFilter.Condition(identifierBsonValue, arrayIndexer.Identifier);
+                            }
                             var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = identifierBsonValue };
                             arrayFilters.Add(new BsonDocumentArrayFilterDefinition<BsonDocument>(filterDocument));
                         }
