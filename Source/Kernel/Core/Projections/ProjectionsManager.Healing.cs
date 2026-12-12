@@ -82,15 +82,22 @@ public partial class ProjectionsManager
                 new ParallelOptions { MaxDegreeOfParallelism = MaxNamespacesLookedAtTogether, CancellationToken = _subscriptionCancellation.Token },
                 async (@namespace, cancellationToken) =>
                 {
-                    var disconnected = (await storage.GetEventStore(_eventStoreName).GetNamespace(@namespace).Observers.GetDisconnected(active)).ToArray();
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (disconnected.Length == 0)
+                    var disconnected = (await storage.GetEventStore(_eventStoreName).GetNamespace(@namespace).Observers.GetDisconnected(active)).ToHashSet();
+
+                    // Only a pair the manager believes it subscribed is unexplained. One it has not subscribed yet - every projection
+                    // is stored as disconnected after a restart - is the repair pass's own work, and forcing it again would only
+                    // double that work on a kernel that is already busy with it.
+                    var believedSubscribed = activeDefinitions
+                        .Where(definition => disconnected.Contains(definition.Identifier) && _subscribed.ContainsKey((definition.Identifier, @namespace)))
+                        .ToArray();
+                    if (believedSubscribed.Length == 0)
                     {
                         return;
                     }
 
-                    logger.SubscribingDisconnectedProjections(disconnected.Length, _eventStoreName, @namespace);
-                    foreach (var definition in activeDefinitions.Where(definition => disconnected.Contains(definition.Identifier)))
+                    logger.SubscribingDisconnectedProjections(believedSubscribed.Length, _eventStoreName, @namespace);
+                    foreach (var definition in believedSubscribed)
                     {
                         // Owed, so the observer is asked to subscribe afresh instead of being believed when it says it is established.
                         _subscribed.TryRemove((definition.Identifier, @namespace), out _);
