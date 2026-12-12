@@ -62,22 +62,17 @@ public class when_writing_with_the_sql_server_correlation_index(SqlServerFixture
             }
         }
 
-        read.CommandText = $"SELECT {string.Join(", ", columns.Select(_ => $"[{_}]"))} FROM [{tableName}] WHERE SequenceNumber = 1";
-        var values = new object[columns.Count];
-        await using (var row = await read.ExecuteReaderAsync())
+        // Copy the first row on the server so every column keeps its own type: a client-side DBNull parameter is typed
+        // nvarchar, which SQL Server refuses to convert into a varbinary column.
+        var source = columns.Select(_ => _ switch
         {
-            await row.ReadAsync();
-            row.GetValues(values);
-        }
-
-        values[columns.IndexOf("SequenceNumber")] = 2L;
-        values[columns.IndexOf("CorrelationId")] = _older.ToString();
+            "SequenceNumber" => "CAST(2 AS bigint)",
+            "CorrelationId" => "@correlationId",
+            _ => $"[{_}]"
+        });
         await using var insert = connection.CreateCommand();
-        insert.CommandText = $"INSERT INTO [{tableName}] ({string.Join(", ", columns.Select(_ => $"[{_}]"))}) VALUES ({string.Join(", ", columns.Select((_, index) => $"@p{index}"))})";
-        for (var index = 0; index < columns.Count; index++)
-        {
-            insert.Parameters.AddWithValue($"@p{index}", values[index]);
-        }
+        insert.CommandText = $"INSERT INTO [{tableName}] ({string.Join(", ", columns.Select(_ => $"[{_}]"))}) SELECT {string.Join(", ", source)} FROM [{tableName}] WHERE SequenceNumber = 1";
+        insert.Parameters.AddWithValue("@correlationId", _older.ToString());
 
         await insert.ExecuteNonQueryAsync();
     }
