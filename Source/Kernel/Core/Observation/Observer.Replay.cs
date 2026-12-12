@@ -24,6 +24,8 @@ public partial class Observer
     readonly Dictionary<Key, List<PendingPartitionReplay>> _pendingPartitionReplays = [];
 
     readonly Dictionary<Key, JobId> _partitionReplayJobs = [];
+    int _partitionReplayStartsInFlight;
+    int _partitionReplayStartVersion;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -370,7 +372,7 @@ public partial class Observer
         var heldBackFrom = heldBackFromPreviousReplay ?? State.NextEventSequenceNumber;
         Skips.JobStarted(partition);
         RecordedHandlingState();
-        using var start = BeginPartitionJobStart();
+        using var start = BeginPartitionJobStart(isReplay: true);
         var epochs = await GrantPartitionsBeforeStart([partition], ClaimHolderKind.PartitionReplay, ShadowResumePosition());
         try
         {

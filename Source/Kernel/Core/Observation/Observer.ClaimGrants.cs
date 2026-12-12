@@ -94,12 +94,19 @@ public partial class Observer : IObserverOwnershipClaims
     /// <summary>
     /// Begins starting a partition job, keeping hold reconciliation from releasing the partition before the job is listed.
     /// </summary>
+    /// <param name="isReplay">Whether the start also owns the live subscription for a replay.</param>
     /// <returns>A <see cref="PartitionJobStart"/> that ends the start when disposed.</returns>
-    PartitionJobStart BeginPartitionJobStart()
+    PartitionJobStart BeginPartitionJobStart(bool isReplay = false)
     {
         _liveHandOversInFlight++;
+        if (isReplay)
+        {
+            _partitionReplayStartsInFlight++;
+            _partitionReplayStartVersion++;
+        }
+
         _partitionHoldsVersion++;
-        return new PartitionJobStart(this);
+        return new PartitionJobStart(this, isReplay);
     }
 
     bool CanGrantClaims() => _claimsTrusted && !_removed && !IsRetired && !CannotWriteState();
@@ -130,11 +137,12 @@ public partial class Observer : IObserverOwnershipClaims
             .ToDictionary(_ => _.Scope, _ => (ulong?)_.Epoch!.Value);
     }
 
-    sealed class PartitionJobStart(Observer observer) : IDisposable
+    sealed class PartitionJobStart(Observer observer, bool isReplay) : IDisposable
     {
         public void Dispose()
         {
             observer._liveHandOversInFlight--;
+            if (isReplay) observer._partitionReplayStartsInFlight--;
             observer._partitionHoldsVersion++;
         }
     }
