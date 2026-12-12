@@ -96,7 +96,7 @@ internal sealed class EventStoreSubscriptions(
                 var existingSubscriptions = await subscriptionsManager.GetSubscriptionDefinitions();
                 var existing = existingSubscriptions.FirstOrDefault(s => s.Identifier == definition.Identifier);
 
-                var needsRegistration = existing is null || !HasSameDefinition(existing, definition);
+                var needsRegistration = existing is null || !EventStoreSubscriptionDefinitionWidening.IsSameRegistration(existing, definition);
                 if (!needsRegistration && creator is not null)
                 {
                     // A reservation is not proof: an identical re-add is only a no-op when the committed registration proves this caller.
@@ -185,18 +185,6 @@ internal sealed class EventStoreSubscriptions(
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, "The event store is reserved for the kernel."));
         }
-    }
-
-    static bool HasSameDefinition(ConceptsEventStoreSubscriptionDefinition existing, ConceptsEventStoreSubscriptionDefinition incoming)
-    {
-        if (existing.SourceEventStore != incoming.SourceEventStore || existing.GenerationDelivery != incoming.GenerationDelivery)
-        {
-            return false;
-        }
-
-        var existingEventTypes = existing.EventTypes.ToHashSet();
-        var incomingEventTypes = incoming.EventTypes.ToHashSet();
-        return existingEventTypes.SetEquals(incomingEventTypes) && existing.NamedTags.ToHashSet().SetEquals(incoming.NamedTags);
     }
 
     static EventStoreSubscriptionAdded ToAddedEvent(ConceptsEventStoreSubscriptionDefinition definition) =>
