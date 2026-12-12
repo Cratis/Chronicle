@@ -5,6 +5,7 @@ using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ClosedStreams;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.Mutations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using EventSequenceMutationCoverage = Cratis.Chronicle.Storage.EventSequences.Mutations.EventSequenceMutationCoverage;
 using EventSequenceMutationOrdinal = Cratis.Chronicle.Concepts.EventSequences.Mutations.EventSequenceMutationOrdinal;
 
@@ -279,9 +280,10 @@ public class NamespaceDbContext(DbContextOptions<NamespaceDbContext> options) : 
 
         if (Database.IsSqlServer())
         {
-            modelBuilder.Entity<Encryption.EncryptionKey>().Property(e => e.Identifier).UseCollation(Encryption.EncryptionKeyIdentifierColumn.Collation);
-            modelBuilder.Entity<Encryption.EncryptionKeyErasure>().Property(e => e.Identifier).UseCollation(Encryption.EncryptionKeyIdentifierColumn.Collation);
-            modelBuilder.Entity<Encryption.EncryptionKeyExternalFence>().Property(e => e.Identifier).UseCollation(Encryption.EncryptionKeyIdentifierColumn.Collation);
+            // The provider compares string keys case-insensitively by default; these columns are BIN2, so use ordinal comparison.
+            modelBuilder.Entity<Encryption.EncryptionKey>().Property(e => e.Identifier).UseCollation(Encryption.EncryptionKeyIdentifierColumn.Collation).Metadata.SetValueComparer(new ValueComparer<string>(false));
+            modelBuilder.Entity<Encryption.EncryptionKeyErasure>().Property(e => e.Identifier).UseCollation(Encryption.EncryptionKeyIdentifierColumn.Collation).Metadata.SetValueComparer(new ValueComparer<string>(false));
+            modelBuilder.Entity<Encryption.EncryptionKeyExternalFence>().Property(e => e.Identifier).UseCollation(Encryption.EncryptionKeyIdentifierColumn.Collation).Metadata.SetValueComparer(new ValueComparer<string>(false));
             UseExactClosedStreamColumns(modelBuilder);
         }
 
