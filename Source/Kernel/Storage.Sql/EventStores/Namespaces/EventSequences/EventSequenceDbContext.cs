@@ -135,5 +135,10 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
             entity.Property(e => e.Revisions).Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
             entity.Property(e => e.Occurred).IsRequired();
         });
+
+        if (Database.IsSqlite())
+        {
+            SqliteOccurred.Map(modelBuilder);
+        }
     }
 }
