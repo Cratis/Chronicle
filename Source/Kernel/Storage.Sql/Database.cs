@@ -6,8 +6,10 @@ using System.Diagnostics.CodeAnalysis;
 using Cratis.Arc.Connections;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Storage.Sql.Branches;
 using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.Connections;
 using Cratis.Chronicle.Storage.Sql.EventStores;
@@ -166,7 +168,8 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             key,
             _namespaceOptions,
             static options => new NamespaceDbContext(options),
-            (context, target) => EnsureMigratedOnce($"{key}:{target.ConnectionString}", target, context));
+            (context, target) => EnsureMigratedOnce($"{key}:{target.ConnectionString}", target, context),
+            suffix: BranchScope.SuffixOf(@namespace));
 #pragma warning restore CA2000
 
         return new DbContextScope<NamespaceDbContext>(dbContext, static () => { });
@@ -181,7 +184,8 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             $"namespace-read:{eventStore.Value}:{@namespace.Value}",
             _namespaceOptions,
             static options => new NamespaceDbContext(options),
-            (context, _) => TableMigrator<NamespaceDbContext>.TableExists(context, WellKnownTableNames.ReplayedReadModels)));
+            (context, _) => TableMigrator<NamespaceDbContext>.TableExists(context, TableSuffixes.Name(context, WellKnownTableNames.ReplayedReadModels)),
+            Suffix: BranchScope.SuffixOf(@namespace)));
 #pragma warning restore CA2000
 
         return dbContext is null ? null : new DbContextScope<NamespaceDbContext>(dbContext, static () => { });
@@ -198,7 +202,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
 
         // Called synchronously by the jobs storage; resolution must not need the caller's context to finish.
         var target = Task.Run(() => JobsTarget(identity, KnownJobsConnectionString)).GetAwaiter().GetResult();
-        return JobsOptions(identity, target);
+        return JobsOptions(identity, target, BranchScope.SuffixOf(@namespace));
     }
 
     /// <inheritdoc/>

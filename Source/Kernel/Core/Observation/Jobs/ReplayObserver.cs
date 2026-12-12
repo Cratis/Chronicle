@@ -127,7 +127,11 @@ public partial class ReplayObserver(
         State.ReplayPartitionSteps.Clear();
 
         // An observer that takes pages spanning partitions is replayed in one walk, like a projection, so its pages are filled.
-        State.ReplayedInOneSweep = request.ObserverType == ObserverType.Projection || (await observer.GetSubscription()).DeliversPartitionPages;
+        // So is every observer of a rehearsal or branch: the index of its keys only covers its own events, not the ones it
+        // reads from its origin's event log.
+        State.ReplayedInOneSweep = request.ObserverType == ObserverType.Projection ||
+            Concepts.Branches.BranchScope.IsScoped(request.ObserverKey.Namespace) ||
+            (await observer.GetSubscription()).DeliversPartitionPages;
         if (State.ReplayedInOneSweep)
         {
             return

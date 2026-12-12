@@ -44,7 +44,7 @@ public class ClusterDbContextMigrator(IDatabase database) : IStartupTask
             await using var context = await database.EventStore(store);
             var namespaces = (await context.DbContext.Namespaces.Select(ns => ns.Name).ToListAsync())
                 .Append(EventStoreNamespaceName.Default.Value).Distinct(StringComparer.Ordinal);
-            foreach (var ns in namespaces)
+            foreach (var ns in namespaces.Where(ns => !Concepts.Branches.BranchScope.IsScoped(ns)))
             {
                 await sql.PrepareReadModels(new(DatabaseKind.Namespace, store, ns), true);
             }

@@ -90,6 +90,12 @@ public interface IProjectionPipeline
     bool IsPinned() => false;
 
     /// <summary>
+    /// Gets whether the pipeline is replaying, rebuilding its read model in the sink's replay container.
+    /// </summary>
+    /// <returns>True while a replay is open.</returns>
+    bool IsReplaying() => false;
+
+    /// <summary>
     /// Registers a callback that is invoked, after the session is marked open, whenever a replay or bulk session opens.
     /// </summary>
     /// <remarks>The pipeline manager uses it to make a swept pipeline discoverable again before the session's flush or drain looks for it.</remarks>

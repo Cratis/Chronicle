@@ -85,6 +85,9 @@ public partial class ProjectionPipeline(
     public bool IsPinned() => Volatile.Read(ref _isReplaying) || Volatile.Read(ref _bulkOpen);
 
     /// <inheritdoc/>
+    public bool IsReplaying() => Volatile.Read(ref _isReplaying);
+
+    /// <inheritdoc/>
     public void ObserveSessions(Action onSessionOpened) => _sessionOpened = onSessionOpened;
 
     /// <inheritdoc/>

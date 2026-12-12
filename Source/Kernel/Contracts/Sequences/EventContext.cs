@@ -115,4 +115,22 @@ public class EventContext
     /// </summary>
     [ProtoMember(17)]
     public global::System.UInt64? CompensationFor { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Rehearsal.
+    /// </summary>
+    [ProtoMember(18)]
+    public string Rehearsal { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the BranchName.
+    /// </summary>
+    [ProtoMember(19)]
+    public string BranchName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the BranchId.
+    /// </summary>
+    [ProtoMember(20)]
+    public string BranchId { get; set; } = string.Empty;
 }

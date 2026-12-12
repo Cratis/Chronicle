@@ -9,6 +9,10 @@ message AppendedEvent {
    repeated EventRevision Revisions = 4;
    map<int32,string> GenerationalContent = 5;
 }
+message BranchReference {
+   string Name = 1;
+   string Id = 2;
+}
 message Causation {
    SerializableDateTimeOffset Occurred = 1;
    string Type = 2;
@@ -35,6 +39,8 @@ message EventContext {
    string EventSource = 18;
    uint32 AppendedGeneration = 19;
    uint64 CompensationFor = 20;
+   string Rehearsal = 21;
+   BranchReference Branch = 22;
 }
 enum EventGenerationDelivery {
    Compatibility = 0;

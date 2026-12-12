@@ -26,5 +26,8 @@ internal class EnsureNamespaceValidator : CommandValidator<EnsureNamespace>
         RuleFor(_ => _.Namespace)
             .Must(name => string.IsNullOrEmpty(name) || !NamespaceNameRules.ContainsComma(name))
             .WithMessage(NamespaceNameRules.CommaMessage);
+        RuleFor(_ => _.Namespace)
+            .Must(name => string.IsNullOrEmpty(name) || !NamespaceNameRules.ContainsBranchSeparator(name))
+            .WithMessage(NamespaceNameRules.BranchSeparatorMessage);
     }
 }

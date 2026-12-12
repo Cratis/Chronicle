@@ -135,4 +135,16 @@ public class EventContext
     /// </summary>
     [ProtoMember(20)]
     public ulong? CompensationFor { get; set; }
+
+    /// <summary>
+    /// Gets or sets the rehearsal the event belongs to, or empty for production.
+    /// </summary>
+    [ProtoMember(21)]
+    public string Rehearsal { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the branch the event belongs to, or null when it is not in a branch.
+    /// </summary>
+    [ProtoMember(22)]
+    public BranchReference? Branch { get; set; }
 }

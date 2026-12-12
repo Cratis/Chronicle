@@ -20,7 +20,7 @@ public partial class EventSequence
         IEnumerable<Causation> causation,
         Identity causedBy)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         return await AppendValidated(
             @event.EventSourceType,
             @event.EventSourceId,
@@ -42,7 +42,7 @@ public partial class EventSequence
 
     async Task<Result<Concepts.Events.AppendedEvent, DuplicateEventSequenceNumber>> AppendPublicationToStorage(EventPublication publication, EventToAppendToStorage @event)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var publicationStorage = PublicationStorage;
         var result = await publicationStorage.AppendPublication(publication, @event);
         if (result.TryGetError(out var conflict))

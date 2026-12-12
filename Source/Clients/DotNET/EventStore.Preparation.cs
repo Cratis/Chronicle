@@ -26,6 +26,13 @@ public partial class EventStore
         ((EventSeeding)Seeding).UseGlobalSeedRegistration(registration);
 
     /// <summary>
+    /// Let the reactors that opted in for a branch name run in this event store, which is a branch with that name.
+    /// </summary>
+    /// <param name="branch">The <see cref="Branches.BranchName"/> of the branch.</param>
+    internal void RunInBranch(Branches.BranchName branch) =>
+        ((Reactors.Reactors)Reactors).Admits = reactorType => global::Cratis.Chronicle.Branches.RunsInBranchAttribute.RunsIn(reactorType, branch);
+
+    /// <summary>
     /// Rejects registration callback reentry before joining an unfinished task.
     /// </summary>
     internal void ThrowIfArtifactPreparationReentered() => _preparation?.ThrowIfReentered();

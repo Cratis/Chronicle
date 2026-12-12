@@ -15,6 +15,21 @@ class [GrainType("alertincidentsmetricsowner")] Cratis.Chronicle.Alerts.AlertInc
 interface [GrainInterfaceType("Cratis.Chronicle.Alerts.IAlertIncidentsMetricsOwner")] Cratis.Chronicle.Alerts.IAlertIncidentsMetricsOwner [Version(0)]
   6297A28F: Ensure() -> Task
 
+class [GrainType("branchcatalog")] Cratis.Chronicle.Branches.BranchCatalog
+
+interface [GrainInterfaceType("Cratis.Chronicle.Branches.IBranchCatalog")] Cratis.Chronicle.Branches.IBranchCatalog [Version(0)]
+  6C62EA7A: Discard(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  C19F148C: EnsureWritable(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  1B1AAA33: Find(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  18620FF7: Get(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  E359C78C: GetForkPoints(Cratis.Chronicle.Concepts.Branches.BranchOrigin) -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Branches.BranchForkPoint>>
+  7EF2A4D6: GetOpen(Cratis.Chronicle.Concepts.Branches.BranchName) -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>>
+  2058F99D: RecordMerge(Cratis.Chronicle.Concepts.Branches.BranchScope, int) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  BB52E242: RegisterRehearsal(Cratis.Chronicle.Concepts.Branches.RehearsalName, bool) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  7D9E9819: Renew(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  158EA61D: Start(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId, Cratis.Chronicle.Concepts.Branches.BranchOrigin, System.Collections.Generic.IEnumerable<string>, Cratis.Chronicle.Concepts.Branches.BranchLease) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  0ACBDDA4: Sweep() -> Task
+
 class [GrainType("captureeventsnamespacesubscriptions")] Cratis.Chronicle.Captures.CaptureEventsNamespaceSubscriptions
 
 class [GrainType("captureeventssubscriber")] Cratis.Chronicle.Captures.CaptureEventsSubscriber
@@ -124,7 +139,7 @@ interface [GrainInterfaceType("Cratis.Chronicle.EventSequences.IAppendedEventsQu
   8B4B767D: TryMarkDormant(Cratis.Chronicle.Concepts.Observation.ObserverKey) -> Task<bool>
   3774DB6B: Unsubscribe(Cratis.Chronicle.EventSequences.AppendedEventsQueueSubscription) -> Task
 
-interface [GrainInterfaceType("Cratis.Chronicle.EventSequences.IEventSequence")] Cratis.Chronicle.EventSequences.IEventSequence [Version(4)]
+interface [GrainInterfaceType("Cratis.Chronicle.EventSequences.IEventSequence")] Cratis.Chronicle.EventSequences.IEventSequence [Version(6)]
   F3BC261C: Append(Cratis.Chronicle.Concepts.Events.EventSourceId, object, Cratis.Execution.CorrelationId?, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Auditing.Causation>, Cratis.Chronicle.Concepts.Identities.Identity, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.Tag>, Cratis.Chronicle.Concepts.Events.EventSourceType?, Cratis.Chronicle.Concepts.Events.EventStreamType?, Cratis.Chronicle.Concepts.Events.EventStreamId?) -> Task<Cratis.Chronicle.EventSequences.AppendResult>
   B0E401DD: Append(Cratis.Chronicle.Concepts.Events.EventSourceType, Cratis.Chronicle.Concepts.Events.EventSourceId, Cratis.Chronicle.Concepts.Events.EventStreamType, Cratis.Chronicle.Concepts.Events.EventStreamId, Cratis.Chronicle.Concepts.Events.EventType, System.Text.Json.Nodes.JsonObject, Cratis.Execution.CorrelationId, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Auditing.Causation>, Cratis.Chronicle.Concepts.Identities.Identity, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.Tag>, Cratis.Chronicle.Concepts.EventSequences.Concurrency.ConcurrencyScope, System.DateTimeOffset?, Cratis.Chronicle.Concepts.Events.Subject?) -> Task<Cratis.Chronicle.EventSequences.AppendResult>
   384CCA2A: Append(Cratis.Chronicle.Concepts.Events.EventSourceType, Cratis.Chronicle.Concepts.Events.EventSourceId, Cratis.Chronicle.Concepts.Events.EventStreamType, Cratis.Chronicle.Concepts.Events.EventStreamId, Cratis.Chronicle.Concepts.Events.EventType, System.Text.Json.Nodes.JsonObject, Cratis.Execution.CorrelationId, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Auditing.Causation>, Cratis.Chronicle.Concepts.Identities.Identity, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.Tag>, Cratis.Chronicle.Concepts.EventSequences.Concurrency.ConcurrencyScope, System.DateTimeOffset?, Cratis.Chronicle.Concepts.Events.Subject?, System.Collections.Generic.IReadOnlyCollection<Cratis.Chronicle.Concepts.Events.NamedTag>, Cratis.Chronicle.Concepts.Events.EventSourceName?) -> Task<Cratis.Chronicle.EventSequences.AppendResult>
@@ -157,6 +172,8 @@ interface [GrainInterfaceType("Cratis.Chronicle.EventSequences.IEventSequence")]
   CB92F1D6: GetTailSequenceNumberForEventTypes(System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>) -> Task<Cratis.Chronicle.Concepts.Events.EventSequenceNumber>
   3D42A3CC: IsStreamCompleted(Cratis.Chronicle.Concepts.Events.Constraints.ClosedStreamScope) -> Task<bool>
   7DFE10E1: IsStreamCompleted(Cratis.Chronicle.Concepts.Events.EventStreamType, Cratis.Chronicle.Concepts.Events.EventStreamId) -> Task<bool>
+  FBC10F52: MirrorOrigin() -> Task
+  E86DCD54: MirrorOriginChanges(Cratis.Chronicle.Concepts.Events.EventSourceId, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>) -> Task
   8C7CF4EE: ReconcileSubscriptions() -> Task
   26DFA581: RecordEffectReceipt(Cratis.Chronicle.Occurrences.EffectReceipt, Cratis.Chronicle.Storage.Occurrences.EffectOutcome, System.Collections.Generic.IReadOnlyList<string>) -> Task<Cratis.Chronicle.Occurrences.RecordEffectReceiptResult>
   66AA9C8D: RecordEffectReceiptToNamespace(Cratis.Chronicle.Concepts.NamespaceIncarnationId, Cratis.Chronicle.Occurrences.EffectReceipt, Cratis.Chronicle.Storage.Occurrences.EffectOutcome, System.Collections.Generic.IReadOnlyList<string>) -> Task<Cratis.Chronicle.Occurrences.RecordEffectReceiptResult>

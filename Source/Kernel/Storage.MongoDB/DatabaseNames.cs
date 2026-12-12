@@ -4,6 +4,7 @@
 using System.Buffers;
 using System.Text;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.EventStores;
 using Cratis.Chronicle.ProtectedValues;
 
@@ -67,8 +68,15 @@ public static class DatabaseNames
     /// <param name="prefix">The prefix, or empty to preserve the database name.</param>
     /// <param name="systemDatabaseName">The name the System event store's databases are named by.</param>
     /// <returns>The database name.</returns>
-    public static string ForEventStoreNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace, string prefix = "", string systemDatabaseName = Configuration.Storage.DefaultSystemDatabaseName) =>
-        Validated($"{prefix}{NameFor(eventStore, systemDatabaseName, prefix)}+es+{@namespace}", eventStore, @namespace);
+    /// <remarks>
+    /// A rehearsal or branch has no database of its own: its name resolves to the database of the namespace it belongs
+    /// to, where its collections carry its suffix (<see cref="BranchCollectionNames"/>).
+    /// </remarks>
+    public static string ForEventStoreNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace, string prefix = "", string systemDatabaseName = Configuration.Storage.DefaultSystemDatabaseName)
+    {
+        var storageNamespace = BranchScope.StorageNamespaceOf(@namespace);
+        return Validated($"{prefix}{NameFor(eventStore, systemDatabaseName, prefix)}+es+{storageNamespace}", eventStore, storageNamespace);
+    }
 
     /// <summary>
     /// Get the name of the database read models of a namespace within an event store are materialized into.

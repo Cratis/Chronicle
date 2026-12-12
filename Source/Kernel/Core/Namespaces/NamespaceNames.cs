@@ -3,6 +3,7 @@
 
 using System.Reactive.Subjects;
 using Cratis.Arc.Queries.ModelBound;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Grpc;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
@@ -17,7 +18,8 @@ namespace Cratis.Chronicle.Namespaces;
 /// <remarks>
 /// The identity is carried as <c language="csharp">Id</c> because that is the property name Arc's observable delta matching keys on -
 /// a live view of a model without one falls back to whole-payload matching, which never sees a replacement and
-/// leaks removed rows.
+/// leaks removed rows. Rehearsals and branches are kept as namespaces of their own, but they are not namespaces of the
+/// application and are left out.
 /// </remarks>
 [ReadModel]
 [BelongsTo(WellKnownServices.Namespaces)]
@@ -32,7 +34,7 @@ public record NamespaceNames(string Id, string Name)
     public static async Task<IEnumerable<NamespaceNames>> AllNamespaces(string eventStore, IStorage storage)
     {
         var namespaces = await storage.GetEventStore(new Concepts.EventStoreName(eventStore)).Namespaces.GetAll();
-        return [.. namespaces.Select(@namespace => new NamespaceNames(@namespace.Name.Value, @namespace.Name.Value))];
+        return [.. namespaces.Where(@namespace => !BranchScope.IsScoped(@namespace.Name)).Select(@namespace => new NamespaceNames(@namespace.Name.Value, @namespace.Name.Value))];
     }
 
     /// <summary>
@@ -46,5 +48,5 @@ public record NamespaceNames(string Id, string Name)
             .Namespaces
             .ObserveAll()
             .TransformSubject<IEnumerable<NamespaceState>, IEnumerable<NamespaceNames>>(
-                namespaces => [.. namespaces.Select(@namespace => new NamespaceNames(@namespace.Name.Value, @namespace.Name.Value))]);
+                namespaces => [.. namespaces.Where(@namespace => !BranchScope.IsScoped(@namespace.Name)).Select(@namespace => new NamespaceNames(@namespace.Name.Value, @namespace.Name.Value))]);
 }
