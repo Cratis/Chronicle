@@ -32,7 +32,7 @@ internal static class ReferencedSchemaPaths
         }
 
         var resolved = property.ActualTypeSchema;
-        return resolved.Type.HasFlag(JsonObjectType.Array) && resolved.Item is not null
+        return IsReference(property) && resolved.Type.HasFlag(JsonObjectType.Array) && resolved.Item is not null
             ? resolved.Item.Reference ?? resolved.Item
             : null;
     }
@@ -43,15 +43,26 @@ internal static class ReferencedSchemaPaths
     /// <param name="root">The schema the path starts at.</param>
     /// <param name="propertyPath">The path to resolve.</param>
     /// <returns>The schema the path ends at.</returns>
-    internal static JsonSchema SchemaFor(JsonSchema root, PropertyPath propertyPath)
+    internal static JsonSchema SchemaFor(JsonSchema root, PropertyPath propertyPath) => SchemaFor(root, propertyPath, out _);
+
+    /// <summary>
+    /// Gets the schema for a path, entering the items of a referenced collection.
+    /// </summary>
+    /// <param name="root">The schema the path starts at.</param>
+    /// <param name="propertyPath">The path to resolve.</param>
+    /// <param name="throughReference">Whether resolving the path entered a collection that is a reference.</param>
+    /// <returns>The schema the path ends at.</returns>
+    internal static JsonSchema SchemaFor(JsonSchema root, PropertyPath propertyPath, out bool throughReference)
     {
+        throughReference = false;
         var schema = root;
         foreach (var segment in propertyPath.Segments)
         {
             var schemaProperty = FindProperty(schema, segment);
             if (schemaProperty is not null)
             {
-                schema = Descend(schemaProperty, out _);
+                schema = Descend(schemaProperty, out var entered);
+                throughReference |= entered;
             }
         }
 
@@ -90,6 +101,16 @@ internal static class ReferencedSchemaPaths
         return null;
     }
 
+    /// <summary>
+    /// Whether a schema is, or is composed of, a reference. A nullable collection that declares its items inline resolves
+    /// to an array as well, but is not one: the shared helpers have never entered it and so neither does this.
+    /// </summary>
+    /// <param name="schema">The schema to check.</param>
+    /// <returns>True when a reference is involved.</returns>
+    static bool IsReference(JsonSchema schema) =>
+        schema.Reference is not null ||
+        schema.AnyOf.Concat(schema.OneOf).Concat(schema.AllOf).Any(_ => _.Reference is not null);
+
     static JsonSchemaProperty? FindProperty(JsonSchema schema, IPropertyPathSegment segment) =>
         schema.GetFlattenedProperties().SingleOrDefault(_ => _.Name.Equals(segment.Value, StringComparison.OrdinalIgnoreCase));
 
@@ -102,7 +123,7 @@ internal static class ReferencedSchemaPaths
         }
 
         var resolved = schemaProperty.ActualTypeSchema;
-        if (resolved.Type.HasFlag(JsonObjectType.Array) && resolved.Item is not null)
+        if (IsReference(schemaProperty) && resolved.Type.HasFlag(JsonObjectType.Array) && resolved.Item is not null)
         {
             enteredReference = true;
             return resolved.Item.Reference ?? resolved.Item;

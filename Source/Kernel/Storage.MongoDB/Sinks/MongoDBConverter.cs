@@ -66,8 +66,7 @@ public class MongoDBConverter(
                             propertyBuilder.AppendFormat("{0}.$[{1}]", arrayPropertyName, collectionIdentifier);
                             var identifierPropertyName = arrayIndexer.IdentifierProperty.ToMongoDB();
                             var identifierPath = currentPropertyPath + arrayIndexer.IdentifierProperty;
-                            var identifierBsonValue = ToArrayFilterCondition(arrayIndexer.Identifier, identifierPath);
-                            var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = identifierBsonValue };
+                            var filterDocument = ToArrayFilterDocument(collectionIdentifier, identifierPropertyName, arrayIndexer.Identifier, identifierPath);
                             arrayFilters.Add(new BsonDocumentArrayFilterDefinition<BsonDocument>(filterDocument));
                         }
                         else
@@ -185,7 +184,7 @@ public class MongoDBConverter(
 
         try
         {
-            return ToBsonValue(value, identifierPath);
+            return IsReferencedChildPath(identifierPath) ? ToWrittenChildIdentifier(value, identifierPath) : ToBsonValue(value, identifierPath);
         }
         catch (Exception)
         {
@@ -314,10 +313,28 @@ public class MongoDBConverter(
         }
     }
 
+    BsonDocument ToArrayFilterDocument(string collectionIdentifier, string identifierPropertyName, object identifier, PropertyPath identifierPath)
+    {
+        var condition = ToArrayFilterCondition(identifier, identifierPath);
+        var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = condition };
+        if (ChildIdentifierFilter.IsComposite(identifier) || !IsReferencedChildPath(identifierPath))
+        {
+            return filterDocument;
+        }
+
+        // A list replaced as a whole before referenced collections were typed kept the identifier's own name.
+        var rawName = ChildIdentifierFilter.RawField(identifierPropertyName, identifierPath);
+        return rawName == identifierPropertyName
+            ? filterDocument
+            : new BsonDocument("$or", new BsonArray { filterDocument, new BsonDocument($"{collectionIdentifier}.{rawName}", condition) });
+    }
+
     BsonValue ToArrayFilterCondition(object identifier, PropertyPath identifierPath)
     {
-        var stored = ToBsonValueForArrayIndexer(identifier, identifierPath);
         var referenced = IsReferencedChildPath(identifierPath);
+
+        // Under a referenced collection the identifier is converted the way writing the child converts it, as Matching does.
+        var stored = referenced ? ToStoredChildIdentifier(identifier, identifierPath) : ToBsonValueForArrayIndexer(identifier, identifierPath);
         if (!ChildIdentifierFilter.IsComposite(identifier))
         {
             return referenced ? ChildIdentifierFilter.ScalarCondition(stored, identifier) : stored;
@@ -325,6 +342,24 @@ public class MongoDBConverter(
 
         var legacy = referenced ? ToBsonValue(ChildIdentifierFilter.ToExpando(identifier)) as BsonDocument : null;
         return ChildIdentifierFilter.Condition(stored, identifier, legacy);
+    }
+
+    BsonValue ToWrittenChildIdentifier(object value, PropertyPath identifierPath)
+    {
+        // Writing a child converts it member by member against the schema of its item; the identifier is converted as
+        // the member it is of that item, whatever its shape.
+        var segments = identifierPath.Segments.ToArray();
+        var itemPath = new PropertyPath(string.Empty);
+        foreach (var segment in segments[..^1])
+        {
+            itemPath += segment;
+        }
+
+        var name = segments[^1].Value;
+        var member = new ExpandoObject();
+        ((IDictionary<string, object?>)member)[name] = value;
+        var itemSchema = ReferencedSchemaPaths.SchemaFor(readModel.GetSchemaForLatestGeneration(), itemPath);
+        return expandoObjectConverter.ToBsonDocument(member, itemSchema)[name.ToMongoDBPropertyName()];
     }
 
     BsonValue ToBsonValueForArrayIndexer(object? input, PropertyPath property)

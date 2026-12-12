@@ -44,13 +44,29 @@ internal static class ChildIdentifierFilter
         var raw = value.ToBsonValue();
         if (!IsComposite(value) && converter.IsReferencedChildPath(identifierPath))
         {
-            var storedScalar = ToStoredScalar(value, converter, identifierPath);
-            return storedScalar.Equals(raw)
-                ? Builders<BsonDocument>.Filter.Eq(field, raw)
-                : Builders<BsonDocument>.Filter.In(field, [storedScalar, raw]);
+            var storedScalar = converter.ToStoredChildIdentifier(value, identifierPath);
+            var match = MatchingScalar(field, storedScalar, raw);
+            var rawField = RawField(field, identifierPath);
+            return rawField == field ? match : Builders<BsonDocument>.Filter.Or(match, MatchingScalar(rawField, storedScalar, raw));
         }
 
         return Builders<BsonDocument>.Filter.Eq(field, raw);
+    }
+
+    /// <summary>
+    /// Gets the field an identifier was stored in when a whole list was written without renaming its members.
+    /// </summary>
+    /// <param name="field">The MongoDB field the identifier is stored in.</param>
+    /// <param name="identifierPath">The schema path of the identifier.</param>
+    /// <returns>The field named as the identifier is in the read model, which is the field itself when the two agree.</returns>
+    /// <remarks>
+    /// Only a collection that is a reference to an array definition was ever written that way, so only there is it asked for.
+    /// </remarks>
+    internal static string RawField(string field, PropertyPath identifierPath)
+    {
+        var name = identifierPath.LastSegment.Value;
+        var separator = field.LastIndexOf('.') + 1;
+        return field[separator..] == name ? field : field[..separator] + name;
     }
 
     /// <summary>
@@ -98,17 +114,9 @@ internal static class ChildIdentifierFilter
         return converted;
     }
 
-    static BsonValue ToStoredScalar(object value, IMongoDBConverter converter, PropertyPath identifierPath)
-    {
-        try
-        {
-            return converter.ToBsonValue(value, identifierPath);
-        }
-        catch (Exception)
-        {
-            return value.ToBsonValue();
-        }
-    }
+    static FilterDefinition<BsonDocument> MatchingScalar(string field, BsonValue storedScalar, BsonValue raw) => storedScalar.Equals(raw)
+        ? Builders<BsonDocument>.Filter.Eq(field, raw)
+        : Builders<BsonDocument>.Filter.In(field, [storedScalar, raw]);
 
     /// <summary>
     /// Gets the identifiers a child may be stored as.

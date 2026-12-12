@@ -5,6 +5,7 @@ using System.Dynamic;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Properties;
+using Cratis.Chronicle.Schemas;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using ChildrenSortDirection = Cratis.Chronicle.Changes.SortDirection;
@@ -107,7 +108,19 @@ public partial class ChangesetConverter
             return state.ToBsonValue();
         }
 
-        var schema = ReferencedSchemaPaths.SchemaFor(readModel.GetSchemaForLatestGeneration(), childrenProperty);
-        return expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, schema);
+        var root = readModel.GetSchemaForLatestGeneration();
+        var schema = ReferencedSchemaPaths.SchemaFor(root, childrenProperty, out var throughReference);
+        try
+        {
+            return expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, schema);
+        }
+        catch (Exception) when (throughReference)
+        {
+            // Before the items of a referenced collection were typed a child was stored untyped, so a member its schema
+            // cannot represent (see #3844) was written as it came. Keep doing so rather than failing the write and
+            // freezing the partition, as converting a whole list does.
+            logger.ChildNotConvertible(readModel.Identifier, childrenProperty);
+            return expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, root.GetSchemaForPropertyPath(childrenProperty));
+        }
     }
 }

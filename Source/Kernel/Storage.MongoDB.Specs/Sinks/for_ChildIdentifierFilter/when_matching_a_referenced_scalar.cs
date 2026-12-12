@@ -22,7 +22,7 @@ public class when_matching_a_referenced_scalar : Specification
     {
         _converter = Substitute.For<IMongoDBConverter>();
         _converter.IsReferencedChildPath(Arg.Any<PropertyPath>()).Returns(true);
-        _converter.ToBsonValue(Arg.Any<object?>(), Arg.Any<PropertyPath>()).Returns(callInfo => Convert(callInfo.ArgAt<object?>(0)));
+        _converter.ToStoredChildIdentifier(Arg.Any<object>(), Arg.Any<PropertyPath>()).Returns(callInfo => Convert(callInfo.ArgAt<object>(0)));
     }
 
     void Because()
@@ -33,11 +33,11 @@ public class when_matching_a_referenced_scalar : Specification
     }
 
     [Fact]
-    void should_match_the_stored_and_the_raw_value() => _converted.ToBson().ShouldEqual(new BsonDocument("items._id", new BsonDocument("$in", new BsonArray
+    void should_match_the_stored_and_the_raw_value_under_the_stored_and_the_unrenamed_field() => _converted.ToBson().ShouldEqual(new BsonDocument("$or", new BsonArray
     {
-        new BsonBinaryData(_identifier, GuidRepresentation.Standard),
-        _identifier.ToString()
-    })).ToBson());
+        new BsonDocument("items._id", new BsonDocument("$in", new BsonArray { new BsonBinaryData(_identifier, GuidRepresentation.Standard), _identifier.ToString() })),
+        new BsonDocument("items.id", new BsonDocument("$in", new BsonArray { new BsonBinaryData(_identifier, GuidRepresentation.Standard), _identifier.ToString() }))
+    }).ToBson());
 
     [Fact]
     void should_match_the_stored_and_the_raw_value_in_an_array_filter() => _condition.ShouldEqual(new BsonDocument("$in", new BsonArray
@@ -46,7 +46,12 @@ public class when_matching_a_referenced_scalar : Specification
         _identifier.ToString()
     }));
 
-    [Fact] void should_keep_an_exact_match_when_the_stored_value_is_the_raw_one() => _unconverted.ToBson().ShouldEqual(new BsonDocument("items._id", "x").ToBson());
+    [Fact]
+    void should_keep_an_exact_match_when_the_stored_value_is_the_raw_one() => _unconverted.ToBson().ShouldEqual(new BsonDocument("$or", new BsonArray
+    {
+        new BsonDocument("items._id", "x"),
+        new BsonDocument("items.id", "x")
+    }).ToBson());
 
     static BsonDocument Render(FilterDefinition<BsonDocument> filter) =>
         filter.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry));
