@@ -79,6 +79,12 @@ public class ObserverState
     public string? DeliveryFences { get; set; }
 
     /// <summary>
+    /// Gets or sets the JSON array of partitions with a batch handed to the subscriber but not yet acknowledged, or null when there are none.
+    /// Null for rows written before the column existed.
+    /// </summary>
+    public string? InFlightPartitions { get; set; }
+
+    /// <summary>
     /// Gets or sets the source-owned alert lifecycle token.
     /// </summary>
     public Guid AlertLifecycleId { get; set; }
