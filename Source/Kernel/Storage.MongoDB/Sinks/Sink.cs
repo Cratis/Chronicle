@@ -2191,7 +2191,8 @@ public partial class Sink(
         var (path, arrayFilters, filter) = BuildChildPath(childRemoved.ChildrenProperty.Segments.ToArray());
 
         var identifiedByProperty = childRemoved.IdentifiedByProperty.ToMongoDB();
-        var childFilter = Builders<BsonDocument>.Filter.Eq(identifiedByProperty, childRemoved.Key.ToBsonValue());
+        var identifierPath = childRemoved.ChildrenProperty + childRemoved.IdentifiedByProperty;
+        var childFilter = ChildIdentifierFilter.Matching(identifiedByProperty, childRemoved.Key, converter, identifierPath);
         var update = Builders<BsonDocument>.Update.PullFilter(string.Join('.', path), childFilter);
         filter = Builders<BsonDocument>.Filter.And(filter, ChildHolderFilter(childRemoved));
         await DirectWrites.UpdateManyAsync(filter, update, new UpdateOptions { ArrayFilters = arrayFilters.Count == 0 ? null : arrayFilters });
@@ -2209,11 +2210,12 @@ public partial class Sink(
         }
     }
 
-    static FilterDefinition<BsonDocument> ChildHolderFilter(ChildRemovedFromAll childRemoved)
+    FilterDefinition<BsonDocument> ChildHolderFilter(ChildRemovedFromAll childRemoved)
     {
         var names = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments)
             .Select(segment => segment.Value.ToMongoDBPropertyName());
-        return Builders<BsonDocument>.Filter.Eq(string.Join('.', names), childRemoved.Key.ToBsonValue());
+        var identifierPath = childRemoved.ChildrenProperty + childRemoved.IdentifiedByProperty;
+        return ChildIdentifierFilter.Matching(string.Join('.', names), childRemoved.Key, converter, identifierPath);
     }
 
     static (List<string> Path, List<BsonDocumentArrayFilterDefinition<BsonDocument>> ArrayFilters, FilterDefinition<BsonDocument> Filter) BuildChildPath(IPropertyPathSegment[] segments)

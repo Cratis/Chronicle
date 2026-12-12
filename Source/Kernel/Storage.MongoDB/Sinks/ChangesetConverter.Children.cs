@@ -92,7 +92,8 @@ public partial class ChangesetConverter
             // ITypeFormats this converter would use), and RemoveChild only raises a ChildRemoved once that value
             // has matched the child in the materialized state. Converting again would produce the same BSON, and
             // the unconverted call cannot throw because it is given no target type to coerce to.
-            updates.PullFilter(property.Property, Builders<BsonDocument>.Filter.Eq(identifiedByProperty, childRemoved.Key.ToBsonValue()));
+            var identifierPath = childRemoved.ChildrenProperty + childRemoved.IdentifiedByProperty;
+            updates.PullFilter(property.Property, ChildIdentifierFilter.Matching(identifiedByProperty, childRemoved.Key, converter, identifierPath));
             return;
         }
 
