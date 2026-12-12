@@ -9,7 +9,8 @@ namespace Cratis.Chronicle.Projections;
 public partial class ProjectionsManager
 {
     /// <summary>
-    /// The in-memory cluster membership is checked every ten seconds for silos that have died. The check keeps the
+    /// The in-memory cluster membership is checked every ten seconds for silos that have died, and the same tick counts down to the
+    /// slow check of the stored observer states (see <see cref="StoredStateCheckInterval"/>). The check keeps the
     /// manager active: a manager collected while idle would stop watching, and nothing would reconcile the
     /// subscriptions lost with a silo that dies afterwards.
     /// </summary>
@@ -21,6 +22,7 @@ public partial class ProjectionsManager
         KeepAlive = true
     };
 
+    int _ticksSinceStoredStateCheck;
     HashSet<SiloAddress> _liveSilos = [];
     IGrainTimer? _siloDepartureTimer;
     bool _reconcileAllNamespaces;
@@ -36,9 +38,23 @@ public partial class ProjectionsManager
             _ =>
             {
                 CheckForDepartedSilos();
+                CheckStoredStatesWhenDue();
                 return Task.CompletedTask;
             },
             SiloDepartureTimerOptions);
+    }
+
+    /// <summary>
+    /// Asks the repair pass to also look at the stored observer states once every <see cref="StoredStateCheckInterval"/>, on the
+    /// tick of the timer that is already running.
+    /// </summary>
+    void CheckStoredStatesWhenDue()
+    {
+        if (++_ticksSinceStoredStateCheck * SiloDepartureTimerOptions.Period < StoredStateCheckInterval) return;
+
+        _ticksSinceStoredStateCheck = 0;
+        _checkStoredObserverStates = true;
+        ScheduleResubscribeProjectionsThatAreNotSubscribed();
     }
 
     /// <summary>

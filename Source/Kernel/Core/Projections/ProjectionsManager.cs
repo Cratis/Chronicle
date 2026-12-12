@@ -166,7 +166,6 @@ public partial class ProjectionsManager(
     {
         _eventStoreName = this.GetPrimaryKeyString();
         WatchForSiloDepartures();
-        WatchForDisconnectedProjections();
         ScheduleSetDefinitionAndSubscribe();
         return Task.CompletedTask;
     }
@@ -189,8 +188,6 @@ public partial class ProjectionsManager(
         _resubscribeTimer = null;
         _siloDepartureTimer?.Dispose();
         _siloDepartureTimer = null;
-        _disconnectedProjectionTimer?.Dispose();
-        _disconnectedProjectionTimer = null;
         GC.SuppressFinalize(this);
     }
 
