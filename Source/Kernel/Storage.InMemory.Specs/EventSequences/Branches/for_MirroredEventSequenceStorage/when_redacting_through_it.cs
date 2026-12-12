@@ -20,6 +20,7 @@ public class when_redacting_through_it : Specification
     EventSequenceStorage _production;
     MirroredEventSequenceStorage _mirrored;
     Exception _error;
+    AppendedEvent _productionEventAfterwards;
 
     async Task Establish()
     {
@@ -30,8 +31,12 @@ public class when_redacting_through_it : Specification
         await _production.AppendMany([new EventToAppendToStorage(0UL, EventSourceType.Default, "a", EventStreamType.All, EventStreamId.Default, _placed, CorrelationId.New(), [], [], [], DateTimeOffset.UtcNow, new ExpandoObject(), EventHash.NotSet, new Subject("a"))]);
     }
 
-    async Task Because() => _error = await Catch.Exception(() => _mirrored.Redact(0UL, RedactionReason.Unknown, CorrelationId.New(), [], [], DateTimeOffset.UnixEpoch));
+    async Task Because()
+    {
+        _error = await Catch.Exception(() => _mirrored.Redact(0UL, RedactionReason.Unknown, CorrelationId.New(), [], [], DateTimeOffset.UnixEpoch));
+        _productionEventAfterwards = await _production.GetEventAt(0UL);
+    }
 
     [Fact] void should_refuse() => _error.ShouldBeOfExactType<ProductionEventLogIsReadOnly>();
-    [Fact] void should_leave_production_s_event_unchanged() => _production.GetEventAt(0UL).GetAwaiter().GetResult().Context.EventType.Id.ShouldEqual(_placed.Id);
+    [Fact] void should_leave_production_s_event_unchanged() => _productionEventAfterwards.Context.EventType.Id.ShouldEqual(_placed.Id);
 }
