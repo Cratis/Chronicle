@@ -67,7 +67,9 @@ internal sealed class DatabaseOwnership(SqlDatabaseCatalog catalog, Func<string,
         foreach (var identity in identities)
         {
             var logical = identity.LogicalName(catalog.ClusterName);
-            var legacy = catalog.Provider == DatabaseType.PostgreSql ? DatabaseName.Clip(logical, catalog.Provider, 63) : logical;
+
+            // A rehearsal's own database never had a clipped legacy name, and clipping its name can give the namespace's.
+            var legacy = catalog.Provider == DatabaseType.PostgreSql && identity.RehearsalSuffix().IsNone ? DatabaseName.Clip(logical, catalog.Provider, 63) : logical;
             if (await catalog.Equal(legacy, candidate))
             {
                 result.Add(identity);

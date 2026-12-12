@@ -157,9 +157,10 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
         var candidate = logicalName;
         if (!fits)
         {
-            candidate = _catalog.Provider == Cratis.Arc.EntityFrameworkCore.DatabaseType.PostgreSql && await _catalog.Exists(legacy)
+            // A rehearsal's own database never had a clipped legacy name; clipping it could name the namespace's database.
+            candidate = identity.RehearsalSuffix().IsNone && _catalog.Provider == Cratis.Arc.EntityFrameworkCore.DatabaseType.PostgreSql && await _catalog.Exists(legacy)
                 ? legacy
-                : DatabaseName.Hashed(logicalName, _catalog.Provider);
+                : Shortened(identity);
         }
         var hashed = !fits && candidate != legacy;
         var ownership = new DatabaseOwnership(_catalog, eventStore, @namespace);
@@ -244,6 +245,15 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
         return name;
     }
 
+    /// <summary>
+    /// Get the hashed physical name of an identity whose logical name does not fit or is taken.
+    /// </summary>
+    /// <param name="identity">The <see cref="DatabaseIdentity"/>.</param>
+    /// <returns>The hashed name; for a rehearsal's own event store database one that keeps the rehearsal's suffix whole.</returns>
+    string Shortened(DatabaseIdentity identity) => identity.RehearsalSuffix().IsNone
+        ? DatabaseName.Hashed(identity.LogicalName(_catalog.ClusterName), _catalog.Provider)
+        : DatabaseName.WithSuffix(identity.WithoutRehearsal().LogicalName(_catalog.ClusterName), identity.RehearsalSuffix(), _catalog.Provider);
+
     async Task<string> Separate(DatabaseIdentity identity, string candidate, IEnumerable<DatabaseIdentity> claimants, DatabaseOwnership ownership, ILogger<DatabaseNameResolver> logger)
     {
         if (await _catalog.Exists(candidate) && await ownership.HasData(identity.Kind, candidate))
@@ -251,7 +261,7 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
             throw new DatabaseOwnershipUnresolved(identity, candidate, claimants);
         }
 
-        var name = DatabaseName.Hashed(identity.LogicalName(_catalog.ClusterName), _catalog.Provider);
+        var name = Shortened(identity);
         logger.SharedDatabase(identity.ToString(), candidate, name);
         return name;
     }

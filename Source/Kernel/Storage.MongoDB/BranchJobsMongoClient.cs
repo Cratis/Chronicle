@@ -10,15 +10,15 @@ using MongoDB.Driver.Core.Clusters;
 namespace Cratis.Chronicle.Storage.MongoDB;
 
 /// <summary>
-/// Represents the MongoDB client the job storage works through, which keeps the jobs of a rehearsal or branch in suffixed
-/// collections of the namespace's database instead of a database of their own.
+/// Represents the MongoDB client the job storage works through, which keeps the jobs of a branch in suffixed collections
+/// of its origin's database instead of a database of their own. A rehearsal's jobs live in the rehearsal's own database.
 /// </summary>
 /// <param name="inner">The native client.</param>
 /// <param name="scoped">The database names handed to the job storage for rehearsals and branches, by the view each stands for.</param>
 /// <remarks>
 /// The job storage names collections itself and only lets the database be chosen, so the database name it is given for
-/// a rehearsal or branch is a name registered here (<see cref="NameFor"/>); getting that database returns a view of the
-/// namespace's database that suffixes every collection name.
+/// a branch is a name registered here (<see cref="NameFor"/>); getting that database returns a view of the
+/// origin's database that suffixes every collection name.
 /// </remarks>
 internal sealed class BranchJobsMongoClient(IMongoClient inner, ConcurrentDictionary<string, BranchJobsMongoClient.View> scoped) : IMongoClient
 {
@@ -42,10 +42,10 @@ internal sealed class BranchJobsMongoClient(IMongoClient inner, ConcurrentDictio
     /// </summary>
     /// <param name="databaseName">The name of the namespace's database.</param>
     /// <param name="namespace">The namespace, possibly addressing a rehearsal or branch.</param>
-    /// <returns>The database name for main; for a rehearsal or branch a registered name standing for the suffixed view.</returns>
+    /// <returns>The database name for main and a rehearsal; for a branch a registered name standing for the suffixed view.</returns>
     public string NameFor(string databaseName, Concepts.EventStoreNamespaceName @namespace)
     {
-        var suffix = BranchScope.SuffixOf(@namespace);
+        var suffix = BranchScope.EventStoreSuffixOf(@namespace);
         if (suffix.IsNone)
         {
             return databaseName;

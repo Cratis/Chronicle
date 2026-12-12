@@ -14,22 +14,22 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Cratis.Chronicle.Storage.Sql;
 
-/// <content>The part of <see cref="Database"/> that removes the tables of a rehearsal or branch.</content>
+/// <content>The part of <see cref="Database"/> that removes the tables of a branch.</content>
 public partial class Database
 {
     /// <summary>
-    /// Drop the tables of a rehearsal or branch from the database of its namespace.
+    /// Drop the tables of a branch from its origin's event store database.
     /// </summary>
     /// <param name="store">The event store.</param>
-    /// <param name="namespace">The namespace addressing the rehearsal or branch.</param>
+    /// <param name="namespace">The namespace addressing the branch.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
-    /// A rehearsal or branch owns no database, only the tables carrying its suffix, including the history of their
-    /// migrations. Dropping them, and forgetting that they were migrated, lets a rehearsal used again start empty.
+    /// A branch owns no database, only the tables carrying its suffix, including the history of their
+    /// migrations. Dropping them, and forgetting that they were migrated, leaves nothing of the branch behind.
     /// </remarks>
     internal async Task DropScopeTables(EventStoreName store, EventStoreNamespaceName @namespace)
     {
-        var suffix = BranchScope.SuffixOf(@namespace);
+        var suffix = BranchScope.EventStoreSuffixOf(@namespace);
         var target = await ExistingTarget(new(DatabaseKind.Namespace, store.Value, @namespace.Value), ConnectionPurpose.Schema);
         if (target is null || suffix.IsNone)
         {
@@ -47,14 +47,14 @@ public partial class Database
     }
 
     /// <summary>
-    /// Check whether a rehearsal or branch has tables in the database of its namespace.
+    /// Check whether a branch has tables in its origin's event store database.
     /// </summary>
     /// <param name="store">The event store.</param>
-    /// <param name="namespace">The namespace addressing the rehearsal or branch.</param>
+    /// <param name="namespace">The namespace addressing the branch.</param>
     /// <returns>True if any of its tables exist.</returns>
     internal async Task<bool> ScopeTablesExist(EventStoreName store, EventStoreNamespaceName @namespace)
     {
-        var suffix = BranchScope.SuffixOf(@namespace);
+        var suffix = BranchScope.EventStoreSuffixOf(@namespace);
         var target = await ExistingTarget(new(DatabaseKind.Namespace, store.Value, @namespace.Value), ConnectionPurpose.Runtime);
         if (target is null || suffix.IsNone)
         {
@@ -99,11 +99,11 @@ public partial class Database
     }
 
     /// <summary>
-    /// Forget that the tables of a rehearsal or branch were migrated, so they are created again on its next use.
+    /// Forget that the tables of a branch were migrated, so they are created again on its next use.
     /// </summary>
     /// <param name="store">The event store.</param>
-    /// <param name="namespace">The namespace addressing the rehearsal or branch.</param>
-    /// <param name="suffix">The <see cref="BranchSuffix"/> of the rehearsal or branch.</param>
+    /// <param name="namespace">The namespace addressing the branch.</param>
+    /// <param name="suffix">The <see cref="BranchSuffix"/> of the branch.</param>
     /// <param name="target">The <see cref="SqlTarget"/> of the namespace's database.</param>
     void ForgetScope(EventStoreName store, EventStoreNamespaceName @namespace, BranchSuffix suffix, SqlTarget target)
     {

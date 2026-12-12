@@ -189,12 +189,15 @@ public interface IEventStoreNamespaceStorage
     Task PrepareJobsStorage() => Task.CompletedTask;
 
     /// <summary>
-    /// Prepares the storage of a rehearsal or branch when it starts: the suffixed tables it keeps in the database of its
-    /// namespace, created by the migrations main runs.
+    /// Prepares the storage of a rehearsal or branch when it is registered or started: the event store database a rehearsal
+    /// has of its own, or the suffixed tables a branch keeps in its origin's event store database, created by the
+    /// migrations main runs.
     /// </summary>
     /// <returns>The preparation task.</returns>
     /// <remarks>
     /// Providers that create what they store on first use, such as MongoDB with its collections, have nothing to prepare.
+    /// A rehearsal or branch whose storage cannot be named, such as a rehearsal whose database name would pass the
+    /// provider's limit, is refused when the storage is resolved or prepared, before the catalog records it.
     /// </remarks>
     Task PrepareBranchStorage() => Task.CompletedTask;
 

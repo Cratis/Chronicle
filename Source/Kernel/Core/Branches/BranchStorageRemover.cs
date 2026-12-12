@@ -5,7 +5,6 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
-using Cratis.Chronicle.Storage.Sinks.Overlays;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Branches;
@@ -17,8 +16,10 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="namespaceRemover">The <see cref="INamespaceRemover"/> deleting the event store data of the rehearsal or branch.</param>
 /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <remarks>
-/// A rehearsal or branch has no database of its own, so removing its namespace drops its suffixed collections and
-/// tables in the database of the namespace it belongs to, never that database.
+/// Removing a rehearsal's namespace drops the event store database it has of its own, including what branches of the
+/// rehearsal kept in it. A branch has no database of its own, so removing its namespace drops its suffixed collections and
+/// tables in its origin's event store database, never that database. Both keep their tombstones there too, so they go
+/// with it. Read models of both are suffixed containers in the namespace's read model database, removed one by one.
 /// </remarks>
 public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceRemover, ILogger<BranchStorageRemover> logger) : IBranchStorageRemover
 {
@@ -43,7 +44,6 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
                 var container = new Concepts.ReadModels.ReadModelContainerName(scope.Suffix.Apply(readModel.ContainerName.Value));
                 var sink = await @namespace.Sinks.GetWithoutProvisioning(readModel with { ContainerName = container });
                 await sink.Remove(container);
-                await new OverlayTombstones(@namespace.BranchTombstones, scope.Suffix, readModel.ContainerName).Clear();
             }
             catch (Exception exception)
             {

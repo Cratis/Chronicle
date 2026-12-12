@@ -12,9 +12,9 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// </summary>
 /// <param name="inner">The native database.</param>
 /// <param name="release">The release state shared by this handle and its derivatives.</param>
-/// <param name="suffix">The <see cref="BranchSuffix"/> of the rehearsal or branch the handle is a view of; none for main.</param>
+/// <param name="suffix">The <see cref="BranchSuffix"/> of the branch the handle is a view of; none for main and rehearsals.</param>
 /// <remarks>
-/// A rehearsal or branch keeps its collections in the database of the namespace it belongs to, named with its suffix.
+/// A branch keeps its event store collections in the database of its origin, named with its suffix.
 /// A suffixed handle shows only those: every collection name given to it is suffixed, collections it hands out return
 /// it as their database, and it lists only its own collections, by the names main has for them. A name that already
 /// carries the suffix, such as one read from a collection's namespace, is used as it is.

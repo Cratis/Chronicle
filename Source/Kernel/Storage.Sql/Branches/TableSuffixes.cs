@@ -11,18 +11,20 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Cratis.Chronicle.Storage.Sql.Branches;
 
 /// <summary>
-/// Represents the rules by which the tables of a rehearsal or branch are named in the database of its namespace.
+/// Represents the rules by which the tables of a branch are named in its origin's event store database.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A rehearsal or branch has no database of its own. Every table it needs - its event sequences, observer state,
-/// failed partitions, constraints, jobs and the history of its migrations - is the table main has, named with its
-/// suffix (<see cref="DatabaseName.WithSuffix"/>), in the database of the namespace it belongs to.
+/// A branch has no database of its own. Every table it needs - its event sequences, observer state, failed partitions,
+/// constraints, jobs and the history of its migrations - is the table main has, named with its suffix
+/// (<see cref="DatabaseName.WithSuffix"/>), in its origin's event store database: the namespace's for a branch of main,
+/// the rehearsal's own for a branch of a rehearsal. A rehearsal has an event store database of its own and keeps main's
+/// table names in it.
 /// </para>
 /// <para>
 /// A context configured with <see cref="Configure{TDbContext}"/> names every table of its model with the suffix, and
 /// runs the migrations main runs against the suffixed tables, recorded in a suffixed history table. So the tables are
-/// created the first time the rehearsal or branch uses them, and dropped with it.
+/// created the first time the branch uses them, and dropped with it.
 /// </para>
 /// </remarks>
 public static class TableSuffixes

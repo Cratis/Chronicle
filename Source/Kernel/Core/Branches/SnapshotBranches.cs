@@ -40,6 +40,16 @@ public class SnapshotBranches(IServiceProvider services, TimeProvider? clock = n
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     readonly ConcurrentDictionary<(EventStoreName EventStore, EventStoreNamespaceName Origin), Known> _known = new();
 
+    /// <summary>
+    /// Forget every fork point held in memory, so the branch catalog is asked again for the next event.
+    /// </summary>
+    /// <remarks>
+    /// The fork points held here are complete only while an origin's sequence numbers keep growing. When storage is wiped
+    /// in development and testing, numbering starts over, and fork points answered for the old numbers would hide
+    /// branches started since.
+    /// </remarks>
+    public void Forget() => _known.Clear();
+
     /// <inheritdoc/>
     public async Task<IReadOnlyList<BranchForkPoint>> ForkedBefore(EventStoreName eventStore, EventStoreNamespaceName origin, EventSequenceNumber eventSequenceNumber)
     {

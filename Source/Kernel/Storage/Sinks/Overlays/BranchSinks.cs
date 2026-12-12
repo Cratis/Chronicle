@@ -6,6 +6,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
+using Cratis.Chronicle.Storage.Branches;
 using Cratis.Chronicle.Storage.Graphs;
 
 namespace Cratis.Chronicle.Storage.Sinks.Overlays;
@@ -18,7 +19,8 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// The read models of a rehearsal or branch live next to those of the namespace, in collections or tables named
 /// '{container}~{suffix}', so an application can overlay them in one query. Each sink reads through to the origin - the
 /// namespace, or the rehearsal for a branch of a rehearsal - and writes only to its own container, copying an origin
-/// instance on first write and recording removals as tombstones.
+/// instance on first write and recording removals as tombstones. The tombstones are kept with the rest of what the
+/// rehearsal or branch stores in its event store database, so they go when it is merged or ended.
 /// </para>
 /// <para>
 /// The sinks of main and of a rehearsal, the origins branches fork from, keep the version a branch must see before they
@@ -34,6 +36,7 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
     IEventStoreNamespaceStorage Namespace => eventStore().GetNamespace(scope.Namespace);
     ISinks Own => Namespace.Sinks;
     ISinks Origin => eventStore().GetNamespace(scope.OriginNamespace).Sinks;
+    IBranchTombstoneStorage Tombstones => eventStore().GetNamespace(scope.ScopedNamespace).BranchTombstones;
 
     /// <summary>
     /// Create the <see cref="ISinks"/> for a namespace: overlaying sinks for a rehearsal or branch, otherwise the namespace's own.
@@ -99,7 +102,7 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
         return new OverlaySink(
             own,
             origin,
-            new OverlayTombstones(Namespace.BranchTombstones, scope.Suffix, readModel.ContainerName),
+            new OverlayTombstones(Tombstones, scope.Suffix, readModel.ContainerName),
             forkPoint,
             live: scope.IsRehearsal,
             replay: _replays.GetOrAdd(readModel.ContainerName.Value, _ => new()),
