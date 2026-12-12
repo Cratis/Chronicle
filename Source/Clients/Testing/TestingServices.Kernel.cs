@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using KernelApplicationsService = KernelGrpc::Cratis.Chronicle.Services.Security.Applications;
 using KernelCapturesService = KernelGrpc::Cratis.Chronicle.Services.Captures.Captures;
+using KernelChronicleOptions = KernelCore::Cratis.Chronicle.Configuration.ChronicleOptions;
 using KernelComplianceAuthorization = KernelGrpc::Cratis.Chronicle.Services.Compliance.ComplianceAuthorization;
 using KernelComplianceService = KernelGrpc::Cratis.Chronicle.Services.Compliance.ComplianceService;
 using KernelConstraintsService = KernelGrpc::Cratis.Chronicle.Services.Events.Constraints.Constraints;
@@ -21,6 +22,7 @@ using KernelFacetSetGenerator = KernelCore::Cratis.Chronicle.Patterns.FacetSetGe
 using KernelFacetVocabulary = KernelCore::Cratis.Chronicle.Patterns.FacetVocabulary;
 using KernelIdentitiesService = KernelGrpc::Cratis.Chronicle.Services.Identities.Identities;
 using KernelJobsService = KernelGrpc::Cratis.Chronicle.Services.Jobs.Jobs;
+using KernelLargeReadWarnings = KernelCore::Cratis.Chronicle.Sequences.LargeReadWarnings;
 using KernelMaterializedReadModelStore = KernelCore::Cratis.Chronicle.ReadModels.MaterializedReadModelStore;
 using KernelNamespacesService = KernelGrpc::Cratis.Chronicle.Services.Namespaces.Namespaces;
 using KernelOccurrencesService = KernelGrpc::Cratis.Chronicle.Services.Occurrences.Occurrences;
@@ -73,6 +75,10 @@ internal sealed partial class TestingServices
                 context.Compliance.CreateEventCompliance(context.Storage),
                 context.JsonSerializerOptions,
                 new EventSequences.InProcessQueryContextManager(),
+                new KernelLargeReadWarnings(
+                    new DefaultKernelOptionsMonitor(),
+                    NullLogger<KernelLargeReadWarnings>.Instance,
+                    TimeProvider.System),
                 context.GrainFactory,
                 context.NamespaceCasing,
                 NullLogger<KernelSequencesService>.Instance),
@@ -158,4 +164,13 @@ internal sealed partial class TestingServices
                 context.Storage,
                 null!, // Direct in-process calls bypass authorization and never resolve a request scope.
                 NullLogger<KernelComplianceAuthorization>.Instance));
+
+    sealed class DefaultKernelOptionsMonitor : IOptionsMonitor<KernelChronicleOptions>
+    {
+        public KernelChronicleOptions CurrentValue { get; } = new();
+
+        public KernelChronicleOptions Get(string? name) => CurrentValue;
+
+        public IDisposable? OnChange(Action<KernelChronicleOptions, string?> listener) => null;
+    }
 }

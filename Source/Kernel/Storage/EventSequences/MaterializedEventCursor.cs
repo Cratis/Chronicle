@@ -20,6 +20,15 @@ public sealed class MaterializedEventCursor(IReadOnlyList<AppendedEvent> events)
     /// <inheritdoc/>
     public IEnumerable<AppendedEvent> Current { get; private set; } = [];
 
+    /// <summary>Gets the recorder for events handed out by this cursor.</summary>
+    internal EventReadBatchMetrics? ReadBatchMetrics { get; init; }
+
+    /// <summary>Gets the storage operation that opened this cursor.</summary>
+    internal string ReadOperation { get; init; } = EventReadBatchMetrics.Other;
+
+    /// <summary>Gets the kind of storage that read these events.</summary>
+    internal string StorageKind { get; init; } = string.Empty;
+
     /// <inheritdoc/>
     public Task<bool> MoveNext()
     {
@@ -31,6 +40,7 @@ public sealed class MaterializedEventCursor(IReadOnlyList<AppendedEvent> events)
 
         _moved = true;
         Current = events;
+        ReadBatchMetrics?.Record(ReadOperation, StorageKind, events.Count);
 
         return Task.FromResult(events.Count > 0);
     }

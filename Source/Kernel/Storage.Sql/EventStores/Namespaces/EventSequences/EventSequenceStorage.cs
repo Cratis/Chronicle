@@ -290,7 +290,12 @@ public partial class EventSequenceStorage(
             .OrderBy(e => e.SequenceNumber).WithoutHistory().ToListAsync(cancellationToken);
         var events = new List<AppendedEvent>();
         foreach (var entry in entries) events.Add(await ToAppendedEvent(entry, scope));
-        return new MaterializedEventCursor(events);
+        return new MaterializedEventCursor(events)
+        {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = nameof(ReadBackAppend),
+            StorageKind = EventReadBatchMetrics.Sql
+        };
     }
 
     /// <inheritdoc/>
@@ -760,7 +765,7 @@ public partial class EventSequenceStorage(
         query = query.OrderBy(e => e.SequenceNumber);
         query = query.Take(limit);
 
-        return CreateCursor(query, scope, false, cancellationToken);
+        return CreateCursor(query, scope, false, nameof(GetEventsWithLimit), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -804,7 +809,12 @@ public partial class EventSequenceStorage(
             events.Add(await EventEntryConverter.ToAppendedEvent(entry, eventStore, @namespace, identityStorage, NamedTagEntries.At(namedTags, entry.SequenceNumber), schemas.GetFor, converter));
         }
 
-        return new MaterializedEventCursor(events);
+        return new MaterializedEventCursor(events)
+        {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = nameof(GetPage),
+            StorageKind = EventReadBatchMetrics.Sql
+        };
     }
 
     /// <inheritdoc/>
@@ -854,7 +864,11 @@ public partial class EventSequenceStorage(
             query.Take(limit),
             scope,
             (entry, namedTags) => EventEntryConverter.ToAppendedEvent(entry, eventStore, @namespace, identityStorage, namedTags, schemas.GetFor, converter),
-            cancellationToken);
+            cancellationToken)
+        {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = nameof(GetWindow)
+        };
     }
 
     /// <inheritdoc/>
@@ -862,19 +876,7 @@ public partial class EventSequenceStorage(
     {
         await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
 
-        // Date truncation differs per provider (and SQLite has no native equivalent at all), so read
-        // the matching timestamps and bucket them with the shared helper every backend uses.
-        var occurrences = await ApplyCriteria(scope.DbContext, eventSequenceId.Value, criteria)
-            .Select(e => e.Occurred)
-            .ToListAsync();
-
-        return
-        [
-            .. occurrences
-                .GroupBy(occurred => HistogramResolutions.Truncate(occurred, resolution))
-                .OrderBy(_ => _.Key)
-                .Select(_ => new HistogramBucket(_.Key, _.LongCount()))
-        ];
+        return await OccurredHistogram.Count(scope.DbContext, ApplyCriteria(scope.DbContext, eventSequenceId.Value, criteria), resolution);
     }
 
     /// <summary>
@@ -910,7 +912,7 @@ public partial class EventSequenceStorage(
         {
             // Stored the same way the writer serializes it, so the comparison stays a plain string match.
             var correlationId = criteria.CorrelationId!.ToString();
-            query = query.Where(e => e.CorrelationId == correlationId);
+            query = query.WhereCorrelation(context, correlationId);
         }
 
         if (criteria.HasEventTypes)
@@ -1047,7 +1049,7 @@ public partial class EventSequenceStorage(
 
         query = ApplyTagsFilter(query, tags);
 
-        return CreateCursor(query, scope, includeHistory, cancellationToken, sequenceNumber);
+        return CreateCursor(query, scope, includeHistory, includeHistory ? nameof(GetFromSequenceNumberWithHistory) : nameof(GetFromSequenceNumber), cancellationToken, sequenceNumber);
     }
 
     async Task<IEventCursor> ReadRange(EventSequenceNumber start, EventSequenceNumber end, EventSourceId? eventSourceId, IEnumerable<EventType>? eventTypes, IEnumerable<Tag>? tags, EventSourceType? eventSourceType, EventStreamType? eventStreamType, bool includeHistory, CancellationToken cancellationToken)
@@ -1090,14 +1092,16 @@ public partial class EventSequenceStorage(
 
         query = ApplyTagsFilter(query, tags);
 
-        return CreateCursor(query, scope, includeHistory, cancellationToken, start);
+        return CreateCursor(query, scope, includeHistory, includeHistory ? nameof(GetRangeWithHistory) : nameof(GetRange), cancellationToken, start);
     }
 
-    EventCursor CreateCursor(IQueryable<EventEntry> query, DbContextScope<EventSequenceDbContext> scope, bool includeHistory, CancellationToken cancellationToken, EventSequenceNumber? start = null)
+    EventCursor CreateCursor(IQueryable<EventEntry> query, DbContextScope<EventSequenceDbContext> scope, bool includeHistory, string operation, CancellationToken cancellationToken, EventSequenceNumber? start = null)
     {
         var schemas = new EventSchemaResolver(eventTypesStorage);
         return new(query, scope, eventStore, @namespace, identityStorage, start, 100, cancellationToken)
         {
+            ReadBatchMetrics = EventReadBatchMetrics.Kernel,
+            ReadOperation = operation,
             IncludeHistory = includeHistory,
             ConvertEntry = (entry, tags) => EventEntryConverter.ToAppendedEvent(entry, eventStore, @namespace, identityStorage, tags, schemas.GetFor, converter)
         };
