@@ -124,8 +124,11 @@ public class when_dropping_redundant_prefix_indexes : given.a_named_tag_migrator
                 await command.ExecuteNonQueryAsync();
             }
 
-            var builder = new DbContextOptionsBuilder<EventSequenceDbContext>().UseSqlite($"Data Source={file};Mode=ReadOnly;Pooling=False");
-            await using var context = new EventSequenceDbContext(builder.Options, "event-sequence", Substitute.For<IEventSequenceMigrator>());
+            var options = new DbContextOptionsBuilder<EventSequenceDbContext>()
+                .UseSqlite($"Data Source={file};Mode=ReadOnly;Pooling=False")
+                .WithoutServiceProviderCaching()
+                .Options;
+            await using var context = new EventSequenceDbContext(options, "event-sequence", Substitute.For<IEventSequenceMigrator>());
 
             (await Drop(context)).Single().ShouldEqual(Legacy);
             await EventSequenceMigrator.QueueCorrelationIndex(context, NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
