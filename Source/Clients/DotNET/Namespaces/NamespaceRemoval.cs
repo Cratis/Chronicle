@@ -10,24 +10,34 @@ using ProtoBuf.Grpc;
 
 namespace Cratis.Chronicle.Namespaces;
 
-/// <summary>Removes a namespace, optionally pinned to the incarnation the caller means to remove.</summary>
+/// <summary>Removes a namespace pinned to the incarnation the caller means to remove.</summary>
 /// <param name="eventStore">The event store.</param>
-/// <param name="connection">The kernel connection, consulted for the advertised capabilities.</param>
 /// <param name="servicesAccessor">The kernel services.</param>
-internal class NamespaceRemoval(EventStoreName eventStore, IChronicleConnection connection, IChronicleServicesAccessor servicesAccessor)
+internal class NamespaceRemoval(EventStoreName eventStore, IChronicleServicesAccessor servicesAccessor)
 {
-    /// <summary>Removes the namespace.</summary>
+    /// <summary>Removes the namespace only when the incarnation is the current one.</summary>
     /// <param name="namespace">The namespace to remove.</param>
-    /// <param name="expectedIncarnation">The incarnation to remove, or null to remove whatever is current.</param>
+    /// <param name="incarnation">The incarnation to remove.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Awaitable task.</returns>
-    /// <exception cref="NamespaceBindingsNotSupported">An incarnation was given and the kernel cannot check it.</exception>
-    internal async Task Remove(EventStoreNamespaceName @namespace, NamespaceIncarnationId? expectedIncarnation, CancellationToken cancellationToken)
+    /// <exception cref="ArgumentException">The incarnation is empty.</exception>
+    /// <exception cref="NamespaceBindingsNotSupported">The kernel does not implement removal of a pinned incarnation.</exception>
+    internal async Task Remove(EventStoreNamespaceName @namespace, NamespaceIncarnationId incarnation, CancellationToken cancellationToken)
     {
-        if (expectedIncarnation is not null) NamespaceRemovalSupport.Require(connection);
-        var services = await servicesAccessor.GetServices(cancellationToken);
-        await services.Namespaces.RemoveNamespace(
-            new RemoveNamespaceRequest { EventStore = eventStore, Namespace = @namespace.Value, ExpectedIncarnation = expectedIncarnation?.Value },
-            new CallContext(new CallOptions(cancellationToken: cancellationToken))).EnsureSuccess();
+        if (incarnation.Value == Guid.Empty) throw new ArgumentException("The incarnation must not be empty.", nameof(incarnation));
+
+        // The route itself is the guard: a kernel that cannot check the incarnation answers Unimplemented for it, so a
+        // reconnect to an older kernel can never turn this into an unpinned removal.
+        try
+        {
+            var services = await servicesAccessor.GetServices(cancellationToken);
+            await services.Namespaces.RemoveNamespaceIncarnation(
+                new RemoveNamespaceIncarnationRequest { EventStore = eventStore, Namespace = @namespace.Value, Incarnation = incarnation.Value },
+                new CallContext(new CallOptions(cancellationToken: cancellationToken))).EnsureSuccess();
+        }
+        catch (RpcException exception) when (exception.StatusCode == StatusCode.Unimplemented)
+        {
+            throw new NamespaceBindingsNotSupported();
+        }
     }
 }

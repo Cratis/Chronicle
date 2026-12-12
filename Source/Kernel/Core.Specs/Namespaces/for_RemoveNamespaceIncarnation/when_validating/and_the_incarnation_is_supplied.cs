@@ -7,11 +7,11 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Cratis.Chronicle.Namespaces.for_RemoveNamespace.when_validating;
+namespace Cratis.Chronicle.Namespaces.for_RemoveNamespaceIncarnation.when_validating;
 
-public class and_the_expected_incarnation_is_supplied : Specification
+public class and_the_incarnation_is_supplied : Specification
 {
-    readonly CommandScenario<RemoveNamespace> _scenario = ChronicleCommandScenario.For<RemoveNamespace>();
+    readonly CommandScenario<RemoveNamespaceIncarnation> _scenario = ChronicleCommandScenario.For<RemoveNamespaceIncarnation>();
     CommandResult _result;
 
     void Establish()
@@ -21,7 +21,7 @@ public class and_the_expected_incarnation_is_supplied : Specification
         _scenario.Services.AddSingleton(storage);
     }
 
-    async Task Because() => _result = await _scenario.Validate(new RemoveNamespace("some-event-store", "some-namespace", NamespaceIncarnationId.New()));
+    async Task Because() => _result = await _scenario.Validate(new RemoveNamespaceIncarnation("some-event-store", "some-namespace", NamespaceIncarnationId.New()));
 
     [Fact] void should_be_valid() => _result.ShouldBeValid();
 }

@@ -19,7 +19,8 @@ public static class NamespaceExceptionCodes
     /// <returns>The literal codes, or an empty list for an unrelated, ambiguous, or unknown-outcome failure.</returns>
     public static IReadOnlyList<string> CodesFor(Exception exception) => exception switch
     {
-        NamespaceLifecycleNotFound => [NamespaceErrorCodes.IncarnationUnavailable, NamespaceErrorCodes.LifecycleNotFound],
+        NamespaceIncarnationUnavailable { IsLifecycleNotFound: true } when exception.GetType() == typeof(NamespaceIncarnationUnavailable) =>
+            [NamespaceErrorCodes.IncarnationUnavailable, NamespaceErrorCodes.LifecycleNotFound],
         NamespaceCommitNotSupported => [NamespaceErrorCodes.IncarnationUnavailable, NamespaceErrorCodes.IncarnationFencingUnavailable],
         NamespaceIncarnationUnavailable when exception.GetType() == typeof(NamespaceIncarnationUnavailable) =>
             [NamespaceErrorCodes.IncarnationUnavailable, NamespaceErrorCodes.IncarnationFencingUnavailable],

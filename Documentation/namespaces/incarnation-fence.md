@@ -51,7 +51,7 @@ Recognized typed namespace failures are normalized to the following literal code
 | `NamespaceIncarnationMismatch` | The installed marker belongs to another lifetime. | Discard the old decision. Only explicit application intent may start a fresh operation against a newly captured binding. |
 | `NamespaceIncarnationClosed` | The expected lifetime's marker is closed. | Do not replay the old decision or switch its identity. Inspect the lifecycle before deciding what new work is valid. |
 | `NamespaceIncarnationUnavailable` | No admissible identity/provider capability is available, coordination is disabled, or the namespace has no lifecycle. Always the first entry, followed by one of the two detail codes below. | Read the detail code. Never fall back to an unfenced append. |
-| `NamespaceLifecycleNotFound` | Detail of `NamespaceIncarnationUnavailable`: the namespace is absent or never had a lifecycle. | Ensure the namespace through an intentional operation, or treat it as already gone. A pinned removal of an absent namespace fails with this code. |
+| `NamespaceLifecycleNotFound` | Detail of `NamespaceIncarnationUnavailable`: the namespace is absent or never had a lifecycle. | Ensure the namespace through an intentional operation, or treat it as already gone. A pinned removal of an absent namespace fails with this code. A kernel that sends only the generic code, with no detail code, is older: treat it as unfenced and fail closed. |
 | `NamespaceIncarnationFencingUnavailable` | Detail of `NamespaceIncarnationUnavailable`: coordination is disabled or the provider keeps no lifecycles or transactions. | Check feature rollout and provider support. The kernel cannot fence anything yet. |
 | `NamespaceIncarnationRequiresReactivation` | The server activation was loaded for a different lifetime. | Server-side reactivation/reconciliation is needed. Keep the supplied binding unchanged; repeatedly acquiring a client writer is not a substitute. |
 | `NamespaceWriteConflict` | A conditional lifecycle write or operator operation/revision precondition lost. | Re-read status and re-evaluate the action. Do not blindly substitute a newer revision or operation id. |
@@ -69,7 +69,9 @@ Treat `NamespaceIncarnationUnavailable` without a detail code as unfenced and fa
 
 ## Remove a pinned incarnation
 
-Removal can also be pinned to the incarnation you captured, so a removal decided for one lifetime cannot delete its replacement. The kernel advertises the `namespace-removal-incarnations` capability when it checks the optional expected incarnation on `RemoveNamespace`. **Check the capability before setting the field.** An older kernel ignores the unknown field and removes whatever incarnation is current, without any check. The .NET client does this check and throws `NamespaceBindingsNotSupported` when the capability is absent or unknown. Other SDKs must do the same themselves.
+Removal can also be pinned to the incarnation you captured, so a removal decided for one lifetime cannot delete its replacement. Pinned removal is its own operation: the `RemoveNamespaceIncarnation` rpc on the Namespaces service, whose request carries the event store, the namespace, and a **required** incarnation. `RemoveNamespace` is unchanged and takes no incarnation.
+
+A kernel that predates pinned removal answers the new rpc with gRPC `UNIMPLEMENTED`. Treat that as "pinned removal is not supported" and fail closed: never fall back to `RemoveNamespace`, which would remove whatever incarnation is current. The .NET client maps `UNIMPLEMENTED` to `NamespaceBindingsNotSupported`. The `namespace-removal-incarnations` capability is advertised for discovery only; correctness does not depend on checking it first.
 
 The kernel compares the expected incarnation in the namespace owner's turn, before it closes admission or resumes a closing removal:
 
@@ -82,7 +84,7 @@ The kernel compares the expected incarnation in the namespace owner's turn, befo
 | A listed namespace that predates lifecycles | `NamespaceIncarnationMismatch`; no caller can hold an incarnation for it. |
 | Storage keeps no lifecycles | `NamespaceIncarnationUnavailable` with `NamespaceIncarnationFencingUnavailable`; the removal is not attempted unpinned. |
 
-An empty expected incarnation (all zero) fails validation. Omitting the field keeps the previous behavior of removing whatever is current.
+An empty incarnation (all zero) fails validation.
 
 ## Retries and deadlines
 

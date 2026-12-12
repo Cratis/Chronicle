@@ -54,8 +54,8 @@ public static class KernelCapabilities
     public const string MultiplexedObservation = "multiplexed-observation";
 
     /// <summary>
-    /// The kernel checks the optional expected incarnation of a namespace removal before it starts or resumes the removal.
-    /// A kernel without this capability ignores the field and removes whatever incarnation is current.
+    /// The kernel serves the RemoveNamespaceIncarnation operation, which removes a namespace only when its current incarnation
+    /// is the expected one. This is for discovery; a kernel without it answers that operation as unimplemented and removes nothing.
     /// </summary>
     public const string NamespaceRemovalIncarnations = "namespace-removal-incarnations";
 }

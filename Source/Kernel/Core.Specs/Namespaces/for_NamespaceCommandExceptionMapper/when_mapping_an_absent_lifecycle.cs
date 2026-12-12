@@ -16,7 +16,7 @@ public class when_mapping_an_absent_lifecycle : Specification
         _context = new(CorrelationId.New(), command.GetType(), command, [], new CommandContextValues());
     }
 
-    void Because() => new NamespaceCommandExceptionMapper().TryMap(_context, new NamespaceLifecycleNotFound("store", "tenant"), out _result!);
+    void Because() => new NamespaceCommandExceptionMapper().TryMap(_context, NamespaceIncarnationUnavailable.ForAbsentLifecycle("store", "tenant"), out _result!);
 
     [Fact] void should_keep_the_unavailable_code_and_add_the_specific_one() => _result.ExceptionMessages.ShouldEqual(["NamespaceIncarnationUnavailable", "NamespaceLifecycleNotFound"]);
 }

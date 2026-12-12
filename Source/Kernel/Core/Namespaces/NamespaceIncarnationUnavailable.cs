@@ -5,9 +5,16 @@ using Cratis.Chronicle.Concepts;
 
 namespace Cratis.Chronicle.Namespaces;
 
-/// <summary>Namespace incarnation coordination is disabled or unsupported by the provider.</summary>
+/// <summary>Namespace incarnation coordination is disabled or unsupported by the provider, or the namespace has no lifecycle.</summary>
+/// <remarks>
+/// This is the only exception type that crosses silos for this failure, because a silo that predates a new type cannot load it.
+/// The absent-lifecycle detail travels as a marker in the message, which every silo preserves.
+/// </remarks>
 public class NamespaceIncarnationUnavailable : Exception
 {
+    /// <summary>The marker in the message that tells an absent lifecycle from unavailable fencing.</summary>
+    internal const string LifecycleNotFoundMarker = "[NamespaceLifecycleNotFound]";
+
     /// <summary>
     /// Initializes a new instance of the <see cref="NamespaceIncarnationUnavailable"/> class.
     /// </summary>
@@ -17,12 +24,22 @@ public class NamespaceIncarnationUnavailable : Exception
     {
     }
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="NamespaceIncarnationUnavailable"/> class for a more specific cause.
-    /// </summary>
-    /// <param name="message">The message.</param>
-    protected NamespaceIncarnationUnavailable(string message)
+    NamespaceIncarnationUnavailable(string message)
         : base(message)
     {
     }
+
+    /// <summary>
+    /// Gets whether the failure is an absent lifecycle, as opposed to fencing being unavailable.
+    /// </summary>
+    public bool IsLifecycleNotFound => Message.Contains(LifecycleNotFoundMarker, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Creates the failure for a namespace that is absent or never had a lifecycle.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="namespace">The namespace.</param>
+    /// <returns>The exception to throw.</returns>
+    public static NamespaceIncarnationUnavailable ForAbsentLifecycle(EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
+        new($"{LifecycleNotFoundMarker} Namespace '{@namespace}' in event store '{eventStore}' has no lifecycle.");
 }

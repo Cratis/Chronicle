@@ -67,9 +67,9 @@ A failed commit or rollback does not authorize rebinding the old work. If the ap
 
 ## Remove a pinned incarnation
 
-`IEventStore.RemoveNamespace(namespace, expectedIncarnation, cancellationToken)` removes the namespace only when its current incarnation is the one you captured in a binding. The client first requires the kernel's `namespace-removal-incarnations` capability and throws `NamespaceBindingsNotSupported`, without calling the kernel, when the capability is absent or unknown; an older kernel would otherwise ignore the incarnation and remove whatever is current. The overload without an incarnation is unchanged and needs no capability.
+`IEventStore.RemoveNamespaceIncarnation(namespace, incarnation, cancellationToken)` removes the namespace only when its current incarnation is the one you captured in a binding. It calls the dedicated `RemoveNamespaceIncarnation` rpc, so an older kernel cannot silently ignore the incarnation: it answers `UNIMPLEMENTED`, which the client throws as `NamespaceBindingsNotSupported`. `IEventStore.RemoveNamespace(namespace)` is unchanged and removes whatever incarnation is current. An empty incarnation is rejected before any call.
 
-A different current incarnation fails with `NamespaceIncarnationMismatch`; an already-removed one succeeds. On a failed result, check `ExceptionMessages` against `NamespaceErrorCodes` (`IncarnationUnavailable`, then `LifecycleNotFound` or `IncarnationFencingUnavailable`). See [Remove a pinned incarnation](../../namespaces/incarnation-fence.md#remove-a-pinned-incarnation).
+A different current incarnation fails with `NamespaceIncarnationMismatch`; an already-removed one succeeds. On a failed result, check `ExceptionMessages` against `NamespaceErrorCodes` (`IncarnationUnavailable`, then `LifecycleNotFound` or `IncarnationFencingUnavailable`). Only the generic code, with no detail code, comes from an older kernel: treat it as unfenced and fail closed. See [Remove a pinned incarnation](../../namespaces/incarnation-fence.md#remove-a-pinned-incarnation).
 
 ## Handle refusals
 

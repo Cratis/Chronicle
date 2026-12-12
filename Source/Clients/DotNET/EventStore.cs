@@ -651,8 +651,8 @@ public partial class EventStore : IEventStore
     }
 
     /// <inheritdoc/>
-    public Task RemoveNamespace(EventStoreNamespaceName @namespace, NamespaceIncarnationId expectedIncarnation, CancellationToken cancellationToken = default) =>
-        new NamespaceRemoval(_eventStoreName, Connection, _servicesAccessor).Remove(@namespace, expectedIncarnation, cancellationToken);
+    public Task RemoveNamespaceIncarnation(EventStoreNamespaceName @namespace, NamespaceIncarnationId incarnation, CancellationToken cancellationToken = default) =>
+        new NamespaceRemoval(_eventStoreName, _servicesAccessor).Remove(@namespace, incarnation, cancellationToken);
 
     /// <inheritdoc/>
     public async Task RemoveNamespace(EventStoreNamespaceName @namespace, CancellationToken cancellationToken = default) =>

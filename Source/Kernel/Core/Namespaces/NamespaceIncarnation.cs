@@ -99,14 +99,14 @@ public sealed class NamespaceIncarnation(
 
     /// <inheritdoc/>
     /// <exception cref="NamespaceCannotBeRemoved">The default namespace cannot be removed.</exception>
-    /// <exception cref="NamespaceLifecycleNotFound">No initialized lifecycle exists for this owner.</exception>
+    /// <exception cref="NamespaceIncarnationUnavailable">No initialized lifecycle exists for this owner.</exception>
     /// <exception cref="NamespaceClosing">Removal is pending, not acknowledged deletion.</exception>
     /// <exception cref="NamespaceRecoveryRequired">Removal requires explicit reconciliation.</exception>
     public Task Remove() => Remove(null);
 
     /// <inheritdoc/>
     /// <exception cref="NamespaceCannotBeRemoved">The default namespace cannot be removed.</exception>
-    /// <exception cref="NamespaceLifecycleNotFound">No initialized lifecycle exists for this owner.</exception>
+    /// <exception cref="NamespaceIncarnationUnavailable">No initialized lifecycle exists for this owner.</exception>
     /// <exception cref="NamespaceCommitRejected">The expected incarnation is not the current one.</exception>
     /// <exception cref="NamespaceClosing">Removal is pending, not acknowledged deletion.</exception>
     /// <exception cref="NamespaceRecoveryRequired">Removal requires explicit reconciliation.</exception>
@@ -120,7 +120,7 @@ public sealed class NamespaceIncarnation(
 
             // A legacy namespace has no incarnation yet, so no caller can have pinned one that matches it.
             if (listed is not null && expectedIncarnation is not null) throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.IncarnationMismatch);
-            if (listed is null) throw new NamespaceLifecycleNotFound(_eventStore, _name);
+            if (listed is null) throw NamespaceIncarnationUnavailable.ForAbsentLifecycle(_eventStore, _name);
             current = await Coordinator(listed.Name).OpenListedFirst(listed: true);
         }
         var result = await Coordinator(current.Namespace).Remove(expectedIncarnation);
@@ -135,7 +135,7 @@ public sealed class NamespaceIncarnation(
     public async Task Resume(Guid operation, long revision)
     {
         GuardDefaultNamespace();
-        var current = await _capability.NamespaceLifecycles.Get(_name) ?? throw new NamespaceLifecycleNotFound(_eventStore, _name);
+        var current = await _capability.NamespaceLifecycles.Get(_name) ?? throw NamespaceIncarnationUnavailable.ForAbsentLifecycle(_eventStore, _name);
         await Coordinator(current.Namespace).Resume(operation, revision);
         await Wake();
         if ((await _capability.NamespaceLifecycles.Get(_name))?.Status == NamespaceLifecycleStatus.RecoveryRequired) throw new NamespaceRecoveryRequired(_name);
@@ -146,7 +146,7 @@ public sealed class NamespaceIncarnation(
     public async Task Reconcile(Guid operation, long revision)
     {
         GuardDefaultNamespace();
-        var current = await _capability.NamespaceLifecycles.Get(_name) ?? throw new NamespaceLifecycleNotFound(_eventStore, _name);
+        var current = await _capability.NamespaceLifecycles.Get(_name) ?? throw NamespaceIncarnationUnavailable.ForAbsentLifecycle(_eventStore, _name);
         var result = await Coordinator(current.Namespace).Reconcile(operation, revision);
         logger.NamespaceRemovalReconciled(current.Namespace, current.Stage, result.Stage);
         await ClearTerminalWake(result);
@@ -157,7 +157,7 @@ public sealed class NamespaceIncarnation(
     public async Task Abort(Guid operation, long revision)
     {
         GuardDefaultNamespace();
-        var current = await _capability.NamespaceLifecycles.Get(_name) ?? throw new NamespaceLifecycleNotFound(_eventStore, _name);
+        var current = await _capability.NamespaceLifecycles.Get(_name) ?? throw NamespaceIncarnationUnavailable.ForAbsentLifecycle(_eventStore, _name);
         await Coordinator(current.Namespace).Abort(operation, revision);
         await Ensure(current.Namespace);
     }

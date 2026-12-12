@@ -13,6 +13,6 @@ public class when_removing_an_unlisted_namespace_with_an_expected_incarnation : 
 
     async Task Because() => _error = await Catch.Exception(() => _owner.Remove(NamespaceIncarnationId.New()));
 
-    [Fact] void should_report_the_missing_lifecycle() => _error.ShouldBeOfExactType<NamespaceLifecycleNotFound>();
+    [Fact] void should_report_the_missing_lifecycle() => (_error.GetType() == typeof(NamespaceIncarnationUnavailable) && ((NamespaceIncarnationUnavailable)_error).IsLifecycleNotFound).ShouldBeTrue();
     [Fact] void should_not_write() => _writes.ShouldBeEmpty();
 }
