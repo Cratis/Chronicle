@@ -154,7 +154,8 @@ public class ObserverState
     public ISet<string> CatchingUpPartitions { get; set; } = new HashSet<string>();
 
     /// <summary>
-    /// Gets or sets the collection of <see cref="FailedPartition"/> associated with the observer.
+    /// Gets or sets the legacy collection of <see cref="FailedPartition"/> copies. Always written empty and never read:
+    /// the FailedPartitions table is authoritative. Kept so older kernels in a rolling upgrade can still read the row.
     /// </summary>
     [Json]
     public IEnumerable<FailedPartition> FailedPartitions { get; set; } = [];
