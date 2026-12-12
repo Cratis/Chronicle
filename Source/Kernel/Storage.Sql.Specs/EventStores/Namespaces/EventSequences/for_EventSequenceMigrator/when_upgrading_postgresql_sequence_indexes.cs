@@ -16,7 +16,7 @@ public class when_upgrading_postgresql_sequence_indexes(PostgreSqlFixture fixtur
     {
         (await LegacyIndex()).ShouldBeEmpty();
         var indexes = await Inventory();
-        indexes.Length.ShouldEqual(8); // Primary key and seven retained access paths.
+        indexes.Length.ShouldEqual(7); // Primary key and six retained access paths.
         indexes.Any(index => index.Contains("UNIQUE INDEX", StringComparison.Ordinal) && index.Contains("(\"SequenceNumber\")", StringComparison.Ordinal)).ShouldBeTrue();
         await using var context = Context();
         context.Model.FindEntityType(typeof(EventEntry))!.FindProperty(nameof(EventEntry.SequenceNumber))!.GetColumnType().ShouldEqual("bigint");

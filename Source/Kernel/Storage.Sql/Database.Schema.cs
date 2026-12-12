@@ -146,6 +146,7 @@ public partial class Database
     {
         var target = await Target(identity, ConnectionPurpose.Schema);
         var pending = new List<string>();
+        var tags = true;
         foreach (var name in names)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -155,6 +156,18 @@ public partial class Database
             {
                 pending.Add(EventSequenceMigrator.CorrelationIndexName(name));
             }
+
+            // The named-tags table is shared by every sequence; it needs one attempt per run.
+            foreach (var index in await EventSequenceMigrator.DropRedundantPrefixIndexes(context, eventSource: true, tags, offline: true, CorrelationIndexLogger, cancellationToken))
+            {
+                var entry = $"{index} (obsolete)";
+                if (!pending.Contains(entry))
+                {
+                    pending.Add(entry);
+                }
+            }
+
+            tags = false;
         }
         return pending;
     }

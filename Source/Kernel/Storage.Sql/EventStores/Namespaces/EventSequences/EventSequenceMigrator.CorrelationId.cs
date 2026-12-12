@@ -33,7 +33,7 @@ public partial class EventSequenceMigrator
     }
 
     /// <summary>
-    /// Queues the optional index on a connection independent of the caller's scoped context.
+    /// Queues the optional index, and the drop of legacy prefix indexes, on a connection independent of the caller's scoped context.
     /// </summary>
     /// <param name="context">The already migrated sequence context.</param>
     /// <param name="logger">The optional-index logger.</param>
@@ -45,13 +45,16 @@ public partial class EventSequenceMigrator
         var attempt = Task.CompletedTask;
         try
         {
-            if (SupportsCorrelationIndex(context) && ClaimCorrelationIndex(context))
+            var correlation = SupportsCorrelationIndex(context) && ClaimIndex(context, CorrelationIndexName(tableName));
+            var eventSource = context.Database.IsNpgsql() && ClaimIndex(context, RedundantEventSourceIndexName(tableName));
+            var tags = context.Database.IsNpgsql() && ClaimIndex(context, RedundantTagsIndexName);
+            if (correlation || eventSource || tags)
             {
                 var create = context.IndependentContextFactory();
 
                 // Do not carry a grain's execution context or ambient transaction into the worker.
                 using var flow = ExecutionContext.SuppressFlow();
-                attempt = Task.Run(() => BuildCorrelationIndexInBackground(create, tableName, logger, stopping), CancellationToken.None);
+                attempt = Task.Run(() => BuildIndexesInBackground(create, tableName, correlation, eventSource, tags, logger, stopping), CancellationToken.None);
             }
         }
         catch (Exception exception)
@@ -119,11 +122,11 @@ public partial class EventSequenceMigrator
         }
     }
 
-    static bool ClaimCorrelationIndex(EventSequenceDbContext context)
+    static bool ClaimIndex(EventSequenceDbContext context, string indexName)
     {
         var connection = context.Database.GetDbConnection();
         var searchPath = context.Database.IsNpgsql() ? new NpgsqlConnectionStringBuilder(context.Database.GetConnectionString()).SearchPath : SqlServerSchemaScope(context);
-        return _scheduledCorrelationIndexes.TryAdd((connection.DataSource, connection.Database, searchPath, CorrelationIndexName(context.TableName)), 0);
+        return _scheduledCorrelationIndexes.TryAdd((connection.DataSource, connection.Database, searchPath, indexName), 0);
     }
 
     /// <summary>
@@ -267,13 +270,19 @@ public partial class EventSequenceMigrator
     }
 #pragma warning restore CA2100
 
-    static async Task BuildCorrelationIndexInBackground(Func<EventSequenceDbContext> create, string tableName, ILogger<EventSequenceMigrator> logger, CancellationToken stopping)
+    static async Task BuildIndexesInBackground(Func<EventSequenceDbContext> create, string tableName, bool correlation, bool eventSource, bool tags, ILogger<EventSequenceMigrator> logger, CancellationToken stopping)
     {
         try
         {
             stopping.ThrowIfCancellationRequested();
             await using var worker = create();
-            await EnsureCorrelationIndex(worker, offline: false, logger, stopping);
+            if (correlation)
+            {
+                await EnsureCorrelationIndex(worker, offline: false, logger, stopping);
+            }
+
+            // After the build: both PostgreSQL statements are CONCURRENTLY on one table and must not overlap.
+            await DropRedundantPrefixIndexes(worker, eventSource, tags, offline: false, logger, stopping);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {

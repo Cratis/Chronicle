@@ -34,6 +34,18 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     const string CorrelationIndexName = "correlationId";
 
     /// <summary>
+    /// Legacy event indexes that repeat the leading keys of a longer index. Still created, in the background, so a rollback
+    /// to a release that expects them keeps working; no read depends on them being present at first use.
+    /// </summary>
+    static readonly HashSet<string> _legacyEventIndexNames = new(StringComparer.Ordinal)
+    {
+        "eventSourceId_eventTypeId",
+        "eventStreamType_eventStreamId",
+        "eventSourceId_eventStreamType_eventStreamId",
+        "eventSourceId_eventTypeId_eventStreamType_eventStreamId"
+    };
+
+    /// <summary>
     /// Known namespace operational state. Unknown names remain candidates so custom sequences
     /// and auxiliary collections populated by events cannot hide event history.
     /// </summary>
@@ -191,7 +203,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
             var logger = IndexLogger;
             var stopping = ApplicationStopping;
             using var flow = ExecutionContext.SuppressFlow();
-            _correlationIndexBuilds[eventSequenceId] = Task.Run(() => EnsureCorrelationIndex(collection, missing, logger, stopping), CancellationToken.None);
+            _correlationIndexBuilds[eventSequenceId] = Task.Run(() => EnsureOptionalEventIndexes(collection, missing, logger, stopping), CancellationToken.None);
         }
     }
 
@@ -285,7 +297,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         var existing = await collection.GetIndexNamesAsync(cancellationToken).ConfigureAwait(false);
         var missing = models.Where(model => !existing.Contains(model.Options.Name)).ToArray();
         await EnsureRequiredEventIndexes(collection, missing, cancellationToken).ConfigureAwait(false);
-        await EnsureCorrelationIndex(collection, missing, logger, cancellationToken).ConfigureAwait(false);
+        await EnsureOptionalEventIndexes(collection, missing, logger, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
     }
 
@@ -375,7 +387,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     }
 
     /// <summary>
-    /// Gets the background correlation index build started by the first use of an event sequence.
+    /// Gets the background build of the optional indexes, the correlation index among them, started by the first use of an event sequence.
     /// </summary>
     /// <param name="eventSequenceId">The event sequence.</param>
     /// <returns>The build, or a completed task when none was started.</returns>
@@ -384,25 +396,41 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
 
     static Task EnsureRequiredEventIndexes(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> missing, CancellationToken cancellationToken = default)
     {
-        var required = missing.Where(model => model.Options.Name != CorrelationIndexName).ToArray();
+        var required = missing.Where(model => !IsOptionalEventIndex(model)).ToArray();
         return required.Length == 0 ? Task.CompletedTask : collection.Indexes.CreateManyAsync(required, cancellationToken);
     }
 
-    static async Task EnsureCorrelationIndex(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> missing, ILogger logger, CancellationToken cancellationToken)
+    static bool IsOptionalEventIndex(CreateIndexModel<Event> model) =>
+        model.Options.Name == CorrelationIndexName || _legacyEventIndexNames.Contains(model.Options.Name);
+
+    static async Task EnsureOptionalEventIndexes(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> missing, ILogger logger, CancellationToken cancellationToken)
     {
-        try
+        foreach (var model in missing.Where(IsOptionalEventIndex))
         {
-            if (!cancellationToken.IsCancellationRequested && missing.SingleOrDefault(model => model.Options.Name == CorrelationIndexName) is { } correlation)
+            try
             {
-                await collection.Indexes.CreateOneAsync(correlation, cancellationToken: cancellationToken).ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                await collection.Indexes.CreateOneAsync(model, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (Exception exception)
-        {
-            logger.CorrelationIndexUnavailable(exception, collection.CollectionNamespace.CollectionName);
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                if (model.Options.Name == CorrelationIndexName)
+                {
+                    logger.CorrelationIndexUnavailable(exception, collection.CollectionNamespace.CollectionName);
+                }
+                else
+                {
+                    logger.LegacyEventIndexUnavailable(exception, collection.CollectionNamespace.CollectionName, model.Options.Name);
+                }
+            }
         }
     }
 
