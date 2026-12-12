@@ -84,10 +84,7 @@ internal sealed class EventStoreSubscriptions(
                 Creator = creator is { } holder ? new EventStoreSubscriptionCreator(holder.Issuer, holder.Subject, holder.IsClient) : null
             };
 
-            // Every registration is appended, even one the stored definition already equals or covers: the stored definition may
-            // be about to be removed by an Unsubscribe the reactor has not folded yet, and a skipped append would leave nothing
-            // after that removal. The manager only widens, so a repeated registration changes nothing. Overlapping adds of one
-            // proven subscription take turns, so each reserves and commits on its own.
+            // Overlapping identical adds of one subscription take turns, so the later one judges committed state rather than a pending reservation.
             var gate = creator is null ? null : GateFor(request.TargetEventStore, subscription.Identifier);
             if (gate is not null)
             {
@@ -96,7 +93,20 @@ internal sealed class EventStoreSubscriptions(
 
             try
             {
-                await Register(request.TargetEventStore, definition, creator, eventSequence, subscriptionsManager);
+                var existingSubscriptions = await subscriptionsManager.GetSubscriptionDefinitions();
+                var existing = existingSubscriptions.FirstOrDefault(s => s.Identifier == definition.Identifier);
+
+                var needsRegistration = existing is null || !EventStoreSubscriptionDefinitionWidening.IsSameRegistration(existing, definition);
+                if (!needsRegistration && creator is not null)
+                {
+                    // A reservation is not proof: an identical re-add is only a no-op when the committed registration proves this caller.
+                    needsRegistration = await CommittedCreator(request.TargetEventStore, subscription.Identifier) != definition.Creator;
+                }
+
+                if (needsRegistration)
+                {
+                    await Register(request.TargetEventStore, definition, creator, eventSequence, subscriptionsManager);
+                }
             }
             finally
             {
@@ -219,6 +229,12 @@ internal sealed class EventStoreSubscriptions(
             await subscriptionsManager.ReleaseReservation(definition.Identifier, token);
             throw;
         }
+    }
+
+    Task<EventStoreSubscriptionCreator?> CommittedCreator(string targetEventStore, string subscription)
+    {
+        var sequence = storage.GetEventStore(targetEventStore).GetNamespace(EventStoreNamespaceName.Default).GetEventSequence(EventSequenceId.System);
+        return EventStoreSubscriptionProvenance.CommittedCreator(proof!, serializer!, sequence, targetEventStore, EventStoreNamespaceName.Default, subscription);
     }
 
     async Task AppendProven(string targetEventStore, string subscription, EventStoreSubscriptionAdded added)

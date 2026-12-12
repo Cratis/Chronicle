@@ -49,8 +49,8 @@ public class an_existing_subscription : given.an_event_store_subscriptions_servi
 
     async Task Because() => await _service.Add(_request);
 
-    [Fact] void should_append_subscription_added_event_because_the_stored_definition_may_be_awaiting_a_removal() =>
-        _eventSequence.Received(1).Append(
+    [Fact] void should_not_append_subscription_added_event() =>
+        _eventSequence.DidNotReceive().Append(
             Arg.Any<EventSourceId>(),
             Arg.Any<object>(),
             Arg.Any<CorrelationId>(),
