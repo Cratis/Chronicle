@@ -41,6 +41,11 @@ public static class ObserverStateConverters
             RunningState = definition.RunningState,
             ReplayingPartitions = definition.ReplayingPartitions.Select(partition => partition.Value.ToString()!).ToHashSet(),
             CatchingUpPartitions = definition.CatchingUpPartitions.Select(partition => partition.Value.ToString()!).ToHashSet(),
+            InFlightPartitions = definition.InFlightPartitions.Count == 0
+                ? null
+                : JsonSerializer.Serialize(
+                    definition.InFlightPartitions.Select(p => p.Value.ToString()!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+                    ObserverStateJson.Options),
             FailedPartitions = [], // The table is authoritative (#6441); the column stays, written empty, for older kernels.
             FailedPartitionCount = definition.FailedPartitionCount,
             IsReplaying = definition.IsReplaying,
@@ -72,6 +77,9 @@ public static class ObserverStateConverters
             OwnershipRevision = state.OwnershipRevision is null ? null : new Observation.OwnershipRevision(state.OwnershipRevision.Value),
             TypeSetControl = ObserverTypeSetControlJson.Deserialize(state.TypeSetControl),
             DeliveryFences = state.DeliveryFences is null ? null : JsonSerializer.Deserialize<Observation.DeliveryFenceState[]>(state.DeliveryFences, ObserverStateJson.Options),
+            InFlightPartitions = state.InFlightPartitions is null
+                ? new HashSet<Key>()
+                : JsonSerializer.Deserialize<string[]>(state.InFlightPartitions, ObserverStateJson.Options)!.Select(p => (Key)p).ToHashSet(),
             Initialization = state.Initialization is null ? null : JsonSerializer.Deserialize<Observation.ObserverInitialization>(state.Initialization, ObserverStateJson.Options),
             AlertLifecycleId = state.AlertLifecycleId,
             AlertRevision = state.AlertRevision,
