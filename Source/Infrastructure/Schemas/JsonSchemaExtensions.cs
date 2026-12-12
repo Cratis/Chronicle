@@ -128,6 +128,31 @@ public static class JsonSchemaExtensions
     }
 
     /// <summary>
+    /// Gets the schema of the items of a collection property, whether the collection is declared inline or is a
+    /// reference (directly, or as the non-null branch of a nullable anyOf/oneOf) to an array definition.
+    /// </summary>
+    /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> to get the item schema for.</param>
+    /// <returns>The item <see cref="JsonSchema"/>, or null if the property is not a collection of items.</returns>
+    public static JsonSchema? GetCollectionItemSchema(this JsonSchemaProperty schemaProperty)
+    {
+        if (schemaProperty.IsArray)
+        {
+            return schemaProperty.Item is null ? null : schemaProperty.Item.Reference ?? schemaProperty.Item;
+        }
+
+        var referenced = GetReferencedArray(schemaProperty, schemaProperty.ActualTypeSchema);
+        return referenced?.Item is null ? null : FollowItemAliases(referenced.Item);
+    }
+
+    /// <summary>
+    /// Gets whether a collection property is a reference to an array definition rather than declaring its items inline.
+    /// </summary>
+    /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> to check.</param>
+    /// <returns>True if the property is a collection reached through a reference.</returns>
+    public static bool IsReferencedCollection(this JsonSchemaProperty schemaProperty) =>
+        !schemaProperty.IsArray && schemaProperty.GetCollectionItemSchema() is not null;
+
+    /// <summary>
     /// Gets the <see cref="JsonSchemaProperty"/> within the schema hierarchy based on a <see cref="PropertyPath"/>.
     /// </summary>
     /// <param name="schema"><see cref="JsonSchema"/> to get from.</param>
@@ -311,14 +336,20 @@ public static class JsonSchemaExtensions
         // non-null branch of a nullable anyOf/oneOf, continues into the item schema of the array it points to,
         // just as a property declaring the array inline does. A schema that is an array or an object is only
         // entered through its item when the path indexes it.
-        var referenced = schemaProperty.HasReference ? actual : GetNullableReferenceBranch(schemaProperty);
-        if (referenced is { IsArray: true, Item: not null } &&
+        var referenced = GetReferencedArray(schemaProperty, actual);
+        if (referenced is { Item: not null } &&
             (segment is ArrayProperty || (referenced.Type & ~JsonObjectType.Null) == JsonObjectType.Array))
         {
             return FollowItemAliases(referenced.Item);
         }
 
         return actual;
+    }
+
+    static JsonSchema? GetReferencedArray(JsonSchemaProperty schemaProperty, JsonSchema actual)
+    {
+        var referenced = schemaProperty.HasReference ? actual : GetNullableReferenceBranch(schemaProperty);
+        return referenced is { IsArray: true } ? referenced : null;
     }
 
     static JsonSchema? GetNullableReferenceBranch(JsonSchema schema)

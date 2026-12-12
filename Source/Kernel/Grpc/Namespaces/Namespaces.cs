@@ -46,6 +46,12 @@ internal sealed class Namespaces(
             new global::Cratis.Chronicle.Namespaces.RemoveNamespace((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace));
 
     /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> RemoveNamespaceIncarnation(global::Cratis.Chronicle.Contracts.Namespaces.RemoveNamespaceIncarnationRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        CommandExecutor.Execute(
+            commandPipeline,
+            new global::Cratis.Chronicle.Namespaces.RemoveNamespaceIncarnation((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.NamespaceIncarnationId)request.Incarnation));
+
+    /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> ResumeNamespaceRemoval(global::Cratis.Chronicle.Contracts.Namespaces.ResumeNamespaceRemovalRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         CommandExecutor.Execute(
             commandPipeline,

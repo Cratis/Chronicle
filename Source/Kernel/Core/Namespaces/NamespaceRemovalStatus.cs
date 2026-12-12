@@ -47,7 +47,7 @@ public record NamespaceRemovalStatus(
     /// <exception cref="NamespaceIncarnationUnavailable">No lifecycle exists for this namespace.</exception>
     public static async Task<NamespaceRemovalStatus> GetNamespaceRemovalStatus(EventStoreName eventStore, EventStoreNamespaceName @namespace, INamespaceIncarnations incarnations)
     {
-        var current = await incarnations.GetStorage(eventStore).NamespaceLifecycles.Get(@namespace) ?? throw new NamespaceIncarnationUnavailable(eventStore);
+        var current = await incarnations.GetStorage(eventStore).NamespaceLifecycles.Get(@namespace) ?? throw NamespaceIncarnationUnavailable.ForAbsentLifecycle(eventStore, @namespace);
         return NamespaceRemovalStatusConverters.ToStatus(current);
     }
 }

@@ -109,12 +109,12 @@ public partial class ChangesetConverter
         }
 
         var root = readModel.GetSchemaForLatestGeneration();
-        var schema = ReferencedSchemaPaths.SchemaFor(root, childrenProperty, out var throughReference);
+        var schema = root.GetSchemaForPropertyPath(childrenProperty);
         try
         {
             return expandoObjectConverter.ToBsonDocument((state as ExpandoObject)!, schema);
         }
-        catch (Exception) when (throughReference)
+        catch (Exception) when (ReferencedChildPaths.GoesThroughReference(root, childrenProperty, includingLast: true))
         {
             // Before the items of a referenced collection were typed a child was stored untyped, so a member its schema
             // cannot represent (see #3844) was written as it came. Keep doing so rather than failing the write and

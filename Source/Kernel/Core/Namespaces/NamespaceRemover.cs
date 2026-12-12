@@ -59,14 +59,17 @@ public class NamespaceRemover(
     IEventStoreStorage SystemStore => storage.GetEventStore(EventStoreName.System);
 
     /// <inheritdoc/>
-    public async Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    public async Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceIncarnationId? expectedIncarnation = default)
     {
         GuardDefaultNamespace(eventStore, @namespace);
         if (incarnations?.SupportsLifecycle(eventStore) == true)
         {
-            await RemoveThroughLifecycle(incarnations, eventStore, @namespace);
+            await RemoveThroughLifecycle(incarnations, eventStore, @namespace, expectedIncarnation);
             return;
         }
+
+        // Without lifecycles there is no incarnation to compare, so a pinned removal cannot be honored and must not fall back to an unpinned one.
+        if (expectedIncarnation is not null) throw new NamespaceIncarnationUnavailable(eventStore);
         logger.RemovingNamespace(eventStore, @namespace);
         await Execute(eventStore, @namespace, NamespaceRemovalStage.Forget);
         await Execute(eventStore, @namespace, NamespaceRemovalStage.Cleanup);
@@ -210,11 +213,11 @@ public class NamespaceRemover(
         return NamespaceRemovalStageOutcome.Completed;
     }
 
-    async Task RemoveThroughLifecycle(INamespaceIncarnations lifecycle, EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    async Task RemoveThroughLifecycle(INamespaceIncarnations lifecycle, EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceIncarnationId? expectedIncarnation)
     {
         try
         {
-            await lifecycle.Remove(eventStore, @namespace);
+            await lifecycle.Remove(eventStore, @namespace, expectedIncarnation);
             return;
         }
         catch (NamespaceClosing)
@@ -230,6 +233,10 @@ public class NamespaceRemover(
         while (true)
         {
             var current = await lifecycles.Get(@namespace);
+            if (removing is null && current is not null && expectedIncarnation is not null && current.Incarnation != expectedIncarnation)
+            {
+                throw new NamespaceCommitRejected(NamespaceCommitRejectionReason.IncarnationMismatch);
+            }
             if (!IsSameRemoval(removing, current)) throw new NamespaceClosing(@namespace);
             removing = current;
             switch (current!.Status)

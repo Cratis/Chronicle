@@ -52,11 +52,11 @@ public sealed class NamespaceIncarnations(IStorage storage, IGrainFactory grains
     /// <inheritdoc/>
     /// <exception cref="NamespaceCannotBeRemoved">The default namespace cannot be removed.</exception>
     /// <exception cref="NamespaceIncarnationUnavailable">An unknown namespace has no lifecycle to remove.</exception>
-    public Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    public Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceIncarnationId? expectedIncarnation = default)
     {
         if (@namespace.Value.Equals(EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase)) throw new NamespaceCannotBeRemoved(eventStore, @namespace);
         GetStorage(eventStore);
-        return Owner(eventStore, @namespace).Remove();
+        return Owner(eventStore, @namespace).Remove(expectedIncarnation);
     }
 
     /// <inheritdoc/>
