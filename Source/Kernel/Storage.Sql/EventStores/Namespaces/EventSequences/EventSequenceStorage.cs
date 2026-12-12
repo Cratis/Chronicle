@@ -862,19 +862,7 @@ public partial class EventSequenceStorage(
     {
         await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
 
-        // Date truncation differs per provider (and SQLite has no native equivalent at all), so read
-        // the matching timestamps and bucket them with the shared helper every backend uses.
-        var occurrences = await ApplyCriteria(scope.DbContext, eventSequenceId.Value, criteria)
-            .Select(e => e.Occurred)
-            .ToListAsync();
-
-        return
-        [
-            .. occurrences
-                .GroupBy(occurred => HistogramResolutions.Truncate(occurred, resolution))
-                .OrderBy(_ => _.Key)
-                .Select(_ => new HistogramBucket(_.Key, _.LongCount()))
-        ];
+        return await OccurredHistogram.Count(scope.DbContext, ApplyCriteria(scope.DbContext, eventSequenceId.Value, criteria), resolution);
     }
 
     /// <summary>
