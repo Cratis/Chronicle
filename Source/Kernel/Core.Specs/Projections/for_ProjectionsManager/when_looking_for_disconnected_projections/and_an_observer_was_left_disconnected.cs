@@ -6,7 +6,6 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Projections.Engine;
-using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Projections.for_ProjectionsManager.when_looking_for_disconnected_projections;
 
