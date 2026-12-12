@@ -92,6 +92,10 @@ Production keeps every database, collection and table name it has; nothing about
 - MongoDB allows database names of at most 63 bytes. Registering a rehearsal whose database name `{store}+es+{namespace}~{rehearsal}` would be longer is refused, and nothing about it is recorded: choose a shorter rehearsal name. On SQL providers, a database or table name longer than the provider's limit (63 bytes on PostgreSQL, 128 characters on SQL Server) keeps the whole suffix and clips the name in front of it, with a hash between them.
 - On MongoDB, a collection name longer than the namespace limit (255 bytes, with the database name) is refused.
 
+:::caution[Rehearsals from 19.239.0]
+Chronicle 19.239.0 kept a rehearsal's event store data in suffixed collections and tables of the namespace's event store database. Later versions look for it in the rehearsal's own database, so a rehearsal used with 19.239.0 finds no events or observer state after upgrading while its read models remain, and what it stored stays behind in the namespace's database. Merge such rehearsals before upgrading. Otherwise drop the `~{rehearsal}` collections and tables from the namespace's event store database and the rehearsal's read models, then let the rehearsal start again. Branches are not affected.
+:::
+
 ## Reading and writing read models
 
 A projection or reducer working in a rehearsal or branch starts from the origin's instance when the rehearsal or branch has none of its own. The origin is production, or the rehearsal a branch was started from.
