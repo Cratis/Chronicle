@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation;
-using Cratis.Chronicle.Concepts.Projections.Definitions;
 
 namespace Cratis.Chronicle.Projections;
 
@@ -40,14 +39,6 @@ public partial class ProjectionsManager
     IGrainTimer? _disconnectedProjectionTimer;
     bool _lookingForDisconnectedProjections;
 
-    void WatchForDisconnectedProjections()
-    {
-        _disconnectedProjectionTimer?.Dispose();
-        _disconnectedProjectionTimer = this.RegisterGrainTimer(
-            _ => SubscribeDisconnectedProjections(),
-            DisconnectedProjectionTimerOptions);
-    }
-
     /// <summary>
     /// Subscribes again every projection observer that is stored as disconnected, in every namespace.
     /// </summary>
@@ -79,6 +70,14 @@ public partial class ProjectionsManager
         {
             _lookingForDisconnectedProjections = false;
         }
+    }
+
+    void WatchForDisconnectedProjections()
+    {
+        _disconnectedProjectionTimer?.Dispose();
+        _disconnectedProjectionTimer = this.RegisterGrainTimer(
+            _ => SubscribeDisconnectedProjections(),
+            DisconnectedProjectionTimerOptions);
     }
 
     async Task SubscribeDisconnectedProjectionsIn(EventStoreNamespaceName @namespace, HashSet<ObserverId> active)
