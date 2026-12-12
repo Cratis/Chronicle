@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
+
 namespace Cratis.Chronicle.Benchmarks.Storage;
 
 /// <summary>The outcome of the checks made before anything is started.</summary>
@@ -18,6 +20,13 @@ public sealed record PreflightResult(int ExitCode, string Message)
     /// <returns>The result.</returns>
     public static PreflightResult Check(StorageRunOptions options, LoadReading load, int cpuCount)
     {
+        if (options.ShapePlan is { } plan)
+        {
+            return plan.RequiresConfirmation && !options.Confirmed
+                ? new(2, string.Create(CultureInfo.InvariantCulture, $"The {plan.Profile.Name} shape load has an estimated {plan.EstimatedPayloadBytes / 1_000_000_000d:0.00} GB of payload per provider. Limit it with --namespaces/--events or pass {StorageRunOptions.ConfirmFlag}."))
+                : new(0, "ok");
+        }
+
         if (options.Profile.RequiresConfirmation && !options.Confirmed)
         {
             return new(2, $"The {options.Profile.Name} profile is long (up to {options.Profile.TimeoutMinutes} minutes) and needs several GB; pass {StorageRunOptions.ConfirmFlag} to start it.");

@@ -51,8 +51,8 @@ public class when_reading_with_erased_properties : Specification
 
     async Task Because()
     {
-        _result = (await AppendedEvent.FromSequenceNumberWithErasedProperties(_storage, _compliance, JsonSerializerOptions.Default, "store", "tenant", "log", 42, "source", "one,two")).Single();
-        _legacy = (await AppendedEvent.FromSequenceNumber(_storage, _compliance, JsonSerializerOptions.Default, "store", "tenant", "log", 42, "source", "one,two")).Single();
+        _result = (await AppendedEvent.FromSequenceNumberWithErasedProperties(_storage, _compliance, JsonSerializerOptions.Default, Substitute.For<ILargeReadWarnings>(), "store", "tenant", "log", 42, "source", "one,two")).Single();
+        _legacy = (await AppendedEvent.FromSequenceNumber(_storage, _compliance, JsonSerializerOptions.Default, Substitute.For<ILargeReadWarnings>(), "store", "tenant", "log", 42, "source", "one,two")).Single();
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         _webhookPayload = JsonSerializer.SerializeToElement(new EventsToObserve("source", [_stored with { ErasedProperties = ["contacts[0].email"] }]), options);
         _legacyWebhookPayload = JsonSerializer.SerializeToElement(new EventsToObserve("source", [_stored]), options);

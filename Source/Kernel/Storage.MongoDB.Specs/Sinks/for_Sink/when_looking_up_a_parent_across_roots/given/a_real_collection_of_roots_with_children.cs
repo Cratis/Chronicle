@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.Monads;
+using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -86,6 +87,10 @@ public abstract class a_real_collection_of_roots_with_children(MongoDBFixture fi
             SinkDefinition.None,
             new Dictionary<ReadModelGeneration, JsonSchema> { { ReadModelGeneration.First, _schema } },
             indexes);
+        var typeFormats = new TypeFormats();
+        var realConverter = new MongoDBConverter(new ExpandoObjectConverter(typeFormats), typeFormats, readModel, NullLogger<MongoDBConverter>.Instance);
+        converter.ToStoredChildIdentifier(Arg.Any<object>(), Arg.Any<PropertyPath>())
+            .Returns(call => realConverter.ToStoredChildIdentifier(call.ArgAt<object>(0), call.ArgAt<PropertyPath>(1)));
         return new Sink(
             readModel,
             converter,
@@ -127,6 +132,15 @@ public abstract class a_real_collection_of_roots_with_children(MongoDBFixture fi
         }
     }
 
+    protected async Task<LookupMeasurement> Measure(string lookup, Option<Key> result)
+    {
+        var (stage, returned, keys, documents, profiler) = await LastQueryStats();
+        var outcome = result.TryGetValue(out var key) ? key.Value?.ToString() : null;
+        var measurement = new LookupMeasurement(lookup, outcome, stage, returned, keys, documents, profiler);
+        TestContext.Current.SendDiagnosticMessage(measurement.ToString());
+        return measurement;
+    }
+
     static BsonDocument Root(string id, BsonDocument item) => new()
     {
         { "_id", id },
@@ -162,15 +176,6 @@ public abstract class a_real_collection_of_roots_with_children(MongoDBFixture fi
     }
 
     Task<Option<Key>> Lookup(string value) => _sink.TryFindRootKeyByChildValue(ChildPath, value);
-
-    async Task<LookupMeasurement> Measure(string lookup, Option<Key> result)
-    {
-        var (stage, returned, keys, documents, profiler) = await LastQueryStats();
-        var outcome = result.TryGetValue(out var key) ? key.Value?.ToString() : null;
-        var measurement = new LookupMeasurement(lookup, outcome, stage, returned, keys, documents, profiler);
-        TestContext.Current.SendDiagnosticMessage(measurement.ToString());
-        return measurement;
-    }
 
     async Task<(string Stage, int Returned, int Keys, int Documents, ProfilerStats Profiler)> LastQueryStats()
     {

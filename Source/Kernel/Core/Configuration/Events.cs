@@ -9,6 +9,21 @@ namespace Cratis.Chronicle.Configuration;
 public class Events
 {
     /// <summary>
+    /// Gets the number of events an unpaged query reply can contain before triggering a large-read warning.
+    /// </summary>
+    /// <remarks>Zero disables this threshold.</remarks>
+    public int LargeReadWarningEvents { get; init; } = 10_000;
+
+    /// <summary>
+    /// Gets the number of primary-content UTF-16 code units an unpaged query reply can contain before triggering a large-read warning.
+    /// </summary>
+    /// <remarks>
+    /// Counts characters in the primary content strings, not encoded bytes. For non-ASCII content the count can
+    /// be up to three times smaller than the UTF-8 byte count. Zero disables this threshold.
+    /// </remarks>
+    public int LargeReadWarningContentCharacters { get; init; } = 16_777_216;
+
+    /// <summary>
     /// Number of appended event queues to use.
     /// </summary>
     /// <remarks>

@@ -5,6 +5,8 @@ using System.Collections.Concurrent;
 using Cratis.Arc.MongoDB;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
@@ -65,6 +67,12 @@ public class EventStoreDatabase : IEventStoreDatabase
     /// <summary>Gets an optional callback that releases the read-model database of a removed namespace.</summary>
     internal Action<EventStoreName, EventStoreNamespaceName>? ReleaseReadModels { get; init; }
 
+    /// <summary>Gets the logger for optional event-sequence index failures.</summary>
+    internal ILogger IndexLogger { get; init; } = NullLogger.Instance;
+
+    /// <summary>Gets the kernel shutdown token for background index builds.</summary>
+    internal CancellationToken ApplicationStopping { get; init; }
+
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? collectionName = null)
     {
@@ -82,7 +90,11 @@ public class EventStoreDatabase : IEventStoreDatabase
         var database = _eventStoreNamespaceDatabases.GetOrAdd(
             @namespace,
             static (name, owner) => new Lazy<IEventStoreNamespaceDatabase>(
-                () => new EventStoreNamespaceDatabase(owner._eventStore, name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections),
+                () => new EventStoreNamespaceDatabase(owner._eventStore, name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections)
+                {
+                    IndexLogger = owner.IndexLogger,
+                    ApplicationStopping = owner.ApplicationStopping
+                },
                 LazyThreadSafetyMode.ExecutionAndPublication),
             this);
         try

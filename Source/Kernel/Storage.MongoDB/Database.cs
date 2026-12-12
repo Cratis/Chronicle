@@ -6,6 +6,10 @@ using Cratis.Arc.MongoDB;
 using Cratis.Choreography.Storage.MongoDB.Serialization;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
@@ -63,6 +67,10 @@ public class Database : IDatabase
         _database = client.GetDatabase(databaseName);
     }
 
+    ILogger<EventStoreNamespaceDatabase> IndexLogger { get; init; } = NullLogger<EventStoreNamespaceDatabase>.Instance;
+
+    CancellationToken ApplicationStopping { get; init; }
+
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? collectionName = null)
     {
@@ -82,7 +90,9 @@ public class Database : IDatabase
             static (name, owner) => new Lazy<IEventStoreDatabase>(
                 () => new EventStoreDatabase(name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections)
                 {
-                    ReleaseReadModels = owner.ForgetReadModels
+                    ReleaseReadModels = owner.ForgetReadModels,
+                    IndexLogger = owner.IndexLogger,
+                    ApplicationStopping = owner.ApplicationStopping
                 },
                 LazyThreadSafetyMode.ExecutionAndPublication),
             this);
@@ -125,6 +135,20 @@ public class Database : IDatabase
             throw;
         }
     }
+
+    /// <summary>Creates the database with its optional index logger.</summary>
+    /// <param name="provider">The service provider.</param>
+    /// <returns>The configured database.</returns>
+    internal static Database Create(IServiceProvider provider) => new(
+        provider.GetRequiredService<IMongoDBClientManager>(),
+        provider.GetRequiredService<IOptions<MongoDBOptions>>(),
+        provider.GetRequiredService<ICustomSerializers>(),
+        provider.GetService<IOptions<MongoDBStorageOptions>>(),
+        provider.GetService<IMongoDBStorageConnections>())
+    {
+        IndexLogger = provider.GetService<ILogger<EventStoreNamespaceDatabase>>() ?? NullLogger<EventStoreNamespaceDatabase>.Instance,
+        ApplicationStopping = provider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None
+    };
 
     /// <summary>Releases the cached read-model database of a removed namespace.</summary>
     /// <param name="eventStore">The event store of the namespace.</param>

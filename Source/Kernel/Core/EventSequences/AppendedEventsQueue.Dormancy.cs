@@ -8,6 +8,7 @@ using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.ObserverRouting;
+using Orleans.Runtime.Messaging;
 
 namespace Cratis.Chronicle.EventSequences;
 
@@ -41,12 +42,13 @@ public partial class AppendedEventsQueue
     internal const double SafetyNetLatest = 0.9;
 
     /// <summary>
-    /// The shortest time between two rings of the same observer that did not subscribe in between.
+    /// The shortest backoff after a ring completes without the observer subscribing.
     /// </summary>
     internal static readonly TimeSpan MinimumRingBackoff = TimeSpan.FromMinutes(1);
 
     static readonly TimeSpan _maxSafetyNetTick = TimeSpan.FromSeconds(60);
     static readonly TimeSpan _minSafetyNetTick = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan _transientRingRetry = TimeSpan.FromSeconds(2);
 
     readonly Dictionary<ObserverId, RingBackoff> _rings = [];
     readonly HashSet<ObserverId> _releasedWhileDormant = [];
@@ -55,6 +57,7 @@ public partial class AppendedEventsQueue
     IDisposable? _dormantGaugeRegistration;
     IReadOnlyDictionary<ObserverId, EventSequenceNumber> _instances = new Dictionary<ObserverId, EventSequenceNumber>();
     DateTimeOffset _nextSafetyNetPass;
+    long _ringAttempt;
     int _ringsInFlight;
 
     /// <summary>
@@ -364,6 +367,7 @@ public partial class AppendedEventsQueue
     void Ring(ObserverId observerId, string cause)
     {
         var now = CatchupTimeProvider.GetUtcNow();
+        long attempt;
         lock (_subscriptionsLock)
         {
             if (_isDisposed || _isResetting || IsBackingOff(observerId, now))
@@ -374,7 +378,8 @@ public partial class AppendedEventsQueue
             var backoff = _rings.TryGetValue(observerId, out var previous)
                 ? TimeSpan.FromTicks(Math.Min(previous.Backoff.Ticks * 2, MaximumRingBackoff.Ticks))
                 : MinimumRingBackoff;
-            _rings[observerId] = new(now + backoff, backoff, previous.Wakes + 1);
+            attempt = ++_ringAttempt;
+            _rings[observerId] = new(now + backoff, backoff, previous.Wakes + 1, attempt);
         }
 
         Interlocked.Increment(ref _ringsInFlight);
@@ -388,6 +393,11 @@ public partial class AppendedEventsQueue
             }
             catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
             {
+                if (exception is SiloUnavailableException or OrleansMessageRejectionException or ConnectionFailedException or TimeoutException)
+                {
+                    AllowRingRetry(observerId, attempt);
+                }
+
                 _logger.SafetyNetWakeFailed(observerKey, exception);
             }
             finally
@@ -395,6 +405,18 @@ public partial class AppendedEventsQueue
                 Interlocked.Decrement(ref _ringsInFlight);
             }
         }));
+    }
+
+    void AllowRingRetry(ObserverId observerId, long attempt)
+    {
+        lock (_subscriptionsLock)
+        {
+            // A subscription clears the backoff, and a later ring installs its own. Neither belongs to this failure.
+            if (_rings.TryGetValue(observerId, out var current) && current.Attempt == attempt)
+            {
+                _rings[observerId] = current with { NotBefore = CatchupTimeProvider.GetUtcNow() + _transientRingRetry };
+            }
+        }
     }
 
     async Task WithWakeAdmission(Func<Task> wake, string cause)
@@ -447,6 +469,7 @@ public partial class AppendedEventsQueue
     /// <param name="NotBefore">When the observer may be rung next.</param>
     /// <param name="Backoff">The backoff the next ring is scheduled with.</param>
     /// <param name="Wakes">The wake attempts since the observer last subscribed here.</param>
+    /// <param name="Attempt">The identity of the ring that installed the backoff.</param>
     [StructLayout(LayoutKind.Auto)]
-    readonly record struct RingBackoff(DateTimeOffset NotBefore, TimeSpan Backoff, long Wakes);
+    readonly record struct RingBackoff(DateTimeOffset NotBefore, TimeSpan Backoff, long Wakes, long Attempt);
 }

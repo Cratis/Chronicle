@@ -141,15 +141,16 @@ public static class ObserverFootprint
     }
 
     /// <summary>
-    /// Builds the in-process silo the measurements run against: in-memory storage, no kernel startup task.
+    /// Builds the in-process silo with in-memory storage and, by default, no kernel startup task.
     /// </summary>
     /// <param name="idleSeconds">Seconds before an idle unsubscribed observer is released; 0 disables it.</param>
     /// <param name="collectionAgeSeconds">Orleans collection age in seconds; 0 keeps the Orleans default.</param>
     /// <param name="configure">Optional extra configuration of the silo.</param>
     /// <param name="watchdogSeconds">The observer watchdog interval in seconds.</param>
     /// <param name="settings">Optional extra configuration values, by key.</param>
+    /// <param name="keepStartupTask">Whether to provision system event stores and kernel artifacts during startup.</param>
     /// <returns>The host, not started.</returns>
-    internal static IHost BuildHost(int idleSeconds, int collectionAgeSeconds, Action<ISiloBuilder>? configure = null, int watchdogSeconds = 1, IReadOnlyDictionary<string, string?>? settings = null)
+    internal static IHost BuildHost(int idleSeconds, int collectionAgeSeconds, Action<ISiloBuilder>? configure = null, int watchdogSeconds = 1, IReadOnlyDictionary<string, string?>? settings = null, bool keepStartupTask = false)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
@@ -188,6 +189,10 @@ public static class ObserverFootprint
             silo.ConfigureServices(services =>
             {
                 services.AddOptions<ChronicleOptions>().BindConfiguration(ChronicleOptions.SectionPath);
+                if (keepStartupTask)
+                {
+                    return;
+                }
 
                 // The startup task provisions system event stores and registers kernel artifacts; none of it is part
                 // of what an observer activation retains, and it would add its own resident grains to the measurement.
@@ -334,15 +339,13 @@ public static class ObserverFootprint
         }
     }
 
-    static async Task Unsubscribe(IGrainFactory grainFactory, string prefix, int count)
-    {
-        for (var batch = 0; batch < count; batch += 100)
-        {
-            await Task.WhenAll(Enumerable.Range(batch, Math.Min(100, count - batch)).Select(index => ObserverFor(grainFactory, prefix, index).Unsubscribe()));
-        }
-    }
-
-    static async Task<int> ActivationsOf<TGrain>(IGrainFactory grainFactory)
+    /// <summary>
+    /// Counts resident activations of the given grain type.
+    /// </summary>
+    /// <typeparam name="TGrain">The grain implementation.</typeparam>
+    /// <param name="grainFactory">The grain factory.</param>
+    /// <returns>The number of activations.</returns>
+    internal static async Task<int> ActivationsOf<TGrain>(IGrainFactory grainFactory)
     {
         var statistics = await grainFactory.GetGrain<IManagementGrain>(0).GetSimpleGrainStatistics();
         var grainType = $"{typeof(TGrain).FullName},";
@@ -351,7 +354,11 @@ public static class ObserverFootprint
             .Sum(_ => _.ActivationCount);
     }
 
-    static long LiveHeap()
+    /// <summary>
+    /// Measures the live managed heap after full compacting collections.
+    /// </summary>
+    /// <returns>The live heap in bytes.</returns>
+    internal static long LiveHeap()
     {
         for (var pass = 0; pass < 3; pass++)
         {
@@ -360,6 +367,14 @@ public static class ObserverFootprint
         }
 
         return GC.GetTotalMemory(forceFullCollection: true);
+    }
+
+    static async Task Unsubscribe(IGrainFactory grainFactory, string prefix, int count)
+    {
+        for (var batch = 0; batch < count; batch += 100)
+        {
+            await Task.WhenAll(Enumerable.Range(batch, Math.Min(100, count - batch)).Select(index => ObserverFor(grainFactory, prefix, index).Unsubscribe()));
+        }
     }
 
     static async Task Report(IGrainFactory grainFactory, string phase, long baseline, long measured, int baselineActivations, int count)

@@ -67,6 +67,10 @@ public class MongoDBConverter(
                             var identifierPropertyName = arrayIndexer.IdentifierProperty.ToMongoDB();
                             var identifierPath = currentPropertyPath + arrayIndexer.IdentifierProperty;
                             var identifierBsonValue = ToBsonValueForArrayIndexer(arrayIndexer.Identifier, identifierPath);
+                            if (ChildIdentifierFilter.IsComposite(arrayIndexer.Identifier))
+                            {
+                                identifierBsonValue = ChildIdentifierFilter.Condition(identifierBsonValue, arrayIndexer.Identifier);
+                            }
                             var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = identifierBsonValue };
                             arrayFilters.Add(new BsonDocumentArrayFilterDefinition<BsonDocument>(filterDocument));
                         }
@@ -159,6 +163,32 @@ public class MongoDBConverter(
     {
         var schemaProperty = readModel.GetSchemaForLatestGeneration().GetSchemaPropertyForPropertyPath(property);
         return schemaProperty is not null ? ToBsonValue(input, schemaProperty) : ToBsonValue(input!);
+    }
+
+    /// <inheritdoc/>
+    public BsonValue ToStoredChildIdentifier(object value, PropertyPath identifierPath)
+    {
+        if (value is IDictionary<string, object?> parts and not ExpandoObject)
+        {
+            var expando = new ExpandoObject();
+            var members = (IDictionary<string, object?>)expando;
+            foreach (var (name, part) in parts)
+            {
+                members.Add(name, part);
+            }
+
+            value = expando;
+        }
+
+        try
+        {
+            return ToBsonValue(value, identifierPath);
+        }
+        catch (Exception)
+        {
+            logger.CompositeChildKeyNotConvertible(readModel.Identifier, identifierPath);
+            return ToBsonValue(value);
+        }
     }
 
     /// <inheritdoc/>

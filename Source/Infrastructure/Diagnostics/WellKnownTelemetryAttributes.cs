@@ -8,6 +8,15 @@ namespace Cratis.Chronicle.Diagnostics;
 /// </summary>
 public static class WellKnownTelemetryAttributes
 {
+    /// <summary>The operation that opened a storage read cursor.</summary>
+    public const string StorageReadOperation = "cratis.chronicle.storage.read.operation";
+
+    /// <summary>The kind of storage provider.</summary>
+    public const string StorageKind = "cratis.chronicle.storage.kind";
+
+    /// <summary>The operation that produced an unpaged event reply.</summary>
+    public const string EventSequenceReadOperation = "cratis.chronicle.event_sequence.read.operation";
+
     /// <summary>The correlation identifier of the operation.</summary>
     public const string CorrelationId = "cratis.correlation_id";
 

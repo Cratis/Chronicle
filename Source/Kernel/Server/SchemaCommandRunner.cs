@@ -20,6 +20,11 @@ namespace Cratis.Chronicle.Server;
 internal static class SchemaCommandRunner
 {
     /// <summary>
+    /// The exit code of a schema action cancelled by a stop signal: the documented non-success code for an action that did not complete.
+    /// </summary>
+    internal const int CancelledExitCode = 1;
+
+    /// <summary>
     /// Determines whether storage has a versioned SQL schema.
     /// </summary>
     /// <param name="type">The storage type.</param>
@@ -42,13 +47,14 @@ internal static class SchemaCommandRunner
         var timer = Stopwatch.StartNew();
         SchemaProvisionerLogging.SchemaActionStarting(logger, action.ToString());
         var exit = 0;
+        using var cancellation = SchemaCommandCancellation.Register();
         try
         {
             await using var provider = BuildServices(options, configuration, builder => builder.AddConsole());
             if (string.Equals(options.Storage.Type, StorageType.MongoDB, StringComparison.OrdinalIgnoreCase))
             {
                 var provisioner = provider.GetRequiredService<IMongoDBIndexProvisioner>();
-                exit = await RunMongoAction(provisioner, command, action);
+                exit = await RunMongoAction(provisioner, command, action, cancellation.Token);
             }
             else if (!IsSql(options.Storage.Type))
             {
@@ -59,9 +65,14 @@ internal static class SchemaCommandRunner
                 var provisioner = provider.GetRequiredService<ISchemaProvisioner>();
                 var report = action == SchemaAction.VerifyAndExit
                     ? await provisioner.Verify(command.Scope)
-                    : await provisioner.Migrate(command.Scope);
+                    : await provisioner.Migrate(command.Scope, cancellation.Token);
                 exit = report.IsCurrent ? 0 : 2;
             }
+        }
+        catch (OperationCanceledException) when (cancellation.Token.IsCancellationRequested)
+        {
+            logger.SchemaActionCancelled(action.ToString());
+            exit = CancelledExitCode;
         }
         catch (Exception exception)
         {
@@ -88,12 +99,13 @@ internal static class SchemaCommandRunner
     /// <param name="provisioner">The index provisioner.</param>
     /// <param name="command">The parsed command and scopes.</param>
     /// <param name="action">The configured action.</param>
+    /// <param name="cancellationToken">Cancellation of the schema command.</param>
     /// <returns>The process exit code.</returns>
-    internal static async Task<int> RunMongoAction(IMongoDBIndexProvisioner provisioner, SchemaCommand command, SchemaAction action)
+    internal static async Task<int> RunMongoAction(IMongoDBIndexProvisioner provisioner, SchemaCommand command, SchemaAction action, CancellationToken cancellationToken = default)
     {
         var report = action == SchemaAction.VerifyAndExit
-            ? await provisioner.Verify(command.Scope.EventStores, command.Scope.Namespaces)
-            : await provisioner.Migrate(command.Scope.EventStores, command.Scope.Namespaces);
+            ? await provisioner.Verify(command.Scope.EventStores, command.Scope.Namespaces, cancellationToken)
+            : await provisioner.Migrate(command.Scope.EventStores, command.Scope.Namespaces, cancellationToken);
         return report.IsCurrent ? 0 : 2;
     }
 

@@ -24,6 +24,8 @@ public class with_recovery_state : given.a_failed_partition_storage
             Attempts = [new() { SequenceNumber = new(42) }, new() { SequenceNumber = new(50), Kind = FailureKind.Handling }],
             AttemptsBeforeBudgetReset = 1,
             IsQuarantined = true,
+            WebhookDisposition = WebhookFailureDisposition.Gone,
+            WebhookRecoveryId = Guid.Parse("d41d0b25-f1e7-4da1-97eb-e64d3fa6b104"),
             ReplayEpoch = Guid.Parse("aaaaaaaa-0000-0000-0000-00000000000b")
         }).ToArray();
     }
@@ -43,5 +45,8 @@ public class with_recovery_state : given.a_failed_partition_storage
     [Fact] void should_keep_quarantine() => _restored.All(partition => partition.IsQuarantined).ShouldBeTrue();
     [Fact] void should_keep_the_last_attempt() => _restored.Select(partition => partition.LastAttempt.SequenceNumber.Value).ShouldEqual([50UL, 50UL, 50UL]);
     [Fact] void should_keep_the_replay_epoch() => _restored.Select(partition => partition.ReplayEpoch).All(epoch => epoch == new ReplayEpoch(Guid.Parse("aaaaaaaa-0000-0000-0000-00000000000b"))).ShouldBeTrue();
+    [Fact] void should_keep_the_attempts_before_the_budget_reset() => _restored.Select(partition => partition.AttemptsBeforeBudgetReset).ShouldEqual([1, 1, 1]);
+    [Fact] void should_keep_explicit_webhook_policy() => _restored.All(partition => partition.WebhookDisposition == WebhookFailureDisposition.Gone).ShouldBeTrue();
+    [Fact] void should_keep_the_webhook_recovery_id() => _restored.All(partition => partition.WebhookRecoveryId == Guid.Parse("d41d0b25-f1e7-4da1-97eb-e64d3fa6b104")).ShouldBeTrue();
     [Fact] void should_keep_failure_kinds() => _restored.All(partition => partition.LastAttempt.Kind == FailureKind.Handling).ShouldBeTrue();
 }

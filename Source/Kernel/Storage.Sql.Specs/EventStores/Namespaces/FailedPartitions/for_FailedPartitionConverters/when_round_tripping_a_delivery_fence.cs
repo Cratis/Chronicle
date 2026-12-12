@@ -3,7 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Observation;
 
-namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.for_ObserverStateConverters;
+namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.FailedPartitions.for_FailedPartitionConverters;
 
 public class when_round_tripping_a_delivery_fence : Specification
 {
@@ -12,15 +12,11 @@ public class when_round_tripping_a_delivery_fence : Specification
 
     void Because()
     {
-        var state = new Observation.ObserverState
+        _result = new Concepts.Observation.FailedPartition
         {
-            FailedPartitions = [new Concepts.Observation.FailedPartition
-            {
-                Partition = "partition",
-                Attempts = [new Concepts.Observation.FailedPartitionAttempt { Kind = FailureKind.Timeout, DeliveryFence = _context }]
-            }]
-        };
-        _result = state.ToSql().ToKernel().FailedPartitions.Single().LastAttempt;
+            Partition = "partition",
+            Attempts = [new Concepts.Observation.FailedPartitionAttempt { Kind = FailureKind.Timeout, DeliveryFence = _context }]
+        }.ToEntity().ToFailedPartition().LastAttempt;
     }
 
     [Fact] void should_preserve_the_original_deadline() => _result.DeliveryFence!.ReleaseBy.ShouldEqual(_context.ReleaseBy);

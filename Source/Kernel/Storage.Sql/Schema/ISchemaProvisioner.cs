@@ -16,6 +16,14 @@ public interface ISchemaProvisioner
     Task<SchemaReport> Migrate(SchemaScope scope);
 
     /// <summary>
+    /// Provisions all known scopes plus the requested scopes, with cancellation of optional index builds.
+    /// </summary>
+    /// <param name="scope">Additional scopes.</param>
+    /// <param name="cancellationToken">Cancellation of the schema command.</param>
+    /// <returns>The schema report.</returns>
+    Task<SchemaReport> Migrate(SchemaScope scope, CancellationToken cancellationToken) => Migrate(scope);
+
+    /// <summary>
     /// Reads schema history and metadata without applying DDL or writing registries.
     /// </summary>
     /// <param name="scope">Additional scopes.</param>

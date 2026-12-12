@@ -25,9 +25,13 @@ public class a_postgresql_index_catalog(PostgreSqlFixture fixture) : Specificati
         _migrator = new(_tables, Substitute.For<ILogger<EventSequenceMigrator>>());
         await using var context = Context();
         await context.EnsureTableExists();
+        await PrepareCorrelationIndex(context);
     }
 
-    protected EventSequenceDbContext Context() => new(SpecDbContextOptions.Kernel<EventSequenceDbContext>(_connectionString), Table, _migrator);
+    protected EventSequenceDbContext Context(string name = Table) => new(SpecDbContextOptions.Kernel<EventSequenceDbContext>(_connectionString), name, _migrator);
+
+    protected static Task<bool> PrepareCorrelationIndex(EventSequenceDbContext context) =>
+        EventSequenceMigrator.EnsureCorrelationIndex(context, offline: true, Microsoft.Extensions.Logging.Abstractions.NullLogger<EventSequenceMigrator>.Instance, CancellationToken.None);
 
     protected static string Quote(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
 

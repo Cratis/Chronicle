@@ -11,7 +11,8 @@ namespace Cratis.Chronicle.Benchmarks.Storage.Hosts;
 /// <summary>Creates a MongoDB client whose command monitoring feeds a <see cref="CommandCounter"/>.</summary>
 /// <param name="counter">The counter.</param>
 /// <param name="telemetry">The production command metrics subscriber, when enabled.</param>
-internal sealed class CountingClientManager(CommandCounter counter, MongoDBCommandTelemetry? telemetry) : IMongoDBClientManager, IDisposable
+/// <param name="capture">Optional fixture read-command capture, in explain mode only.</param>
+internal sealed class CountingClientManager(CommandCounter counter, MongoDBCommandTelemetry? telemetry, Action<CommandStartedEvent>? capture = null) : IMongoDBClientManager, IDisposable
 {
     readonly Lock _gate = new();
     MongoClient? _client;
@@ -39,7 +40,10 @@ internal sealed class CountingClientManager(CommandCounter counter, MongoDBComma
     /// <inheritdoc/>
     public void Dispose() => _client?.Dispose();
 
-    void CountCommands(ClusterBuilder builder) => builder
-        .Subscribe<CommandSucceededEvent>(succeeded => counter.Record(succeeded.CommandName))
-        .Subscribe<CommandFailedEvent>(failed => counter.Record(failed.CommandName));
+    void CountCommands(ClusterBuilder builder)
+    {
+        builder.Subscribe<CommandSucceededEvent>(succeeded => counter.Record(succeeded.CommandName))
+            .Subscribe<CommandFailedEvent>(failed => counter.Record(failed.CommandName));
+        if (capture is not null) builder.Subscribe(capture);
+    }
 }

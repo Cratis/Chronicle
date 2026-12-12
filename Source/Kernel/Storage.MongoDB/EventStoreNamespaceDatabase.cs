@@ -8,6 +8,8 @@ using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.MongoDB.Observation;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -23,12 +25,14 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     /// Indexes dropped as part of the index prune: the "eventSourceId" text index (no $text query exists; equality
     /// is served by the eventSourceId compounds), the single-field "eventTypeId" ({type:1}, covered by the
     /// type_sequenceNumber compound), the single-field "eventStreamType" (covered by the eventStreamType_eventStreamId
-    /// compound), and the "contentHashes" wildcard index (never filtered on).
+    /// compound), the "contentHashes" wildcard index (never filtered on), and the unused "subject_index".
     /// </summary>
     /// <summary>
     /// The historical event index names superseded by the desired event indexes.
     /// </summary>
-    internal static readonly string[] ObsoleteEventIndexNames = ["eventSourceId", "eventTypeId", "eventStreamType", "contentHashes"];
+    internal static readonly string[] ObsoleteEventIndexNames = ["eventSourceId", "eventTypeId", "eventStreamType", "contentHashes", "subject_index"];
+
+    const string CorrelationIndexName = "correlationId";
 
     /// <summary>
     /// Known namespace operational state. Unknown names remain candidates so custom sequences
@@ -84,6 +88,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     readonly MongoDatabaseRelease? _standaloneClientRelease;
     readonly string _requestedDatabaseName;
     readonly ConcurrentDictionary<EventSequenceId, bool> _indexedEventSequences = [];
+    readonly ConcurrentDictionary<EventSequenceId, Task> _correlationIndexBuilds = [];
     int _disposed;
 
     /// <summary>
@@ -150,6 +155,12 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         }
     }
 
+    /// <summary>Gets the logger for optional index failures.</summary>
+    internal ILogger IndexLogger { get; init; } = NullLogger.Instance;
+
+    /// <summary>Gets the kernel shutdown token for background index builds.</summary>
+    internal CancellationToken ApplicationStopping { get; init; }
+
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? name = null)
     {
@@ -184,12 +195,14 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         }
 
         var missing = DesiredEventIndexes().Where(model => !existing.Contains(model.Options.Name)).ToArray();
-        if (missing.Length > 0)
+        await EnsureRequiredEventIndexes(collection, missing).ConfigureAwait(false);
+        if (_indexedEventSequences.TryAdd(eventSequenceId, true))
         {
-            await collection.Indexes.CreateManyAsync(missing).ConfigureAwait(false);
+            var logger = IndexLogger;
+            var stopping = ApplicationStopping;
+            using var flow = ExecutionContext.SuppressFlow();
+            _correlationIndexBuilds[eventSequenceId] = Task.Run(() => EnsureCorrelationIndex(collection, missing, logger, stopping), CancellationToken.None);
         }
-
-        _indexedEventSequences.TryAdd(eventSequenceId, true);
     }
 
     /// <inheritdoc/>
@@ -197,6 +210,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     {
         ThrowIfDisposed();
         _indexedEventSequences.Clear();
+        _correlationIndexBuilds.Clear();
         if (!_suffix.IsNone)
         {
             // A rehearsal or branch owns only its suffixed collections; the database is the namespace's.
@@ -284,6 +298,23 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     }
 
     /// <summary>
+    /// Prepares all desired event indexes for an offline schema command.
+    /// </summary>
+    /// <param name="collection">The event sequence collection.</param>
+    /// <param name="models">The desired index models.</param>
+    /// <param name="logger">The logger for optional index failures.</param>
+    /// <param name="cancellationToken">Cancellation of offline provisioning.</param>
+    /// <returns>The task that ensures the indexes.</returns>
+    internal static async Task PrepareEventIndexes(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> models, ILogger logger, CancellationToken cancellationToken)
+    {
+        var existing = await collection.GetIndexNamesAsync(cancellationToken).ConfigureAwait(false);
+        var missing = models.Where(model => !existing.Contains(model.Options.Name)).ToArray();
+        await EnsureRequiredEventIndexes(collection, missing, cancellationToken).ConfigureAwait(false);
+        await EnsureCorrelationIndex(collection, missing, logger, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
     /// Gets the event indexes shared by runtime and offline provisioning.
     /// </summary>
     /// <returns>The desired named indexes.</returns>
@@ -293,9 +324,8 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
             Builders<Event>.IndexKeys.Ascending(_ => _.Type).Descending(_ => _.SequenceNumber),
             new CreateIndexOptions { Name = "type_sequenceNumber", Background = true });
 
-        yield return new(
-            Builders<Event>.IndexKeys.Ascending(_ => _.Occurred),
-            new CreateIndexOptions { Name = "occurred", Background = true });
+        yield return BackgroundEventIndex(Builders<Event>.IndexKeys.Ascending(_ => _.Occurred), "occurred");
+        yield return BackgroundEventIndex(Builders<Event>.IndexKeys.Ascending(_ => _.CorrelationId), CorrelationIndexName);
 
         yield return new(
             Builders<Event>.IndexKeys.Ascending(_ => _.EventSourceType),
@@ -368,6 +398,41 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
                 Builders<Event>.IndexKeys.Ascending("NamedTags.Value")),
             new CreateIndexOptions { Name = "namedTags_name_value" });
     }
+
+    /// <summary>
+    /// Gets the background correlation index build started by the first use of an event sequence.
+    /// </summary>
+    /// <param name="eventSequenceId">The event sequence.</param>
+    /// <returns>The build, or a completed task when none was started.</returns>
+    internal Task CorrelationIndexBuildFor(EventSequenceId eventSequenceId) =>
+        _correlationIndexBuilds.TryGetValue(eventSequenceId, out var build) ? build : Task.CompletedTask;
+
+    static Task EnsureRequiredEventIndexes(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> missing, CancellationToken cancellationToken = default)
+    {
+        var required = missing.Where(model => model.Options.Name != CorrelationIndexName).ToArray();
+        return required.Length == 0 ? Task.CompletedTask : collection.Indexes.CreateManyAsync(required, cancellationToken);
+    }
+
+    static async Task EnsureCorrelationIndex(IMongoCollection<Event> collection, IEnumerable<CreateIndexModel<Event>> missing, ILogger logger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!cancellationToken.IsCancellationRequested && missing.SingleOrDefault(model => model.Options.Name == CorrelationIndexName) is { } correlation)
+            {
+                await collection.Indexes.CreateOneAsync(correlation, cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            logger.CorrelationIndexUnavailable(exception, collection.CollectionNamespace.CollectionName);
+        }
+    }
+
+    static CreateIndexModel<Event> BackgroundEventIndex(IndexKeysDefinition<Event> keys, string name) =>
+        new(keys, new CreateIndexOptions { Name = name, Background = true });
 
     static CreateIndexModel<Event> ParentHistoryIndex() => new(
         Builders<Event>.IndexKeys.Combine(

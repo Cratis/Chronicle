@@ -142,6 +142,8 @@ internal static class EventSequenceQuerying
     /// <param name="storage">The <see cref="IStorage"/> to read from.</param>
     /// <param name="eventCompliance">The <see cref="IEventCompliance"/> to release PII content with.</param>
     /// <param name="jsonSerializerOptions">The <see cref="JsonSerializerOptions"/> content is serialized with.</param>
+    /// <param name="largeReadWarnings">The large unpaged reply warning service.</param>
+    /// <param name="operation">The query operation.</param>
     /// <param name="eventStore">Event store to read from.</param>
     /// <param name="namespace">Namespace to read from.</param>
     /// <param name="eventSequenceId">Event sequence to read from.</param>
@@ -157,6 +159,8 @@ internal static class EventSequenceQuerying
         IStorage storage,
         IEventCompliance eventCompliance,
         JsonSerializerOptions jsonSerializerOptions,
+        ILargeReadWarnings largeReadWarnings,
+        string operation,
         string eventStore,
         string @namespace,
         string eventSequenceId,
@@ -210,7 +214,17 @@ internal static class EventSequenceQuerying
         }
 
         var released = await ReleaseCompliance(appendedEvents, storage, eventStore, reportErasure ? eventCompliance.ReleaseReportingErasure : eventCompliance.Release);
-        return released.ToApi(jsonSerializerOptions);
+        var reply = released.Select(e => e.ToApi(jsonSerializerOptions)).ToArray();
+        largeReadWarnings.Check(
+            operation,
+            eventStore,
+            @namespace,
+            eventSequenceId,
+            fromEventSequenceNumber,
+            reply,
+            resolvedEventSourceId is not null,
+            !string.IsNullOrWhiteSpace(eventTypeIds));
+        return reply;
     }
 
     /// <summary>

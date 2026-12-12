@@ -259,7 +259,7 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
             RunningState = existing.RunningState,
             ReplayingPartitions = existing.ReplayingPartitions,
             CatchingUpPartitions = existing.CatchingUpPartitions,
-            FailedPartitions = existing.FailedPartitions,
+            FailedPartitions = [],
             FailedPartitionCount = existing.FailedPartitionCount,
             IsReplaying = existing.IsReplaying,
             HandledEventCount = existing.HandledEventCount,

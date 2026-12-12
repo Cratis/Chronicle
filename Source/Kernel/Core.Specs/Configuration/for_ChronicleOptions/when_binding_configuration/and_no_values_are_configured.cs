@@ -62,4 +62,6 @@ public class and_no_values_are_configured : Specification
     [Fact] void should_default_health_exclusive_to_disabled() => _options.Health.Exclusive.ShouldBeFalse();
     [Fact] void should_not_skip_unchanged_projection_definition_writes() => _options.Features.SkipUnchangedProjectionDefinitionWrites.ShouldBeFalse();
     [Fact] void should_not_enable_grpc_client_tracing() => _options.Telemetry.GrpcClientTracing.ShouldBeFalse();
+    [Fact] void should_default_the_large_read_event_threshold() => _options.Events.LargeReadWarningEvents.ShouldEqual(10_000);
+    [Fact] void should_default_the_large_read_character_threshold() => _options.Events.LargeReadWarningContentCharacters.ShouldEqual(16_777_216);
 }

@@ -10,7 +10,7 @@ public class when_reading_header_events_from_a_sequence_number : Sequences.given
 {
     IEnumerable<AppendedEvent> _result;
 
-    async Task Because() => _result = await AppendedEvent.FromSequenceNumber(_storage, _compliance, header_events.Options, "application-store", "namespace", "system", 12);
+    async Task Because() => _result = await AppendedEvent.FromSequenceNumber(_storage, _compliance, header_events.Options, Substitute.For<ILargeReadWarnings>(), "application-store", "namespace", "system", 12);
 
     [Fact] void should_redact_every_content_variant() => header_events.ContainsSentinel(JsonSerializer.Serialize(_result)).ShouldBeFalse();
     [Fact] void should_keep_every_event() => _result.Count().ShouldEqual(_stored.Length);
