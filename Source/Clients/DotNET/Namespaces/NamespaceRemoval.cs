@@ -24,6 +24,8 @@ internal class NamespaceRemoval(EventStoreName eventStore, IChronicleServicesAcc
     /// <exception cref="NamespaceBindingsNotSupported">The kernel does not implement removal of a pinned incarnation.</exception>
     internal async Task Remove(EventStoreNamespaceName @namespace, NamespaceIncarnationId incarnation, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(@namespace);
+        ArgumentNullException.ThrowIfNull(incarnation);
         if (incarnation.Value == Guid.Empty) throw new ArgumentException("The incarnation must not be empty.", nameof(incarnation));
 
         // The route itself is the guard: a kernel that cannot check the incarnation answers Unimplemented for it, so a

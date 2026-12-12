@@ -32,7 +32,10 @@ public class NamespaceIncarnationUnavailable : Exception
     /// <summary>
     /// Gets whether the failure is an absent lifecycle, as opposed to fencing being unavailable.
     /// </summary>
-    public bool IsLifecycleNotFound => Message.Contains(LifecycleNotFoundMarker, StringComparison.Ordinal);
+    /// <remarks>
+    /// Only a leading marker counts: the message embeds caller-chosen names, which could otherwise carry the marker.
+    /// </remarks>
+    public bool IsLifecycleNotFound => Message.StartsWith($"{LifecycleNotFoundMarker} ", StringComparison.Ordinal);
 
     /// <summary>
     /// Creates the failure for a namespace that is absent or never had a lifecycle.
