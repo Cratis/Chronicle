@@ -227,6 +227,7 @@ public record AppendedEvent(
     /// <param name="storage">The <see cref="IStorage"/> to read from.</param>
     /// <param name="eventCompliance">The <see cref="IEventCompliance"/> to release PII content with.</param>
     /// <param name="jsonSerializerOptions">The <see cref="JsonSerializerOptions"/> content is serialized with.</param>
+    /// <param name="largeReadWarnings">The large unpaged reply warning service.</param>
     /// <param name="eventStore">Event store to read from.</param>
     /// <param name="namespace">Namespace to read from.</param>
     /// <param name="eventSequenceId">Event sequence to read from.</param>
@@ -240,6 +241,7 @@ public record AppendedEvent(
         IStorage storage,
         IEventCompliance eventCompliance,
         JsonSerializerOptions jsonSerializerOptions,
+        ILargeReadWarnings largeReadWarnings,
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
         EventSequenceId eventSequenceId,
@@ -252,6 +254,8 @@ public record AppendedEvent(
             storage,
             eventCompliance,
             jsonSerializerOptions,
+            largeReadWarnings,
+            nameof(ForEventSourceIdAndEventTypes),
             eventStore,
             @namespace,
             eventSequenceId,
@@ -269,6 +273,7 @@ public record AppendedEvent(
     /// <param name="storage">The event storage.</param>
     /// <param name="eventCompliance">The compliance release service.</param>
     /// <param name="jsonSerializerOptions">The content serializer options.</param>
+    /// <param name="largeReadWarnings">The large unpaged reply warning service.</param>
     /// <param name="eventStore">The event store.</param>
     /// <param name="namespace">The namespace.</param>
     /// <param name="eventSequenceId">The event sequence.</param>
@@ -280,6 +285,7 @@ public record AppendedEvent(
         IStorage storage,
         IEventCompliance eventCompliance,
         JsonSerializerOptions jsonSerializerOptions,
+        ILargeReadWarnings largeReadWarnings,
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
         EventSequenceId eventSequenceId,
@@ -290,6 +296,8 @@ public record AppendedEvent(
             storage,
             eventCompliance,
             jsonSerializerOptions,
+            largeReadWarnings,
+            nameof(FromSequenceNumberWithErasedProperties),
             eventStore,
             @namespace,
             eventSequenceId,
@@ -305,6 +313,7 @@ public record AppendedEvent(
     /// <param name="storage">The <see cref="IStorage"/> to read from.</param>
     /// <param name="eventCompliance">The <see cref="IEventCompliance"/> to release PII content with.</param>
     /// <param name="jsonSerializerOptions">The <see cref="JsonSerializerOptions"/> content is serialized with.</param>
+    /// <param name="largeReadWarnings">The large unpaged reply warning service.</param>
     /// <param name="eventStore">Event store to read from.</param>
     /// <param name="namespace">Namespace to read from.</param>
     /// <param name="eventSequenceId">Event sequence to read from.</param>
@@ -316,6 +325,7 @@ public record AppendedEvent(
         IStorage storage,
         IEventCompliance eventCompliance,
         JsonSerializerOptions jsonSerializerOptions,
+        ILargeReadWarnings largeReadWarnings,
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
         EventSequenceId eventSequenceId,
@@ -326,6 +336,8 @@ public record AppendedEvent(
             storage,
             eventCompliance,
             jsonSerializerOptions,
+            largeReadWarnings,
+            nameof(FromSequenceNumber),
             eventStore,
             @namespace,
             eventSequenceId,

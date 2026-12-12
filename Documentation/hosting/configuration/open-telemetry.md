@@ -154,6 +154,17 @@ startup has completed, including startup migrations and silo initialization. It
 reports unhealthy during shutdown. Later on-demand schema work does not reopen
 the startup readiness gate.
 
+### Storage read batches and large event replies
+
+| Instrument | Kind and unit | Attributes | Maximum series |
+| --- | --- | --- | --- |
+| `cratis.chronicle.storage.event_read.batch.events` | Histogram `{event}` | `cratis.chronicle.storage.read.operation`, `cratis.chronicle.storage.kind` | 18 (eight cursor operations plus `other`, each with `mongodb` or `sql`) |
+| `cratis.chronicle.event_sequence.read.large` | Counter `{read}` | `cratis.chronicle.event_sequence.read.operation` | 3 (the three unpaged event queries) |
+
+The histogram records each nonempty batch handed out by a MongoDB or SQL cursor. It excludes in-memory storage, which returns events already in memory without a storage round trip.
+
+An unpaged reply that exceeds either [large-read threshold](events.md) increments the counter. At most once per minute per operation, Chronicle also logs the event store, namespace, event sequence, requested lower bound, returned range, event count, content size and whether source or type filters were supplied. The next warning includes the number and maximum sizes of replies whose warnings were suppressed in the previous window. The warning does not include event content or source IDs, and neither instrument changes the reply. Content size counts UTF-16 code units of primary content strings, not bytes; it excludes revision history and other reply fields.
+
 ### Startup metrics
 
 The `Cratis.Chronicle` meter reports these observable gauges in every `Telemetry:MetricNames` mode. Once a measurement is recorded, it remains available for the life of the process.

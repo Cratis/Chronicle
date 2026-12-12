@@ -24,7 +24,7 @@ public class and_a_newer_save_committed : given.an_observer_state_storage
         {
             CatchingUpPartitions = new HashSet<Key> { "catching-up" },
             ReplayingPartitions = new HashSet<Key> { "replaying" },
-            FailedPartitions = [new() { ObserverId = "observer", Partition = "failed" }],
+            FailedPartitionCount = 1,
             NextEventSequenceNumber = 42
         };
         var retained = await _storage.Save(newer, EventSequenceId.Log, _original);
@@ -37,6 +37,6 @@ public class and_a_newer_save_committed : given.an_observer_state_storage
     [Fact] void should_keep_the_winners_revision() => _stored.Revision.ShouldEqual(_current);
     [Fact] void should_keep_the_winners_catch_up() => _stored.State.CatchingUpPartitions.Single().Value.ShouldEqual("catching-up");
     [Fact] void should_keep_the_winners_replaying_partition() => _stored.State.ReplayingPartitions.Single().Value.ShouldEqual("replaying");
-    [Fact] void should_keep_the_winners_failed_partition() => _stored.State.FailedPartitions.Single().Partition.Value.ShouldEqual("failed");
+    [Fact] void should_keep_the_winners_failed_partition_count() => _stored.State.FailedPartitionCount.Value.ShouldEqual(1);
     [Fact] void should_keep_the_winners_position() => _stored.State.NextEventSequenceNumber.Value.ShouldEqual(42UL);
 }

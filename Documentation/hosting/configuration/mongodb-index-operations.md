@@ -41,7 +41,7 @@ The comparison checks key fields and their order, key direction or type, uniquen
 | Exit code | Meaning |
 | --- | --- |
 | `0` | All classified required indexes are present with compatible keys and options and no obsolete indexes remain; unclassified collections are advisory |
-| `1` | Unexpected failure, including MongoDB authorization or connection failures |
+| `1` | Unexpected failure, including MongoDB authorization or connection failures, or the action was stopped before it completed |
 | `2` | Indexes are missing, obsolete, or incompatible |
 | `3` | Schema lock could not be acquired; reserved for the shared SQL command contract |
 | `4` | Configuration or operation validation failure |

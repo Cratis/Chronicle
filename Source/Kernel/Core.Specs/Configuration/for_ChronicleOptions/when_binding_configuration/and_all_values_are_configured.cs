@@ -42,6 +42,8 @@ public class and_all_values_are_configured : Specification
                 ["Cratis:Chronicle:Observers:SubscriptionReadyTimeout"] = "8",
                 ["Cratis:Chronicle:Observers:MaxConcurrentRegistrations"] = "4",
                 ["Cratis:Chronicle:Observers:MaxConcurrentSubscriptions"] = "6",
+                ["Cratis:Chronicle:Events:LargeReadWarningEvents"] = "23",
+                ["Cratis:Chronicle:Events:LargeReadWarningContentCharacters"] = "345",
                 ["Cratis:Chronicle:Events:QueueDepletionWaitTimeoutMilliseconds"] = "750",
                 ["Cratis:Chronicle:Events:CausationPropertyRetention"] = "Omit",
                 ["Cratis:Chronicle:Health:Port"] = "8080",
@@ -87,4 +89,6 @@ public class and_all_values_are_configured : Specification
     [Fact] void should_bind_the_health_port() => _options.Health.Port.ShouldEqual(8080);
     [Fact] void should_bind_health_tls() => _options.Health.Tls.ShouldBeFalse();
     [Fact] void should_bind_health_exclusive() => _options.Health.Exclusive.ShouldBeTrue();
+    [Fact] void should_bind_the_large_read_event_threshold() => _options.Events.LargeReadWarningEvents.ShouldEqual(23);
+    [Fact] void should_bind_the_large_read_character_threshold() => _options.Events.LargeReadWarningContentCharacters.ShouldEqual(345);
 }
