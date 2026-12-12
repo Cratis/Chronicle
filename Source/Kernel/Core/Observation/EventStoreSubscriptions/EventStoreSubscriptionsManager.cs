@@ -58,7 +58,7 @@ public partial class EventStoreSubscriptionsManager(
     {
         // A committed registration supersedes every pending reservation of the subscription.
         _reservations.Remove(definition.Identifier);
-        await Apply(definition);
+        await Apply(WidenAgainstCurrent(definition));
     }
 
     /// <inheritdoc/>
@@ -220,6 +220,18 @@ public partial class EventStoreSubscriptionsManager(
 
         await Task.Delay(_pollInterval);
         return true;
+    }
+
+    EventStoreSubscriptionDefinition WidenAgainstCurrent(EventStoreSubscriptionDefinition definition)
+    {
+        var existing = State.Subscriptions.FirstOrDefault(s => s.Identifier == definition.Identifier);
+        var omitted = EventStoreSubscriptionDefinitionWidening.Omitted(existing, definition);
+        if (omitted.Length > 0)
+        {
+            logger.RetainingEventTypesOmittedByRegistration(definition.Identifier, string.Join(", ", omitted.Select(eventType => eventType.ToString())));
+        }
+
+        return EventStoreSubscriptionDefinitionWidening.Widen(existing, definition);
     }
 
     async Task Apply(EventStoreSubscriptionDefinition definition)
