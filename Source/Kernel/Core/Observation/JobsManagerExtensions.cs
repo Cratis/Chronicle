@@ -256,7 +256,8 @@ public static class JobsManagerExtensions
     internal static bool HasFinished(this JobStatus status) => !_outstandingStatuses.Contains(status);
 
     /// <summary>
-    /// Finds partitions still owned by outstanding jobs of the requested kind and observer.
+    /// Finds partitions still owned by outstanding jobs of the requested kind and observer. A job stopped
+    /// before it was prepared cannot resume and no longer owns its partition.
     /// </summary>
     /// <param name="jobs">The jobs to inspect.</param>
     /// <param name="observerKey">The observer that owns the work.</param>
@@ -270,6 +271,7 @@ public static class JobsManagerExtensions
             job.Request is TRequest request &&
             request.ObserverKey == observerKey &&
             !job.Status.HasFinished() &&
+            !JobLiveness.NeverPrepared(job) &&
             !JobLiveness.HasConcludedAllStepsLongAgo(job, now) &&
             !IsStoppedUnderObsoleteClaim(job, request, observerState))
             .Select(job => ((TRequest)job.Request).Key)
