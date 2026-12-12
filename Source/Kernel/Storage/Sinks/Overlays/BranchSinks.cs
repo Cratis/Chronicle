@@ -93,7 +93,7 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
         var own = provision ? await Own.GetFor(suffixed) : await Own.GetWithoutProvisioning(suffixed);
         var origin = provision ? await Origin.GetFor(readModel) : await Origin.GetWithoutProvisioning(readModel);
         var forkPoint = readsAtForkPoint ? await ForkPointOfBranchOfMain(readModel) : null;
-        return new OverlaySink(own, origin, new OverlayTombstones(Namespace.BranchTombstones, scope.Suffix, readModel.ContainerName), forkPoint);
+        return new OverlaySink(own, origin, new OverlayTombstones(Namespace.BranchTombstones, scope.Suffix, readModel.ContainerName), forkPoint, live: scope.IsRehearsal);
     }
 
     /// <summary>

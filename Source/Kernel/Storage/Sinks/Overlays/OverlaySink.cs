@@ -4,6 +4,7 @@
 using System.Dynamic;
 using System.Reactive.Linq;
 using Cratis.Chronicle.Changes;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
@@ -22,6 +23,7 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// <param name="origin">The sink of the origin: main's sink, or another <see cref="OverlaySink"/> for a branch of a rehearsal.</param>
 /// <param name="tombstones">The <see cref="OverlayTombstones"/> of the rehearsal or branch for the container.</param>
 /// <param name="forkPoint">For a branch of main, the fork point: an origin instance known to be newer is never seen or copied.</param>
+/// <param name="live">Whether this is the overlay of a live rehearsal, whose event log holds copies of production's events.</param>
 /// <remarks>
 /// <para>
 /// Reads look in the rehearsal or branch first, then in its origin, and from there on to main. An instance the rehearsal
@@ -43,16 +45,26 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// while the origin was changing it is never the newer version.
 /// </para>
 /// <para>
+/// A live rehearsal's event log holds copies of production's events (see <see cref="BranchProvenance.Mirror"/>). Such an event
+/// only changes instances the rehearsal has its own version of, changed or removed, and only when production's event is
+/// newer than the copy: an instance the rehearsal reads through already shows production's change. It never copies an
+/// instance from production, and a join reaches only the rehearsal's own instances. When an event of the rehearsal copies
+/// an instance whose production version already holds production's events after the event's watermark, the copy records
+/// the last of them as its splice point, and the copies of those events are not applied to it again.
+/// </para>
+/// <para>
 /// Replays of an overlay are refused for now: a replay writes to a separate container that the copy-on-first-write
 /// cannot reach, and rebuilding the copies of a rehearsal or branch is its own operation.
 /// </para>
 /// </remarks>
-public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, EventSequenceNumber? forkPoint = null) : ISink
+public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, EventSequenceNumber? forkPoint = null, bool live = false) : ISink
 {
     /// <summary>
     /// How many origin instances are read at a time when looking for the instances a join touches.
     /// </summary>
     const int ScanPageSize = 500;
+
+    static readonly ObjectComparer _comparer = new();
 
     static readonly string[] _originBookkeeping =
     [
@@ -70,6 +82,58 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
 
     /// <inheritdoc/>
     public bool IsInBulkMode => own.IsInBulkMode;
+
+    /// <summary>
+    /// Gets whether this is the overlay of a live rehearsal, whose event log holds copies of production's events.
+    /// </summary>
+    public bool IsLive => live;
+
+    /// <summary>
+    /// Check whether an event changes an instance, following the rules of a live rehearsal.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="event">The event.</param>
+    /// <returns>True for an event of the rehearsal itself, and for a copy of production's event when the rehearsal has its own version of the instance and the event is newer than its splice point.</returns>
+    public async Task<bool> Applies(Key key, AppendedEvent @event) =>
+        !live ||
+        BranchProvenance.MirroredFrom(@event.Context.Causation) is not { } originSequenceNumber ||
+        await AppliesFromProduction(key, originSequenceNumber);
+
+    /// <summary>
+    /// Check whether the copy of a production event changes an instance the rehearsal owns.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="originSequenceNumber">The sequence number the event has in production.</param>
+    /// <returns>True when the rehearsal has its own version of the instance and the event is newer than its splice point.</returns>
+    public async Task<bool> AppliesFromProduction(Key key, EventSequenceNumber originSequenceNumber) =>
+        await IsShadowedOrRemoved(key) && IsAfter(originSequenceNumber, await tombstones.SplicePointOf(key));
+
+    /// <summary>
+    /// Get the splice point of an instance the rehearsal copied from production.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <returns>The sequence number in production of the last event the copy holds after its watermark, or null when it holds none.</returns>
+    public Task<EventSequenceNumber?> SplicePointOf(Key key) => tombstones.SplicePointOf(key);
+
+    /// <summary>
+    /// Take an instance over from the origin for an event of the rehearsal or branch, copying it unless it already has its own.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="cause">The event of the rehearsal or branch about to change the instance.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// A reducer folds the state it reads. Taking the instance over before reading makes the state it folds, and the
+    /// splice point that decides which of production's events still apply to it, come from the same copy.
+    /// </remarks>
+    public async Task TakeOver(Key key, AppendedEvent cause)
+    {
+        if (await IsShadowedOrRemoved(key))
+        {
+            return;
+        }
+
+        await CopyOnFirstWrite(key, cause, cause.Context.SequenceNumber);
+    }
 
     /// <summary>
     /// Keep the version of an instance the origin is about to change, unless the rehearsal or branch already has its own.
@@ -189,11 +253,11 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
 
     /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> ApplyChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
-        Write(key, changeset, eventSequenceNumber, mode, (writeMode) => own.ApplyChanges(key, changeset, eventSequenceNumber, writeMode));
+        Write(key, changeset, eventSequenceNumber, mode, (changes, writeMode) => own.ApplyChanges(key, changes, eventSequenceNumber, writeMode));
 
     /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> ApplyChangesImmediately(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
-        Write(key, changeset, eventSequenceNumber, mode, (writeMode) => own.ApplyChangesImmediately(key, changeset, eventSequenceNumber, writeMode));
+        Write(key, changeset, eventSequenceNumber, mode, (changes, writeMode) => own.ApplyChangesImmediately(key, changes, eventSequenceNumber, writeMode));
 
     /// <inheritdoc/>
     public Task BeginBulk() => own.BeginBulk();
@@ -416,6 +480,11 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
         ];
     }
 
+    static bool TouchesItsOwnInstance(Change change) => change is not Joined { ArrayIndexers.IsEmpty: true, HasKeyedFrom: false };
+
+    static bool IsAfter(EventSequenceNumber originSequenceNumber, EventSequenceNumber? splicePoint) =>
+        splicePoint is not { IsActualValue: true } || originSequenceNumber.Value > splicePoint.Value;
+
     static bool IsAfterFirst(EventSequenceNumber eventSequenceNumber) =>
         eventSequenceNumber.IsActualValue && eventSequenceNumber.Value > EventSequenceNumber.First.Value;
 
@@ -456,22 +525,27 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
         SinkWriteMode mode,
-        Func<SinkWriteMode, Task<IEnumerable<FailedPartition>>> write)
+        Func<IChangeset<AppendedEvent, ExpandoObject>, SinkWriteMode, Task<IEnumerable<FailedPartition>>> write)
     {
         EnsureSupported(mode);
+        if (live && BranchProvenance.MirroredFrom(changeset.Incoming.Context.Causation) is { } originSequenceNumber)
+        {
+            return await WriteFromProduction(key, changeset, originSequenceNumber, mode, write);
+        }
+
         var changes = changeset.Changes.ToArray();
         var removed = changeset.HasBeenRemoved();
-        var touchesKey = !changes.All(change => change is Joined { ArrayIndexers.IsEmpty: true, HasKeyedFrom: false });
+        var touchesKey = changes.Any(TouchesItsOwnInstance);
         var wasRemoved = await tombstones.IsRemoved(key);
 
-        var copied = !removed && touchesKey && !wasRemoved && await CopyOnFirstWrite(key, eventSequenceNumber);
-        await CopyInstancesTouchedAcross(changes, eventSequenceNumber);
+        var copied = !removed && touchesKey && !wasRemoved && await CopyOnFirstWrite(key, changeset.Incoming, eventSequenceNumber);
+        await CopyInstancesTouchedAcross(changes, changeset.Incoming, eventSequenceNumber);
 
         // A copy is recorded just before the event that caused it, so the event itself still advances the watermark.
         // At the very first position of the sequence nothing can come before it, and nothing of the rehearsal or branch
         // has been applied to the copy yet, so there is nothing for a guard to protect.
         var writeMode = copied && !IsAfterFirst(eventSequenceNumber) ? SinkWriteMode.Always : mode;
-        var failed = await write(writeMode);
+        var failed = await write(changeset, writeMode);
 
         if (removed)
         {
@@ -485,7 +559,61 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
         return failed;
     }
 
-    async Task<bool> CopyOnFirstWrite(Key key, EventSequenceNumber eventSequenceNumber)
+    /// <summary>
+    /// Write the changes of a copy of production's event in a live rehearsal.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="changeset">The changes.</param>
+    /// <param name="originSequenceNumber">The sequence number the event has in production.</param>
+    /// <param name="mode">The <see cref="SinkWriteMode"/>.</param>
+    /// <param name="write">Writes changes to the rehearsal's own container.</param>
+    /// <returns>The failed partitions.</returns>
+    /// <remarks>
+    /// Production already applied its event to its own instances, which the rehearsal reads through, so nothing is copied.
+    /// The changes to the event's instance are written only when the rehearsal owns it and has not got the event in its
+    /// copy; a join reaches the rehearsal's own instances only, since it is written to the rehearsal's own container.
+    /// </remarks>
+    async Task<IEnumerable<FailedPartition>> WriteFromProduction(
+        Key key,
+        IChangeset<AppendedEvent, ExpandoObject> changeset,
+        EventSequenceNumber originSequenceNumber,
+        SinkWriteMode mode,
+        Func<IChangeset<AppendedEvent, ExpandoObject>, SinkWriteMode, Task<IEnumerable<FailedPartition>>> write)
+    {
+        var changes = changeset.Changes.ToArray();
+        var touchesKey = changes.Any(TouchesItsOwnInstance);
+        if (touchesKey && !await AppliesFromProduction(key, originSequenceNumber))
+        {
+            var acrossInstances = changes.Where(change => !TouchesItsOwnInstance(change)).ToArray();
+            if (acrossInstances.Length == 0)
+            {
+                return [];
+            }
+
+            var joinedOnly = new Changeset<AppendedEvent, ExpandoObject>(_comparer, changeset.Incoming, changeset.InitialState);
+            foreach (var change in acrossInstances)
+            {
+                joinedOnly.Add(change);
+            }
+
+            return await write(joinedOnly, mode);
+        }
+
+        var wasRemoved = touchesKey && await tombstones.IsRemoved(key);
+        var failed = await write(changeset, mode);
+        if (changeset.HasBeenRemoved())
+        {
+            await tombstones.MarkRemoved(key);
+        }
+        else if (wasRemoved)
+        {
+            await tombstones.Restore(key);
+        }
+
+        return failed;
+    }
+
+    async Task<bool> CopyOnFirstWrite(Key key, AppendedEvent cause, EventSequenceNumber eventSequenceNumber)
     {
         if (await own.FindOrDefault(key) is not null)
         {
@@ -498,11 +626,11 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
             return false;
         }
 
-        await own.ReplaceIsolated(key, Copyable(instance), WatermarkBefore(eventSequenceNumber));
+        await CopyFromOrigin(key, instance, cause, eventSequenceNumber);
         return true;
     }
 
-    async Task CopyInstancesTouchedAcross(IEnumerable<Change> changes, EventSequenceNumber eventSequenceNumber)
+    async Task CopyInstancesTouchedAcross(IEnumerable<Change> changes, AppendedEvent cause, EventSequenceNumber eventSequenceNumber)
     {
         foreach (var change in changes)
         {
@@ -510,9 +638,37 @@ public class OverlaySink(ISink own, ISink origin, OverlayTombstones tombstones, 
             {
                 if (!await IsShadowedOrRemoved(key) && !IsNewerThanFork(instance))
                 {
-                    await own.ReplaceIsolated(key, Copyable(instance), WatermarkBefore(eventSequenceNumber));
+                    await CopyFromOrigin(key, instance, cause, eventSequenceNumber);
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Copy an instance from the origin, just before the event of the rehearsal or branch that changes it.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="instance">The origin's instance.</param>
+    /// <param name="cause">The event of the rehearsal or branch about to change it.</param>
+    /// <param name="eventSequenceNumber">The sequence number of that event.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// In a live rehearsal production's observer has handled every event up to the cause's watermark before the cause is
+    /// handled, so the copy holds at least those. When it also holds later ones, production's observer was ahead: the
+    /// last of them becomes the copy's splice point, and their copies are not applied again. The order for the instance
+    /// is then production up to the splice point, then the rehearsal.
+    /// </remarks>
+    async Task CopyFromOrigin(Key key, ExpandoObject instance, AppendedEvent cause, EventSequenceNumber eventSequenceNumber)
+    {
+        // The splice point is recorded first: without the copy it decides nothing, and a copy is never left without it.
+        if (live &&
+            BranchProvenance.WatermarkOf(cause.Context.Causation) is { } watermark &&
+            InstanceVersions.LastUpdated(instance) is { IsActualValue: true } lastUpdated &&
+            IsAfter(lastUpdated, watermark))
+        {
+            await tombstones.RecordSplicePoint(key, lastUpdated);
+        }
+
+        await own.ReplaceIsolated(key, Copyable(instance), WatermarkBefore(eventSequenceNumber));
     }
 }

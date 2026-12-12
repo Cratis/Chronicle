@@ -49,6 +49,11 @@ public class SnapshotSink(
 {
     readonly bool _originIsMain = !BranchScope.IsScoped(origin);
 
+    /// <summary>
+    /// Gets the <see cref="ISink"/> this keeps the versions of branches for.
+    /// </summary>
+    public ISink Inner => inner;
+
     /// <inheritdoc/>
     public SinkTypeId TypeId => inner.TypeId;
 

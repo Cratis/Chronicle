@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Branches;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Branches;
@@ -48,4 +49,19 @@ public class OverlayTombstones(IBranchTombstoneStorage storage, BranchSuffix suf
     /// </summary>
     /// <returns>Awaitable task.</returns>
     public Task Clear() => storage.Clear(suffix, container);
+
+    /// <summary>
+    /// Get the splice point of an instance a live rehearsal copied from production.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <returns>The sequence number in production of the last event the copy holds, or null when none was recorded.</returns>
+    public Task<EventSequenceNumber?> SplicePointOf(Key key) => storage.GetSplicePoint(suffix, container, OverlayKeys.Canonical(key));
+
+    /// <summary>
+    /// Record the splice point of an instance a live rehearsal copied from production.
+    /// </summary>
+    /// <param name="key">The <see cref="Key"/> of the instance.</param>
+    /// <param name="splicePoint">The sequence number in production of the last event the copy holds.</param>
+    /// <returns>Awaitable task.</returns>
+    public Task RecordSplicePoint(Key key, EventSequenceNumber splicePoint) => storage.SetSplicePoint(suffix, container, OverlayKeys.Canonical(key), splicePoint);
 }
