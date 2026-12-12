@@ -12,8 +12,8 @@ using MongoDB.Bson;
 namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_MongoDBConverter;
 
 /// <summary>
-/// A child collection whose schema is a reference to a definition keeps its untyped representation until the
-/// schema-path lookups resolve references; converting it alone would make its children unfindable.
+/// A child collection whose schema is a reference to a definition is stored as an inline one is: the identifier is
+/// renamed and its values are converted to the type the item schema declares.
 /// </summary>
 public class when_converting_a_referenced_list_of_child_documents_to_bson_value : Specification
 {
@@ -62,5 +62,10 @@ public class when_converting_a_referenced_list_of_child_documents_to_bson_value 
 
     void Because() => _result = _converter.ToBsonValue(new List<ExpandoObject> { _child }, new PropertyPath("children")).AsBsonArray;
 
-    [Fact] void should_store_the_child_as_is() => _result[0].ShouldEqual(_child.ToBsonValue());
+    [Fact]
+    void should_store_the_child_with_a_renamed_identifier_and_typed_values() => _result[0].ShouldEqual(new BsonDocument
+    {
+        ["_id"] = "first",
+        ["ownerId"] = new BsonBinaryData(_ownerId, GuidRepresentation.Standard)
+    });
 }
