@@ -71,6 +71,10 @@ public class MongoDBConverter(
                             {
                                 identifierBsonValue = ChildIdentifierFilter.Condition(identifierBsonValue, arrayIndexer.Identifier);
                             }
+                            else if (IsReferencedChildPath(identifierPath))
+                            {
+                                identifierBsonValue = ChildIdentifierFilter.ScalarCondition(identifierBsonValue, arrayIndexer.Identifier);
+                            }
                             var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = identifierBsonValue };
                             arrayFilters.Add(new BsonDocumentArrayFilterDefinition<BsonDocument>(filterDocument));
                         }
@@ -163,6 +167,13 @@ public class MongoDBConverter(
     {
         var schemaProperty = ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), property, out _);
         return schemaProperty is not null ? ToBsonValue(input, schemaProperty) : ToBsonValue(input!);
+    }
+
+    /// <inheritdoc/>
+    public bool IsReferencedChildPath(PropertyPath identifierPath)
+    {
+        ReferencedSchemaPaths.PropertyFor(readModel.GetSchemaForLatestGeneration(), identifierPath, out var throughReference);
+        return throughReference;
     }
 
     /// <inheritdoc/>

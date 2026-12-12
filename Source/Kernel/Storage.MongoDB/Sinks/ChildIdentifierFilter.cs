@@ -11,7 +11,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 /// <summary>
 /// Matches child identifiers following <see cref="KeyValueEquality.AreEqual"/> in the replay cache and in-memory sink (#6330):
 /// order-insensitive at every document level within 120 orderings, matching member names as stored (id becomes _id; otherwise case-sensitive)
-/// and values in the schema's stored type. Scalars are sent raw and unchanged.
+/// and values in the schema's stored type. Scalars are sent raw and unchanged, except under a collection that is a reference to an
+/// array definition, where the engine does not convert them: there both the schema's stored type and the raw value are matched.
 /// </summary>
 internal static class ChildIdentifierFilter
 {
@@ -37,7 +38,28 @@ internal static class ChildIdentifierFilter
             return Builders<BsonDocument>.Filter.In(field, Candidates(stored, value));
         }
 
-        return Builders<BsonDocument>.Filter.Eq(field, value.ToBsonValue());
+        var raw = value.ToBsonValue();
+        if (!IsComposite(value) && converter.IsReferencedChildPath(identifierPath))
+        {
+            var storedScalar = ToStoredScalar(value, converter, identifierPath);
+            return storedScalar.Equals(raw)
+                ? Builders<BsonDocument>.Filter.Eq(field, raw)
+                : Builders<BsonDocument>.Filter.In(field, [storedScalar, raw]);
+        }
+
+        return Builders<BsonDocument>.Filter.Eq(field, raw);
+    }
+
+    /// <summary>
+    /// Builds an array-filter condition for a scalar identifier under a referenced collection, matching the stored and the raw value.
+    /// </summary>
+    /// <param name="storedIdentifier">The stored BSON identifier.</param>
+    /// <param name="rawValue">The raw identifier.</param>
+    /// <returns>The array-filter field condition.</returns>
+    internal static BsonValue ScalarCondition(BsonValue storedIdentifier, object rawValue)
+    {
+        var raw = rawValue.ToBsonValue();
+        return storedIdentifier.Equals(raw) ? storedIdentifier : new BsonDocument("$in", new BsonArray([storedIdentifier, raw]));
     }
 
     /// <summary>
@@ -49,6 +71,18 @@ internal static class ChildIdentifierFilter
     internal static BsonValue Condition(BsonValue storedIdentifier, object rawValue) => storedIdentifier is BsonDocument document
         ? new BsonDocument("$in", new BsonArray(Candidates(document, rawValue)))
         : storedIdentifier;
+
+    static BsonValue ToStoredScalar(object value, IMongoDBConverter converter, PropertyPath identifierPath)
+    {
+        try
+        {
+            return converter.ToBsonValue(value, identifierPath);
+        }
+        catch (Exception)
+        {
+            return value.ToBsonValue();
+        }
+    }
 
     static IEnumerable<BsonDocument> Candidates(BsonDocument stored, object rawValue)
     {

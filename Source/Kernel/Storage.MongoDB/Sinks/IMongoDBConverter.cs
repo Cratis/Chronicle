@@ -52,6 +52,16 @@ public interface IMongoDBConverter
     BsonValue ToStoredChildIdentifier(object value, PropertyPath identifierPath);
 
     /// <summary>
+    /// Gets whether a child identifier path is under a collection that is a reference to an array definition.
+    /// </summary>
+    /// <param name="identifierPath">The path to the identifier in the read model.</param>
+    /// <returns>True if the collection is a reference, otherwise false.</returns>
+    /// <remarks>
+    /// The engine converts a scalar identifier only for an inline collection, so under a reference it arrives as given.
+    /// </remarks>
+    bool IsReferencedChildPath(PropertyPath identifierPath);
+
+    /// <summary>
     /// Convert an value within an object to a <see cref="BsonValue"/> based on its <see cref="JsonSchemaProperty"/>.
     /// </summary>
     /// <param name="input">Input object that holds the property.</param>
