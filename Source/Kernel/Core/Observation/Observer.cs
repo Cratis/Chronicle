@@ -547,6 +547,7 @@ public partial class Observer(
 
         // The failures were re-read from storage; publish them so the gauges never keep counts from before the read.
         PublishFailedPartitionsGauge();
+        await PositionAtForkPointWhenNew(storageWasReset);
         await ApplyPendingStartAtTail(storageWasReset);
         await BeginAlertLifecycle();
         if (!HoldsCursorAheadOfTail && !await LeaveEntryStrandedByFailedSetup())
@@ -1137,6 +1138,7 @@ public partial class Observer(
 
             // The failures may have been re-read from storage; publish them so the gauges never keep counts from before.
             PublishFailedPartitionsGauge();
+            await PositionAtForkPointWhenNew(storageWasReset);
             await ApplyPendingStartAtTail(storageWasReset);
             await BeginAlertLifecycle();
             var webhookSubscription = typeof(IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber));

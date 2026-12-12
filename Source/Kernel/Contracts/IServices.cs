@@ -179,6 +179,12 @@ public interface IServices
     Imports.IImports Imports => throw new NotSupportedException("Imports are not supported by this service container.");
 
     /// <summary>
+    /// Gets the rehearsals and branches service.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The service container does not provide rehearsals and branches.</exception>
+    Branches.IBranches Branches => throw new NotSupportedException("Rehearsals and branches are not supported by this service container.");
+
+    /// <summary>
     /// Gets the occurrence service when supported by this service container.
     /// </summary>
     /// <exception cref="NotSupportedException">This container predates occurrence support.</exception>

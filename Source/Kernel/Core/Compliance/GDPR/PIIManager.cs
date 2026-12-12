@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Storage;
@@ -412,6 +413,14 @@ public class PIIManager(
     PIIManagerKey GetKey()
     {
         _ = this.GetPrimaryKey(out var primaryKeyExtension);
-        return (PIIManagerKey)primaryKeyExtension!;
+        var key = (PIIManagerKey)primaryKeyExtension!;
+
+        // Every operation here changes the keys of the namespace, which a rehearsal or branch shares with production.
+        if (BranchScope.IsScoped(key.Namespace))
+        {
+            throw new SubjectKeysAreManagedInTheNamespace(key.Namespace);
+        }
+
+        return key;
     }
 }

@@ -44,6 +44,18 @@ public interface IEventStoreNamespaceStorage
     Imports.IImportStorage Imports => throw new Imports.ImportStorageNotSupported();
 
     /// <summary>
+    /// Gets the branch catalog: the rehearsals and branches of the namespace.
+    /// </summary>
+    /// <exception cref="Branches.BranchCatalogStorageNotSupported">The custom provider has not implemented the branch catalog.</exception>
+    Branches.IBranchCatalogStorage Branches => throw new Branches.BranchCatalogStorageNotSupported();
+
+    /// <summary>
+    /// Gets the tombstones of the read model instances rehearsals and branches removed while their origin still has them.
+    /// </summary>
+    /// <exception cref="Branches.BranchCatalogStorageNotSupported">The custom provider has not implemented rehearsals and branches.</exception>
+    Branches.IBranchTombstoneStorage BranchTombstones => throw new Branches.BranchCatalogStorageNotSupported();
+
+    /// <summary>
     /// Gets the <see cref="IEventSequenceStorage"/> for the event store namespace.
     /// </summary>
     IChangesetStorage Changesets { get; }
@@ -175,6 +187,16 @@ public interface IEventStoreNamespaceStorage
     /// </summary>
     /// <returns>The preparation task.</returns>
     Task PrepareJobsStorage() => Task.CompletedTask;
+
+    /// <summary>
+    /// Prepares the storage of a rehearsal or branch when it starts: the suffixed tables it keeps in the database of its
+    /// namespace, created by the migrations main runs.
+    /// </summary>
+    /// <returns>The preparation task.</returns>
+    /// <remarks>
+    /// Providers that create what they store on first use, such as MongoDB with its collections, have nothing to prepare.
+    /// </remarks>
+    Task PrepareBranchStorage() => Task.CompletedTask;
 
     /// <summary>
     /// Get the <see cref="IEventSequenceStorage"/> for a specific <see cref="EventSequenceId"/>.

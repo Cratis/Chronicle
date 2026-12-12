@@ -23,7 +23,7 @@ public partial class EventSequence
         IEnumerable<Tag> tags,
         DateTimeOffset? occurred = null)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var tail = await EventSequenceStorage.GetTailSequenceNumber();
         if (!compensationFor.IsActualValue || !tail.IsActualValue || compensationFor.Value > tail.Value)
         {

@@ -1,0 +1,168 @@
+---
+title: "Cratis Chronicle rehearsals and branches: try things out next to production"
+description: Register Cratis Chronicle rehearsals and start leased branches of a namespace, so work can be tried out next to production data without changing it.
+---
+
+A rehearsal is a stage inside the production deployment with its own data. It sees production, and nothing it does changes production. A branch is a copy of production, or of a rehearsal, that application code starts at runtime for a simulation or a long-running process, and that lives only as long as its lease is renewed.
+
+Both belong to a namespace. Each namespace keeps a catalog of its rehearsals and branches, including the ones that have ended.
+
+## Rehearsals
+
+The application declares its rehearsals and registers them when it starts. A rehearsal name starts with a letter and holds at most 32 letters, digits and `-`. `Production` and `Main` are reserved, and names are compared ignoring case. A rehearsal is always forked from production; a rehearsal of a rehearsal cannot be declared.
+
+Merging a rehearsal into production is off unless the application opts in when registering it:
+
+<ChronicleClientTabs snippet="rehearsals/register-rehearsal" />
+
+Registering the same rehearsal again changes nothing, unless the merge setting differs. Rehearsals have no lease and are never discarded or purged by Chronicle.
+
+## Branches
+
+A branch has a name that says what kind of work it holds, such as `Simulation`, and an identifier your application chooses so it can get the same branch back later. It starts from production or from a registered rehearsal, never from another branch, and remembers the sequence number of the event log's tail at that moment as its fork point.
+
+Starting a branch requires a lease: how long it lives without being renewed, and how long it stays after that before it is removed. Chronicle has no default and no upper limit, because only your application knows how long its work takes. An abandoned branch therefore cannot live forever by accident.
+
+<ChronicleClientTabs snippet="rehearsals/start-branch" />
+
+### Lease
+
+| Status | When | What you can do |
+| --- | --- | --- |
+| Active | From start or the last renewal | Read, write, renew, discard |
+| Expiring | The last fifth of the lease | Read, write, renew, discard; this is the warning |
+| Expired | The lease ran out | Read, renew, merge or discard; writing is refused |
+| Purged | The grace period after expiry ran out | Nothing; the branch has ended |
+| Merged | Merged into its origin | Nothing; the branch has ended |
+| Discarded | Discarded on purpose | Nothing; the branch has ended |
+
+Renewing an expiring or expired branch gives it a full lease again from that moment. Appending to a branch renews its lease too, at most once every tenth of the lease, so a branch in use does not expire. Chronicle checks leases every minute while a namespace has a leased branch, so a branch nobody looks at still warns, expires and is purged on time.
+
+Every transition is recorded as an event in the namespace's system sequence: `BranchStarted`, `BranchRenewed`, `BranchExpiring`, `BranchExpired`, `BranchMerged`, `BranchDiscarded` and `BranchPurged`, and `RehearsalRegistered` for rehearsals. When a branch passed several statuses without anybody looking, each one is recorded in order.
+
+## Working in a rehearsal or branch
+
+A rehearsal or branch is worked in through an event store of its own: `Branches.ForRehearsal(name)` for a rehearsal, and `GetEventStore()` on the handle of a branch. Starting a branch from the event log, `EventLog.Branch(...)`, is the same as `Branches.Start(...)`. Everything appended through that event store lands in the rehearsal or branch, and its read models read the rehearsal or branch over its origin:
+
+<ChronicleClientTabs snippet="rehearsals/work-in-branch" />
+
+- Every event sequence of the namespace is branched, not only the event log. The outbox and the inboxes exchange events between event stores and stay in production: appending to them from a rehearsal or branch is refused.
+- A branch sees its origin as it was at the fork point. Its event log reads as one event log: the origin's events up to the fork point, then the branch's own events, which are numbered after it. Events the origin gets after the fork never appear in the branch.
+- Observers in a branch start with the branch's own events, because the branch's read models start from the origin's as they were at the fork point. Replaying a reactor in a branch reads the origin up to the fork point before the branch's events. Replaying a projection or reducer is described in [Replaying](#replaying).
+- Concurrency is checked against the origin as well. When the rehearsal or branch has no events for what you append to, the origin's events count: production as it is now for a rehearsal, as it was at the fork for a branch.
+- Unique constraints hold across the whole path: a value taken in production, or in the rehearsal a branch was started from, cannot be taken again by another event source.
+- The first append to a rehearsal that is not registered registers it with merging off. Appending to a branch that is not open, or that expired, is refused.
+- Webhooks and event store subscriptions never run in a rehearsal or branch, and global seed data is not seeded into them again: they already see production's.
+- Namespace listings do not show rehearsals and branches.
+
+### Reactors
+
+Reactors run in rehearsals like they do in production, on the rehearsal's own events: production's events reach a rehearsal's read models (see [Seeing production live](#seeing-production-live)), never its reactors, because production has already had their effects. A branch is for trying things out without effects, so no reactor runs in a branch unless it opts in for the branch name:
+
+<ChronicleClientTabs snippet="rehearsals/reactor-in-branch" />
+
+## Merging
+
+Merging appends the events of a rehearsal or branch to its origin: production, or the rehearsal a branch was started from. It never changes what the origin already has. Merge every event of every event sequence, or select events from the event log by sequence number:
+
+<ChronicleClientTabs snippet="rehearsals/merge" />
+
+- Every event appended in a rehearsal or branch records the tail of its origin it could see. A merge is rejected as a whole when the origin got events for an event source after that, so a merge never builds on a state it did not see. Nothing is merged then. This holds for a rehearsal that saw production's later events live too: seeing them is not deciding on them.
+- The copies a rehearsal keeps of production's events are never merged: production has them already.
+- Each merged event records the rehearsal or branch and the sequence number it came from. A merge that fails part way can be repeated: events already merged are not appended again.
+- A rehearsal can only be merged when it was registered to allow it. A branch can be merged while it is active, expiring, or expired within its grace period.
+- Merging ends the rehearsal or branch and deletes what it stored: its events, its observers and its read models. A merged rehearsal comes back fresh and empty the next time it is used. Discarding a branch, or its grace period running out, deletes what it stored the same way.
+
+## Where the data lives
+
+Production keeps every database, collection and table name it has; nothing about existing data changes. Rehearsals and branches create no databases of their own: everything they store lives in the namespace's databases, in collections and tables named with their suffix.
+
+- The event sequences of a rehearsal or branch, and everything else it keeps per namespace - observer state, failed partitions, constraints, jobs - live in the namespace's event store database, as `{collection}~{suffix}` on MongoDB and `{table}~{suffix}` on SQLite, PostgreSQL and SQL Server: `event-log~staging` next to production's `event-log`.
+- The read models of rehearsals and branches live next to production's in the namespace's read model database, as `{collection}~{suffix}`.
+- A rehearsal's suffix is its lowercased name. A branch's suffix is ten characters of lowercase base32 derived from its identifier, so it is short and safe whatever identifier the application chose. A branch of a rehearsal combines both: `event-log~staging~{branch suffix}`. New namespace names cannot hold `~`.
+- On SQL providers, a rehearsal or branch gets its tables when it is registered or started, created by the same migrations production's tables have, and recorded in a migration history of its own (`__EFMigrationsHistory~{suffix}`).
+- Ending a rehearsal or branch drops its suffixed collections and tables, and leaves production's untouched.
+- On MongoDB, a collection name longer than the namespace limit (255 bytes, with the database name) is refused. On SQL providers, a table name longer than the provider's limit (63 bytes on PostgreSQL, 128 characters on SQL Server) keeps the whole suffix and clips the base name, with a hash between them.
+
+## Reading and writing read models
+
+A projection or reducer working in a rehearsal or branch starts from the origin's instance when the rehearsal or branch has none of its own. The origin is production, or the rehearsal a branch was started from.
+
+- Reading looks in the rehearsal or branch first, then in its origin.
+- The first change to an instance copies the whole instance from the origin, then applies the change. Writes never reach the origin.
+- Removing an instance records a tombstone, so the origin's instance is no longer seen. Creating it again removes the tombstone.
+- Joins and removing a child from every instance copy each origin instance they change. Lookups by child value ignore origin instances the rehearsal or branch has changed or removed.
+
+A rehearsal reads production's read models as they are now, and keeps seeing production's later changes to the instances it copied (see [Seeing production live](#seeing-production-live)). A branch reads its origin's read models as they were at the fork point:
+
+- Before the origin changes an instance after a branch's fork point, the version the branch sees is copied into the branch, unless the branch already has its own. Each branch gets at most one copy of an instance, and only of instances the origin changes.
+- An instance the origin creates after the fork point does not appear in the branch, and one the origin removes after the fork point stays in the branch.
+- A branch of a rehearsal sees production through the rehearsal as production was when the branch was started, and the rehearsal as it was at the fork point.
+- This holds for read models built from the event log. A read model built from another event sequence, such as an inbox, which stays in production, is read as the origin has it now.
+
+Projections, reducers and event types are defined once for the event store, so a rehearsal or branch always runs production's definitions. Trying out a changed definition means changing it for production too.
+
+## Replaying
+
+The event log of a rehearsal or branch holds everything it sees of its origin, so a projection or reducer replayed in it rebuilds its read model from that event log and reaches the result it had live:
+
+- A branch's event log reads its origin up to the fork point, then the branch's own events.
+- A rehearsal's event log reads production's event log up to the rehearsal's first own event, which is numbered right after production's tail at that moment, then the rehearsal's own events and the copies of production's later events. Production's events read this way count as copies too, so outside a replay they never change anything: the instances the rehearsal took over already hold them. New observers in a rehearsal start after them.
+- A replay never reads its origin's read model: every event applies to every instance, in the order of the event log, into a replay container of the rehearsal's or branch's own suffixed container. Afterwards the rehearsal or branch holds its own version of every instance it sees, and for a rehearsal, production's later events apply to all of them.
+- Removals the replay makes are recorded apart and join the rehearsal's or branch's removals when the replay ends, so an instance removed in the rehearsal or branch, or by its origin before the fork point, stays hidden.
+- Only read models built from the event log can be replayed in a rehearsal or branch. Its other event sequences start empty, so a read model built from one of them, such as an inbox, cannot be rebuilt there, and replaying it is refused.
+
+Replaying a projection or reducer in production, as is done after its definition changed, replays it in every open rehearsal and branch of the namespace as well. Each of them rebuilds from its own event log, so the copies they hold are rebuilt with the new definition.
+
+## Redaction and revision
+
+What production redacts or revises reaches the rehearsals and branches that see the event:
+
+- A rehearsal changes its copies of production's events the same way and replays the projections and reducers observing them, together with the branches started from it. Production's events from before the rehearsal's first own event are read from production's event log, so they already are as production has them.
+- A branch of production replays its projections and reducers when it was forked after the event. A branch forked before the event never saw it.
+- A redaction or revision made in a rehearsal or branch stays there. It reaches only the rehearsal's or branch's own events, including a rehearsal's copies; an event it reads from its origin's event log is its origin's, and changing it there is refused.
+
+Reactors are not replayed for a redaction or revision: production's events never reach a rehearsal's reactors, and replaying them would repeat their effects.
+
+## Seeing production live
+
+A rehearsal sees production as it is now, also for the instances it has changed: when production changes an instance the rehearsal copied, the change is applied to the rehearsal's copy, on top of the rehearsal's own changes. Production's changes to instances the rehearsal never changed need nothing: the rehearsal reads them from production.
+
+### One order for production's events and the rehearsal's
+
+The rehearsal's event log holds copies of production's events next to its own. Before the rehearsal numbers an event of its own, it copies every event production has at that moment, and records production's tail as the event's watermark. Production also tells its open rehearsals when it appended, and they copy its new events right away. So the rehearsal's event log reads production's events and the rehearsal's own in the order they happened, as the rehearsal saw it: an event of the rehearsal comes after every production event it could see, and before every production event it could not.
+
+That order is stored, so the rehearsal's projections and reducers see the same order live, when they catch up and when they recover after a failure, and reach the same read models each time.
+
+- A copy keeps everything the production event had, and records the sequence number it has in production.
+- A copy reaches the rehearsal's projections and reducers only. Reactors, webhooks and event store subscriptions in the rehearsal see the rehearsal's own events.
+- A production event changes only the instances the rehearsal has its own version of: copied, changed or removed. It never copies an instance from production. A join or removing a child from every instance reaches only the rehearsal's own instances too.
+- Copies claim nothing in the rehearsal's unique constraints: production's events claim in production's, which the rehearsal checks as well.
+- Production events that were merged from the rehearsal are not copied back.
+
+### When production's read model is behind, or ahead
+
+An instance is copied from production's read model the first time the rehearsal changes it, and production's observer of that read model runs on its own. The rehearsal must get every production event into its copy exactly once, wherever production's observer is at that moment:
+
+- **Behind.** The rehearsal's event was appended after production events that production's observer has not handled yet. Copying now would leave them out, and their copies come before the rehearsal's event, so they would never reach the copy. The rehearsal's observer therefore waits for production's observer to handle every event up to the event's watermark before it copies the instance. If that takes more than a few seconds, it lets go and tries the events again shortly. A failed partition in production holds the rehearsal's partition back the same way.
+- **Ahead.** Production's observer has already handled production events that come after the rehearsal's event. The copy holds them, and their copies are still to come in the rehearsal's event log. The copy records the last production event it holds as its splice point, and later copies up to it are not applied to that instance again.
+
+Every instance a rehearsal copied thus holds production up to its splice point, then the rehearsal's event log after it.
+
+### What it costs
+
+Copying starts with the rehearsal's first event of its own: until then the rehearsal has nothing production could change. From then on, its event log grows with production's: every production event is stored again, once per open rehearsal. Copying only the event types a rehearsal's observers subscribe to was considered and left out: an observer registered later, or a changed projection definition, would find the events it needs missing. Rehearsals are few and declared, and merging or ending a rehearsal deletes its copies with the rest of what it stored.
+
+## Personal data
+
+A rehearsal or branch protects personal data with the encryption keys of its namespace. A subject is the same person in production, in a rehearsal and in a branch, so:
+
+- Production's events and read models, and the copies a rehearsal or branch keeps of them, can be read in the rehearsal or branch.
+- Erasing a subject in production removes access everywhere: in production, in the copies of production's events and read models, in what the rehearsals and branches appended for the subject, and in what a replay rebuilds from them.
+- A subject can only be erased, or allowed a new key, in production. Erasing in a rehearsal or branch is refused, because it would erase the subject in production as well and cannot be undone.
+
+## Event context
+
+Events carry the rehearsal and the branch they belong to. Both are empty for production:
+
+<ChronicleClientTabs snippet="rehearsals/event-context" />

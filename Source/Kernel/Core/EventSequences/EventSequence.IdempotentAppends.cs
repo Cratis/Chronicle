@@ -27,7 +27,7 @@ public partial class EventSequence
     /// <inheritdoc/>
     public async Task<IdempotentAppendResult> AppendWithIdempotencyKey(EventToAppend @event, IdempotencyKey idempotencyKey, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScope concurrencyScope)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var requests = new List<KeyedAppend> { new(@event, idempotencyKey) };
         var scopes = new ConcurrencyScopes(new Dictionary<EventSourceId, ConcurrencyScope> { [@event.EventSourceId] = concurrencyScope });
         await AppendKeyedBatch(requests, correlationId, causation, causedBy, scopes);
@@ -173,7 +173,7 @@ public partial class EventSequence
             }
             if (receipt is null) continue;
             var keys = encryptionKeyStorage ?? ServiceProvider.GetRequiredService<IEncryptionKeyStorage>();
-            var comparison = await AppendFingerprintComparison.Compare(stored!, request.Input, keys, keys as IEvictEncryptionKeyCache ?? new NoKeyCache(), _eventSequenceKey.EventStore, _eventSequenceKey.Namespace);
+            var comparison = await AppendFingerprintComparison.Compare(stored!, request.Input, keys, keys as IEvictEncryptionKeyCache ?? new NoKeyCache(), _eventSequenceKey.EventStore, Concepts.Branches.BranchScope.KeysNamespaceOf(_eventSequenceKey.Namespace));
             request.Result = comparison.IsSuccess
                 ? ComparedKey(request, receipt.SequenceNumber, comparison.AsT0, correlationId)
                 : new(AppendResult.Failed(correlationId, [IdempotencyRefusals.Unsupported(key)]));

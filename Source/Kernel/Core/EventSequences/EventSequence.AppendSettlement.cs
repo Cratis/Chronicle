@@ -112,6 +112,7 @@ public partial class EventSequence
                     State.TailSequenceNumberPerEventType[context.EventType.Id] = context.SequenceNumber;
             }
             await CompleteDurableAppend(events, updates);
+            await NotifyRehearsalsOfAppends();
             logger.AppendManyReceived(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, _eventSequenceId, events.Count);
             foreach (var @event in events) _metrics?.AppendedEvent(@event.Context.EventType.Id);
         }

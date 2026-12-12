@@ -17,7 +17,7 @@ public partial class EventSequence
         Identity causedBy,
         ConcurrencyScopeConjunctions concurrencyScopes)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         return await AppendManyValidated(events, correlationId, causation, causedBy, concurrencyScopes);
     }
 
@@ -30,7 +30,7 @@ public partial class EventSequence
         ConcurrencyScopeConjunctions concurrencyScopes,
         Occurrences.EffectReceipt effectReceipt)
     {
-        if (!await MayWriteAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
+        if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         return await AppendManyValidated(events, correlationId, causation, causedBy, concurrencyScopes, effectReceipt);
     }
 }

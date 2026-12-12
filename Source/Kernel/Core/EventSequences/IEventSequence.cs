@@ -20,7 +20,7 @@ namespace Cratis.Chronicle.EventSequences;
 /// </summary>
 [KeyedBy<EventSequenceKey>]
 [BelongsTo(WellKnownServices.EventSequenceQueries)]
-[Version(4)]
+[Version(6)]
 public partial interface IEventSequence : IGrainWithStringKey
 {
     /// <summary>
@@ -77,6 +77,31 @@ public partial interface IEventSequence : IGrainWithStringKey
     /// This is an execution barrier, not a reservation against future appends or a storage transaction fence.
     /// </remarks>
     Task DrainAppends();
+
+    /// <summary>
+    /// Copy the events production appended since the last copy into the event log of a rehearsal.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Production's event log calls this on the event logs of its open rehearsals after it appended, without waiting. It
+    /// does nothing on any other event sequence, or on a rehearsal that has no event of its own yet.
+    /// </remarks>
+    [OneWay]
+    Task MirrorOrigin();
+
+    /// <summary>
+    /// Change the copies a rehearsal holds of production's events of an event source the way production redacted or
+    /// revised them, and replay the read models of the rehearsal and its branches that observe them.
+    /// </summary>
+    /// <param name="eventSourceId">The <see cref="EventSourceId"/> of the events production changed.</param>
+    /// <param name="eventTypes">The types the events had before they were changed.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// Production's event log calls this on the event logs of its open rehearsals after it redacted or revised events,
+    /// without waiting. It does nothing on any other event sequence.
+    /// </remarks>
+    [OneWay]
+    Task MirrorOriginChanges(EventSourceId eventSourceId, IEnumerable<EventType> eventTypes);
 
     /// <summary>
     /// Re-read the constraints registered for the event store and rebuild the validators from them.

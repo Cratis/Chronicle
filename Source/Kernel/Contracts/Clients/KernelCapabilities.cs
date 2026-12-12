@@ -34,6 +34,11 @@ public static class KernelCapabilities
     public const string Imports = "imports";
 
     /// <summary>
+    /// The kernel keeps rehearsals and branches: registering rehearsals, and starting, renewing and discarding branches.
+    /// </summary>
+    public const string Branches = "branches";
+
+    /// <summary>
     /// The kernel validates several ordered guards for the same event source atomically.
     /// </summary>
     public const string ConcurrencyScopeConjunctions = "concurrency-scope-conjunctions";

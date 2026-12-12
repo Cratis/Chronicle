@@ -10,6 +10,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.Branches.",
+            "weight": 0.0015
+        },
+        {
             "prefix": "Cratis.Chronicle.Captures.",
             "weight": 0.007488214071138722
         },
@@ -388,6 +392,10 @@
         {
             "prefix": "Cratis.Chronicle.Observation.for_PartitionReplayabilityClassifier.",
             "weight": 0.0005847741465367492
+        },
+        {
+            "prefix": "Cratis.Chronicle.Observation.for_ProductionEventsInRehearsals.",
+            "weight": 0.0005174992447227868
         },
         {
             "prefix": "Cratis.Chronicle.Observation.for_ProjectionBulkFailures.",

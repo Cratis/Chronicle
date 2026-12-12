@@ -54,6 +54,7 @@ public partial class Observer
 
         using var admission = await AdmitCatchUpOrDefer();
         if (admission is null) return;
+        await SkipProductionHistoryOfRehearsal();
 
         // Set before anything is awaited, so a catch-up interleaving with this one finds it and adopts its outcome.
         var acquisition = new TaskCompletionSource<JobId>(TaskCreationOptions.RunContinuationsAsynchronously);

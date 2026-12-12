@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Cratis.Arc.EntityFrameworkCore;
+using Cratis.Chronicle.Concepts.Branches;
 
 namespace Cratis.Chronicle.Storage.Sql;
 
@@ -45,6 +46,37 @@ internal static class DatabaseName
     {
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)))[..16];
         return $"{Clip(name, provider, Limit(provider) - 17)}~{hash}";
+    }
+
+    /// <summary>
+    /// Get the physical name of a rehearsal's or branch's database or table: the name main has, with the suffix.
+    /// </summary>
+    /// <param name="name">The name as main has it.</param>
+    /// <param name="suffix">The <see cref="BranchSuffix"/>; <see cref="BranchSuffix.None"/> for main.</param>
+    /// <param name="provider">The <see cref="DatabaseType"/> whose identifier limit applies.</param>
+    /// <returns>The physical name.</returns>
+    /// <remarks>
+    /// Main's names go through <see cref="Physical"/> unchanged. A suffixed name that fits is the name, the separator and
+    /// the suffix. One that does not fit keeps the whole suffix at the end and clips the name in front of it, with a hash
+    /// of the full suffixed name between them, so two long names that share their beginning still differ, and the suffix
+    /// still says which rehearsal or branch the database or table belongs to.
+    /// </remarks>
+    internal static string WithSuffix(string name, BranchSuffix suffix, DatabaseType provider)
+    {
+        if (suffix.IsNone)
+        {
+            return Physical(name, provider);
+        }
+
+        var suffixed = suffix.Apply(name);
+        if (Fits(suffixed, provider))
+        {
+            return suffixed;
+        }
+
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(suffixed)))[..16];
+        var tail = $"{BranchSuffix.Separator}{hash}{BranchSuffix.Separator}{suffix.Value}";
+        return $"{Clip(name, provider, Limit(provider) - Size(tail, provider))}{tail}";
     }
 
     /// <summary>
