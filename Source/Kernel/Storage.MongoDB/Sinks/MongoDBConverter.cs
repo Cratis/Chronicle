@@ -190,6 +190,11 @@ public class MongoDBConverter(
             return expandoObjectConverter.ToBsonDocument(expandoObject, schemaProperty.ActualTypeSchema);
         }
 
+        if (IsListOfChildDocuments(input, schemaProperty, out var children))
+        {
+            return ToChildDocuments(children, schemaProperty);
+        }
+
         var bsonValue = input.ToBsonValue();
         if (bsonValue != BsonNull.Value)
         {
@@ -215,6 +220,56 @@ public class MongoDBConverter(
 
         var value = input.ToBsonValueBasedOnSchemaPropertyType(schemaProperty);
         return value == BsonNull.Value ? BsonNull.Value : value;
+    }
+
+    /// <summary>
+    /// Checks whether a value is a whole child collection, as a projection replacing the list through a property change
+    /// writes it.
+    /// </summary>
+    /// <param name="input">The value to check.</param>
+    /// <param name="schemaProperty">The schema of the property the value is written to.</param>
+    /// <param name="children">The children, when the value is a child collection.</param>
+    /// <returns>True if the value is a list holding child documents.</returns>
+    /// <remarks>
+    /// Such a list must be stored in the shape adding each child stores it in: id renamed to _id and values typed by
+    /// the item schema. Otherwise the children are written raw, and later lookups, updates and removals keyed on the
+    /// stored shape miss them. Lists of scalars keep their existing representation.
+    /// </remarks>
+    static bool IsListOfChildDocuments(object input, JsonSchemaProperty schemaProperty, out IEnumerable children)
+    {
+        children = (input as IEnumerable)!;
+        return input is not (string or IDictionary<string, object?>) and IEnumerable &&
+            schemaProperty.Type.HasFlag(JsonObjectType.Array) &&
+            schemaProperty.Item is not null &&
+            children.Cast<object?>().Any(_ => _ is ExpandoObject);
+    }
+
+    BsonArray ToChildDocuments(IEnumerable children, JsonSchemaProperty schemaProperty)
+    {
+        var itemSchema = schemaProperty.Item!.Reference ?? schemaProperty.Item;
+        var array = new BsonArray();
+        foreach (var child in children)
+        {
+            array.Add(child is ExpandoObject document ? ToChildDocument(document, itemSchema, schemaProperty.Name) : child.ToBsonValue());
+        }
+
+        return array;
+    }
+
+    BsonValue ToChildDocument(ExpandoObject document, JsonSchema itemSchema, string property)
+    {
+        try
+        {
+            return expandoObjectConverter.ToBsonDocument(document, itemSchema);
+        }
+        catch (Exception)
+        {
+            // Before whole child collections were converted they were stored untyped, so a value its schema
+            // cannot represent (see #3844) was written as is. Keep writing such a child untyped rather than
+            // failing the write and freezing the partition.
+            logger.KeyNotConvertible(readModel.Identifier, property);
+            return document.ToBsonValue();
+        }
     }
 
     BsonValue ToBsonValueForArrayIndexer(object? input, PropertyPath property)
