@@ -12,7 +12,7 @@ public class RecordingUpdates : DbCommandInterceptor
 
     public override ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
     {
-        if (command.CommandText.TrimStart().StartsWith("UPDATE ", StringComparison.OrdinalIgnoreCase))
+        if (eventData.CommandSource == CommandSource.ExecuteUpdate)
         {
             AffectedRows.Add(result);
         }
