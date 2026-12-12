@@ -644,6 +644,18 @@ public static class WellKnownMetricNames
     /// <summary>Unit of <see cref="EventSequenceAppendDuration"/>.</summary>
     public const string EventSequenceAppendDurationUnit = "s";
 
+    /// <summary>Number of events handed out in a storage read batch.</summary>
+    public const string StorageEventReadBatchEvents = "cratis.chronicle.storage.event_read.batch.events";
+
+    /// <summary>Unit of <see cref="StorageEventReadBatchEvents"/>.</summary>
+    public const string StorageEventReadBatchEventsUnit = "{event}";
+
+    /// <summary>Number of unpaged event replies exceeding a large-read warning threshold.</summary>
+    public const string EventSequenceLargeReads = "cratis.chronicle.event_sequence.read.large";
+
+    /// <summary>Unit of <see cref="EventSequenceLargeReads"/>.</summary>
+    public const string EventSequenceLargeReadsUnit = "{read}";
+
     /// <summary>Duration of a completed startup phase.</summary>
     public const string StartupPhaseDuration = "cratis.chronicle.startup.phase.duration";
 
