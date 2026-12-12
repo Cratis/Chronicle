@@ -333,7 +333,10 @@ public class NamespaceDbContext(DbContextOptions<NamespaceDbContext> options) : 
         var entity = modelBuilder.Entity<ClosedStreamEntry>();
         foreach (var column in new[] { nameof(ClosedStreamEntry.StreamType), nameof(ClosedStreamEntry.StreamId), nameof(ClosedStreamEntry.EventSourceId), nameof(ClosedStreamEntry.EventSourceType) })
         {
-            entity.Property(column).HasMaxLength(ClosedStreamColumn.MaxLength).UseCollation(ClosedStreamColumn.Collation);
+            // The SQL Server provider compares string keys case-insensitively by default. These columns compare by code
+            // point, so rows that differ only in case are distinct, and identity resolution must not merge them.
+            entity.Property<string>(column).HasMaxLength(ClosedStreamColumn.MaxLength).UseCollation(ClosedStreamColumn.Collation).Metadata
+                .SetValueComparer(ClosedStreamColumn.Comparer);
         }
     }
 }

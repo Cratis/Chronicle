@@ -26,7 +26,7 @@ public class when_ensuring_indexes_on_a_fresh_collection(MongoDBFixture fixture)
 
     [Fact] void should_create_the_per_type_tail_index() => _indexes.ShouldContain("type_sequenceNumber");
     [Fact] void should_index_correlation_id() => _correlationIndexKeys.ShouldEqual(new BsonDocument("correlationId", 1));
-    [Fact] void should_keep_the_event_source_and_type_compound() => _indexes.ShouldContain("eventSourceId_eventTypeId");
+    [Fact] void should_create_the_event_source_and_type_compound_in_the_background() => _indexes.ShouldContain("eventSourceId_eventTypeId");
     [Fact] void should_keep_the_tags_index() => _indexes.ShouldContain("tags");
     [Fact] void should_not_create_the_single_field_event_type_index() => _indexes.ShouldNotContain("eventTypeId");
     [Fact] void should_not_create_the_single_field_event_stream_type_index() => _indexes.ShouldNotContain("eventStreamType");

@@ -12,6 +12,8 @@ namespace Cratis.Chronicle.Schemas;
 /// </summary>
 public static class JsonSchemaExtensions
 {
+    const int MaxItemAliasDepth = 16;
+
     static readonly TypeFormats _typeFormats = new();
 
     /// <summary>
@@ -114,18 +116,11 @@ public static class JsonSchemaExtensions
     {
         foreach (var segment in propertyPath.Segments)
         {
-            var properties = schema!.GetFlattenedProperties();
+            var properties = schema.GetFlattenedProperties();
             var schemaProperty = properties.SingleOrDefault(_ => _.Name.Equals(segment.Value, StringComparison.OrdinalIgnoreCase));
             if (schemaProperty is not null)
             {
-                if (schemaProperty.IsArray)
-                {
-                    schema = schemaProperty.Item!.Reference ?? schemaProperty.Item;
-                }
-                else
-                {
-                    schema = schemaProperty.ActualTypeSchema;
-                }
+                schema = schemaProperty.GetSchemaToDescendInto(segment);
             }
         }
 
@@ -143,7 +138,7 @@ public static class JsonSchemaExtensions
         var segments = propertyPath.Segments.ToArray();
         for (var segmentIndex = 0; segmentIndex < segments.Length; segmentIndex++)
         {
-            var properties = schema!.GetFlattenedProperties();
+            var properties = schema.GetFlattenedProperties();
             var segment = segments[segmentIndex];
 
             var schemaProperty = properties.SingleOrDefault(_ => _.Name.Equals(segment.Value, StringComparison.OrdinalIgnoreCase));
@@ -154,14 +149,7 @@ public static class JsonSchemaExtensions
                     return schemaProperty;
                 }
 
-                if (schemaProperty.IsArray)
-                {
-                    schema = schemaProperty.Item!.Reference ?? schemaProperty.Item;
-                }
-                else
-                {
-                    schema = schemaProperty.ActualTypeSchema;
-                }
+                schema = schemaProperty.GetSchemaToDescendInto(segment);
             }
         }
 
@@ -308,5 +296,56 @@ public static class JsonSchemaExtensions
 
         var asLong = Convert.ToInt64(value, CultureInfo.InvariantCulture);
         return schemaProperty.Enumeration.Any(member => member is not null && Convert.ToInt64(member, CultureInfo.InvariantCulture) == asLong);
+    }
+
+    static JsonSchema GetSchemaToDescendInto(this JsonSchemaProperty schemaProperty, IPropertyPathSegment segment)
+    {
+        if (schemaProperty.IsArray)
+        {
+            return schemaProperty.Item!.Reference ?? schemaProperty.Item;
+        }
+
+        var actual = schemaProperty.ActualTypeSchema;
+
+        // A property that references an array (#/definitions/... or #/properties/...), directly or as the single
+        // non-null branch of a nullable anyOf/oneOf, continues into the item schema of the array it points to,
+        // just as a property declaring the array inline does. A schema that is an array or an object is only
+        // entered through its item when the path indexes it.
+        var referenced = schemaProperty.HasReference ? actual : GetNullableReferenceBranch(schemaProperty);
+        if (referenced is { IsArray: true, Item: not null } &&
+            (segment is ArrayProperty || (referenced.Type & ~JsonObjectType.Null) == JsonObjectType.Array))
+        {
+            return FollowItemAliases(referenced.Item);
+        }
+
+        return actual;
+    }
+
+    static JsonSchema? GetNullableReferenceBranch(JsonSchema schema)
+    {
+        foreach (var branches in new[] { schema.AnyOf, schema.OneOf })
+        {
+            var nonNull = branches
+                .Where(branch => branch.Type != JsonObjectType.Null &&
+                    !(branch.HasReference && branch.Reference?.Type == JsonObjectType.Null))
+                .ToArray();
+            if (nonNull.Length == 1 && nonNull[0].HasReference)
+            {
+                return nonNull[0].ReferenceChain[^1];
+            }
+        }
+
+        return null;
+    }
+
+    static JsonSchema FollowItemAliases(JsonSchema item)
+    {
+        // Bounded so that an alias cycle cannot loop; the terminal item keeps its own composition.
+        for (var depth = 0; depth < MaxItemAliasDepth && item.HasReference && item.Reference is { } target; depth++)
+        {
+            item = target;
+        }
+
+        return item;
     }
 }

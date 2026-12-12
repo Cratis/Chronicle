@@ -71,7 +71,7 @@ public abstract class conformance : Specification
     }
 
     [Fact]
-    void should_read_only_the_events_of_the_exact_event_source()
+    public void should_read_only_the_events_of_the_exact_event_source()
     {
         for (var index = 0; index < _spellings.Length; index++)
         {
@@ -80,7 +80,7 @@ public abstract class conformance : Specification
     }
 
     [Fact]
-    void should_read_only_the_events_of_the_exact_stream()
+    public void should_read_only_the_events_of_the_exact_stream()
     {
         for (var index = 0; index < _spellings.Length; index++)
         {

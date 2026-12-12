@@ -8,10 +8,10 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for
 public class when_configuring_provider_indexes
 {
     [Theory]
-    [InlineData("Data Source=:memory:", true, "INTEGER", true)]
-    [InlineData("Host=localhost;Database=model", false, "bigint", true)]
-    [InlineData("Server=localhost;Initial Catalog=model", true, "bigint", false)]
-    void should_preserve_the_provider_specific_access_paths(string connectionString, bool hasSequenceIndex, string sequenceType, bool hasCorrelationIndex)
+    [InlineData("Data Source=:memory:", true, "INTEGER", true, true, false)]
+    [InlineData("Host=localhost;Database=model", false, "bigint", true, false, false)]
+    [InlineData("Server=localhost;Initial Catalog=model", true, "bigint", false, true, true)]
+    void should_preserve_the_provider_specific_access_paths(string connectionString, bool hasSequenceIndex, string sequenceType, bool hasCorrelationIndex, bool hasEventSourceIndex, bool hasTagsEventIndex)
     {
         var options = new DbContextOptionsBuilder<EventSequenceDbContext>(SpecDbContextOptions.ForConnection<EventSequenceDbContext>(connectionString))
             .WithoutServiceProviderCaching().Options;
@@ -20,7 +20,9 @@ public class when_configuring_provider_indexes
         var indexes = entity.GetIndexes().Select(index => string.Join(',', index.Properties.Select(property => property.Name))).ToArray();
         indexes.Contains("SequenceNumber").ShouldEqual(hasSequenceIndex);
         indexes.Contains("CorrelationId").ShouldEqual(hasCorrelationIndex);
-        indexes.ShouldContain("EventSourceId");
+        indexes.Contains("EventSourceId").ShouldEqual(hasEventSourceIndex);
+        context.Model.FindEntityType(typeof(NamedTagEntry))!.GetIndexes()
+            .Any(index => index.Properties.Select(property => property.Name).SequenceEqual(["EventSequenceId", "SequenceNumber"])).ShouldEqual(hasTagsEventIndex);
         indexes.ShouldContain("Type");
         indexes.ShouldContain("EventSourceId,Type,SequenceNumber");
         indexes.ShouldContain("PublicationIdentityHash");

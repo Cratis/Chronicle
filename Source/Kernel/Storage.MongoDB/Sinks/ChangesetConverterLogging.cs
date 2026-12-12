@@ -20,4 +20,8 @@ internal static partial class ChangesetConverterLogging
     // by default. The read model and the property are the diagnostic value; the key is not.
     [LoggerMessage(LogLevel.Warning, "The key of a join for read model '{ReadModel}' does not convert through the schema of property '{OnProperty}'; filtering on the unconverted value, which matches nothing")]
     internal static partial void JoinKeyNotConvertible(this ILogger<ChangesetConverter> logger, ReadModelIdentifier readModel, PropertyPath onProperty);
+
+    // The exception is deliberately not passed, for the reason given for JoinKeyNotConvertible: it embeds the offending value.
+    [LoggerMessage(LogLevel.Warning, "A child of '{ChildrenProperty}' of read model '{ReadModel}' does not convert through the schema of its items; storing it untyped")]
+    internal static partial void ChildNotConvertible(this ILogger<ChangesetConverter> logger, ReadModelIdentifier readModel, PropertyPath childrenProperty);
 }
