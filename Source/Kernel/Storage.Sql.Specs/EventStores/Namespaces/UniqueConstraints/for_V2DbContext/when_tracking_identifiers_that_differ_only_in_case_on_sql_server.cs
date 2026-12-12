@@ -22,7 +22,8 @@ public class when_tracking_identifiers_that_differ_only_in_case_on_sql_server : 
         {
             _context.Attach(new V2Authority(identifier, "sequence", "constraint", Guid.Empty, true, null, 0));
             _context.Attach(new V2Binding(identifier, "sequence", "constraint", UniqueConstraintMode.PerEventSource, $"table-{identifier}"));
-            _context.Attach(new V2Claim(identifier, "owner", identifier, 0, null));
+            _context.Attach(new V2Claim("scope", identifier, $"value-{identifier}", 0, null));
+            _context.Attach(new V2Claim(identifier, "owner", $"scoped-{identifier}", 0, null));
         }
 
         _authorities = _context.ChangeTracker.Entries<V2Authority>().Count();
@@ -41,7 +42,7 @@ public class when_tracking_identifiers_that_differ_only_in_case_on_sql_server : 
 
     [Fact] void should_track_both_authorities() => _authorities.ShouldEqual(2);
     [Fact] void should_track_both_bindings() => _bindings.ShouldEqual(2);
-    [Fact] void should_track_both_claims_keyed_by_event_source() => _perEventSourceClaims.ShouldEqual(2);
+    [Fact] void should_track_claims_whose_event_source_or_scope_differ_only_in_case() => _perEventSourceClaims.ShouldEqual(4);
     [Fact] void should_track_both_claims_keyed_by_value() => _perValueClaims.ShouldEqual(2);
 
     static V2DbContext Create(string table, UniqueConstraintMode mode = UniqueConstraintMode.PerEventSource) =>
