@@ -32,6 +32,8 @@ public class when_only_operational_collections_exist : given.a_namespace_databas
             WellKnownCollectionNames.JobStepPlans,
             WellKnownCollectionNames.Recommendations,
             WellKnownCollectionNames.BehaviorPatterns,
+            WellKnownCollectionNames.Branches,
+            WellKnownCollectionNames.BranchTombstones,
             WellKnownCollectionNames.ReplayContexts,
             WellKnownCollectionNames.ReplayedReadModels,
             WellKnownCollectionNames.EventSeeds,

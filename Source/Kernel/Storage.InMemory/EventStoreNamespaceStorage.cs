@@ -43,13 +43,16 @@ namespace Cratis.Chronicle.Storage.InMemory;
 /// <param name="jobsStorage">The <see cref="IJobsStorage"/> resolving jobs storage for a scope and namespace.</param>
 /// <param name="sinks">The <see cref="ISinks"/> for the namespace.</param>
 /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
+/// <param name="eventSequenceFor">Wraps the storage of an event sequence, so the event log of a branch reads through to its origin; the storage is used as it is when omitted.</param>
 public sealed class EventStoreNamespaceStorage(
     EventStoreName eventStore,
     EventStoreNamespaceName @namespace,
     IJobsStorage jobsStorage,
     ISinks sinks,
-    IEventSequenceMutationDigestKeys? mutationDigestKeys = null) : IEventStoreNamespaceStorage
+    IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
+    Func<EventSequenceId, IEventSequenceStorage, IEventSequenceStorage>? eventSequenceFor = null) : IEventStoreNamespaceStorage
 {
+    readonly ConcurrentDictionary<EventSequenceId, IEventSequenceStorage> _readEventSequences = new();
     readonly Occurrences.OccurrencesStorage _occurrences = new();
     readonly Occurrences.EffectReceiptState _effectReceipts = new();
     readonly IJobsStorage _jobsStorage = jobsStorage;
@@ -68,6 +71,12 @@ public sealed class EventStoreNamespaceStorage(
 
     /// <inheritdoc/>
     public Chronicle.Storage.Imports.IImportStorage Imports { get; } = new Imports.ImportStorage();
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchCatalogStorage Branches { get; } = new Branches.BranchCatalogStorage();
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchTombstoneStorage BranchTombstones { get; } = new Branches.BranchTombstoneStorage();
 
     /// <inheritdoc/>
     public IChangesetStorage Changesets { get; } = new ChangesetStorage();
@@ -142,7 +151,10 @@ public sealed class EventStoreNamespaceStorage(
         Task.FromResult<IEnumerable<EventSequenceId>>([.. _eventSequences.Keys]);
 
     /// <inheritdoc/>
-    public IEventSequenceStorage GetEventSequence(EventSequenceId eventSequenceId) => GetConcreteEventSequence(eventSequenceId);
+    public IEventSequenceStorage GetEventSequence(EventSequenceId eventSequenceId) =>
+        eventSequenceFor is null
+            ? GetConcreteEventSequence(eventSequenceId)
+            : _readEventSequences.GetOrAdd(eventSequenceId, static (id, state) => state.EventSequenceFor(id, state.Storage.GetConcreteEventSequence(id)), (EventSequenceFor: eventSequenceFor, Storage: this));
 
     /// <inheritdoc/>
     public IUniqueConstraintsStorage GetUniqueConstraintsStorage(EventSequenceId eventSequenceId) =>

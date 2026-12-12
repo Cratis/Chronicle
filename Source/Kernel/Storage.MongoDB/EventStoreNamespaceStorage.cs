@@ -54,6 +54,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
     readonly Json.IExpandoObjectConverter _expandoObjectConverter;
     readonly JsonSerializerOptions _jsonSerializerOptions;
     readonly ILoggerFactory _loggerFactory;
+    readonly Func<EventSequenceId, IEventSequenceStorage, IEventSequenceStorage>? _eventSequenceFor;
     readonly ConcurrentDictionary<EventSequenceId, IEventSequenceStorage> _eventSequences = new();
     readonly ConcurrentDictionary<EventSequenceId, IUniqueConstraintsStorage> _uniqueConstraints = new();
     readonly ConcurrentDictionary<EventSequenceId, IUniqueEventTypesConstraintsStorage> _uniqueEventTypesConstraints = new();
@@ -74,6 +75,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
     /// <param name="loggerFactory"><see cref="ILoggerFactory"/> for creating loggers.</param>
     /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
     /// <param name="createObserverStateStorage">The factory for observer state storage with telemetry, if configured.</param>
+    /// <param name="eventSequenceFor">Wraps the storage of an event sequence, so the event log of a branch reads through to its origin; the storage is used as it is when omitted.</param>
     public EventStoreNamespaceStorage(
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
@@ -86,8 +88,10 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
         IOptions<ChronicleOptions> options,
         ILoggerFactory loggerFactory,
         IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
-        Func<IEventStoreNamespaceDatabase, IObserverStateStorage>? createObserverStateStorage = null)
+        Func<IEventStoreNamespaceDatabase, IObserverStateStorage>? createObserverStateStorage = null,
+        Func<EventSequenceId, IEventSequenceStorage, IEventSequenceStorage>? eventSequenceFor = null)
     {
+        _eventSequenceFor = eventSequenceFor;
         _occurrences = new(eventStoreNamespaceDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences).Database);
         _eventStore = eventStore;
         _namespace = @namespace;
@@ -115,6 +119,8 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
         ObserverHandledCounts = new ObserverHandledCountsStorage(eventStoreNamespaceDatabase);
         Recommendations = new RecommendationStorage(eventStoreNamespaceDatabase);
         Patterns = new BehaviorPatternStorage(eventStoreNamespaceDatabase);
+        Branches = new Branches.BranchCatalogStorage(eventStoreNamespaceDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Branches));
+        BranchTombstones = new Branches.BranchTombstoneStorage(eventStoreNamespaceDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.BranchTombstones));
         ObserverKeyIndexes = new ObserverKeyIndexes(eventStoreNamespaceDatabase);
         Sinks = sinks;
         ReplayContexts = new ReplayContexts(new ReplayContextsStorage(eventStoreNamespaceDatabase));
@@ -137,6 +143,12 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
 
     /// <inheritdoc/>
     public Chronicle.Storage.Imports.IImportStorage Imports { get; }
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchCatalogStorage Branches { get; }
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchTombstoneStorage BranchTombstones { get; }
 
     /// <inheritdoc/>
     public Chronicle.Storage.Occurrences.IOccurrencesStorage Occurrences => _occurrences;
@@ -222,7 +234,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
             return eventSequenceStorage;
         }
 
-        return _eventSequences[eventSequenceId] = new EventSequenceStorage(
+        var created = new EventSequenceStorage(
             _eventStore,
             _namespace,
             eventSequenceId,
@@ -233,6 +245,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
             _expandoObjectConverter,
             _jsonSerializerOptions,
             _loggerFactory.CreateLogger<EventSequenceStorage>());
+        return _eventSequences[eventSequenceId] = _eventSequenceFor?.Invoke(eventSequenceId, created) ?? created;
     }
 
     /// <inheritdoc/>

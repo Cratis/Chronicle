@@ -60,6 +60,8 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         WellKnownCollectionNames.JobStepPlans,
         WellKnownCollectionNames.Recommendations,
         WellKnownCollectionNames.BehaviorPatterns,
+        WellKnownCollectionNames.Branches,
+        WellKnownCollectionNames.BranchTombstones,
         WellKnownCollectionNames.ReplayContexts,
         WellKnownCollectionNames.ReplayedReadModels,
         WellKnownCollectionNames.EventSeeds,

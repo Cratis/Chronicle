@@ -92,6 +92,7 @@ public sealed record Services(
     Events.Constraints.Operator.IConstraintIndexes? _constraintIndexes;
     Occurrences.IOccurrences? _occurrences;
     Imports.IImports? _imports;
+    Branches.IBranches? _branches;
     Observation.Multiplexed.IMultiplexedObservation? _multiplexedObservation;
     global::Cratis.Chronicle.Contracts.Federation.IFederation? _federation;
 
@@ -138,5 +139,15 @@ public sealed record Services(
     {
         get => _imports ?? throw new NotSupportedException("Imports are not supported by this service container.");
         init => _imports = value;
+    }
+
+    /// <summary>
+    /// Gets the rehearsals and branches service.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The service container does not provide rehearsals and branches.</exception>
+    public Branches.IBranches Branches
+    {
+        get => _branches ?? throw new NotSupportedException("Rehearsals and branches are not supported by this service container.");
+        init => _branches = value;
     }
 }

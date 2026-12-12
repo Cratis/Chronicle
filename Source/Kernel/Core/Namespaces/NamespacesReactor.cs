@@ -68,6 +68,12 @@ public class NamespacesReactor(
             logger.FailedSubscribingPatternCapture(exception, @event.EventStore, @event.Namespace);
         }
 
+        // A rehearsal or branch sees the seeded events of its origin; seeding it again would duplicate them.
+        if (Concepts.Branches.BranchScope.IsScoped(@event.Namespace))
+        {
+            return;
+        }
+
         var globalKey = EventSeedingKey.ForGlobal(@event.EventStore);
         var globalGrain = grainFactory.GetGrain<IResultAwareEventSeeding>(globalKey.ToString());
         var seeds = await globalGrain.GetSeededEvents();

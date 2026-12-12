@@ -184,7 +184,9 @@ public class EventSeeding(
         var namespacesGrain = grainFactory.GetGrain<INamespaces>(_key.EventStore.Value);
         var namespaces = await namespacesGrain.GetAll();
         var everyNamespaceSeeded = true;
-        foreach (var ns in namespaces)
+
+        // Rehearsals and branches see the seeded events of their origin; seeding them again would duplicate them.
+        foreach (var ns in namespaces.Where(ns => !Concepts.Branches.BranchScope.IsScoped(ns)))
         {
             logger.ApplyingSeedsToNamespace(ns.Value);
             var namespaceKey = EventSeedingKey.ForNamespace(_key.EventStore, ns);

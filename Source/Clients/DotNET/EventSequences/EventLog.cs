@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Cratis.Chronicle.Auditing;
+using Cratis.Chronicle.Branches;
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Events.Constraints;
@@ -69,4 +70,14 @@ public class EventLog(
         sideEffectHandlers: sideEffectHandlers,
         eventSources: eventSources,
         telemetry: telemetry,
-        tagResolver: tagResolver), IEventLog;
+        tagResolver: tagResolver), IEventLog
+{
+    /// <summary>
+    /// Gets or sets the <see cref="IBranches"/> of the event store the event log belongs to.
+    /// </summary>
+    internal IBranches? Branches { get; set; }
+
+    /// <inheritdoc/>
+    public Task<IBranch> Branch(BranchName name, BranchId id, BranchLease lease, IEnumerable<string>? tags = default, CancellationToken cancellationToken = default) =>
+        (Branches ?? throw new BranchesNotSupported(GetType())).Start(name, id, lease, tags, cancellationToken);
+}

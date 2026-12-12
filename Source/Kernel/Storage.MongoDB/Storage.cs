@@ -31,6 +31,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
 /// <param name="sinkConfigurations">The <see cref="ISinkConfigurations"/> resolving named sinks; none configured when omitted.</param>
 /// <param name="createObserverStateStorage">The factory for observer state storage with telemetry, if configured.</param>
+/// <param name="snapshotBranches">The <see cref="Chronicle.Storage.Sinks.Overlays.ISnapshotBranches"/> keeping what branches see of their origin; branches see their origin live when omitted.</param>
 public class Storage(
     IDatabase database,
     Json.IExpandoObjectConverter expandoObjectConverter,
@@ -42,7 +43,8 @@ public class Storage(
     ISystemEventStoreRelocation systemEventStoreRelocation,
     IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
     ISinkConfigurations? sinkConfigurations = null,
-    Func<IEventStoreNamespaceDatabase, IObserverStateStorage>? createObserverStateStorage = null) : IStorage
+    Func<IEventStoreNamespaceDatabase, IObserverStateStorage>? createObserverStateStorage = null,
+    Chronicle.Storage.Sinks.Overlays.ISnapshotBranches? snapshotBranches = null) : IStorage
 {
     readonly ConcurrentDictionary<EventStoreName, IEventStoreStorage> _eventStores = new(CaseInsensitiveEventStoreNameComparer.Instance);
 
@@ -110,12 +112,17 @@ public class Storage(
             .GetAwaiter()
             .GetResult();
 
-        var created = new EventStoreStorage(
+        EventStoreStorage? created = null;
+        created = new EventStoreStorage(
             eventStore,
             database.GetEventStoreDatabase(eventStore),
             expandoObjectConverter,
             jsonSerializerOptions,
-            @namespace => new Chronicle.Storage.Sinks.Sinks(eventStore, @namespace, sinkFactories, sinkConfigurations),
+            @namespace => Chronicle.Storage.Sinks.Overlays.BranchSinks.For(
+                @namespace,
+                name => new Chronicle.Storage.Sinks.Sinks(eventStore, name, sinkFactories, sinkConfigurations),
+                () => created!,
+                snapshotBranches),
             jobsStorage,
             options,
             loggerFactory,

@@ -39,6 +39,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 /// <param name="eventTypesStorage">The event store's shared event type storage.</param>
 /// <param name="converter">The schema-aware content converter.</param>
 /// <param name="mutationDigestKeys">The source of mutation digest keys; without one, every mutation fails closed.</param>
+/// <param name="eventSequenceFor">Wraps the storage of an event sequence, so the event log of a branch reads through to its origin; the storage is used as it is when omitted.</param>
 public class EventStoreNamespaceStorage(
     EventStoreName eventStore,
     EventStoreNamespaceName @namespace,
@@ -48,7 +49,8 @@ public class EventStoreNamespaceStorage(
     JsonSerializerOptions jsonSerializerOptions,
     Chronicle.Storage.EventTypes.IEventTypesStorage eventTypesStorage,
     Json.IExpandoObjectConverter converter,
-    IEventSequenceMutationDigestKeys? mutationDigestKeys = null) : IEventStoreNamespaceStorage
+    IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
+    Func<EventSequenceId, IEventSequenceStorage, IEventSequenceStorage>? eventSequenceFor = null) : IEventStoreNamespaceStorage
 {
     readonly Sql.EventStores.Occurrences.OccurrencesStorage<NamespaceDbContext> _occurrences = new(() => database.Namespace(eventStore, @namespace), database);
 
@@ -94,6 +96,12 @@ public class EventStoreNamespaceStorage(
 
     /// <inheritdoc/>
     public Chronicle.Storage.Imports.IImportStorage Imports { get; } = new Imports.ImportStorage(eventStore, @namespace, database);
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchCatalogStorage Branches { get; } = new Branches.BranchCatalogStorage(eventStore, @namespace, database);
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.Branches.IBranchTombstoneStorage BranchTombstones { get; } = new Branches.BranchTombstoneStorage(eventStore, @namespace, database);
 
     /// <inheritdoc/>
     public IInFlightEventsStorage InFlightEvents { get; } = new InFlightEvents.InFlightEventsStorage(eventStore, @namespace, database);
@@ -142,8 +150,9 @@ public class EventStoreNamespaceStorage(
     }
 
     /// <inheritdoc/>
-    public IEventSequenceStorage GetEventSequence(EventSequenceId eventSequenceId) =>
-        new EventSequences.EventSequenceStorage(
+    public IEventSequenceStorage GetEventSequence(EventSequenceId eventSequenceId)
+    {
+        var created = new EventSequences.EventSequenceStorage(
             eventStore,
             @namespace,
             eventSequenceId,
@@ -152,6 +161,8 @@ public class EventStoreNamespaceStorage(
             NullLogger<EventSequences.EventSequenceStorage>.Instance,
             eventTypesStorage,
             converter);
+        return eventSequenceFor?.Invoke(eventSequenceId, created) ?? created;
+    }
 
     /// <inheritdoc/>
     public IUniqueConstraintsStorage GetUniqueConstraintsStorage(EventSequenceId eventSequenceId) => new UniqueConstraints.UniqueConstraintsStorage(eventStore, @namespace, eventSequenceId, database);

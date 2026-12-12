@@ -4,6 +4,7 @@
 using System.Buffers;
 using System.Text;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.EventStores;
 using Cratis.Chronicle.ProtectedValues;
 
@@ -69,6 +70,34 @@ public static class DatabaseNames
     /// <returns>The database name.</returns>
     public static string ForEventStoreNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace, string prefix = "", string systemDatabaseName = Configuration.Storage.DefaultSystemDatabaseName) =>
         Validated($"{prefix}{NameFor(eventStore, systemDatabaseName, prefix)}+es+{@namespace}", eventStore, @namespace);
+
+    /// <summary>
+    /// Get the name of the database holding the event sequences of a rehearsal of a namespace within an event store.
+    /// </summary>
+    /// <param name="eventStore">The <see cref="EventStoreName"/> to get the database name for.</param>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/> to get the database name for.</param>
+    /// <param name="rehearsal">The <see cref="RehearsalName"/> to get the database name for.</param>
+    /// <param name="prefix">The prefix, or empty to preserve the database name.</param>
+    /// <param name="systemDatabaseName">The name the System event store's databases are named by.</param>
+    /// <returns>The database name: the namespace's event sequence database name followed by <c language="text">~</c> and the lowercased rehearsal name.</returns>
+    /// <exception cref="InvalidRehearsalName">The rehearsal name is not valid.</exception>
+    /// <exception cref="InvalidDatabaseName">The namespace name holds the suffix separator, or the name is too long for MongoDB.</exception>
+    /// <remarks>
+    /// A rehearsal has its own event store database so that nothing it appends can land next to production's events.
+    /// Main keeps <see cref="ForEventStoreNamespace"/> unchanged. A namespace holding the separator is refused, since
+    /// <c language="text">a~staging</c> would otherwise be both namespace <c language="text">a~staging</c> and the
+    /// rehearsal <c language="text">Staging</c> of namespace <c language="text">a</c>.
+    /// </remarks>
+    public static string ForRehearsalEventStoreNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace, RehearsalName rehearsal, string prefix = "", string systemDatabaseName = Configuration.Storage.DefaultSystemDatabaseName)
+    {
+        var suffix = BranchSuffix.For(rehearsal);
+        if (@namespace.Value.Contains(BranchSuffix.Separator))
+        {
+            throw new InvalidDatabaseName(@namespace.Value, $"the namespace name holds '{BranchSuffix.Separator}', which separates a rehearsal from its namespace", eventStore, @namespace.Value);
+        }
+
+        return Validated(suffix.Apply($"{prefix}{NameFor(eventStore, systemDatabaseName, prefix)}+es+{@namespace}"), eventStore, @namespace);
+    }
 
     /// <summary>
     /// Get the name of the database read models of a namespace within an event store are materialized into.

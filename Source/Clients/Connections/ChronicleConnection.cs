@@ -1226,6 +1226,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             ConstraintIndexes = callInvoker.CreateGrpcService<Contracts.Events.Constraints.Operator.IConstraintIndexes>(clientFactory),
             Occurrences = callInvoker.CreateGrpcService<Contracts.Occurrences.IOccurrences>(clientFactory),
             Imports = callInvoker.CreateGrpcService<Contracts.Imports.IImports>(clientFactory),
+            Branches = callInvoker.CreateGrpcService<Contracts.Branches.IBranches>(clientFactory),
             Federation = callInvoker.CreateGrpcService<Contracts.Federation.IFederation>(clientFactory)
         };
     }

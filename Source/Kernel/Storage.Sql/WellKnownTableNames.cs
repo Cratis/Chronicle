@@ -151,6 +151,16 @@ public static class WellKnownTableNames
     public const string BehaviorPatterns = "BehaviorPatterns";
 
     /// <summary>
+    /// The table that holds the branch catalog: the rehearsals and branches of a namespace.
+    /// </summary>
+    public const string Branches = "Branches";
+
+    /// <summary>
+    /// The table that holds the tombstones of read model instances rehearsals and branches removed.
+    /// </summary>
+    public const string BranchTombstones = "BranchTombstones";
+
+    /// <summary>
     /// The table that holds observer definitions.
     /// </summary>
     public const string ObserverDefinitions = "ObserverDefinitions";

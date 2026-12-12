@@ -18,12 +18,14 @@ namespace Cratis.Chronicle.Storage;
 /// <param name="sinkFactories"><see cref="ISinkFactory"/> instances.</param>
 /// <param name="systemEventStoreRelocation">The <see cref="ISystemEventStoreRelocation"/> of the storage provider, when it has one.</param>
 /// <param name="sinkConfigurations">The <see cref="ISinkConfigurations"/> resolving named sinks; none configured when omitted.</param>
+/// <param name="snapshotBranches">The <see cref="Sinks.Overlays.ISnapshotBranches"/> keeping what branches see of their origin; branches see their origin live when omitted.</param>
 public class Storage(
     IClusterStorage clusterStorage,
     ISystemStorage systemStorage,
     IInstancesOf<ISinkFactory> sinkFactories,
     ISystemEventStoreRelocation? systemEventStoreRelocation = null,
-    ISinkConfigurations? sinkConfigurations = null) : IStorage
+    ISinkConfigurations? sinkConfigurations = null,
+    Sinks.Overlays.ISnapshotBranches? snapshotBranches = null) : IStorage
 {
     readonly ConcurrentDictionary<EventStoreName, IEventStoreStorage> _eventStores = new(CaseInsensitiveEventStoreNameComparer.Instance);
 
@@ -82,10 +84,15 @@ public class Storage(
         // directly with GetAwaiter().GetResult() from within a grain method.
         // The storage is created first: creating it validates the name and throws for one that cannot be resolved,
         // and such a name must never be registered.
-        var created = clusterStorage.CreateStorageForEventStore(
+        // A rehearsal or branch gets sinks overlaying its origin, resolved through this event store once it exists.
+        IEventStoreStorage? created = null;
+        created = clusterStorage.CreateStorageForEventStore(
             eventStore,
-            (eventStoreNamespaceName) =>
-                new Sinks.Sinks(eventStore, eventStoreNamespaceName, sinkFactories, sinkConfigurations));
+            (eventStoreNamespaceName) => Sinks.Overlays.BranchSinks.For(
+                eventStoreNamespaceName,
+                @namespace => new Sinks.Sinks(eventStore, @namespace, sinkFactories, sinkConfigurations),
+                () => created!,
+                snapshotBranches));
 
         var eventStores = Task.Run(clusterStorage.GetEventStores).GetAwaiter().GetResult();
         var existingEventStore = eventStores.SingleOrDefault(e => e == eventStore);

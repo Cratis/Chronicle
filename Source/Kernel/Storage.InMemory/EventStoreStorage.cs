@@ -205,7 +205,13 @@ public sealed class EventStoreStorage(
             return existing;
         }
 
-        var created = new EventStoreNamespaceStorage(EventStore, @namespace, jobsStorage, sinksFactory(@namespace), mutationDigestKeys);
+        var created = new EventStoreNamespaceStorage(
+            EventStore,
+            @namespace,
+            jobsStorage,
+            sinksFactory(@namespace),
+            mutationDigestKeys,
+            (eventSequenceId, eventSequence) => Chronicle.Storage.EventSequences.Branches.BranchEventSequences.For(@namespace, eventSequenceId, eventSequence, () => this));
         return _namespaces.GetOrAdd(@namespace, created);
     }
 }

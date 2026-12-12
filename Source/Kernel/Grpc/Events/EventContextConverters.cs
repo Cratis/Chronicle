@@ -38,7 +38,9 @@ internal static class EventContextConverters
         NamedTags = context.NamedTags.Select(tag => new Contracts.Events.NamedTag { Name = tag.Name.Value, Value = tag.Value }).ToList(),
         EventSource = context.EventSource.Value,
         AppendedGeneration = context.AppendedGeneration is { } generation ? generation.Value : 0,
-        CompensationFor = context.CompensationFor is { } compensationFor ? compensationFor.Value : null
+        CompensationFor = context.CompensationFor is { } compensationFor ? compensationFor.Value : null,
+        Rehearsal = (context.Rehearsal ?? Concepts.Branches.BranchScope.RehearsalOf(context.Namespace))?.Value ?? string.Empty,
+        Branch = context.Branch is { } branch ? new Contracts.Events.BranchReference { Name = branch.Name.Value, Id = branch.Id.Value } : null
     };
 
     /// <summary>
@@ -67,7 +69,11 @@ internal static class EventContextConverters
         NamedTags = (context.NamedTags ?? []).Select(tag => new Concepts.Events.NamedTag(new TagName(tag.Name), tag.Value)).ToArray(),
         EventSource = string.IsNullOrEmpty(context.EventSource) ? EventSourceName.NotSet : new EventSourceName(context.EventSource),
         AppendedGeneration = context.AppendedGeneration == 0 ? null : new EventTypeGeneration(context.AppendedGeneration),
-        CompensationFor = context.CompensationFor is { } compensationFor ? new EventSequenceNumber(compensationFor) : null
+        CompensationFor = context.CompensationFor is { } compensationFor ? new EventSequenceNumber(compensationFor) : null,
+        Rehearsal = string.IsNullOrEmpty(context.Rehearsal) ? null : new Concepts.Branches.RehearsalName(context.Rehearsal),
+        Branch = context.Branch is { } branch && !string.IsNullOrEmpty(branch.Name)
+            ? new Concepts.Branches.BranchReference(branch.Name, branch.Id)
+            : null
     };
 
     /// <summary>

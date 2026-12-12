@@ -24,6 +24,7 @@ internal static class GeneratedGrpcServices
     internal static IServiceCollection AddGeneratedGrpcServices(this IServiceCollection services)
     {
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Alerts.IAlerts, global::Cratis.Chronicle.Services.Alerts.Alerts>();
+        services.AddSingleton<global::Cratis.Chronicle.Contracts.Branches.IBranches, global::Cratis.Chronicle.Services.Branches.Branches>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Captures.ICaptures, global::Cratis.Chronicle.Services.Captures.Captures>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Diagnostics.IDiagnostics, global::Cratis.Chronicle.Services.Diagnostics.Diagnostics>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.EventSequences.IEventSequenceQueries, global::Cratis.Chronicle.Services.EventSequences.EventSequenceQueries>();
@@ -64,6 +65,7 @@ internal static class GeneratedGrpcServices
     internal static IEndpointRouteBuilder MapGeneratedGrpcServices(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Alerts.Alerts>();
+        endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Branches.Branches>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Captures.Captures>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Diagnostics.Diagnostics>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.EventSequences.EventSequenceQueries>();
