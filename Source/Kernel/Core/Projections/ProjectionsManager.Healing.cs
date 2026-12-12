@@ -31,6 +31,11 @@ namespace Cratis.Chronicle.Projections;
 public partial class ProjectionsManager
 {
     /// <summary>
+    /// How many namespaces are examined concurrently.
+    /// </summary>
+    internal const int MaxNamespacesLookedAtTogether = 4;
+
+    /// <summary>
     /// How often the manager looks for projection observers that are disconnected, and how long after activation it first does.
     /// </summary>
     internal static readonly GrainTimerCreationOptions DisconnectedProjectionTimerOptions = new()
@@ -40,11 +45,6 @@ public partial class ProjectionsManager
         Interleave = true,
         KeepAlive = true
     };
-
-    /// <summary>
-    /// How many namespaces are looked at at the same time.
-    /// </summary>
-    internal const int MaxNamespacesLookedAtTogether = 4;
 
     IGrainTimer? _disconnectedProjectionTimer;
     bool _lookingForDisconnectedProjections;
