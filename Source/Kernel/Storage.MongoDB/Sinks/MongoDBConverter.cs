@@ -69,7 +69,10 @@ public class MongoDBConverter(
                             var identifierBsonValue = ToBsonValueForArrayIndexer(arrayIndexer.Identifier, identifierPath);
                             if (ChildIdentifierFilter.IsComposite(arrayIndexer.Identifier))
                             {
-                                identifierBsonValue = ChildIdentifierFilter.Condition(identifierBsonValue, arrayIndexer.Identifier);
+                                var legacyIdentifier = IsReferencedChildPath(identifierPath)
+                                    ? ToBsonValue(ChildIdentifierFilter.ToExpando(arrayIndexer.Identifier)) as BsonDocument
+                                    : null;
+                                identifierBsonValue = ChildIdentifierFilter.Condition(identifierBsonValue, arrayIndexer.Identifier, legacyIdentifier);
                             }
                             else if (IsReferencedChildPath(identifierPath))
                             {
