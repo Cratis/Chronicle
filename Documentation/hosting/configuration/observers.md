@@ -28,7 +28,7 @@ Observer configuration controls retry behavior, timeouts, watchdog monitoring, a
     "dormantAfter": 900,
     "dormantSafetyNet": 900,
     "maxConcurrentWakes": 0,
-    "maxConcurrentLiveDeliveries": null,
+    "maxConcurrentLiveDeliveries": 0,
     "maxConcurrentCatchUpJobs": 16,
     "durableSubscriptionCheckInterval": "00:15:00",
     "unseenRemovalEnabled": false,
@@ -78,7 +78,7 @@ The example shows the defaults of a production build. The `-development` image s
 | stuckBehindAfter | timespan | `00:30:00` | How long a stored cursor must stay unchanged with events waiting for its observer before the queue reports it as stuck behind. Zero or negative disables reporting. See [Observers that stop advancing](#observers-that-stop-advancing). |
 | dormantSafetyNetFullWake | number | 3600 | Most seconds between two wake-ups of an observer that stays without a live subscription after it was woken, such as one whose client is gone. The first repeat waits a minute and each one after it waits twice as long, up to this value. Values below `1` use the default |
 | maxConcurrentWakes | number | 0 (automatic) | How many dormant observers one silo wakes at the same time. `0` or less selects two per processor, at least 4 and at most 16. The others wait for a place |
-| maxConcurrentLiveDeliveries | number | null (automatic) | Maximum concurrent live observer deliveries, shared across all appended-events queues on each silo. When unset, the limit is four per processor, at least 8, and is logged at startup. A value of 1 or more sets it; `0` or less means no limit. A delivery that finds every place taken is not made to wait: its observer is moved to catch-up, which is admitted separately and keeps per-partition order, so a reactor that awaits work it triggers in another observer is never starved by the limit. Expect more catch-up reads during bursts; watch the `AdmissionSaturated` spill reason to see how often it happens |
+| maxConcurrentLiveDeliveries | number | 0 (no limit) | Maximum concurrent live observer deliveries, shared across all appended-events queues on each silo. `0` or less means no limit. Use it when one append fans out to very many observers and starves a small host. A delivery that finds every place taken is not made to wait: its observer is moved to catch-up, which is admitted separately and keeps per-partition order, so a reactor that awaits work it triggers in another observer is never starved by the limit. Expect more catch-up activity during bursts |
 | maxConcurrentCatchUpJobs | number | 16 | How many catch-up jobs run at the same time in one event store namespace. Past it, an observer that needs a catch-up job stays behind and tries again after a few seconds. `0` or less lifts the limit. See [Catch-up when clients return](#catch-up-when-clients-return) |
 | dormantResumeMaxEvents | number | 1000 | Most events a woken observer reads and delivers from its cursor itself. A larger gap falls back to a catch-up job. Values below `1` use the default |
 | unseenRemovalEnabled | boolean | `false` | Turns on the removal of client reactors and reducers that no client has used for `unseenRemovalAfter`. Off by default: nothing is removed unless you turn it on. **A removed observer replays from the start if its client returns.** See [Removing observers no client has used](#removing-observers-no-client-has-used) |
