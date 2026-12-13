@@ -26,7 +26,12 @@ namespace Cratis.Chronicle.Concepts.Branches;
 /// has in the origin. Observers of the rehearsal apply it only to instances the rehearsal has copied, and only once.
 /// </para>
 /// <para>
-/// Both are kept as causation so every storage keeps them without a schema change, and they are kept even when the
+/// An event appended in a branch records the branch - its name and identifier - so the event tells where it was
+/// appended wherever it is read: through the branch, by its observers or by a client. Copies of the origin's events and
+/// events merged out of the branch do not record it.
+/// </para>
+/// <para>
+/// They are kept as causation so every storage keeps them without a schema change, and they are kept even when the
 /// event store omits causation properties.
 /// </para>
 /// </remarks>
@@ -58,6 +63,16 @@ public static class BranchProvenance
     public const string OriginSequenceNumberProperty = "originSequenceNumber";
 
     /// <summary>
+    /// The property holding the name of the branch an event was appended in.
+    /// </summary>
+    public const string BranchNameProperty = "branchName";
+
+    /// <summary>
+    /// The property holding the identifier of the branch an event was appended in.
+    /// </summary>
+    public const string BranchIdProperty = "branchId";
+
+    /// <summary>
     /// The <see cref="CausationType"/> recording the watermark of an event appended in a rehearsal or branch.
     /// </summary>
     public static readonly CausationType Watermark = new("BranchWatermark");
@@ -73,11 +88,65 @@ public static class BranchProvenance
     public static readonly CausationType Mirror = new("BranchMirror");
 
     /// <summary>
+    /// The <see cref="CausationType"/> recording the branch an event was appended in.
+    /// </summary>
+    public static readonly CausationType Append = new("BranchAppend");
+
+    /// <summary>
     /// Check whether causation of a type must keep its properties.
     /// </summary>
     /// <param name="type">The <see cref="CausationType"/>.</param>
-    /// <returns>True for watermarks, merges and mirrors.</returns>
-    public static bool IsRetained(CausationType type) => type == Watermark || type == Merge || type == Mirror;
+    /// <returns>True for watermarks, merges, mirrors and the branch an event was appended in.</returns>
+    public static bool IsRetained(CausationType type) => type == Watermark || type == Merge || type == Mirror || type == Append;
+
+    /// <summary>
+    /// Create the causation recording the branch an event was appended in.
+    /// </summary>
+    /// <param name="branch">The <see cref="BranchReference"/> of the branch.</param>
+    /// <param name="occurred">When the event was appended.</param>
+    /// <returns>The <see cref="Causation"/>.</returns>
+    public static Causation ForAppend(BranchReference branch, DateTimeOffset occurred) =>
+        new(occurred, Append, new Dictionary<string, string>
+        {
+            [BranchNameProperty] = branch.Name.Value,
+            [BranchIdProperty] = branch.Id.Value
+        });
+
+    /// <summary>
+    /// Get the branch an event was appended in.
+    /// </summary>
+    /// <param name="causation">The causation of the event.</param>
+    /// <returns>The <see cref="BranchReference"/>, or null for an event not appended in a branch and for a copy of an event of the origin.</returns>
+    public static BranchReference? AppendedIn(IEnumerable<Causation>? causation)
+    {
+        if (causation is null)
+        {
+            return null;
+        }
+
+        Causation? entry = null;
+        foreach (var item in causation)
+        {
+            if (item.Type == Mirror)
+            {
+                return null;
+            }
+
+            if (item.Type == Append)
+            {
+                entry = item;
+            }
+        }
+
+        if (entry?.Properties is not { } properties ||
+            !properties.TryGetValue(BranchNameProperty, out var name) || string.IsNullOrEmpty(name) ||
+            !properties.TryGetValue(BranchIdProperty, out var id) || string.IsNullOrEmpty(id))
+        {
+            return null;
+        }
+
+        return new(name, id);
+    }
 
     /// <summary>
     /// Create the causation recording that an event is a copy of an event of the origin's event log.

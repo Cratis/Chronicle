@@ -175,6 +175,6 @@ A rehearsal or branch protects personal data with the encryption keys of its nam
 
 ## Event context
 
-Events carry the rehearsal and the branch they belong to. Both are empty for production:
+Events carry the rehearsal and the branch they belong to. The branch is the one the event was appended in, with its name and id. An event of the origin that a branch reads through to carries no branch, and neither does a branch's event once it is merged into its origin. Both are empty for production:
 
 <ChronicleClientTabs snippet="rehearsals/event-context" />

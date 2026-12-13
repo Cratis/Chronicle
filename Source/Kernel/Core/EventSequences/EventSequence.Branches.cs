@@ -125,10 +125,21 @@ public partial class EventSequence
     /// <param name="causation">The causation of the event.</param>
     /// <param name="watermark">The watermark from <see cref="BranchWatermark"/>, or null outside a rehearsal or branch.</param>
     /// <returns>The causation, with the watermark last.</returns>
-    IEnumerable<Concepts.Auditing.Causation> WithBranchWatermark(IEnumerable<Concepts.Auditing.Causation> causation, Concepts.Events.EventSequenceNumber? watermark) =>
-        watermark is null
-            ? causation
-            : [.. causation.Where(_ => _.Type != BranchProvenance.Watermark), BranchProvenance.ForWatermark(watermark, _timeProvider.GetUtcNow())];
+    IEnumerable<Concepts.Auditing.Causation> WithBranchProvenance(IEnumerable<Concepts.Auditing.Causation> causation, Concepts.Events.EventSequenceNumber? watermark)
+    {
+        // Only this sequence says which branch an event is appended in: a recorded one that arrives with the causation -
+        // from a merge out of a branch, or from a caller - is not this event's.
+        var kept = causation.Where(_ => _.Type != BranchProvenance.Append && (watermark is null || _.Type != BranchProvenance.Watermark));
+        if (watermark is null)
+        {
+            return causation.Any(_ => _.Type == BranchProvenance.Append) ? [.. kept] : causation;
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        return _branch is { IsRehearsal: false } branch
+            ? [.. kept, BranchProvenance.ForWatermark(watermark, now), BranchProvenance.ForAppend(new(branch.Name, branch.Id), now)]
+            : [.. kept, BranchProvenance.ForWatermark(watermark, now)];
+    }
 
     /// <summary>
     /// Gets the fork point of this event sequence in a branch. The snapshot is taken of the event log; every other event

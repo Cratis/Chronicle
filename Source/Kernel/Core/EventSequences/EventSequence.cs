@@ -772,7 +772,7 @@ public partial class EventSequence(
                 eventToAppend.eventStreamId,
                 eventToAppend.EventType,
                 perEvent?[eventsToAppend.Count].CorrelationId ?? correlationId,
-                CausationForStorage(WithBranchWatermark(eventToAppend.Causation ?? causation, watermark)),
+                CausationForStorage(WithBranchProvenance(eventToAppend.Causation ?? causation, watermark)),
                 perEvent?[eventsToAppend.Count].CausedBy ?? causedByChain,
                 eventToAppend.Tags,
                 eventToAppend.Occurred ?? _timeProvider.GetUtcNow(),
@@ -929,7 +929,7 @@ public partial class EventSequence(
         EventSequenceNumber? compensationFor = null)
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
-        causation = WithBranchWatermark(causation, await BranchWatermark());
+        causation = WithBranchProvenance(causation, await BranchWatermark());
         AppendedEvent committed;
         try
         {
