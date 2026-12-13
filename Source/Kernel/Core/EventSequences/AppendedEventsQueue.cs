@@ -1183,7 +1183,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// observer which events were discarded so no later cursor move can erase them.
     /// </summary>
     /// <remarks>
-    /// The lane's current subscription is selected and removed under one lock: a <c>Subscribe</c> may have retargeted the lane
+    /// The lane's current subscription is selected and removed under one lock: a <c language="csharp">Subscribe</c> may have retargeted the lane
     /// since the delivery read it, and spilling a stale subscription would leave the new one live with a gap in front of it.
     /// </remarks>
     /// <param name="lane">The <see cref="AppendedEventsQueueObserverLane"/> whose delivery is discarded.</param>
@@ -1229,7 +1229,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         {
             var discarded = events
                 .GroupBy(_ => _.Context.EventSourceId)
-                .Select(group => new DiscardedLiveDelivery(group.Key, group.Min(_ => _.Context.SequenceNumber), group.Max(_ => _.Context.SequenceNumber)))
+                .Select(group => new DiscardedLiveDelivery(group.Key, group.Min(_ => _.Context.SequenceNumber)!, group.Max(_ => _.Context.SequenceNumber)!))
                 .ToArray();
             await observer.LiveDeliveriesDiscarded(discarded);
         }
