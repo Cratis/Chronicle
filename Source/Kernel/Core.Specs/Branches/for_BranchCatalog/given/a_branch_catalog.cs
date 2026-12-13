@@ -23,7 +23,7 @@ public class a_branch_catalog : Specification
     protected IBranchCatalogStorage _storage;
     protected IEventSequence _systemSequence;
     protected List<object> _appended;
-    protected IBranchStorageRemover _storageRemover;
+    protected IBranchStorageCleanup _storageCleanup;
     protected IEventStoreStorage _eventStoreStorage;
     protected IEventStoreNamespaceStorage _branchNamespaceStorage;
 
@@ -53,11 +53,11 @@ public class a_branch_catalog : Specification
                 return AppendResult.Success(CorrelationId.NotSet, EventSequenceNumber.First);
             });
 
-        _storageRemover = Substitute.For<IBranchStorageRemover>();
+        _storageCleanup = Substitute.For<IBranchStorageCleanup>();
         _silo.AddService(storage);
-        _silo.AddService(_storageRemover);
         _silo.AddService<TimeProvider>(_clock);
         _silo.AddProbe<IEventSequence>(_ => _systemSequence);
+        _silo.AddProbe<IBranchStorageCleanup>(_ => _storageCleanup);
         _catalog = await _silo.CreateGrainAsync<BranchCatalog>(new BranchCatalogKey("shop", "tenant-a").ToString());
     }
 

@@ -17,6 +17,8 @@ interface [GrainInterfaceType("Cratis.Chronicle.Alerts.IAlertIncidentsMetricsOwn
 
 class [GrainType("branchcatalog")] Cratis.Chronicle.Branches.BranchCatalog
 
+class [GrainType("branchstoragecleanup")] Cratis.Chronicle.Branches.BranchStorageCleanup
+
 interface [GrainInterfaceType("Cratis.Chronicle.Branches.IBranchCatalog")] Cratis.Chronicle.Branches.IBranchCatalog [Version(0)]
   6C62EA7A: Discard(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   C19F148C: EnsureWritable(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
@@ -29,6 +31,10 @@ interface [GrainInterfaceType("Cratis.Chronicle.Branches.IBranchCatalog")] Crati
   7D9E9819: Renew(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   158EA61D: Start(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId, Cratis.Chronicle.Concepts.Branches.BranchOrigin, System.Collections.Generic.IEnumerable<string>, Cratis.Chronicle.Concepts.Branches.BranchLease) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   0ACBDDA4: Sweep() -> Task
+
+interface [GrainInterfaceType("Cratis.Chronicle.Branches.IBranchStorageCleanup")] Cratis.Chronicle.Branches.IBranchStorageCleanup [Version(0)]
+  973E89B6: Remove(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task
+  9F383DEA: StartRemoving(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task
 
 class [GrainType("captureeventsnamespacesubscriptions")] Cratis.Chronicle.Captures.CaptureEventsNamespaceSubscriptions
 

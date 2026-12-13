@@ -26,6 +26,13 @@ public record DiscardBranch(EventStoreName EventStore, EventStoreNamespaceName N
     /// </summary>
     /// <param name="grainFactory">The <see cref="IGrainFactory"/> to get the branch catalog with.</param>
     /// <returns>Awaitable task.</returns>
-    public Task Handle(IGrainFactory grainFactory) =>
-        grainFactory.GetGrain<IBranchCatalog>(new BranchCatalogKey(EventStore, Namespace)).Discard(Name, Id);
+    /// <remarks>
+    /// The catalog records the discard and starts deleting what the branch stored; the command returns once that is deleted.
+    /// </remarks>
+    public async Task Handle(IGrainFactory grainFactory)
+    {
+        var key = new BranchCatalogKey(EventStore, Namespace);
+        var discarded = await grainFactory.GetGrain<IBranchCatalog>(key).Discard(Name, Id);
+        await grainFactory.GetGrain<IBranchStorageCleanup>(key).Remove(BranchScope.For(Namespace, discarded));
+    }
 }
