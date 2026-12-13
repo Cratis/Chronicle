@@ -1029,6 +1029,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// Closes an observer's lane, discarding what it has not delivered yet. Must be called holding the subscriptions lock.
     /// </summary>
     /// <param name="observerKey">The <see cref="ObserverKey"/> of the observer.</param>
+    /// <param name="reportDiscarded">Whether the observer is told about the routed deliveries the lane drops, as when it is spilled to catch-up.</param>
     void CloseLane(ObserverKey observerKey, bool reportDiscarded = false)
     {
         if (_lanes.Remove(observerKey, out var lane))

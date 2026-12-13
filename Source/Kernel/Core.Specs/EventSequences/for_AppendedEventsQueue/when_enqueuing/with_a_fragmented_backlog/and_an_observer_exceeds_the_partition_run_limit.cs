@@ -22,4 +22,5 @@ public class and_an_observer_exceeds_the_partition_run_limit : given.a_fragmente
     [Fact] async Task should_remove_its_subscription() => (await _queue.GetSubscriptions()).ShouldBeEmpty();
     [Fact] void should_log_the_spill_with_its_reason() => _recordedLogs.Messages(LogLevel.Debug).Any(message => message.Contains("partition runs", StringComparison.Ordinal)).ShouldBeTrue();
     [Fact] void should_meter_the_spill_as_a_fragmented_backlog() => _spillRecorder.Reasons.SequenceEqual(["FragmentedBacklog"]).ShouldBeTrue();
+    [Fact] void should_tell_the_observer_the_discarded_range_of_each_partition() => _observer.Received(1).LiveDeliveriesDiscarded(Arg.Is<IReadOnlyList<Cratis.Chronicle.Observation.DiscardedLiveDelivery>>(discarded => discarded.Count == 2));
 }
