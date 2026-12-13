@@ -136,8 +136,6 @@ internal sealed class Observers(
         // the requested observers handle, so an observer that is idle because no newer event of its types exists
         // counts as caught up, and one that has not handled a relevant event does not.
         var eventSequence = storage.GetEventStore(request.EventStore).GetNamespace(request.Namespace).GetEventSequence(request.EventSequenceId);
-        var tail = await eventSequence.GetTailSequenceNumber();
-        context.CancellationToken.ThrowIfCancellationRequested();
         var observers = (await GetObservers(
             new AllObserversRequest { EventStore = request.EventStore, Namespace = request.Namespace },
             context))
@@ -147,24 +145,27 @@ internal sealed class Observers(
         // An id that is unknown at the time of the call stays outstanding even if it registers later: its
         // event types were not part of the snapshot, so it cannot be judged against it.
         var unresolvedIds = requestedIds.Where(id => !observers.Any(_ => _.Id == id)).ToHashSet(StringComparer.Ordinal);
-        if (!tail.IsActualValue && unresolvedIds.Count == 0)
-        {
-            return new WaitForObserverCompletionResponse { IsSuccess = true };
-        }
-
         var eventTypes = observers
             .SelectMany(_ => _.EventTypes)
             .GroupBy(_ => _.Id, StringComparer.Ordinal)
             .Select(_ => new Concepts.Events.EventType(_.Key, _.First().Generation))
             .ToArray();
+
+        // The per-type tails are read before the sequence tail. The log only grows, so every per-type tail is
+        // then at or below the sequence tail and none is lost to an append that lands between the two reads.
         IEnumerable<KeyValuePair<Concepts.Events.EventType, EventSequenceNumber>> tails = eventTypes.Length == 0
             ? []
             : await eventSequence.GetTailSequenceNumbersForEventTypes(eventTypes);
         var eventTypeTails = tails
-            .Where(_ => _.Value.IsActualValue && (!tail.IsActualValue || _.Value.Value <= tail.Value))
+            .Where(_ => _.Value.IsActualValue)
             .GroupBy(_ => _.Key.Id.Value, StringComparer.Ordinal)
             .ToDictionary(_ => _.Key, _ => _.Max(typeTail => typeTail.Value.Value), StringComparer.Ordinal);
+        var tail = await eventSequence.GetTailSequenceNumber();
         context.CancellationToken.ThrowIfCancellationRequested();
+        if (!tail.IsActualValue && unresolvedIds.Count == 0)
+        {
+            return new WaitForObserverCompletionResponse { IsSuccess = true };
+        }
 
         var completionRequest = new WaitForObserverCompletionRequest
         {
