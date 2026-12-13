@@ -1190,14 +1190,14 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// <param name="events">The discarded events, in sequence order.</param>
     /// <param name="reason">Why the observer is spilled, one of <see cref="AppendedEventsQueueSpillReasons"/>.</param>
     /// <returns>True if the observer was spilled; false if the queue is stopping or the lane was already closed, in which case that closure owns the recovery.</returns>
-    async Task<bool> SpillLaneToCatchup(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, string reason)
+    Task<bool> SpillLaneToCatchup(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, string reason)
     {
         AppendedEventsQueueObserverSubscription subscription;
         lock (_subscriptionsLock)
         {
             if (_isDisposed || _isResetting || lane.IsClosed)
             {
-                return false;
+                return Task.FromResult(false);
             }
 
             subscription = lane.Subscription;
@@ -1216,8 +1216,11 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         }
 
         ReportSpill(subscription.ObserverKey, reason);
-        await NotifyDiscardedLiveDeliveries(lane.Observer, subscription.ObserverKey, events);
-        return true;
+
+        // Not awaited and not tracked: the call does not interleave, so it can queue behind whatever the observer is doing,
+        // and neither the lane's loop nor reset/dispose may wait on that. Its failures are contained inside.
+        _ = NotifyDiscardedLiveDeliveries(lane.Observer, subscription.ObserverKey, events);
+        return Task.FromResult(true);
     }
 
     async Task NotifyDiscardedLiveDeliveries(IObserver observer, ObserverKey observerKey, IReadOnlyList<AppendedEvent> events)

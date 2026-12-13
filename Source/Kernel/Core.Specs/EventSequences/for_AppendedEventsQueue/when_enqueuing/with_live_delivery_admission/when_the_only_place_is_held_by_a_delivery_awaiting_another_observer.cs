@@ -7,6 +7,7 @@ public class when_the_only_place_is_held_by_a_delivery_awaiting_another_observer
 {
     protected override int Limit => 1;
 
+    readonly TaskCompletionSource _bothSpilled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     int _caughtUp;
     int _startedBeforeRelease;
 
@@ -19,8 +20,13 @@ public class when_the_only_place_is_held_by_a_delivery_awaiting_another_observer
         {
             observer.CatchUp().Returns(_ =>
             {
-                Interlocked.Increment(ref _caughtUp);
-                foreach (var release in _releases) release.TrySetResult();
+                // The holder keeps its place until both observers without one have been sent to catch-up.
+                if (Interlocked.Increment(ref _caughtUp) == 2)
+                {
+                    _bothSpilled.TrySetResult();
+                    foreach (var release in _releases) release.TrySetResult();
+                }
+
                 return Task.CompletedTask;
             });
         }
@@ -31,7 +37,7 @@ public class when_the_only_place_is_held_by_a_delivery_awaiting_another_observer
         await _queue.Enqueue([_event]);
         StartWorkers();
         _startedBeforeRelease = _delivered.Reader.Count;
-        await _queue.AwaitQueueDepletion();
+        await _bothSpilled.Task.WaitAsync(CompletionTimeout, TimeProvider.System);
     }
 
     [Fact] void should_deliver_live_only_to_the_holder_of_the_place() => _startedBeforeRelease.ShouldEqual(1);
