@@ -69,12 +69,13 @@ public static class DatabaseNames
     /// <param name="systemDatabaseName">The name the System event store's databases are named by.</param>
     /// <returns>The database name.</returns>
     /// <remarks>
-    /// A rehearsal or branch has no database of its own: its name resolves to the database of the namespace it belongs
-    /// to, where its collections carry its suffix (<see cref="BranchCollectionNames"/>).
+    /// A rehearsal has a database of its own, '{store}+es+{namespace}~{rehearsal}', which must fit MongoDB's limit like any
+    /// other. A branch has none: its name resolves to the database of its origin - the namespace's for a branch of main,
+    /// the rehearsal's for a branch of a rehearsal - where its collections carry its suffix (<see cref="BranchCollectionNames"/>).
     /// </remarks>
     public static string ForEventStoreNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace, string prefix = "", string systemDatabaseName = Configuration.Storage.DefaultSystemDatabaseName)
     {
-        var storageNamespace = BranchScope.StorageNamespaceOf(@namespace);
+        var storageNamespace = BranchScope.EventStoreNamespaceOf(@namespace);
         return Validated($"{prefix}{NameFor(eventStore, systemDatabaseName, prefix)}+es+{storageNamespace}", eventStore, storageNamespace);
     }
 

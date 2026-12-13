@@ -24,9 +24,9 @@ namespace Cratis.Chronicle.Branches;
 /// </para>
 /// <para>
 /// While there is a branch with a lease, a reminder sweeps the catalog every minute, so a branch nobody looks at still
-/// warns, expires and is purged on time. Registering a rehearsal or starting a branch prepares its storage - the suffixed
-/// tables it keeps in the namespace's databases - and discarding or purging a branch deletes what it stored: its suffixed collections
-/// and tables in the namespace's databases.
+/// warns, expires and is purged on time. Registering a rehearsal or starting a branch prepares its storage - the event store
+/// database a rehearsal has of its own, or the suffixed tables a branch keeps in its origin's - and discarding or purging a
+/// branch deletes what it stored: its suffixed collections and tables in its origin's event store database and its read models.
 /// </para>
 /// <para>
 /// The open entries are kept in memory, sorted by fork point per origin, for the origins asking which branches forked
@@ -73,9 +73,11 @@ public class BranchCatalog(IStorage storage, IBranchStorageRemover storageRemove
             ? BranchDescriptor.ForRehearsal(rehearsal, allowMerge, now)
             : existing with { AllowMerge = allowMerge, LastChanged = now };
 
+        // Preparing first refuses a rehearsal whose event store database the storage cannot name, such as one past
+        // MongoDB's database name limit, before anything about it is recorded.
+        await PrepareStorage(registered);
         await Append(registered.Name, id, new RehearsalRegistered(rehearsal, allowMerge));
         await Save(registered);
-        await PrepareStorage(registered);
         logger.RehearsalRegistered(rehearsal, allowMerge);
         return registered;
     }
@@ -295,7 +297,7 @@ public class BranchCatalog(IStorage storage, IBranchStorageRemover storageRemove
 
     async Task Append(BranchName name, BranchId id, object @event)
     {
-        var result = await GrainFactory.GetSystemEventSequence(_key.EventStore, _key.Namespace).Append($"{name}/{id}", @event);
+        var result = await GrainFactory.GetSystemEventSequence(_key.EventStore, _key.Namespace).Append(BranchHistoryEntryConverters.EventSourceFor(name, id), @event);
         if (!result.IsSuccess)
         {
             throw new BranchLifecycleEventCouldNotBeAppended(name, id, @event.GetType());

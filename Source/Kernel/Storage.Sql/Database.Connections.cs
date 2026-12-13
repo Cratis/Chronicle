@@ -64,7 +64,7 @@ public partial class Database
     /// </summary>
     /// <param name="target">The resolved database target.</param>
     /// <param name="schemaMode">An optional schema-policy override for read-only probes.</param>
-    /// <param name="suffix">The <see cref="BranchSuffix"/> of the rehearsal or branch the context works for; none for main.</param>
+    /// <param name="suffix">The <see cref="BranchSuffix"/> of the branch the context works for; none for main and rehearsals.</param>
     /// <typeparam name="TDbContext">The database context type.</typeparam>
     /// <returns>The configured context options.</returns>
     internal DbContextOptions<TDbContext> BuildOptions<TDbContext>(SqlTarget target, SchemaMode? schemaMode = null, BranchSuffix? suffix = null)
@@ -249,7 +249,7 @@ public partial class Database
     /// <param name="cache">The cache to keep the options in.</param>
     /// <param name="key">The key — what the context is for and for which purpose, never the credential.</param>
     /// <param name="target">The <see cref="SqlTarget"/>.</param>
-    /// <param name="suffix">The <see cref="BranchSuffix"/> of the rehearsal or branch the context works for; the key must tell it apart.</param>
+    /// <param name="suffix">The <see cref="BranchSuffix"/> of the branch the context works for; the key must tell it apart.</param>
     /// <returns>The options.</returns>
     DbContextOptions<TDbContext> OptionsFor<TDbContext>(ConcurrentDictionary<string, CachedDbContextOptions<TDbContext>> cache, string key, SqlTarget target, BranchSuffix? suffix = null)
         where TDbContext : DbContext
@@ -275,7 +275,7 @@ public partial class Database
     /// <param name="prepare">Creates or migrates what the context needs, given a context and where it connects.</param>
     /// <param name="purpose">The <see cref="ConnectionPurpose"/> of the context that is returned.</param>
     /// <param name="admit">Checks actual read-model targets before preparation.</param>
-    /// <param name="suffix">The <see cref="BranchSuffix"/> of the rehearsal or branch the context works for; none for main.</param>
+    /// <param name="suffix">The <see cref="BranchSuffix"/> of the branch the context works for; none for main and rehearsals.</param>
     /// <returns>The context. The caller owns it.</returns>
     /// <remarks>
     /// With connection resolution configured, the preparation runs on its own short-lived context connected for

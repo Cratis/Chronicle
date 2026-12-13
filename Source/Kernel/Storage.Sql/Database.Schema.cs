@@ -100,7 +100,7 @@ public partial class Database
 
         var identity = new DatabaseIdentity(DatabaseKind.Namespace, eventStore.Value, @namespace.Value);
         var target = await JobsTarget(identity, KnownJobsConnectionStringAsync);
-        var suffix = BranchScope.SuffixOf(@namespace);
+        var suffix = BranchScope.EventStoreSuffixOf(@namespace);
         await using var context = new JobsDbContext(JobsOptions(identity, target, suffix));
         await MigrateWithLock(context, target, $"jobs:{target.Schema}:{suffix.Value}");
     }

@@ -120,8 +120,9 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         IOptions<MongoDBStorageOptions>? storageOptions = null,
         IMongoDBStorageConnections? connections = null)
     {
-        var storageNamespace = BranchScope.StorageNamespaceOf(@namespace);
-        _suffix = BranchScope.SuffixOf(@namespace);
+        // A rehearsal has a database of its own; a branch keeps suffixed collections in its origin's database.
+        var storageNamespace = BranchScope.EventStoreNamespaceOf(@namespace);
+        _suffix = BranchScope.EventStoreSuffixOf(@namespace);
         var databaseName = DatabaseNames.ForEventStoreNamespace(eventStore, storageNamespace, storageOptions?.Value.DatabaseNamePrefix ?? string.Empty, storageOptions?.Value.SystemDatabaseName ?? Configuration.Storage.DefaultSystemDatabaseName);
         _requestedDatabaseName = databaseName;
         if (connections is not null)
@@ -225,7 +226,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         _correlationIndexBuilds.Clear();
         if (!_suffix.IsNone)
         {
-            // A rehearsal or branch owns only its suffixed collections; the database is the namespace's.
+            // A branch owns only its suffixed collections; the database is its origin's.
             foreach (var collection in await OwnCollectionNames().ConfigureAwait(false))
             {
                 await _database.DropCollectionAsync(collection).ConfigureAwait(false);
@@ -289,7 +290,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     {
         if (!_suffix.IsNone)
         {
-            // A rehearsal or branch has no database of its own; its data is its suffixed collections.
+            // A branch has no database of its own; its data is its suffixed collections.
             return await HasAnyCollections().ConfigureAwait(false);
         }
 

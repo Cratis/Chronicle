@@ -15,9 +15,12 @@ namespace Cratis.Chronicle.Concepts.Branches;
 /// rehearsal, '{namespace}~main~{branch}' for a branch of main and '{namespace}~{rehearsal}~{branch}' for a
 /// branch of a rehearsal. 'Main' is a reserved rehearsal name, so the two forms can never be confused.
 /// <para>
-/// The scoped namespace is an address, not a place: a rehearsal or branch has no databases of its own. Storage keeps it
-/// in the databases of the namespace it belongs to (<see cref="StorageNamespaceOf"/>), in collections and tables named
-/// with its <see cref="Suffix"/> (<see cref="SuffixOf"/>).
+/// Where the event store data lives (<see cref="EventStoreNamespaceOf"/> and <see cref="EventStoreSuffixOf"/>): a
+/// rehearsal has an event store database of its own, named like a namespace '{namespace}~{rehearsal}', and keeps its
+/// collections and tables in it unsuffixed. A branch keeps its collections and tables in its origin's event store database
+/// - the namespace's for a branch of main, the rehearsal's for a branch of a rehearsal - named with the branch's suffix.
+/// Read models of both live in the namespace's read model database, named with <see cref="Suffix"/>, because overlaying
+/// them on their origin's needs them side by side.
 /// </para>
 /// </remarks>
 /// <param name="Namespace">The <see cref="EventStoreNamespaceName"/> the rehearsal or branch belongs to.</param>
@@ -56,8 +59,9 @@ public record BranchScope(
     public BranchOrigin Origin => IsBranch ? BranchOrigin.From(Rehearsal) : BranchOrigin.Main;
 
     /// <summary>
-    /// Gets the <see cref="BranchSuffix"/> the scope adds to the names of its collections and tables: the rehearsal's
-    /// for a rehearsal, the branch's for a branch of main, and both for a branch of a rehearsal.
+    /// Gets the <see cref="BranchSuffix"/> the scope adds to the names of its read model containers and tombstones in the
+    /// namespace's read model database: the rehearsal's for a rehearsal, the branch's for a branch of main, and both for a
+    /// branch of a rehearsal.
     /// </summary>
     public BranchSuffix Suffix
     {
@@ -71,6 +75,21 @@ public record BranchScope(
             return Rehearsal is null ? Branch : new($"{Rehearsal.Physical}{BranchSuffix.Separator}{Branch.Value}");
         }
     }
+
+    /// <summary>
+    /// Gets the namespace whose event store database holds the scope's event store data: the rehearsal's own for a
+    /// rehearsal and a branch of it, the namespace's for a branch of main.
+    /// </summary>
+    public EventStoreNamespaceName EventStoreNamespace => IsBranch && Rehearsal is null
+        ? Namespace
+        : ForRehearsal(Namespace, Rehearsal!).ScopedNamespace;
+
+    /// <summary>
+    /// Gets the <see cref="BranchSuffix"/> the scope's collections and tables are named with in the event store database
+    /// that holds them (<see cref="EventStoreNamespace"/>): none for a rehearsal, which has the database to itself, and the
+    /// branch's own suffix for a branch.
+    /// </summary>
+    public BranchSuffix EventStoreSuffix => Branch;
 
     /// <summary>
     /// Gets the namespace the scope is addressed as.
@@ -218,21 +237,32 @@ public record BranchScope(
         TryParse(@namespace, out var scope) ? scope.Namespace : @namespace;
 
     /// <summary>
-    /// Get the namespace whose databases hold the data of a namespace: the namespace a rehearsal or branch belongs to,
-    /// otherwise the namespace itself.
+    /// Get the namespace whose event store database holds the event store data of a namespace (<see cref="EventStoreNamespace"/>).
     /// </summary>
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/>, possibly addressing a rehearsal or branch.</param>
-    /// <returns>The <see cref="EventStoreNamespaceName"/> whose databases hold the data.</returns>
-    public static EventStoreNamespaceName StorageNamespaceOf(EventStoreNamespaceName @namespace) =>
-        TryParse(@namespace, out var scope) ? scope.Namespace : @namespace;
+    /// <returns>
+    /// The namespace itself for main and for a rehearsal, which has an event store database of its own; the rehearsal for a
+    /// branch of a rehearsal; the namespace the branch belongs to for a branch of main.
+    /// </returns>
+    public static EventStoreNamespaceName EventStoreNamespaceOf(EventStoreNamespaceName @namespace) =>
+        TryParse(@namespace, out var scope) ? scope.EventStoreNamespace : @namespace;
 
     /// <summary>
-    /// Get the suffix the collections and tables of a namespace are named with.
+    /// Get the suffix the event store collections and tables of a namespace are named with (<see cref="EventStoreSuffix"/>).
     /// </summary>
     /// <param name="namespace">The <see cref="EventStoreNamespaceName"/>, possibly addressing a rehearsal or branch.</param>
-    /// <returns>The <see cref="BranchSuffix"/> of the rehearsal or branch, or <see cref="BranchSuffix.None"/> for main.</returns>
-    public static BranchSuffix SuffixOf(EventStoreNamespaceName @namespace) =>
-        TryParse(@namespace, out var scope) ? scope.Suffix : BranchSuffix.None;
+    /// <returns>The <see cref="BranchSuffix"/> of a branch; <see cref="BranchSuffix.None"/> for main and for a rehearsal.</returns>
+    public static BranchSuffix EventStoreSuffixOf(EventStoreNamespaceName @namespace) =>
+        TryParse(@namespace, out var scope) ? scope.EventStoreSuffix : BranchSuffix.None;
+
+    /// <summary>
+    /// Get the namespace a rehearsal or branch belongs to, otherwise the namespace itself. Its read model database holds
+    /// the read models of the rehearsal or branch, and its branch catalog the entry for it.
+    /// </summary>
+    /// <param name="namespace">The <see cref="EventStoreNamespaceName"/>, possibly addressing a rehearsal or branch.</param>
+    /// <returns>The <see cref="EventStoreNamespaceName"/> the rehearsal or branch belongs to.</returns>
+    public static EventStoreNamespaceName NamespaceOf(EventStoreNamespaceName @namespace) =>
+        TryParse(@namespace, out var scope) ? scope.Namespace : @namespace;
 
     /// <summary>
     /// Check whether the scope is the one an entry in the branch catalog describes.

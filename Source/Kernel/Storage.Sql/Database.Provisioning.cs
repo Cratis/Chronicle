@@ -446,8 +446,8 @@ public partial class Database
         Func<DbContextOptions<TDbContext>, string, TDbContext> createDbContext)
         where TDbContext : DbContext, ITableDbContext
     {
-        // A rehearsal or branch keeps its tables in the namespace's database, named with its suffix.
-        var suffix = BranchScope.SuffixOf(@namespace);
+        // A branch keeps its tables in its origin's event store database, named with its suffix.
+        var suffix = BranchScope.EventStoreSuffixOf(@namespace);
 
         // DbContext ownership transfers to DbContextScope, which disposes it.
 #pragma warning disable CA2000

@@ -76,9 +76,9 @@ public class MongoDBIndexProvisioner(
                 var indexes = await MongoDBIndexCatalogue.ForNamespace(namespaceDatabase, constraints, loggerFactory, cancellationToken);
                 await Visit($"namespace:{store}/{name}", namespaceDatabase, indexes.Definitions, migrate, results, indexes.Unclassified, cancellationToken);
 
-                // A rehearsal or branch keeps its jobs in suffixed collections of the namespace's database, which the
-                // job storage indexes when it first uses them; the namespace's own jobs are provisioned with it.
-                if (Concepts.Branches.BranchScope.IsScoped(name))
+                // A branch keeps its jobs in suffixed collections of its origin's database, which the job storage
+                // indexes when it first uses them. A rehearsal's jobs are in its own database, provisioned like a namespace's.
+                if (!Concepts.Branches.BranchScope.EventStoreSuffixOf(name).IsNone)
                 {
                     continue;
                 }

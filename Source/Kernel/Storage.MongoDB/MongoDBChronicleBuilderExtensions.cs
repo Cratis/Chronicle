@@ -142,7 +142,7 @@ public static class MongoDBChronicleBuilderExtensions
             // The names are matched to the casing a database already has on the server, as every other database is.
             services.AddSingleton<Choreography.Storage.IJobsStorage>(sp =>
             {
-                // A rehearsal or branch keeps its jobs in suffixed collections of the namespace's database.
+                // A rehearsal keeps its jobs in its own database; a branch in suffixed collections of its origin's database.
                 var nativeClient = sp.GetRequiredService<IMongoDBClientManager>().GetClientFor(settings);
                 var jobsClient = new BranchJobsMongoClient(nativeClient);
                 var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<MongoDBJobsStorage>();

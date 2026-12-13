@@ -12,9 +12,9 @@ namespace Cratis.Chronicle.Branches;
 public interface IBranchStorageRemover
 {
     /// <summary>
-    /// Delete what a rehearsal or branch stored: its suffixed collections and tables in the namespace's event store
-    /// database - event sequences, observers, constraints and jobs - and its read models and tombstones next to the
-    /// namespace's.
+    /// Delete what a rehearsal or branch stored: a rehearsal's own event store database, or a branch's suffixed collections
+    /// and tables in its origin's event store database - event sequences, observers, constraints, jobs and tombstones - and
+    /// its read models next to the namespace's.
     /// </summary>
     /// <param name="eventStore">The <see cref="EventStoreName"/> the rehearsal or branch belongs to.</param>
     /// <param name="scope">The <see cref="BranchScope"/> of the rehearsal or branch.</param>

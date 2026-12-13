@@ -169,7 +169,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             _namespaceOptions,
             static options => new NamespaceDbContext(options),
             (context, target) => EnsureMigratedOnce($"{key}:{target.ConnectionString}", target, context),
-            suffix: BranchScope.SuffixOf(@namespace));
+            suffix: BranchScope.EventStoreSuffixOf(@namespace));
 #pragma warning restore CA2000
 
         return new DbContextScope<NamespaceDbContext>(dbContext, static () => { });
@@ -185,7 +185,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
             _namespaceOptions,
             static options => new NamespaceDbContext(options),
             (context, _) => TableMigrator<NamespaceDbContext>.TableExists(context, TableSuffixes.Name(context, WellKnownTableNames.ReplayedReadModels)),
-            Suffix: BranchScope.SuffixOf(@namespace)));
+            Suffix: BranchScope.EventStoreSuffixOf(@namespace)));
 #pragma warning restore CA2000
 
         return dbContext is null ? null : new DbContextScope<NamespaceDbContext>(dbContext, static () => { });
@@ -202,7 +202,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
 
         // Called synchronously by the jobs storage; resolution must not need the caller's context to finish.
         var target = Task.Run(() => JobsTarget(identity, KnownJobsConnectionString)).GetAwaiter().GetResult();
-        return JobsOptions(identity, target, BranchScope.SuffixOf(@namespace));
+        return JobsOptions(identity, target, BranchScope.EventStoreSuffixOf(@namespace));
     }
 
     /// <inheritdoc/>

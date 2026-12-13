@@ -15,11 +15,13 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// Represents the rules by which Chronicle names the MongoDB collections of rehearsals and branches.
 /// </summary>
 /// <remarks>
-/// A rehearsal or branch has no databases of its own. Its read models live in suffixed collections in the namespace's
-/// read-model database, and its event sequences and every other collection of the namespace - observer state, failed
-/// partitions, constraints, jobs - in suffixed collections in the namespace's event store database. Co-location is what
-/// lets a read overlay its origin with <c language="text">$unionWith</c> and <c language="text">$lookup</c>, which
-/// cannot cross databases. Main has no suffix, so its collections keep the names they have.
+/// The read models of a rehearsal or branch live in suffixed collections in the namespace's read-model database.
+/// Co-location is what lets a read overlay its origin with <c language="text">$unionWith</c> and
+/// <c language="text">$lookup</c>, which cannot cross databases. A rehearsal has an event store database of its own,
+/// where its collections keep main's names. A branch has none: its event sequences and every other collection of the
+/// namespace - observer state, failed partitions, constraints, jobs - live in suffixed collections in its origin's event
+/// store database, the namespace's for a branch of main and the rehearsal's for a branch of a rehearsal. Main has no
+/// suffix, so its collections keep the names they have.
 /// </remarks>
 public static class BranchCollectionNames
 {
