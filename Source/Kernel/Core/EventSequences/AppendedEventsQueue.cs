@@ -867,7 +867,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     {
         var runs = SplitIntoPartitionRuns(events);
         var deliversPages = await DeliversPages(lane);
-        if (!deliversPages && runs.Count > MaxPartitionRunsPerLiveDispatch && SpillFragmentedSubscriptionToCatchup(CurrentSubscriptionOf(lane)))
+        if (!deliversPages && runs.Count > MaxPartitionRunsPerLiveDispatch && await SpillLaneToCatchup(lane, events, AppendedEventsQueueSpillReasons.FragmentedBacklog))
         {
             return;
         }
@@ -877,17 +877,12 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
             return;
         }
 
-        if (_liveDeliveryAdmission is not null)
+        if (_liveDeliveryAdmission?.TryEnter() == false)
         {
-            try
-            {
-                await _liveDeliveryAdmission.WaitAsync(_catchupCancellationToken);
-            }
-            catch (OperationCanceledException) when (_catchupCancellationToken.IsCancellationRequested)
-            {
-                // No dispatch advanced the observer's cursor; catch-up can recover these events.
-                return;
-            }
+            // A saturated gate must never block work a permit holder may be awaiting (a reactor waiting on another observer).
+            // The observer's events are not lost: catch-up is admitted on its own path and re-reads from the persisted cursor.
+            await SpillLaneToCatchup(lane, events, AppendedEventsQueueSpillReasons.AdmissionSaturated);
+            return;
         }
 
         try
@@ -1173,6 +1168,80 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
 
     bool SpillFragmentedSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription)
     {
+        if (!TrySpillSubscriptionToCatchup(subscription))
+        {
+            return false;
+        }
+
+        Observe(() => _logger.SpillingFragmentedObserverToCatchup(subscription.ObserverKey, MaxPartitionRunsPerLiveDispatch));
+        ReportSpill(subscription.ObserverKey, AppendedEventsQueueSpillReasons.FragmentedBacklog);
+        return true;
+    }
+
+    /// <summary>
+    /// Spills the observer a lane delivers for to catch-up because its live events cannot be delivered now, and tells the
+    /// observer which events were discarded so no later cursor move can erase them.
+    /// </summary>
+    /// <remarks>
+    /// The lane's current subscription is selected and removed under one lock: a <c language="csharp">Subscribe</c> may have retargeted the lane
+    /// since the delivery read it, and spilling a stale subscription would leave the new one live with a gap in front of it.
+    /// </remarks>
+    /// <param name="lane">The <see cref="AppendedEventsQueueObserverLane"/> whose delivery is discarded.</param>
+    /// <param name="events">The discarded events, in sequence order.</param>
+    /// <param name="reason">Why the observer is spilled, one of <see cref="AppendedEventsQueueSpillReasons"/>.</param>
+    /// <returns>True if the observer was spilled; false if the queue is stopping or the lane was already closed, in which case that closure owns the recovery.</returns>
+    Task<bool> SpillLaneToCatchup(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, string reason)
+    {
+        AppendedEventsQueueObserverSubscription subscription;
+        lock (_subscriptionsLock)
+        {
+            if (_isDisposed || _isResetting || lane.IsClosed)
+            {
+                return Task.FromResult(false);
+            }
+
+            subscription = lane.Subscription;
+            _subscriptions.RemoveAll(candidate => ReferenceEquals(candidate, subscription));
+            CloseLane(subscription.ObserverKey);
+            StartCatchupTrigger(subscription.ObserverKey);
+        }
+
+        if (reason == AppendedEventsQueueSpillReasons.AdmissionSaturated)
+        {
+            Observe(() => _logger.SpillingSaturatedObserverToCatchup(subscription.ObserverKey));
+        }
+        else
+        {
+            Observe(() => _logger.SpillingFragmentedObserverToCatchup(subscription.ObserverKey, MaxPartitionRunsPerLiveDispatch));
+        }
+
+        ReportSpill(subscription.ObserverKey, reason);
+
+        // Not awaited and not tracked: the call does not interleave, so it can queue behind whatever the observer is doing,
+        // and neither the lane's loop nor reset/dispose may wait on that. Its failures are contained inside.
+        _ = NotifyDiscardedLiveDeliveries(lane.Observer, subscription.ObserverKey, events);
+        return Task.FromResult(true);
+    }
+
+    async Task NotifyDiscardedLiveDeliveries(IObserver observer, ObserverKey observerKey, IReadOnlyList<AppendedEvent> events)
+    {
+        try
+        {
+            var discarded = events
+                .GroupBy(_ => _.Context.EventSourceId)
+                .Select(group => new DiscardedLiveDelivery(group.Key, group.Min(_ => _.Context.SequenceNumber)!, group.Max(_ => _.Context.SequenceNumber)!))
+                .ToArray();
+            await observer.LiveDeliveriesDiscarded(discarded);
+        }
+        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
+        {
+            // The catch-up trigger still re-reads from the persisted cursor; only the guard against a concurrent cursor move is lost.
+            Observe(() => _logger.DiscardedLiveDeliveriesNotNotified(observerKey, ex));
+        }
+    }
+
+    bool TrySpillSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription)
+    {
         lock (_subscriptionsLock)
         {
             if (_isDisposed || _isResetting)
@@ -1191,8 +1260,6 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
             StartCatchupTrigger(subscription.ObserverKey);
         }
 
-        Observe(() => _logger.SpillingFragmentedObserverToCatchup(subscription.ObserverKey, MaxPartitionRunsPerLiveDispatch));
-        ReportSpill(subscription.ObserverKey, AppendedEventsQueueSpillReasons.FragmentedBacklog);
         return true;
     }
 

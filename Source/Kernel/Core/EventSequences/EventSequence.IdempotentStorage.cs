@@ -11,14 +11,14 @@ namespace Cratis.Chronicle.EventSequences;
 
 public partial class EventSequence
 {
-    async Task StoreKeyedBatch(List<KeyedAppend> requests, List<EventToAppendToStorage> batch, List<ConstraintValidationContext> contexts, CorrelationId correlationId, ConcurrencyScopes scopes)
+    async Task StoreKeyedBatch(List<KeyedAppend> requests, List<EventToAppendToStorage> batch, List<ConstraintValidationContext> contexts, CorrelationId correlationId, ConcurrencyScopes scopes, IReadOnlyDictionary<EventSourceId, ConcurrencyScope>? guards = null)
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var retriedNonCommit = false;
         var collisions = 0;
         while (batch.Count > 0)
         {
-            var remainingScopes = RemainingScopes(requests, scopes);
+            var remainingScopes = RemainingScopes(requests, scopes, guards);
             var concurrencyChecked = remainingScopes.ShouldAllBeValidated;
             using var concurrencyCheck = BeginConcurrencyValidation(remainingScopes);
             Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure> result;
@@ -99,7 +99,7 @@ public partial class EventSequence
                 batch[index] = batch[index] with { SequenceNumber = number };
                 number = number.Next();
             }
-            remainingScopes = RemainingScopes(requests, scopes);
+            remainingScopes = RemainingScopes(requests, scopes, guards);
             using var remainderCheck = BeginConcurrencyValidation(remainingScopes);
             if (await ValidateAppendManyRetry(correlationId) is { } retryViolation)
             {

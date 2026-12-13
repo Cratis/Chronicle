@@ -67,6 +67,14 @@ A scope entry with `ConcurrencyScope.NotSet`, or a missing entry for an event so
 
 The event list preserves the order you supplied to the append operation. That does not impose a global processing order on observers: events targeting different source partitions can be observed independently. The scope dictionary also holds one scope per `EventSourceId` key; it cannot represent multiple independent scopes under the same key.
 
+## Guard returned events with decision reads
+
+If the decision rests on a read model rather than on one event source's log position, read it through `IDecisionReads` and return `EventsWithDecisionReads`. Chronicle appends the events guarded by those reads exactly as `AppendMany` with decision reads does:
+
+<ChronicleClientTabs snippet="reactors/side-effects/with-decision-reads" />
+
+If a competing append changed what a read decided on, nothing is written and the delivery fails. The observer redelivers it, so the reactor reads again and can suppress the duplicate. Give the result at least one decision read; an empty list throws `ArgumentException`. Returned events carry the same derived [idempotency keys](#duplicate-protection-for-returned-events) as the other built-in results, and a decision read on a source the batch does not write still guards the append.
+
 ## Duplicate protection for returned events
 
 In C#, the built-in result handlers derive an [idempotency key](../events/appending) from the [delivery identity](delivery-identity), the reactor's effect epoch and each returned event's position. On a kernel that supports idempotent appends, repeating those keys with the same output does not append another copy. This applies when recovery, catch-up or replay repeats the same delivery identity; it does not guarantee a single handler invocation.
@@ -147,6 +155,8 @@ In C#, the `IEnumerable<T>` entries below also accept `T[]`, `List<T>`, and othe
 | `Task<IEnumerable<EventForEventSourceId>>` | `EventsForEventSourceIdResultHandler` |
 | `EventsWithConcurrencyScopes` | `EventsWithConcurrencyScopesResultHandler` — appends its ordered events and scopes as one transaction |
 | `Task<EventsWithConcurrencyScopes>` | `EventsWithConcurrencyScopesResultHandler` |
+| `EventsWithDecisionReads` | `EventsWithDecisionReadsResultHandler` — appends its ordered events guarded by its decision reads as one transaction |
+| `Task<EventsWithDecisionReads>` | `EventsWithDecisionReadsResultHandler` |
 | `IEnumerable<object>` mixing events and `EventForEventSourceId` | `MixedSideEffectsResultHandler` — bare events use reactor metadata, each `EventForEventSourceId` keeps its own; all appended as one transaction |
 | Custom `T` or `IEnumerable<T>` claimed by a registered handler | The claiming `IReactorSideEffectHandler` processes the return value |
 | `void` / `Task` | No side effects appended |
