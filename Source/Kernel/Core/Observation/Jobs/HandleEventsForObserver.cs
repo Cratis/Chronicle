@@ -408,7 +408,8 @@ public partial class HandleEventsForObserver(
 
             var lastEventSequenceNumberAttempted = EventSequenceNumber.Unavailable;
             var lastScannedEventSequenceNumber = EventSequenceNumber.Unavailable;
-            while (await events.MoveNext())
+            using var stageTimings = new CatchUpStageTimings(totals => logger.CatchUpStageTimings(totals.ReadMilliseconds, totals.DeliverMilliseconds, totals.Pages, totals.Events));
+            while (await stageTimings.MoveNext(events))
             {
                 var eventsRead = SetObservationStateIfSpecified(currentState.EventObservationState, events)
                     .OrderBy(_ => _.Context.SequenceNumber)

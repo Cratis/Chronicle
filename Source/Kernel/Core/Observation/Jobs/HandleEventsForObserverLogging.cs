@@ -30,6 +30,9 @@ internal static partial class HandleEventsForObserverLogging
     [LoggerMessage(LogLevel.Information, "Catch-up sweep for {ObserverKey}, job {JobId} step {JobStepId} activation {ActivationId}, saved checkpoint {Previous} -> {Current}")]
     internal static partial void CatchUpCheckpointSaved(this ILogger<HandleEventsForObserver> logger, ObserverKey observerKey, JobId jobId, JobStepId jobStepId, ActivationId? activationId, EventSequenceNumber previous, EventSequenceNumber current);
 
+    [LoggerMessage(LogLevel.Debug, "Job step stage timings: read {ReadMilliseconds:F1} ms, deliver {DeliverMilliseconds:F1} ms, {Pages} pages, {Events} events")]
+    internal static partial void CatchUpStageTimings(this ILogger<HandleEventsForObserver> logger, double readMilliseconds, double deliverMilliseconds, int pages, long events);
+
     [LoggerMessage(LogLevel.Debug, "Delivering a page of {EventCount} events across {PartitionCount} partitions")]
     internal static partial void DeliveringPage(this ILogger<HandleEventsForObserver> logger, int eventCount, int partitionCount);
 
