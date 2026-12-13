@@ -28,6 +28,9 @@ internal static class AppendedEventsQueueSpillReasons
     /// <summary>The events were committed without live delivery, as an import commits its chunks (decision 0023).</summary>
     internal const string CommittedOutsideLiveDelivery = "CommittedOutsideLiveDelivery";
 
+    /// <summary>The live delivery gate had no free place, so the observer was moved to catch-up rather than made to wait.</summary>
+    internal const string AdmissionSaturated = "AdmissionSaturated";
+
     /// <summary>The kernel stop had begun, so the batch was not delivered live.</summary>
     internal const string StopBegun = "StopBegun";
 }

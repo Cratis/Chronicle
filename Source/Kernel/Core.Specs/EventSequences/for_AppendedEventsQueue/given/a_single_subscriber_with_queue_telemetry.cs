@@ -33,6 +33,10 @@ public class a_single_subscriber_with_queue_telemetry : a_single_subscriber_with
         _observerKey = new(_recordedMeasurements.ObserverId, "Some event store", "Some namespace", "Some event sequence");
         _grainFactory.GetGrain<IObserver>(_observerKey).Returns(_observer);
 
+        // The silo would otherwise supply an auto-substitute whose TryEnter refuses every delivery.
+        var admission = Substitute.For<ILiveDeliveryAdmission>();
+        admission.TryEnter().Returns(true);
+        _silo.AddService(admission);
         _silo.AddService(_taskFactory);
         _silo.AddService<IOptions<ChronicleOptions>>(Options.Create(new ChronicleOptions()));
         _silo.AddService<ILogger<AppendedEventsQueue>>(_recordedLogs);

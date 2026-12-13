@@ -12,8 +12,9 @@ namespace Cratis.Chronicle.Observation;
 /// Represents the silo-wide implementation of <see cref="ILiveDeliveryAdmission"/>.
 /// </summary>
 /// <remarks>
-/// The default is no limit. A configured limit of 1 or more bounds concurrent deliveries; a place is taken before dispatch so
-/// waiting for it does not consume the subscriber's response deadline.
+/// The default is no limit. A configured limit of 1 or more bounds concurrent deliveries; a place is taken before dispatch.
+/// A delivery that finds every place taken is not made to wait: the caller moves the observer to catch-up, so a place holder
+/// that awaits work another observer must do (a reactor chain) can never be starved by a saturated gate.
 /// </remarks>
 [Singleton]
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The silo gate never uses AvailableWaitHandle; retaining the managed semaphore avoids disposal racing releases.")]
@@ -45,6 +46,9 @@ public class LiveDeliveryAdmission : ILiveDeliveryAdmission
 
     /// <inheritdoc/>
     public int InProgress => _admission is null ? 0 : Limit - _admission.CurrentCount;
+
+    /// <inheritdoc/>
+    public bool TryEnter() => _admission?.Wait(0) ?? true;
 
     /// <inheritdoc/>
     public Task WaitAsync(CancellationToken cancellationToken) => _admission?.WaitAsync(cancellationToken) ?? Task.CompletedTask;
