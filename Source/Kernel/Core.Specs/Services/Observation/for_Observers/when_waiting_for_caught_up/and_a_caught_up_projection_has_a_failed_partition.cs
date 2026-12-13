@@ -28,8 +28,6 @@ public class and_a_caught_up_projection_has_a_failed_partition : given.a_log_wit
         TimeoutMilliseconds = 1
     });
 
-    // A failed partition is not tied to the event that failed, so it is reported even when the observer has handled
-    // everything up to the call: a failure from an event appended after the call is reported conservatively.
     [Fact] void should_report_the_wait_as_failed() => _result.IsSuccess.ShouldBeFalse();
     [Fact] void should_not_time_out() => _result.TimedOut.ShouldBeFalse();
     [Fact] void should_return_the_failed_partition() => _result.FailedPartitions.Count().ShouldEqual(1);
