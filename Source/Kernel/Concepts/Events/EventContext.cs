@@ -92,8 +92,17 @@ public record EventContext(
     /// <summary>
     /// Gets the branch the event belongs to, or <see langword="null"/> when it is not in a branch.
     /// </summary>
+    /// <remarks>
+    /// Unless given, it is the branch the event was appended in, as recorded with its causation (see
+    /// <see cref="Branches.BranchProvenance.AppendedIn"/>). An event of the origin read through a branch, and a copy of
+    /// one, belongs to no branch.
+    /// </remarks>
     [Id(21)]
-    public Branches.BranchReference? Branch { get; init; }
+    public Branches.BranchReference? Branch
+    {
+        get => field ?? Branches.BranchProvenance.AppendedIn(Causation);
+        init;
+    }
 
     /// <summary>
     /// Gets the structured named tags associated with the event.

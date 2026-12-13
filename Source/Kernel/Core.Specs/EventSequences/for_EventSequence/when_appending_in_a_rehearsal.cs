@@ -29,4 +29,5 @@ public class when_appending_in_a_rehearsal : given.an_event_sequence
 
     [Fact] void should_succeed() => _result.IsSuccess.ShouldBeTrue();
     [Fact] void should_record_the_tail_of_main_it_saw_as_watermark() => BranchProvenance.WatermarkOf(_appendedCausation).ShouldEqual(_originTail);
+    [Fact] void should_record_no_branch() => BranchProvenance.AppendedIn(_appendedCausation).ShouldBeNull();
 }
