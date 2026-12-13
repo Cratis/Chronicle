@@ -112,6 +112,7 @@ public static class EventHandlerMethods
     {
         if (returnType == typeof(EventForEventSourceId)) return true;
         if (returnType == typeof(EventsWithConcurrencyScopes)) return true;
+        if (returnType == typeof(EventsWithDecisionReads)) return true;
         if (eventTypes.Contains(returnType)) return true;
 
         return GetSequenceElementTypes(returnType).Any(elementType =>

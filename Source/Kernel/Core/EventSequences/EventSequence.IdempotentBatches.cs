@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Auditing;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
@@ -29,9 +30,26 @@ public partial class EventSequence
         return MergeKeyedResults(requests, correlationId);
     }
 
-    static ConcurrencyScopes RemainingScopes(IEnumerable<KeyedAppend> requests, ConcurrencyScopes scopes) => new(
-        requests.Where(request => request.Result is null).Select(request => request.Event.EventSourceId).Distinct()
-            .ToDictionary(source => source, scopes.GetFor));
+    static Dictionary<EventSourceId, ConcurrencyScope> GuardOnlyScopes(IEnumerable<KeyedAppend> requests, ConcurrencyScopes scopes)
+    {
+        // Scopes for event sources the batch does not write are guards only (e.g. decision reads).
+        var written = requests.Select(request => request.Event.EventSourceId).ToHashSet();
+        return scopes.Scopes.Where(_ => !written.Contains(_.Key)).ToDictionary(_ => _.Key, _ => _.Value);
+    }
+
+    static ConcurrencyScopes RemainingScopes(IEnumerable<KeyedAppend> requests, ConcurrencyScopes scopes, IReadOnlyDictionary<EventSourceId, ConcurrencyScope>? guards = null)
+    {
+        var remaining = requests.Where(request => request.Result is null).Select(request => request.Event.EventSourceId).Distinct()
+            .ToDictionary(source => source, scopes.GetFor);
+
+        // Guards still protect the remainder while anything remains to be written; a fully applied replay checks nothing.
+        if (remaining.Count > 0 && guards is not null)
+        {
+            foreach (var guard in guards) remaining[guard.Key] = guard.Value;
+        }
+
+        return new(remaining);
+    }
 
     static IdempotentAppendManyResult MergeKeyedResults(List<KeyedAppend> requests, CorrelationId correlationId)
     {

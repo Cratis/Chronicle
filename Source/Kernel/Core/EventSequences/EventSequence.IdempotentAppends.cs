@@ -111,7 +111,8 @@ public partial class EventSequence
                 validated.Add((candidates[index].Event, value, content, context));
             }
 
-            scopes = RemainingScopes(absent, scopes);
+            var guards = GuardOnlyScopes(requests, scopes);
+            scopes = RemainingScopes(absent, scopes, guards);
             using var concurrencyCheck = BeginConcurrencyValidation(scopes);
             var violations = (await ConcurrencyValidator.Validate(scopes)).ToArray();
             if (violations.Length > 0)
@@ -126,7 +127,7 @@ public partial class EventSequence
                 if (absent[index].Key is { } key)
                     batch[index] = batch[index] with { Identity = new EventPublication(key.Identity, absent[index].Fingerprint!.Format()) };
             }
-            await StoreKeyedBatch(absent, batch, contexts, correlationId, scopes);
+            await StoreKeyedBatch(absent, batch, contexts, correlationId, scopes, guards);
         }
         catch (Exception error) when (_namespaceAppendStorage is null)
         {
@@ -208,7 +209,10 @@ public partial class EventSequence
         var absent = requests.Where(request => request.Result is null).ToArray();
         if (absent.Length == 0) return;
         var sources = absent.Select(request => request.Event.EventSourceId).ToHashSet();
-        var remaining = all.Where(violation => sources.Contains(violation.EventSourceId)).ToArray();
+        var written = requests.Select(request => request.Event.EventSourceId).ToHashSet();
+
+        // A violation on a source the batch does not write comes from a guard-only scope (e.g. a decision read) and is kept.
+        var remaining = all.Where(violation => sources.Contains(violation.EventSourceId) || !written.Contains(violation.EventSourceId)).ToArray();
 
         // Settlement overrides a hit's losing check, but it does not commit the absent remainder.
         var failure = remaining.Length > 0

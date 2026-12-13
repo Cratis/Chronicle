@@ -71,6 +71,14 @@ sealed class RecordingReactorSideEffectHandlers(Func<Type, bool> isClaimedReturn
 
                 break;
 
+            case EventsWithDecisionReads eventsWithDecisionReads:
+                foreach (var @event in eventsWithDecisionReads.Events)
+                {
+                    yield return @event;
+                }
+
+                break;
+
             case IEnumerable<object> collection:
                 foreach (var item in collection)
                 {

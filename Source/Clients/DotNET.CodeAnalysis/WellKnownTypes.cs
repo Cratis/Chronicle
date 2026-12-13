@@ -133,6 +133,11 @@ public static class WellKnownTypes
     public const string EventsWithConcurrencyScopesName = "Cratis.Chronicle.EventSequences.EventsWithConcurrencyScopes";
 
     /// <summary>
+    /// The full name of the EventsWithDecisionReads type.
+    /// </summary>
+    public const string EventsWithDecisionReadsName = "Cratis.Chronicle.EventSequences.EventsWithDecisionReads";
+
+    /// <summary>
     /// The full name of IEventLog interface.
     /// </summary>
     public const string IEventLogName = "Cratis.Chronicle.EventSequences.IEventLog";
