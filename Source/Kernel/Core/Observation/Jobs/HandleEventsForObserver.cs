@@ -331,13 +331,18 @@ public partial class HandleEventsForObserver(
     async Task<Catch<JobStepResult>> PerformPreparedStep(HandleEventsForObserverState currentState, CancellationToken cancellationToken)
     {
         var lastSuccessfullyHandledEventSequenceNumber = EventSequenceNumber.Unavailable;
-        DeliversPages = currentState.EventObservationState == EventObservationState.Replay;
         _origin = currentState.EventObservationState.ToObservationOrigin();
-        _replayReports = DeliversPages ? new() : null;
 
         // PerformStep runs outside the activation. Only grain calls may access persistent State.
         _lastDurableCheckpoint = currentState.LastSuccessfullyHandledEventSequenceNumber;
         _subscription = await _observer.GetSubscription();
+
+        // A subscriber that takes pages gets them in catch-up as well as in replay. Delivered one partition run at a time,
+        // an interleaved sequence is one event per run, and every run then pays its own subscriber call, sink write and
+        // durable checkpoint flush. The reports are coalesced per page the same way a replay does it.
+        var isReplay = currentState.EventObservationState == EventObservationState.Replay;
+        DeliversPages = isReplay || _subscription.SubscriberType.IsAssignableTo(typeof(IObserverPageSubscriber));
+        _replayReports = DeliversPages ? new() : null;
         try
         {
             lastSuccessfullyHandledEventSequenceNumber = currentState.LastSuccessfullyHandledEventSequenceNumber;
