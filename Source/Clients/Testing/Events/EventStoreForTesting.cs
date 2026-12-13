@@ -700,7 +700,8 @@ public class EventStoreForTesting : IEventStore, IDisposable
                 new EventForEventSourceIdResultHandler(),
                 new EventsForEventSourceIdResultHandler(),
                 new MixedSideEffectsResultHandler(),
-                new EventsWithConcurrencyScopesResultHandler()
+                new EventsWithConcurrencyScopesResultHandler(),
+                new EventsWithDecisionReadsResultHandler()
             ])),
             new ReactorContextValuesBuilder(new KnownInstancesOf<IReactorContextValuesProvider>(
             [

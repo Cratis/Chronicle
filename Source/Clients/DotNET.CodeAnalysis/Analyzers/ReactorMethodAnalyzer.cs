@@ -27,7 +27,7 @@ public class ReactorMethodAnalyzer : DiagnosticAnalyzer
     static readonly DiagnosticDescriptor ReturnTypeRule = new(
         id: DiagnosticIds.ReactorMethodReturnTypeMustBeSupported,
         title: "Reactor method has an unsupported return type",
-        messageFormat: "Reactor method '{0}' has unsupported return type '{1}'. Return void, Task, an event type, EventForEventSourceId, EventsWithConcurrencyScopes, a [ReactorSideEffect]-marked type, an array or IEnumerable<T> sequence of supported elements, or a Task-wrapped side effect.",
+        messageFormat: "Reactor method '{0}' has unsupported return type '{1}'. Return void, Task, an event type, EventForEventSourceId, EventsWithConcurrencyScopes, EventsWithDecisionReads, a [ReactorSideEffect]-marked type, an array or IEnumerable<T> sequence of supported elements, or a Task-wrapped side effect.",
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -243,6 +243,7 @@ public class ReactorMethodAnalyzer : DiagnosticAnalyzer
         WellKnownTypes.HasReactorSideEffectAttribute(returnType) ||
         IsKnownType(returnType, WellKnownTypes.EventForEventSourceIdName, compilation) ||
         IsKnownType(returnType, WellKnownTypes.EventsWithConcurrencyScopesName, compilation) ||
+        IsKnownType(returnType, WellKnownTypes.EventsWithDecisionReadsName, compilation) ||
         IsSupportedSideEffectSequence(returnType, compilation, evidence);
 
     static bool IsKnownType(ITypeSymbol type, string metadataName, Compilation compilation) =>
