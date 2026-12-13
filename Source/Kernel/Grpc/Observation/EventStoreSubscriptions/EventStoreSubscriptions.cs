@@ -17,6 +17,7 @@ using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Grpc.Core;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ProtoBuf.Grpc;
 using ConceptsEventStoreSubscriptionDefinition = Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
@@ -34,13 +35,15 @@ namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
 /// <param name="httpContextAccessor">The current request accessor.</param>
 /// <param name="proof">The kernel proof service that binds a subscription's creator to its registration.</param>
 /// <param name="serializer">The serializer for the registration event.</param>
+/// <param name="logger">The logger for reporting subscriptions that were not ready in time.</param>
 internal sealed class EventStoreSubscriptions(
     IGrainFactory grainFactory,
     IStorage storage,
     IOptions<ChronicleOptions> options,
     IHttpContextAccessor? httpContextAccessor = null,
     IKernelEventProof? proof = null,
-    IEventSerializer? serializer = null) : ContractIEventStoreSubscriptions
+    IEventSerializer? serializer = null,
+    ILogger<EventStoreSubscriptions>? logger = null) : ContractIEventStoreSubscriptions
 {
     static readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
 
@@ -127,8 +130,9 @@ internal sealed class EventStoreSubscriptions(
             }
             catch (TimeoutException) when (definition.GenerationDelivery == EventGenerationDelivery.Compatibility)
             {
-                // Log but don't fail - the subscription may still activate asynchronously.
+                // Warn but don't fail - the subscription may still activate asynchronously.
                 // This prevents blocking the client indefinitely if there are issues.
+                logger?.SubscriptionNotReady(request.TargetEventStore, subscription.Identifier, options.Value.Observers.SubscriptionReadyTimeout);
             }
         }
     }
