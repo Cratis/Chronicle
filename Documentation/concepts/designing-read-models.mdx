@@ -54,7 +54,7 @@ Put defaults in the projected state so readers see stored values, rather than re
 
 ## Design for eventual consistency
 
-A materialized read model is stored by an observer after events are appended, so it is [eventually consistent](../read-models/consistency.md): a successful append does not mean the view has caught up. Use [observable queries](../scenarios/real-time-query) when the UI should receive updated results as that happens.
+A materialized read model is stored by an observer after events are appended, so it is [eventually consistent](../read-models/consistency.mdx): a successful append does not mean the view has caught up. Use [observable queries](../scenarios/real-time-query) when the UI should receive updated results as that happens.
 
 If a read must include the appended history without waiting for materialization, mark the model `[Passive]`. `IReadModels` then computes it from events on demand rather than reading an asynchronously updated view. That trades replay work on the read path for freshness:
 

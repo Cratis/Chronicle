@@ -1,7 +1,7 @@
 - name: Overview
   href: index.md
 - name: Consistency Models
-  href: consistency.md
+  href: consistency.mdx
 - name: Decision-Consistent Reads
   href: decision-reads.mdx
 - name: Read Protection

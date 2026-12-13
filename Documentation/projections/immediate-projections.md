@@ -37,5 +37,5 @@ create-once rule, or a [decision read](../read-models/decision-reads.mdx) for a 
 
 ## See also
 
-- [Read model consistency](../read-models/consistency.md) — the trade-offs in full
+- [Read model consistency](../read-models/consistency.mdx) — the trade-offs in full
 - [Eventual consistency](eventual-consistency.mdx) — designing for the default

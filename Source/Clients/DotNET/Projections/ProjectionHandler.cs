@@ -32,6 +32,21 @@ public class ProjectionHandler(
     /// <inheritdoc/>
     public ReadModelContainerName ContainerName => containerName;
 
+    /// <summary>
+    /// Gets the event store that owns this projection.
+    /// </summary>
+    internal IEventStore EventStore => eventStore;
+
+    /// <summary>
+    /// Gets the event sequence this projection observes.
+    /// </summary>
+    internal EventSequenceId EventSequenceId => eventSequenceId;
+
+    /// <summary>
+    /// Gets the kernel services accessor for the connection, if available.
+    /// </summary>
+    internal IChronicleServicesAccessor? ServicesAccessor => eventStore.Connection as IChronicleServicesAccessor;
+
     /// <inheritdoc/>
     public Task<IEnumerable<FailedPartition>> GetFailedPartitions() =>
          eventStore.FailedPartitions.GetFailedPartitionsFor(Id.Value);
@@ -46,8 +61,7 @@ public class ProjectionHandler(
             Namespace = eventStore.Namespace,
             EventSequenceId = eventSequenceId
         };
-        var servicesAccessor = (eventStore.Connection as IChronicleServicesAccessor)!;
-        var observers = servicesAccessor.Services.Observers;
+        var observers = ServicesAccessor!.Services.Observers;
         var tracker = (eventStore as EventStore)?.StartupTracker;
         var state = await EventStoreStartupTracker.ObserveProjectionReply(tracker, () => observers.GetObserverInformation(request));
         return new ProjectionState(

@@ -516,7 +516,7 @@ internal sealed class Observers(
                 ? []
                 : requiredObserverIds.Where(id => !sequenceObservers.Any(_ => _.Id == id)).ToArray();
 
-            if (observers.Length == 0 && missingObserverIds.Length == 0)
+            if (observers.Length == 0 && missingObserverIds.Length == 0 && unresolvedObserverIds is not { Count: > 0 })
             {
                 return new WaitForObserverCompletionResponse
                 {

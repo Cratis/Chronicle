@@ -53,7 +53,7 @@ event log for this read:
 Start materialized when readers can tolerate that gap. A passive instance read replays one event
 source's history, so keep views that join other sources or use event-content keys materialized.
 When one caller occasionally needs its own write back, it can
-[wait for the append's observers](../read-models/consistency.md#read-after-write--waiting-for-a-materialized-read-model)
+[wait for the append's observers](../read-models/consistency.mdx#read-after-write--waiting-for-a-materialized-read-model)
 before reading, rather than changing the model for every reader.
 
 No projection updates synchronously inside the append. A fresh read also cannot enforce a rule

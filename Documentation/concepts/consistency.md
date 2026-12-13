@@ -40,7 +40,7 @@ of history that must be replayed determines the read cost.
 Alternatively, keep the model materialized and wait for the append's observers before reading it.
 In the .NET client, check that the append succeeded, then call `WaitForCompletion()` on its result
 and handle any failed partitions it reports. That adds the catch-up wait to this caller without
-making other writers wait. [Read model consistency](../read-models/consistency.md) covers both
+making other writers wait. [Read model consistency](../read-models/consistency.mdx) covers both
 choices and the client/server differences in which observers are included in the wait.
 
 ## Protecting invariants: don't read, constrain
@@ -77,7 +77,7 @@ explains what maps and what does not. For a concrete rule to implement next, fol
 | The UI to update as data changes | An [observable query](../scenarios/real-time-query) |
 | A unique value, or something created once | A [constraint](../constraints/) |
 | A rule over state that must hold while writers race | A [decision read](../read-models/decision-reads.mdx), see [DCB](../dynamic-consistency-boundary/) |
-| Read-after-write for one specific case | A [passive read model](../projections/declarative/passive.mdx), or [waiting for the append's observers](../read-models/consistency.md#read-after-write--waiting-for-a-materialized-read-model) |
+| Read-after-write for one specific case | A [passive read model](../projections/declarative/passive.mdx), or [waiting for the append's observers](../read-models/consistency.mdx#read-after-write--waiting-for-a-materialized-read-model) |
 
 ## See also
 

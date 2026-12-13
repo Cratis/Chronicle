@@ -53,7 +53,7 @@ These instances come from the **sink**. By default Chronicle **materializes** ev
 
 Materialization happens in the background as events arrive, so these reads are **eventually consistent**. An append completes when the event is in the log, not when the read model has caught up, so a query issued straight after an append can miss it. That is most noticeable on the first event against a fresh event store: processing that event also creates the projection pipeline and its storage for the first time, so the read straight after that append is the one most likely to come back empty. Query again a moment later and the book is there.
 
-When a read has to include the event you just appended, you have two tools. Mark the read model **passive**, and Chronicle keeps it out of the sink and computes it from its events on every read. Or keep it materialized and wait for the append's observers to catch up before reading. [Read model consistency](../read-models/consistency.md) compares the two.
+When a read has to include the event you just appended, you have two tools. Mark the read model **passive**, and Chronicle keeps it out of the sink and computes it from its events on every read. Or keep it materialized and wait for the append's observers to catch up before reading. [Read model consistency](../read-models/consistency.mdx) compares the two.
 
 [Getting a collection of instances](../read-models/getting-collection-instances) covers the details, including the event count you can pass to replay a read model from the beginning instead.
 
@@ -67,7 +67,7 @@ Neither call filters, though: `GetInstances` returns everything (you'd filter wi
 
 <ChronicleClientTabs snippet="get-started/common/mongo-query" />
 
-Append a `GetStartedBookBorrowed` against the same `bookId`, query again, and `OnLoan` is `true` with `BorrowedBy` set — and a `GetStartedBorrowedBook` now sits in its collection. Append a `GetStartedBookReturned` and both flip back: the flag clears, the `GetStartedBorrowedBook` disappears. You never wrote an `UPDATE`. The trade-offs between the on-demand and materialized paths are laid out in [read model consistency](../read-models/consistency.md).
+Append a `GetStartedBookBorrowed` against the same `bookId`, query again, and `OnLoan` is `true` with `BorrowedBy` set — and a `GetStartedBorrowedBook` now sits in its collection. Append a `GetStartedBookReturned` and both flip back: the flag clears, the `GetStartedBorrowedBook` disappears. You never wrote an `UPDATE`. The trade-offs between the on-demand and materialized paths are laid out in [read model consistency](../read-models/consistency.mdx).
 
 ## React when something happens
 

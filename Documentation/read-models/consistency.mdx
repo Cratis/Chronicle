@@ -91,6 +91,16 @@ Waiting adds the projection's latency to that one caller, and only that caller. 
 
 There is no *immediate projection* mode that updates a read model during the append. [Immediate projections](../projections/immediate-projections.md) explains what the term does refer to.
 
+## Checking a projection before a decision
+
+Check that the projection has caught up when an occasional decision needs a current materialized read model and you have no append result to wait on. The call targets events already in the sequence when the wait starts. An idle projection counts as caught up if there are no newer events of the types it handles, even when unrelated events have advanced the log. Only the requested projections are checked; reactors are excluded. An unknown projection ID is outstanding, not caught up.
+
+<ChronicleClientTabs snippet="read-models/consistency/wait-till-caught-up" />
+
+If `IsCaughtUp` is false, defer the decision rather than trusting the stored model. `TimedOut`, `OutstandingProjections`, and `FailedPartitions` explain what the wait could determine. An event appended after the call does not advance the target, but a failed partition from that later event can still fail the wait.
+
+Use `TimeSpan.Zero` to check once, or omit the timeout to wait up to five seconds on the server. Even a one-off check reads event tails, so don't use it in a hot loop. This is a freshness check, not protection against concurrent writes; use a [decision-consistent read](./decision-reads.mdx) when a rule must hold while writers race.
+
 ## Eventual Consistency — Materialized Projections
 
 Materialized projections update stored read models asynchronously. An append persists events without waiting for that work to finish, so a successful append does not mean a subsequent stored read already includes it.

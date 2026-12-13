@@ -19,7 +19,7 @@ A read model declaring `[EventStream<TSource>(stream)]` from `Cratis.Chronicle.R
 
 Passive projections suit source-local state that you need only occasionally. A read starts from the beginning of the relevant history, and later reads compute the state again. There is no persistent read-model sink or cached result between reads, so read cost grows with the history being processed.
 
-A by-ID read selects one event source. It cannot generally reproduce a stored projection that joins events across sources or aggregates under a custom key. Check [Read-model consistency](../../read-models/consistency.md) before changing an existing projection to passive.
+A by-ID read selects one event source. It cannot generally reproduce a stored projection that joins events across sources or aggregates under a custom key. Check [Read-model consistency](../../read-models/consistency.mdx) before changing an existing projection to passive.
 
 ## Best practices
 
