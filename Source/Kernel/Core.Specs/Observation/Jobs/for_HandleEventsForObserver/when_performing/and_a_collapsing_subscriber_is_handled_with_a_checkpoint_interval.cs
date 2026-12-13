@@ -26,6 +26,8 @@ public class and_a_collapsing_subscriber_is_handled_with_a_checkpoint_interval :
         var collapsing = Substitute.For<Projections.ICollapsingProjectionObserverSubscriber>();
         collapsing.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
             .Returns(call => Task.FromResult(ObserverSubscriberResult.Ok(call.ArgAt<IEnumerable<AppendedEvent>>(1).Last().Context.SequenceNumber)));
+        collapsing.OnNextPage(Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
+            .Returns(call => Task.FromResult(ObserverSubscriberResult.Ok(call.Arg<IEnumerable<AppendedEvent>>().Last().Context.SequenceNumber)));
         _silo.AddProbe<Projections.ICollapsingProjectionObserverSubscriber>(_ => collapsing);
         _jobStep.SetupForTesting(_observer, subscription);
 
