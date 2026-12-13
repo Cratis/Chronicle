@@ -336,9 +336,11 @@ public class Observers
     /// All appended-events queues on a silo share this limit. A delivery that finds every place taken is not made to wait:
     /// its observer is moved to catch-up, which is admitted separately and re-reads from the observer's persisted cursor, so
     /// a reactor that awaits completion of work it triggers in another observer is never starved by a saturated gate.
-    /// Defaults to 0: deliveries are not limited. Values below 1 mean no limit. A server-level setting.
+    /// Defaults to null: the limit is computed from the number of processors on the silo (four per processor, never below 8)
+    /// and logged at startup. Set it to a value of 1 or more to choose the limit; set it to 0 (or below) to not limit
+    /// deliveries. Watch the <c>AdmissionSaturated</c> spill reason: observers spilled to catch-up cost extra reads. A server-level setting.
     /// </remarks>
-    public int MaxConcurrentLiveDeliveries { get; init; }
+    public int? MaxConcurrentLiveDeliveries { get; init; }
 
     /// <summary>
     /// Gets how many catch-up jobs run at the same time in one event store namespace.
