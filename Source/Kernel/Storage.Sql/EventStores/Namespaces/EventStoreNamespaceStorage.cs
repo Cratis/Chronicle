@@ -193,7 +193,7 @@ public class EventStoreNamespaceStorage(
     /// <inheritdoc/>
     public async Task PrepareBranchStorage()
     {
-        // Opening the namespace runs main's migrations against the suffixed tables of the rehearsal or branch.
+        // Opening the namespace creates a rehearsal's own database, or a branch's suffixed tables, with main's migrations.
         await using (await database.Namespace(eventStore, @namespace))
         {
         }

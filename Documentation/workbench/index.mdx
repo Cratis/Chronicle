@@ -201,6 +201,27 @@ compared exactly, and content that exceeds the safety limits (262,144 characters
 32 levels of nesting, 5,000 values, 250 rows) are each reported explicitly. Only
 the history returned with the event is used; nothing is reconstructed.
 
+### Inspect rehearsals and branches
+
+**Rehearsals & branches** lists every [rehearsal and branch](../rehearsals/index.mdx)
+of the selected namespace, including those that ended: name, identifier, kind,
+origin, fork point, when the lease runs out, and status. A rehearsal has no fork
+point and no lease. The status shown is the one the lease gives at the moment you
+look; the branch catalog records an expiry when it next sweeps.
+
+Selecting a rehearsal or branch shows the rest of its catalog entry and its
+lifecycle - registered or started, renewed, expiring, expired, merged, discarded
+or purged - with when each happened and what it recorded, such as how many
+events a merge appended.
+
+While a rehearsal or branch is open, **Browse events** and **Browse read models**
+switch the Workbench to the namespace the rehearsal or branch is addressed as,
+such as `tenant-a~staging`. There, sequences show its own event log, which for a
+rehearsal includes the copies of production's events, and read models show its
+version of each instance over its origin's. Merging, discarding or purging deletes
+what it stored, so an ended rehearsal or branch has nothing left to browse. The
+list is read-only: register, merge, renew and discard from the application.
+
 ## Continue
 
 <CardGrid>

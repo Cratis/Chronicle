@@ -14,6 +14,7 @@ namespace Cratis.Chronicle.Services.Branches;
 /// </summary>
 internal sealed class Branches(
     global::Cratis.Arc.Commands.ICommandPipeline commandPipeline,
+    global::Cratis.Chronicle.Storage.IStorage storage,
     global::Orleans.IGrainFactory grainFactory,
     global::Cratis.Chronicle.Namespaces.INamespaceCasing namespaceCasing,
     global::Microsoft.Extensions.Logging.ILogger<global::Cratis.Chronicle.Services.Branches.Branches> logger) : global::Cratis.Chronicle.Contracts.Branches.IBranches
@@ -55,6 +56,38 @@ internal sealed class Branches(
             new global::Cratis.Chronicle.Branches.StartBranch((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.Branches.BranchName)request.Name, (global::Cratis.Chronicle.Concepts.Branches.BranchId)request.Id, (global::Cratis.Chronicle.Concepts.Branches.BranchOrigin)request.Origin, request.Tags, request.LeaseDuration, request.GracePeriod));
 
     /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Branches.BranchHistoryEntryResponse>>> GetBranchHistory(global::Cratis.Chronicle.Contracts.Branches.GetBranchHistoryRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        QueryExecutor.Execute<IEnumerable<global::Cratis.Chronicle.Contracts.Branches.BranchHistoryEntryResponse>>(
+            callContext,
+            new global::Cratis.Chronicle.Services.QueryRouting(request.EventStore, Namespace: request.Namespace),
+            async () =>
+            {
+                if (!string.IsNullOrEmpty(request.Namespace))
+                {
+                    request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
+                }
+                var result = await global::Cratis.Chronicle.Branches.BranchHistoryEntry.GetBranchHistory((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.Branches.BranchName)request.Name, (global::Cratis.Chronicle.Concepts.Branches.BranchId)request.Id, storage);
+                return result.Select(ToBranchHistoryEntryResponse).ToList();
+            },
+            exception => logger.QueryFailed(exception, "Branches", "GetBranchHistory"));
+
+    /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Branches.BranchInformationResponse>>> AllBranches(global::Cratis.Chronicle.Contracts.Branches.AllBranchesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        QueryExecutor.Execute<IEnumerable<global::Cratis.Chronicle.Contracts.Branches.BranchInformationResponse>>(
+            callContext,
+            new global::Cratis.Chronicle.Services.QueryRouting(request.EventStore, Namespace: request.Namespace),
+            async () =>
+            {
+                if (!string.IsNullOrEmpty(request.Namespace))
+                {
+                    request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
+                }
+                var result = await global::Cratis.Chronicle.Branches.BranchInformation.AllBranches((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, storage);
+                return result.Select(ToBranchInformationResponse).ToList();
+            },
+            exception => logger.QueryFailed(exception, "Branches", "AllBranches"));
+
+    /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Branches.BranchInformationResponse?>> GetBranch(global::Cratis.Chronicle.Contracts.Branches.GetBranchRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         QueryExecutor.Execute<global::Cratis.Chronicle.Contracts.Branches.BranchInformationResponse?>(
             callContext,
@@ -85,6 +118,15 @@ internal sealed class Branches(
                 return result.Select(ToBranchInformationResponse).ToList();
             },
             exception => logger.QueryFailed(exception, "Branches", "GetOpenBranches"));
+
+    static global::Cratis.Chronicle.Contracts.Branches.BranchHistoryEntryResponse ToBranchHistoryEntryResponse(global::Cratis.Chronicle.Branches.BranchHistoryEntry source) =>
+        new()
+        {
+            SequenceNumber = source.SequenceNumber,
+            EventType = source.EventType,
+            Occurred = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.Occurred,
+            Content = source.Content
+        };
 
     static global::Cratis.Chronicle.Contracts.Branches.BranchInformationResponse ToBranchInformationResponse(global::Cratis.Chronicle.Branches.BranchInformation source) =>
         new()

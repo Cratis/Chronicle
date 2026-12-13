@@ -29,9 +29,9 @@ public partial class Database
     /// <returns>Awaitable task.</returns>
     internal async Task DropNamespace(EventStoreName store, NamespaceLifecycle removal, INamespaceLifecycleStorage lifecycles)
     {
-        if (BranchScope.IsScoped(removal.Namespace))
+        if (!BranchScope.EventStoreSuffixOf(removal.Namespace).IsNone)
         {
-            // A rehearsal or branch owns its suffixed tables, never the namespace's database.
+            // A branch owns its suffixed tables, never its origin's database. A rehearsal owns its database.
             await DropScopeTables(store, removal.Namespace);
             return;
         }
@@ -77,9 +77,9 @@ public partial class Database
     /// <remarks>Covers every namespace database Chronicle named, with or without creation proof, because the proof is cleared once a drop succeeds; the permanent name binding is kept.</remarks>
     internal async Task ForgetNamespace(EventStoreName store, EventStoreNamespaceName @namespace)
     {
-        if (BranchScope.IsScoped(@namespace))
+        if (!BranchScope.EventStoreSuffixOf(@namespace).IsNone)
         {
-            // The database binding is the namespace's; a rehearsal or branch has nothing of its own to forget.
+            // The database binding is the origin's; a branch has nothing of its own to forget.
             return;
         }
 
@@ -106,7 +106,7 @@ public partial class Database
     /// <returns>Whether the namespace's own database exists.</returns>
     internal async Task<bool> NamespaceDatabaseExists(EventStoreName store, EventStoreNamespaceName @namespace)
     {
-        if (BranchScope.IsScoped(@namespace))
+        if (!BranchScope.EventStoreSuffixOf(@namespace).IsNone)
         {
             return await ScopeTablesExist(store, @namespace);
         }

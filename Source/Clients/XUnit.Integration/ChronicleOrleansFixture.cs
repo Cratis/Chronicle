@@ -151,6 +151,10 @@ public class ChronicleOrleansFixture<TChronicleFixture>(TChronicleFixture chroni
         //     the new reader never sees.
         Services.GetRequiredService<IStorage>().Clear();
 
+        // Forget the fork points of snapshot branches held in memory. Numbering starts over in the wiped storage, so fork
+        // points answered for the previous test's sequence numbers would hide the branches this test starts.
+        (Services.GetService<Cratis.Chronicle.Storage.Sinks.Overlays.ISnapshotBranches>() as KernelCore::Cratis.Chronicle.Branches.SnapshotBranches)?.Forget();
+
         // Only the fixture starts a new observation lifetime after replacing physical databases.
         await Services.GetRequiredService<FixtureSinkProvenanceCache>().Reset();
 

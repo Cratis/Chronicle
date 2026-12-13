@@ -7,7 +7,6 @@ using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
-using Cratis.Chronicle.Storage.Branches;
 using Cratis.Chronicle.Storage.ReadModels;
 using Cratis.Chronicle.Storage.Sinks;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -48,7 +47,6 @@ public class and_removing_the_event_store_data_fails : Specification
             new Dictionary<ReadModelGeneration, Schemas.JsonSchema>(),
             [])]);
         @namespace.Sinks.Returns(sinks);
-        @namespace.BranchTombstones.Returns(Substitute.For<IBranchTombstoneStorage>());
         sinks.GetWithoutProvisioning(Arg.Any<ReadModelDefinition>()).Returns(_sink);
 
         _remover = new BranchStorageRemover(storage, _namespaceRemover, NullLogger<BranchStorageRemover>.Instance);
