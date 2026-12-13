@@ -22,6 +22,15 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// </remarks>
 public class SnapshotSinks(ISinks inner, EventStoreNamespaceName origin, Func<IEventStoreStorage> eventStore, ISnapshotBranches snapshots) : ISinks
 {
+    /// <summary>
+    /// Gets the <see cref="ISinks"/> of the origin, without keeping anything for its branches.
+    /// </summary>
+    /// <remarks>
+    /// The containers of a rehearsal or branch live next to the origin's, but changing them is no change of the origin,
+    /// so they are reached through these sinks (see <see cref="BranchSinks"/>).
+    /// </remarks>
+    public ISinks Inner => inner;
+
     /// <inheritdoc/>
     public bool SupportsFlatCompositeKeys(ReadModelDefinition readModel) => inner.SupportsFlatCompositeKeys(readModel);
 

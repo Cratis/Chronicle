@@ -24,7 +24,8 @@ namespace Cratis.Chronicle.Storage.Sinks.Overlays;
 /// </para>
 /// <para>
 /// The sinks of main and of a rehearsal, the origins branches fork from, keep the version a branch must see before they
-/// change an instance after its fork point (see <see cref="SnapshotSinks"/>).
+/// change an instance after its fork point (see <see cref="SnapshotSinks"/>). The own containers are written beneath
+/// that, since changing them changes neither main nor the rehearsal.
 /// </para>
 /// </remarks>
 /// <param name="scope">The <see cref="BranchScope"/> the sinks belong to.</param>
@@ -34,7 +35,16 @@ public class BranchSinks(BranchScope scope, Func<IEventStoreStorage> eventStore)
     readonly ConcurrentDictionary<string, OverlayReplay> _replays = new(StringComparer.Ordinal);
 
     IEventStoreNamespaceStorage Namespace => eventStore().GetNamespace(scope.Namespace);
-    ISinks Own => Namespace.Sinks;
+
+    /// <summary>
+    /// Gets the sinks the own containers are written through: the namespace's, beneath what it keeps for its branches.
+    /// </summary>
+    /// <remarks>
+    /// Writing an own container is no change of the namespace. Through the namespace's <see cref="SnapshotSinks"/> it
+    /// would keep versions for the namespace's branches - this branch among them - under this scope's container name,
+    /// leaving tombstones of other scopes and empty doubly suffixed containers behind.
+    /// </remarks>
+    ISinks Own => Namespace.Sinks is SnapshotSinks snapshots ? snapshots.Inner : Namespace.Sinks;
     ISinks Origin => eventStore().GetNamespace(scope.OriginNamespace).Sinks;
     IBranchTombstoneStorage Tombstones => eventStore().GetNamespace(scope.ScopedNamespace).BranchTombstones;
 
