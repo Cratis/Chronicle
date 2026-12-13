@@ -126,6 +126,7 @@ internal sealed class Observers(
     public async Task<WaitForObserverCompletionResponse> WaitForCaughtUp(WaitForObserversCaughtUpRequest request, CallContext context = default)
     {
         await SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace, request.EventSequenceId), StoreAccess.Read);
+        var started = CompletionTimeProvider.GetTimestamp();
         request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
 
         var requestedIds = request.ObserverIds.Distinct(StringComparer.Ordinal).ToArray();
@@ -134,31 +135,44 @@ internal sealed class Observers(
         // The target is the log as it is at the time of the call: one snapshot of the newest event of every type
         // the requested observers handle, so an observer that is idle because no newer event of its types exists
         // counts as caught up, and one that has not handled a relevant event does not.
+        var eventSequence = storage.GetEventStore(request.EventStore).GetNamespace(request.Namespace).GetEventSequence(request.EventSequenceId);
+        var tail = await eventSequence.GetTailSequenceNumber();
+        context.CancellationToken.ThrowIfCancellationRequested();
         var observers = (await GetObservers(
             new AllObserversRequest { EventStore = request.EventStore, Namespace = request.Namespace },
             context))
             .Where(_ => _.EventSequenceId == request.EventSequenceId && requestedSet.Contains(_.Id))
             .ToArray();
+
+        // An id that is unknown at the time of the call stays outstanding even if it registers later: its
+        // event types were not part of the snapshot, so it cannot be judged against it.
+        var unresolvedIds = requestedIds.Where(id => !observers.Any(_ => _.Id == id)).ToHashSet(StringComparer.Ordinal);
+        if (!tail.IsActualValue && unresolvedIds.Count == 0)
+        {
+            return new WaitForObserverCompletionResponse { IsSuccess = true };
+        }
+
         var eventTypes = observers
             .SelectMany(_ => _.EventTypes)
             .GroupBy(_ => _.Id, StringComparer.Ordinal)
             .Select(_ => new Concepts.Events.EventType(_.Key, _.First().Generation))
             .ToArray();
-        var eventSequence = storage.GetEventStore(request.EventStore).GetNamespace(request.Namespace).GetEventSequence(request.EventSequenceId);
         IEnumerable<KeyValuePair<Concepts.Events.EventType, EventSequenceNumber>> tails = eventTypes.Length == 0
             ? []
             : await eventSequence.GetTailSequenceNumbersForEventTypes(eventTypes);
         var eventTypeTails = tails
-            .Where(_ => _.Value.IsActualValue)
+            .Where(_ => _.Value.IsActualValue && (!tail.IsActualValue || _.Value.Value <= tail.Value))
             .GroupBy(_ => _.Key.Id.Value, StringComparer.Ordinal)
-            .ToDictionary(_ => _.Key, _ => _.Max(tail => tail.Value.Value), StringComparer.Ordinal);
-        var tail = await eventSequence.GetTailSequenceNumber();
+            .ToDictionary(_ => _.Key, _ => _.Max(typeTail => typeTail.Value.Value), StringComparer.Ordinal);
+        context.CancellationToken.ThrowIfCancellationRequested();
 
         var completionRequest = new WaitForObserverCompletionRequest
         {
             EventStore = request.EventStore,
             Namespace = request.Namespace,
             EventSequenceId = request.EventSequenceId,
+            FirstEventSequenceNumber = 0UL,
+            HasFirstEventSequenceNumber = true,
             TailEventSequenceNumber = tail.IsActualValue ? tail.Value : 0UL,
             TimeoutMilliseconds = request.TimeoutMilliseconds
         };
@@ -168,7 +182,9 @@ internal sealed class Observers(
             eventTypeTails,
             observer => requestedSet.Contains(observer.Id) && (!observer.EventTypes.Any() || observer.EventTypes.Any(type => eventTypeTails.ContainsKey(type.Id))),
             requestedSet,
-            context);
+            context,
+            started,
+            unresolvedIds);
     }
 
     /// <inheritdoc/>
@@ -471,9 +487,11 @@ internal sealed class Observers(
         Dictionary<string, ulong> eventTypeTails,
         Func<ObserverInformation, bool> isAwaited,
         IReadOnlySet<string>? requiredObserverIds,
-        CallContext context)
+        CallContext context,
+        long? budgetStarted = null,
+        IReadOnlySet<string>? unresolvedObserverIds = null)
     {
-        var started = CompletionTimeProvider.GetTimestamp();
+        var started = budgetStarted ?? CompletionTimeProvider.GetTimestamp();
 
         // Recheck the subscription on every poll, but retain a matching event for unchanged filters
         // and event types. An unsubscribed observer or an unknown match cannot be cached.
@@ -593,6 +611,10 @@ internal sealed class Observers(
             }
 
             outstanding.AddRange(missingObserverIds);
+            if (unresolvedObserverIds is not null)
+            {
+                outstanding.AddRange(unresolvedObserverIds.Where(id => !outstanding.Contains(id)));
+            }
             var relevantFailures = failedPartitions.Partitions.Where(_ => matchingObserverIds.Contains(_.ObserverId.Value)).ToArray();
             if (outstanding.Count == 0)
             {
@@ -613,7 +635,13 @@ internal sealed class Observers(
                 };
             }
 
-            await Task.Delay(TimeSpan.FromMilliseconds(ObserverCompletionPollingDelayMs), CompletionTimeProvider, context.CancellationToken);
+            var delayMs = (double)ObserverCompletionPollingDelayMs;
+            if (budgetStarted is not null && request.TimeoutMilliseconds > 0)
+            {
+                delayMs = Math.Max(1, Math.Min(delayMs, request.TimeoutMilliseconds - CompletionTimeProvider.GetElapsedTime(started).TotalMilliseconds));
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(delayMs), CompletionTimeProvider, context.CancellationToken);
         }
     }
 
