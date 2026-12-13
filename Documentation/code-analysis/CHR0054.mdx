@@ -14,7 +14,7 @@ Warning
 ## Supported returns
 
 - `void` or `Task`.
-- A registered event type, `EventForEventSourceId`, or `EventsWithConcurrencyScopes`.
+- A registered event type, `EventForEventSourceId`, `EventsWithConcurrencyScopes`, or `EventsWithDecisionReads`.
 - A custom type marked `[ReactorSideEffect]` from `Cratis.Chronicle.Reactors.SideEffects`, including types deriving from a marked base class or implementing a marked interface.
 - A one-dimensional array or `IEnumerable<T>` implementation where `T` is a registered event type, `EventForEventSourceId`, `object` (for mixed events and targeted events), or a marked side-effect type.
 - `Task<T>` for any side effect that a registered reactor side-effect handler can process, including the shapes above.
