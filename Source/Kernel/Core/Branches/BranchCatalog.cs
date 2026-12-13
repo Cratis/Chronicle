@@ -14,7 +14,6 @@ namespace Cratis.Chronicle.Branches;
 /// Represents an implementation of <see cref="IBranchCatalog"/>.
 /// </summary>
 /// <param name="storage">The <see cref="IStorage"/> holding the catalog.</param>
-/// <param name="storageRemover">The <see cref="IBranchStorageRemover"/> deleting what a discarded or purged branch stored.</param>
 /// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <param name="clock">Optional <see cref="TimeProvider"/>; defaults to <see cref="TimeProvider.System"/>.</param>
 /// <remarks>
@@ -29,13 +28,18 @@ namespace Cratis.Chronicle.Branches;
 /// branch deletes what it stored: its suffixed collections and tables in its origin's event store database and its read models.
 /// </para>
 /// <para>
+/// The deletion is handed to <see cref="IBranchStorageCleanup"/> without waiting for it. Deleting deactivates the branch's
+/// grains, and an observer of the branch still catching up may be waiting for this catalog to answer
+/// <see cref="GetForkPoints"/>; waiting for the deletion in this turn would wait for that observer while it waits for this turn.
+/// </para>
+/// <para>
 /// The open entries are kept in memory, sorted by fork point per origin, for the origins asking which branches forked
 /// before an event (<see cref="GetForkPoints"/>). The catalog is only written by this grain, so the copy stays current.
 /// Starting a branch takes the fork point and records the branch in one turn, so an origin asking after an event was
 /// appended either sees the branch or gets a branch whose fork point is at or after the event.
 /// </para>
 /// </remarks>
-public class BranchCatalog(IStorage storage, IBranchStorageRemover storageRemover, ILogger<BranchCatalog> logger, TimeProvider? clock = null) : Grain, IBranchCatalog, IRemindable
+public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, TimeProvider? clock = null) : Grain, IBranchCatalog, IRemindable
 {
     /// <summary>
     /// The name of the reminder that sweeps the catalog.
@@ -266,9 +270,10 @@ public class BranchCatalog(IStorage storage, IBranchStorageRemover storageRemove
         logger.BranchStatusChanged(transition.Branch.Name, transition.Branch.Id, transition.Branch.Status);
 
         // A discarded or purged branch can never be used again; what it stored is unreachable and only takes space.
+        // The cleanup is only started here, never awaited: it deactivates the branch's grains, which may be waiting for this turn.
         if (transition.Entered.Any(_ => _ is BranchStatus.Discarded or BranchStatus.Purged))
         {
-            await storageRemover.Remove(_key.EventStore, BranchScope.For(_key.Namespace, transition.Branch));
+            await GrainFactory.GetGrain<IBranchStorageCleanup>(_key).StartRemoving(BranchScope.For(_key.Namespace, transition.Branch));
         }
 
         return transition.Branch;
