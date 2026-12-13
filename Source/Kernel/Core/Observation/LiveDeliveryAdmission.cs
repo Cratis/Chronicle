@@ -58,15 +58,6 @@ public class LiveDeliveryAdmission : ILiveDeliveryAdmission
     /// <inheritdoc/>
     public int Limit { get; }
 
-    /// <summary>
-    /// Resolves the effective limit.
-    /// </summary>
-    /// <param name="configured">The configured limit; null for the automatic one, below 1 for no limit.</param>
-    /// <param name="processorCount">The number of processors on the silo.</param>
-    /// <returns>The limit to apply; 0 means deliveries are not limited.</returns>
-    internal static int ResolveLimit(int? configured, int processorCount) =>
-        configured ?? Math.Max(MinimumAutomaticLimit, processorCount * AutomaticLimitPerProcessor);
-
     /// <inheritdoc/>
     public int InProgress => _admission is null ? 0 : Limit - _admission.CurrentCount;
 
@@ -78,4 +69,13 @@ public class LiveDeliveryAdmission : ILiveDeliveryAdmission
 
     /// <inheritdoc/>
     public void Release() => _admission?.Release();
+
+    /// <summary>
+    /// Resolves the effective limit.
+    /// </summary>
+    /// <param name="configured">The configured limit; null for the automatic one, below 1 for no limit.</param>
+    /// <param name="processorCount">The number of processors on the silo.</param>
+    /// <returns>The limit to apply; 0 means deliveries are not limited.</returns>
+    internal static int ResolveLimit(int? configured, int processorCount) =>
+        configured ?? Math.Max(MinimumAutomaticLimit, processorCount * AutomaticLimitPerProcessor);
 }

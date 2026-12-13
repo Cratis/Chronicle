@@ -338,7 +338,7 @@ public class Observers
     /// a reactor that awaits completion of work it triggers in another observer is never starved by a saturated gate.
     /// Defaults to null: the limit is computed from the number of processors on the silo (four per processor, never below 8)
     /// and logged at startup. Set it to a value of 1 or more to choose the limit; set it to 0 (or below) to not limit
-    /// deliveries. Watch the <c>AdmissionSaturated</c> spill reason: observers spilled to catch-up cost extra reads. A server-level setting.
+    /// deliveries. Watch the <c language="csharp">AdmissionSaturated</c> spill reason: observers spilled to catch-up cost extra reads. A server-level setting.
     /// </remarks>
     public int? MaxConcurrentLiveDeliveries { get; init; }
 
