@@ -24,9 +24,10 @@ public class and_the_client_timeout_expires : given.two_projections
         _result.OutstandingProjections.ShouldBeEmpty();
     }
 
-    static async Task<WaitForObserverCompletionResponse> WithholdResponseUntilCancelled(CancellationToken cancellationToken)
+    static Task<WaitForObserverCompletionResponse> WithholdResponseUntilCancelled(CancellationToken cancellationToken)
     {
-        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
-        return new();
+        var response = new TaskCompletionSource<WaitForObserverCompletionResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cancellationToken.Register(() => response.TrySetCanceled(cancellationToken));
+        return response.Task;
     }
 }
