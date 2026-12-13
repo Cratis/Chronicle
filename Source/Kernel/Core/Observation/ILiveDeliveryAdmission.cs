@@ -23,6 +23,12 @@ public interface ILiveDeliveryAdmission
     int InProgress { get; }
 
     /// <summary>
+    /// Takes a place to dispatch a live delivery if one is free, without waiting.
+    /// </summary>
+    /// <returns>True when the caller holds a place, which it gives back with <see cref="Release"/>, or when deliveries are not limited; false when every place is taken.</returns>
+    bool TryEnter();
+
+    /// <summary>
     /// Waits for a place to dispatch a live delivery.
     /// </summary>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that stops waiting.</param>

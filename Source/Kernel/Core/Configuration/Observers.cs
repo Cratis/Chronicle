@@ -333,10 +333,10 @@ public class Observers
     /// Gets how many live observer deliveries are dispatched at the same time on a silo.
     /// </summary>
     /// <remarks>
-    /// All appended-events queues on a silo share this limit. Deliveries that exceed it wait before dispatch, so waiting
-    /// does not count against the subscriber response deadline. Defaults to 0: deliveries are not limited. Values below 1
-    /// mean no limit. A low limit can stall a reactor that awaits completion of work it triggers in another observer, because
-    /// that work needs a place too; set it well above the longest such chain. A server-level setting.
+    /// All appended-events queues on a silo share this limit. A delivery that finds every place taken is not made to wait:
+    /// its observer is moved to catch-up, which is admitted separately and re-reads from the observer's persisted cursor, so
+    /// a reactor that awaits completion of work it triggers in another observer is never starved by a saturated gate.
+    /// Defaults to 0: deliveries are not limited. Values below 1 mean no limit. A server-level setting.
     /// </remarks>
     public int MaxConcurrentLiveDeliveries { get; init; }
 

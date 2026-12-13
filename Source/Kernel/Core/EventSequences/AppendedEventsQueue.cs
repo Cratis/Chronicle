@@ -877,17 +877,12 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
             return;
         }
 
-        if (_liveDeliveryAdmission is not null)
+        if (_liveDeliveryAdmission?.TryEnter() == false)
         {
-            try
-            {
-                await _liveDeliveryAdmission.WaitAsync(_catchupCancellationToken);
-            }
-            catch (OperationCanceledException) when (_catchupCancellationToken.IsCancellationRequested)
-            {
-                // No dispatch advanced the observer's cursor; catch-up can recover these events.
-                return;
-            }
+            // A saturated gate must never block work a permit holder may be awaiting (a reactor waiting on another observer).
+            // The observer's events are not lost: catch-up is admitted on its own path and re-reads from the persisted cursor.
+            SpillSaturatedSubscriptionToCatchup(CurrentSubscriptionOf(lane));
+            return;
         }
 
         try
@@ -1173,6 +1168,30 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
 
     bool SpillFragmentedSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription)
     {
+        if (!TrySpillSubscriptionToCatchup(subscription))
+        {
+            return false;
+        }
+
+        Observe(() => _logger.SpillingFragmentedObserverToCatchup(subscription.ObserverKey, MaxPartitionRunsPerLiveDispatch));
+        ReportSpill(subscription.ObserverKey, AppendedEventsQueueSpillReasons.FragmentedBacklog);
+        return true;
+    }
+
+    bool SpillSaturatedSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription)
+    {
+        if (!TrySpillSubscriptionToCatchup(subscription))
+        {
+            return false;
+        }
+
+        Observe(() => _logger.SpillingSaturatedObserverToCatchup(subscription.ObserverKey));
+        ReportSpill(subscription.ObserverKey, AppendedEventsQueueSpillReasons.AdmissionSaturated);
+        return true;
+    }
+
+    bool TrySpillSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription)
+    {
         lock (_subscriptionsLock)
         {
             if (_isDisposed || _isResetting)
@@ -1191,8 +1210,6 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
             StartCatchupTrigger(subscription.ObserverKey);
         }
 
-        Observe(() => _logger.SpillingFragmentedObserverToCatchup(subscription.ObserverKey, MaxPartitionRunsPerLiveDispatch));
-        ReportSpill(subscription.ObserverKey, AppendedEventsQueueSpillReasons.FragmentedBacklog);
         return true;
     }
 

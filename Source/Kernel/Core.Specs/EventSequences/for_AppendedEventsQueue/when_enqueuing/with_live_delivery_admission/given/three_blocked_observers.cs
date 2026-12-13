@@ -23,6 +23,8 @@ public class three_blocked_observers : for_AppendedEventsQueue.given.all_depende
     protected AppendedEventsQueue _queue;
     protected AppendedEvent _event;
     protected int _peakDeliveries;
+    protected virtual int Limit => 2;
+    protected readonly List<IObserver> _observers = [];
 
     readonly Queue<Task<Task>> _unstartedWorkers = new();
     readonly List<Task> _workers = [];
@@ -47,7 +49,7 @@ public class three_blocked_observers : for_AppendedEventsQueue.given.all_depende
             Substitute.For<IMeter<AppendedEventsQueue>>(),
             Options.Create(new ChronicleOptions()),
             Substitute.For<ILogger<AppendedEventsQueue>>(),
-            liveDeliveryAdmission: new LiveDeliveryAdmission(2));
+            liveDeliveryAdmission: new LiveDeliveryAdmission(Limit));
 
         var eventType = new EventType("admission-event", 1);
         _event = AppendedEvent.Empty() with
@@ -60,6 +62,7 @@ public class three_blocked_observers : for_AppendedEventsQueue.given.all_depende
             var observerIndex = index;
             var key = new ObserverKey($"observer-{observerIndex}", "store", "namespace", "sequence");
             var observer = Substitute.For<IObserver>();
+            _observers.Add(observer);
             observer.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
             observer.Handle(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>())
                 .Returns(call => Handle(observerIndex, call.Arg<IEnumerable<AppendedEvent>>()));
