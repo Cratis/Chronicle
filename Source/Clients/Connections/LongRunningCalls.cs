@@ -28,6 +28,7 @@ internal static class LongRunningCalls
     internal static IReadOnlySet<string> MethodNames { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         Method<IObservers>(nameof(IObservers.WaitForCompletion)), // The caller owns the wait, which may be infinite.
+        Method<IObservers>(nameof(IObservers.WaitForCaughtUp)), // The caller owns the wait, which may be infinite.
         Method<IServer>(nameof(IServer.ResetKernelState)), // A kernel reset can take a long time and has no CallContext.
         Method<IEventTypes>(nameof(IEventTypes.RegisterEventTypes)), // Bulk event type registration uses the connected handler budget.
         Method<IEventTypes>(nameof(IEventTypes.RegisterSingleEventType)), // Single event type registration belongs to the same startup contract.

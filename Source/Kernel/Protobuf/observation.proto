@@ -299,6 +299,13 @@ message WaitForObserverCompletionResponse {
    bool TimedOut = 3;
    repeated string OutstandingObservers = 4;
 }
+message WaitForObserversCaughtUpRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string EventSequenceId = 3;
+   repeated string ObserverIds = 4;
+   int64 TimeoutMilliseconds = 5;
+}
 service FailedPartitions {
    rpc GetFailedPartitions (GetFailedPartitionsRequest) returns (IEnumerable_FailedPartition);
    rpc ObserveFailedPartitions (GetFailedPartitionsRequest) returns (stream IEnumerable_FailedPartition);
@@ -321,5 +328,6 @@ service Observers {
    rpc ReplayPartition (.Cratis.Chronicle.Contracts.Observation.ReplayPartition) returns (.google.protobuf.Empty);
    rpc RetryFailedPartitions (.Cratis.Chronicle.Contracts.Observation.RetryFailedPartitions) returns (RetryFailedPartitionsResponse);
    rpc RetryPartition (.Cratis.Chronicle.Contracts.Observation.RetryPartition) returns (RetryPartitionResponse);
+   rpc WaitForCaughtUp (WaitForObserversCaughtUpRequest) returns (WaitForObserverCompletionResponse);
    rpc WaitForCompletion (WaitForObserverCompletionRequest) returns (WaitForObserverCompletionResponse);
 }

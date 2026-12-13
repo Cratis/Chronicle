@@ -53,6 +53,7 @@ public static class hand_written_routing_surface
         ["Observers.Replay"] = Admin,
         ["Observers.ReplayPartition"] = Admin,
         ["Observers.WaitForCompletion"] = Admin,
+        ["Observers.WaitForCaughtUp"] = Admin,
         ["Observers.ClearObserverQuarantine"] = Admin,
         ["Observers.ClearFailedPartitions"] = Admin,
         ["Observers.RetryFailedPartitions"] = Admin,
