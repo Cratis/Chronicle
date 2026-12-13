@@ -78,6 +78,29 @@ public partial class Observer
         return true;
     }
 
+    /// <inheritdoc/>
+    public async Task LiveDeliveriesDiscarded(IReadOnlyList<DiscardedLiveDelivery> discarded)
+    {
+        if (IsRetired || _removed) return;
+        foreach (var delivery in discarded.Where(_ => _.First.IsActualValue))
+        {
+            // Hold the cursor at or before the range before anything is awaited: another partition's catch-up reporting a
+            // later event must not move the cursor past events that never reached this observer.
+            var range = _heldBackDeliveries.TryGetValue(delivery.Partition, out var existing)
+                ? (First: existing.First < delivery.First ? existing.First : delivery.First, Last: existing.Last > delivery.Last ? existing.Last : delivery.Last)
+                : (First: delivery.First, Last: delivery.Last);
+            _heldBackDeliveries[delivery.Partition] = range;
+            if (delivery.First < State.NextEventSequenceNumber)
+            {
+                State = State with { NextEventSequenceNumber = delivery.First };
+            }
+
+            QueueMissedDelivery(delivery.Partition, delivery.First);
+        }
+
+        await RepairMissedDeliveries();
+    }
+
     void QueueUnownedHeldBackDeliveries()
     {
         foreach (var (partition, range) in _heldBackDeliveries.Where(_ => !PartitionHasPendingWork(_.Key)))

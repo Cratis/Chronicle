@@ -25,6 +25,8 @@ public class three_blocked_observers : for_AppendedEventsQueue.given.all_depende
     protected int _peakDeliveries;
     protected virtual int Limit => 2;
     protected readonly List<IObserver> _observers = [];
+    protected readonly List<ObserverKey> _keys = [];
+    protected readonly EventType _eventType = new("admission-event", 1);
 
     readonly Queue<Task<Task>> _unstartedWorkers = new();
     readonly List<Task> _workers = [];
@@ -49,9 +51,9 @@ public class three_blocked_observers : for_AppendedEventsQueue.given.all_depende
             Substitute.For<IMeter<AppendedEventsQueue>>(),
             Options.Create(new ChronicleOptions()),
             Substitute.For<ILogger<AppendedEventsQueue>>(),
-            liveDeliveryAdmission: new LiveDeliveryAdmission(Limit));
+            liveDeliveryAdmission: CreateAdmission());
 
-        var eventType = new EventType("admission-event", 1);
+        var eventType = _eventType;
         _event = AppendedEvent.Empty() with
         {
             Context = EventContext.Empty with { EventType = eventType, EventSourceId = "partition", SequenceNumber = 1 }
@@ -61,6 +63,7 @@ public class three_blocked_observers : for_AppendedEventsQueue.given.all_depende
         {
             var observerIndex = index;
             var key = new ObserverKey($"observer-{observerIndex}", "store", "namespace", "sequence");
+            _keys.Add(key);
             var observer = Substitute.For<IObserver>();
             _observers.Add(observer);
             observer.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
@@ -70,6 +73,8 @@ public class three_blocked_observers : for_AppendedEventsQueue.given.all_depende
             await _queue.Subscribe(key, [eventType]);
         }
     }
+
+    protected virtual ILiveDeliveryAdmission CreateAdmission() => new LiveDeliveryAdmission(Limit);
 
     protected void StartWorkers()
     {

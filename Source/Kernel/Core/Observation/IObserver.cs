@@ -21,7 +21,7 @@ namespace Cratis.Chronicle.Observation;
 /// deliberately not part of this grain contract - state transitions are driven from within the observer
 /// implementation, never across a grain reference.
 /// </remarks>
-[Version(15)]
+[Version(16)]
 public interface IObserver : IGrainWithStringKey
 {
     /// <summary>
@@ -118,6 +118,18 @@ public interface IObserver : IGrainWithStringKey
     /// <param name="reports">The counts and last handled sequence number for each partition.</param>
     /// <returns>Awaitable task.</returns>
     Task ReportHandledEventsBatch(JobStepId reportedBy, IReadOnlyList<Jobs.HandledEventsReport> reports);
+
+    /// <summary>
+    /// Tells the observer which live deliveries its queue discarded when it sent the observer to catch-up.
+    /// </summary>
+    /// <remarks>
+    /// The discarded events never reach the observer, so it cannot notice the gap itself. Without this call a catch-up job of
+    /// another partition could report a later event first and move the observer's cursor past them. The observer holds its
+    /// cursor at or before each range and repairs it as a missed delivery.
+    /// </remarks>
+    /// <param name="discarded">The discarded range of each affected partition.</param>
+    /// <returns>Awaitable task.</returns>
+    Task LiveDeliveriesDiscarded(IReadOnlyList<DiscardedLiveDelivery> discarded);
 
     /// <summary>
     /// Get the subscription for the observer.

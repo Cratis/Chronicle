@@ -867,7 +867,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     {
         var runs = SplitIntoPartitionRuns(events);
         var deliversPages = await DeliversPages(lane);
-        if (!deliversPages && runs.Count > MaxPartitionRunsPerLiveDispatch && SpillFragmentedSubscriptionToCatchup(CurrentSubscriptionOf(lane)))
+        if (!deliversPages && runs.Count > MaxPartitionRunsPerLiveDispatch && await SpillLaneToCatchup(lane, events, AppendedEventsQueueSpillReasons.FragmentedBacklog))
         {
             return;
         }
@@ -881,7 +881,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         {
             // A saturated gate must never block work a permit holder may be awaiting (a reactor waiting on another observer).
             // The observer's events are not lost: catch-up is admitted on its own path and re-reads from the persisted cursor.
-            SpillSaturatedSubscriptionToCatchup(CurrentSubscriptionOf(lane));
+            await SpillLaneToCatchup(lane, events, AppendedEventsQueueSpillReasons.AdmissionSaturated);
             return;
         }
 
@@ -1178,16 +1178,63 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         return true;
     }
 
-    bool SpillSaturatedSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription)
+    /// <summary>
+    /// Spills the observer a lane delivers for to catch-up because its live events cannot be delivered now, and tells the
+    /// observer which events were discarded so no later cursor move can erase them.
+    /// </summary>
+    /// <remarks>
+    /// The lane's current subscription is selected and removed under one lock: a <c>Subscribe</c> may have retargeted the lane
+    /// since the delivery read it, and spilling a stale subscription would leave the new one live with a gap in front of it.
+    /// </remarks>
+    /// <param name="lane">The <see cref="AppendedEventsQueueObserverLane"/> whose delivery is discarded.</param>
+    /// <param name="events">The discarded events, in sequence order.</param>
+    /// <param name="reason">Why the observer is spilled, one of <see cref="AppendedEventsQueueSpillReasons"/>.</param>
+    /// <returns>True if the observer was spilled; false if the queue is stopping or the lane was already closed, in which case that closure owns the recovery.</returns>
+    async Task<bool> SpillLaneToCatchup(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, string reason)
     {
-        if (!TrySpillSubscriptionToCatchup(subscription))
+        AppendedEventsQueueObserverSubscription subscription;
+        lock (_subscriptionsLock)
         {
-            return false;
+            if (_isDisposed || _isResetting || lane.IsClosed)
+            {
+                return false;
+            }
+
+            subscription = lane.Subscription;
+            _subscriptions.RemoveAll(candidate => ReferenceEquals(candidate, subscription));
+            CloseLane(subscription.ObserverKey);
+            StartCatchupTrigger(subscription.ObserverKey);
         }
 
-        Observe(() => _logger.SpillingSaturatedObserverToCatchup(subscription.ObserverKey));
-        ReportSpill(subscription.ObserverKey, AppendedEventsQueueSpillReasons.AdmissionSaturated);
+        if (reason == AppendedEventsQueueSpillReasons.AdmissionSaturated)
+        {
+            Observe(() => _logger.SpillingSaturatedObserverToCatchup(subscription.ObserverKey));
+        }
+        else
+        {
+            Observe(() => _logger.SpillingFragmentedObserverToCatchup(subscription.ObserverKey, MaxPartitionRunsPerLiveDispatch));
+        }
+
+        ReportSpill(subscription.ObserverKey, reason);
+        await NotifyDiscardedLiveDeliveries(lane.Observer, subscription.ObserverKey, events);
         return true;
+    }
+
+    async Task NotifyDiscardedLiveDeliveries(IObserver observer, ObserverKey observerKey, IReadOnlyList<AppendedEvent> events)
+    {
+        try
+        {
+            var discarded = events
+                .GroupBy(_ => _.Context.EventSourceId)
+                .Select(group => new DiscardedLiveDelivery(group.Key, group.Min(_ => _.Context.SequenceNumber), group.Max(_ => _.Context.SequenceNumber)))
+                .ToArray();
+            await observer.LiveDeliveriesDiscarded(discarded);
+        }
+        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
+        {
+            // The catch-up trigger still re-reads from the persisted cursor; only the guard against a concurrent cursor move is lost.
+            Observe(() => _logger.DiscardedLiveDeliveriesNotNotified(observerKey, ex));
+        }
     }
 
     bool TrySpillSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription)
