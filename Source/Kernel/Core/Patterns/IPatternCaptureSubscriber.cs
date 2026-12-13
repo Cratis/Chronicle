@@ -12,6 +12,7 @@ namespace Cratis.Chronicle.Patterns;
 /// Unpartitioned on purpose. Every batch it observes becomes one call to the <see cref="IPatternMiner"/> of its
 /// event store and namespace - itself a single activation - so partitioning the subscriber per event source would
 /// only fan thousands of activations into that one grain with smaller, more frequent calls. One activation keeps
-/// the batches coalesced per store.
+/// the batches coalesced per store. It takes whole pages, so a catch-up settles a page of partitions in one delivery
+/// instead of paying a delivery round trip for every partition batch.
 /// </remarks>
-public interface IPatternCaptureSubscriber : IObserverSubscriber, IAmOwnedByKernel, IUnpartitionedObserverSubscriber;
+public interface IPatternCaptureSubscriber : IObserverPartitionPageSubscriber, IAmOwnedByKernel, IUnpartitionedObserverSubscriber;
