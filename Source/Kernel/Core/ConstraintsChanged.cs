@@ -9,4 +9,6 @@ namespace Cratis.Chronicle;
 /// Represents the payload for when constraints in an event store are changed.
 /// </summary>
 /// <param name="Changes">The individual constraint definition changes.</param>
-public record ConstraintsChanged(IReadOnlyCollection<ConstraintDefinitionChange> Changes);
+[GenerateSerializer]
+[Alias("Cratis.Chronicle.ConstraintsChanged")]
+public record ConstraintsChanged([Id(0)] IReadOnlyCollection<ConstraintDefinitionChange> Changes);
