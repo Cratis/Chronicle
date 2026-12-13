@@ -399,7 +399,11 @@ public partial class HandleEventsForObserver(
                 ? Math.Min(MaxEventsPerBatch, ObserverSubscriberExtensions.MaximumEventsPerUnpartitionedCall)
                 : MaxEventsPerBatch;
             var deliversPages = DeliversPages && _subscription.SubscriberType.IsAssignableTo(typeof(IObserverPageSubscriber));
-            using var events = new BoundedEventCursor(storageEvents, deliversPages ? int.MaxValue : maximumEventsPerCall);
+
+            // A replay rebuilds from scratch, so its pages are as large as the read model batch. A catch-up applies to a live
+            // read model, where a redelivered slice may be applied twice: its pages keep the slice bound of the per-partition path.
+            var replaying = currentState.EventObservationState == EventObservationState.Replay;
+            using var events = new BoundedEventCursor(storageEvents, deliversPages && replaying ? int.MaxValue : maximumEventsPerCall);
 
             // A failed partition belongs to the retry job working on it. Reading the set once, before the walk,
             // keeps this step from asking the observer per batch; a partition that starts failing while the walk
