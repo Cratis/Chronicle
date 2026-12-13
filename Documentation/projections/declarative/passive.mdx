@@ -44,7 +44,7 @@ There is no persistent read-model sink, meaning no storage destination containin
 
 By-ID reads select one event source. A cross-source join or custom-key aggregation cannot generally
 reconstruct the same answer as its materialized counterpart this way. See
-[consistency models](../../read-models/consistency.md) before making an existing projection passive.
+[consistency models](../../read-models/consistency.mdx) before making an existing projection passive.
 
 ## When to use passive projections
 
@@ -56,4 +56,4 @@ Keep a projection materialized when it joins other sources, aggregates under a c
 
 Read cost grows with the number of relevant events for the source. A reactor or command that reads a passive model on every event repeats the full fold each time, so measure that path with representative histories.
 
-For the trade-off between computing from events, reading stored state, and waiting for an observer, continue with [consistency models](../../read-models/consistency.md).
+For the trade-off between computing from events, reading stored state, and waiting for an observer, continue with [consistency models](../../read-models/consistency.mdx).

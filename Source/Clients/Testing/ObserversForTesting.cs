@@ -53,6 +53,10 @@ internal sealed class ObserversForTesting(IObservers observers) : IObservers
     public IObservable<IEnumerable<ObserverInformation>> ObserveObservers(AllObserversRequest request, CallContext context = default) => observers.ObserveObservers(request, context);
 
     /// <inheritdoc/>
+    public Task<WaitForObserverCompletionResponse> WaitForCaughtUp(WaitForObserversCaughtUpRequest request, CallContext context = default) =>
+        throw new Observation.CannotWaitForObserverCompletion(new EventStoreName(request.EventStore), new EventSequenceId(request.EventSequenceId));
+
+    /// <inheritdoc/>
     public Task<WaitForObserverCompletionResponse> WaitForCompletion(WaitForObserverCompletionRequest request, CallContext context = default) =>
         throw new Observation.CannotWaitForObserverCompletion(new EventStoreName(request.EventStore), new EventSequenceId(request.EventSequenceId));
 

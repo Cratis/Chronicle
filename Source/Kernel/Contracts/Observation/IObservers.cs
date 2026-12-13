@@ -155,6 +155,18 @@ public interface IObservers
     Task<WaitForObserverCompletionResponse> WaitForCompletion(WaitForObserverCompletionRequest request, CallContext context = default);
 
     /// <summary>
+    /// Waits for the given observers to have handled every event of the types they observe, up to the event sequence as it is at the time of the call.
+    /// </summary>
+    /// <param name="request">The <see cref="WaitForObserversCaughtUpRequest"/>.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>A <see cref="WaitForObserverCompletionResponse"/> describing completion, failures and the observers still outstanding.</returns>
+    /// <remarks>
+    /// An observer with no event newer than the last one it handled, among its own event types, is caught up even when the
+    /// event sequence tail is higher. Only the listed observers are waited for. A zero timeout waits without a time limit.
+    /// </remarks>
+    Task<WaitForObserverCompletionResponse> WaitForCaughtUp(WaitForObserversCaughtUpRequest request, CallContext context = default);
+
+    /// <summary>
     /// Get all replayable observers for specific event types.
     /// </summary>
     /// <param name="request">The <see cref="GetReplayableObserversForEventTypesRequest"/>.</param>

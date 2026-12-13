@@ -44,7 +44,7 @@ values into histogram buckets.
 That choice affects how you read the result. A materialized projection stores the derived view
 and updates it asynchronously. An on-demand, passive read folds one event source's history; it is
 not a substitute for a materialized view that joins other sources or uses an event-content key.
-[Read model consistency](../read-models/consistency.md) explains the retrieval trade-off.
+[Read model consistency](../read-models/consistency.mdx) explains the retrieval trade-off.
 
 To implement the view, follow [Choose how to build a read model](../projections/choosing-a-read-model-style.mdx).
 Start with model-bound attributes for straightforward mappings, and compare the fluent API or

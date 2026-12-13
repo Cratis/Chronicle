@@ -11,6 +11,6 @@ public class and_catching_up : given.a_page_job_step
 
     async Task Because() => await _jobStep.InvokePerformStep(_performState);
 
-    [Fact] void should_not_use_pages_for_catchup() => _pages.ShouldBeEmpty();
-    [Fact] void should_keep_consecutive_partition_runs() => _handledBatches.Count.ShouldEqual(3);
+    [Fact] void should_use_pages_for_catchup() => _pages.Count.ShouldEqual(1);
+    [Fact] void should_not_call_the_partition_method() => _handledBatches.ShouldBeEmpty();
 }

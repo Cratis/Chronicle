@@ -362,6 +362,19 @@ public class Projections(
         }
     }
 
+    /// <summary>
+    /// Resolve the <see cref="IProjectionHandler"/> for a type that is either a projection type or a read model type.
+    /// </summary>
+    /// <param name="type">The projection type or read model type to resolve for.</param>
+    /// <returns>The <see cref="IProjectionHandler"/> for the type.</returns>
+    /// <remarks>
+    /// Fluent projections are addressable by their own type, while model-bound projections have no projection type at
+    /// all - their handler is only ever keyed by the read model it projects to. A caller holding either handle has to
+    /// land on the same handler, so the projection type is tried first and the read model type second.
+    /// </remarks>
+    internal IProjectionHandler GetHandlerForProjectionOrReadModelType(Type type) =>
+        _handlersByType.TryGetValue(type, out var handler) ? handler : _handlersByModelType[type];
+
     static IEnumerable<(Type Owner, ProjectionId Id, bool IsFluent)> DiscoveredOwners(
         IDictionary<Type, ProjectionDefinition> definitions,
         IDictionary<Type, IProjectionHandler> modelBoundHandlers) =>
@@ -379,19 +392,6 @@ public class Projections(
             }
         }
     }
-
-    /// <summary>
-    /// Resolve the <see cref="IProjectionHandler"/> for a type that is either a projection type or a read model type.
-    /// </summary>
-    /// <param name="type">The projection type or read model type to resolve for.</param>
-    /// <returns>The <see cref="IProjectionHandler"/> for the type.</returns>
-    /// <remarks>
-    /// Fluent projections are addressable by their own type, while model-bound projections have no projection type at
-    /// all - their handler is only ever keyed by the read model it projects to. A caller holding either handle has to
-    /// land on the same handler, so the projection type is tried first and the read model type second.
-    /// </remarks>
-    IProjectionHandler GetHandlerForProjectionOrReadModelType(Type type) =>
-        _handlersByType.TryGetValue(type, out var handler) ? handler : _handlersByModelType[type];
 
     Task DiscoverCore()
     {

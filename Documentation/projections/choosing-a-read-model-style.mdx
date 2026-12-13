@@ -151,7 +151,7 @@ The separate column covers both `IReducerFor<T>` and a nominated plain instance 
 | [Ordering new children](declarative/children.mdx#ordering-new-children) | `Prepend` / `OrderBy` / `OrderByDescending` on `ChildrenFrom` | `Prepend()` / `OrderBy()` / `OrderByDescending()` | No clause yet | Your code | Your code |
 | [Remove an instance](model-bound/removal.mdx) | Removal attributes | Removal builders | Removal blocks | Return null | Return null |
 | [Variant groups](model-bound/variants.mdx) | `VariantOf` / `EntersOn` / `GlobalFor` | `VariantOf` / `EntersOn`; no `GlobalFor` equivalent | No native group block | No native group wiring | No native group wiring |
-| [Passive reads](../read-models/consistency.md) | `[Passive]` on model | `.Passive()` | No native passive clause | `[Passive]` on model | `[Passive]` on model |
+| [Passive reads](../read-models/consistency.mdx) | `[Passive]` on model | `.Passive()` | No native passive clause | `[Passive]` on model | `[Passive]` on model |
 | [Append-metadata filters](filtering.mdx) | No | No | No | Tags, source type, stream type | Tags, source type, stream type |
 | [Replay lifecycle hooks](../reducers/self-reducing-read-models.mdx#optional-replay-hooks) | No handler hooks | No handler hooks | No hook clauses | Static `Task` hooks; hook services allowed | Replay notification interfaces |
 | [Decision reads](../read-models/decision-reads.mdx) | Admitted shapes only | Admitted shapes only | No direct .NET client-catalog registration path | Admitted shapes without filters | Admitted shapes without filters; constructor dependencies limited to `ILogger<T>` |
@@ -185,7 +185,7 @@ Choose an instance reducer when its separation, dependency injection, or instanc
 Keep durable state in the read model, not the service instance. Replay invokes your code again, and
 none of the reducer forms promises exactly-once execution or external effects.
 
-Choose [materialized or passive reads](../read-models/consistency.md) separately from authoring style.
+Choose [materialized or passive reads](../read-models/consistency.mdx) separately from authoring style.
 Passive by-ID projection reads select one event source, so cross-source joins and custom-key
 aggregations cannot generally reconstruct the materialized answer that way. Passive reads are not a
 synchronous append mode, and an on-demand result does not enforce uniqueness.

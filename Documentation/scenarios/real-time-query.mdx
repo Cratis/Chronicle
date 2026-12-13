@@ -49,7 +49,7 @@ Use `Materialized.ObserveInstances` for a table that should replace its current 
 
 <ChronicleClientTabs snippet="scenarios/real-time-query/observe-page" />
 
-After a command appends `BookBorrowed`, the projection updates the materialized `Book` and the subscription can receive a new page. The gap between append and push is the [eventual consistency](../read-models/consistency.md) window; do not treat subscribing as a guarantee that a just-appended event is already visible.
+After a command appends `BookBorrowed`, the projection updates the materialized `Book` and the subscription can receive a new page. The gap between append and push is the [eventual consistency](../read-models/consistency.mdx) window; do not treat subscribing as a guarantee that a just-appended event is already visible.
 
 To serve a live page to a frontend, Cratis Arc can expose observable queries with generated TypeScript proxies. [Displaying data](/components/displaying-data/) shows how to connect those queries to a table.
 
@@ -65,6 +65,6 @@ To serve a live page to a frontend, Cratis Arc can expose observable queries wit
 
 ## See also
 
-If the read feeds a business decision, use [Consistency models](../read-models/consistency.md) to choose between passive and materialized state. [Getting a single instance](../read-models/getting-single-instance) and [Getting a collection of instances](../read-models/getting-collection-instances) cover caching and non-generic forms.
+If the read feeds a business decision, use [Consistency models](../read-models/consistency.mdx) to choose between passive and materialized state. [Getting a single instance](../read-models/getting-single-instance) and [Getting a collection of instances](../read-models/getting-collection-instances) cover caching and non-generic forms.
 
 For a larger list, continue with [Materialized read models](../read-models/materialized-pagination). For a long-lived subscription, [Watching read models](../read-models/watching-read-models) covers changesets, filtering and error handling.

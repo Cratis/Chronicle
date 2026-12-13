@@ -25,7 +25,7 @@ In C#, Chronicle gives returned events idempotency keys when the connected kerne
 
 Use the event's data first. If the notification also needs the book's title, read the model that holds it, using `context.EventSourceId` as the key.
 
-A materialized read model is stored state maintained by a projection or reducer. It is the default and is [eventually consistent](../read-models/consistency.md), so it may not yet include the event being handled. Calling `IReadModels.GetInstanceById` or accepting the model as a handler parameter does not change that consistency.
+A materialized read model is stored state maintained by a projection or reducer. It is the default and is [eventually consistent](../read-models/consistency.mdx), so it may not yet include the event being handled. Calling `IReadModels.GetInstanceById` or accepting the model as a handler parameter does not change that consistency.
 
 When the reaction needs state that includes the triggering event, mark the read model `[Passive]`. Chronicle then computes it from the event log on demand rather than relying on the stored model. Make that choice on the read model definition before using the lookup below; the lookup alone does not request a strongly consistent read.
 

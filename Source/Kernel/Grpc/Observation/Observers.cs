@@ -114,142 +114,78 @@ internal sealed class Observers(
             .GroupBy(_ => _.EventType.Id, StringComparer.Ordinal)
             .ToDictionary(_ => _.Key, _ => _.Max(tail => tail.SequenceNumber), StringComparer.Ordinal);
 
+        return await WaitForObservers(
+            request,
+            eventTypeTails,
+            observer => eventTypeTails.Count == 0 || !observer.EventTypes.Any() || observer.EventTypes.Any(type => eventTypeTails.ContainsKey(type.Id)),
+            null,
+            context);
+    }
+
+    /// <inheritdoc/>
+    public async Task<WaitForObserverCompletionResponse> WaitForCaughtUp(WaitForObserversCaughtUpRequest request, CallContext context = default)
+    {
+        await SystemStoreGuard.Ensure(context, new(request.EventStore, request.Namespace, request.EventSequenceId), StoreAccess.Read);
         var started = CompletionTimeProvider.GetTimestamp();
+        request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
 
-        // Recheck the subscription on every poll, but retain a matching event for unchanged filters
-        // and event types. An unsubscribed observer or an unknown match cannot be cached.
-        var lastMatchingEvents = new Dictionary<string, CachedMatchingEvent>();
-        while (true)
+        var requestedIds = request.ObserverIds.Distinct(StringComparer.Ordinal).ToArray();
+        var requestedSet = requestedIds.ToHashSet(StringComparer.Ordinal);
+
+        // The target is the log as it is at the time of the call: one snapshot of the newest event of every type
+        // the requested observers handle, so an observer that is idle because no newer event of its types exists
+        // counts as caught up, and one that has not handled a relevant event does not.
+        var eventSequence = storage.GetEventStore(request.EventStore).GetNamespace(request.Namespace).GetEventSequence(request.EventSequenceId);
+        var observers = (await GetObservers(
+            new AllObserversRequest { EventStore = request.EventStore, Namespace = request.Namespace },
+            context))
+            .Where(_ => _.EventSequenceId == request.EventSequenceId && requestedSet.Contains(_.Id))
+            .ToArray();
+
+        // An id that is unknown at the time of the call stays outstanding even if it registers later: its
+        // event types were not part of the snapshot, so it cannot be judged against it.
+        var unresolvedIds = requestedIds.Where(id => !observers.Any(_ => _.Id == id)).ToHashSet(StringComparer.Ordinal);
+        var eventTypes = observers
+            .SelectMany(_ => _.EventTypes)
+            .GroupBy(_ => _.Id, StringComparer.Ordinal)
+            .Select(_ => new Concepts.Events.EventType(_.Key, _.First().Generation))
+            .ToArray();
+
+        // The per-type tails are read before the sequence tail. The log only grows, so every per-type tail is
+        // then at or below the sequence tail and none is lost to an append that lands between the two reads.
+        IEnumerable<KeyValuePair<Concepts.Events.EventType, EventSequenceNumber>> tails = eventTypes.Length == 0
+            ? []
+            : await eventSequence.GetTailSequenceNumbersForEventTypes(eventTypes);
+        var eventTypeTails = tails
+            .Where(_ => _.Value.IsActualValue)
+            .GroupBy(_ => _.Key.Id.Value, StringComparer.Ordinal)
+            .ToDictionary(_ => _.Key, _ => _.Max(typeTail => typeTail.Value.Value), StringComparer.Ordinal);
+        var tail = await eventSequence.GetTailSequenceNumber();
+        context.CancellationToken.ThrowIfCancellationRequested();
+        if (!tail.IsActualValue && unresolvedIds.Count == 0)
         {
-            context.CancellationToken.ThrowIfCancellationRequested();
-
-            var observers = (await GetObservers(
-                new AllObserversRequest
-                {
-                    EventStore = request.EventStore,
-                    Namespace = request.Namespace
-                },
-                context))
-                .Where(_ => _.EventSequenceId == request.EventSequenceId &&
-                    (eventTypeTails.Count == 0 || !_.EventTypes.Any() || _.EventTypes.Any(type => eventTypeTails.ContainsKey(type.Id))))
-                .ToArray();
-
-            if (observers.Length == 0)
-            {
-                return new WaitForObserverCompletionResponse
-                {
-                    IsSuccess = true
-                };
-            }
-
-            var observerIds = observers.Select(_ => (Concepts.Observation.ObserverId)_.Id).ToArray();
-            var failedPartitions = await storage
-                .GetEventStore(request.EventStore)
-                .GetNamespace(request.Namespace)
-                .FailedPartitions
-                .GetFor(observerIds);
-            var failedObserverIds = failedPartitions.Partitions.Select(_ => _.ObserverId.Value).ToHashSet(StringComparer.Ordinal);
-            var undecidedObservers = observers.Where(_ => NeedsSubscription(_, eventTypeTails, request.TailEventSequenceNumber, failedObserverIds)).ToArray();
-            var subscriptions = await Task.WhenAll(undecidedObservers.Select(observer =>
-                grainFactory.GetGrain<Chronicle.Observation.IObserver>(
-                    new Concepts.Observation.ObserverKey(observer.Id, request.EventStore, request.Namespace, request.EventSequenceId)).GetSubscription()));
-            var matchingObserverIds = new HashSet<string>(StringComparer.Ordinal);
-            var outstanding = new List<string>();
-            for (var index = 0; index < undecidedObservers.Length; index++)
-            {
-                var observer = undecidedObservers[index];
-                var subscription = subscriptions[index];
-
-                // Internal kernel reactors may intentionally have no subscription in this namespace.
-                // Kernel-owned projections and external observers still need to handle the append,
-                // even before they subscribe. Disconnected client observers must also be awaited.
-                if (observer is { Owner: ObserverOwner.Kernel, Type: ObserverType.Reactor } && subscription is not { IsSubscribed: true })
-                {
-                    continue;
-                }
-
-                var subscribedEventTypes = subscription is { IsSubscribed: true }
-                    ? subscription.EventTypes.Select(_ => _.Id.Value).ToArray()
-                    : observer.EventTypes.Select(_ => _.Id).ToArray();
-                if (eventTypeTails.Count > 0 && subscribedEventTypes.Length > 0 && !subscribedEventTypes.Any(eventTypeTails.ContainsKey))
-                {
-                    continue;
-                }
-
-                var target = (EventSequenceNumber)(eventTypeTails.Count == 0 || subscribedEventTypes.Length == 0
-                    ? request.TailEventSequenceNumber
-                    : subscribedEventTypes.Where(eventTypeTails.ContainsKey).Max(_ => eventTypeTails[_]));
-                var lastHandled = (EventSequenceNumber)observer.LastHandledEventSequenceNumber;
-                var hasFailedPartitions = failedObserverIds.Contains(observer.Id);
-                if (!hasFailedPartitions && lastHandled.IsActualValue && lastHandled >= target)
-                {
-                    continue;
-                }
-
-                var lastMatchingEvent = (EventSequenceNumber?)target;
-
-                if (subscription is { IsSubscribed: true, Filters: { } filters } && HasEffectiveFilters(filters) && HasBoundedAppendRange(request, target))
-                {
-                    if (lastMatchingEvents.TryGetValue(observer.Id, out var cached) &&
-                        cached.IncludesHandledEvents == hasFailedPartitions &&
-                        cached.LastMatchingEvent <= target &&
-                        cached.Filters.EventSourceType == filters.EventSourceType &&
-                        cached.Filters.EventStreamType == filters.EventStreamType &&
-                        cached.Filters.Tags.SequenceEqual(filters.Tags) &&
-                        cached.SubscriptionEventTypes.SequenceEqual(subscription.EventTypes) &&
-                        cached.ObserverEventTypeIds.SequenceEqual(observer.EventTypes.Select(_ => _.Id)))
-                    {
-                        lastMatchingEvent = cached.LastMatchingEvent;
-                    }
-                    else
-                    {
-                        lastMatchingEvent = await GetLastMatchingEvent(request, subscription, lastHandled, target, filters, hasFailedPartitions, context.CancellationToken);
-                        if (lastMatchingEvent is not null)
-                        {
-                            lastMatchingEvents[observer.Id] = new(
-                                filters with { Tags = filters.Tags.ToArray() },
-                                subscription.EventTypes.ToArray(),
-                                observer.EventTypes.Select(_ => _.Id).ToArray(),
-                                hasFailedPartitions,
-                                lastMatchingEvent);
-                        }
-                    }
-                }
-
-                if (lastMatchingEvent is null)
-                {
-                    continue;
-                }
-
-                matchingObserverIds.Add(observer.Id);
-                if (!hasFailedPartitions && (!lastHandled.IsActualValue || lastHandled < lastMatchingEvent))
-                {
-                    outstanding.Add(observer.Id);
-                }
-            }
-
-            var relevantFailures = failedPartitions.Partitions.Where(_ => matchingObserverIds.Contains(_.ObserverId.Value)).ToArray();
-            if (outstanding.Count == 0)
-            {
-                return new WaitForObserverCompletionResponse
-                {
-                    IsSuccess = relevantFailures.Length == 0,
-                    FailedPartitions = relevantFailures.ToContract().ToArray()
-                };
-            }
-
-            if (request.TimeoutMilliseconds > 0 && CompletionTimeProvider.GetElapsedTime(started).TotalMilliseconds >= request.TimeoutMilliseconds)
-            {
-                return new WaitForObserverCompletionResponse
-                {
-                    TimedOut = true,
-                    FailedPartitions = relevantFailures.ToContract().ToArray(),
-                    OutstandingObservers = outstanding.ToArray()
-                };
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(ObserverCompletionPollingDelayMs), CompletionTimeProvider, context.CancellationToken);
+            return new WaitForObserverCompletionResponse { IsSuccess = true };
         }
+
+        var completionRequest = new WaitForObserverCompletionRequest
+        {
+            EventStore = request.EventStore,
+            Namespace = request.Namespace,
+            EventSequenceId = request.EventSequenceId,
+            FirstEventSequenceNumber = 0UL,
+            HasFirstEventSequenceNumber = true,
+            TailEventSequenceNumber = tail.IsActualValue ? tail.Value : 0UL,
+            TimeoutMilliseconds = request.TimeoutMilliseconds
+        };
+
+        return await WaitForObservers(
+            completionRequest,
+            eventTypeTails,
+            observer => requestedSet.Contains(observer.Id) && (!observer.EventTypes.Any() || observer.EventTypes.Any(type => eventTypeTails.ContainsKey(type.Id))),
+            requestedSet,
+            context,
+            started,
+            unresolvedIds);
     }
 
     /// <inheritdoc/>
@@ -545,6 +481,169 @@ internal sealed class Observers(
                 .TakeUntil(Observable.Create<bool>(observer =>
                     context.CancellationToken.Register(() => observer.OnNext(true))));
         });
+    }
+
+    async Task<WaitForObserverCompletionResponse> WaitForObservers(
+        WaitForObserverCompletionRequest request,
+        Dictionary<string, ulong> eventTypeTails,
+        Func<ObserverInformation, bool> isAwaited,
+        IReadOnlySet<string>? requiredObserverIds,
+        CallContext context,
+        long? budgetStarted = null,
+        IReadOnlySet<string>? unresolvedObserverIds = null)
+    {
+        var started = budgetStarted ?? CompletionTimeProvider.GetTimestamp();
+
+        // Recheck the subscription on every poll, but retain a matching event for unchanged filters
+        // and event types. An unsubscribed observer or an unknown match cannot be cached.
+        var lastMatchingEvents = new Dictionary<string, CachedMatchingEvent>();
+        while (true)
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+
+            var sequenceObservers = (await GetObservers(
+                new AllObserversRequest
+                {
+                    EventStore = request.EventStore,
+                    Namespace = request.Namespace
+                },
+                context))
+                .Where(_ => _.EventSequenceId == request.EventSequenceId)
+                .ToArray();
+            var observers = sequenceObservers.Where(isAwaited).ToArray();
+
+            // A required observer that does not exist can never be caught up: a mistyped id must not read as success.
+            var missingObserverIds = requiredObserverIds is null
+                ? []
+                : requiredObserverIds.Where(id => !sequenceObservers.Any(_ => _.Id == id)).ToArray();
+
+            if (observers.Length == 0 && missingObserverIds.Length == 0 && unresolvedObserverIds is not { Count: > 0 })
+            {
+                return new WaitForObserverCompletionResponse
+                {
+                    IsSuccess = true
+                };
+            }
+
+            var observerIds = observers.Select(_ => (Concepts.Observation.ObserverId)_.Id).ToArray();
+            var failedPartitions = await storage
+                .GetEventStore(request.EventStore)
+                .GetNamespace(request.Namespace)
+                .FailedPartitions
+                .GetFor(observerIds);
+            var failedObserverIds = failedPartitions.Partitions.Select(_ => _.ObserverId.Value).ToHashSet(StringComparer.Ordinal);
+            var undecidedObservers = observers.Where(_ => NeedsSubscription(_, eventTypeTails, request.TailEventSequenceNumber, failedObserverIds)).ToArray();
+            var subscriptions = await Task.WhenAll(undecidedObservers.Select(observer =>
+                grainFactory.GetGrain<Chronicle.Observation.IObserver>(
+                    new Concepts.Observation.ObserverKey(observer.Id, request.EventStore, request.Namespace, request.EventSequenceId)).GetSubscription()));
+            var matchingObserverIds = new HashSet<string>(StringComparer.Ordinal);
+            var outstanding = new List<string>();
+            for (var index = 0; index < undecidedObservers.Length; index++)
+            {
+                var observer = undecidedObservers[index];
+                var subscription = subscriptions[index];
+
+                // Internal kernel reactors may intentionally have no subscription in this namespace.
+                // Kernel-owned projections and external observers still need to handle the append,
+                // even before they subscribe. Disconnected client observers must also be awaited.
+                if (observer is { Owner: ObserverOwner.Kernel, Type: ObserverType.Reactor } && subscription is not { IsSubscribed: true })
+                {
+                    continue;
+                }
+
+                var subscribedEventTypes = subscription is { IsSubscribed: true }
+                    ? subscription.EventTypes.Select(_ => _.Id.Value).ToArray()
+                    : observer.EventTypes.Select(_ => _.Id).ToArray();
+                if (eventTypeTails.Count > 0 && subscribedEventTypes.Length > 0 && !subscribedEventTypes.Any(eventTypeTails.ContainsKey))
+                {
+                    continue;
+                }
+
+                var target = (EventSequenceNumber)(eventTypeTails.Count == 0 || subscribedEventTypes.Length == 0
+                    ? request.TailEventSequenceNumber
+                    : subscribedEventTypes.Where(eventTypeTails.ContainsKey).Max(_ => eventTypeTails[_]));
+                var lastHandled = (EventSequenceNumber)observer.LastHandledEventSequenceNumber;
+                var hasFailedPartitions = failedObserverIds.Contains(observer.Id);
+                if (!hasFailedPartitions && lastHandled.IsActualValue && lastHandled >= target)
+                {
+                    continue;
+                }
+
+                var lastMatchingEvent = (EventSequenceNumber?)target;
+
+                if (subscription is { IsSubscribed: true, Filters: { } filters } && HasEffectiveFilters(filters) && HasBoundedAppendRange(request, target))
+                {
+                    if (lastMatchingEvents.TryGetValue(observer.Id, out var cached) &&
+                        cached.IncludesHandledEvents == hasFailedPartitions &&
+                        cached.LastMatchingEvent <= target &&
+                        cached.Filters.EventSourceType == filters.EventSourceType &&
+                        cached.Filters.EventStreamType == filters.EventStreamType &&
+                        cached.Filters.Tags.SequenceEqual(filters.Tags) &&
+                        cached.SubscriptionEventTypes.SequenceEqual(subscription.EventTypes) &&
+                        cached.ObserverEventTypeIds.SequenceEqual(observer.EventTypes.Select(_ => _.Id)))
+                    {
+                        lastMatchingEvent = cached.LastMatchingEvent;
+                    }
+                    else
+                    {
+                        lastMatchingEvent = await GetLastMatchingEvent(request, subscription, lastHandled, target, filters, hasFailedPartitions, context.CancellationToken);
+                        if (lastMatchingEvent is not null)
+                        {
+                            lastMatchingEvents[observer.Id] = new(
+                                filters with { Tags = filters.Tags.ToArray() },
+                                subscription.EventTypes.ToArray(),
+                                observer.EventTypes.Select(_ => _.Id).ToArray(),
+                                hasFailedPartitions,
+                                lastMatchingEvent);
+                        }
+                    }
+                }
+
+                if (lastMatchingEvent is null)
+                {
+                    continue;
+                }
+
+                matchingObserverIds.Add(observer.Id);
+                if (!hasFailedPartitions && (!lastHandled.IsActualValue || lastHandled < lastMatchingEvent))
+                {
+                    outstanding.Add(observer.Id);
+                }
+            }
+
+            outstanding.AddRange(missingObserverIds);
+            if (unresolvedObserverIds is not null)
+            {
+                outstanding.AddRange(unresolvedObserverIds.Where(id => !outstanding.Contains(id)));
+            }
+            var relevantFailures = failedPartitions.Partitions.Where(_ => matchingObserverIds.Contains(_.ObserverId.Value)).ToArray();
+            if (outstanding.Count == 0)
+            {
+                return new WaitForObserverCompletionResponse
+                {
+                    IsSuccess = relevantFailures.Length == 0,
+                    FailedPartitions = relevantFailures.ToContract().ToArray()
+                };
+            }
+
+            if (request.TimeoutMilliseconds > 0 && CompletionTimeProvider.GetElapsedTime(started).TotalMilliseconds >= request.TimeoutMilliseconds)
+            {
+                return new WaitForObserverCompletionResponse
+                {
+                    TimedOut = true,
+                    FailedPartitions = relevantFailures.ToContract().ToArray(),
+                    OutstandingObservers = outstanding.ToArray()
+                };
+            }
+
+            var delayMs = (double)ObserverCompletionPollingDelayMs;
+            if (budgetStarted is not null && request.TimeoutMilliseconds > 0)
+            {
+                delayMs = Math.Max(1, Math.Min(delayMs, request.TimeoutMilliseconds - CompletionTimeProvider.GetElapsedTime(started).TotalMilliseconds));
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(delayMs), CompletionTimeProvider, context.CancellationToken);
+        }
     }
 
     async Task<EventSequenceNumber?> GetLastMatchingEvent(

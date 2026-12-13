@@ -123,6 +123,7 @@ public static class SurfaceInventory
         ["gRPC:Observation.IObservers.GetObservers"] = new(StoreRead),
         ["gRPC:Observation.IObservers.ObserveObservers"] = new(StoreRead),
         ["gRPC:Observation.IObservers.WaitForCompletion"] = new(StoreRead),
+        ["gRPC:Observation.IObservers.WaitForCaughtUp"] = new(StoreRead),
         ["gRPC:Observation.IObservers.GetReplayableObserversForEventTypes"] = new(StoreRead),
         ["gRPC:Observation.Reactors.IReactors.Observe"] = new(StoreRead, "Registration and event delivery share this stream.", "IObservable<ReactorMessage>.Content contains RegisterReactor.EventStore (the other union case is a result)."),
         ["gRPC:Observation.Multiplexed.IMultiplexedObservation.Observe"] = new(StoreRead, "Registration and event delivery of many reactors and reducers share this stream.", "IObservable<MultiplexedClientMessage>.Streams[].Reactor.Content contains RegisterReactor.EventStore and .Reducer.Content contains RegisterReducer.EventStore (the same registrations the per-observer streams carry)."),

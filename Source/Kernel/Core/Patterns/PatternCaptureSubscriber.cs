@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Cratis.Chronicle.Concepts.Patterns;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Observation;
 using Microsoft.Extensions.Logging;
@@ -51,41 +52,82 @@ public class PatternCaptureSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var batch = events.ToArray();
-        if (batch.Length == 0)
-        {
-            return ObserverSubscriberResult.Ok(EventSequenceNumber.Unavailable);
-        }
+        var page = await OnNextPartitions([new ObserverPartitionBatch(partition, [.. events])], context);
+        return page.Results[partition];
+    }
 
-        // Capture that was switched off after the observer subscribed: the observer still delivers, and what it
-        // delivers is dropped before the miner - and with it the miner's grain and storage - is ever involved.
-        if (!options.Value.PatternDetection.IsEnabledFor(_key.EventStore.Value, _key.Namespace.Value))
-        {
-            return ObserverSubscriberResult.Ok(batch[^1].Context.SequenceNumber);
-        }
+    /// <inheritdoc/>
+    public async Task<ObserverPageResult> OnNextPartitions(IReadOnlyList<ObserverPartitionBatch> batches, ObserverSubscriberContext context)
+    {
+        var results = new Dictionary<Key, ObserverSubscriberResult>();
+        var extracted = new List<(Key Partition, EventFeatures[] Features, EventSequenceNumber Last)>();
 
-        try
+        foreach (var batch in batches)
         {
-            var features = batch
-                .Select(extractor.Extract)
-                .Where(feature => feature.GroupingKey.IsSpecified)
-                .ToArray();
-
-            if (features.Length > 0)
+            if (batch.Events.Count == 0)
             {
-                await _miner.Mine(features);
+                results[batch.Partition] = ObserverSubscriberResult.Ok(EventSequenceNumber.Unavailable);
+                continue;
             }
 
-            return ObserverSubscriberResult.Ok(batch[^1].Context.SequenceNumber);
+            var last = batch.Events[^1].Context.SequenceNumber;
+
+            // Capture that was switched off after the observer subscribed: the observer still delivers, and what it
+            // delivers is dropped before the miner - and with it the miner's grain and storage - is ever involved.
+            if (!options.Value.PatternDetection.IsEnabledFor(_key.EventStore.Value, _key.Namespace.Value))
+            {
+                results[batch.Partition] = ObserverSubscriberResult.Ok(last);
+                continue;
+            }
+
+            try
+            {
+                var features = batch.Events
+                    .Select(extractor.Extract)
+                    .Where(feature => feature.GroupingKey.IsSpecified)
+                    .ToArray();
+                extracted.Add((batch.Partition, features, last));
+            }
+            catch (Exception ex)
+            {
+                results[batch.Partition] = Failed(ex);
+            }
         }
-        catch (Exception ex)
+
+        var toMine = extracted.SelectMany(_ => _.Features).ToArray();
+        if (toMine.Length > 0)
         {
-            logger.FailedCapturingPatterns(_key.EventStore, _key.Namespace, ex);
-            return new ObserverSubscriberResult(
-                ObserverSubscriberState.Failed,
-                EventSequenceNumber.Unavailable,
-                ex.GetAllMessages(),
-                ex.StackTrace ?? string.Empty);
+            try
+            {
+                // One call for the whole page. The miner counts nothing when it fails, so a failure here fails every
+                // partition that contributed and the redelivery counts nothing twice.
+                await _miner.Mine(toMine);
+            }
+            catch (Exception ex)
+            {
+                var failure = Failed(ex);
+                foreach (var (partition, features, _) in extracted.Where(_ => _.Features.Length > 0))
+                {
+                    results[partition] = failure;
+                }
+            }
         }
+
+        foreach (var (partition, _, last) in extracted)
+        {
+            results.TryAdd(partition, ObserverSubscriberResult.Ok(last));
+        }
+
+        return new ObserverPageResult(results);
+    }
+
+    ObserverSubscriberResult Failed(Exception ex)
+    {
+        logger.FailedCapturingPatterns(_key.EventStore, _key.Namespace, ex);
+        return new ObserverSubscriberResult(
+            ObserverSubscriberState.Failed,
+            EventSequenceNumber.Unavailable,
+            ex.GetAllMessages(),
+            ex.StackTrace ?? string.Empty);
     }
 }
