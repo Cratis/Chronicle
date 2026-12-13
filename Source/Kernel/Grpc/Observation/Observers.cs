@@ -383,7 +383,7 @@ internal sealed class Observers(
         filters.EventStreamType is { IsAll: false };
 
     /// <summary>
-    /// Check whether the appended range is small and unambiguous enough to inspect. Tail zero is
+    /// Check whether the appended range is unambiguous enough to inspect. Tail zero is
     /// safe without a presence bit because the range can contain only the first event.
     /// </summary>
     /// <param name="request">The append wait request.</param>
@@ -392,8 +392,7 @@ internal sealed class Observers(
     static bool HasBoundedAppendRange(WaitForObserverCompletionRequest request, EventSequenceNumber target) =>
         (request.HasFirstEventSequenceNumber || request.FirstEventSequenceNumber > 0 || request.TailEventSequenceNumber == EventSequenceNumber.First.Value) &&
         request.FirstEventSequenceNumber <= request.TailEventSequenceNumber &&
-        request.FirstEventSequenceNumber <= target.Value &&
-        request.TailEventSequenceNumber - request.FirstEventSequenceNumber < MaximumObserverCompletionRange;
+        request.FirstEventSequenceNumber <= target.Value;
 
     static Contracts.Clients.ConnectedClient ToContract(Concepts.Clients.ConnectedClient client, SiloAddress silo) => new()
     {
@@ -586,7 +585,7 @@ internal sealed class Observers(
                     }
                     else
                     {
-                        lastMatchingEvent = await GetLastMatchingEvent(request, subscription, lastHandled, target, filters, hasFailedPartitions, context.CancellationToken);
+                        lastMatchingEvent = await GetLastMatchingEvent(request, subscription, lastHandled, target, filters, hasFailedPartitions, started, context.CancellationToken);
                         if (lastMatchingEvent is not null)
                         {
                             lastMatchingEvents[observer.Id] = new(
@@ -653,6 +652,7 @@ internal sealed class Observers(
         EventSequenceNumber target,
         Concepts.Observation.ObserverFilters filters,
         bool includeHandledEvents,
+        long started,
         CancellationToken cancellationToken)
     {
         // The caller only scans a known appended range. A failed observer must check the entire
@@ -673,30 +673,55 @@ internal sealed class Observers(
         var eventSequence = storage.GetEventStore(request.EventStore)
             .GetNamespace(request.Namespace)
             .GetEventSequence(request.EventSequenceId);
-        using var cursor = await eventSequence.GetRange(
-            start,
-            target,
-            eventSourceId: null,
-            eventTypes: eventTypes,
-            tags: tags,
-            eventSourceType: filters.EventSourceType,
-            eventStreamType: filters.EventStreamType,
-            cancellationToken: cancellationToken);
-        EventSequenceNumber? lastMatch = null;
-        while (await cursor.MoveNext())
+
+        // Scan newest page first and stop at the first page with a match, so the cost follows the distance back to
+        // the last matching event rather than the size of the backlog. A scan that outlives the call's deadline
+        // gives up and keeps the conservative target, which leaves the observer outstanding.
+        var pageEnd = target;
+        while (true)
         {
-            foreach (var @event in cursor.Current)
+            cancellationToken.ThrowIfCancellationRequested();
+            var pageStart = pageEnd.Value - start.Value >= MaximumObserverCompletionRange
+                ? (EventSequenceNumber)(pageEnd.Value - MaximumObserverCompletionRange + 1)
+                : start;
+
+            EventSequenceNumber? lastMatch = null;
+            using (var cursor = await eventSequence.GetRange(
+                pageStart,
+                pageEnd,
+                eventSourceId: null,
+                eventTypes: eventTypes,
+                tags: tags,
+                eventSourceType: filters.EventSourceType,
+                eventStreamType: filters.EventStreamType,
+                cancellationToken: cancellationToken))
             {
-                if (eventTypes?.Any(type => type.Id == @event.Context.EventType.Id) != false &&
-                    filters.Matches(@event) &&
-                    (lastMatch is null || @event.Context.SequenceNumber > lastMatch))
+                while (await cursor.MoveNext())
                 {
-                    lastMatch = @event.Context.SequenceNumber;
+                    foreach (var @event in cursor.Current)
+                    {
+                        if (eventTypes?.Any(type => type.Id == @event.Context.EventType.Id) != false &&
+                            filters.Matches(@event) &&
+                            (lastMatch is null || @event.Context.SequenceNumber > lastMatch))
+                        {
+                            lastMatch = @event.Context.SequenceNumber;
+                        }
+                    }
                 }
             }
-        }
 
-        return lastMatch;
+            if (lastMatch is not null || pageStart <= start)
+            {
+                return lastMatch;
+            }
+
+            if (request.TimeoutMilliseconds > 0 && CompletionTimeProvider.GetElapsedTime(started).TotalMilliseconds >= request.TimeoutMilliseconds)
+            {
+                return target;
+            }
+
+            pageEnd = (EventSequenceNumber)(pageStart.Value - 1);
+        }
     }
 
     async Task<(ObserverKey Key, ObserverDurableSubscription Record)?> FindDormant(IObserverCommand command)
