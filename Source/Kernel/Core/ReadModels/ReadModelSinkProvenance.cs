@@ -29,7 +29,30 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
 
     /// <inheritdoc/>
     /// <exception cref="RpcException">The database cannot authorize the requested read.</exception>
-    public async Task EnsureReadable(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition definition)
+    public Task EnsureReadable(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition definition) =>
+        EnsureReadable(eventStore, @namespace, definition, pass: null);
+
+    /// <summary>
+    /// Creates a sequential batch check that can reuse physical database admissions within that batch only.
+    /// </summary>
+    /// <param name="eventStore">The event store the batch targets.</param>
+    /// <returns>The check to use for each destination of the batch.</returns>
+    internal Func<EventStoreNamespaceName, ReadModelDefinition, Task> BeginReadabilityPass(EventStoreName eventStore)
+    {
+        var pass = new ReadabilityPass();
+        return (@namespace, definition) => EnsureReadable(eventStore, @namespace, definition, pass);
+    }
+
+    static RpcException Unavailable() => new(new Status(StatusCode.PermissionDenied, SystemStoreAccess.Refused));
+
+    static async Task RunAfter(Task previous, Func<Task> operation)
+    {
+        // Observe each failure at its caller, without poisoning later cold admission attempts.
+        await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+        await operation();
+    }
+
+    async Task EnsureReadable(EventStoreName eventStore, EventStoreNamespaceName @namespace, ReadModelDefinition definition, ReadabilityPass? pass)
     {
         // The System store holds the kernel's own read models. Access to it is already limited to administrators, and
         // legacy producer evidence from other event stores in a shared database must not refuse the kernel's own startup.
@@ -44,10 +67,11 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
         try
         {
             var provenance = storage.GetEventStore(eventStore).GetNamespace(@namespace).Sinks.GetProvenance(definition);
-            if (!(await provenance.ReadState()).Validate().IsComplete)
-            {
-                await Inventory(eventStore, @namespace, definition);
-            }
+            if (pass?.ContainsRoute(provenance) is true) return;
+
+            var initial = (await provenance.ReadState()).Validate();
+            if (pass?.TryReuseAdmission(provenance, initial) is true) return;
+            if (!initial.IsComplete) await Inventory(eventStore, @namespace, definition);
 
             var state = (await provenance.ReadState()).Validate();
             var quarantined = await provenance.IsQuarantined();
@@ -56,21 +80,14 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
                 logger?.ReadRefused(eventStore, @namespace, state.IsComplete, state.Restricted, quarantined);
                 throw Unavailable();
             }
+
+            pass?.Admit(provenance, state.DatabaseId);
         }
         catch (Exception exception) when (exception is not RpcException)
         {
             logger?.ReadEligibilityUnavailable(eventStore, @namespace, exception);
             throw Unavailable();
         }
-    }
-
-    static RpcException Unavailable() => new(new Status(StatusCode.PermissionDenied, SystemStoreAccess.Refused));
-
-    static async Task RunAfter(Task previous, Func<Task> operation)
-    {
-        // Observe each failure at its caller, without poisoning later cold admission attempts.
-        await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-        await operation();
     }
 
     Task Inventory(EventStoreName eventStore, EventStoreNamespaceName? @namespace = null, ReadModelDefinition? definition = null)
@@ -98,6 +115,28 @@ public class ReadModelSinkProvenance(IStorage storage, ILogger<ReadModelSinkProv
             // The caller only sees a refusal that reads like an access error; the cause has to be recorded here or it is lost.
             logger?.InventoryUnavailable(eventStore, exception);
             throw Unavailable();
+        }
+    }
+
+    sealed class ReadabilityPass
+    {
+        readonly HashSet<SinkProvenanceDatabaseId> _databases = [];
+        readonly HashSet<ISinkProvenanceStorage> _routes = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Checks whether this exact bound handle has already been admitted without fetching its identity again.
+        /// </summary>
+        /// <param name="route">The bound provenance handle.</param>
+        /// <returns>Whether the handle was admitted during this pass.</returns>
+        internal bool ContainsRoute(ISinkProvenanceStorage route) => _routes.Contains(route);
+
+        internal bool TryReuseAdmission(ISinkProvenanceStorage route, SinkProvenanceState state) =>
+            state.IsComplete && !state.Restricted && _databases.Contains(state.DatabaseId) && _routes.Add(route);
+
+        internal void Admit(ISinkProvenanceStorage route, SinkProvenanceDatabaseId databaseId)
+        {
+            _databases.Add(databaseId);
+            _routes.Add(route);
         }
     }
 }
