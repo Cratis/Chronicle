@@ -1,7 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-import { SequenceHistogramBucket } from 'Features/Sequences';
+import type { SequenceHistogramWindow } from 'Features/Sequences';
 import type { HistogramBucket } from './HistogramBucket';
 
 /** The bucket sizes the backend can group events into, coarsest last. */
@@ -30,16 +30,21 @@ export const resolutionForSpan = (spanInMilliseconds: number): HistogramResoluti
 };
 
 /**
- * Convert the buckets the backend returned into the shape the range filter renders.
- * @param buckets The buckets from the histogram query.
+ * Convert the buckets to the shape the range filter renders, keeping partial buckets selectable
+ * only within the server's effective bounds.
+ * @param histogram The histogram response from the server.
  * @returns Buckets on an epoch-millisecond scale.
  */
-export const toHistogramBuckets = (buckets: SequenceHistogramBucket[]): HistogramBucket[] =>
-    buckets.map(bucket => ({
-        start: new Date(bucket.from).getTime(),
-        end: new Date(bucket.to).getTime(),
+export const toHistogramBuckets = (histogram: SequenceHistogramWindow | null): HistogramBucket[] => {
+    if (!histogram?.buckets?.length) return [];
+    const from = new Date(histogram.effectiveFrom).getTime();
+    const to = new Date(histogram.effectiveTo).getTime();
+    return histogram.buckets.map(bucket => ({
+        start: Math.max(new Date(bucket.from).getTime(), from),
+        end: Math.min(new Date(bucket.to).getTime(), to),
         count: Number(bucket.count)
     }));
+};
 
 /**
  * Work out the full time span the buckets cover, which is the range the picker lets the user move within.

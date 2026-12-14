@@ -7,7 +7,7 @@ import { Chip } from '@cratis/components/Display';
 import { InputTags, type InputTagsRootValueChangeEvent } from 'primereact/inputtags';
 import { InputText } from 'primereact/inputtext';
 import strings from 'Strings';
-import { SequenceHistogram } from 'Features/Sequences';
+import { HistogramForQueryEditor } from 'Features/Sequences';
 import { SequenceQueryState, areSequenceQueryStatesEqual } from './SequenceQueryState';
 import {
     applyCustomFilterValue,
@@ -52,6 +52,23 @@ export interface QueryFilterBarProps {
     onFiltersSettled: (state: SequenceQueryState) => void;
 }
 
+const useQueryEditorHistogram = (state: SequenceQueryState, eventStore: string) => {
+    // Use the coarse histogram to pick a resolution and reuse it if that resolution is already day.
+    const [coarseHistogram] = HistogramForQueryEditor.use(toHistogramArguments(state, eventStore, 'day'));
+    const coarseSpan = useMemo(() => spanOf(toHistogramBuckets(coarseHistogram.data)), [coarseHistogram.data]);
+    const resolution = coarseSpan ? resolutionForSpan(coarseSpan.max - coarseSpan.min) : 'day';
+
+    const [detailedHistogram] = HistogramForQueryEditor.when(resolution !== 'day').use(toHistogramArguments(state, eventStore, resolution));
+    const histogram = resolution === 'day' ? coarseHistogram : detailedHistogram;
+    const buckets = useMemo(() => toHistogramBuckets(histogram.data), [histogram.data]);
+    const span = useMemo(() => spanOf(buckets), [buckets]);
+    const effectiveRange = histogram.isSuccess && histogram.data?.wasClamped
+        ? `${new Date(histogram.data.effectiveFrom).toLocaleString()} – ${new Date(histogram.data.effectiveTo).toLocaleString()}`
+        : undefined;
+
+    return { buckets, span, effectiveRange, failed: histogram.isReady && !histogram.isSuccess };
+};
+
 /**
  * The filter dropdown for one query, built on the shared filter panel the pivot viewer uses.
  *
@@ -70,17 +87,7 @@ export const QueryFilterBar = ({ state, eventStore, eventTypeIds, onChange, onFi
     const [expandedFilterKey, setExpandedFilterKey] = useState<string | null>(null);
 
     const filterStrings = strings.eventStore.namespaces.sequences.filters;
-
-    // The resolution is picked from the span the histogram already covers, so a sequence spanning
-    // an hour gets minute bars and one spanning years gets month bars.
-    const [coarseHistogram] = SequenceHistogram.use(toHistogramArguments(state, eventStore, 'day'));
-    const coarseBuckets = useMemo(() => toHistogramBuckets(coarseHistogram.data), [coarseHistogram.data]);
-    const coarseSpan = useMemo(() => spanOf(coarseBuckets), [coarseBuckets]);
-    const resolution = coarseSpan ? resolutionForSpan(coarseSpan.max - coarseSpan.min) : 'day';
-
-    const [histogram] = SequenceHistogram.use(toHistogramArguments(state, eventStore, resolution));
-    const buckets = useMemo(() => toHistogramBuckets(histogram.data), [histogram.data]);
-    const span = useMemo(() => spanOf(buckets), [buckets]);
+    const { buckets, span, effectiveRange, failed } = useQueryEditorHistogram(state, eventStore);
 
     const filters = useMemo(
         () => buildFilterDefinitions(eventTypeIds, {
@@ -196,14 +203,17 @@ export const QueryFilterBar = ({ state, eventStore, eventTypeIds, onChange, onFi
 
                 <FilterEditor filterKey={occurredFilterKey}>
                     {({ value, onChange: onEditorChange }) => (
-                        <OccurredRangeFilter
-                            buckets={buckets}
-                            min={span?.min ?? 0}
-                            max={span?.max ?? 0}
-                            selectedRange={(value as [number, number] | undefined) ?? null}
-                            onChange={range => onEditorChange(range ?? undefined)}
-                            emptyMessage={filterStrings.noEventsToPlot}
-                            clearLabel={filterStrings.clearRange} />
+                        <>
+                            {effectiveRange && <p>{filterStrings.histogramRange} {effectiveRange}</p>}
+                            <OccurredRangeFilter
+                                buckets={buckets}
+                                min={span?.min ?? 0}
+                                max={span?.max ?? 0}
+                                selectedRange={(value as [number, number] | undefined) ?? null}
+                                onChange={range => onEditorChange(range ?? undefined)}
+                                emptyMessage={failed ? filterStrings.histogramFailed : filterStrings.noEventsToPlot}
+                                clearLabel={filterStrings.clearRange} />
+                        </>
                     )}
                 </FilterEditor>
             </FilterPanel>

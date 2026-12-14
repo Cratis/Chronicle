@@ -7,12 +7,14 @@ using Cratis.Arc.Queries;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Contracts.Queries;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Events.for_PublicEventContentRedactor.given;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using ILargeReadWarnings = Cratis.Chronicle.Sequences.ILargeReadWarnings;
 
 namespace Cratis.Chronicle.Services.Sequences.for_EventSequences;
@@ -51,6 +53,8 @@ public class when_reading_a_page_of_header_events : for_QueryExecutor.given.a_ro
             Substitute.For<IQueryContextManager>(),
             Substitute.For<ILargeReadWarnings>(),
             Substitute.For<IGrainFactory>(),
+            Options.Create(new ChronicleOptions()),
+            TimeProvider.System,
             NamespaceCasingContext.Create(),
             NullLogger<EventSequences>.Instance);
     }

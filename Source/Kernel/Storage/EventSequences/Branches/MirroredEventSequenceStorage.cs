@@ -210,7 +210,12 @@ public class MirroredEventSequenceStorage(IEventSequenceStorage production) : IE
         new MirroredEventCursor(await production.GetPage(criteria, skip, take, sort, cancellationToken));
 
     /// <inheritdoc/>
-    public Task<IEnumerable<HistogramBucket>> GetHistogram(HistogramResolution resolution, EventSequenceQueryCriteria criteria) => production.GetHistogram(resolution, criteria);
+    public Task<IEnumerable<HistogramBucket>> GetHistogram(
+        HistogramResolution resolution,
+        EventSequenceQueryCriteria criteria,
+        TimeSpan? maximumDuration = null,
+        CancellationToken cancellationToken = default) =>
+        production.GetHistogram(resolution, criteria, maximumDuration, cancellationToken);
 
     /// <inheritdoc/>
     public Task ReplaceGenerationContent(EventSequenceNumber sequenceNumber, IDictionary<EventTypeGeneration, ExpandoObject> content) =>

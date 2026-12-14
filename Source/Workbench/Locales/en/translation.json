@@ -608,6 +608,8 @@
                     },
                     "title": "Filters",
                     "noEventsToPlot": "No events to plot for the current filters.",
+                    "histogramRange": "Histogram limited to:",
+                    "histogramFailed": "Could not load the histogram. Try narrowing the time range.",
                     "clearRange": "Clear time range",
                     "groups": {
                         "eventType": "Event type",
