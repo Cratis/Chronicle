@@ -246,7 +246,9 @@ public class NamespaceRemover(
                     return;
                 case NamespaceLifecycleStatus.RecoveryRequired:
                     throw new NamespaceRecoveryRequired(current.Namespace);
-                case NamespaceLifecycleStatus.Closing when current.AttemptInProgress && _clock.GetUtcNow() < waitUntil:
+                // Between attempts (an expired attempt ended, the owner's timer has yet to start the next) the lifecycle
+                // is still Closing without an attempt in progress; that gap is waited through, not reported as a failure.
+                case NamespaceLifecycleStatus.Closing when _clock.GetUtcNow() < waitUntil:
                     await Task.Delay(_lifecyclePollInterval, _clock);
                     break;
                 default:
