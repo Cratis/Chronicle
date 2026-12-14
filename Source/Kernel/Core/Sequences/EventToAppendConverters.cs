@@ -17,6 +17,14 @@ internal static class EventToAppendConverters
         new(eventToAppend.EventType.ToApi(), eventToAppend.Content, eventToAppend.Subject);
 
     /// <summary>
+    /// Converts a scheduled append from the generated contract.
+    /// </summary>
+    /// <param name="schedule">The contract schedule.</param>
+    /// <returns>The converted schedule.</returns>
+    public static ScheduledEventToAppend ToApi(this Contracts.Sequences.ScheduledEventToAppend schedule) =>
+        new(schedule.Key, schedule.Due, schedule.EventSourceId, schedule.Event.ToApi());
+
+    /// <summary>
     /// Converts a named-tag batch event from the generated contract.
     /// </summary>
     /// <param name="eventToAppend">The contract event.</param>

@@ -54,6 +54,11 @@ public static class KernelCapabilities
     public const string ScheduledAppends = "scheduled-appends";
 
     /// <summary>
+    /// The kernel commits scheduled appends together with the events of an AppendMany, so both exist or neither does.
+    /// </summary>
+    public const string AppendWithSchedules = "append-with-schedules";
+
+    /// <summary>
     /// The kernel supports structured composite-key reads of materialized read models.
     /// </summary>
     public const string CompositeKeyLookups = "composite-key-lookups";

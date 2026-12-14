@@ -1,0 +1,86 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using System.Text.Json;
+using Cratis.Chronicle.Concepts.Auditing;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
+using Cratis.Chronicle.Concepts.Identities;
+using Cratis.Chronicle.ScheduledAppends;
+using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Monads;
+
+namespace Cratis.Chronicle.EventSequences;
+
+public partial class EventSequence
+{
+    /// <inheritdoc/>
+    public async Task<AppendManyResult> AppendManyWithSchedules(
+        IEnumerable<EventToAppend> events,
+        CorrelationId correlationId,
+        IEnumerable<Causation> causation,
+        Identity causedBy,
+        ConcurrencyScopes concurrencyScopes,
+        IEnumerable<ScheduledAppendRequest> schedules)
+    {
+        var eventList = events.ToList();
+        var requests = schedules.ToList();
+        var refusal = new List<AppendError>();
+        if (eventList.Count == 0)
+        {
+            refusal.Add(new("An append that carries scheduled appends must also carry at least one event."));
+        }
+
+        if (serviceProvider?.GetService(typeof(JsonSerializerOptions)) is not JsonSerializerOptions serializerOptions || _namespaceAppendStorage is not null || EventSequenceStorage is not IAppendWithSchedulesStorage)
+        {
+            return AppendManyResult.Failed(correlationId, [AppendError.SchedulesNotSupported]);
+        }
+
+        var preparer = new ScheduledAppendPreparer(EventTypesStorage, schemaCache, _eventSequenceKey.EventStore, serializerOptions, _timeProvider);
+        var prepared = new List<Storage.ScheduledAppends.ScheduledAppend>();
+        foreach (var request in requests)
+        {
+            var (schedule, errors) = await preparer.Prepare(_eventSequenceId.Value, request.Key, request.Due, request.Event, causation, causedBy, correlationId);
+            if (schedule is null)
+            {
+                refusal.AddRange(errors.Select(error => new AppendError($"Scheduled append '{request.Key}': {error}")));
+                continue;
+            }
+
+            prepared.Add(schedule);
+        }
+
+        if (prepared.Select(schedule => schedule.Key).Distinct(StringComparer.Ordinal).Count() != prepared.Count)
+        {
+            refusal.Add(new("A key can be scheduled only once in an append."));
+        }
+
+        if (refusal.Count > 0)
+        {
+            return AppendManyResult.Failed(correlationId, [AppendError.SchedulesRefused, .. refusal]);
+        }
+
+        return await AppendManyValidated(eventList, correlationId, causation, causedBy, concurrencyScopes, null, new ScheduledAppendBatch(prepared));
+    }
+
+    async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendWithSchedulesToStorage(List<EventToAppendToStorage> events, ScheduledAppendBatch schedules)
+    {
+        schedules.Results = null;
+        schedules.Delivering = [];
+        var result = await ((IAppendWithSchedulesStorage)EventSequenceStorage).AppendManyWithSchedules(events, schedules.Schedules);
+        if (result.TryGetResult(out var committed))
+        {
+            schedules.Results = committed.Schedules;
+            return Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>.Success(committed.Events);
+        }
+
+        var failure = result.AsT1;
+        if (failure.TryPickT1(out var delivering, out var duplicate))
+        {
+            schedules.Delivering = delivering.Keys;
+            return new DuplicateEventSequenceNumber(EventSequenceNumber.First);
+        }
+
+        return duplicate;
+    }
+}

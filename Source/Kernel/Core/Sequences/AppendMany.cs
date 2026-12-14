@@ -28,6 +28,7 @@ namespace Cratis.Chronicle.Sequences;
 /// <param name="ConcurrencyScope">Optional concurrency scope to validate the append against. Defaults to no check when not provided.</param>
 /// <param name="EffectReceipt">Optional occurrence effect to commit atomically with this batch.</param>
 /// <param name="ExpectedIncarnation">Optional captured namespace identity, enforced whenever supplied.</param>
+/// <param name="Schedules">Optional appends to schedule, committed with the events or not at all.</param>
 [StoreAccess(StoreAccess.Append)]
 [Command]
 [BelongsTo(WellKnownServices.EventSequences)]
@@ -44,7 +45,8 @@ public record AppendMany(
     Identity? CausedBy = default,
     ConcurrencyScope? ConcurrencyScope = default,
     Occurrences.EffectReceipt? EffectReceipt = default,
-    NamespaceIncarnationId? ExpectedIncarnation = default)
+    NamespaceIncarnationId? ExpectedIncarnation = default,
+    IEnumerable<ScheduledEventToAppend>? Schedules = default)
 {
     /// <summary>
     /// Handles the command by appending every event in one transaction.
@@ -103,6 +105,11 @@ public record AppendMany(
         var causationChain = ResolveCausation(causation);
         var identity = principalAccessor.Current.ResolveCausedBy(CausedBy);
 
+        if (Schedules?.Any() == true)
+        {
+            return AppendWithSchedules(eventSequence, events, correlationId, causationChain, identity, concurrencyScopes, tags, route);
+        }
+
         if (ExpectedIncarnation is not null)
         {
             return NamespaceActivation.OnCurrentActivation(() => EffectReceipt is null
@@ -113,6 +120,49 @@ public record AppendMany(
         return (EffectReceipt is null
             ? eventSequence.AppendMany(events, correlationId, causationChain, identity, concurrencyScopes)
             : eventSequence.AppendManyWithEffectReceipt(events, correlationId, causationChain, identity, concurrencyScopes, EffectReceipt)).WithUnknownOutcome(correlationId);
+    }
+
+    /// <summary>Appends the events and commits the schedules with them, or neither.</summary>
+    /// <param name="eventSequence">The event sequence.</param>
+    /// <param name="events">The events to append.</param>
+    /// <param name="correlationId">The correlation identifier.</param>
+    /// <param name="causationChain">The causation chain.</param>
+    /// <param name="identity">The identity the events are appended as.</param>
+    /// <param name="concurrencyScopes">The concurrency scopes of the events.</param>
+    /// <param name="tags">The tags of the scheduled events.</param>
+    /// <param name="route">The routing of the scheduled events.</param>
+    /// <returns>The append result, with the outcome of each schedule.</returns>
+    Task<AppendManyResult> AppendWithSchedules(
+        EventSequences.IEventSequence eventSequence,
+        IEnumerable<EventSequences.EventToAppend> events,
+        CorrelationId correlationId,
+        IEnumerable<Concepts.Auditing.Causation> causationChain,
+        Concepts.Identities.Identity identity,
+        Concepts.EventSequences.Concurrency.ConcurrencyScopes concurrencyScopes,
+        Tag[] tags,
+        AppendRoute route)
+    {
+        // Schedules commit in the events' own transaction; a namespace fence or an effect receipt is a different one.
+        if (ExpectedIncarnation is not null || EffectReceipt is not null)
+        {
+            return Task.FromResult(AppendManyResult.Failed(correlationId, [AppendError.SchedulesNotSupported]));
+        }
+
+        var schedules = Schedules!.Select(schedule => new ScheduledAppends.ScheduledAppendRequest(
+            schedule.Key,
+            schedule.Due,
+            new EventSequences.EventToAppend(
+                route.SourceType,
+                schedule.EventSourceId,
+                route.StreamType,
+                route.StreamId,
+                schedule.Event.EventType.ToChronicle(),
+                tags,
+                JsonNode.Parse(schedule.Event.Content)!.AsObject(),
+                Occurred,
+                Subject: string.IsNullOrWhiteSpace(schedule.Event.Subject) ? null : new Subject(schedule.Event.Subject))));
+
+        return eventSequence.AppendManyWithSchedules(events, correlationId, causationChain, identity, concurrencyScopes, schedules).WithUnknownOutcome(correlationId);
     }
 
     /// <summary>Uses explicit causation when supplied, otherwise the request chain.</summary>

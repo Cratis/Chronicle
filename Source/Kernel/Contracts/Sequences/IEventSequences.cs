@@ -684,6 +684,12 @@ public class AppendManyRequest
     /// </summary>
     [ProtoMember(13)]
     public Guid? ExpectedIncarnation { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Schedules.
+    /// </summary>
+    [ProtoMember(14)]
+    public IEnumerable<global::Cratis.Chronicle.Contracts.Sequences.ScheduledEventToAppend>? Schedules { get; set; }
 }
 
 /// <summary>
@@ -775,6 +781,12 @@ public class AppendManyResponse
     /// </summary>
     [ProtoMember(10)]
     public IEnumerable<global::Cratis.Chronicle.Contracts.EventSequences.Concurrency.ConcurrencyViolation> ConcurrencyViolations { get; set; } = new List<global::Cratis.Chronicle.Contracts.EventSequences.Concurrency.ConcurrencyViolation>();
+
+    /// <summary>
+    /// Gets or sets the Schedules.
+    /// </summary>
+    [ProtoMember(15)]
+    public IEnumerable<global::Cratis.Chronicle.Contracts.ScheduledAppends.ScheduleAppendResult> Schedules { get; set; } = new List<global::Cratis.Chronicle.Contracts.ScheduledAppends.ScheduleAppendResult>();
 }
 
 /// <summary>
