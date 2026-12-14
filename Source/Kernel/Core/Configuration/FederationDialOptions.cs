@@ -43,4 +43,30 @@ public class FederationDialOptions
     /// Gets or inits the event types served to the authority. Empty serves every public event type.
     /// </summary>
     public IEnumerable<string> ServeEventTypes { get; init; } = [];
+
+    /// <summary>
+    /// Gets or inits the path to a PKCS#12 file holding the identity this kernel dials with, issued by an authority it does not enroll with.
+    /// When set, the identity comes from this file instead of an enrollment, is read again when the file changes, and is never renewed by the kernel.
+    /// </summary>
+    public string? IdentityPath { get; init; }
+
+    /// <summary>
+    /// Gets or inits the path to a file holding the password of <see cref="IdentityPath"/>. The password itself is never configured inline.
+    /// </summary>
+    public string? IdentityPasswordPath { get; init; }
+
+    /// <summary>
+    /// Gets or inits the path to the certificate of the authority root the dialed server must chain to, as PEM or DER. Required with <see cref="IdentityPath"/>.
+    /// </summary>
+    public string? TrustRootPath { get; init; }
+
+    /// <summary>
+    /// Gets or inits the https address of the authority to dial. Required with <see cref="IdentityPath"/>, unless a binding names one.
+    /// </summary>
+    public string? Endpoint { get; init; }
+
+    /// <summary>
+    /// Gets whether the identity comes from files.
+    /// </summary>
+    public bool UsesIdentityFile => !string.IsNullOrEmpty(IdentityPath);
 }

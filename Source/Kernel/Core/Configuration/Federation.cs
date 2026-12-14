@@ -54,6 +54,11 @@ public class Federation
     public FederationHostedOptions Hosted { get; init; } = new();
 
     /// <summary>
+    /// Gets or inits the authority root this kernel trusts for the peers that dial it, when an operator product issues their certificates.
+    /// </summary>
+    public FederationTrustOptions Trust { get; init; } = new();
+
+    /// <summary>
     /// Gets or inits the configuration of this kernel as a peer that enrolls with a hosted federation authority.
     /// </summary>
     public FederationEnrollmentOptions Enrollment { get; init; } = new();

@@ -3,7 +3,9 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Cratis.Chronicle.Configuration;
 using Cratis.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Federation;
 
@@ -13,14 +15,19 @@ namespace Cratis.Chronicle.Federation;
 /// </summary>
 /// <param name="registry">The <see cref="IFederationCertificateRegistry"/> holding the recorded identity.</param>
 /// <param name="protection">The <see cref="IFederationKeyProtection"/> that wraps the private key.</param>
+/// <param name="options">The optional <see cref="ChronicleOptions"/>. With <see cref="FederationDialOptions.IdentityPath"/> set the identity comes from files and nothing is recorded.</param>
 [Singleton]
-public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry registry, IFederationKeyProtection protection) : IFederationEnrolledIdentities, IDisposable
+public sealed class FederationEnrolledIdentities(
+    IFederationCertificateRegistry registry,
+    IFederationKeyProtection protection,
+    IOptions<ChronicleOptions>? options = null) : IFederationEnrolledIdentities, IDisposable
 {
     const string Slot = "identity";
     const string Purpose = "identity";
 
     readonly SemaphoreSlim _lock = new(1, 1);
     FederationEnrolledIdentity? _cached;
+    (string Key, FederationEnrolledIdentity Identity)? _file;
 
     /// <inheritdoc/>
     public void Dispose() => _lock.Dispose();
@@ -28,6 +35,11 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
     /// <inheritdoc/>
     public async Task<FederationEnrolledIdentity?> Get()
     {
+        if (options?.Value.Federation.Dial is { UsesIdentityFile: true } dial)
+        {
+            return await GetFromFiles(dial);
+        }
+
         var installed = await registry.GetInstalledIdentity();
         if (installed is null)
         {
@@ -70,6 +82,11 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
     /// <inheritdoc/>
     public async Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason)
     {
+        if (options?.Value.Federation.Dial.UsesIdentityFile == true)
+        {
+            throw new InvalidOperationException("This kernel's identity comes from Federation:Dial:IdentityPath, so nothing is installed.");
+        }
+
         var pkcs8 = key.ExportPkcs8PrivateKey();
         try
         {
@@ -90,6 +107,52 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
         finally
         {
             CryptographicOperations.ZeroMemory(pkcs8);
+        }
+    }
+
+    async Task<FederationEnrolledIdentity?> GetFromFiles(FederationDialOptions dial)
+    {
+        var identityPath = dial.IdentityPath!;
+        if (!File.Exists(identityPath))
+        {
+            return null;
+        }
+
+        var root = FederationTrustRoots.Load(dial.TrustRootPath);
+        if (root is null)
+        {
+            return null;
+        }
+
+        var key = $"{identityPath}|{File.GetLastWriteTimeUtc(identityPath):O}|{dial.TrustRootPath}|{File.GetLastWriteTimeUtc(dial.TrustRootPath!):O}";
+        await _lock.WaitAsync();
+        try
+        {
+            if (_file is { } known && known.Key == key)
+            {
+                return known.Identity;
+            }
+
+            var password = !string.IsNullOrEmpty(dial.IdentityPasswordPath) && File.Exists(dial.IdentityPasswordPath)
+                ? (await File.ReadAllTextAsync(dial.IdentityPasswordPath)).TrimEnd('\r', '\n')
+                : null;
+            var certificate = X509CertificateLoader.LoadPkcs12FromFile(identityPath, password);
+            var identity = FederationCertificateAuthority.GetIdentity(certificate) ?? string.Empty;
+            var loaded = new FederationEnrolledIdentity(
+                certificate,
+                root,
+                identity,
+                certificate.SerialNumber,
+                new DateTimeOffset(certificate.NotBefore),
+                new DateTimeOffset(certificate.NotAfter),
+                dial.Endpoint ?? string.Empty,
+                FederationCertificateAuthority.Fingerprint(root));
+            _file = (key, loaded);
+            return loaded;
+        }
+        finally
+        {
+            _lock.Release();
         }
     }
 }

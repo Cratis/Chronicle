@@ -391,6 +391,28 @@ The dialer reconnects with backoff when the connection is lost and resumes both 
 
 Because the authority decides the target from the policy, the dialer names no event store or namespace on the authority.
 
+### Trusting an authority this kernel does not run
+
+An operator product that connects several components of a customer environment, such as a kernel and a Stage Manager, can run one authority of its own and hand out one enrollment code. The kernel then trusts that authority's root instead of issuing certificates itself. The design is recorded in [decision 0040](https://github.com/Cratis/Chronicle/blob/main/decisions/0040-federation-trusts-an-authority-it-does-not-run.md).
+
+On the kernel that accepts connections:
+
+| Setting | Environment variable | Meaning |
+| --- | --- | --- |
+| `Trust:RootPath` | `Cratis__Chronicle__Federation__Trust__RootPath` | The certificate of the authority root, as PEM or DER. It is read again when the file changes. |
+| `Trust:Domain` | `Cratis__Chronicle__Federation__Trust__Domain` | The trust domain the identities of admitted peers must name. |
+
+A client certificate that chains to the root, with an identity of the form `spiffe://<domain>/customer/<subject>/kernel/<instance>`, is admitted when the policy of its subject allows the link. An identity with another role, such as `stage-manager`, is refused. The kernel keeps no registry of what the authority issued, so a certificate stops working when it expires, when the authority refuses to renew it, or when the policy of its subject is suspended or revoked. Peers enrolled with the hosted authority are still admitted when it is enabled. The listener presents the certificate at `Federation:CertificatePath`; issue it from the same authority so dialers that trust the root accept it.
+
+On a kernel that dials:
+
+| Setting | Environment variable | Meaning |
+| --- | --- | --- |
+| `Dial:IdentityPath` | `Cratis__Chronicle__Federation__Dial__IdentityPath` | A PKCS#12 file holding the identity the authority issued. It is read again when the file changes. The kernel never renews it. |
+| `Dial:IdentityPasswordPath` | `Cratis__Chronicle__Federation__Dial__IdentityPasswordPath` | A file holding the password of the identity file. |
+| `Dial:TrustRootPath` | `Cratis__Chronicle__Federation__Dial__TrustRootPath` | The authority root the dialed server must chain to. |
+| `Dial:Endpoint` | `Cratis__Chronicle__Federation__Dial__Endpoint` | The https address to dial. |
+
 ### Audit trail
 
 Every step is an event in the system event log: `FederationAuthorityCreated`, `FederationEnrollmentCreated`, `FederationEnrollmentRevoked`, `FederationCertificateIssued` (subject, serial number, expiry, why, and who acted) and `FederationCertificateRevoked`, `FederationPolicySet`, `FederationPolicySuspended`, `FederationPolicyResumed`, `FederationPolicyDirectionRevoked` and `FederationPolicyRevoked` for the policies, and on an enrolled kernel `FederationIdentityInstalled`. The `FederationCertificateIssued` events are the registry of every certificate the authority issued. Events never contain the token secret, the enrollment code or a private key. The private key of an enrolled kernel is recorded only wrapped by the key-encryption key you provision, bound to its identity and serial number.

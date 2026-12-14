@@ -26,7 +26,7 @@ public class FederationPeerAdmission(
     public async Task<FederationAdmission> Admit(X509Certificate2? certificate)
     {
         var federation = options.Value.Federation;
-        if (!federation.Enabled || !federation.Hosted.Enabled)
+        if (!federation.Enabled || (!federation.Hosted.Enabled && !federation.Trust.IsConfigured))
         {
             return FederationAdmission.Refused(FederationAdmissionRefusal.NotEnabled);
         }
@@ -34,6 +34,19 @@ public class FederationPeerAdmission(
         if (certificate is null)
         {
             return FederationAdmission.Refused(FederationAdmissionRefusal.NoCertificate);
+        }
+
+        // A certificate that chains to the root of an authority this kernel trusts but does not run is decided by that root and the policy
+        // of its subject. A certificate that does not chain to it falls through to the hosted authority, so both kinds can be admitted.
+        if (federation.Trust.IsConfigured && FederationTrustRoots.Load(federation.Trust.RootPath) is { } trusted &&
+            FederationCertificateAuthority.ChainsTo(certificate, trusted, timeProvider.GetUtcNow(), FederationCertificateAuthority.ClientAuthentication))
+        {
+            return await AdmitTrusted(certificate, federation.Trust.Domain);
+        }
+
+        if (!federation.Hosted.Enabled)
+        {
+            return FederationAdmission.Refused(FederationAdmissionRefusal.NotChained);
         }
 
         if (await registry.GetAuthority() is null)
@@ -96,6 +109,27 @@ public class FederationPeerAdmission(
             return FederationAdmission.Refused(FederationAdmissionRefusal.Superseded);
         }
 
+        return await Decide(subject, instance);
+    }
+
+    async Task<FederationAdmission> AdmitTrusted(X509Certificate2 certificate, string trustDomain)
+    {
+        var identity = FederationCertificateAuthority.GetIdentity(certificate);
+        if (!FederationIdentities.TryParse(identity, out var domain, out var subject, out var instance))
+        {
+            return FederationAdmission.Refused(FederationAdmissionRefusal.WrongIdentity);
+        }
+
+        if (!string.Equals(domain, trustDomain, StringComparison.Ordinal))
+        {
+            return FederationAdmission.Refused(FederationAdmissionRefusal.WrongTrustDomain);
+        }
+
+        return await Decide(subject, instance);
+    }
+
+    async Task<FederationAdmission> Decide(string subject, string instance)
+    {
         var policy = await registry.FindPolicy(subject);
         return policy?.Status switch
         {

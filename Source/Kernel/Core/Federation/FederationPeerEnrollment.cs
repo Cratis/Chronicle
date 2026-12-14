@@ -3,8 +3,10 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Cratis.Chronicle.Configuration;
 using Cratis.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Federation;
 
@@ -20,13 +22,15 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="timeProvider">The <see cref="TimeProvider"/>.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="status">The optional <see cref="IFederationStatus"/> a successful renewal is recorded in.</param>
+/// <param name="options">The optional <see cref="ChronicleOptions"/>. An identity that comes from files is never renewed here.</param>
 [Singleton]
 public sealed class FederationPeerEnrollment(
     IFederationEnrolledIdentities identities,
     IFederationEnrollmentTransport transport,
     TimeProvider timeProvider,
     ILogger<FederationPeerEnrollment> logger,
-    IFederationStatus? status = null) : IFederationPeerEnrollment, IDisposable
+    IFederationStatus? status = null,
+    IOptions<ChronicleOptions>? options = null) : IFederationPeerEnrollment, IDisposable
 {
     readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -83,6 +87,11 @@ public sealed class FederationPeerEnrollment(
     /// <inheritdoc/>
     public async Task<bool> RenewIfDue(CancellationToken cancellationToken = default)
     {
+        if (options?.Value.Federation.Dial.UsesIdentityFile == true)
+        {
+            return false;
+        }
+
         await _lock.WaitAsync(cancellationToken);
         try
         {
