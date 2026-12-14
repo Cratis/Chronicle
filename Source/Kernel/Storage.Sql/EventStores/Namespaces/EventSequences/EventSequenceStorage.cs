@@ -37,7 +37,7 @@ public partial class EventSequenceStorage(
     IIdentityStorage identityStorage,
     ILogger<EventSequenceStorage> logger,
     Chronicle.Storage.EventTypes.IEventTypesStorage eventTypesStorage,
-    Json.IExpandoObjectConverter converter) : IEventSequenceStorage, IEventPublicationStorage
+    Json.IExpandoObjectConverter converter) : IEventSequenceStorage, IEventPublicationStorage, IAppendWithSchedulesStorage
 {
     readonly SqlStorageTelemetry _telemetry = SqlStorageTelemetry.For(database);
 

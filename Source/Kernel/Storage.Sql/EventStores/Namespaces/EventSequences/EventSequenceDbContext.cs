@@ -82,6 +82,7 @@ public class EventSequenceDbContext(DbContextOptions<EventSequenceDbContext> opt
         base.OnModelCreating(modelBuilder);
         NamespaceMarkerRow.Configure(modelBuilder);
         EventStores.Occurrences.OccurrenceModel.ConfigureReceipts(modelBuilder);
+        EventStores.ScheduledAppends.ScheduledAppendModel.Configure(modelBuilder);
         if (Database.IsSqlServer())
         {
             ExactIdentifiers.RegisterByteLength(modelBuilder);

@@ -218,6 +218,56 @@ public class ScheduledAppendsStorage<TContext>(Func<Task<DbContextScope<TContext
             .ExecuteDeleteAsync();
     }
 
+    /// <summary>
+    /// Schedules an append on a context whose transaction the caller owns: a new key is added to the context and saved with the caller's
+    /// changes, a pending or ended key is replaced by a conditional update that joins the transaction.
+    /// </summary>
+    /// <param name="context">The context.</param>
+    /// <param name="schedule">The schedule.</param>
+    /// <returns>The outcome.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when the key changed between the read and the update.</exception>
+    internal static async Task<ScheduleResult> ScheduleWithin(TContext context, ScheduledAppend schedule)
+    {
+        var id = ScheduledAppendEntry.Identity(schedule.EventSequenceId, schedule.Key);
+        var rows = context.Set<ScheduledAppendEntry>();
+        var existing = await rows.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id);
+        if (existing is null)
+        {
+            rows.Add(ScheduledAppendEntry.From(Pending(schedule, 1)));
+            return new(ScheduleOutcome.Scheduled, 1);
+        }
+
+        var current = existing.ToSchedule();
+        if (current.State == ScheduledAppendState.Delivering)
+        {
+            return new(ScheduleOutcome.Delivering, current.Revision);
+        }
+
+        if (current.State == ScheduledAppendState.Pending && current.Fingerprint == schedule.Fingerprint)
+        {
+            return new(ScheduleOutcome.AlreadyScheduled, current.Revision);
+        }
+
+        var revision = current.Revision + 1;
+        var replacement = ScheduledAppendEntry.From(Pending(schedule, revision));
+        var expectedState = existing.State;
+        var expectedRevision = existing.Revision;
+        var updated = await rows
+            .Where(row => row.Id == id && row.Revision == expectedRevision && row.State == expectedState)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(row => row.EventSource, replacement.EventSource)
+                .SetProperty(row => row.Revision, replacement.Revision)
+                .SetProperty(row => row.State, replacement.State)
+                .SetProperty(row => row.Due, replacement.Due)
+                .SetProperty(row => row.NextAttempt, replacement.NextAttempt)
+                .SetProperty(row => row.Expiry, replacement.Expiry)
+                .SetProperty(row => row.EndedAt, replacement.EndedAt)
+                .SetProperty(row => row.Data, replacement.Data));
+        return updated == 1
+            ? new(ScheduleOutcome.Scheduled, revision)
+            : throw new InvalidOperationException($"The schedule '{schedule.Key}' changed while it was being scheduled with an append.");
+    }
+
     static async Task<bool> Conclude(DbSet<ScheduledAppendEntry> rows, string id, long revision, ScheduledAppend concluded)
     {
         var entry = ScheduledAppendEntry.From(concluded);
