@@ -2,11 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
-using Microsoft.EntityFrameworkCore;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.ScheduledAppends;
 using Cratis.Chronicle.Storage.Sql.EventStores.ScheduledAppends;
+using Microsoft.EntityFrameworkCore;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences.for_EventSequenceStorage.given;
 

@@ -20,7 +20,7 @@ public class and_both_are_valid : given.a_storage_with_scheduled_appends
     }
 
     [Fact] void should_be_successful() => _result.IsSuccess.ShouldBeTrue();
-    [Fact] void should_append_the_event() => _storage.Events.Count().ShouldEqual(1);
+    [Fact] void should_append_the_event() => _storage.Events.Count.ShouldEqual(1);
     [Fact] void should_schedule_the_append() => _scheduled?.Revision.ShouldEqual(1L);
     [Fact] void should_report_the_schedule_as_scheduled() => _result.TryGetResult(out var committed).ShouldBeTrue();
 }

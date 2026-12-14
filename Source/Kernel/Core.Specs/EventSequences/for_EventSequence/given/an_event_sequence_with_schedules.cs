@@ -9,7 +9,6 @@ using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.ScheduledAppends;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.ScheduledAppends;
-using Cratis.Monads;
 using Microsoft.Extensions.DependencyInjection;
 using Orleans.TestKit;
 

@@ -791,6 +791,7 @@ orleans [Alias("Cratis.Chronicle.EventSequences.AppendManyResult")] Cratis.Chron
   [Id(5)] ConstraintViolations: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Events.Constraints.ConstraintViolation>
   [Id(6)] Errors: System.Collections.Generic.IEnumerable<Cratis.Chronicle.EventSequences.AppendError>
   [Id(7)] ConcurrencyViolations: System.Collections.Generic.IEnumerable<Cratis.Chronicle.EventSequences.Concurrency.ConcurrencyViolation>
+  [Id(8)] Schedules: System.Collections.Generic.IEnumerable<Cratis.Chronicle.ScheduledAppends.ScheduleAppendResult>
 enum Cratis.Chronicle.EventSequences.AppendOutcome : int
   AlreadyAppended = 1
   AlreadyAppendedAfterErasure = 2
@@ -1404,6 +1405,10 @@ enum Cratis.Chronicle.ScheduledAppends.ScheduleAppendStatus : int
   Delivering = 2
   Rejected = 3
   Scheduled = 0
+orleans [Alias("Cratis.Chronicle.ScheduledAppends.ScheduledAppendRequest")] Cratis.Chronicle.ScheduledAppends.ScheduledAppendRequest
+  [Id(0)] Key: string
+  [Id(1)] Due: System.DateTimeOffset
+  [Id(2)] Event: Cratis.Chronicle.EventSequences.EventToAppend
 custom Cratis.Chronicle.Schemas.JsonSchema
 orleans Cratis.Chronicle.Security.ConfiguredGrant
   [Id(0)] Holder: Cratis.Chronicle.Security.PrincipalKey

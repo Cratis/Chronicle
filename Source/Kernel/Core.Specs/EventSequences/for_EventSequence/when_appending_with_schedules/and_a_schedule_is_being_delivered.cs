@@ -2,8 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.ScheduledAppends;
-using Cratis.Chronicle.Storage.ScheduledAppends;
 
 namespace Cratis.Chronicle.EventSequences.for_EventSequence.when_appending_with_schedules;
 
@@ -26,5 +24,5 @@ public class and_a_schedule_is_being_delivered : given.an_event_sequence_with_sc
 
     [Fact] void should_not_be_successful() => _result.IsSuccess.ShouldBeFalse();
     [Fact] void should_say_the_schedule_is_being_delivered() => _result.Errors.ShouldContain(AppendError.SchedulesDelivering);
-    [Fact] void should_append_only_the_first_event() => _durableStorage.Events.Count().ShouldEqual(1);
+    [Fact] void should_append_only_the_first_event() => _durableStorage.Events.Count.ShouldEqual(1);
 }
