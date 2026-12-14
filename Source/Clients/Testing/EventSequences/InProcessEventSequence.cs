@@ -76,6 +76,7 @@ internal static class InProcessEventSequence
     /// <param name="namespaceName">The event store namespace name.</param>
     /// <param name="compliance">The <see cref="InProcessCompliance"/> the scenario shares, so what this grain encrypts on append is what the reading side can release.</param>
     /// <param name="timeProvider">The clock for event occurrence defaults and effect receipts.</param>
+    /// <param name="json">The serializer options the schedules an append carries are stored with, the same as the scenario's scheduled appends read them with.</param>
     /// <returns>The initialized kernel <see cref="KernelEventSequences::EventSequence"/> grain.</returns>
     internal static async Task<KernelEventSequences::EventSequence> Create(
         Storage.IStorage storage,
@@ -83,7 +84,8 @@ internal static class InProcessEventSequence
         KernelConceptsNs::EventStoreName eventStoreName,
         KernelConceptsNs::EventStoreNamespaceName namespaceName,
         InProcessCompliance compliance,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        System.Text.Json.JsonSerializerOptions? json = null)
     {
         var typeFormats = new TypeFormats();
         var expandoObjectConverter = new ExpandoObjectConverter(typeFormats);
@@ -138,7 +140,8 @@ internal static class InProcessEventSequence
                 NullLogger<KernelEventSequences::Concurrency.ConcurrencyValidator>.Instance,
                 new KernelCore::Cratis.Chronicle.EventTypes.EventTypeSchemaCache(storage),
                 encryptionKeyStorage: compliance.KeyStorage,
-                timeProvider: timeProvider);
+                timeProvider: timeProvider,
+                serviceProvider: ProviderWith(json));
         }
 
         var key = new KernelSequenceConcepts::EventSequenceKey(eventSequenceId, eventStoreName, namespaceName);
@@ -154,5 +157,12 @@ internal static class InProcessEventSequence
         _constraintsField.SetValue(grain, constraints);
 
         return grain;
+    }
+
+    static TestServiceProvider ProviderWith(System.Text.Json.JsonSerializerOptions? json)
+    {
+        var provider = new TestServiceProvider();
+        if (json is not null) provider.AddService(json);
+        return provider;
     }
 }

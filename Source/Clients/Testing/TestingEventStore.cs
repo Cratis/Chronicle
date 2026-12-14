@@ -224,6 +224,9 @@ internal sealed class TestingEventStore : IDisposable
                 id => root.ResolveSequence(new KernelConceptsNs::EventSequences.EventSequenceKey(id, new(root.Name.Value), new(root.Namespace.Value)))),
             this);
 
+    Task DeliverScheduledAppendsDue() =>
+        ResolveScheduledAppends(JsonSerializer.Serialize(new { EventStore = Name.Value, Namespace = Namespace.Value })).Wake();
+
     void DeliverScheduledAppends()
     {
         foreach (var scheduled in _scheduledAppends.Values)
@@ -249,8 +252,9 @@ internal sealed class TestingEventStore : IDisposable
         return _grains.GetOrAdd(
             new EventSequenceId(parsed.EventSequenceId.Value),
             static (id, root) => new Lazy<KernelSequences::IEventSequence>(() =>
-                SerializedEventSequence.Create(InProcessEventSequence.Create(root.Storage, new(id.Value), new(root.Name.Value), new(root.Namespace.Value), root.Compliance, root.Time)
-                    .GetAwaiter().GetResult())),
+                SerializedEventSequence.Create(
+                    InProcessEventSequence.Create(root.Storage, new(id.Value), new(root.Name.Value), new(root.Namespace.Value), root.Compliance, root.Time, root._json).GetAwaiter().GetResult(),
+                    root.DeliverScheduledAppendsDue)),
             this).Value;
     }
 
