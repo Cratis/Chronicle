@@ -99,6 +99,9 @@ public partial class EventSequence(
     /// <inheritdoc/>
     public bool SupportsIdempotentAppends => IdempotentAppendSupport.IsSupported(connection);
 
+    /// <inheritdoc/>
+    public bool SupportsScheduledAppends => ScheduledAppendSupport.IsSupported(connection);
+
     ConcurrencyOptions ConcurrencyOptions => concurrencyScopeStrategies.Options ?? new();
 
     /// <inheritdoc/>
@@ -737,6 +740,112 @@ public partial class EventSequence(
             EventTypes = [preparedEvent.EventType],
             Observers = GetObservers()
         };
+    }
+
+    /// <inheritdoc/>
+    public async Task<ScheduleAppendResult> ScheduleAppend(
+        string key,
+        DateTimeOffset due,
+        EventSourceId eventSourceId,
+        object @event,
+        EventStreamType? eventStreamType = default,
+        EventStreamId? eventStreamId = default,
+        EventSourceType? eventSourceType = default,
+        CorrelationId? correlationId = default,
+        IEnumerable<string>? tags = default,
+        DateTimeOffset? occurred = default,
+        Subject? subject = default)
+    {
+        RequireAppendAllowed(nameof(ScheduleAppend));
+        ScheduledAppendSupport.Require(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        var preparedEvent = await Prepare(@event);
+        var resolvedEventSourceType = ResolveEventSourceType(eventSourceType);
+        var resolvedEventStreamType = ResolveEventStreamType(eventStreamType);
+        var resolvedEventStreamId = ResolveEventStreamId(eventStreamId);
+        correlationId ??= correlationIdAccessor.Current;
+        subject ??= preparedEvent.Subject;
+        var causation = causationManager.GetCurrentChain();
+        var identity = identityProvider.GetCurrent();
+        var allTags = preparedEvent.Tags.Concat(tags ?? []).Distinct().ToList();
+        var namedTags = ResolveTags(eventSourceId, preparedEvent.EventType, @event, []);
+
+        var response = await ScheduledAppendSupport.Wrap(async () => await _servicesAccessor.Services.Sequences.ScheduleAppend(new()
+        {
+            EventStore = eventStoreName,
+            Namespace = @namespace,
+            EventSequenceId = eventSequenceId,
+            Key = key,
+            Due = due,
+            EventSourceType = resolvedEventSourceType,
+            EventSourceId = eventSourceId,
+            EventStreamType = resolvedEventStreamType,
+            EventStreamId = resolvedEventStreamId,
+            EventType = preparedEvent.EventType.ToSequencesContract(),
+            Content = preparedEvent.Content,
+            NamedTags = namedTags.Select(tag => tag.ToSequencesContract()).ToArray(),
+            CorrelationId = correlationId,
+            Tags = allTags,
+            Occurred = ToWireOccurred(occurred),
+            Subject = subject?.Value,
+            Causation = causation.ToSequencesContract(),
+            CausedBy = identity.ToSequencesContract()
+        }).EnsureSuccess());
+
+        return response.ToClient();
+    }
+
+    /// <inheritdoc/>
+    public async Task<CancelScheduledAppendResult> CancelScheduledAppend(string key)
+    {
+        RequireAppendAllowed(nameof(CancelScheduledAppend));
+        ScheduledAppendSupport.Require(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        var response = await ScheduledAppendSupport.Wrap(async () => await _servicesAccessor.Services.Sequences.CancelScheduledAppend(new()
+        {
+            EventStore = eventStoreName,
+            Namespace = @namespace,
+            EventSequenceId = eventSequenceId,
+            Key = key
+        }).EnsureSuccess());
+
+        return response.ToClient();
+    }
+
+    /// <inheritdoc/>
+    public async Task<ScheduledAppend?> GetScheduledAppend(string key)
+    {
+        ScheduledAppendSupport.Require(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        var response = await ScheduledAppendSupport.Wrap(async () => await _servicesAccessor.Services.Sequences.GetScheduledAppend(new()
+        {
+            EventStore = eventStoreName,
+            Namespace = @namespace,
+            EventSequenceId = eventSequenceId,
+            Key = key
+        }).EnsureSuccess());
+
+        return response?.ToClient();
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<ScheduledAppend>> GetScheduledAppends(
+        EventSourceId? eventSourceId = default,
+        ScheduledAppendState? state = default,
+        int? limit = default)
+    {
+        ScheduledAppendSupport.Require(connection);
+        var response = await ScheduledAppendSupport.Wrap(async () => await _servicesAccessor.Services.Sequences.GetScheduledAppends(new()
+        {
+            EventStore = eventStoreName,
+            Namespace = @namespace,
+            EventSequenceId = eventSequenceId,
+            EventSourceId = eventSourceId?.Value,
+            State = state is { } value ? (Contracts.ScheduledAppends.ScheduledAppendStateFilter)((int)value + 1) : Contracts.ScheduledAppends.ScheduledAppendStateFilter.Any,
+            Limit = limit
+        }).EnsureSuccess());
+
+        return response.Select(_ => _.ToClient()).ToArray();
     }
 
     /// <inheritdoc/>

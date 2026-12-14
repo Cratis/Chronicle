@@ -59,6 +59,18 @@ internal sealed class SequenceReplies(IEventSequences inner, DropReplyIntercepto
     }
 
     /// <inheritdoc/>
+    public Task<CommandResult<ScheduleAppendResponse>> ScheduleAppend(ScheduleAppendRequest request, CallContext callContext = default) => inner.ScheduleAppend(request, callContext);
+
+    /// <inheritdoc/>
+    public Task<CommandResult<CancelScheduledAppendResponse>> CancelScheduledAppend(CancelScheduledAppendRequest request, CallContext callContext = default) => inner.CancelScheduledAppend(request, callContext);
+
+    /// <inheritdoc/>
+    public Task<QueryResult<ScheduledAppendSnapshotResponse?>> GetScheduledAppend(GetScheduledAppendRequest request, CallContext callContext = default) => inner.GetScheduledAppend(request, callContext);
+
+    /// <inheritdoc/>
+    public Task<QueryResult<IEnumerable<ScheduledAppendSnapshotResponse>>> GetScheduledAppends(GetScheduledAppendsRequest request, CallContext callContext = default) => inner.GetScheduledAppends(request, callContext);
+
+    /// <inheritdoc/>
     public Task<CommandResult<AppendResponse>> Compensate(CompensateRequest request, CallContext callContext = default) => inner.Compensate(request, callContext);
 
     /// <inheritdoc/>

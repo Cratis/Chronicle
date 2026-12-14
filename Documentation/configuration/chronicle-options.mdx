@@ -480,6 +480,20 @@ Kernel delivery settings under `Cratis:Chronicle:Occurrences`. These settings do
 
 Lease duration is selected by the claim or renew request, not this section: zero or a negative value uses 60 seconds, and the maximum is 600 seconds. Claims return at most 1,000 occurrences and remain subject to `MaxInFlight`. Kernel time controls expiry and backoff. See [occurrence delivery and receipts](../concepts/effect-receipts.md#record-and-deliver-an-occurrence) for ordering, quarantine and recovery.
 
+### ScheduledAppends
+
+Kernel settings for [scheduled appends](../events/scheduled-appends.mdx) under `Cratis:Chronicle:ScheduledAppends`.
+
+| Property | Type | Default | Behavior |
+|---|---|---|---|
+| `MaxAttempts` | `int` | `10` | Refused deliveries after which a schedule is marked failed |
+| `BackoffDelay` | `int` | `1` | Delay in seconds before the first retry of a refused delivery |
+| `ExponentialBackoffDelayFactor` | `float` | `2` | Factor the retry delay grows by after each refusal |
+| `MaximumBackoffDelay` | `int` | `600` | Longest retry delay in seconds |
+| `LeaseSeconds` | `int` | `60` | Seconds a delivery may take before another activation may claim the schedule again |
+| `BatchSize` | `int` | `100` | Schedules delivered in one pass |
+| `RetentionDays` | `int` | `30` | Days delivered, cancelled and failed schedules are kept before they are purged |
+
 ### Imports
 
 Kernel settings for [bulk event imports](../events/importing.mdx) under `Cratis:Chronicle:Imports`.

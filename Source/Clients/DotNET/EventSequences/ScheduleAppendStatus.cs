@@ -1,0 +1,30 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+namespace Cratis.Chronicle.EventSequences;
+
+/// <summary>
+/// The outcome of scheduling an append.
+/// </summary>
+public enum ScheduleAppendStatus
+{
+    /// <summary>
+    /// The append was scheduled, as a new schedule or as a new revision that replaced a pending one.
+    /// </summary>
+    Scheduled = 0,
+
+    /// <summary>
+    /// The same append is already pending for the key; nothing changed.
+    /// </summary>
+    AlreadyScheduled = 1,
+
+    /// <summary>
+    /// The key is being delivered right now and cannot be replaced; try again once it has been delivered.
+    /// </summary>
+    Delivering = 2,
+
+    /// <summary>
+    /// The event cannot be scheduled. See <see cref="ScheduleAppendResult.Errors"/>.
+    /// </summary>
+    Rejected = 3
+}

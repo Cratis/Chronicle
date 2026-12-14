@@ -1,0 +1,63 @@
+---
+title: Schedule an event to be appended later in Chronicle
+description: ScheduleAppend makes Chronicle append an event at a due time, durably, replaceable and cancellable by key. Use it for facts that are known when you schedule them, such as the end of a trial.
+---
+`ScheduleAppend` tells Chronicle to append an event when it is due. Chronicle stores the intent durably and appends the event itself, so you write no timer, poller or cron job, and nothing is lost when your application restarts or runs on several instances.
+
+Use it for a fact that is known when you schedule it and does not depend on the state of the world when it comes due: a trial that ends, a grace period that lapses, a contract that expires. When the outcome has to be decided at the due time, schedule a [trigger](../occurrences/triggers-and-handlers.mdx) and let a handler run a command that checks the rules first.
+
+## Nothing is in the event sequence until it is due
+
+A schedule is stored intent, not a future event. The event takes no sequence number, reaches no observer, and appears in no read model until it is due. Only then does Chronicle append it, so the event sequence keeps recording only what has happened.
+
+<ChronicleClientTabs snippet="events/scheduled-appends/schedule" />
+
+The key names the intent, and it is unique in the event sequence. Choose it from the business meaning, such as `trial:vessel-1`, so that anything that needs to replace or cancel the intent can build the same key.
+
+| Scheduling a key that is … | Result |
+| --- | --- |
+| new | `Scheduled`, revision 1 |
+| pending with different content or due time | `Scheduled`, replaces it with the next revision |
+| pending with the same content and due time | `AlreadyScheduled`, nothing changes, so a retry is safe |
+| being delivered right now | `Delivering`, nothing changes; try again afterwards |
+| delivered, cancelled or failed | `Scheduled`, starts a new revision |
+
+An event the schedule refuses comes back as `Rejected` with the reasons: the event type is not registered, the content does not satisfy its schema, or the event carries personal or protected data. Chronicle holds the event unprotected until it is due, so an event type with personal data cannot be scheduled.
+
+## Cancelling
+
+<ChronicleClientTabs snippet="events/scheduled-appends/cancel" />
+
+A cancel and the delivery cannot both win; whichever Chronicle commits first decides. A schedule that is already being delivered, or was delivered, is not cancelled, and the result says which of those it is.
+
+## What Chronicle appends
+
+When the schedule is due, Chronicle appends the event with an idempotency key made of the schedule key and its revision, so the event is appended once however delivery repeats after a crash or a failover. The event is appended as the identity that scheduled it, with the causation of the request that scheduled it followed by a `ScheduledAppend` entry that names the key, the revision and the due time. Unless you set `occurred`, the event occurred when it was due.
+
+Because the event is frozen when you schedule it, it carries what was known then. If it can be superseded by later events, include enough in it for the folds that read it to ignore a stale one, for example the end it refers to.
+
+A delivery that Chronicle cannot append, for instance because a constraint refuses the event, is retried with a growing delay and then stops visibly as `Failed`, with the last error. Scheduling the same key again replaces a failed schedule, which is how you retry it.
+
+## Reading schedules
+
+<ChronicleClientTabs snippet="events/scheduled-appends/read" />
+
+A schedule is `Pending`, `Delivering`, `Delivered`, `Cancelled` or `Failed`. A delivered schedule carries the sequence number the event got. Delivered, cancelled and failed schedules are kept for 30 days and then removed.
+
+## Durability
+
+The schedules are stored with the event store's namespace in the same storage provider as the events. An Orleans reminder keeps delivery durable while anything is outstanding, so a restart, a moved activation or a lost silo resumes delivery within a minute, and a timer on the active grain delivers on time while the kernel is running. Delivery can be late by an outage or a retry delay. It is never lost and never doubled.
+
+## Older kernels
+
+`ScheduleAppend` needs a kernel that advertises scheduled appends. Against an older kernel it throws `ScheduledAppendsNotSupported`, and nothing is sent. Check `SupportsScheduledAppends` first when an older kernel might be connected.
+
+## Testing
+
+The testing support delivers due schedules itself: schedule an append in an `EventScenario`, advance the scenario clock past the due time, and read the event. A cancelled or replaced schedule is never delivered.
+
+<ChronicleClientTabs snippet="events/scheduled-appends/testing" />
+
+## Configuration
+
+The kernel settings are under `Cratis:Chronicle:ScheduledAppends`; see [Chronicle options](../configuration/chronicle-options.mdx#scheduledappends).

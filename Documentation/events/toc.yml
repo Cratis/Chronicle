@@ -14,6 +14,8 @@
   href: filtering/toc.yml
 - name: Appending many
   href: appending-many.mdx
+- name: Scheduled appends
+  href: scheduled-appends.mdx
 - name: Importing
   href: importing.mdx
 - name: Transactions
