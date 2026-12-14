@@ -28,6 +28,7 @@ public partial class UnitOfWork : IUnitOfWork
     internal static readonly IActivitySource<UnitOfWork> DefaultActivitySource =
         new ActivitySource<UnitOfWork>(new ActivitySource(ClientActivity.SourceName));
 
+    readonly List<ScheduledEvent> _schedules = [];
     readonly IActivitySource<UnitOfWork> _activitySource;
     readonly Lazy<IEventStore> _eventStore;
     readonly UnitOfWorkLifecyclePolicy _lifecyclePolicy;
@@ -210,6 +211,22 @@ public partial class UnitOfWork : IUnitOfWork
         DateTimeOffset? occurred = default,
         Subject? subject = default) =>
         AddEventWithNamedTagsCore(eventSequenceId, eventSourceId, @event, namedTags, causation, eventStreamType, eventStreamId, eventSourceType, concurrencyScope, tags, occurred, subject, ConcurrencyScopeOrigin.Explicit);
+
+    /// <inheritdoc/>
+    public void AddScheduledEvents(EventSequenceId eventSequenceId, IEnumerable<ScheduledEvent> schedules)
+    {
+        lock (_decisionLock)
+        {
+            ThrowIfUnitOfWorkIsCompleted();
+            EnsureEventSequenceCanBeUsed(eventSequenceId);
+            BindToEventSequence(eventSequenceId);
+            foreach (var schedule in schedules)
+            {
+                _schedules.RemoveAll(_ => _.Key == schedule.Key);
+                _schedules.Add(schedule);
+            }
+        }
+    }
 
     /// <inheritdoc/>
     public void AddEvents(

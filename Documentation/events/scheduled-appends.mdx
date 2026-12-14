@@ -41,6 +41,8 @@ Everything the append refuses refuses the schedules too, and everything a schedu
 | a key is being delivered right now | nothing is appended or scheduled, with `SchedulesDelivering`; retry the append |
 | everything is accepted | the events are appended and each schedule is `Scheduled` or `AlreadyScheduled`, in the order you gave them |
 
+A unit of work does the same for the events it commits: `AddScheduledEvents` enrolls events to append when they are due, and `Commit` sends them with the unit's events in one `AppendManyWithSchedules`, so enrolled events and schedules exist together or not at all. Enrolling the same key twice keeps the last. A unit of work that also carries an effect receipt or protected reads cannot commit schedules, and one with schedules but no events is refused with `UnitOfWorkSchedulesNotSupported`: those commit in a different transaction or have nothing to commit the schedule with.
+
 A key can appear once in an append. An append with schedules cannot be combined with an idempotency key, an effect receipt or a namespace binding: those commit in a different transaction, so the call is refused with `SchedulesNotSupported` instead of committing the parts separately. An append that carries schedules needs at least one event; schedule on its own with `ScheduleAppend`.
 
 ## Cancelling
