@@ -221,7 +221,7 @@ public sealed class EventStoreNamespaceStorage(
             return existing;
         }
 
-        var created = new EventSequenceStorage(eventStore, @namespace, eventSequenceId, Identities, _effectReceipts);
+        var created = new EventSequenceStorage(eventStore, @namespace, eventSequenceId, Identities, _effectReceipts, _scheduledAppends);
         return _eventSequences.GetOrAdd(eventSequenceId, created);
     }
 }
