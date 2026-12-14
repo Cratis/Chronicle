@@ -20,6 +20,8 @@ internal sealed class EventSequences(
     global::Cratis.Arc.Queries.IQueryContextManager queryContextManager,
     global::Cratis.Chronicle.Sequences.ILargeReadWarnings largeReadWarnings,
     global::Orleans.IGrainFactory grainFactory,
+    global::Microsoft.Extensions.Options.IOptions<global::Cratis.Chronicle.Configuration.ChronicleOptions> optionsOfChronicleOptions,
+    global::System.TimeProvider timeProvider,
     global::Cratis.Chronicle.Namespaces.INamespaceCasing namespaceCasing,
     global::Microsoft.Extensions.Logging.ILogger<global::Cratis.Chronicle.Services.Sequences.EventSequences> logger) : global::Cratis.Chronicle.Contracts.Sequences.IEventSequences
 {
@@ -473,7 +475,7 @@ internal sealed class EventSequences(
                 {
                     request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
                 }
-                var result = await global::Cratis.Chronicle.Sequences.SequenceHistogramBucket.SequenceHistogram(storage, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Resolution, request.EventSourceId, request.EventSourceType, request.EventStreamType, request.CorrelationId, request.EventTypeIds, request.Tags, request.OccurredFrom, request.OccurredTo);
+                var result = await global::Cratis.Chronicle.Sequences.SequenceHistogramBucket.SequenceHistogram(storage, optionsOfChronicleOptions, timeProvider, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Resolution, request.EventSourceId, request.EventSourceType, request.EventStreamType, request.CorrelationId, request.EventTypeIds, request.Tags, request.OccurredFrom, request.OccurredTo);
                 return result.Select(ToSequenceHistogramBucketResponse).ToList();
             },
             exception => logger.QueryFailed(exception, "EventSequences", "SequenceHistogram"));
@@ -489,7 +491,7 @@ internal sealed class EventSequences(
                 {
                     request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
                 }
-                var result = await global::Cratis.Chronicle.Sequences.SequenceHistogramBucket.SequenceHistogramWithNamedTags(storage, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.NamedTags?.Select(x => x.ToApi()), request.Resolution, request.EventSourceId, request.EventSourceType, request.EventStreamType, request.CorrelationId, request.EventTypeIds, request.Tags, request.OccurredFrom, request.OccurredTo);
+                var result = await global::Cratis.Chronicle.Sequences.SequenceHistogramBucket.SequenceHistogramWithNamedTags(storage, optionsOfChronicleOptions, timeProvider, (global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.NamedTags?.Select(x => x.ToApi()), request.Resolution, request.EventSourceId, request.EventSourceType, request.EventStreamType, request.CorrelationId, request.EventTypeIds, request.Tags, request.OccurredFrom, request.OccurredTo);
                 return result.Select(ToSequenceHistogramBucketResponse).ToList();
             },
             exception => logger.QueryFailed(exception, "EventSequences", "SequenceHistogramWithNamedTags"));

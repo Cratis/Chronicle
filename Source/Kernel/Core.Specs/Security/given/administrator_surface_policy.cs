@@ -136,6 +136,7 @@ public static class administrator_surface_policy
         ["Sequences.EventMetadata"] = "read-only event diagnostics",
         ["Sequences.StreamScopeCompletion"] = "read-only stream state",
         ["Sequences.SequenceHistogramBucket"] = "read-only event diagnostics",
+        ["Sequences.SequenceHistogramWindow"] = "read-only event diagnostics",
         ["Sequences.EventSequencePage"] = "read-only bounded event browsing",
         ["Sequences.EventSourceEvents"] = "read-only event browsing",
         ["Sequences.EventSequenceNames"] = "read-only sequence discovery",

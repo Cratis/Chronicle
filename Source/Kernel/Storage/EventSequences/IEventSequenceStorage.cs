@@ -473,8 +473,14 @@ public interface IEventSequenceStorage
     /// </summary>
     /// <param name="resolution">The <see cref="HistogramResolution"/> defining the bucket size.</param>
     /// <param name="criteria">The <see cref="EventSequenceQueryCriteria"/> narrowing the events counted.</param>
+    /// <param name="maximumDuration">Optional execution limit for providers that enforce a deadline in storage.</param>
+    /// <param name="cancellationToken">Cancels the aggregation.</param>
     /// <returns>Buckets that contain at least one event, ordered by time ascending.</returns>
-    Task<IEnumerable<HistogramBucket>> GetHistogram(HistogramResolution resolution, EventSequenceQueryCriteria criteria);
+    Task<IEnumerable<HistogramBucket>> GetHistogram(
+        HistogramResolution resolution,
+        EventSequenceQueryCriteria criteria,
+        TimeSpan? maximumDuration = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Replace the generational content for an event at a specific sequence number.

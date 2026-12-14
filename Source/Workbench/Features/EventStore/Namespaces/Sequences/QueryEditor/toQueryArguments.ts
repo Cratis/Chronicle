@@ -1,8 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-import { QueryEventsParameters } from 'Features/Sequences';
-import { SequenceHistogramParameters } from 'Features/Sequences';
+import type { HistogramForQueryEditorParameters, QueryEventsParameters } from 'Features/Sequences';
 import { SequenceQueryState } from './SequenceQueryState';
 
 const narrowing = (state: SequenceQueryState) => ({
@@ -11,7 +10,9 @@ const narrowing = (state: SequenceQueryState) => ({
     eventStreamType: state.eventStreamType.trim() || undefined,
     correlationId: state.correlationId.trim() || undefined,
     eventTypeIds: state.eventTypes.length > 0 ? state.eventTypes.join(',') : undefined,
-    tags: state.tags.length > 0 ? state.tags.join(',') : undefined
+    tags: state.tags.length > 0 ? state.tags.join(',') : undefined,
+    occurredFrom: state.occurredFrom !== undefined ? new Date(state.occurredFrom) : undefined,
+    occurredTo: state.occurredTo !== undefined ? new Date(state.occurredTo) : undefined
 });
 
 /**
@@ -28,16 +29,13 @@ export const toQueryArguments = (state: SequenceQueryState, eventStore: string):
     eventStore,
     namespace: state.namespace,
     eventSequenceId: state.eventSequenceId,
-    ...narrowing(state),
-    occurredFrom: state.occurredFrom !== undefined ? new Date(state.occurredFrom) : undefined,
-    occurredTo: state.occurredTo !== undefined ? new Date(state.occurredTo) : undefined
+    ...narrowing(state)
 });
 
 /**
  * Project a query's state onto the arguments its histogram takes.
  *
- * The occurred bounds are deliberately left off: the histogram is what the user picks the range
- * *with*, so narrowing it by the current range would collapse it to the selection on every change.
+ * Both histogram requests use the selected occurrence range. Clearing the selection removes those bounds.
  * @param state The query state.
  * @param eventStore The event store the query runs against.
  * @param resolution The time bucket size.
@@ -47,7 +45,7 @@ export const toHistogramArguments = (
     state: SequenceQueryState,
     eventStore: string,
     resolution: string
-): SequenceHistogramParameters => ({
+): HistogramForQueryEditorParameters => ({
     eventStore,
     namespace: state.namespace,
     eventSequenceId: state.eventSequenceId,

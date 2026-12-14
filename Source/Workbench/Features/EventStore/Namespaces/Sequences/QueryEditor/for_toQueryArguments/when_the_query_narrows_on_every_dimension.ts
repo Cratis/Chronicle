@@ -25,16 +25,13 @@ describe('when the query narrows on every dimension', () => {
     it('should send the upper bound as a date', () => args.occurredTo!.getTime().should.equal(to));
 });
 
-/**
- * The histogram is what the user picks a time range with, so narrowing it by the range already
- * picked would collapse it to the selection and make the rest of the span unreachable.
- */
 describe('when building the histogram arguments for that same query', () => {
     const args = toHistogramArguments(state, 'the-store', 'day');
 
     it('should carry the requested resolution', () => args.resolution!.should.equal('day'));
     it('should apply the event source narrowing', () => args.eventSourceId!.should.equal('the-source'));
     it('should apply the event type narrowing', () => args.eventTypeIds!.should.equal('Registered,Archived'));
-    it('should not apply the selected time range', () => (args.occurredFrom === undefined).should.be.true);
-    it('should not apply the selected upper bound either', () => (args.occurredTo === undefined).should.be.true);
+    it('should apply the selected time range', () => {
+        [args.occurredFrom?.getTime(), args.occurredTo?.getTime()].should.deep.equal([from, to]);
+    });
 });

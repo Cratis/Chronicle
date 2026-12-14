@@ -4,9 +4,11 @@
 using Cratis.Arc.Queries.ModelBound;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Grpc;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Sequences;
 
@@ -28,6 +30,8 @@ public record SequenceHistogramBucket(DateTimeOffset From, DateTimeOffset To, lo
     /// Gets the number of events per time bucket, for driving a time range picker over an event sequence.
     /// </summary>
     /// <param name="storage">The <see cref="IStorage"/> to read from.</param>
+    /// <param name="options">The kernel configuration.</param>
+    /// <param name="timeProvider">The clock to use when applying the histogram budget.</param>
     /// <param name="eventStore">Event store to get for.</param>
     /// <param name="namespace">Namespace to get for.</param>
     /// <param name="eventSequenceId">Event sequence to get for.</param>
@@ -47,6 +51,8 @@ public record SequenceHistogramBucket(DateTimeOffset From, DateTimeOffset To, lo
     /// </remarks>
     public static async Task<IEnumerable<SequenceHistogramBucket>> SequenceHistogram(
         IStorage storage,
+        IOptions<ChronicleOptions> options,
+        TimeProvider timeProvider,
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
         EventSequenceId eventSequenceId,
@@ -70,13 +76,16 @@ public record SequenceHistogramBucket(DateTimeOffset From, DateTimeOffset To, lo
             occurredFrom,
             occurredTo));
 
-        return await EventSequenceQuerying.Histogram(storage, eventStore, @namespace, eventSequenceId, ParseResolution(resolution), criteria);
+        var histogram = await EventSequenceQuerying.Histogram(storage, eventStore, @namespace, eventSequenceId, ParseResolution(resolution), criteria, options.Value.Histograms, timeProvider);
+        return histogram.Buckets;
     }
 
     /// <summary>
     /// Gets histogram buckets narrowed by required structured named tag criteria.
     /// </summary>
     /// <param name="storage">The event storage.</param>
+    /// <param name="options">The kernel configuration.</param>
+    /// <param name="timeProvider">The clock to use when applying the histogram budget.</param>
     /// <param name="eventStore">The event store.</param>
     /// <param name="namespace">The namespace.</param>
     /// <param name="eventSequenceId">The event sequence.</param>
@@ -91,8 +100,10 @@ public record SequenceHistogramBucket(DateTimeOffset From, DateTimeOffset To, lo
     /// <param name="occurredFrom">Optional inclusive occurred bound.</param>
     /// <param name="occurredTo">Optional exclusive occurred bound.</param>
     /// <returns>The buckets containing matching events.</returns>
-    public static Task<IEnumerable<SequenceHistogramBucket>> SequenceHistogramWithNamedTags(
+    public static async Task<IEnumerable<SequenceHistogramBucket>> SequenceHistogramWithNamedTags(
         IStorage storage,
+        IOptions<ChronicleOptions> options,
+        TimeProvider timeProvider,
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
         EventSequenceId eventSequenceId,
@@ -119,7 +130,8 @@ public record SequenceHistogramBucket(DateTimeOffset From, DateTimeOffset To, lo
                 occurredTo),
             namedTags);
 
-        return EventSequenceQuerying.Histogram(storage, eventStore, @namespace, eventSequenceId, ParseResolution(resolution), criteria);
+        var histogram = await EventSequenceQuerying.Histogram(storage, eventStore, @namespace, eventSequenceId, ParseResolution(resolution), criteria, options.Value.Histograms, timeProvider);
+        return histogram.Buckets;
     }
 
     /// <summary>

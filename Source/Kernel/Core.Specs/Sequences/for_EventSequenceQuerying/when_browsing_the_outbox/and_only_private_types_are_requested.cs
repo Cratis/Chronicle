@@ -16,7 +16,7 @@ public class and_only_private_types_are_requested : given.an_outbox_with_a_mixed
     {
         var criteria = EventSequenceQueryCriteria.Empty with { EventTypes = [new Concepts.Events.EventType("private", EventTypeGeneration.First)] };
         (_events, _count) = await EventSequenceQuerying.QueryPage(_storage, _compliance, "store", "default", "outbox", criteria, 0, 10, EventSequenceQuerySort.Default);
-        _buckets = await EventSequenceQuerying.Histogram(_storage, "store", "default", "outbox", HistogramResolution.Day, criteria);
+        _buckets = (await EventSequenceQuerying.Histogram(_storage, "store", "default", "outbox", HistogramResolution.Day, criteria, new(), TimeProvider.System)).Buckets;
     }
 
     [Fact] void should_return_no_events() => _events.ShouldBeEmpty();
@@ -24,5 +24,5 @@ public class and_only_private_types_are_requested : given.an_outbox_with_a_mixed
     [Fact] void should_return_no_buckets() => _buckets.ShouldBeEmpty();
     [Fact] void should_not_count_in_storage() => _sequence.DidNotReceiveWithAnyArgs().GetCountMatching(default!);
     [Fact] void should_not_page_in_storage() => _sequence.DidNotReceiveWithAnyArgs().GetPage(default!, default, default, default, default);
-    [Fact] void should_not_read_the_histogram_in_storage() => _sequence.DidNotReceiveWithAnyArgs().GetHistogram(default, default!);
+    [Fact] void should_not_read_the_histogram_in_storage() => _sequence.DidNotReceiveWithAnyArgs().GetHistogram(default, default!, default, default);
 }

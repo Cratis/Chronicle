@@ -216,52 +216,33 @@ public partial class EventSequenceStorage(
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<HistogramBucket>> GetHistogram(HistogramResolution resolution, EventSequenceQueryCriteria criteria)
+    public async Task<IEnumerable<HistogramBucket>> GetHistogram(
+        HistogramResolution resolution,
+        EventSequenceQueryCriteria criteria,
+        TimeSpan? maximumDuration = null,
+        CancellationToken cancellationToken = default)
     {
         var collection = _collection;
-        var unit = resolution switch
-        {
-            HistogramResolution.Minute => "minute",
-            HistogramResolution.Hour => "hour",
-            HistogramResolution.Day => "day",
-            HistogramResolution.Week => "week",
-            HistogramResolution.Month => "month",
-            _ => "hour"
-        };
-
-        // Element names are camel-cased by the convention pack, so the field is resolved through the
-        // class map rather than spelled out - a name that does not match is not an error here, it
-        // silently buckets every event under null.
-        var occurredElementName = BsonClassMap.LookupClassMap(typeof(Event))
-            .GetMemberMap(nameof(Event.Occurred))
-            .ElementName;
-
-        var group = new BsonDocument
-        {
-            {
-                "_id", new BsonDocument("$dateTrunc", new BsonDocument
-                {
-                    { "date", $"${occurredElementName}" },
-                    { "unit", unit },
-                    { "startOfWeek", "monday" }
-                })
-            },
-            { "count", new BsonDocument("$sum", 1) }
-        };
-
         var pipeline = PipelineDefinition<Event, BsonDocument>.Create(
             new BsonDocument("$match", CreateFilterFor(criteria).Render(new(collection.DocumentSerializer, collection.Settings.SerializerRegistry))),
-            new BsonDocument("$group", group),
+            new BsonDocument("$group", CreateHistogramGroup(resolution)),
             new BsonDocument("$sort", new BsonDocument("_id", 1)));
 
-        var results = await collection.AggregateAsync(pipeline).ConfigureAwait(false);
-        var buckets = await results.ToListAsync().ConfigureAwait(false);
+        try
+        {
+            using var results = await collection.AggregateAsync(pipeline, new AggregateOptions { MaxTime = maximumDuration }, cancellationToken).ConfigureAwait(false);
+            var buckets = await results.ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return buckets
-            .Select(_ => new HistogramBucket(
-                new DateTimeOffset(DateTime.SpecifyKind(_["_id"].ToUniversalTime(), DateTimeKind.Utc)),
-                _["count"].ToInt64()))
-            .ToArray();
+            return buckets
+                .Select(_ => new HistogramBucket(
+                    new DateTimeOffset(DateTime.SpecifyKind(_["_id"].ToUniversalTime(), DateTimeKind.Utc)),
+                    _["count"].ToInt64()))
+                .ToArray();
+        }
+        catch (MongoExecutionTimeoutException exception) when (maximumDuration is not null)
+        {
+            throw new TimeoutException("Histogram aggregation exceeded the storage execution time limit.", exception);
+        }
     }
 
     /// <inheritdoc/>
@@ -1076,6 +1057,37 @@ public partial class EventSequenceStorage(
     {
         var sequenceNumber = Convert.ToUInt64(value.ToDecimal());
         return new EventSequenceNumber(sequenceNumber);
+    }
+
+    static BsonDocument CreateHistogramGroup(HistogramResolution resolution)
+    {
+        var unit = resolution switch
+        {
+            HistogramResolution.Minute => "minute",
+            HistogramResolution.Hour => "hour",
+            HistogramResolution.Day => "day",
+            HistogramResolution.Week => "week",
+            HistogramResolution.Month => "month",
+            _ => "hour"
+        };
+
+        // Resolve the convention-mapped field name; a wrong name silently buckets every event under null.
+        var occurredElementName = BsonClassMap.LookupClassMap(typeof(Event))
+            .GetMemberMap(nameof(Event.Occurred))
+            .ElementName;
+
+        return new BsonDocument
+        {
+            {
+                "_id", new BsonDocument("$dateTrunc", new BsonDocument
+                {
+                    { "date", $"${occurredElementName}" },
+                    { "unit", unit },
+                    { "startOfWeek", "monday" }
+                })
+            },
+            { "count", new BsonDocument("$sum", 1) }
+        };
     }
 
     /// <summary>

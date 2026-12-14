@@ -506,6 +506,20 @@ Kernel settings for [bulk event imports](../events/importing.mdx) under `Cratis:
 | `MaxChunkEvents` | `int` | `1000` | The most events one staged chunk may carry |
 | `MaxChunkBytes` | `int` | `4194304` | The most bytes of event content one staged chunk may carry |
 
+### Histograms
+
+Kernel settings for event sequence histograms under `Cratis:Chronicle:Histograms`.
+
+| Property | Type | Default | Behavior |
+|---|---|---|---|
+| `MaximumBuckets` | `int` | `2000` | Maximum number of UTC buckets covered by a histogram, including partial buckets. Must be positive. |
+| `TimeoutSeconds` | `int` | `10` | Maximum aggregation time in seconds. The query fails if the budget expires. Must be between 1 and 2,147,483. |
+
+The upper occurrence bound is exclusive and defaults to the current UTC time. The Kernel moves an omitted or overly
+old lower bound forward to include only the newest buckets allowed at the requested resolution. Month buckets follow
+UTC calendar months. The Workbench shows the effective histogram window when it differs from the selected range;
+this does not change the range used to fetch events in the results table.
+
 ### Authentication
 
 OAuth/OIDC authority configuration for the client-credentials token. The .NET client requests its token from, in order of precedence: `TokenEndpoint`, the token endpoint discovered from `Authority` (`{Authority}/.well-known/openid-configuration`), or the Chronicle server's own `/connect/token`.

@@ -31,7 +31,7 @@ public class an_outbox_with_a_mixed_catalog : Specification
         cursor.MoveNext().Returns(false);
         _sequence.GetCountMatching(Arg.Any<EventSequenceQueryCriteria>()).Returns((EventCount)5UL);
         _sequence.GetPage(Arg.Any<EventSequenceQueryCriteria>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<EventSequenceQuerySort>(), Arg.Any<CancellationToken>()).Returns(cursor);
-        _sequence.GetHistogram(Arg.Any<HistogramResolution>(), Arg.Any<EventSequenceQueryCriteria>()).Returns([new HistogramBucket(DateTimeOffset.UnixEpoch, 5)]);
+        _sequence.GetHistogram(Arg.Any<HistogramResolution>(), Arg.Any<EventSequenceQueryCriteria>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>()).Returns([new HistogramBucket(DateTimeOffset.UnixEpoch, 5)]);
         _compliance = Substitute.For<IEventCompliance>();
     }
 

@@ -515,6 +515,7 @@ public static class SurfaceInventory
         ["Arc:Sequences.ReopenStreamScope.Handle"] = new(StoreManage),
         ["Arc:Sequences.Revise.Handle"] = new(StoreManage),
         ["Arc:Sequences.SequenceHistogramBucket.SequenceHistogram"] = new(StoreRead),
+        ["Arc:Sequences.SequenceHistogramWindow.HistogramForQueryEditor"] = new(StoreRead),
         ["Arc:Sequences.SequenceHistogramBucket.SequenceHistogramWithNamedTags"] = new(StoreRead),
         ["Arc:Sequences.SequenceHistogramBucket.ParseResolution"] = new(Unscoped),
         ["Arc:Sequences.SequenceHistogramBucket.EndOf"] = new(Unscoped),
