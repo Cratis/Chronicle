@@ -26,21 +26,6 @@ public class a_log_with_scheduled_appends(ChronicleFixture fixture) : Specificat
 
     protected async Task<int> CountEvents() => (await EventStore.EventLog.GetFromSequenceNumber(EventSequenceNumber.First, _customer)).Count;
 
-    protected async Task<int> WaitForEvents(int expected, TimeSpan timeout)
-    {
-        var deadline = DateTimeOffset.UtcNow + timeout;
-        var count = 0;
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            count = await CountEvents();
-            if (count >= expected)
-            {
-                return count;
-            }
-
-            await Task.Delay(250);
-        }
-
-        return count;
-    }
+    protected Task<int> WaitForEvents(int expected, TimeSpan timeout) =>
+        ReadinessWait.Until(CountEvents, count => count >= expected, timeout);
 }

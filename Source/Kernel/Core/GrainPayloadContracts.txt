@@ -1386,6 +1386,24 @@ orleans Cratis.Chronicle.Registrations.RegistrationStatus
   [Id(1)] Revision: long
   [Id(2)] AppliedRevision: long
   [Id(3)] Failure: string
+orleans Cratis.Chronicle.ScheduledAppends.CancelScheduledAppendResult
+  [Id(0)] Status: Cratis.Chronicle.ScheduledAppends.CancelScheduledAppendStatus
+enum Cratis.Chronicle.ScheduledAppends.CancelScheduledAppendStatus : int
+  AlreadyCancelled = 5
+  Cancelled = 0
+  Delivered = 2
+  Delivering = 3
+  Failed = 4
+  NotFound = 1
+orleans Cratis.Chronicle.ScheduledAppends.ScheduleAppendResult
+  [Id(0)] Status: Cratis.Chronicle.ScheduledAppends.ScheduleAppendStatus
+  [Id(1)] Revision: long
+  [Id(2)] Errors: System.Collections.Generic.IEnumerable<string>
+enum Cratis.Chronicle.ScheduledAppends.ScheduleAppendStatus : int
+  AlreadyScheduled = 1
+  Delivering = 2
+  Rejected = 3
+  Scheduled = 0
 custom Cratis.Chronicle.Schemas.JsonSchema
 orleans Cratis.Chronicle.Security.ConfiguredGrant
   [Id(0)] Holder: Cratis.Chronicle.Security.PrincipalKey

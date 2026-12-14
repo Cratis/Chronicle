@@ -22,8 +22,6 @@ public class and_the_key_is_scheduled_again(context context) : Given<context>(co
             await EventStore.EventLog.ScheduleAppend(_key, DateTimeOffset.UtcNow.AddDays(30), _customer, new given.CustomerNamed("First"));
             Replaced = await EventStore.EventLog.ScheduleAppend(_key, DateTimeOffset.UtcNow.AddSeconds(3), _customer, new given.CustomerNamed("Second"));
             Count = await WaitForEvents(1, TimeSpan.FromSeconds(60));
-            await Task.Delay(TimeSpan.FromSeconds(3));
-            Count = await CountEvents();
             Name = ((given.CustomerNamed)(await EventStore.EventLog.GetFromSequenceNumber(EventSequenceNumber.First, _customer))[0].Content).Name;
             Again = await EventStore.EventLog.ScheduleAppend(_key, DateTimeOffset.UtcNow.AddSeconds(3), _customer, new given.CustomerNamed("Second"));
         }

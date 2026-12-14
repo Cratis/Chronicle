@@ -886,6 +886,10 @@
             "weight": 0.000667574025692395
         },
         {
+            "prefix": "Cratis.Chronicle.ScheduledAppends.",
+            "weight": 0.001
+        },
+        {
             "prefix": "Cratis.Chronicle.Schemas.",
             "weight": 0.009102811197174569
         },
