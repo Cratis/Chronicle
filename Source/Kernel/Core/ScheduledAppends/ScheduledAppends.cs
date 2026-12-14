@@ -10,9 +10,9 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Configuration;
-using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventTypes;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.ScheduledAppends;
 using Microsoft.Extensions.Logging;
@@ -219,9 +219,9 @@ public class ScheduledAppends(
         }
 
         var protectionSchema = await schemaCache.GetProtectionSchemaFor(_eventStore, @event.EventType.Id, @event.EventType.Generation, eventSchema.Schema);
-        if (ConstraintPersonalData.PropertiesOf(protectionSchema).Count > 0)
+        if (protectionSchema.HasSchemaMetadata(SchemaMetadataCategory.Compliance) || protectionSchema.HasSchemaMetadata(SchemaMetadataCategory.Security))
         {
-            return [$"The event type '{@event.EventType}' carries personal data, which cannot be held unprotected until it is due."];
+            return [$"The event type '{@event.EventType}' carries personal or protected data, which cannot be held unprotected until it is due."];
         }
 
         return [];

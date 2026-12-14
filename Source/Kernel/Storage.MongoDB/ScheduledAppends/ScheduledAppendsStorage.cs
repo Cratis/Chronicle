@@ -163,7 +163,7 @@ public class ScheduledAppendsStorage(IMongoDatabase database) : IScheduledAppend
                 .Set("lastError", error)
                 .Set("leaseExpiry", BsonNull.Value)
                 .Set("nextAttempt", ScheduledAppendDocuments.Ticks(nextAttempt))
-                .Set("endedAt", nextAttempt is null ? now.UtcTicks : BsonNull.Value));
+                .Set("endedAt", nextAttempt is null ? (BsonValue)now.UtcTicks : BsonNull.Value));
         return refused.ModifiedCount == 1;
     }
 

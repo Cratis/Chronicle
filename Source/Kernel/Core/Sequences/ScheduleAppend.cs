@@ -40,7 +40,7 @@ namespace Cratis.Chronicle.Sequences;
 /// kernel appends the event with an idempotency key made of the key and the revision, so it is appended once however delivery repeats.
 /// </para>
 /// <para>
-/// The event is stored until it is due, so an event type with personal data is rejected: it would be held unprotected.
+/// The event is stored until it is due, so an event type with personal or protected data is rejected: it would be held unprotected.
 /// </para>
 /// </remarks>
 [StoreAccess(StoreAccess.Append)]
