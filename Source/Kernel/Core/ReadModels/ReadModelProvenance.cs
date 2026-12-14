@@ -15,6 +15,7 @@ namespace Cratis.Chronicle.ReadModels;
 internal sealed class ReadModelProvenance(IStorage storage)
 {
     readonly Dictionary<SinkProvenanceDatabaseId, Destination> _destinations = [];
+    readonly Dictionary<ISinkProvenanceStorage, Destination> _routes = new(ReferenceEqualityComparer.Instance);
     readonly List<Source> _sources = [];
 
     /// <summary>
@@ -86,6 +87,10 @@ internal sealed class ReadModelProvenance(IStorage storage)
     {
         if (SinkProvenanceExemptions.IsNonDatabase(model.Sink.Type)) return null;
         var provenance = store.GetNamespace(@namespace).Sinks.GetProvenance(model);
+
+        // A namespace can have multiple routes, and providers such as SQL can route by container.
+        if (_routes.TryGetValue(provenance, out var bound)) return bound;
+
         var state = (await provenance.ReadState()).Validate();
         if (!_destinations.TryGetValue(state.DatabaseId, out var destination))
         {
@@ -93,6 +98,7 @@ internal sealed class ReadModelProvenance(IStorage storage)
             _destinations.Add(state.DatabaseId, destination);
         }
 
+        _routes.Add(provenance, destination);
         return destination;
     }
 
