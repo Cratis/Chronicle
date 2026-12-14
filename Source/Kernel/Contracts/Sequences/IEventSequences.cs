@@ -140,6 +140,14 @@ public interface IEventSequences
     [Operation]
     Task<CommandResult<AppendResponse>> AppendWithNamedTags(AppendWithNamedTagsRequest request, CallContext callContext = default);
     /// <summary>
+    /// Executes the CancelScheduledAppend command.
+    /// </summary>
+    /// <param name = "request">The CancelScheduledAppend request.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The command result.</returns>
+    [Operation]
+    Task<CommandResult<CancelScheduledAppendResponse>> CancelScheduledAppend(CancelScheduledAppendRequest request, CallContext callContext = default);
+    /// <summary>
     /// Executes the Compensate command.
     /// </summary>
     /// <param name = "request">The Compensate request.</param>
@@ -203,6 +211,14 @@ public interface IEventSequences
     /// <returns>The command result.</returns>
     [Operation]
     Task<CommandResult> Revise(ReviseRequest request, CallContext callContext = default);
+    /// <summary>
+    /// Executes the ScheduleAppend command.
+    /// </summary>
+    /// <param name = "request">The ScheduleAppend request.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The command result.</returns>
+    [Operation]
+    Task<CommandResult<ScheduleAppendResponse>> ScheduleAppend(ScheduleAppendRequest request, CallContext callContext = default);
     /// <summary>
     /// Executes the VerifyContent command.
     /// </summary>
@@ -315,6 +331,22 @@ public interface IEventSequences
     /// <returns>The query result.</returns>
     [Operation]
     Task<QueryResult<IEnumerable<ExportedEventResponse>>> ExportEvents(ExportEventsRequest request, CallContext callContext = default);
+    /// <summary>
+    /// Executes the GetScheduledAppend query.
+    /// </summary>
+    /// <param name = "request">The query request parameters.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The query result.</returns>
+    [Operation]
+    Task<QueryResult<ScheduledAppendSnapshotResponse?>> GetScheduledAppend(GetScheduledAppendRequest request, CallContext callContext = default);
+    /// <summary>
+    /// Executes the GetScheduledAppends query.
+    /// </summary>
+    /// <param name = "request">The query request parameters.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The query result.</returns>
+    [Operation]
+    Task<QueryResult<IEnumerable<ScheduledAppendSnapshotResponse>>> GetScheduledAppends(GetScheduledAppendsRequest request, CallContext callContext = default);
     /// <summary>
     /// Executes the SequenceHistogram query.
     /// </summary>
@@ -2147,6 +2179,50 @@ public class AppendWithNamedTagsRequest
 }
 
 /// <summary>
+/// Represents the CancelScheduledAppendRequest message.
+/// </summary>
+[ProtoContract]
+public class CancelScheduledAppendRequest
+{
+    /// <summary>
+    /// Gets or sets the EventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the EventSequenceId.
+    /// </summary>
+    [ProtoMember(3)]
+    public string EventSequenceId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Key.
+    /// </summary>
+    [ProtoMember(4)]
+    public string Key { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Represents the CancelScheduledAppendResponse message.
+/// </summary>
+[ProtoContract]
+public class CancelScheduledAppendResponse
+{
+    /// <summary>
+    /// Gets or sets the Status.
+    /// </summary>
+    [ProtoMember(1)]
+    public global::Cratis.Chronicle.Contracts.ScheduledAppends.CancelScheduledAppendStatus Status { get; set; }
+}
+
+/// <summary>
 /// Represents the CompensateRequest message.
 /// </summary>
 [ProtoContract]
@@ -2622,6 +2698,152 @@ public class ReviseRequest
     /// </summary>
     [ProtoMember(8)]
     public global::Cratis.Chronicle.Contracts.Sequences.Identity? CausedBy { get; set; }
+}
+
+/// <summary>
+/// Represents the ScheduleAppendRequest message.
+/// </summary>
+[ProtoContract]
+public class ScheduleAppendRequest
+{
+    /// <summary>
+    /// Gets or sets the EventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the EventSequenceId.
+    /// </summary>
+    [ProtoMember(3)]
+    public string EventSequenceId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Key.
+    /// </summary>
+    [ProtoMember(4)]
+    public string Key { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Due.
+    /// </summary>
+    [ProtoMember(5)]
+    public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset Due { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the EventSourceId.
+    /// </summary>
+    [ProtoMember(6)]
+    public string EventSourceId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the EventSourceType.
+    /// </summary>
+    [ProtoMember(7)]
+    public string EventSourceType { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the EventStreamType.
+    /// </summary>
+    [ProtoMember(8)]
+    public string EventStreamType { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the EventStreamId.
+    /// </summary>
+    [ProtoMember(9)]
+    public string EventStreamId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the EventType.
+    /// </summary>
+    [ProtoMember(10)]
+    public global::Cratis.Chronicle.Contracts.Sequences.EventType EventType { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the Content.
+    /// </summary>
+    [ProtoMember(11)]
+    public string Content { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the NamedTags.
+    /// </summary>
+    [ProtoMember(12)]
+    public IEnumerable<global::Cratis.Chronicle.Contracts.Sequences.NamedTag>? NamedTags { get; set; }
+
+    /// <summary>
+    /// Gets or sets the CorrelationId.
+    /// </summary>
+    [ProtoMember(13)]
+    public Guid? CorrelationId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Tags.
+    /// </summary>
+    [ProtoMember(14)]
+    public IEnumerable<string>? Tags { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Occurred.
+    /// </summary>
+    [ProtoMember(15)]
+    public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset Occurred { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Subject.
+    /// </summary>
+    [ProtoMember(16)]
+    public string? Subject { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Causation.
+    /// </summary>
+    [ProtoMember(17)]
+    public IEnumerable<global::Cratis.Chronicle.Contracts.Sequences.Causation>? Causation { get; set; }
+
+    /// <summary>
+    /// Gets or sets the CausedBy.
+    /// </summary>
+    [ProtoMember(18)]
+    public global::Cratis.Chronicle.Contracts.Sequences.Identity? CausedBy { get; set; }
+
+    /// <summary>
+    /// Gets or sets the EventSource.
+    /// </summary>
+    [ProtoMember(19)]
+    public string? EventSource { get; set; }
+}
+
+/// <summary>
+/// Represents the ScheduleAppendResponse message.
+/// </summary>
+[ProtoContract]
+public class ScheduleAppendResponse
+{
+    /// <summary>
+    /// Gets or sets the Status.
+    /// </summary>
+    [ProtoMember(1)]
+    public global::Cratis.Chronicle.Contracts.ScheduledAppends.ScheduleAppendStatus Status { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Revision.
+    /// </summary>
+    [ProtoMember(2)]
+    public long Revision { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Errors.
+    /// </summary>
+    [ProtoMember(3)]
+    public IEnumerable<string> Errors { get; set; } = new List<string>();
 }
 
 /// <summary>
@@ -3695,6 +3917,165 @@ public class ExportEventsRequest
     /// </summary>
     [ProtoMember(12)]
     public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset OccurredTo { get; set; }
+}
+
+/// <summary>
+/// Represents the ScheduledAppendSnapshotResponse message.
+/// </summary>
+[ProtoContract]
+public class ScheduledAppendSnapshotResponse
+{
+    /// <summary>
+    /// Gets or sets the EventSequenceId.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventSequenceId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Key.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Key { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Revision.
+    /// </summary>
+    [ProtoMember(3)]
+    public long Revision { get; set; }
+
+    /// <summary>
+    /// Gets or sets the EventSourceId.
+    /// </summary>
+    [ProtoMember(4)]
+    public string EventSourceId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the EventType.
+    /// </summary>
+    [ProtoMember(5)]
+    public string EventType { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Due.
+    /// </summary>
+    [ProtoMember(6)]
+    public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset Due { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the State.
+    /// </summary>
+    [ProtoMember(7)]
+    public global::Cratis.Chronicle.Contracts.Storage.ScheduledAppends.ScheduledAppendState State { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ScheduledAt.
+    /// </summary>
+    [ProtoMember(8)]
+    public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset ScheduledAt { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the Attempts.
+    /// </summary>
+    [ProtoMember(9)]
+    public int Attempts { get; set; }
+
+    /// <summary>
+    /// Gets or sets the NextAttempt.
+    /// </summary>
+    [ProtoMember(10)]
+    public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset NextAttempt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the EndedAt.
+    /// </summary>
+    [ProtoMember(11)]
+    public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset EndedAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the SequenceNumber.
+    /// </summary>
+    [ProtoMember(12)]
+    public global::System.UInt64? SequenceNumber { get; set; }
+
+    /// <summary>
+    /// Gets or sets the LastError.
+    /// </summary>
+    [ProtoMember(13)]
+    public string? LastError { get; set; }
+}
+
+/// <summary>
+/// Represents the GetScheduledAppendRequest message.
+/// </summary>
+[ProtoContract]
+public class GetScheduledAppendRequest
+{
+    /// <summary>
+    /// Gets or sets the eventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the eventSequenceId.
+    /// </summary>
+    [ProtoMember(3)]
+    public string EventSequenceId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the key.
+    /// </summary>
+    [ProtoMember(4)]
+    public string Key { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Represents the GetScheduledAppendsRequest message.
+/// </summary>
+[ProtoContract]
+public class GetScheduledAppendsRequest
+{
+    /// <summary>
+    /// Gets or sets the eventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the eventSequenceId.
+    /// </summary>
+    [ProtoMember(3)]
+    public string EventSequenceId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the eventSourceId.
+    /// </summary>
+    [ProtoMember(4)]
+    public string? EventSourceId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the state.
+    /// </summary>
+    [ProtoMember(5)]
+    public global::Cratis.Chronicle.Contracts.ScheduledAppends.ScheduledAppendStateFilter State { get; set; }
+
+    /// <summary>
+    /// Gets or sets the limit.
+    /// </summary>
+    [ProtoMember(6)]
+    public int? Limit { get; set; }
 }
 
 /// <summary>

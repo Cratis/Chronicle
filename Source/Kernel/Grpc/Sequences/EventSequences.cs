@@ -129,6 +129,13 @@ internal sealed class EventSequences(
             response => ToAppendResponse(response));
 
     /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult<global::Cratis.Chronicle.Contracts.Sequences.CancelScheduledAppendResponse>> CancelScheduledAppend(global::Cratis.Chronicle.Contracts.Sequences.CancelScheduledAppendRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        CommandExecutor.Execute<global::Cratis.Chronicle.ScheduledAppends.CancelScheduledAppendResult, global::Cratis.Chronicle.Contracts.Sequences.CancelScheduledAppendResponse>(
+            commandPipeline,
+            new global::Cratis.Chronicle.Sequences.CancelScheduledAppend((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Key),
+            response => ToCancelScheduledAppendResponse(response));
+
+    /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult<global::Cratis.Chronicle.Contracts.Sequences.AppendResponse>> Compensate(global::Cratis.Chronicle.Contracts.Sequences.CompensateRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         CommandExecutor.Execute<global::Cratis.Chronicle.EventSequences.AppendResult, global::Cratis.Chronicle.Contracts.Sequences.AppendResponse>(
             commandPipeline,
@@ -180,6 +187,13 @@ internal sealed class EventSequences(
         CommandExecutor.Execute(
             commandPipeline,
             new global::Cratis.Chronicle.Sequences.Revise((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.SequenceNumber, request.EventType.ToApi(), request.Content, request.Causation?.Select(x => x.ToApi()), request.CausedBy?.ToApi()));
+
+    /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult<global::Cratis.Chronicle.Contracts.Sequences.ScheduleAppendResponse>> ScheduleAppend(global::Cratis.Chronicle.Contracts.Sequences.ScheduleAppendRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        CommandExecutor.Execute<global::Cratis.Chronicle.ScheduledAppends.ScheduleAppendResult, global::Cratis.Chronicle.Contracts.Sequences.ScheduleAppendResponse>(
+            commandPipeline,
+            new global::Cratis.Chronicle.Sequences.ScheduleAppend((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Key, request.Due, (global::Cratis.Chronicle.Concepts.Events.EventSourceId)request.EventSourceId, (global::Cratis.Chronicle.Concepts.Events.EventSourceType)request.EventSourceType, (global::Cratis.Chronicle.Concepts.Events.EventStreamType)request.EventStreamType, (global::Cratis.Chronicle.Concepts.Events.EventStreamId)request.EventStreamId, request.EventType.ToApi(), request.Content, request.NamedTags?.Select(x => x.ToApi()), request.CorrelationId, request.Tags, request.Occurred, request.Subject, request.Causation?.Select(x => x.ToApi()), request.CausedBy?.ToApi(), request.EventSource),
+            response => ToScheduleAppendResponse(response));
 
     /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult<global::Cratis.Chronicle.Contracts.Sequences.VerifyContentResponse>> VerifyContent(global::Cratis.Chronicle.Contracts.Sequences.VerifyContentRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
@@ -397,6 +411,38 @@ internal sealed class EventSequences(
             exception => logger.QueryFailed(exception, "EventSequences", "ExportEvents"));
 
     /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Sequences.ScheduledAppendSnapshotResponse?>> GetScheduledAppend(global::Cratis.Chronicle.Contracts.Sequences.GetScheduledAppendRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        QueryExecutor.Execute<global::Cratis.Chronicle.Contracts.Sequences.ScheduledAppendSnapshotResponse?>(
+            callContext,
+            new global::Cratis.Chronicle.Services.QueryRouting(request.EventStore, Namespace: request.Namespace, First: request.EventSequenceId),
+            async () =>
+            {
+                if (!string.IsNullOrEmpty(request.Namespace))
+                {
+                    request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
+                }
+                var result = await global::Cratis.Chronicle.Sequences.ScheduledAppendSnapshot.GetScheduledAppend((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Key, storage);
+                return result is null ? null : ToScheduledAppendSnapshotResponse(result);
+            },
+            exception => logger.QueryFailed(exception, "EventSequences", "GetScheduledAppend"));
+
+    /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<IEnumerable<global::Cratis.Chronicle.Contracts.Sequences.ScheduledAppendSnapshotResponse>>> GetScheduledAppends(global::Cratis.Chronicle.Contracts.Sequences.GetScheduledAppendsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        QueryExecutor.Execute<IEnumerable<global::Cratis.Chronicle.Contracts.Sequences.ScheduledAppendSnapshotResponse>>(
+            callContext,
+            new global::Cratis.Chronicle.Services.QueryRouting(request.EventStore, Namespace: request.Namespace, First: request.EventSequenceId),
+            async () =>
+            {
+                if (!string.IsNullOrEmpty(request.Namespace))
+                {
+                    request.Namespace = (await namespaceCasing.Canonicalize(request.EventStore, request.Namespace)).Value;
+                }
+                var result = await global::Cratis.Chronicle.Sequences.ScheduledAppendSnapshot.GetScheduledAppends((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, storage, request.EventSourceId, (global::Cratis.Chronicle.ScheduledAppends.ScheduledAppendStateFilter)request.State, request.Limit);
+                return result.Select(ToScheduledAppendSnapshotResponse).ToList();
+            },
+            exception => logger.QueryFailed(exception, "EventSequences", "GetScheduledAppends"));
+
+    /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Queries.QueryResult<global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset>> EndOf(global::Cratis.Chronicle.Contracts.Sequences.EndOfRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         QueryExecutor.Execute<global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset>(
             () =>
@@ -540,6 +586,12 @@ internal sealed class EventSequences(
             IdempotencyConflicts = source.IdempotencyConflicts.Select(element0 => element0.ToContract()).ToList()
         };
 
+    static global::Cratis.Chronicle.Contracts.Sequences.CancelScheduledAppendResponse ToCancelScheduledAppendResponse(global::Cratis.Chronicle.ScheduledAppends.CancelScheduledAppendResult source) =>
+        new()
+        {
+            Status = (global::Cratis.Chronicle.Contracts.ScheduledAppends.CancelScheduledAppendStatus)source.Status
+        };
+
     static global::Cratis.Chronicle.Contracts.Sequences.CompleteStreamResponse ToCompleteStreamResponse(global::Cratis.Chronicle.Sequences.CompleteStreamOutcome source) =>
         new()
         {
@@ -553,6 +605,14 @@ internal sealed class EventSequences(
         {
             IsSuccess = source.IsSuccess,
             Error = (global::Cratis.Chronicle.Contracts.Sequences.ReopenStreamScopeError)source.Error
+        };
+
+    static global::Cratis.Chronicle.Contracts.Sequences.ScheduleAppendResponse ToScheduleAppendResponse(global::Cratis.Chronicle.ScheduledAppends.ScheduleAppendResult source) =>
+        new()
+        {
+            Status = (global::Cratis.Chronicle.Contracts.ScheduledAppends.ScheduleAppendStatus)source.Status,
+            Revision = source.Revision,
+            Errors = source.Errors
         };
 
     static global::Cratis.Chronicle.Contracts.Sequences.VerifyContentResponse ToVerifyContentResponse(global::Cratis.Chronicle.Sequences.ContentVerification source) =>
@@ -646,6 +706,24 @@ internal sealed class EventSequences(
             Tags = source.Tags,
             Content = source.Content,
             NamedTags = source.NamedTags.Select(element0 => element0.ToContract()).ToList()
+        };
+
+    static global::Cratis.Chronicle.Contracts.Sequences.ScheduledAppendSnapshotResponse ToScheduledAppendSnapshotResponse(global::Cratis.Chronicle.Sequences.ScheduledAppendSnapshot source) =>
+        new()
+        {
+            EventSequenceId = source.EventSequenceId,
+            Key = source.Key,
+            Revision = source.Revision,
+            EventSourceId = source.EventSourceId,
+            EventType = source.EventType,
+            Due = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.Due,
+            State = (global::Cratis.Chronicle.Contracts.Storage.ScheduledAppends.ScheduledAppendState)source.State,
+            ScheduledAt = (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset)source.ScheduledAt,
+            Attempts = source.Attempts,
+            NextAttempt = source.NextAttempt is null ? null : (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset?)source.NextAttempt,
+            EndedAt = source.EndedAt is null ? null : (global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset?)source.EndedAt,
+            SequenceNumber = source.SequenceNumber,
+            LastError = source.LastError
         };
 
     static global::Cratis.Chronicle.Contracts.Sequences.SequenceHistogramBucketResponse ToSequenceHistogramBucketResponse(global::Cratis.Chronicle.Sequences.SequenceHistogramBucket source) =>
