@@ -15,6 +15,6 @@ public class an_event_that_is_not_due_yet : given.a_scheduled_appends_grain
 
     async Task Because() => await _grain.Wake();
 
-    [Fact] async Task should_not_append_anything() => await _sequence.DidNotReceiveWithAnyArgs().AppendWithIdempotencyKey(default!, default!, default, default!, default!, default!);
+    [Fact] async Task should_not_append_anything() => await NeverAppended();
     [Fact] async Task should_leave_it_pending() => (await _schedules.Get(EventSequenceId, Key))!.State.ShouldEqual(ScheduledAppendState.Pending);
 }

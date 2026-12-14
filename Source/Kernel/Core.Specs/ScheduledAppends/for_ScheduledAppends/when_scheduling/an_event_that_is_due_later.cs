@@ -15,6 +15,6 @@ public class an_event_that_is_due_later : given.a_scheduled_appends_grain
     [Fact] void should_be_the_first_revision() => _result.Revision.ShouldEqual(1);
     [Fact] async Task should_store_it_as_pending() => (await _schedules.Get(EventSequenceId, Key))!.State.ShouldEqual(ScheduledAppendState.Pending);
     [Fact] async Task should_store_when_it_is_due() => (await _schedules.Get(EventSequenceId, Key))!.Due.ShouldEqual(_now.AddDays(14));
-    [Fact] async Task should_not_append_anything() => await _sequence.DidNotReceiveWithAnyArgs().AppendWithIdempotencyKey(default!, default!, default, default!, default!, default!);
+    [Fact] async Task should_not_append_anything() => await NeverAppended();
     [Fact] async Task should_register_the_reminder_that_keeps_it_durable() => (await _silo.ReminderRegistry.GetReminder(_grain.GetGrainId(), "scheduled-appends-wake")).ShouldNotBeNull();
 }

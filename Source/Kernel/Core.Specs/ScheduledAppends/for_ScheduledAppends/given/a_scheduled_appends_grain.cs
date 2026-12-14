@@ -51,6 +51,8 @@ public class a_scheduled_appends_grain : Specification
     protected Task<ScheduleAppendResult> Schedule(DateTimeOffset due, EventToAppend? @event = default, string key = Key) =>
         _grain.Schedule(EventSequenceId, key, due, @event ?? Event(), [], _causedBy, _correlationId);
 
+    protected Task NeverAppended() => _sequence.DidNotReceive().AppendWithIdempotencyKey(Arg.Any<EventToAppend>(), Arg.Any<IdempotencyKey>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScope>());
+
     protected Task<IEnumerable<ScheduledAppend>> Pending() => _schedules.GetMany(EventSequenceId, null, null, 100);
 
     protected IdempotentAppendResult Appended(ulong sequenceNumber = 42) => new(AppendResult.Success(_correlationId, sequenceNumber));
@@ -82,7 +84,7 @@ public class a_scheduled_appends_grain : Specification
         _silo.AddService(new JsonSerializerOptions { Converters = { new EnumerableConceptAsJsonConverterFactory(), new ConceptAsJsonConverterFactory() } });
         _silo.AddService<IOptions<ChronicleOptions>>(Options.Create(new ChronicleOptions()));
         _silo.AddService<TimeProvider>(_clock);
-        _silo.AddService(Substitute.For<ILogger<ScheduledAppends>>());
+        _silo.AddService(Substitute.For<ILogger<ScheduledAppendsDelivery>>());
         _grain = await _silo.CreateGrainAsync<ScheduledAppends>(JsonSerializer.Serialize(new ScheduledAppendsKey("store", "namespace")));
     }
 

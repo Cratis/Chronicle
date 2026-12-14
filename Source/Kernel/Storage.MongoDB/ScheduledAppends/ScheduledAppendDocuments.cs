@@ -11,8 +11,19 @@ namespace Cratis.Chronicle.Storage.MongoDB.ScheduledAppends;
 /// </summary>
 static class ScheduledAppendDocuments
 {
+    /// <summary>
+    /// Gets the document identity of a key in an event sequence.
+    /// </summary>
+    /// <param name="eventSequenceId">The event sequence.</param>
+    /// <param name="key">The key.</param>
+    /// <returns>The identity.</returns>
     internal static string Id(string eventSequenceId, string key) => $"{eventSequenceId}\u001f{key}";
 
+    /// <summary>
+    /// Converts a schedule to its document.
+    /// </summary>
+    /// <param name="schedule">The schedule.</param>
+    /// <returns>The document.</returns>
     internal static BsonDocument From(ScheduledAppend schedule) => new()
     {
         { "_id", Id(schedule.EventSequenceId, schedule.Key) },
@@ -34,6 +45,11 @@ static class ScheduledAppendDocuments
         { "lastError", schedule.LastError is { } error ? error : BsonNull.Value }
     };
 
+    /// <summary>
+    /// Converts a document to its schedule.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <returns>The schedule.</returns>
     internal static ScheduledAppend To(BsonDocument document) => new(
         document["eventSequenceId"].AsString,
         document["key"].AsString,
@@ -52,6 +68,11 @@ static class ScheduledAppendDocuments
         document["sequenceNumber"].IsBsonNull ? null : (ulong)document["sequenceNumber"].ToInt64(),
         document["lastError"].IsBsonNull ? null : document["lastError"].AsString);
 
+    /// <summary>
+    /// Converts an instant to the ticks that are stored, or null.
+    /// </summary>
+    /// <param name="instant">The instant.</param>
+    /// <returns>The value.</returns>
     internal static BsonValue Ticks(DateTimeOffset? instant) => instant is { } value ? value.UtcTicks : BsonNull.Value;
 
     static DateTimeOffset? Instant(BsonValue value) => value.IsBsonNull ? null : new DateTimeOffset(value.ToInt64(), TimeSpan.Zero);

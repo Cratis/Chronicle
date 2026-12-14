@@ -199,7 +199,7 @@ public class ScheduledAppendsStorage(IMongoDatabase database) : IScheduledAppend
     async Task<DateTimeOffset?> Earliest(FilterDefinition<BsonDocument> filter, string field)
     {
         var document = await _schedules.Find(filter).Sort(Builders<BsonDocument>.Sort.Ascending(field)).Limit(1).FirstOrDefaultAsync();
-        return document is null || document[field].IsBsonNull ? null : new DateTimeOffset(document[field].ToInt64(), TimeSpan.Zero);
+        return document?[field].IsBsonNull != false ? null : new DateTimeOffset(document[field].ToInt64(), TimeSpan.Zero);
     }
 
     async Task EnsureIndexes()

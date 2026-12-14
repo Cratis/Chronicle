@@ -20,6 +20,6 @@ public class a_pending_schedule : given.a_scheduled_appends_grain
 
     [Fact] void should_say_it_was_cancelled() => _result.Status.ShouldEqual(CancelScheduledAppendStatus.Cancelled);
     [Fact] async Task should_mark_it_cancelled() => (await _schedules.Get(EventSequenceId, Key))!.State.ShouldEqual(ScheduledAppendState.Cancelled);
-    [Fact] async Task should_never_append_the_event() => await _sequence.DidNotReceiveWithAnyArgs().AppendWithIdempotencyKey(default!, default!, default, default!, default!, default!);
+    [Fact] async Task should_never_append_the_event() => await NeverAppended();
     [Fact] async Task should_remove_the_reminder_when_nothing_is_outstanding() => (await _silo.ReminderRegistry.GetReminder(_grain.GetGrainId(), "scheduled-appends-wake")).ShouldBeNull();
 }
