@@ -8,5 +8,5 @@ namespace Cratis.Chronicle.Sequences;
 /// </summary>
 /// <param name="Key">The caller's key, unique in the event sequence; a pending schedule of the same key is replaced.</param>
 /// <param name="Due">When the event is appended.</param>
-/// <param name="Event">The event to append, routed like any event of the append.</param>
-public record ScheduledEvent(string Key, DateTimeOffset Due, EventForEventSourceId Event);
+/// <param name="Event">The event to append, routed like any event of the append, with its named tags.</param>
+public record ScheduledEvent(string Key, DateTimeOffset Due, EventForEventSourceIdWithNamedTags Event);

@@ -45,6 +45,7 @@ message AppendManyForEventSourcesWithNamedTagsRequest {
    repeated EventSourceConcurrencyScope ConcurrencyScopes = 9;
    EffectReceipt EffectReceipt = 10;
    .bcl.Guid ExpectedIncarnation = 11;
+   repeated ScheduledEvent Schedules = 12;
 }
 message AppendManyOnceRequest {
    string EventStore = 1;
@@ -1145,7 +1146,7 @@ enum ScheduledAppendStateFilter {
 message ScheduledEvent {
    string Key = 1;
    SerializableDateTimeOffset Due = 2;
-   EventForEventSourceId Event = 3;
+   EventForEventSourceIdWithNamedTags Event = 3;
 }
 message SequenceHistogramBucketResponse {
    SerializableDateTimeOffset From = 1;

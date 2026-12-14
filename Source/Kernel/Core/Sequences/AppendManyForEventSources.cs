@@ -201,7 +201,7 @@ public record AppendManyForEventSources(
             return Task.FromResult(AppendManyResult.Failed(correlationId, [AppendError.SchedulesNotSupported]));
         }
 
-        var schedules = Schedules!.Select(schedule => new ScheduledAppends.ScheduledAppendRequest(schedule.Key, schedule.Due, CreateEvent(schedule.Event, globalTags, [])));
+        var schedules = Schedules!.Select(schedule => new ScheduledAppends.ScheduledAppendRequest(schedule.Key, schedule.Due, CreateEvent(schedule.Event.ToEventForEventSourceId(), globalTags, schedule.Event.NamedTags.ToChronicleNamedTags().ToArray())));
         var legacyScopes = new Concepts.EventSequences.Concurrency.ConcurrencyScopes(conjunctions.Entries.ToDictionary(_ => _.EventSourceId, _ => _.Scope));
         return WithScopePositions(eventSequence.AppendManyWithSchedules(events, correlationId, causationChain, identity, legacyScopes, schedules).WithUnknownOutcome(correlationId), conjunctions);
     }

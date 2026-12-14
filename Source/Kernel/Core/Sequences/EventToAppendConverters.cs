@@ -86,4 +86,22 @@ internal static class EventToAppendConverters
     /// <returns>The converted event.</returns>
     public static KeyedEventForEventSourceIdWithNamedTags ToApi(this Contracts.Sequences.KeyedEventForEventSourceIdWithNamedTags @event) =>
         new(@event.Event.ToApi(), @event.IdempotencyKey);
+
+    /// <summary>
+    /// Drops the named tags of an event, which are carried beside it.
+    /// </summary>
+    /// <param name="event">The event with its named tags.</param>
+    /// <returns>The event without them.</returns>
+    public static EventForEventSourceId ToEventForEventSourceId(this EventForEventSourceIdWithNamedTags @event) => new(
+        EventSourceId: @event.EventSourceId,
+        EventSourceType: @event.EventSourceType,
+        EventStreamType: @event.EventStreamType,
+        EventStreamId: @event.EventStreamId,
+        EventType: @event.EventType,
+        Content: @event.Content,
+        Tags: @event.Tags,
+        Occurred: @event.Occurred,
+        Subject: @event.Subject,
+        Causation: @event.Causation,
+        EventSource: @event.EventSource);
 }

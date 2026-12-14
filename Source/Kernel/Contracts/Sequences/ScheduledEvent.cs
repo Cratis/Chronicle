@@ -30,5 +30,5 @@ public class ScheduledEvent
     /// Gets or sets the Event.
     /// </summary>
     [ProtoMember(3)]
-    public global::Cratis.Chronicle.Contracts.Sequences.EventForEventSourceId Event { get; set; } = new();
+    public global::Cratis.Chronicle.Contracts.Sequences.EventForEventSourceIdWithNamedTags Event { get; set; } = new();
 }

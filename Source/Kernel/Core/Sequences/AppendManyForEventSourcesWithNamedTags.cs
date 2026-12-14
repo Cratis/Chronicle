@@ -24,6 +24,7 @@ namespace Cratis.Chronicle.Sequences;
 /// <param name="ConcurrencyScopes">Optional per-source concurrency scopes.</param>
 /// <param name="EffectReceipt">Optional occurrence effect to commit atomically with this batch.</param>
 /// <param name="ExpectedIncarnation">Optional captured namespace identity, enforced whenever supplied.</param>
+/// <param name="Schedules">Optional appends to schedule, committed with the events or not at all.</param>
 [StoreAccess(StoreAccess.Append)]
 [Command]
 [BelongsTo(WellKnownServices.EventSequences)]
@@ -38,7 +39,8 @@ public record AppendManyForEventSourcesWithNamedTags(
     Identity? CausedBy = default,
     IEnumerable<EventSourceConcurrencyScope>? ConcurrencyScopes = default,
     Occurrences.EffectReceipt? EffectReceipt = default,
-    NamespaceIncarnationId? ExpectedIncarnation = default)
+    NamespaceIncarnationId? ExpectedIncarnation = default,
+    IEnumerable<ScheduledEvent>? Schedules = default)
 {
     /// <summary>
     /// Handles the batch through the existing append pipeline.
@@ -55,25 +57,15 @@ public record AppendManyForEventSourcesWithNamedTags(
             EventStore,
             Namespace,
             EventSequenceId,
-            events.Select(@event => new EventForEventSourceId(
-                EventSourceId: @event.EventSourceId,
-                EventSourceType: @event.EventSourceType,
-                EventStreamType: @event.EventStreamType,
-                EventStreamId: @event.EventStreamId,
-                EventType: @event.EventType,
-                Content: @event.Content,
-                Tags: @event.Tags,
-                Occurred: @event.Occurred,
-                Subject: @event.Subject,
-                Causation: @event.Causation,
-                EventSource: @event.EventSource)).ToArray(),
+            events.Select(@event => @event.ToEventForEventSourceId()).ToArray(),
             CorrelationId,
             Tags,
             Causation,
             CausedBy,
             ConcurrencyScopes,
             EffectReceipt,
-            ExpectedIncarnation)
+            ExpectedIncarnation,
+            Schedules)
             .HandleWithNamedTags(grainFactory, causation, principalAccessor, namedTags);
     }
 }

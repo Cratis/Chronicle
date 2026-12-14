@@ -1006,6 +1006,12 @@ public class AppendManyForEventSourcesWithNamedTagsRequest
     /// </summary>
     [ProtoMember(11)]
     public Guid? ExpectedIncarnation { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Schedules.
+    /// </summary>
+    [ProtoMember(12)]
+    public IEnumerable<global::Cratis.Chronicle.Contracts.Sequences.ScheduledEvent>? Schedules { get; set; }
 }
 
 /// <summary>
