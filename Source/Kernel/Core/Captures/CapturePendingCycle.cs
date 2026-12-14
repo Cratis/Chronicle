@@ -35,7 +35,7 @@ internal static class CapturePendingCycle
     /// <param name="declaration">The capture declaration used to build the events.</param>
     /// <param name="target">The captured items to commit once the append settles.</param>
     /// <returns>The pending observation to save.</returns>
-    internal static CaptureObservation Create(CaptureObservation baseline, Guid cycle, CaptureDeclaration declaration, IReadOnlyDictionary<string, JsonObject> target)
+    internal static CaptureObservation Create(CaptureObservation baseline, Guid cycle, CaptureDeclaration declaration, IReadOnlyCollection<CaptureObservedItem> target)
     {
         var metadata = new JsonObject
         {
@@ -47,7 +47,7 @@ internal static class CapturePendingCycle
             IdFor(baseline.Id),
             [
                 new CaptureObservedItem(MetadataKey, metadata.ToJsonString()),
-                .. target.Select(item => new CaptureObservedItem(item.Key, item.Value.ToJsonString()))
+                .. target
             ]);
     }
 
