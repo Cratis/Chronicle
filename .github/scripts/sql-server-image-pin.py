@@ -7,7 +7,7 @@ import subprocess
 CONSTANT = "Integration/Client/SqlServerContainerImage.cs"
 WORKFLOW = ".github/workflows/integration.yml"
 EXCLUDED = {".github/scripts/sql-server-image-pin.py", ".github/scripts/test-sql-server-image-pin.py"}
-IMAGE = re.compile(r'''mcr\.microsoft\.com/mssql/server:[^\s"'\)]+''')
+IMAGE = re.compile(r'''mcr\.microsoft\.com/mssql/server:[^\s"'\)`]+''')
 
 
 def pinned_image(root):

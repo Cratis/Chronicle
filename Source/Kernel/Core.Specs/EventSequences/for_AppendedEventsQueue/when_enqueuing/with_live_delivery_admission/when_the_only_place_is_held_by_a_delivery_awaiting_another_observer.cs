@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Observation;
+
 namespace Cratis.Chronicle.EventSequences.for_AppendedEventsQueue.when_enqueuing.with_live_delivery_admission;
 
 public class when_the_only_place_is_held_by_a_delivery_awaiting_another_observer : given.three_blocked_observers
@@ -43,4 +45,5 @@ public class when_the_only_place_is_held_by_a_delivery_awaiting_another_observer
     [Fact] void should_deliver_live_only_to_the_holder_of_the_place() => _startedBeforeRelease.ShouldEqual(1);
     [Fact] void should_let_the_others_catch_up_instead_of_waiting() => _caughtUp.ShouldEqual(2);
     [Fact] void should_never_deliver_to_more_than_one_at_once() => _peakDeliveries.ShouldEqual(1);
+    [Fact] void should_tell_each_observer_without_a_place_what_it_will_not_receive_live() => _observers.Skip(1).ShouldEachConformTo(observer => observer.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IObserver.LiveDeliveriesDiscarded)));
 }

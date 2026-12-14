@@ -16,8 +16,7 @@ namespace Cratis.Chronicle.Benchmarks.SqlEventStorage;
 
 /// <summary>Measures SQL storage append and ordinary read paths without the kernel.</summary>
 [MemoryDiagnoser]
-[SimpleJob(warmupCount: 3, iterationCount: 15)]
-public class EventSequenceStorageBenchmark : IAsyncDisposable
+public partial class EventSequenceStorageBenchmark : IAsyncDisposable
 {
     static readonly EventType _eventType = new("benchmark-event", EventTypeGeneration.First);
     SqlBenchmarkDatabase _database = null!;
@@ -72,8 +71,16 @@ public class EventSequenceStorageBenchmark : IAsyncDisposable
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
-        _host?.Dispose();
-        if (_database is not null) await _database.DisposeAsync();
+        try
+        {
+            await VerifyNativeAppend();
+        }
+        finally
+        {
+            if (_writeContext is not null) await _writeContext.DisposeAsync();
+            _host?.Dispose();
+            if (_database is not null) await _database.DisposeAsync();
+        }
         GC.SuppressFinalize(this);
     }
 
@@ -91,12 +98,10 @@ public class EventSequenceStorageBenchmark : IAsyncDisposable
     /// <summary>Appends a batch of one hundred events.</summary>
     /// <returns>The append task.</returns>
     /// <exception cref="InvalidOperationException">The batch append failed.</exception>
-    [Benchmark]
+    [Benchmark(Baseline = true)]
     public async Task AppendMany100()
     {
-        var first = _next;
-        _next += 100;
-        var result = await _storage.AppendMany(Enumerable.Range(0, 100).Select(offset => new EventToAppendToStorage(first + (ulong)offset, EventSourceType.Default, "benchmark-source", EventStreamType.All, EventStreamId.Default, _eventType, CorrelationId.NotSet, [], [], [], DateTimeOffset.UtcNow, Content(), "hash")));
+        var result = await _storage.AppendMany(NextBatch(100));
         if (!result.IsSuccess) throw new InvalidOperationException("Batch append failed");
     }
 

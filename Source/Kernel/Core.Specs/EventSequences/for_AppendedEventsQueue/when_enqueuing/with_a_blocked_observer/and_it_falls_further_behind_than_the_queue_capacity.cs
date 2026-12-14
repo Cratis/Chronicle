@@ -43,4 +43,5 @@ public class and_it_falls_further_behind_than_the_queue_capacity : given.a_block
     [Fact] void should_keep_delivering_to_the_other_observer() => FreeObserverEventCount.ShouldEqual(Batches);
     [Fact] void should_not_spill_the_other_observer() => _freeObserver.DidNotReceive().CatchUp();
     [Fact] void should_not_deliver_the_discarded_backlog_to_the_lagging_observer() => _blockedObserverHandled.Count.ShouldEqual(1);
+    [Fact] void should_tell_the_lagging_observer_what_it_will_not_receive_live() => _blockedObserver.Received().LiveDeliveriesDiscarded(Arg.Is<IReadOnlyList<DiscardedLiveDelivery>>(discarded => discarded.Count > 0));
 }

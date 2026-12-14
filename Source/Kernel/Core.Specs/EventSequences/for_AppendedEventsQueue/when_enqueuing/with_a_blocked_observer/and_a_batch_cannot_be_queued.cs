@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation;
 
@@ -28,4 +29,5 @@ public class and_a_batch_cannot_be_queued : given.a_blocked_observer_and_a_free_
     [Fact] void should_spill_the_observer_the_batch_was_meant_for() => _blockedObserver.Received(1).CatchUp();
     [Fact] void should_keep_only_the_other_observer_subscribed() => _subscribedAfterwards.ShouldContainOnly(_freeObserverKey);
     [Fact] void should_not_spill_the_observer_the_batch_was_not_meant_for() => _freeObserver.DidNotReceive().CatchUp();
+    [Fact] void should_tell_the_spilled_observer_what_it_will_not_receive_live() => _blockedObserver.Received(1).LiveDeliveriesDiscarded(Arg.Is<IReadOnlyList<DiscardedLiveDelivery>>(discarded => discarded.Count == 1 && discarded[0].Partition == (Key)"partition"));
 }

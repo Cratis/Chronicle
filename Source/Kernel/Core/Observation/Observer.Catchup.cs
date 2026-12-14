@@ -29,6 +29,12 @@ public partial class Observer
     /// </summary>
     TaskCompletionSource? _catchUpConclusionsApplied;
 
+    /// <summary>
+    /// Where the observer-wide catch-up being prepared reads from; null until the request is stamped.
+    /// </summary>
+    EventSequenceNumber? _preparingCatchUpFrom;
+    bool _preparingCatchUpHandedOver;
+
     bool IsBackingOffCatchUp => _catchUpBackoffUntil != default && DateTimeOffset.UtcNow < _catchUpBackoffUntil;
 
     /// <inheritdoc/>
@@ -36,6 +42,8 @@ public partial class Observer
     {
         if (IsRetired || _removed) return;
         _isPreparingCatchup = true;
+        _preparingCatchUpFrom = null;
+        _preparingCatchUpHandedOver = false;
         InvalidateLagGauge();
         _walkingEveryPartition = false;
         using var scope = logger.BeginObserverScope(State.Identifier, _observerKey);
@@ -245,6 +253,16 @@ public partial class Observer
         }
 
         if (concluded is not bool madeProgress) return;
+
+        // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. A round that handed over may
+        // not have reached everything it was prepared to read, so discarded ranges are no longer covered by it.
+        if (_preparingCatchUpFrom is { } roundFrom && FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber) is { IsActualValue: true } through)
+        {
+            _lastCatchUpCoverage = (roundFrom, through);
+        }
+
+        _preparingCatchUpFrom = null;
+        _preparingCatchUpHandedOver = true;
 
         Skips.RoundConcluded(FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         Skips.PreparationEnded();
@@ -569,6 +587,7 @@ public partial class Observer
                 // A job that concluded during the lookup was excluded before its position was applied (#6145).
                 await CatchUpConclusionsApplied();
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
+                _preparingCatchUpFrom = request.FromEventSequenceNumber;
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };
