@@ -129,6 +129,14 @@ public partial class Observer
     async Task RepairMissedDeliveries()
     {
         if (!_isPreparingCatchup) QueueUnownedHeldBackDeliveries();
+        if (_discardNoticeFirsts.Count > 0 && !CanRepairMissedDeliveries())
+        {
+            // A notice that cannot be repaired now has nothing durable but the cursor: hold it at the discarded range, so a restart reads it.
+            foreach (var noticed in _discardNoticeFirsts.Values) RewindCursorTo(noticed);
+            if (!CannotWriteState()) await WriteStateAsync();
+            return;
+        }
+
         foreach (var (partition, first) in _missedDeliveries.OrderBy(_ => _.Value).ToArray())
         {
             if (!CanRepairMissedDeliveries()) return;
@@ -141,6 +149,7 @@ public partial class Observer
             // persisted first: if the catch-up fails and the silo restarts, recovery must not resume beyond the undelivered range.
             if (_isPreparingCatchup && !_preparingCatchUpHandedOver && (_preparingCatchUpFrom is not { } from || first >= from))
             {
+                RewindCursorTo(first);
                 await WriteStateAsync();
                 continue;
             }
@@ -164,18 +173,27 @@ public partial class Observer
 
     async Task RepairMissedDelivery(Key partition, EventSequenceNumber first)
     {
-        // Persist the rewind before starting a job. Even if starting it fails or activation ends here,
-        // reconnect cannot resume beyond the acknowledged event that has not been delivered.
+        // A discard notice whose partition job starts in this call does not rewind the observer-wide cursor (the job's claim is
+        // persisted when it starts). Whatever cannot start now keeps the durable lower bound instead: reconnect or a restart
+        // must not resume beyond the acknowledged event that has not been delivered.
         var fromDiscardNotice = _discardNoticeFirsts.TryGetValue(partition, out var noticeFirst) && noticeFirst == first;
-        _discardNoticeFirsts.Remove(partition);
-        if (!fromDiscardNotice && first < State.NextEventSequenceNumber)
+        if (!fromDiscardNotice || !CanRepairMissedDeliveries())
         {
-            State = State with { NextEventSequenceNumber = first };
+            RewindCursorTo(first);
         }
 
         // Always write, even when a previous suspended attempt already changed the in-memory position.
         await WriteStateAsync();
-        if (!CanRepairMissedDeliveries()) return;
+        if (!CanRepairMissedDeliveries())
+        {
+            if (fromDiscardNotice)
+            {
+                RewindCursorTo(first);
+                await WriteStateAsync();
+            }
+
+            return;
+        }
 
         try
         {
@@ -188,6 +206,15 @@ public partial class Observer
             await PartitionFailed(partition, first, [exception.Message], exception.StackTrace ?? string.Empty);
         }
 
+        _discardNoticeFirsts.Remove(partition);
         _missedDeliveries.Remove(partition);
+    }
+
+    void RewindCursorTo(EventSequenceNumber first)
+    {
+        if (first < State.NextEventSequenceNumber)
+        {
+            State = State with { NextEventSequenceNumber = first };
+        }
     }
 }
