@@ -18,9 +18,11 @@ public class and_a_catch_up_is_preparing_and_a_live_delivery_is_discarded_within
     readonly TaskCompletionSource<Result<JobId, StartJobError>> _heldStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Task _catchUp;
     bool _partitionCatchingUpWhilePreparing;
+    bool _partitionCatchingUpAfterHandover;
 
     void Establish()
     {
+        PersistStartedPartitionCatchUps();
         _jobsManager
             .Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>())
             .Returns(_ => _heldStart.Task);
@@ -33,9 +35,14 @@ public class and_a_catch_up_is_preparing_and_a_live_delivery_is_discarded_within
         _catchUp = _observer.CatchUp();
         await _observer.LiveDeliveriesDiscarded([new DiscardedLiveDelivery("Q", 5UL, 5UL)]);
         _partitionCatchingUpWhilePreparing = _stateStorage.State.CatchingUpPartitions.Contains((Key)"Q");
+
+        // The round ends before the discarded event: it was not read, so the repair has to start at it.
+        await _observer.CaughtUp(JobId.NotSet, 2UL, 2UL);
         _heldStart.SetResult(Result<JobId, StartJobError>.Success(JobId.New()));
         await _catchUp;
+        _partitionCatchingUpAfterHandover = _stateStorage.State.CatchingUpPartitions.Contains((Key)"Q");
     }
 
     [Fact] void should_not_start_a_partition_catch_up_while_the_observer_catch_up_is_preparing() => _partitionCatchingUpWhilePreparing.ShouldBeFalse();
+    [Fact] void should_repair_the_range_once_the_round_handed_over_before_it() => _partitionCatchingUpAfterHandover.ShouldBeTrue();
 }

@@ -143,10 +143,6 @@ public partial class Observer
         if (IsRetired || _removed) return;
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
 
-        // A round that handed over may not have reached everything it was prepared to read.
-        _preparingCatchUpFrom = null;
-        _preparingCatchUpHandedOver = true;
-
         // From the moment the reporting job stops counting as an owner until routing has asked for its successor, the
         // handover itself owns catch-up. The watchdog interleaves with this call and must not rescue in that window.
         _catchUpHandoversInFlight++;
@@ -255,6 +251,11 @@ public partial class Observer
         }
 
         if (concluded is not bool madeProgress) return;
+
+        // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. A round that handed over may
+        // not have reached everything it was prepared to read, so discarded ranges are no longer covered by it.
+        _preparingCatchUpFrom = null;
+        _preparingCatchUpHandedOver = true;
 
         Skips.RoundConcluded(FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         Skips.PreparationEnded();
