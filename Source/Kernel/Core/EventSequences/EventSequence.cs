@@ -71,6 +71,7 @@ namespace Cratis.Chronicle.EventSequences;
 /// <param name="encryptionKeyStorage">The read-only key lookup used to compare keyed retries.</param>
 /// <param name="timeProvider">The clock for default occurrence times and effect receipts; defaults to the system clock.</param>
 /// <param name="supervisor">The optional <see cref="ISiloSupervisor"/> that reconciles the subscriptions of the event log after a silo departure.</param>
+/// <param name="serviceProvider">Resolves the kernel serializer options, which store the schedules an append carries.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.EventSequences)]
 [EventSequencePlacement]
 public partial class EventSequence(
@@ -93,7 +94,8 @@ public partial class EventSequence(
     ILogger<ConstraintIndexReplay>? constraintIndexReplayLogger = null,
     IEncryptionKeyStorage? encryptionKeyStorage = null,
     TimeProvider? timeProvider = null,
-    ISiloSupervisor? supervisor = null) : Grain<EventSequenceState>, IEventSequence, IOnBroadcastChannelSubscribed
+    ISiloSupervisor? supervisor = null,
+    IServiceProvider? serviceProvider = null) : Grain<EventSequenceState>, IEventSequence, IOnBroadcastChannelSubscribed
 {
     /// <summary>
     /// Caps collisions per append. Renumbering jumps past the committed tail, so a short race can clear
@@ -669,6 +671,7 @@ public partial class EventSequence(
     /// <param name="causation">The <see cref="Causation"/> chain for the append.</param>
     /// <param name="causedByChain">The chain of <see cref="IdentityId"/> that caused the append.</param>
     /// <param name="effectReceipt">Optional occurrence effect to commit with the batch.</param>
+    /// <param name="schedules">The scheduled appends committed with the events, when the append carries any.</param>
     /// <returns>The <see cref="AppendManyResult"/> describing the outcome.</returns>
     /// <remarks>
     /// The sequence numbers are computed against a local running value and only committed to
@@ -684,10 +687,11 @@ public partial class EventSequence(
         CorrelationId correlationId,
         IEnumerable<Causation> causation,
         IEnumerable<IdentityId> causedByChain,
-        Occurrences.EffectReceipt? effectReceipt = null)
+        Occurrences.EffectReceipt? effectReceipt = null,
+        ScheduledAppendBatch? schedules = null)
     {
         var (eventsToAppend, constraintContexts) = await BuildStorageBatch(validatedEvents, correlationId, causation, causedByChain);
-        var appendResult = await AppendBatchToStorage(eventsToAppend, correlationId, effectReceipt);
+        var appendResult = await AppendBatchToStorage(eventsToAppend, correlationId, effectReceipt, schedules);
         if (appendResult.TryGetError(out var retryFailure)) return retryFailure;
         var recordedReceipt = effectReceipt is null ? null : await EffectReceiptStorage.GetEffectReceipt(ReceiptId(effectReceipt));
 
@@ -712,7 +716,8 @@ public partial class EventSequence(
         {
             CorrelationId = correlationId,
             SequenceNumbers = appendedEventsList.Select(@event => @event.Context.SequenceNumber).ToImmutableList(),
-            EffectReceipt = recordedReceipt is null ? null : Occurrences.EffectReceiptConverters.ToDetails(recordedReceipt)
+            EffectReceipt = recordedReceipt is null ? null : Occurrences.EffectReceiptConverters.ToDetails(recordedReceipt),
+            Schedules = schedules?.ToResults() ?? []
         };
     }
 
@@ -795,12 +800,18 @@ public partial class EventSequence(
     async Task<Result<IEnumerable<AppendedEvent>, AppendManyResult>> AppendBatchToStorage(
         List<EventToAppendToStorage> eventsToAppend,
         CorrelationId correlationId,
-        Occurrences.EffectReceipt? effectReceipt)
+        Occurrences.EffectReceipt? effectReceipt,
+        ScheduledAppendBatch? schedules = null)
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendToStorage()
         {
             logger.AppendManyCallingStorage(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, _eventSequenceId, eventsToAppend.Count);
+            if (schedules is not null)
+            {
+                return await AppendWithSchedulesToStorage(eventsToAppend, schedules);
+            }
+
             return await AppendBatchWithNamespaceFence(
                 eventsToAppend,
                 () => eventsToAppend.Exists(@event => @event.NamedTags.Count > 0)
@@ -810,8 +821,10 @@ public partial class EventSequence(
         return effectReceipt is null
             ? await AppendWithRetries<IEnumerable<AppendedEvent>, AppendManyResult>(
                 AppendToStorage,
-                error => RenumberAppendMany(eventsToAppend, error),
-                () => ValidateAppendManyRetry(correlationId),
+                error => schedules?.Delivering.Count > 0 ? Task.CompletedTask : RenumberAppendMany(eventsToAppend, error),
+                () => schedules?.Delivering.Count > 0
+                    ? Task.FromResult<AppendManyResult?>(AppendManyResult.Failed(correlationId, [AppendError.SchedulesDelivering]))
+                    : ValidateAppendManyRetry(correlationId),
                 async () => await ReadBackAppend(eventsToAppend),
                 () =>
                 {

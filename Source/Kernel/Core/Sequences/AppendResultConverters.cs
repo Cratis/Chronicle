@@ -30,6 +30,19 @@ internal static class AppendResultConverters
         };
 
     /// <summary>
+    /// Converts what happened to a scheduled append to its <see cref="Contracts.ScheduledAppends.ScheduleAppendResult"/> representation.
+    /// </summary>
+    /// <param name="result">The <see cref="ScheduledAppends.ScheduleAppendResult"/> to convert.</param>
+    /// <returns>The converted <see cref="Contracts.ScheduledAppends.ScheduleAppendResult"/>.</returns>
+    public static Contracts.ScheduledAppends.ScheduleAppendResult ToContract(this ScheduledAppends.ScheduleAppendResult result) =>
+        new()
+        {
+            Status = (Contracts.ScheduledAppends.ScheduleAppendStatus)(int)result.Status,
+            Revision = result.Revision,
+            Errors = result.Errors.ToList()
+        };
+
+    /// <summary>
     /// Converts a <see cref="ConcurrencyViolation"/> to its <see cref="Contracts.EventSequences.Concurrency.ConcurrencyViolation"/> representation.
     /// </summary>
     /// <param name="violation">The <see cref="ConcurrencyViolation"/> to convert.</param>

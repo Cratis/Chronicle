@@ -25,12 +25,14 @@ namespace Cratis.Chronicle.Storage.InMemory.EventSequences;
 /// <param name="eventSequenceId">The <see cref="EventSequenceId"/> this storage serves.</param>
 /// <param name="identityStorage">The <see cref="IIdentityStorage"/> for resolving the identity chain that caused an append.</param>
 /// <param name="effectReceipts">The namespace-wide receipt state, when owned by a namespace storage.</param>
+/// <param name="scheduledAppends">The namespace's scheduled appends, which an append can commit with its events.</param>
 public partial class EventSequenceStorage(
     EventStoreName eventStore,
     EventStoreNamespaceName @namespace,
     EventSequenceId eventSequenceId,
     IIdentityStorage identityStorage,
-    Occurrences.EffectReceiptState? effectReceipts) : IEventSequenceStorage, IEventPublicationStorage
+    Occurrences.EffectReceiptState? effectReceipts,
+    ScheduledAppends.ScheduledAppendsStorage? scheduledAppends = null) : IEventSequenceStorage, IEventPublicationStorage, IAppendWithSchedulesStorage
 {
     static readonly JsonSerializerOptions _serializerOptions = new(JsonSerializerDefaults.Web);
 

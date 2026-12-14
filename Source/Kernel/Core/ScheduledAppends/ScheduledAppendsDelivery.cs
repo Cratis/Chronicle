@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Auditing;
@@ -12,7 +10,6 @@ using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventTypes;
-using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventTypes;
 using Cratis.Chronicle.Storage.ScheduledAppends;
 using Microsoft.Extensions.Logging;
@@ -52,10 +49,7 @@ public class ScheduledAppendsDelivery(
     /// </summary>
     public static readonly CausationType CausationType = new("ScheduledAppend");
 
-    /// <summary>
-    /// The longest key accepted, so the idempotency key made of it stays within its limit.
-    /// </summary>
-    const int MaxKeyLength = 256;
+    readonly ScheduledAppendPreparer _preparer = new(eventTypes, schemaCache, eventStore, jsonSerializerOptions, clock);
 
     /// <summary>
     /// Schedules an append, replacing a pending schedule of the same key.
@@ -77,29 +71,11 @@ public class ScheduledAppendsDelivery(
         Identity causedBy,
         CorrelationId correlationId)
     {
-        var errors = Validate(eventSequenceId, key);
-        if (errors.Count == 0)
-        {
-            errors.AddRange(await ValidateEvent(@event));
-        }
-
-        if (errors.Count > 0)
+        var (schedule, errors) = await _preparer.Prepare(eventSequenceId, key, due, @event, causation, causedBy, correlationId);
+        if (schedule is null)
         {
             return ScheduleAppendResult.Rejected(errors);
         }
-
-        var payload = JsonSerializer.Serialize(new ScheduledAppendPayload(@event, causation, causedBy, correlationId), jsonSerializerOptions);
-        var schedule = new ScheduledAppend(
-            eventSequenceId,
-            key,
-            0,
-            @event.EventSourceId.Value,
-            @event.EventType.ToString(),
-            due,
-            payload,
-            Fingerprint(due, @event),
-            ScheduledAppendState.Pending,
-            clock.GetUtcNow());
 
         var result = await schedules.Schedule(schedule);
         return ScheduleAppendResult.Of(
@@ -169,32 +145,6 @@ public class ScheduledAppendsDelivery(
     /// <returns>The number removed.</returns>
     public Task<int> Purge() => schedules.Purge(clock.GetUtcNow().AddDays(-settings.RetentionDays));
 
-    static string Fingerprint(DateTimeOffset due, EventToAppend @event)
-    {
-        var content = $"{due.UtcTicks}\n{@event.EventSourceType.Value}\n{@event.EventSourceId.Value}\n{@event.eventStreamType.Value}\n{@event.eventStreamId.Value}\n{@event.EventType}\n{@event.Occurred?.UtcTicks}\n{@event.Subject?.Value}\n{@event.EventSource?.Value}\n{string.Join(',', @event.Tags.Select(_ => _.Value))}\n{string.Join(',', @event.NamedTags.Select(_ => $"{_.Name.Value}={_.Value}"))}\n{@event.Content.ToJsonString()}";
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
-    }
-
-    static List<string> Validate(string eventSequenceId, string key)
-    {
-        var errors = new List<string>();
-        if (string.IsNullOrWhiteSpace(eventSequenceId))
-        {
-            errors.Add("The event sequence is required.");
-        }
-
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            errors.Add("The key is required.");
-        }
-        else if (key.Length > MaxKeyLength)
-        {
-            errors.Add($"The key can be at most {MaxKeyLength} characters.");
-        }
-
-        return errors;
-    }
-
     static string Describe(IdempotentAppendResult result)
     {
         var append = result.Result;
@@ -207,29 +157,6 @@ public class ScheduledAppendsDelivery(
         }
 
         return string.Join("; ", reasons);
-    }
-
-    async Task<IEnumerable<string>> ValidateEvent(EventToAppend @event)
-    {
-        if (!await eventTypes.HasFor(@event.EventType.Id, @event.EventType.Generation))
-        {
-            return [$"The event type '{@event.EventType}' is not registered."];
-        }
-
-        var eventSchema = await eventTypes.GetFor(@event.EventType.Id, @event.EventType.Generation);
-        var schemaErrors = eventSchema.Schema.Validate(@event.Content);
-        if (schemaErrors.Count > 0)
-        {
-            return schemaErrors.Select(_ => _.ToString()).ToArray();
-        }
-
-        var protectionSchema = await schemaCache.GetProtectionSchemaFor(eventStore, @event.EventType.Id, @event.EventType.Generation, eventSchema.Schema);
-        if (protectionSchema.HasSchemaMetadata(SchemaMetadataCategory.Compliance) || protectionSchema.HasSchemaMetadata(SchemaMetadataCategory.Security))
-        {
-            return [$"The event type '{@event.EventType}' carries personal or protected data, which cannot be held unprotected until it is due."];
-        }
-
-        return [];
     }
 
     async Task DeliverClaimed(ScheduledAppend schedule)

@@ -21,6 +21,21 @@ public record AppendError(string Value) : ConceptAs<string>(Value)
     public static readonly AppendError AppendOutcomeUnknown = nameof(AppendOutcomeUnknown);
 
     /// <summary>
+    /// A scheduled append the append carried replaces a schedule that is being delivered right now. Nothing was appended or scheduled; retry the append.
+    /// </summary>
+    public static readonly AppendError SchedulesDelivering = nameof(SchedulesDelivering);
+
+    /// <summary>
+    /// A scheduled append the append carried was refused. Nothing was appended or scheduled; the errors say why.
+    /// </summary>
+    public static readonly AppendError SchedulesRefused = nameof(SchedulesRefused);
+
+    /// <summary>
+    /// The append carries scheduled appends and the kernel cannot commit them with its events. Nothing was appended or scheduled.
+    /// </summary>
+    public static readonly AppendError SchedulesNotSupported = nameof(SchedulesNotSupported);
+
+    /// <summary>
     /// Sequence numbers kept colliding after ten attempts. Nothing was written. Retry the append;
     /// if collisions persist, check for another writer on the sequence, such as an import or duplicate grain activation.
     /// </summary>

@@ -22,6 +22,28 @@ static class ScheduledAppendSupport
         capabilities.Capabilities.Contains(KernelCapabilities.ScheduledAppends);
 
     /// <summary>
+    /// Gets whether the kernel commits scheduled appends together with the events of an append.
+    /// </summary>
+    /// <param name="connection">The connection.</param>
+    /// <returns>True when it does, false when it does not or its capabilities are not known.</returns>
+    internal static bool IsSupportedWithAppend(IChronicleConnection connection) =>
+        connection is IKernelCapabilities { CapabilitiesAreKnown: true } capabilities &&
+        capabilities.Capabilities.Contains(KernelCapabilities.AppendWithSchedules);
+
+    /// <summary>
+    /// Requires that the kernel commits scheduled appends together with the events of an append.
+    /// </summary>
+    /// <param name="connection">The connection.</param>
+    /// <exception cref="ScheduledAppendsNotSupported">The capability is absent or unknown.</exception>
+    internal static void RequireWithAppend(IChronicleConnection connection)
+    {
+        if (!IsSupportedWithAppend(connection))
+        {
+            throw new ScheduledAppendsNotSupported();
+        }
+    }
+
+    /// <summary>
     /// Requires that the kernel supports scheduled appends.
     /// </summary>
     /// <param name="connection">The connection.</param>

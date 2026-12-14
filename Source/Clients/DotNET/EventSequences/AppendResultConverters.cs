@@ -50,7 +50,8 @@ internal static class AppendResultConverters
             ConstraintViolations = (result.ConstraintViolations ?? []).Select(v => v.ToClient()).ToImmutableList(),
             Errors = (result.Errors ?? []).Select(e => (AppendError)e).ToImmutableList(),
             ConcurrencyViolations = (result.ConcurrencyViolations ?? []).Select(_ => _.ToClient()).ToImmutableList(),
-            ConcurrencyCheckPerformed = result.ConcurrencyCheckPerformed
+            ConcurrencyCheckPerformed = result.ConcurrencyCheckPerformed,
+            Schedules = (result.Schedules ?? []).Select(_ => _.ToClient()).ToImmutableList()
         };
     }
 

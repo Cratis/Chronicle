@@ -40,6 +40,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.EventSequences;
 /// <param name="expandoObjectConverter"><see cref="IExpandoObjectConverter"/> for converting between expando object and json objects.</param>
 /// <param name="jsonSerializerOptions">The global <see cref="JsonSerializerOptions"/>.</param>
 /// <param name="logger"><see cref="ILogger"/> for logging.</param>
+/// <param name="scheduledAppends">The namespace's scheduled appends, which an append can commit with its events.</param>
 public partial class EventSequenceStorage(
     EventStoreName eventStore,
     EventStoreNamespaceName @namespace,
@@ -50,7 +51,8 @@ public partial class EventSequenceStorage(
     IIdentityStorage identityStorage,
     Json.IExpandoObjectConverter expandoObjectConverter,
     JsonSerializerOptions jsonSerializerOptions,
-    ILogger<EventSequenceStorage> logger) : IEventSequenceStorage, IEventPublicationStorage
+    ILogger<EventSequenceStorage> logger,
+    ScheduledAppends.ScheduledAppendsStorage? scheduledAppends = null) : IEventSequenceStorage, IEventPublicationStorage, IAppendWithSchedulesStorage
 {
     /// <summary>
     /// The number of events the driver fetches from the server per round trip when a cursor is read. Left to the

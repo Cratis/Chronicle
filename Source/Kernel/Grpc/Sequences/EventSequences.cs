@@ -41,7 +41,7 @@ internal sealed class EventSequences(
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult<global::Cratis.Chronicle.Contracts.Sequences.AppendManyResponse>> AppendManyForEventSources(global::Cratis.Chronicle.Contracts.Sequences.AppendManyForEventSourcesRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         CommandExecutor.Execute<global::Cratis.Chronicle.EventSequences.AppendManyResult, global::Cratis.Chronicle.Contracts.Sequences.AppendManyResponse>(
             commandPipeline,
-            new global::Cratis.Chronicle.Sequences.AppendManyForEventSources((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Events.Select(x => x.ToApi()), request.CorrelationId, request.Tags, request.Causation?.Select(x => x.ToApi()), request.CausedBy?.ToApi(), request.ConcurrencyScopes?.Select(x => x.ToApi()), request.EffectReceipt?.ToApi(), (request.ExpectedIncarnation is null ? null : (global::Cratis.Chronicle.Concepts.NamespaceIncarnationId)request.ExpectedIncarnation)),
+            new global::Cratis.Chronicle.Sequences.AppendManyForEventSources((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Events.Select(x => x.ToApi()), request.CorrelationId, request.Tags, request.Causation?.Select(x => x.ToApi()), request.CausedBy?.ToApi(), request.ConcurrencyScopes?.Select(x => x.ToApi()), request.EffectReceipt?.ToApi(), (request.ExpectedIncarnation is null ? null : (global::Cratis.Chronicle.Concepts.NamespaceIncarnationId)request.ExpectedIncarnation), request.Schedules?.Select(x => x.ToApi())),
             response => ToAppendManyResponse(response));
 
     /// <inheritdoc/>
@@ -55,7 +55,7 @@ internal sealed class EventSequences(
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult<global::Cratis.Chronicle.Contracts.Sequences.AppendManyResponse>> AppendManyForEventSourcesWithNamedTags(global::Cratis.Chronicle.Contracts.Sequences.AppendManyForEventSourcesWithNamedTagsRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         CommandExecutor.Execute<global::Cratis.Chronicle.EventSequences.AppendManyResult, global::Cratis.Chronicle.Contracts.Sequences.AppendManyResponse>(
             commandPipeline,
-            new global::Cratis.Chronicle.Sequences.AppendManyForEventSourcesWithNamedTags((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Events.Select(x => x.ToApi()), request.CorrelationId, request.Tags, request.Causation?.Select(x => x.ToApi()), request.CausedBy?.ToApi(), request.ConcurrencyScopes?.Select(x => x.ToApi()), request.EffectReceipt?.ToApi(), (request.ExpectedIncarnation is null ? null : (global::Cratis.Chronicle.Concepts.NamespaceIncarnationId)request.ExpectedIncarnation)),
+            new global::Cratis.Chronicle.Sequences.AppendManyForEventSourcesWithNamedTags((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.EventSequences.EventSequenceId)request.EventSequenceId, request.Events.Select(x => x.ToApi()), request.CorrelationId, request.Tags, request.Causation?.Select(x => x.ToApi()), request.CausedBy?.ToApi(), request.ConcurrencyScopes?.Select(x => x.ToApi()), request.EffectReceipt?.ToApi(), (request.ExpectedIncarnation is null ? null : (global::Cratis.Chronicle.Concepts.NamespaceIncarnationId)request.ExpectedIncarnation), request.Schedules?.Select(x => x.ToApi())),
             response => ToAppendManyResponse(response));
 
     /// <inheritdoc/>
@@ -545,7 +545,8 @@ internal sealed class EventSequences(
             ConcurrencyCheckPerformed = source.ConcurrencyCheckPerformed,
             ConstraintViolations = source.ConstraintViolations.Select(element0 => element0.ToContract()).ToList(),
             Errors = source.Errors.Select(element0 => (string)element0).ToList(),
-            ConcurrencyViolations = source.ConcurrencyViolations.Select(element0 => element0.ToContract()).ToList()
+            ConcurrencyViolations = source.ConcurrencyViolations.Select(element0 => element0.ToContract()).ToList(),
+            Schedules = source.Schedules.Select(element0 => element0.ToContract()).ToList()
         };
 
     static global::Cratis.Chronicle.Contracts.Sequences.AppendManyOnceResponse ToAppendManyOnceResponse(global::Cratis.Chronicle.Sequences.AppendManyOnceResult source) =>

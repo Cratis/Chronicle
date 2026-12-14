@@ -188,6 +188,49 @@ public class ScheduledAppendsStorage : IScheduledAppendsStorage
         }
     }
 
+    /// <summary>
+    /// Schedules several appends all or none: when any key is being delivered, nothing is written.
+    /// </summary>
+    /// <param name="schedules">The schedules.</param>
+    /// <returns>The outcome of each schedule in order, or the keys being delivered.</returns>
+    internal (IReadOnlyList<ScheduleResult>? Results, IReadOnlyList<string> Delivering) TryScheduleAll(IReadOnlyList<ScheduledAppend> schedules)
+    {
+        lock (_lock)
+        {
+            var delivering = schedules
+                .Where(schedule => _schedules.TryGetValue((schedule.EventSequenceId, schedule.Key), out var existing) && existing.State == ScheduledAppendState.Delivering)
+                .Select(schedule => schedule.Key)
+                .ToArray();
+            if (delivering.Length > 0)
+            {
+                return (null, delivering);
+            }
+
+            var results = new List<ScheduleResult>();
+            foreach (var schedule in schedules)
+            {
+                var id = (schedule.EventSequenceId, schedule.Key);
+                if (!_schedules.TryGetValue(id, out var existing))
+                {
+                    _schedules[id] = Pending(schedule, 1);
+                    results.Add(new(ScheduleOutcome.Scheduled, 1));
+                }
+                else if (existing.State == ScheduledAppendState.Pending && existing.Fingerprint == schedule.Fingerprint)
+                {
+                    results.Add(new(ScheduleOutcome.AlreadyScheduled, existing.Revision));
+                }
+                else
+                {
+                    var revision = existing.Revision + 1;
+                    _schedules[id] = Pending(schedule, revision);
+                    results.Add(new(ScheduleOutcome.Scheduled, revision));
+                }
+            }
+
+            return (results, []);
+        }
+    }
+
     static bool IsDue(ScheduledAppend schedule, DateTimeOffset now) => schedule.State switch
     {
         ScheduledAppendState.Pending => schedule.NextAttempt <= now,

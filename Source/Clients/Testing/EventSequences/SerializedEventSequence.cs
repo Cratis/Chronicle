@@ -16,6 +16,7 @@ internal class SerializedEventSequence : DispatchProxy, IDisposable
 {
     readonly SemaphoreSlim _turn = new(1, 1);
     KernelSequences::IEventSequence _grain = null!;
+    Func<Task>? _afterAppendWithSchedules;
 
     /// <inheritdoc/>
     public void Dispose()
@@ -28,11 +29,13 @@ internal class SerializedEventSequence : DispatchProxy, IDisposable
     /// Creates a serialized grain proxy.
     /// </summary>
     /// <param name="grain">The kernel grain.</param>
+    /// <param name="afterAppendWithSchedules">What runs after an append that carried schedules, once the turn is over: it delivers what is already due.</param>
     /// <returns>The serialized sequence.</returns>
-    internal static KernelSequences::IEventSequence Create(KernelSequences::IEventSequence grain)
+    internal static KernelSequences::IEventSequence Create(KernelSequences::IEventSequence grain, Func<Task>? afterAppendWithSchedules = null)
     {
         var proxy = Create<KernelSequences::IEventSequence, SerializedEventSequence>();
         ((SerializedEventSequence)proxy)._grain = grain;
+        ((SerializedEventSequence)proxy)._afterAppendWithSchedules = afterAppendWithSchedules;
         return proxy;
     }
 
@@ -60,15 +63,24 @@ internal class SerializedEventSequence : DispatchProxy, IDisposable
 
     async Task<T> RunWithResult<T>(MethodInfo method, object?[]? args)
     {
+        T result;
         await _turn.WaitAsync();
         try
         {
-            return await (Task<T>)Call(method, args);
+            result = await (Task<T>)Call(method, args);
         }
         finally
         {
             _turn.Release();
         }
+
+        // Outside the turn: delivering a schedule appends to this sequence again.
+        if (_afterAppendWithSchedules is not null && method.Name == nameof(KernelSequences::IEventSequence.AppendManyWithSchedules))
+        {
+            await _afterAppendWithSchedules();
+        }
+
+        return result;
     }
 
     object Call(MethodInfo method, object?[]? args)
