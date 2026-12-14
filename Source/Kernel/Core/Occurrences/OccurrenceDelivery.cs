@@ -22,6 +22,8 @@ public class OccurrenceDelivery(IOccurrencesStorage storage, ITriggerDefinitions
     /// </summary>
     public const int QuarantineCandidateLimit = 100;
 
+    (long Revision, string Source, JsonSchema Schema)? _schema;
+
     /// <summary>
     /// Validates ingress before its insert-if-absent durable write.
     /// </summary>
@@ -42,7 +44,7 @@ public class OccurrenceDelivery(IOccurrencesStorage storage, ITriggerDefinitions
         try
         {
             using var document = JsonDocument.Parse(payload);
-            var schema = await JsonSchema.FromJsonAsync(definition.Schema);
+            var schema = await SchemaFor(definition);
             if (schema.Validate(payload).Count != 0)
             {
                 return new(id.Value, OccurrenceIngressStatus.OccurrencePayloadInvalid);
@@ -158,4 +160,21 @@ public class OccurrenceDelivery(IOccurrencesStorage storage, ITriggerDefinitions
     DateTimeOffset? NextAttempt(Occurrence occurrence) => options.MaxAttempts > 0 && occurrence.Attempts >= options.MaxAttempts
         ? null
         : clock.GetUtcNow().AddSeconds(Math.Min(Math.Max(0, options.MaximumBackoffDelay), Math.Max(0, options.BackoffDelay) * Math.Pow(Math.Max(1, options.ExponentialBackoffDelayFactor), Math.Max(0, occurrence.Attempts - 1))));
+
+    /// <summary>
+    /// Returns the parsed schema for a definition, reusing the last parse while the revision and schema text are unchanged.
+    /// </summary>
+    /// <param name="definition">The definition read for this ingress.</param>
+    /// <returns>The parsed schema.</returns>
+    async Task<JsonSchema> SchemaFor(TriggerDefinition definition)
+    {
+        if (_schema is { } cached && cached.Revision == definition.Revision && string.Equals(cached.Source, definition.Schema, StringComparison.Ordinal))
+        {
+            return cached.Schema;
+        }
+
+        var schema = await JsonSchema.FromJsonAsync(definition.Schema);
+        _schema = (definition.Revision, definition.Schema, schema);
+        return schema;
+    }
 }
