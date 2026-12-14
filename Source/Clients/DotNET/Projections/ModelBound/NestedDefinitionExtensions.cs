@@ -154,6 +154,7 @@ static class NestedDefinitionExtensions
                 nestedDef.From[eventTypeId] = new FromDefinition
                 {
                     Key = WellKnownExpressions.EventSourceId,
+                    UpdateOnly = attr is IFromEventAttribute { UpdateOnly: true },
                     Properties = new Dictionary<string, string>()
                 };
             }

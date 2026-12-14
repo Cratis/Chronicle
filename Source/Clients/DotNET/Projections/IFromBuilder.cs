@@ -8,4 +8,11 @@ namespace Cratis.Chronicle.Projections;
 /// </summary>
 /// <typeparam name="TReadModel">Read model to build for.</typeparam>
 /// <typeparam name="TEvent">Event to build for.</typeparam>
-public interface IFromBuilder<TReadModel, TEvent> : IReadModelPropertiesBuilder<TReadModel, TEvent, IFromBuilder<TReadModel, TEvent>>;
+public interface IFromBuilder<TReadModel, TEvent> : IReadModelPropertiesBuilder<TReadModel, TEvent, IFromBuilder<TReadModel, TEvent>>
+{
+    /// <summary>
+    /// Only update an existing, initialized root read model. An event that misses is discarded permanently.
+    /// </summary>
+    /// <returns>The builder for continuation.</returns>
+    IFromBuilder<TReadModel, TEvent> UpdateOnly();
+}

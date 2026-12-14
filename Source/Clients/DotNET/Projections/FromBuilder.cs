@@ -18,6 +18,15 @@ public class FromBuilder<TReadModel, TEvent, TParentBuilder>(IProjectionBuilder<
     : ReadModelPropertiesBuilder<TReadModel, TEvent, IFromBuilder<TReadModel, TEvent>, TParentBuilder>(projectionBuilder, namingPolicy), IFromBuilder<TReadModel, TEvent>
         where TParentBuilder : class
 {
+    bool _updateOnly;
+
+    /// <inheritdoc/>
+    public IFromBuilder<TReadModel, TEvent> UpdateOnly()
+    {
+        _updateOnly = true;
+        return this;
+    }
+
     /// <summary>
     /// Build <see cref="FromDefinition"/> from the builder.
     /// </summary>
@@ -26,6 +35,7 @@ public class FromBuilder<TReadModel, TEvent, TParentBuilder>(IProjectionBuilder<
     {
         Properties = _propertyExpressions.ToDictionary(_ => (string)_.Key, _ => _.Value.Build()),
         Key = _keyExpression,
-        ParentKey = _parentKeyExpression
+        ParentKey = _parentKeyExpression,
+        UpdateOnly = _updateOnly
     };
 }

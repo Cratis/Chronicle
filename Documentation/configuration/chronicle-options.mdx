@@ -711,6 +711,27 @@ Disable checks to keep all automatic delivery paused while investigating a recei
 See [automatic recovery](../webhooks/index.mdx#automatic-recovery-from-quarantine)
 for progress, at-least-once semantics, observability, and manual overrides.
 
+## Captures (Kernel)
+
+The Kernel's top-level `captures` section in `chronicle.json` sets two positive byte budgets for
+polling captures:
+
+| Setting | Default | Applies to |
+| ------- | ------- | ---------- |
+| `maximumResponseBytes` | 16 MiB (16,777,216 bytes) | HTTP response body, counted as it is read before parsing JSON. |
+| `maximumSnapshotBytes` | 8 MiB (8,388,608 bytes) | Combined UTF-8 bytes of all item keys and serialized JSON items in a polling snapshot. |
+
+The equivalent environment variables are `Cratis__Chronicle__Captures__MaximumResponseBytes` and
+`Cratis__Chronicle__Captures__MaximumSnapshotBytes`. The HTTP response budget does not apply to gRPC
+sources; the snapshot budget applies to both.
+
+A poll that exceeds either budget logs the limit it hit and does not append events or replace the
+last committed snapshot. After an upgrade, an existing capture can keep failing every poll until
+its source shrinks or you raise the relevant limit. If a pending snapshot is already over the
+snapshot limit, it must fit the budget before the cycle can be replayed. The default snapshot
+budget leaves headroom under the strictest supported storage document limit (16 MiB); if you raise
+it, allow for storage encoding and per-item and write-ahead metadata.
+
 ## ExternalServices (Kernel)
 
 The Kernel's top-level `externalServices` section in `chronicle.json` independently validates HTTP

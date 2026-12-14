@@ -592,6 +592,7 @@ orleans [Alias("Cratis.Chronicle.Concepts.Projections.Definitions.ChildrenDefini
   [Id(21,Level=1,Constructor=true)] Scope: Cratis.Chronicle.Concepts.Projections.ProjectionScope
 orleans [Alias("Cratis.Chronicle.Concepts.Projections.Definitions.FromDefinition")] Cratis.Chronicle.Concepts.Projections.Definitions.FromDefinition
   [Id(0)] Properties: System.Collections.Generic.IReadOnlyDictionary<Cratis.Chronicle.Properties.PropertyPath,string>
+  [Id(3)] UpdateOnly: bool
   [Id(1,Level=0,Constructor=true)] Key: Cratis.Chronicle.Concepts.Projections.PropertyExpression
   [Id(2,Level=0,Constructor=true)] ParentKey: Cratis.Chronicle.Concepts.Projections.PropertyExpression
 orleans [Alias("Cratis.Chronicle.Concepts.Projections.Definitions.FromDerivatives")] Cratis.Chronicle.Concepts.Projections.Definitions.FromDerivatives

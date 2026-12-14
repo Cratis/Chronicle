@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json.Serialization;
 using Cratis.Chronicle.Properties;
 
 namespace Cratis.Chronicle.Concepts.Projections.Definitions;
@@ -24,4 +25,13 @@ public record FromDefinition(
     /// </summary>
     [Id(0)]
     public IReadOnlyDictionary<PropertyPath, string> Properties { get; init => field = ImmutableDefinitions.Snapshot(value); } = ImmutableDefinitions.Snapshot(Properties);
+
+    /// <summary>
+    /// Gets whether this handler applies only to an existing, initialized read model instance.
+    /// A miss is discarded permanently and never creates the instance.
+    /// </summary>
+    /// <remarks>Kernels that predate this flag ignore it and may create an instance on a miss.</remarks>
+    [Id(3)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UpdateOnly { get; init; }
 }

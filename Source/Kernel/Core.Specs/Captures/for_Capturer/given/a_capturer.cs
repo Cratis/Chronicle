@@ -12,6 +12,7 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Concepts.Identities;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
@@ -19,6 +20,7 @@ using Cratis.Chronicle.Storage.Captures;
 using Cratis.Chronicle.Storage.EventTypes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Captures.for_Capturer.given;
@@ -49,6 +51,9 @@ public class a_capturer : Specification
     protected Exception? _appendException;
     protected CaptureId _failSavingOnce;
     protected int _sourceReads;
+    protected int _maximumSnapshotBytes = new CapturesOptions().MaximumSnapshotBytes;
+    protected List<CaptureId> _observationWrites;
+    protected List<Exception> _cycleErrors;
 
     Capturer _capturer;
 
@@ -61,6 +66,8 @@ public class a_capturer : Specification
         _capture = new Capture(CaptureId.New(), "Items", Declaration, CaptureStatus.Started);
         _sourceItems = [];
         _observations = [];
+        _observationWrites = [];
+        _cycleErrors = [];
         _appends = [];
         _appendResult = SuccessfulAppend();
         _failSavingOnce = CaptureId.NotSet;
@@ -77,6 +84,7 @@ public class a_capturer : Specification
         captures.SaveObservation(Arg.Any<CaptureObservation>()).Returns(call =>
         {
             var observation = call.Arg<CaptureObservation>();
+            _observationWrites.Add(observation.Id);
             if (observation.Id == _failSavingOnce)
             {
                 _failSavingOnce = CaptureId.NotSet;
@@ -114,14 +122,22 @@ public class a_capturer : Specification
                 : Task.FromResult(_appendResult);
         });
 
+        var options = Substitute.For<IOptions<ChronicleOptions>>();
+        options.Value.Returns(_ => new ChronicleOptions { Captures = new() { MaximumSnapshotBytes = _maximumSnapshotBytes } });
+        var logger = Substitute.For<ILogger<Capturer>>();
+        logger.IsEnabled(LogLevel.Error).Returns(true);
+        logger.When(value => value.Log(LogLevel.Error, Arg.Any<EventId>(), Arg.Any<LoggerMessageState>(), Arg.Any<Exception>(), Arg.Any<Func<LoggerMessageState, Exception?, string>>()))
+            .Do(call => _cycleErrors.Add(call.Arg<Exception>()));
+
         var silo = new TestKitSilo();
         silo.AddService(storage);
+        silo.AddService(options);
         silo.AddService<ILanguageService>(new LanguageService(NullLogger<LanguageService>.Instance));
         silo.AddService<IInstancesOf<ICaptureSourceReader>>(new KnownInstancesOf<ICaptureSourceReader>(reader));
         silo.AddService<ICaptureChangeDetector>(new CaptureChangeDetector());
         silo.AddService<IWhenClauseEvaluator>(new WhenClauseEvaluator());
         silo.AddService<ICaptureContentMapper>(new CaptureContentMapper());
-        silo.AddService<ILogger<Capturer>>(NullLogger<Capturer>.Instance);
+        silo.AddService(logger);
         silo.AddProbe<IEventSequence>(_ => eventSequence);
         _capturer = await silo.CreateGrainAsync<Capturer>(_capture.Id.Value, eventStore.Value);
     }

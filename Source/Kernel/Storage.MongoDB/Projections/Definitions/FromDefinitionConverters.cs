@@ -20,7 +20,10 @@ public static class FromDefinitionConverters
         new(
             source.Properties.ToDictionary(kv => (PropertyPath)kv.Key, kv => kv.Value),
             source.Key,
-            source.ParentKey);
+            source.ParentKey)
+        {
+            UpdateOnly = source.UpdateOnly
+        };
 
     /// <summary>
     /// Converts a Kernel FromDefinition to a MongoDB FromDefinition.
@@ -32,6 +35,7 @@ public static class FromDefinitionConverters
         {
             Properties = source.Properties.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value),
             Key = source.Key,
-            ParentKey = source.ParentKey
+            ParentKey = source.ParentKey,
+            UpdateOnly = source.UpdateOnly
         };
 }

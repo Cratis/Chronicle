@@ -23,6 +23,11 @@ public class SetInitialState(ISink sink, ILogger<SetInitialState> logger) : ICan
     /// <inheritdoc/>
     public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context)
     {
+        if (context.IsUpdateOnly && (context.IsDeferred || context.Key.Value is null))
+        {
+            return DiscardUpdateOnly(context);
+        }
+
         // Don't set initial state if the event was deferred or the key is permanently unresolvable
         if (context.IsDeferred || context.IsUnresolvable)
         {
@@ -51,6 +56,14 @@ public class SetInitialState(ISink sink, ILogger<SetInitialState> logger) : ICan
         var initialState = projection.SupportsFencedGlobalWrites
             ? await sink.FindOrDefault(context.Key, SinkWriteMode.FencedGlobal)
             : await sink.FindOrDefault(context.Key);
+
+        // Only a missing row or one explicitly stored as not initialized is a miss: a row without the marker is
+        // visible to queries and is initialized by the next event, like it is for every other operation.
+        if (context.IsUpdateOnly && (initialState is null || IsStoredAsNotInitialized(initialState)))
+        {
+            return DiscardUpdateOnly(context);
+        }
+
         if (context.Key is FlatCompositeKey && initialState is not null) initialState = initialState.Clone();
 
         // When the sink has no instance for the key yet, this event creates the read model instance.
@@ -138,6 +151,13 @@ public class SetInitialState(ISink sink, ILogger<SetInitialState> logger) : ICan
         context.Changeset.InitialState = initialState;
 
         return context with { NeedsInitialState = needsInitialState };
+    }
+
+    ProjectionEventContext DiscardUpdateOnly(ProjectionEventContext context)
+    {
+        logger.UpdateOnlyTargetMissing(context.Event.Context.SequenceNumber);
+        context.MarkKeyUnresolvable();
+        return context;
     }
 
     bool HasBeenInitialized(ExpandoObject initialState) =>

@@ -211,6 +211,11 @@ public class ChronicleOptions : IValidatableObject
     public Webhooks Webhooks { get; init; } = new Webhooks();
 
     /// <summary>
+    /// Gets the polling capture byte budgets.
+    /// </summary>
+    public CapturesOptions Captures { get; init; } = new();
+
+    /// <summary>
     /// Gets the HTTP capture source destination validation configuration.
     /// </summary>
     public ExternalServices ExternalServices { get; init; } = new();
@@ -319,6 +324,7 @@ public class ChronicleOptions : IValidatableObject
             () => StorageValidation.Validate(Storage),
             ValidateFederation,
             ValidateReadModels,
+            ValidatePatternDetection,
             ValidateSingleWriterLeaseAndAlerts,
             () => ObserverRetryOverrides.SelectMany(_ => _.Value.Validate(_.Key)),
             ValidateConstraintIndexRepair,
@@ -327,6 +333,7 @@ public class ChronicleOptions : IValidatableObject
             ValidateStartup,
             ValidateCrashDumps,
             ValidateWebhooks,
+            ValidateCaptures,
             ValidateNeo4j
         }.SelectMany(_ => _());
 
@@ -362,6 +369,16 @@ public class ChronicleOptions : IValidatableObject
             yield return new ValidationResult(
                 "ReadModels.MaxBatchSize must be greater than zero.",
                 [$"{nameof(ReadModels)}.{nameof(ReadModels.MaxBatchSize)}"]);
+        }
+    }
+
+    IEnumerable<ValidationResult> ValidatePatternDetection()
+    {
+        if (PatternDetection.MaximumResidentScopes <= 0)
+        {
+            yield return new ValidationResult(
+                "PatternDetection.MaximumResidentScopes must be greater than zero.",
+                [$"{nameof(PatternDetection)}.{nameof(PatternDetection.MaximumResidentScopes)}"]);
         }
     }
 
@@ -401,6 +418,19 @@ public class ChronicleOptions : IValidatableObject
         if (!Webhooks.Probe.HasValidTiming)
         {
             yield return new ValidationResult("Invalid webhook probe timing settings.", [$"{nameof(Webhooks)}.{nameof(Configuration.Webhooks.Probe)}"]);
+        }
+    }
+
+    IEnumerable<ValidationResult> ValidateCaptures()
+    {
+        if (Captures.MaximumResponseBytes <= 0)
+        {
+            yield return new ValidationResult("Captures.MaximumResponseBytes must be positive.", ["Captures.MaximumResponseBytes"]);
+        }
+
+        if (Captures.MaximumSnapshotBytes <= 0)
+        {
+            yield return new ValidationResult("Captures.MaximumSnapshotBytes must be positive.", ["Captures.MaximumSnapshotBytes"]);
         }
     }
 

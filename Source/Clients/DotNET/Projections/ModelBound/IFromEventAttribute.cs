@@ -17,4 +17,9 @@ public interface IFromEventAttribute : IEventBoundAttribute, IKeyedAttribute
     /// Gets a constant value to use as the key. All events of this type will update the same read model instance.
     /// </summary>
     string? ConstantKey { get; }
+
+    /// <summary>
+    /// Gets whether to discard the event if the root read model does not exist or is not initialized.
+    /// </summary>
+    bool UpdateOnly => false;
 }
