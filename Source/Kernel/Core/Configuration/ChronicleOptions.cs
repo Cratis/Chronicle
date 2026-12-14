@@ -319,6 +319,7 @@ public class ChronicleOptions : IValidatableObject
             () => StorageValidation.Validate(Storage),
             ValidateFederation,
             ValidateReadModels,
+            ValidatePatternDetection,
             ValidateSingleWriterLeaseAndAlerts,
             () => ObserverRetryOverrides.SelectMany(_ => _.Value.Validate(_.Key)),
             ValidateConstraintIndexRepair,
@@ -362,6 +363,16 @@ public class ChronicleOptions : IValidatableObject
             yield return new ValidationResult(
                 "ReadModels.MaxBatchSize must be greater than zero.",
                 [$"{nameof(ReadModels)}.{nameof(ReadModels.MaxBatchSize)}"]);
+        }
+    }
+
+    IEnumerable<ValidationResult> ValidatePatternDetection()
+    {
+        if (PatternDetection.MaximumResidentScopes <= 0)
+        {
+            yield return new ValidationResult(
+                "PatternDetection.MaximumResidentScopes must be greater than zero.",
+                [$"{nameof(PatternDetection)}.{nameof(PatternDetection.MaximumResidentScopes)}"]);
         }
     }
 
