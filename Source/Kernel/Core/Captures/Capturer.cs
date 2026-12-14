@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Captures.Engine;
 using Cratis.Chronicle.Captures.Engine.DeclarationLanguage;
@@ -10,11 +11,13 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Captures;
 using Cratis.Types;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Captures;
 
@@ -28,6 +31,7 @@ namespace Cratis.Chronicle.Captures;
 /// <param name="whenClauseEvaluator"><see cref="IWhenClauseEvaluator"/> for matching changes against when clauses.</param>
 /// <param name="contentMapper"><see cref="ICaptureContentMapper"/> for mapping changes to event content.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="options">The kernel options containing the snapshot budget.</param>
 public class Capturer(
     IStorage storage,
     ILanguageService languageService,
@@ -35,7 +39,8 @@ public class Capturer(
     ICaptureChangeDetector changeDetector,
     IWhenClauseEvaluator whenClauseEvaluator,
     ICaptureContentMapper contentMapper,
-    ILogger<Capturer> logger) : Grain, ICapturer, IRemindable
+    ILogger<Capturer> logger,
+    IOptions<ChronicleOptions> options) : Grain, ICapturer, IRemindable
 {
     const string CycleReminder = "capture-cycle";
 
@@ -110,6 +115,25 @@ public class Capturer(
         await RunCycle();
     }
 
+    static List<CaptureObservedItem> SerializeSnapshot(IReadOnlyDictionary<string, JsonObject> target, int limit)
+    {
+        var snapshot = new List<CaptureObservedItem>();
+        long size = 0;
+        foreach (var (key, item) in target)
+        {
+            var content = item.ToJsonString();
+            size += (long)Encoding.UTF8.GetByteCount(key) + Encoding.UTF8.GetByteCount(content);
+            if (size > limit)
+            {
+                throw new CaptureSnapshotTooLarge(limit);
+            }
+
+            snapshot.Add(new CaptureObservedItem(key, content));
+        }
+
+        return snapshot;
+    }
+
     /// <summary>
     /// Recover the capture after a kernel restart - the persistent reminder fires without the grain having
     /// been started explicitly, so the capture is reloaded from storage and resumed if it is still started.
@@ -158,7 +182,8 @@ public class Capturer(
                 ?? throw new UnsupportedCaptureCapability($"'{definition.Source.Type}' sources are not supported by the capturing engine yet");
 
             var baseline = await Captures.GetObservation(_captureId);
-            var (cycle, target, replaying) = await ResolveCycle(reader, definition, baseline, capture.Declaration);
+            var (cycle, target, replaying, hasPending) = await ResolveCycle(reader, definition, baseline, capture.Declaration);
+            var snapshot = SerializeSnapshot(target, options.Value.Captures.MaximumSnapshotBytes);
             var previous = baseline.Items.ToDictionary(
                 item => item.Key,
                 item => JsonNode.Parse(item.Content)!.AsObject());
@@ -169,7 +194,7 @@ public class Capturer(
             {
                 if (!replaying)
                 {
-                    var pending = CapturePendingCycle.Create(baseline, cycle, capture.Declaration, target);
+                    var pending = CapturePendingCycle.Create(baseline, cycle, capture.Declaration, snapshot);
                     await Captures.SaveObservation(pending);
                 }
 
@@ -179,7 +204,7 @@ public class Capturer(
                 }
             }
 
-            await CommitCycle(target, replaying || events.Count > 0);
+            await CommitCycle(baseline, snapshot, hasPending || events.Count > 0);
         }
         catch (Exception exception)
         {
@@ -187,7 +212,7 @@ public class Capturer(
         }
     }
 
-    async Task<(Guid Cycle, Dictionary<string, JsonObject> Target, bool Replaying)> ResolveCycle(
+    async Task<(Guid Cycle, Dictionary<string, JsonObject> Target, bool Replaying, bool HasPending)> ResolveCycle(
         ICaptureSourceReader reader,
         CaptureDefinition definition,
         CaptureObservation baseline,
@@ -198,23 +223,19 @@ public class Capturer(
         if (CapturePendingCycle.TryRead(pending, baseline, declaration) is { } replay)
         {
             logger.ReplayingPendingCaptureCycle(_captureId, replay.Cycle);
-            return (replay.Cycle, replay.Target, true);
-        }
-
-        if (pending.Items.Count > 0)
-        {
-            await Captures.SaveObservation(CaptureObservation.Empty(pendingId));
+            return (replay.Cycle, replay.Target, true, true);
         }
 
         var items = await reader.Read(_eventStoreName, definition.Source);
-        return (Guid.NewGuid(), KeyItems(items, definition.KeyProperty), false);
+        return (Guid.NewGuid(), KeyItems(items, definition.KeyProperty), false, pending.Items.Count > 0);
     }
 
-    async Task CommitCycle(IReadOnlyDictionary<string, JsonObject> target, bool clearPending)
+    async Task CommitCycle(CaptureObservation baseline, List<CaptureObservedItem> snapshot, bool clearPending)
     {
-        await Captures.SaveObservation(new CaptureObservation(
-            _captureId,
-            target.Select(kvp => new CaptureObservedItem(kvp.Key, kvp.Value.ToJsonString())).ToList()));
+        if (baseline.Items.Count != snapshot.Count || !snapshot.ToHashSet().SetEquals(baseline.Items))
+        {
+            await Captures.SaveObservation(new CaptureObservation(_captureId, snapshot));
+        }
 
         if (clearPending)
         {

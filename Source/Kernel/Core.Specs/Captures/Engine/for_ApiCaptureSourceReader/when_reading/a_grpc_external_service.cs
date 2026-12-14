@@ -5,9 +5,11 @@ using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Captures;
 using Cratis.Chronicle.Concepts.ExternalServices;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.ExternalServices;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.ExternalServices;
+using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Captures.Engine.for_ApiCaptureSourceReader.when_reading;
 
@@ -32,7 +34,7 @@ public class a_grpc_external_service : Specification
         _grpc = Substitute.For<IGrpcCaptureSourceReader>();
         _grpc.Read(_eventStore, _service, "spectrum.Parameters/FindParametersStream").Returns([_item]);
         _factory = Substitute.For<IExternalServiceHttpClientFactory>();
-        _reader = new(storage, _factory, _grpc);
+        _reader = new(storage, _factory, _grpc, Options.Create(new ChronicleOptions()));
     }
 
     ApiCaptureSourceReader _reader;
