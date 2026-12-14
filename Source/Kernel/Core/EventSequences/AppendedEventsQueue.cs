@@ -448,19 +448,27 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     {
         var batchEventTypes = DistinctEventTypes(batch, out var hasRedaction);
         List<ObserverKey> observerKeys;
+        List<(ObserverKey ObserverKey, IReadOnlyList<AppendedEvent> Events)> discarded = [];
         lock (_subscriptionsLock)
         {
             observerKeys = [];
             foreach (var subscription in _subscriptions.ToArray())
             {
-                if (!MayMatch(subscription, batchEventTypes, hasRedaction) || GetFilteredEvents(batch, subscription).Count == 0)
+                if (!MayMatch(subscription, batchEventTypes, hasRedaction))
+                {
+                    continue;
+                }
+
+                var matching = GetFilteredEvents(batch, subscription);
+                if (matching.Count == 0)
                 {
                     continue;
                 }
 
                 _subscriptions.Remove(subscription);
-                CloseLane(subscription.ObserverKey);
+                CloseLane(subscription.ObserverKey, reportDiscarded: true);
                 observerKeys.Add(subscription.ObserverKey);
+                discarded.Add((subscription.ObserverKey, matching));
             }
         }
 
@@ -474,6 +482,11 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         {
             StartCatchupTrigger(observerKey);
             ReportSpill(observerKey, reason);
+        }
+
+        foreach (var (observerKey, events) in discarded)
+        {
+            _ = NotifyDiscardedLiveDeliveries(_grainFactory.GetGrain<IObserver>(observerKey), observerKey, events);
         }
     }
 
@@ -830,7 +843,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
                 // Resolved once, under the lock, rather than for every partition run.
                 var observer = _grainFactory.GetGrain<IObserver>(observerKey);
                 _retiredLanes.TryGetValue(observerKey, out var retired);
-                lane = new AppendedEventsQueueObserverLane(subscription, observer, DeliverVerifiedLiveEvents, LaneSettled, LaneFailed, work => _taskFactory.Run(work), retired);
+                lane = new AppendedEventsQueueObserverLane(subscription, observer, DeliverVerifiedLiveEvents, LaneSettled, LaneFailed, work => _taskFactory.Run(work), retired, LaneDiscarded);
                 _lanes[observerKey] = lane;
             }
 
@@ -840,7 +853,12 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
             if ((_laneCapacity > 0 && lane.PendingBatches + batches > _laneCapacity) ||
                 (_laneEventCapacity > 0 && lane.PendingEvents + events.Count > _laneEventCapacity))
             {
-                SpillLaggingSubscriptionToCatchup(subscription);
+                // The lane's own backlog is reported by the lane as it drops it; the events that were being routed are reported here.
+                if (SpillLaggingSubscriptionToCatchup(subscription))
+                {
+                    _ = NotifyDiscardedLiveDeliveries(lane.Observer, observerKey, events);
+                }
+
                 Observe(() => _metrics?.EventsSpilledToCatchup(events.Count));
                 return;
             }
@@ -1011,11 +1029,12 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// Closes an observer's lane, discarding what it has not delivered yet. Must be called holding the subscriptions lock.
     /// </summary>
     /// <param name="observerKey">The <see cref="ObserverKey"/> of the observer.</param>
-    void CloseLane(ObserverKey observerKey)
+    /// <param name="reportDiscarded">Whether the observer is told about the routed deliveries the lane drops, as when it is spilled to catch-up.</param>
+    void CloseLane(ObserverKey observerKey, bool reportDiscarded = false)
     {
         if (_lanes.Remove(observerKey, out var lane))
         {
-            lane.Close();
+            lane.Close(reportDiscarded);
             RememberRetiredLane(observerKey, lane.Completion);
         }
     }
@@ -1089,17 +1108,18 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// </summary>
     /// <param name="subscription">The lagging <see cref="AppendedEventsQueueObserverSubscription"/>.</param>
     /// <param name="reason">Why the observer needs catch-up.</param>
-    void SpillLaggingSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription, string reason = AppendedEventsQueueSpillReasons.LaggingBacklog)
+    bool SpillLaggingSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription, string reason = AppendedEventsQueueSpillReasons.LaggingBacklog)
     {
         if (_subscriptions.RemoveAll(candidate => ReferenceEquals(candidate, subscription)) == 0)
         {
-            return;
+            return false;
         }
 
-        CloseLane(subscription.ObserverKey);
+        CloseLane(subscription.ObserverKey, reportDiscarded: true);
         StartCatchupTrigger(subscription.ObserverKey);
         Observe(() => _logger.SpillingLaggingObserverToCatchup(subscription.ObserverKey));
         ReportSpill(subscription.ObserverKey, reason);
+        return true;
     }
 
     /// <summary>
@@ -1157,7 +1177,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
             }
 
             if (CountRunsUpTo(subscription, runs, MaxPartitionRunsPerLiveDispatch + 1) > MaxPartitionRunsPerLiveDispatch &&
-                SpillFragmentedSubscriptionToCatchup(subscription))
+                SpillFragmentedSubscriptionToCatchup(subscription, GetFilteredEvents(sorted, subscription)))
             {
                 spilled.Add(subscription.ObserverKey);
             }
@@ -1166,12 +1186,14 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         return spilled;
     }
 
-    bool SpillFragmentedSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription)
+    bool SpillFragmentedSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription, IReadOnlyList<AppendedEvent> events)
     {
         if (!TrySpillSubscriptionToCatchup(subscription))
         {
             return false;
         }
+
+        _ = NotifyDiscardedLiveDeliveries(_grainFactory.GetGrain<IObserver>(subscription.ObserverKey), subscription.ObserverKey, events);
 
         Observe(() => _logger.SpillingFragmentedObserverToCatchup(subscription.ObserverKey, MaxPartitionRunsPerLiveDispatch));
         ReportSpill(subscription.ObserverKey, AppendedEventsQueueSpillReasons.FragmentedBacklog);
@@ -1202,7 +1224,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
 
             subscription = lane.Subscription;
             _subscriptions.RemoveAll(candidate => ReferenceEquals(candidate, subscription));
-            CloseLane(subscription.ObserverKey);
+            CloseLane(subscription.ObserverKey, reportDiscarded: true);
             StartCatchupTrigger(subscription.ObserverKey);
         }
 
@@ -1221,6 +1243,16 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         // and neither the lane's loop nor reset/dispose may wait on that. Its failures are contained inside.
         _ = NotifyDiscardedLiveDeliveries(lane.Observer, subscription.ObserverKey, events);
         return Task.FromResult(true);
+    }
+
+    void LaneDiscarded(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events)
+    {
+        if (_isDisposed || _isResetting)
+        {
+            return;
+        }
+
+        _ = NotifyDiscardedLiveDeliveries(lane.Observer, lane.ObserverKey, events);
     }
 
     async Task NotifyDiscardedLiveDeliveries(IObserver observer, ObserverKey observerKey, IReadOnlyList<AppendedEvent> events)
@@ -1256,7 +1288,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
                 return false;
             }
 
-            CloseLane(subscription.ObserverKey);
+            CloseLane(subscription.ObserverKey, reportDiscarded: true);
             StartCatchupTrigger(subscription.ObserverKey);
         }
 
