@@ -70,6 +70,9 @@ public sealed class FailedPartitionStorage : IFailedPartitionsStorage, IDisposab
     }
 
     /// <inheritdoc/>
+    public Task<long> CountUnresolved() => Task.FromResult(_partitions.LongCount(entry => !entry.Value.IsResolved));
+
+    /// <inheritdoc/>
     public Task<FailedPartitions> GetFor(ObserverId? observerId)
     {
         var partitions = observerId is null

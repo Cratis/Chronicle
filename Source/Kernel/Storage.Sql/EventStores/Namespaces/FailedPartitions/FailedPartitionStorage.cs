@@ -75,6 +75,13 @@ public class FailedPartitionStorage(
     }
 
     /// <inheritdoc/>
+    public async Task<long> CountUnresolved()
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+        return await scope.DbContext.FailedPartitions.LongCountAsync(partition => !partition.IsResolved);
+    }
+
+    /// <inheritdoc/>
     public async Task<Concepts.Observation.FailedPartitions> GetFor(ObserverId? observerId)
     {
         await using var scope = await database.Namespace(eventStore, @namespace);

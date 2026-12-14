@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { vi } from 'vitest';
 import { QueryResult, QueryResultWithState } from '@cratis/arc/queries';
 import { ObserveNamespaces } from 'Features/Namespaces';
-import { AllObservers, GetFailedPartitions } from 'Features/Observation';
+import { AllObservers, CountUnresolvedFailedPartitions } from 'Features/Observation';
 import { AllJobs } from 'Features/Jobs';
 import { GetRecommendations } from 'Features/Recommendations';
 import { StatisticsForEventStore, StatisticsForNamespace } from 'Features/Statistics';
@@ -57,8 +57,9 @@ vi.mock('../../../TopEventTypesWidget', () => ({ TopEventTypesWidget: () => null
 
 export class a_dashboard {
     observers = vi.spyOn(AllObservers.prototype, 'perform');
-    partitions = vi.spyOn(GetFailedPartitions.prototype, 'perform');
+    partitions = vi.spyOn(CountUnresolvedFailedPartitions.prototype, 'perform');
     counts = vi.spyOn(StatisticsForNamespace.prototype, 'perform');
+    document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
     html = '';
 
     constructor() {
@@ -68,6 +69,7 @@ export class a_dashboard {
         hooks.cleanups = [];
         hooks.mounted = false;
         vi.useFakeTimers();
+        vi.stubGlobal('document', this.document);
         vi.spyOn(StatisticsForEventStore, 'use').mockReturnValue([
             QueryResultWithState.empty({ totalEvents: 17, eventTypes: 0, namespaces: 2, perEventType: [] }), vi.fn(), vi.fn()
         ]);
@@ -75,7 +77,9 @@ export class a_dashboard {
             QueryResultWithState.empty([{ id: 'first', name: 'first' }, { id: 'second', name: 'second' }]), vi.fn()
         ]);
         this.observers.mockResolvedValue(QueryResult.empty([]));
-        this.partitions.mockResolvedValue(QueryResult.empty([]));
+        this.partitions.mockResolvedValue(QueryResult.empty([
+            { namespace: 'first', count: 0 }, { namespace: 'second', count: 0 }
+        ]));
         vi.spyOn(GetRecommendations.prototype, 'perform').mockResolvedValue(QueryResult.empty([]));
         vi.spyOn(AllJobs.prototype, 'perform').mockResolvedValue(QueryResult.empty([]));
         this.counts.mockResolvedValue(QueryResult.empty({ totalEvents: 17, eventTypes: 0, namespaces: 1, perEventType: [] }));
@@ -119,9 +123,15 @@ export class a_dashboard {
         return [...this.row(namespace).matchAll(/<td>[\s\S]*?<\/td>/g)].map(match => match[0]);
     }
 
+    setVisibility(visibility: 'hidden' | 'visible') {
+        this.document.visibilityState = visibility;
+        this.document.dispatchEvent(new Event('visibilitychange'));
+    }
+
     dispose() {
         hooks.cleanups.forEach(cleanup => cleanup());
         vi.useRealTimers();
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     }
 }
