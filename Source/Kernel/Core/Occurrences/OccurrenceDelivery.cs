@@ -69,23 +69,6 @@ public class OccurrenceDelivery(IOccurrencesStorage storage, ITriggerDefinitions
     }
 
     /// <summary>
-    /// Returns the parsed schema for a definition, reusing the last parse while the revision and schema text are unchanged.
-    /// </summary>
-    /// <param name="definition">The definition read for this ingress.</param>
-    /// <returns>The parsed schema.</returns>
-    async Task<JsonSchema> SchemaFor(TriggerDefinition definition)
-    {
-        if (_schema is { } cached && cached.Revision == definition.Revision && string.Equals(cached.Source, definition.Schema, StringComparison.Ordinal))
-        {
-            return cached.Schema;
-        }
-
-        var schema = await JsonSchema.FromJsonAsync(definition.Schema);
-        _schema = (definition.Revision, definition.Schema, schema);
-        return schema;
-    }
-
-    /// <summary>
     /// Claims due work after quarantining exhausted, expired attempts.
     /// </summary>
     /// <param name="worker">The owning connection identity.</param>
@@ -177,4 +160,21 @@ public class OccurrenceDelivery(IOccurrencesStorage storage, ITriggerDefinitions
     DateTimeOffset? NextAttempt(Occurrence occurrence) => options.MaxAttempts > 0 && occurrence.Attempts >= options.MaxAttempts
         ? null
         : clock.GetUtcNow().AddSeconds(Math.Min(Math.Max(0, options.MaximumBackoffDelay), Math.Max(0, options.BackoffDelay) * Math.Pow(Math.Max(1, options.ExponentialBackoffDelayFactor), Math.Max(0, occurrence.Attempts - 1))));
+
+    /// <summary>
+    /// Returns the parsed schema for a definition, reusing the last parse while the revision and schema text are unchanged.
+    /// </summary>
+    /// <param name="definition">The definition read for this ingress.</param>
+    /// <returns>The parsed schema.</returns>
+    async Task<JsonSchema> SchemaFor(TriggerDefinition definition)
+    {
+        if (_schema is { } cached && cached.Revision == definition.Revision && string.Equals(cached.Source, definition.Schema, StringComparison.Ordinal))
+        {
+            return cached.Schema;
+        }
+
+        var schema = await JsonSchema.FromJsonAsync(definition.Schema);
+        _schema = (definition.Revision, definition.Schema, schema);
+        return schema;
+    }
 }
