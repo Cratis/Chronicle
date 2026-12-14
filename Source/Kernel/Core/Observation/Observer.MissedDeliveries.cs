@@ -12,12 +12,19 @@ public partial class Observer
     readonly Dictionary<Key, (EventSequenceNumber First, EventSequenceNumber Last)> _heldBackDeliveries = new();
     readonly HashSet<Key> _repairingMissedDeliveries = [];
 
+    // The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.
+    (EventSequenceNumber From, EventSequenceNumber Through)? _lastCatchUpCoverage;
+
     /// <inheritdoc/>
     public async Task LiveDeliveriesDiscarded(IReadOnlyList<DiscardedLiveDelivery> discarded)
     {
         if (IsRetired || _removed) return;
         foreach (var delivery in discarded.Where(_ => _.First.IsActualValue))
         {
+            // The queue does not await this notice, so it can arrive after the spill's own catch-up round already read the range.
+            // Rewinding then would start a second reader for events that round delivered.
+            if (_lastCatchUpCoverage is { } coverage && coverage.From <= delivery.First && coverage.Through >= delivery.Last) continue;
+
             // Hold the cursor at or before the range before anything is awaited: another partition's catch-up reporting a
             // later event must not move the cursor past events that never reached this observer.
             _heldBackDeliveries[delivery.Partition] = _heldBackDeliveries.TryGetValue(delivery.Partition, out var existing)
