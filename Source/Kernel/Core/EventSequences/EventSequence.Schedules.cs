@@ -60,7 +60,30 @@ public partial class EventSequence
             return AppendManyResult.Failed(correlationId, [AppendError.SchedulesRefused, .. refusal]);
         }
 
-        return await AppendManyValidated(eventList, correlationId, causation, causedBy, concurrencyScopes, null, new ScheduledAppendBatch(prepared));
+        var result = await AppendManyValidated(eventList, correlationId, causation, causedBy, concurrencyScopes, null, new ScheduledAppendBatch(prepared));
+        if (result.IsSuccess)
+        {
+            await ArmScheduledAppends();
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Wakes the scheduled appends of the namespace so its reminder and timer cover the schedules that were just committed. They are
+    /// durable already; a failure here only delays the first delivery to the next reminder, so it is logged rather than failing an append that committed.
+    /// </summary>
+    /// <returns>An awaitable task.</returns>
+    async Task ArmScheduledAppends()
+    {
+        try
+        {
+            await ScheduledAppendsKey.Resolve(GrainFactory, _eventSequenceKey.EventStore, _eventSequenceKey.Namespace).Wake();
+        }
+        catch (Exception error)
+        {
+            logger.ScheduledAppendsCouldNotBeArmed(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, error);
+        }
     }
 
     async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendWithSchedulesToStorage(List<EventToAppendToStorage> events, ScheduledAppendBatch schedules)
