@@ -290,9 +290,16 @@ public class NamespaceRemover(
             : RemoveObservers(eventStore, @namespace, progressed);
     }
 
-    async Task<bool> ObserversRemain(EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
-        (await storage.GetEventStore(eventStore).GetNamespace(@namespace).Observers.GetAll()).Any() ||
-        (await GetObserverReminders(eventStore, @namespace)).Any();
+    async Task<bool> ObserversRemain(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        // Cleanup removes only the reminders of a legacy name; its observer state rows go when the incarnation is forgotten.
+        if (!NamespaceNameRules.ContainsComma(@namespace.Value) &&
+            (await storage.GetEventStore(eventStore).GetNamespace(@namespace).Observers.GetAll()).Any())
+        {
+            return true;
+        }
+        return (await GetObserverReminders(eventStore, @namespace)).Any();
+    }
 
     async Task<NamespaceRemovalStageOutcome> SettleReactions(EventSequenceNumber? settleThrough)
     {
