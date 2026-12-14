@@ -9,10 +9,10 @@ using ProtoBuf;
 
 namespace Cratis.Chronicle.Contracts.Sequences;
 /// <summary>
-/// Represents the ScheduledEventToAppend message.
+/// Represents the ScheduledEvent message.
 /// </summary>
 [ProtoContract]
-public class ScheduledEventToAppend
+public class ScheduledEvent
 {
     /// <summary>
     /// Gets or sets the Key.
@@ -27,14 +27,8 @@ public class ScheduledEventToAppend
     public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset Due { get; set; } = new();
 
     /// <summary>
-    /// Gets or sets the EventSourceId.
-    /// </summary>
-    [ProtoMember(3)]
-    public string EventSourceId { get; set; } = string.Empty;
-
-    /// <summary>
     /// Gets or sets the Event.
     /// </summary>
-    [ProtoMember(4)]
-    public global::Cratis.Chronicle.Contracts.Sequences.EventToAppend Event { get; set; } = new();
+    [ProtoMember(3)]
+    public global::Cratis.Chronicle.Contracts.Sequences.EventForEventSourceId Event { get; set; } = new();
 }

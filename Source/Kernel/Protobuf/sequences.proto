@@ -18,6 +18,7 @@ message AppendManyForEventSourcesRequest {
    repeated EventSourceConcurrencyScope ConcurrencyScopes = 9;
    EffectReceipt EffectReceipt = 10;
    .bcl.Guid ExpectedIncarnation = 11;
+   repeated ScheduledEvent Schedules = 12;
 }
 message AppendManyForEventSourcesToNamespaceRequest {
    string EventStore = 1;
@@ -111,7 +112,6 @@ message AppendManyRequest {
    SerializableDateTimeOffset Occurred = 11;
    EffectReceipt EffectReceipt = 12;
    .bcl.Guid ExpectedIncarnation = 13;
-   repeated ScheduledEventToAppend Schedules = 14;
 }
 message AppendManyResponse {
    .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
@@ -1142,11 +1142,10 @@ enum ScheduledAppendStateFilter {
    SCHEDULED_APPEND_STATE_FILTER_Cancelled = 4;
    SCHEDULED_APPEND_STATE_FILTER_Failed = 5;
 }
-message ScheduledEventToAppend {
+message ScheduledEvent {
    string Key = 1;
    SerializableDateTimeOffset Due = 2;
-   string EventSourceId = 3;
-   EventToAppend Event = 4;
+   EventForEventSourceId Event = 3;
 }
 message SequenceHistogramBucketResponse {
    SerializableDateTimeOffset From = 1;

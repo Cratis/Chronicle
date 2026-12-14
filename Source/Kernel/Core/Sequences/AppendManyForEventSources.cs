@@ -26,6 +26,7 @@ namespace Cratis.Chronicle.Sequences;
 /// <param name="ConcurrencyScopes">Optional concurrency scopes to validate the append against, one per event source. An event source with no entry gets no check.</param>
 /// <param name="EffectReceipt">Optional occurrence effect to commit atomically with this batch.</param>
 /// <param name="ExpectedIncarnation">Optional captured namespace identity, enforced whenever supplied.</param>
+/// <param name="Schedules">Optional appends to schedule, committed with the events or not at all.</param>
 [StoreAccess(StoreAccess.Append)]
 [Command]
 [BelongsTo(WellKnownServices.EventSequences)]
@@ -40,7 +41,8 @@ public record AppendManyForEventSources(
     Identity? CausedBy = default,
     IEnumerable<EventSourceConcurrencyScope>? ConcurrencyScopes = default,
     Occurrences.EffectReceipt? EffectReceipt = default,
-    NamespaceIncarnationId? ExpectedIncarnation = default)
+    NamespaceIncarnationId? ExpectedIncarnation = default,
+    IEnumerable<ScheduledEvent>? Schedules = default)
 {
     /// <summary>
     /// Handles the command by appending every event in one transaction.
@@ -91,6 +93,11 @@ public record AppendManyForEventSources(
         }
 
         var conjunctions = scopes.AsT0;
+        if (Schedules?.Any() == true)
+        {
+            return AppendWithSchedules(eventSequence, events, correlationId, causationChain, identity, conjunctions, globalTags);
+        }
+
         if (ExpectedIncarnation is not null)
         {
             return NamespaceActivation.OnCurrentActivation(() => EffectReceipt is null
@@ -168,6 +175,35 @@ public record AppendManyForEventSources(
                 return violation with { ScopeIndex = entry.ScopeIndex, Scope = entry.Scope.ToApi() };
             }).ToArray()
         };
+    }
+
+    /// <summary>Appends the events and commits the schedules with them, or neither.</summary>
+    /// <param name="eventSequence">The event sequence.</param>
+    /// <param name="events">The events to append.</param>
+    /// <param name="correlationId">The correlation identifier.</param>
+    /// <param name="causationChain">The causation chain.</param>
+    /// <param name="identity">The identity the events are appended as.</param>
+    /// <param name="conjunctions">The concurrency scopes of the events.</param>
+    /// <param name="globalTags">The tags applied to every event.</param>
+    /// <returns>The append result, with the outcome of each schedule.</returns>
+    Task<AppendManyResult> AppendWithSchedules(
+        EventSequences.IEventSequence eventSequence,
+        IEnumerable<EventSequences.EventToAppend> events,
+        CorrelationId correlationId,
+        IEnumerable<Concepts.Auditing.Causation> causationChain,
+        Concepts.Identities.Identity identity,
+        Concepts.EventSequences.Concurrency.ConcurrencyScopeConjunctions conjunctions,
+        Tag[] globalTags)
+    {
+        // Schedules commit in the events' own transaction; a namespace fence, an effect receipt or a conjunction is a different one.
+        if (ExpectedIncarnation is not null || EffectReceipt is not null || conjunctions.HasRepeatedIds)
+        {
+            return Task.FromResult(AppendManyResult.Failed(correlationId, [AppendError.SchedulesNotSupported]));
+        }
+
+        var schedules = Schedules!.Select(schedule => new ScheduledAppends.ScheduledAppendRequest(schedule.Key, schedule.Due, CreateEvent(schedule.Event, globalTags, [])));
+        var legacyScopes = new Concepts.EventSequences.Concurrency.ConcurrencyScopes(conjunctions.Entries.ToDictionary(_ => _.EventSourceId, _ => _.Scope));
+        return WithScopePositions(eventSequence.AppendManyWithSchedules(events, correlationId, causationChain, identity, legacyScopes, schedules).WithUnknownOutcome(correlationId), conjunctions);
     }
 
     /// <summary>Uses explicit causation when supplied, otherwise the request chain.</summary>

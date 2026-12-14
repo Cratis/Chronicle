@@ -684,12 +684,6 @@ public class AppendManyRequest
     /// </summary>
     [ProtoMember(13)]
     public Guid? ExpectedIncarnation { get; set; }
-
-    /// <summary>
-    /// Gets or sets the Schedules.
-    /// </summary>
-    [ProtoMember(14)]
-    public IEnumerable<global::Cratis.Chronicle.Contracts.Sequences.ScheduledEventToAppend>? Schedules { get; set; }
 }
 
 /// <summary>
@@ -860,6 +854,12 @@ public class AppendManyForEventSourcesRequest
     /// </summary>
     [ProtoMember(11)]
     public Guid? ExpectedIncarnation { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Schedules.
+    /// </summary>
+    [ProtoMember(12)]
+    public IEnumerable<global::Cratis.Chronicle.Contracts.Sequences.ScheduledEvent>? Schedules { get; set; }
 }
 
 /// <summary>
