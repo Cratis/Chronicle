@@ -52,6 +52,21 @@ public record AppendError(string Value) : ConceptAs<string>(Value)
     public static readonly AppendError EffectReceiptUnsettled = nameof(EffectReceiptUnsettled);
 
     /// <summary>
+    /// A scheduled append the append carried replaces a schedule that is being delivered right now. Nothing was appended or scheduled; retry the append.
+    /// </summary>
+    public static readonly AppendError SchedulesDelivering = nameof(SchedulesDelivering);
+
+    /// <summary>
+    /// A scheduled append the append carried was refused. Nothing was appended or scheduled; the results say why.
+    /// </summary>
+    public static readonly AppendError SchedulesRefused = nameof(SchedulesRefused);
+
+    /// <summary>
+    /// The append carries scheduled appends and cannot commit them with its events.
+    /// </summary>
+    public static readonly AppendError SchedulesNotSupported = nameof(SchedulesNotSupported);
+
+    /// <summary>
     /// A batch without idempotency keys that storage reported as not committed, twice. Nothing was written; it may be retried.
     /// </summary>
     public static readonly AppendError BatchNotCommittedAfterRetry = "The batch could not be committed after one retry. Nothing was written. Retry the append.";

@@ -796,6 +796,23 @@ public partial class EventSequence(
     }
 
     /// <inheritdoc/>
+    public Task<AppendManyResult> AppendManyWithSchedules(
+        IEnumerable<EventForEventSourceId> events,
+        IEnumerable<ScheduledEvent> schedules,
+        CorrelationId? correlationId = default,
+        IEnumerable<string>? tags = default,
+        IEnumerable<KeyValuePair<EventSourceId, ConcurrencyScope>>? concurrencyScopes = default)
+    {
+        RequireAppendAllowed(nameof(AppendManyWithSchedules));
+        ScheduledAppendSupport.RequireWithAppend(connection);
+
+        // A namespace binding commits its events under the namespace's fence, a different transaction from the schedules' storage.
+        if (_namespaceBinding is not null) throw new ScheduledAppendsNotSupported(GetType());
+
+        return AppendManyCore([.. events], [], correlationId, tags, concurrencyScopes, schedules: [.. schedules]);
+    }
+
+    /// <inheritdoc/>
     public async Task<CancelScheduledAppendResult> CancelScheduledAppend(string key)
     {
         RequireAppendAllowed(nameof(CancelScheduledAppend));
@@ -1507,13 +1524,14 @@ public partial class EventSequence(
         CorrelationId? correlationId = default,
         IEnumerable<string>? tags = default,
         IEnumerable<KeyValuePair<EventSourceId, ConcurrencyScope>>? concurrencyScopes = default,
-        ReadProtectionCommit? readProtectionCommit = null)
+        ReadProtectionCommit? readProtectionCommit = null,
+        IReadOnlyList<ScheduledEvent>? schedules = null)
     {
         using var span = _activitySource.AppendMany(new(eventStoreName.Value, @namespace.Value, eventSequenceId.Value), _spanNames);
 
         try
         {
-            var result = await AppendManyForEventSources(events, correlationId, tags, concurrencyScopes, namedTags, readProtectionCommit);
+            var result = await AppendManyForEventSources(events, correlationId, tags, concurrencyScopes, namedTags, readProtectionCommit, schedules: schedules);
             span?.Activity?.RecordAppendOutcome(result);
             return result;
         }
@@ -1586,9 +1604,15 @@ public partial class EventSequence(
         IEnumerable<KeyValuePair<EventSourceId, ConcurrencyScope>>? concurrencyScopes,
         IEnumerable<NamedTag> namedTags,
         ReadProtectionCommit? readProtectionCommit = null,
-        Contracts.Occurrences.EffectReceipt? effectReceipt = null)
+        Contracts.Occurrences.EffectReceipt? effectReceipt = null,
+        IReadOnlyList<ScheduledEvent>? schedules = null)
     {
         events = events.ToList();
+        if (schedules is { Count: > 0 } && (effectReceipt is not null || events.Any(_ => _.IdempotencyKey is not null)))
+        {
+            throw new ScheduledAppendsNotSupported(GetType());
+        }
+
         if (events.Any(_ => _.IdempotencyKey is not null))
         {
             if (effectReceipt is not null) throw new IdempotentAppendsNotSupported("with effect receipts");
@@ -1670,7 +1694,8 @@ public partial class EventSequence(
                     EventSourceId = _.Key,
                     Scope = NormalizeConcurrencyScope(_.Value).ToSequencesContract()
                 })
-                .ToList()
+                .ToList(),
+            Schedules = schedules is { Count: > 0 } ? await ToScheduleContracts(schedules, tags) : null
         };
         var keys = eventsList.Select(_ => _.IdempotencyKey).ToArray();
         var hasKeys = keys.Any(_ => _ is not null);
@@ -1782,8 +1807,42 @@ public partial class EventSequence(
                 Causation = request.Causation,
                 CausedBy = request.CausedBy,
                 ConcurrencyScopes = request.ConcurrencyScopes,
-                EffectReceipt = request.EffectReceipt
+                EffectReceipt = request.EffectReceipt,
+                Schedules = request.Schedules
             }).EnsureSuccess();
+    }
+
+    async Task<IReadOnlyList<Contracts.Sequences.ScheduledEvent>> ToScheduleContracts(IReadOnlyList<ScheduledEvent> schedules, IEnumerable<string>? tags)
+    {
+        var contracts = new List<Contracts.Sequences.ScheduledEvent>(schedules.Count);
+        foreach (var schedule in schedules)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(schedule.Key);
+            var scheduled = schedule.Event;
+            var prepared = await Prepare(scheduled.Event);
+            var causation = causationManager.GetCurrentChain();
+            contracts.Add(new Contracts.Sequences.ScheduledEvent
+            {
+                Key = schedule.Key,
+                Due = schedule.Due,
+                Event = new Contracts.Sequences.EventForEventSourceIdWithNamedTags
+                {
+                    EventSourceId = scheduled.EventSourceId,
+                    EventSourceType = scheduled.EventSourceType,
+                    EventStreamType = scheduled.EventStreamType,
+                    EventStreamId = scheduled.EventStreamId,
+                    EventType = prepared.EventType.ToSequencesContract(),
+                    Content = prepared.Content,
+                    Tags = prepared.Tags.Concat(tags ?? []).Distinct().ToList(),
+                    NamedTags = ResolveTags(scheduled.EventSourceId, prepared.EventType, scheduled.Event, []).Select(tag => tag.ToSequencesContract()).ToArray(),
+                    Occurred = ToWireOccurred(scheduled.Occurred),
+                    Subject = (scheduled.Subject ?? prepared.Subject)?.Value,
+                    Causation = scheduled.Causation is null ? null : causation.Add(scheduled.Causation).ToSequencesContract()
+                }
+            });
+        }
+
+        return contracts;
     }
 
     async Task<AppendManyResult> AppendManyKeyed(

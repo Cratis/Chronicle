@@ -101,6 +101,12 @@ public class AppendManyResult
     public IEnumerable<ConcurrencyViolation> ConcurrencyViolations { get; init; } = [];
 
     /// <summary>
+    /// Gets what happened to each scheduled append the append carried, in the order they were given.
+    /// </summary>
+    [Id(8)]
+    public IEnumerable<ScheduledAppends.ScheduleAppendResult> Schedules { get; init; } = [];
+
+    /// <summary>
     /// Create a successful result.
     /// </summary>
     /// <param name="correlationId"><see cref="CorrelationId"/> for the operation.</param>
@@ -162,6 +168,7 @@ public class AppendManyResult
         ConcurrencyViolations = ConcurrencyViolations,
         ConcurrencyCheckPerformed = performed,
         EffectReceipt = EffectReceipt,
-        EffectAlreadyRecorded = EffectAlreadyRecorded
+        EffectAlreadyRecorded = EffectAlreadyRecorded,
+        Schedules = Schedules
     };
 }

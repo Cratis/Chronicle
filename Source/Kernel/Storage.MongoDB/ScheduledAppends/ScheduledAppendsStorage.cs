@@ -175,6 +175,47 @@ public class ScheduledAppendsStorage(IMongoDatabase database) : IScheduledAppend
         return (int)(await _schedules.DeleteManyAsync(ended)).DeletedCount;
     }
 
+    /// <summary>
+    /// Schedules an append inside a transaction the caller owns, in a single attempt: a conflicting write aborts the transaction and is the caller's to retry.
+    /// </summary>
+    /// <param name="session">The session whose transaction the write joins.</param>
+    /// <param name="schedule">The schedule.</param>
+    /// <returns>The outcome.</returns>
+    internal async Task<ScheduleResult> ScheduleInTransaction(IClientSessionHandle session, ScheduledAppend schedule)
+    {
+        var id = ScheduledAppendDocuments.Id(schedule.EventSequenceId, schedule.Key);
+        var existing = await _schedules.Find(session, _filters.Eq("_id", id)).FirstOrDefaultAsync();
+        if (existing is null)
+        {
+            await _schedules.InsertOneAsync(session, ScheduledAppendDocuments.From(Pending(schedule, 1)));
+            return new(ScheduleOutcome.Scheduled, 1);
+        }
+
+        var current = ScheduledAppendDocuments.To(existing);
+        if (current.State == ScheduledAppendState.Delivering)
+        {
+            return new(ScheduleOutcome.Delivering, current.Revision);
+        }
+
+        if (current.State == ScheduledAppendState.Pending && current.Fingerprint == schedule.Fingerprint)
+        {
+            return new(ScheduleOutcome.AlreadyScheduled, current.Revision);
+        }
+
+        var revision = current.Revision + 1;
+        await _schedules.ReplaceOneAsync(
+            session,
+            _filters.Eq("_id", id) & _filters.Eq("revision", current.Revision) & _filters.Eq("state", (int)current.State),
+            ScheduledAppendDocuments.From(Pending(schedule, revision)));
+        return new(ScheduleOutcome.Scheduled, revision);
+    }
+
+    /// <summary>
+    /// Creates the indexes of the collection. DDL cannot run in a transaction, so a caller that schedules in one calls this first.
+    /// </summary>
+    /// <returns>An awaitable task.</returns>
+    internal Task EnsureIndexesCreated() => EnsureIndexes();
+
     static FilterDefinition<BsonDocument> Claimed(string eventSequenceId, string key, long revision) =>
         _filters.Eq("_id", ScheduledAppendDocuments.Id(eventSequenceId, key))
         & _filters.Eq("revision", revision)

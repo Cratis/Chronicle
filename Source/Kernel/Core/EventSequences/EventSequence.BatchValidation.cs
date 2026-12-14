@@ -42,8 +42,9 @@ public partial class EventSequence
         IEnumerable<Causation> causation,
         Identity causedBy,
         ConcurrencyScopes concurrencyScopes,
-        Occurrences.EffectReceipt? effectReceipt = null)
-        => await AppendManyValidated(events, correlationId, causation, causedBy, new ConcurrencyScopeConjunctions(concurrencyScopes.Scopes.Select(_ => (_.Key, _.Value, (uint?)null))), effectReceipt, concurrencyScopes);
+        Occurrences.EffectReceipt? effectReceipt = null,
+        ScheduledAppendBatch? schedules = null)
+        => await AppendManyValidated(events, correlationId, causation, causedBy, new ConcurrencyScopeConjunctions(concurrencyScopes.Scopes.Select(_ => (_.Key, _.Value, (uint?)null))), effectReceipt, concurrencyScopes, schedules);
 
     async Task<AppendManyResult> AppendManyValidated(
         IEnumerable<EventToAppend> events,
@@ -52,7 +53,8 @@ public partial class EventSequence
         Identity causedBy,
         ConcurrencyScopeConjunctions concurrencyScopes,
         Occurrences.EffectReceipt? effectReceipt = null,
-        ConcurrencyScopes? legacyScopes = null)
+        ConcurrencyScopes? legacyScopes = null,
+        ScheduledAppendBatch? schedules = null)
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         using var span = activitySource.AppendMany();
@@ -62,7 +64,7 @@ public partial class EventSequence
         try
         {
             await EnsureNamespaceForAppend();
-            var result = await AppendManyValidatedCore(events, correlationId, causation, causedBy, concurrencyScopes, effectReceipt, legacyScopes);
+            var result = await AppendManyValidatedCore(events, correlationId, causation, causedBy, concurrencyScopes, effectReceipt, legacyScopes, schedules);
             span?.Activity?.RecordAppendOutcome(result);
             return result;
         }
@@ -84,7 +86,8 @@ public partial class EventSequence
         Identity causedBy,
         ConcurrencyScopeConjunctions concurrencyScopes,
         Occurrences.EffectReceipt? effectReceipt,
-        ConcurrencyScopes? legacyScopes)
+        ConcurrencyScopes? legacyScopes,
+        ScheduledAppendBatch? schedules = null)
     {
         try
         {
@@ -132,7 +135,7 @@ public partial class EventSequence
                 return (eventAndResult.Event, CompliantEvent: compliantEvent, CompliantContent: compliantContent, ConstraintContext: constraintContext);
             });
 
-            var appendManyResult = await AppendManyToStorage(validatedEvents, correlationId, causation, identity, effectReceipt);
+            var appendManyResult = await AppendManyToStorage(validatedEvents, correlationId, causation, identity, effectReceipt, schedules);
             return appendManyResult.ReportingConcurrencyCheck(concurrencyScopes.ShouldAllBeValidated);
         }
         catch (Exception ex) when (_namespaceAppendStorage is null)

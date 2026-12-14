@@ -20,7 +20,7 @@ namespace Cratis.Chronicle.EventSequences;
 /// </summary>
 [KeyedBy<EventSequenceKey>]
 [BelongsTo(WellKnownServices.EventSequenceQueries)]
-[Version(6)]
+[Version(7)]
 public partial interface IEventSequence : IGrainWithStringKey
 {
     /// <summary>
@@ -209,6 +209,21 @@ public partial interface IEventSequence : IGrainWithStringKey
     /// <param name="effectReceipt">The occurrence effect and optional response.</param>
     /// <returns>The append result or the winning receipt.</returns>
     Task<AppendManyResult> AppendManyWithEffectReceipt(IEnumerable<EventToAppend> events, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScopes concurrencyScopes, Occurrences.EffectReceipt effectReceipt);
+
+    /// <summary>
+    /// Appends events and schedules appends in one commit: the events and the schedules exist together or not at all.
+    /// </summary>
+    /// <param name="events">The events to append.</param>
+    /// <param name="correlationId">The correlation identifier.</param>
+    /// <param name="causation">The causation chain.</param>
+    /// <param name="causedBy">The identity the events are appended as, and the schedules are delivered as.</param>
+    /// <param name="concurrencyScopes">The concurrency scopes of the events.</param>
+    /// <param name="schedules">The scheduled appends, each as a schedule made on its own would: a pending key is replaced, identical content is a no-op.</param>
+    /// <returns>The append result, with the outcome of each schedule.</returns>
+    /// <remarks>
+    /// A refused event, a refused schedule or a schedule whose key is being delivered refuses the whole append, and nothing is written.
+    /// </remarks>
+    Task<AppendManyResult> AppendManyWithSchedules(IEnumerable<EventToAppend> events, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScopes concurrencyScopes, IEnumerable<ScheduledAppends.ScheduledAppendRequest> schedules);
 
     /// <summary>
     /// Atomically validates every guard and appends the batch using the conjunction-aware cluster protocol.

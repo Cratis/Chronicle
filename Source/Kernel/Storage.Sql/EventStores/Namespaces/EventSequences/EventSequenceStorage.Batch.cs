@@ -11,6 +11,9 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 
 public partial class EventSequenceStorage
 {
+    /// <summary>Stands for "a schedule refused the batch" inside AppendBatch; AppendManyWithSchedules reads the reason from the schedules and never returns this.</summary>
+    static readonly DuplicateEventSequenceNumber _schedulesRefusedTheBatch = new(EventSequenceNumber.First);
+
     static async Task<bool> HasOccupiedSequenceNumber(EventSequenceDbContext context, EventToAppendToStorage[] events)
     {
         const int chunkSize = 1000;
@@ -26,7 +29,10 @@ public partial class EventSequenceStorage
         return false;
     }
 
-    async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatch(IEnumerable<EventToAppendToStorage> events, bool persistIdentities)
+    async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatch(
+        IEnumerable<EventToAppendToStorage> events,
+        bool persistIdentities,
+        Func<EventSequenceDbContext, Task<bool>>? commitSchedules = null)
     {
         EventToAppendToStorage[] eventsArray;
         try
@@ -127,7 +133,22 @@ public partial class EventSequenceStorage
             }
 
             writeIssued = true;
+            if (commitSchedules is null)
+            {
+                await scope.DbContext.SaveChangesAsync();
+                return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
+            }
+
+            // The schedules join the events' transaction, so they commit with the events or not at all; a key being delivered refuses both.
+            await using var transaction = await scope.DbContext.Database.BeginTransactionAsync();
+            if (!await commitSchedules(scope.DbContext))
+            {
+                await transaction.RollbackAsync();
+                return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(_schedulesRefusedTheBatch);
+            }
+
             await scope.DbContext.SaveChangesAsync();
+            await transaction.CommitAsync();
             return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
         }
         catch (DbUpdateException error) when (persistIdentities && error.IsUniqueViolation())

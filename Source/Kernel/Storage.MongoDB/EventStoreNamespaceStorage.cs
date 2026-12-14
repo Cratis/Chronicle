@@ -249,7 +249,8 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
             Identities,
             _expandoObjectConverter,
             _jsonSerializerOptions,
-            _loggerFactory.CreateLogger<EventSequenceStorage>());
+            _loggerFactory.CreateLogger<EventSequenceStorage>(),
+            _scheduledAppends);
         return _eventSequences[eventSequenceId] = _eventSequenceFor?.Invoke(eventSequenceId, created) ?? created;
     }
 

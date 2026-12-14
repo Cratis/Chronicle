@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.ScheduledAppends;
 using Cratis.Monads;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -11,7 +12,53 @@ namespace Cratis.Chronicle.Storage.MongoDB.EventSequences;
 
 public partial class EventSequenceStorage
 {
-    async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatch(IEnumerable<EventToAppendToStorage> events, bool persistIdentities)
+    /// <summary>Stands for "a schedule refused the batch" inside AppendBatch; AppendManyWithSchedules reads the reason from the schedules and never returns this.</summary>
+    static readonly DuplicateEventSequenceNumber _schedulesRefusedTheBatch = new(EventSequenceNumber.First);
+
+    /// <inheritdoc/>
+    public async Task<Result<AppendedWithSchedules, AppendWithSchedulesFailure>> AppendManyWithSchedules(
+        IEnumerable<EventToAppendToStorage> events,
+        IReadOnlyList<ScheduledAppend> schedules)
+    {
+        if (scheduledAppends is null)
+        {
+            throw new InvalidOperationException("This storage was created without the namespace's scheduled appends.");
+        }
+
+        // Indexes are DDL, which cannot run in the transaction that follows.
+        await scheduledAppends.EnsureIndexesCreated();
+        var results = new List<ScheduleResult>();
+        var delivering = new List<string>();
+        var appended = await AppendBatch(events, false, async session =>
+        {
+            foreach (var schedule in schedules)
+            {
+                var result = await scheduledAppends.ScheduleInTransaction(session, schedule);
+                if (result.Outcome == ScheduleOutcome.Delivering)
+                {
+                    delivering.Add(schedule.Key);
+                }
+
+                results.Add(result);
+            }
+
+            return delivering.Count == 0;
+        });
+
+        if (appended.TryGetResult(out var committed))
+        {
+            return Result<AppendedWithSchedules, AppendWithSchedulesFailure>.Success(new(committed, results));
+        }
+
+        return delivering.Count > 0
+            ? Result<AppendedWithSchedules, AppendWithSchedulesFailure>.Failed(new SchedulesDelivering(delivering))
+            : Result<AppendedWithSchedules, AppendWithSchedulesFailure>.Failed(appended.AsT1.AsT0);
+    }
+
+    async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatch(
+        IEnumerable<EventToAppendToStorage> events,
+        bool persistIdentities,
+        Func<IClientSessionHandle, Task<bool>>? commitSchedules = null)
     {
         EventToAppendToStorage[] eventsArray;
         try
@@ -134,6 +181,13 @@ public partial class EventSequenceStorage
             insertingEvents = true;
             await collection.InsertManyAsync(session, eventsToInsert).ConfigureAwait(false);
             insertingEvents = false;
+
+            // The schedules join the transaction, so they commit with the events or not at all; a key being delivered aborts both.
+            if (commitSchedules is not null && !await commitSchedules(session).ConfigureAwait(false))
+            {
+                await AbortReceiptTransaction(session).ConfigureAwait(false);
+                return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(_schedulesRefusedTheBatch);
+            }
 
             await session.CommitTransactionAsync().ConfigureAwait(false);
             logger.AppendingInserted(eventsToInsert.Count, appendedEvents.Count, eventSequenceId);

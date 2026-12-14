@@ -75,6 +75,7 @@ export * from './ResolvedIdentity';
 export * from './Revise';
 export * from './ScheduleAppend';
 export * from './ScheduledAppendSnapshot';
+export * from './ScheduledEvent';
 export * from './SequenceHistogram';
 export * from './SequenceHistogramBucket';
 export * from './SequenceHistogramWithNamedTags';

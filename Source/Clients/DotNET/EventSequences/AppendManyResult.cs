@@ -89,6 +89,11 @@ public record AppendManyResult : IAppendResult, IAppendResultForObserverCompleti
     public bool AllAlreadyAppended => Outcomes.Any() && Outcomes.All(_ => _ != AppendOutcome.Appended);
 
     /// <summary>
+    /// Gets what happened to each scheduled append the append carried, in the order they were given. Empty when it carried none.
+    /// </summary>
+    public IEnumerable<ScheduleAppendResult> Schedules { get; init; } = [];
+
+    /// <summary>
     /// Gets the observer service used for waiting for completion.
     /// </summary>
     internal Contracts.Observation.IObservers? Observers { get; init; }
