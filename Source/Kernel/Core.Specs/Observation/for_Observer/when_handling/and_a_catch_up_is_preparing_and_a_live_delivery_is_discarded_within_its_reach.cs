@@ -45,4 +45,8 @@ public class and_a_catch_up_is_preparing_and_a_live_delivery_is_discarded_within
 
     [Fact] void should_not_start_a_partition_catch_up_while_the_observer_catch_up_is_preparing() => _partitionCatchingUpWhilePreparing.ShouldBeFalse();
     [Fact] void should_repair_the_range_once_the_round_handed_over_before_it() => _partitionCatchingUpAfterHandover.ShouldBeTrue();
+    [Fact] void should_start_exactly_one_partition_job_for_the_range() =>
+        _jobsManager.Received(1).Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(Arg.Is<CatchUpObserverPartitionRequest>(_ => _.Key.Equals((Key)"Q")));
+    [Fact] void should_start_that_job_at_the_discarded_event() =>
+        _jobsManager.Received(1).Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(Arg.Is<CatchUpObserverPartitionRequest>(_ => _.Key.Equals((Key)"Q") && _.FromSequenceNumber == (EventSequenceNumber)5UL));
 }

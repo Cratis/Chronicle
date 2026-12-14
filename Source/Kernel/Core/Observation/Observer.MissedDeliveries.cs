@@ -10,6 +10,7 @@ public partial class Observer
 {
     readonly Dictionary<Key, EventSequenceNumber> _missedDeliveries = new();
     readonly Dictionary<Key, (EventSequenceNumber First, EventSequenceNumber Last)> _heldBackDeliveries = new();
+    readonly HashSet<Key> _repairingMissedDeliveries = [];
 
     /// <inheritdoc/>
     public async Task LiveDeliveriesDiscarded(IReadOnlyList<DiscardedLiveDelivery> discarded)
@@ -122,6 +123,9 @@ public partial class Observer
         {
             if (!CanRepairMissedDeliveries()) return;
 
+            // The snapshot is stale once something was awaited: another repair may have taken the partition on meanwhile.
+            if (!_missedDeliveries.ContainsKey(partition) || _repairingMissedDeliveries.Contains(partition)) continue;
+
             // An observer-wide catch-up being prepared reads this range itself; a partition job started now would deliver it twice (#6809).
             // The entry stays, so it is repaired once preparation ends if the catch-up did not take the partition on. The rewind is
             // persisted first: if the catch-up fails and the silo restarts, recovery must not resume beyond the undelivered range.
@@ -132,7 +136,17 @@ public partial class Observer
             }
 
             if (State.InFlightPartitions.Contains(partition) || MissedDeliveryAlreadyOwned(partition)) continue;
-            await RepairMissedDelivery(partition, first);
+
+            // Reserved before anything is awaited, so exactly one path owns the partition's repair.
+            _repairingMissedDeliveries.Add(partition);
+            try
+            {
+                await RepairMissedDelivery(partition, first);
+            }
+            finally
+            {
+                _repairingMissedDeliveries.Remove(partition);
+            }
         }
     }
 
