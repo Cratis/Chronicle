@@ -6,8 +6,8 @@ using Cratis.Chronicle.Concepts.Events;
 namespace Cratis.Chronicle.Observation.for_Observer.when_partition_caught_up;
 
 /// <summary>
-/// A live delivery for partition Q was discarded by the queue. Another partition's catch-up reporting a later position
-/// must not move the cursor past the discarded events, or a reconnect would resume beyond events never delivered.
+/// A live delivery for partition Q was discarded by the queue. Q is repaired on its own, so the observer-wide cursor must keep
+/// moving with another partition's catch-up: holding it back would make the observer-wide read deliver other partitions twice (#6809).
 /// </summary>
 public class and_live_deliveries_were_discarded_for_another_partition : for_Observer.given.an_observer_with_skip_detection
 {
@@ -24,5 +24,5 @@ public class and_live_deliveries_were_discarded_for_another_partition : for_Obse
         await _observer.PartitionCaughtUp("P", 105UL, 105UL);
     }
 
-    [Fact] void should_keep_the_cursor_at_the_first_discarded_event() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)101UL);
+    [Fact] void should_not_hold_the_cursor_at_the_first_discarded_event() => _stateStorage.State.NextEventSequenceNumber.ShouldBeGreaterThan((EventSequenceNumber)101UL);
 }

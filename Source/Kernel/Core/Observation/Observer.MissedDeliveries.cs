@@ -12,6 +12,9 @@ public partial class Observer
     readonly Dictionary<Key, (EventSequenceNumber First, EventSequenceNumber Last)> _heldBackDeliveries = new();
     readonly HashSet<Key> _repairingMissedDeliveries = [];
 
+    // First sequence number per partition of a discard notice not yet repaired; repairing these never rewinds the observer-wide cursor.
+    readonly Dictionary<Key, EventSequenceNumber> _discardNoticeFirsts = new();
+
     // The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.
     (EventSequenceNumber From, EventSequenceNumber Through)? _lastCatchUpCoverage;
 
@@ -25,16 +28,16 @@ public partial class Observer
             // Rewinding then would start a second reader for events that round delivered.
             if (_lastCatchUpCoverage is { } coverage && coverage.From <= delivery.First && coverage.Through >= delivery.Last) continue;
 
-            // Hold the cursor at or before the range before anything is awaited: another partition's catch-up reporting a
-            // later event must not move the cursor past events that never reached this observer.
-            _heldBackDeliveries[delivery.Partition] = _heldBackDeliveries.TryGetValue(delivery.Partition, out var existing)
-                ? (existing.First < delivery.First ? existing.First : delivery.First, existing.Last > delivery.Last ? existing.Last : delivery.Last)
-                : (delivery.First, delivery.Last);
-            if (delivery.First < State.NextEventSequenceNumber)
-            {
-                State = State with { NextEventSequenceNumber = delivery.First };
-            }
+            // At or beyond the cursor, the observer-wide catch-up that follows every spill reads the range itself; a partition job
+            // as well would deliver it twice. Only a range the cursor already passed needs a repair of its own.
+            if (delivery.First >= State.NextEventSequenceNumber) continue;
 
+            // Repaired per partition: the observer-wide cursor is neither rewound nor held back, or the observer-wide catch-up
+            // would read through partitions already delivered live and deliver them twice (#6809). The partition job's claim is
+            // persisted when it starts, which is what keeps the repair across a restart.
+            _discardNoticeFirsts[delivery.Partition] = _discardNoticeFirsts.TryGetValue(delivery.Partition, out var noticed) && noticed < delivery.First
+                ? noticed
+                : delivery.First;
             QueueMissedDelivery(delivery.Partition, delivery.First);
         }
 
@@ -163,7 +166,9 @@ public partial class Observer
     {
         // Persist the rewind before starting a job. Even if starting it fails or activation ends here,
         // reconnect cannot resume beyond the acknowledged event that has not been delivered.
-        if (first < State.NextEventSequenceNumber)
+        var fromDiscardNotice = _discardNoticeFirsts.TryGetValue(partition, out var noticeFirst) && noticeFirst == first;
+        _discardNoticeFirsts.Remove(partition);
+        if (!fromDiscardNotice && first < State.NextEventSequenceNumber)
         {
             State = State with { NextEventSequenceNumber = first };
         }

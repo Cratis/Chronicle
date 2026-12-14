@@ -9,14 +9,13 @@ using Cratis.Monads;
 namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 
 /// <summary>
-/// A live delivery discarded while the observer-wide catch-up is preparing is left to that catch-up, but the rewind must be
-/// persisted: if the catch-up fails and the silo restarts, recovery must not resume beyond the undelivered range.
+/// A live delivery discarded while the observer-wide catch-up is preparing never rewinds the observer-wide cursor: the
+/// discarded partition is repaired on its own, and a rewind would make the observer-wide read deliver other partitions twice (#6809).
 /// </summary>
 public class and_a_catch_up_is_preparing_and_another_partition_advanced_the_persisted_cursor : given.an_observer_with_skip_detection
 {
     readonly TaskCompletionSource<Result<JobId, StartJobError>> _heldStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Task _catchUp;
-    int _writesBeforeDiscard;
 
     async Task Establish()
     {
@@ -32,7 +31,6 @@ public class and_a_catch_up_is_preparing_and_another_partition_advanced_the_pers
     {
         _catchUp = _observer.CatchUp();
         await _observer.FailedPartitionRecovered("P", 10UL);
-        _writesBeforeDiscard = _storageStats.Writes;
         await _observer.LiveDeliveriesDiscarded([new DiscardedLiveDelivery("Q", 5UL, 5UL)]);
     }
 
@@ -41,6 +39,5 @@ public class and_a_catch_up_is_preparing_and_another_partition_advanced_the_pers
         _heldStart.TrySetResult(Result<JobId, StartJobError>.Success(JobId.New()));
     }
 
-    [Fact] void should_rewind_to_the_discarded_range() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)5UL);
-    [Fact] void should_persist_the_rewind() => _storageStats.Writes.ShouldBeGreaterThan(_writesBeforeDiscard);
+    [Fact] void should_not_rewind_the_cursor() => _stateStorage.State.NextEventSequenceNumber.ShouldBeGreaterThan((EventSequenceNumber)5UL);
 }

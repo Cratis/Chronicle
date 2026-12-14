@@ -47,6 +47,7 @@ public class and_the_deferral_write_is_in_flight_while_a_handover_lands : given.
             .Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>())
             .Returns(_ => _heldStart.Task);
         _eventSequence.GetTailSequenceNumber().Returns((EventSequenceNumber)103UL);
+        _stateStorage.State = _stateStorage.State with { NextEventSequenceNumber = 10UL };
     }
 
     async Task Because()
