@@ -171,12 +171,12 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
         };
     }
 
-    /// <summary>Checks whether recovery is waiting for evidence of a Drop or DeleteListing outcome.</summary>
+    /// <summary>Checks whether recovery is waiting for evidence of a Cleanup, Drop or DeleteListing outcome.</summary>
     /// <returns>Whether this checkpoint can be reconciled.</returns>
     public bool CanReconcile() => Status == NamespaceLifecycleStatus.RecoveryRequired &&
         HasOutstandingDestructiveAttempt() && NamespaceRemovalStages.IsReconcilable(Stage);
 
-    /// <summary>Records a storage-verified outcome of an outstanding destructive checkpoint without reissuing it.</summary>
+    /// <summary>Records a storage-verified Cleanup, Drop or DeleteListing outcome without reissuing the checkpoint.</summary>
     /// <param name="now">The reconciliation time.</param>
     /// <returns>The next recovery checkpoint, or the final tombstone.</returns>
     /// <exception cref="InvalidOperationException">The operation has no outstanding attempt that can be reconciled.</exception>
@@ -184,7 +184,7 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
     {
         if (!CanReconcile())
         {
-            throw new InvalidOperationException("Only an outstanding Drop or DeleteListing attempt in recovery may be reconciled.");
+            throw new InvalidOperationException("Only an outstanding Cleanup, Drop or DeleteListing attempt in recovery may be reconciled.");
         }
         var next = NamespaceRemovalStages.Next(Stage);
         return this with
@@ -198,6 +198,40 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
             RetryAt = now,
             Deadline = null,
             LastFailure = string.Empty
+        };
+    }
+
+    /// <summary>Extends the observation window of an active closing attempt without consuming another attempt.</summary>
+    /// <param name="deadline">The new deadline, later than the current deadline.</param>
+    /// <returns>The control state with the extended deadline.</returns>
+    /// <exception cref="InvalidOperationException">There is no active closing attempt, or its deadline is not extended.</exception>
+    public NamespaceLifecycle ExtendAttempt(DateTimeOffset deadline)
+    {
+        if (this is not { Status: NamespaceLifecycleStatus.Closing, AttemptInProgress: true, Deadline: { } currentDeadline } || deadline <= currentDeadline)
+        {
+            throw new InvalidOperationException("Only an outstanding closing attempt may be extended to a later deadline.");
+        }
+        return this with { Revision = Revision + 1, Deadline = deadline };
+    }
+
+    /// <summary>Releases an unfinished checkpoint after reconciliation so an operator can resume it.</summary>
+    /// <param name="code">The stable diagnostic code saying why the checkpoint did not advance.</param>
+    /// <returns>The recovery state at the same checkpoint, without an outstanding attempt.</returns>
+    /// <exception cref="InvalidOperationException">The checkpoint may not be repeated after reconciliation.</exception>
+    public NamespaceLifecycle ReleaseUnfinishedStage(string code)
+    {
+        if (!CanReconcile() || !NamespaceRemovalStages.IsRepeatableAfterReconciliation(Stage))
+        {
+            throw new InvalidOperationException("Only an outstanding Cleanup attempt in recovery may be released.");
+        }
+        return this with
+        {
+            Revision = Revision + 1,
+            StageAttempts = 0,
+            AttemptInProgress = false,
+            DestructiveAttemptOutstanding = false,
+            Deadline = null,
+            LastFailure = code
         };
     }
 

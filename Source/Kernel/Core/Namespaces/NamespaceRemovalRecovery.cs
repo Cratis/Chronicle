@@ -40,6 +40,9 @@ public sealed class NamespaceRemovalRecovery(
 
     static readonly TimeSpan _listingBudgetAfterCacheWait = TimeSpan.FromSeconds(30);
 
+    /// <summary>Allows time for an observer's unsubscribe and removal, including retries and the Orleans response timeout.</summary>
+    static readonly TimeSpan _cleanupStallWindow = TimeSpan.FromSeconds(60);
+
     bool _running;
 
     /// <summary>Attempts bounded progress, preserving consumed budgets across activations.</summary>
@@ -164,11 +167,7 @@ public sealed class NamespaceRemovalRecovery(
         // The checkpoint was issued once and is still the persisted one; its effect is concluded, never issued again.
         if (!held.IsCompleted)
         {
-            if (current.Deadline is null || current.Deadline <= clock.GetUtcNow())
-            {
-                inFlight!.Release();
-                await Write(current, Unfinished(current, "NamespaceRemovalOutcomeUnknown"));
-            }
+            await CheckHeldDeadline(current, held);
             return;
         }
         inFlight!.Release();
@@ -176,6 +175,31 @@ public sealed class NamespaceRemovalRecovery(
         if (outcome is null) return;
         var completed = await Write(current, AfterStage(current, outcome.Value));
         if (completed is not null && outcome != NamespaceRemovalStageOutcome.Waiting) await RunAttempt(completed);
+    }
+
+    async Task CheckHeldDeadline(NamespaceLifecycle current, Task held)
+    {
+        var now = clock.GetUtcNow();
+        if (current.Deadline > now) return;
+
+        if (current.Deadline is not null && inFlight!.ProgressedSinceLastCheck())
+        {
+            var deadline = now + _cleanupStallWindow;
+            var renewed = await Write(current, current.ExtendAttempt(deadline));
+            if (renewed is not null)
+            {
+                inFlight.Rebind(renewed);
+                logger?.NamespaceRemovalCleanupExtended(renewed.Namespace, renewed.OperationId, deadline);
+            }
+            return;
+        }
+
+        if (eventStore is { } store)
+        {
+            abandonedEffects?.Track((store, current.Namespace, current.OperationId, current.Stage), held);
+        }
+        inFlight!.Release();
+        await Write(current, Unfinished(current, "NamespaceRemovalOutcomeUnknown"));
     }
 
     NamespaceLifecycle AfterStage(NamespaceLifecycle current, NamespaceRemovalStageOutcome outcome) => outcome switch

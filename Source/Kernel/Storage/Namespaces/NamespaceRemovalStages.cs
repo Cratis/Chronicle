@@ -39,7 +39,8 @@ public static class NamespaceRemovalStages
     /// <remarks>
     /// Drop and DeleteListing address storage by namespace name. An earlier issue whose outcome is unknown may still
     /// be running, and could land after a reissue completed the removal and the name was admitted again, deleting the
-    /// newer incarnation. They keep requiring an operator, as do Forget and Cleanup.
+    /// newer incarnation. They keep requiring an operator, as do Forget and Cleanup. An operator can reconcile
+    /// Cleanup before resuming it.
     /// </remarks>
     public static bool IsReissuable(NamespaceRemovalStage stage) => stage is
         NamespaceRemovalStage.SettleReactions or
@@ -48,6 +49,13 @@ public static class NamespaceRemovalStages
 
     /// <summary>Gets whether the outcome of the checkpoint can be verified from storage without reissuing it.</summary>
     /// <param name="stage">The checkpoint.</param>
-    /// <returns>True for Drop or DeleteListing.</returns>
-    public static bool IsReconcilable(NamespaceRemovalStage stage) => stage is NamespaceRemovalStage.Drop or NamespaceRemovalStage.DeleteListing;
+    /// <returns>True for Cleanup, Drop or DeleteListing.</returns>
+    public static bool IsReconcilable(NamespaceRemovalStage stage) => stage is
+        NamespaceRemovalStage.Cleanup or NamespaceRemovalStage.Drop or NamespaceRemovalStage.DeleteListing;
+
+    /// <summary>Gets whether an operator may resume an unfinished checkpoint after reconciliation.</summary>
+    /// <param name="stage">The checkpoint.</param>
+    /// <returns>True for Cleanup once the earlier issue is no longer running.</returns>
+    /// <remarks>Cleanup only removes the closing name's observers, and the name cannot be admitted before removal completes.</remarks>
+    public static bool IsRepeatableAfterReconciliation(NamespaceRemovalStage stage) => stage is NamespaceRemovalStage.Cleanup;
 }

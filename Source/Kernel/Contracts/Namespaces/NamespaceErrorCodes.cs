@@ -47,6 +47,6 @@ public static class NamespaceErrorCodes
     /// <summary>Storage did not verify the terminal outcome of the outstanding removal checkpoint.</summary>
     public const string RemovalOutcomeUnverified = "NamespaceRemovalOutcomeUnverified";
 
-    /// <summary>The operation has no outstanding Drop or DeleteListing recovery attempt.</summary>
+    /// <summary>The operation has no outstanding Cleanup, Drop or DeleteListing recovery attempt.</summary>
     public const string RemovalNotReconcilable = "NamespaceRemovalNotReconcilable";
 }

@@ -57,7 +57,7 @@ Recognized typed namespace failures are normalized to the following literal code
 | `NamespaceWriteConflict` | A conditional lifecycle write or operator operation/revision precondition lost. | Re-read status and re-evaluate the action. Do not blindly substitute a newer revision or operation id. |
 | `NamespaceRemovalCannotBeAborted` | Aborting would risk destructive or unresolved work. | Leave admission closed. Investigate the prior outcome; do not force the old identity open. |
 | `NamespaceRemovalOutcomeUnverified` | Storage does not show the expected outcome of an outstanding Drop or DeleteListing. | Leave admission closed and investigate the prior operation; do not reissue it. |
-| `NamespaceRemovalNotReconcilable` | The removal has no outstanding Drop or DeleteListing in RecoveryRequired. | Re-read status and follow the [namespace removal recovery workflow](../operations/recover-a-namespace.md). |
+| `NamespaceRemovalNotReconcilable` | The removal has no outstanding Cleanup, Drop, or DeleteListing in RecoveryRequired. | Re-read status and follow the [namespace removal recovery workflow](../operations/recover-a-namespace.md). |
 
 A lookup's non-open status is also a refusal to enroll; not every such snapshot is returned as an exception code. The .NET client additionally uses `NamespaceBindingsNotSupported` for missing/unsupported binding support and `NamespaceBindingNotValid` for invalid enrollment. See the [client guide](../clients/dotnet/namespace-incarnation-binding.md#handle-refusals).
 
@@ -94,7 +94,7 @@ A storage caller may supply the absolute `NamespaceCommitContext.Deadline`. It i
 
 Cancellation or deadline expiry before commit submission refuses the uncommitted work. After submission, loss of the acknowledgement remains an **unknown commit outcome**: it is not a definite abort and must not trigger an automatic transaction retry. Conversely, an actual commit acknowledgement remains a known success even if it arrives after the deadline. A timeout alone is not proof that nothing committed.
 
-Namespace removal has a separate persisted recovery budget: at most **five automatic attempts per budget**, a **30-second whole-attempt observation window**, and a **one-minute retry delay** for eligible failures. These are not per-checkpoint timeout renewals. Activation changes do not reset the consumed budget. A timeout does not cancel the underlying provider effect. A later attempt can repeat a checkpoint that is safe to run again for the same incarnation. If an effect cannot be repeated safely, or the retry budget runs out, the lifecycle moves to RecoveryRequired. An authorized resume can grant a fresh budget only when its safety preconditions hold.
+Namespace removal has a separate persisted recovery budget: at most **five automatic attempts per budget**, a **30-second whole-attempt observation window**, and a **one-minute retry delay** for eligible failures. The observation window does not restart at every checkpoint. A held Cleanup extends the deadline by 60 seconds when the current window expires and observer cleanup has made progress since the last check. Activation changes do not reset the consumed budget. A timeout does not cancel the underlying provider effect. A later attempt can repeat a checkpoint that is safe to run again for the same incarnation. If an effect cannot be repeated safely, or the retry budget runs out, the lifecycle moves to RecoveryRequired. An authorized resume can grant a fresh budget only when its safety preconditions hold.
 
 ## Phase-1 boundaries
 

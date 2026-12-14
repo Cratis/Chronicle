@@ -19,6 +19,7 @@ namespace Cratis.Chronicle.Namespaces;
 public sealed class NamespaceRemovalInFlight(Action? completed = null)
 {
     Issue? _issue;
+    long _progress;
 
     /// <summary>Gets the effect started for exactly this issued checkpoint, if it is still held.</summary>
     /// <param name="state">The persisted lifecycle state.</param>
@@ -37,12 +38,32 @@ public sealed class NamespaceRemovalInFlight(Action? completed = null)
     /// <param name="effect">The running effect.</param>
     public void Hold(NamespaceLifecycle state, Task<(NamespaceRemovalStageOutcome Outcome, Exception? Error)> effect)
     {
-        _issue = new(state.OperationId, state.Revision, state.Stage, effect);
+        _issue = new(state.OperationId, state.Revision, state.Stage, effect, Interlocked.Read(ref _progress));
         if (completed is not null) effect.ContinueWith(_ => completed(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Current);
+    }
+
+    /// <summary>Records progress from the running effect.</summary>
+    public void Progressed() => Interlocked.Increment(ref _progress);
+
+    /// <summary>Checks for progress since the effect was held or last checked.</summary>
+    /// <returns>Whether the held effect made progress.</returns>
+    public bool ProgressedSinceLastCheck()
+    {
+        var progress = Interlocked.Read(ref _progress);
+        if (_issue is not { } issue || issue.Progress == progress) return false;
+        _issue = issue with { Progress = progress };
+        return true;
+    }
+
+    /// <summary>Keeps the same effect bound to the issue after its deadline is extended.</summary>
+    /// <param name="renewed">The persisted issue with the extended deadline.</param>
+    public void Rebind(NamespaceLifecycle renewed)
+    {
+        if (_issue is { } issue) _issue = issue with { Revision = renewed.Revision };
     }
 
     /// <summary>Releases the held effect once its outcome is recorded or abandoned.</summary>
     public void Release() => _issue = null;
 
-    sealed record Issue(Guid Operation, long Revision, NamespaceRemovalStage Stage, Task<(NamespaceRemovalStageOutcome Outcome, Exception? Error)> Effect);
+    sealed record Issue(Guid Operation, long Revision, NamespaceRemovalStage Stage, Task<(NamespaceRemovalStageOutcome Outcome, Exception? Error)> Effect, long Progress);
 }

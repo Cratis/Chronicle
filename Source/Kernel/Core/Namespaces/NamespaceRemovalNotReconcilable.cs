@@ -4,4 +4,4 @@
 namespace Cratis.Chronicle.Namespaces;
 
 /// <summary>The removal has no outstanding recovery attempt that can be reconciled.</summary>
-public class NamespaceRemovalNotReconcilable() : Exception("The namespace removal has no outstanding Drop or DeleteListing to reconcile.");
+public class NamespaceRemovalNotReconcilable() : Exception("The namespace removal has no outstanding Cleanup, Drop or DeleteListing to reconcile.");

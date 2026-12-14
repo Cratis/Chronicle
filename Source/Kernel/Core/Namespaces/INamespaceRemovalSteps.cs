@@ -26,15 +26,16 @@ public interface INamespaceRemovalSteps
     /// </summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="state">The issued lifecycle intent, carrying the checkpoint and the attempt deadline.</param>
+    /// <param name="progressed">Called as Cleanup handles each observer or reminder.</param>
     /// <returns>The acknowledged outcome of the checkpoint; exceptions do not prove the provider's terminal outcome.</returns>
     /// <remarks>
-    /// The caller runs inside the lifecycle owner's turn, so no checkpoint waits for other grains: a checkpoint that
-    /// depends on them returns <see cref="NamespaceRemovalStageOutcome.Waiting"/> and is issued again later. Best-effort
-    /// work inside the checkpoint, such as releasing grains, only spends part of the time left before the deadline.
+    /// The lifecycle owner can track Cleanup across turns so the observers it waits for can call the owner. Other
+    /// checkpoints do not wait for namespace grains inside the owner's turn. Best-effort work inside a checkpoint,
+    /// such as releasing grains, only spends part of the time left before the deadline.
     /// </remarks>
-    Task<NamespaceRemovalStageOutcome> ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state);
+    Task<NamespaceRemovalStageOutcome> ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state, Action? progressed = null);
 
-    /// <summary>Checks storage for the terminal outcome of an outstanding Drop or DeleteListing without repeating it.</summary>
+    /// <summary>Checks storage for the terminal outcome of an outstanding Cleanup, Drop or DeleteListing without repeating it.</summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="state">The outstanding lifecycle intent.</param>
     /// <returns>Whether the expected terminal outcome is present in storage.</returns>
