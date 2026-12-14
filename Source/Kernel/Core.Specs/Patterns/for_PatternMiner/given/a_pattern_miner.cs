@@ -27,6 +27,8 @@ public class a_pattern_miner : Specification
     protected EventStoreName _eventStore;
     protected EventStoreNamespaceName _namespace;
 
+    protected virtual int? MaximumResidentScopes => null;
+
     async Task Establish()
     {
         _eventStore = "some-store";
@@ -43,7 +45,7 @@ public class a_pattern_miner : Specification
                 _checkInterval = call.ArgAt<TimeSpan?>(1);
                 _check = call.ArgAt<Func<Task<TimeSpan?>>?>(2);
             });
-        (_silo, _miner) = await CreateMiner(_eventStore, _namespace, _patterns, _supervisor, _clock);
+        (_silo, _miner) = await CreateMiner(_eventStore, _namespace, _patterns, _supervisor, _clock, MaximumResidentScopes);
     }
 
     /// <summary>
@@ -57,7 +59,8 @@ public class a_pattern_miner : Specification
         EventStoreNamespaceName @namespace,
         IBehaviorPatternStorage patterns,
         ISiloSupervisor? supervisor = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        int? maximumResidentScopes = null)
     {
         var options = Options.Create(new ChronicleOptions
         {
@@ -66,7 +69,8 @@ public class a_pattern_miner : Specification
                 Error = 0.001d,
                 MinimumSupport = 0.1d,
                 MinimumConfidence = 0.5d,
-                DecayFactor = 1d
+                DecayFactor = 1d,
+                MaximumResidentScopes = maximumResidentScopes ?? new PatternDetection().MaximumResidentScopes
             }
         });
 
