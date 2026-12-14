@@ -22,6 +22,7 @@ public class SystemSequenceAppendCommandFilter : ICommandFilter
         [typeof(AppendWithNamedTags)] = Bind<AppendWithNamedTags>(command => Single(command.EventStore, command.EventSequenceId, command.EventType)),
         [typeof(AppendOnce)] = Bind<AppendOnce>(command => Single(command.EventStore, command.EventSequenceId, command.EventType)),
         [typeof(AppendOnceWithNamedTags)] = Bind<AppendOnceWithNamedTags>(command => Single(command.EventStore, command.EventSequenceId, command.EventType)),
+        [typeof(ScheduleAppend)] = Bind<ScheduleAppend>(command => Single(command.EventStore, command.EventSequenceId, command.EventType)),
         [typeof(Compensate)] = Bind<Compensate>(command => Single(command.EventStore, command.EventSequenceId, command.EventType)),
         [typeof(AppendMany)] = Bind<AppendMany>(command => Batch(command.EventStore, command.EventSequenceId, command.Events, e => e?.EventType)),
         [typeof(AppendManyWithNamedTags)] = Bind<AppendManyWithNamedTags>(command => Batch(command.EventStore, command.EventSequenceId, command.Events, e => e?.EventType)),

@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.ScheduledAppends.M
 /// Creates the table of the scheduled appends of a namespace.
 /// </summary>
 [DbContext(typeof(NamespaceDbContext))]
-[Migration($"NS-{WellKnownTableNames.ScheduledAppends}-{nameof(v20_1_1)}")]
+[Migration($"NS-{nameof(v20_1_1)}")]
 public class v20_1_1 : Migration
 {
     /// <inheritdoc/>

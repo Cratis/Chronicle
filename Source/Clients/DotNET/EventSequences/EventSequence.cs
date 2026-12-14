@@ -815,6 +815,7 @@ public partial class EventSequence(
     /// <inheritdoc/>
     public async Task<ScheduledAppend?> GetScheduledAppend(string key)
     {
+        ReadProtectionGuard.Read(nameof(GetScheduledAppend));
         ScheduledAppendSupport.Require(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         var response = await ScheduledAppendSupport.Wrap(async () => await _servicesAccessor.Services.Sequences.GetScheduledAppend(new()
@@ -834,6 +835,7 @@ public partial class EventSequence(
         ScheduledAppendState? state = default,
         int? limit = default)
     {
+        ReadProtectionGuard.Read(nameof(GetScheduledAppends));
         ScheduledAppendSupport.Require(connection);
         var response = await ScheduledAppendSupport.Wrap(async () => await _servicesAccessor.Services.Sequences.GetScheduledAppends(new()
         {

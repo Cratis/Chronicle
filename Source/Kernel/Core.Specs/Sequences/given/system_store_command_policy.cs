@@ -78,6 +78,7 @@ public static class system_store_command_policy
         "Cratis.Chronicle.Sequences.AppendOnce",
         "Cratis.Chronicle.Sequences.AppendOnceWithNamedTags",
         "Cratis.Chronicle.Sequences.AppendWithNamedTags",
+        "Cratis.Chronicle.Sequences.CancelScheduledAppend",
         "Cratis.Chronicle.Sequences.Compensate",
         "Cratis.Chronicle.Sequences.CompleteStream",
         "Cratis.Chronicle.Sequences.CompleteStreamScope",
@@ -85,6 +86,7 @@ public static class system_store_command_policy
         "Cratis.Chronicle.Sequences.Redact",
         "Cratis.Chronicle.Sequences.RedactForEventSource",
         "Cratis.Chronicle.Sequences.ReopenStreamScope",
+        "Cratis.Chronicle.Sequences.ScheduleAppend",
         "Cratis.Chronicle.Sequences.Revise"
     };
 
