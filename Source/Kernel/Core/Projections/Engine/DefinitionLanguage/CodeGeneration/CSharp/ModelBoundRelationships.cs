@@ -23,7 +23,7 @@ static class ModelBoundRelationships
     /// <returns>The record annotations.</returns>
     internal static IEnumerable<AttributeSyntax> ClassAttributes(ProjectionDefinition definition, bool isCollection) => isCollection
         ? []
-        : definition.From.Select(from => Create($"FromEvent<{from.Key.Id.Value}>", KeyArguments(from.Key.Id, from.Value.Key, from.Value.ParentKey)))
+        : definition.From.Select(from => Create($"FromEvent<{from.Key.Id.Value}>", FromArguments(from.Key.Id, from.Value)))
             .Concat(RemovalAttributes(definition));
 
     /// <summary>
@@ -81,6 +81,9 @@ static class ModelBoundRelationships
     static IEnumerable<AttributeSyntax> RemovalAttributes(ProjectionDefinition definition) => definition.RemovedWith
         .Select(removed => Create($"RemovedWith<{removed.Key.Id.Value}>", KeyArguments(removed.Key.Id, removed.Value.Key, removed.Value.ParentKey)))
         .Concat(definition.RemovedWithJoin.Select(removed => Create($"RemovedWithJoin<{removed.Key.Id.Value}>", KeyArguments(removed.Key.Id, removed.Value.Key, null))));
+
+    static IEnumerable<string> FromArguments(EventTypeId eventType, FromDefinition from) =>
+        KeyArguments(eventType, from.Key, from.ParentKey).Concat(from.UpdateOnly ? ["updateOnly: true"] : []);
 
     static IEnumerable<string> KeyArguments(EventTypeId eventType, PropertyExpression key, PropertyExpression? parentKey)
     {

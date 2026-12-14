@@ -23,7 +23,8 @@ internal static class FromDefinitionConverters
         {
             Properties = definition.Properties.ToDictionary(_ => (string)_.Key, _ => _.Value),
             Key = definition.Key,
-            ParentKey = definition.ParentKey ?? PropertyExpression.NotSet
+            ParentKey = definition.ParentKey ?? PropertyExpression.NotSet,
+            UpdateOnly = definition.UpdateOnly
         };
     }
 
@@ -37,6 +38,9 @@ internal static class FromDefinitionConverters
         return new(
             contract.Properties.ToDictionary(_ => new PropertyPath(_.Key), _ => _.Value),
             contract.Key,
-            contract.ParentKey ?? PropertyExpression.NotSet);
+            contract.ParentKey ?? PropertyExpression.NotSet)
+        {
+            UpdateOnly = contract.UpdateOnly
+        };
     }
 }

@@ -39,6 +39,11 @@ internal static class VariantReclassifier
         foreach (var eventType in from.Keys.Where(candidate => !entering.Exists(candidate.IsSameEventType)).ToList())
         {
             var fromDefinition = from[eventType];
+            if (fromDefinition.UpdateOnly)
+            {
+                throw new InvalidOperationException($"Update-only handler for event type '{eventType.Id}' cannot be reclassified as a variant join.");
+            }
+
             from.Remove(eventType);
             var joinEventType = join.Keys.FirstOrDefault(eventType.IsSameEventType) ?? eventType;
             if (join.TryGetValue(joinEventType, out var explicitJoin))

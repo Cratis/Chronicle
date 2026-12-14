@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Projections;
+using MongoDB.Bson.Serialization.Attributes;
 
 namespace Cratis.Chronicle.Storage.MongoDB.Projections.Definitions;
 
@@ -24,4 +25,10 @@ public class FromDefinition
     /// Gets or sets the optional parent key expression, typically used in child relationships for identifying parent read model.
     /// </summary>
     public PropertyExpression? ParentKey { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether this handler discards events for instances that do not exist or are not initialized.
+    /// </summary>
+    [BsonIgnoreIfDefault]
+    public bool UpdateOnly { get; set; }
 }

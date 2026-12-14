@@ -32,7 +32,7 @@ public class with_simple_from_block : given.a_declarative_code_generator
                     [new PropertyPath("Name")] = "Name"
                 },
                 new PropertyExpression(WellKnownExpressions.EventSourceId),
-                null)
+                null) { UpdateOnly = true }
         };
 
         _definition = CreateProjectionDefinition("PersonProjection", _readModelDefinition.Identifier, from: from);
@@ -49,6 +49,8 @@ public class with_simple_from_block : given.a_declarative_code_generator
     [Fact] void should_contain_define_method() => _result.ShouldContain("public void Define(IProjectionBuilderFor<Person> builder) => builder");
 
     [Fact] void should_contain_from_block() => _result.ShouldContain(".From<PersonCreated>");
+
+    [Fact] void should_keep_the_update_only_mapping() => _result.ShouldContain(".UpdateOnly()");
 
     [Fact] void should_use_the_default_event_source_key() => _result.ShouldNotContain(".UsingKey(");
 

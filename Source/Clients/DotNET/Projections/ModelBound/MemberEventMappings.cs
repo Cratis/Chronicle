@@ -165,6 +165,7 @@ internal sealed class MemberEventMappings(Func<Type, EventType> getOrCreateEvent
     void ApplyClassLevelFromEventConfiguration(Attribute attr, Type eventType, IDictionary<EventType, FromDefinition> targetFrom)
     {
         var fromDefinition = targetFrom.GetOrCreateFromDefinition(getOrCreateEventType(eventType));
+        fromDefinition.UpdateOnly |= attr is IFromEventAttribute { UpdateOnly: true };
 
         var key = (attr as IKeyedAttribute)?.Key;
         if (!string.IsNullOrEmpty(key))

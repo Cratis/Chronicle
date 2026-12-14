@@ -282,7 +282,7 @@ public class Projection(
 
     static void SeedAtCreation(EngineProjection projection, ProjectionEventContext context)
     {
-        if (context.NeedsInitialState && !context.Changeset.HasJoined())
+        if (!context.IsUpdateOnly && context.NeedsInitialState && !context.Changeset.HasJoined())
         {
             context.Changeset.AddPropertiesFrom(projection.InitialModelState, projection.GetChildrenPropertyPaths());
         }
@@ -324,6 +324,22 @@ public class Projection(
         var eventStoreNamespaceStorage = storage.GetEventStore(projectionKey.EventStore).GetNamespace(eventStoreNamespace);
         var eventSequenceStorage = eventStoreNamespaceStorage.GetEventSequence(State.EventSequenceId);
         var projection = await GetOrCreateProjectionForNamespace(eventStoreNamespace);
+        if (projection.OperationTypes.Values.Any(operation => operation.HasFlag(ProjectionOperationType.UpdateOnly)))
+        {
+            var properties = (IDictionary<string, object?>)initialState;
+            var isInitialized = properties.TryGetValue(WellKnownProperties.ReadModelInstanceInitialized, out var initialized) && initialized is true;
+            var folded = await FoldSingleReadModel(eventStoreNamespace, new(initialState, properties.Count > 0, isInitialized), events);
+            if (folded.Exists)
+            {
+                // Snapshot callers carry only the returned expando forward between groups of events.
+                var model = folded.Model.Clone();
+                ((IDictionary<string, object?>)model)[WellKnownProperties.ReadModelInstanceInitialized] = folded.IsInitialized;
+                return model;
+            }
+
+            return folded.Model;
+        }
+
         events = projection.ForProjection(await projection.ReleaseToPins(events));
         var state = initialState;
         Key? lastKey = null;
@@ -414,6 +430,11 @@ public class Projection(
             var changeset = new Changeset<AppendedEvent, ExpandoObject>(objectComparer, @event, result.Model);
             var context = new ProjectionEventContext(key, @event, changeset, projection.GetOperationTypeFor(@event.Context.EventType), false);
             context = await initialize.Perform(projection, context);
+            if (context.IsUnresolvable)
+            {
+                continue;
+            }
+
             await HandleEventFor(projection, context, keySink, eventSequenceStorage);
             SeedAtCreation(projection, context);
             VerifyFlatCompositeKey(context);
@@ -505,6 +526,11 @@ public class Projection(
         var context = new ProjectionEventContext(key, @event, changeset, projection.GetOperationTypeFor(@event.Context.EventType), false, resolvedKey.JoinKey);
 
         context = await initialize.Perform(projection, context);
+        if (context.IsUnresolvable)
+        {
+            return;
+        }
+
         await HandleEventFor(projection, context, sink, eventSequenceStorage);
         SeedAtCreation(projection, context);
         VerifyFlatCompositeKey(context);
