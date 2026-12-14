@@ -779,6 +779,13 @@ interface [GrainInterfaceType("Cratis.Chronicle.Registrations.IRegistrationInbox
 
 class [GrainType("registrationinbox")] Cratis.Chronicle.Registrations.RegistrationInbox
 
+interface [GrainInterfaceType("Cratis.Chronicle.ScheduledAppends.IScheduledAppends")] Cratis.Chronicle.ScheduledAppends.IScheduledAppends [Version(1)]
+  F20AD11C: Cancel(string, string) -> Task<Cratis.Chronicle.ScheduledAppends.CancelScheduledAppendResult>
+  EEB53351: Schedule(string, string, System.DateTimeOffset, Cratis.Chronicle.EventSequences.EventToAppend, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Auditing.Causation>, Cratis.Chronicle.Concepts.Identities.Identity, Cratis.Execution.CorrelationId) -> Task<Cratis.Chronicle.ScheduledAppends.ScheduleAppendResult>
+  EB1395A7: Wake() -> Task
+
+class [GrainType("scheduledappends")] Cratis.Chronicle.ScheduledAppends.ScheduledAppends
+
 class [GrainType("administratorroster")] Cratis.Chronicle.Security.AdministratorRoster
 
 class [GrainType("dataprotectionkeys")] Cratis.Chronicle.Security.DataProtectionKeys

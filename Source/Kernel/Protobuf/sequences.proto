@@ -341,6 +341,23 @@ message AppendedEventsRequest {
    string EventSequenceId = 4;
    string EventSourceId = 5;
 }
+message CancelScheduledAppendRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string EventSequenceId = 3;
+   string Key = 4;
+}
+message CancelScheduledAppendResponse {
+   CancelScheduledAppendStatus Status = 1;
+}
+enum CancelScheduledAppendStatus {
+   CANCEL_SCHEDULED_APPEND_STATUS_Cancelled = 0;
+   NotFound = 1;
+   CANCEL_SCHEDULED_APPEND_STATUS_Delivered = 2;
+   CANCEL_SCHEDULED_APPEND_STATUS_Delivering = 3;
+   CANCEL_SCHEDULED_APPEND_STATUS_Failed = 4;
+   AlreadyCancelled = 5;
+}
 message Causation {
    SerializableDateTimeOffset Occurred = 1;
    string Type = 2;
@@ -413,6 +430,15 @@ message CommandResult_AppendResponse {
    string AuthorizationFailureReason = 6;
    AppendResponse Response = 7;
 }
+message CommandResult_CancelScheduledAppendResponse {
+   .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   bool IsAuthorized = 2;
+   repeated ValidationResult ValidationResults = 3;
+   repeated string ExceptionMessages = 4;
+   string ExceptionStackTrace = 5;
+   string AuthorizationFailureReason = 6;
+   CancelScheduledAppendResponse Response = 7;
+}
 message CommandResult_CompleteStreamResponse {
    .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
    bool IsAuthorized = 2;
@@ -439,6 +465,15 @@ message CommandResult_ReopenStreamScopeResponse {
    string ExceptionStackTrace = 5;
    string AuthorizationFailureReason = 6;
    ReopenStreamScopeResponse Response = 7;
+}
+message CommandResult_ScheduleAppendResponse {
+   .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   bool IsAuthorized = 2;
+   repeated ValidationResult ValidationResults = 3;
+   repeated string ExceptionMessages = 4;
+   string ExceptionStackTrace = 5;
+   string AuthorizationFailureReason = 6;
+   ScheduleAppendResponse Response = 7;
 }
 message CommandResult_VerifyContentResponse {
    .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
@@ -729,6 +764,20 @@ message FromSequenceNumberWithErasedPropertiesRequest {
    string EventSourceId = 5;
    string EventTypeIds = 6;
 }
+message GetScheduledAppendRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string EventSequenceId = 3;
+   string Key = 4;
+}
+message GetScheduledAppendsRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string EventSequenceId = 3;
+   string EventSourceId = 4;
+   ScheduledAppendStateFilter State = 5;
+   int32 Limit = 6;
+}
 message HasEventsForEventSourceIdRequest {
    string EventStore = 1;
    string Namespace = 2;
@@ -927,6 +976,14 @@ message QueryResult_IEnumerable_ExportedEventResponse {
    string ExceptionStackTrace = 5;
    repeated ExportedEventResponse Data = 6;
 }
+message QueryResult_IEnumerable_ScheduledAppendSnapshotResponse {
+   .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   bool IsAuthorized = 2;
+   repeated ValidationResult ValidationResults = 3;
+   repeated string ExceptionMessages = 4;
+   string ExceptionStackTrace = 5;
+   repeated ScheduledAppendSnapshotResponse Data = 6;
+}
 message QueryResult_IEnumerable_SequenceHistogramBucketResponse {
    .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
    bool IsAuthorized = 2;
@@ -934,6 +991,14 @@ message QueryResult_IEnumerable_SequenceHistogramBucketResponse {
    repeated string ExceptionMessages = 4;
    string ExceptionStackTrace = 5;
    repeated SequenceHistogramBucketResponse Data = 6;
+}
+message QueryResult_ScheduledAppendSnapshotResponse {
+   .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   bool IsAuthorized = 2;
+   repeated ValidationResult ValidationResults = 3;
+   repeated string ExceptionMessages = 4;
+   string ExceptionStackTrace = 5;
+   ScheduledAppendSnapshotResponse Data = 6;
 }
 message QueryResult_SerializableDateTimeOffset {
    .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
@@ -1007,6 +1072,68 @@ message ReviseRequest {
    string Content = 6;
    repeated Causation Causation = 7;
    Identity CausedBy = 8;
+}
+message ScheduleAppendRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string EventSequenceId = 3;
+   string Key = 4;
+   SerializableDateTimeOffset Due = 5;
+   string EventSourceId = 6;
+   string EventSourceType = 7;
+   string EventStreamType = 8;
+   string EventStreamId = 9;
+   EventType EventType = 10;
+   string Content = 11;
+   repeated NamedTag NamedTags = 12;
+   .bcl.Guid CorrelationId = 13;
+   repeated string Tags = 14;
+   SerializableDateTimeOffset Occurred = 15;
+   string Subject = 16;
+   repeated Causation Causation = 17;
+   Identity CausedBy = 18;
+   string EventSource = 19;
+}
+message ScheduleAppendResponse {
+   ScheduleAppendStatus Status = 1;
+   int64 Revision = 2;
+   repeated string Errors = 3;
+}
+enum ScheduleAppendStatus {
+   Scheduled = 0;
+   AlreadyScheduled = 1;
+   SCHEDULE_APPEND_STATUS_Delivering = 2;
+   Rejected = 3;
+}
+message ScheduledAppendSnapshotResponse {
+   string EventSequenceId = 1;
+   string Key = 2;
+   int64 Revision = 3;
+   string EventSourceId = 4;
+   string EventType = 5;
+   SerializableDateTimeOffset Due = 6;
+   ScheduledAppendState State = 7;
+   SerializableDateTimeOffset ScheduledAt = 8;
+   int32 Attempts = 9;
+   SerializableDateTimeOffset NextAttempt = 10;
+   SerializableDateTimeOffset EndedAt = 11;
+   uint64 SequenceNumber = 12;
+   string LastError = 13;
+}
+enum ScheduledAppendState {
+   SCHEDULED_APPEND_STATE_Pending = 0;
+   SCHEDULED_APPEND_STATE_Delivering = 1;
+   SCHEDULED_APPEND_STATE_Delivered = 2;
+   SCHEDULED_APPEND_STATE_Cancelled = 3;
+   SCHEDULED_APPEND_STATE_Failed = 4;
+}
+enum ScheduledAppendStateFilter {
+   Any = 0;
+   SCHEDULED_APPEND_STATE_FILTER_Pending = 1;
+   SCHEDULED_APPEND_STATE_FILTER_Delivering = 2;
+   SCHEDULED_APPEND_STATE_FILTER_Delivered = 3;
+   SCHEDULED_APPEND_STATE_FILTER_Cancelled = 4;
+   SCHEDULED_APPEND_STATE_FILTER_Failed = 5;
 }
 message SequenceHistogramBucketResponse {
    SerializableDateTimeOffset From = 1;
@@ -1101,6 +1228,7 @@ service EventSequences {
    rpc AppendOnceWithNamedTags (AppendOnceWithNamedTagsRequest) returns (CommandResult_AppendOnceResponse);
    rpc AppendToNamespace (AppendToNamespaceRequest) returns (CommandResult_AppendResponse);
    rpc AppendWithNamedTags (AppendWithNamedTagsRequest) returns (CommandResult_AppendResponse);
+   rpc CancelScheduledAppend (CancelScheduledAppendRequest) returns (CommandResult_CancelScheduledAppendResponse);
    rpc ClosedStreams (ClosedStreamsRequest) returns (QueryResult_IEnumerable_ClosedStreamResponse);
    rpc Compensate (CompensateRequest) returns (CommandResult_AppendResponse);
    rpc CompleteStream (CompleteStreamRequest) returns (CommandResult_CompleteStreamResponse);
@@ -1111,6 +1239,8 @@ service EventSequences {
    rpc ForEventSourceIdAndEventTypes (ForEventSourceIdAndEventTypesRequest) returns (QueryResult_IEnumerable_AppendedEventResponse);
    rpc FromSequenceNumber (FromSequenceNumberRequest) returns (QueryResult_IEnumerable_AppendedEventResponse);
    rpc FromSequenceNumberWithErasedProperties (FromSequenceNumberWithErasedPropertiesRequest) returns (QueryResult_IEnumerable_AppendedEventResponse);
+   rpc GetScheduledAppend (GetScheduledAppendRequest) returns (QueryResult_ScheduledAppendSnapshotResponse);
+   rpc GetScheduledAppends (GetScheduledAppendsRequest) returns (QueryResult_IEnumerable_ScheduledAppendSnapshotResponse);
    rpc HasEventsForEventSourceId (HasEventsForEventSourceIdRequest) returns (QueryResult_EventSourceEventsResponse);
    rpc IsStreamScopeCompleted (IsStreamScopeCompletedRequest) returns (QueryResult_StreamScopeCompletionResponse);
    rpc MetadataAt (MetadataAtRequest) returns (QueryResult_IEnumerable_EventMetadataResponse);
@@ -1122,6 +1252,7 @@ service EventSequences {
    rpc RedactForEventSource (RedactForEventSourceRequest) returns (CommandResult);
    rpc ReopenStreamScope (ReopenStreamScopeRequest) returns (CommandResult_ReopenStreamScopeResponse);
    rpc Revise (ReviseRequest) returns (CommandResult);
+   rpc ScheduleAppend (ScheduleAppendRequest) returns (CommandResult_ScheduleAppendResponse);
    rpc SequenceHistogram (SequenceHistogramRequest) returns (QueryResult_IEnumerable_SequenceHistogramBucketResponse);
    rpc SequenceHistogramWithNamedTags (SequenceHistogramWithNamedTagsRequest) returns (QueryResult_IEnumerable_SequenceHistogramBucketResponse);
    rpc TailSequenceNumber (TailSequenceNumberRequest) returns (QueryResult_EventSequenceTailResponse);

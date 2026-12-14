@@ -149,6 +149,7 @@ public class NamespaceDbContext(DbContextOptions<NamespaceDbContext> options) : 
         base.OnModelCreating(modelBuilder);
         NamespaceMarkerRow.Configure(modelBuilder);
         EventStores.Occurrences.OccurrenceModel.Configure(modelBuilder);
+        EventStores.ScheduledAppends.ScheduledAppendModel.Configure(modelBuilder);
         if (Database.IsSqlServer())
         {
             Namespaces.EventSequences.ExactIdentifiers.RegisterByteLength(modelBuilder);

@@ -21,6 +21,11 @@ public sealed class ScenarioTime(DateTimeOffset now) : TimeProvider
     }
 
     /// <summary>
+    /// Occurs after the clock has moved forward, so what is due at the new time can be delivered.
+    /// </summary>
+    internal event Action? Advanced;
+
+    /// <summary>
     /// Gets the current UTC instant.
     /// </summary>
     public DateTimeOffset Now
@@ -57,5 +62,7 @@ public sealed class ScenarioTime(DateTimeOffset now) : TimeProvider
             if (instant < _now) throw new ScenarioTimeCannotMoveBackwards();
             _now = instant.ToUniversalTime();
         }
+
+        Advanced?.Invoke();
     }
 }

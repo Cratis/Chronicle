@@ -386,6 +386,11 @@ public static class WellKnownTableNames
     public const string Occurrences = "Occurrences";
 
     /// <summary>
+    /// The table that holds the scheduled appends of a namespace.
+    /// </summary>
+    public const string ScheduledAppends = "ScheduledAppends";
+
+    /// <summary>
     /// The table that serializes occurrence claims per trigger.
     /// </summary>
     public const string OccurrenceClaimFences = "OccurrenceClaimFences";

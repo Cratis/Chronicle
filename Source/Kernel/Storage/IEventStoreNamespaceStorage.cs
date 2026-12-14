@@ -38,6 +38,12 @@ public interface IEventStoreNamespaceStorage
     Occurrences.IScheduleStorage Schedules => throw new Occurrences.OccurrencesStorageNotSupported();
 
     /// <summary>
+    /// Gets this namespace's scheduled appends: events the kernel appends at a due time.
+    /// </summary>
+    /// <exception cref="ScheduledAppends.ScheduledAppendsStorageNotSupported">The custom provider has not implemented scheduled append storage.</exception>
+    ScheduledAppends.IScheduledAppendsStorage ScheduledAppends => throw new ScheduledAppends.ScheduledAppendsStorageNotSupported();
+
+    /// <summary>
     /// Gets the staging storage for import sessions.
     /// </summary>
     /// <exception cref="Imports.ImportStorageNotSupported">The custom provider has not implemented import staging.</exception>

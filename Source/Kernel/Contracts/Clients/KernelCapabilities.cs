@@ -49,6 +49,11 @@ public static class KernelCapabilities
     public const string IdempotentAppends = "idempotent-appends";
 
     /// <summary>
+    /// The kernel stores events to append at a due time, replaceable and cancellable by key, through the ScheduleAppend and CancelScheduledAppend operations.
+    /// </summary>
+    public const string ScheduledAppends = "scheduled-appends";
+
+    /// <summary>
     /// The kernel supports structured composite-key reads of materialized read models.
     /// </summary>
     public const string CompositeKeyLookups = "composite-key-lookups";

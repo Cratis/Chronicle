@@ -171,6 +171,11 @@ public class ChronicleOptions : IValidatableObject
     public Occurrences Occurrences { get; init; } = new();
 
     /// <summary>
+    /// Gets the scheduled append delivery configuration.
+    /// </summary>
+    public ScheduledAppendsOptions ScheduledAppends { get; init; } = new();
+
+    /// <summary>
     /// Gets the configuration for bulk event import sessions.
     /// </summary>
     public Imports Imports { get; init; } = new();

@@ -53,12 +53,16 @@ public class EventStoreNamespaceStorage(
     Func<EventSequenceId, IEventSequenceStorage, IEventSequenceStorage>? eventSequenceFor = null) : IEventStoreNamespaceStorage
 {
     readonly Sql.EventStores.Occurrences.OccurrencesStorage<NamespaceDbContext> _occurrences = new(() => database.Namespace(eventStore, @namespace), database);
+    readonly Sql.EventStores.ScheduledAppends.ScheduledAppendsStorage<NamespaceDbContext> _scheduledAppends = new(() => database.Namespace(eventStore, @namespace));
 
     /// <inheritdoc/>
     public Chronicle.Storage.Occurrences.IOccurrencesStorage Occurrences => _occurrences;
 
     /// <inheritdoc/>
     public Chronicle.Storage.Occurrences.IScheduleStorage Schedules => _occurrences;
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.ScheduledAppends.IScheduledAppendsStorage ScheduledAppends => _scheduledAppends;
 
     /// <inheritdoc/>
     public IChangesetStorage Changesets { get; } = new Changesets.ChangesetStorage(eventStore, @namespace, database);
@@ -184,7 +188,8 @@ public class EventStoreNamespaceStorage(
         return await scope.DbContext.EventSequences.AnyAsync() ||
             await scope.DbContext.Set<Sql.EventStores.Occurrences.OccurrenceEntry>().AnyAsync() ||
             await scope.DbContext.Set<Sql.EventStores.Occurrences.ScheduleCursorEntry>().AnyAsync() ||
-            await scope.DbContext.Set<Sql.EventStores.Occurrences.EffectReceiptEntry>().AnyAsync();
+            await scope.DbContext.Set<Sql.EventStores.Occurrences.EffectReceiptEntry>().AnyAsync() ||
+            await scope.DbContext.Set<Sql.EventStores.ScheduledAppends.ScheduledAppendEntry>().AnyAsync();
     }
 
     /// <inheritdoc/>

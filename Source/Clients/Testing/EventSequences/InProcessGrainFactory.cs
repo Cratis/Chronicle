@@ -21,11 +21,13 @@ namespace Cratis.Chronicle.Testing.EventSequences;
 /// <param name="constraints">The in-process <see cref="KernelConstraints::IConstraints"/> to return, if any.</param>
 /// <param name="sequenceResolver">Resolves a serialized sequence grain by its full key.</param>
 /// <param name="occurrenceResolver">Resolves an occurrence queue by its full key.</param>
+/// <param name="scheduledAppendsResolver">Resolves the scheduled appends of a namespace by its key.</param>
 internal sealed class InProcessGrainFactory(
     KernelEventSequences::IEventSequence? grain = null,
     KernelConstraints::IConstraints? constraints = null,
     Func<string, KernelEventSequences::IEventSequence>? sequenceResolver = null,
-    Func<string, KernelCore::Cratis.Chronicle.Occurrences.IOccurrenceQueue>? occurrenceResolver = null) : IGrainFactory
+    Func<string, KernelCore::Cratis.Chronicle.Occurrences.IOccurrenceQueue>? occurrenceResolver = null,
+    Func<string, KernelCore::Cratis.Chronicle.ScheduledAppends.IScheduledAppends>? scheduledAppendsResolver = null) : IGrainFactory
 {
     /// <inheritdoc/>
     public TGrainInterface GetGrain<TGrainInterface>(Guid primaryKey, string? grainClassNamePrefix = null)
@@ -49,6 +51,11 @@ internal sealed class InProcessGrainFactory(
         if (typeof(TGrainInterface) == typeof(KernelCore::Cratis.Chronicle.Occurrences.IOccurrenceQueue) && occurrenceResolver is not null)
         {
             return (TGrainInterface)occurrenceResolver(primaryKey);
+        }
+
+        if (typeof(TGrainInterface) == typeof(KernelCore::Cratis.Chronicle.ScheduledAppends.IScheduledAppends) && scheduledAppendsResolver is not null)
+        {
+            return (TGrainInterface)scheduledAppendsResolver(primaryKey);
         }
 
         if (typeof(TGrainInterface) == typeof(KernelCore::Cratis.Chronicle.Namespaces.INamespaces))

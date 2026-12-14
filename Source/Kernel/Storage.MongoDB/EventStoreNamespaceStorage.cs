@@ -45,6 +45,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
 {
     readonly Occurrences.OccurrencesStorage _occurrences;
+    readonly ScheduledAppends.ScheduledAppendsStorage _scheduledAppends;
     readonly EventStoreName _eventStore;
 
     readonly EventStoreNamespaceName _namespace;
@@ -93,6 +94,7 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
     {
         _eventSequenceFor = eventSequenceFor;
         _occurrences = new(eventStoreNamespaceDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences).Database);
+        _scheduledAppends = new(eventStoreNamespaceDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.ScheduledAppends).Database);
         _eventStore = eventStore;
         _namespace = @namespace;
         _eventStoreNamespaceDatabase = eventStoreNamespaceDatabase;
@@ -155,6 +157,9 @@ public class EventStoreNamespaceStorage : IEventStoreNamespaceStorage
 
     /// <inheritdoc/>
     public Chronicle.Storage.Occurrences.IScheduleStorage Schedules => _occurrences;
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.ScheduledAppends.IScheduledAppendsStorage ScheduledAppends => _scheduledAppends;
 
     /// <inheritdoc/>
     public IChangesetStorage Changesets { get; }

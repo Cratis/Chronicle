@@ -142,6 +142,7 @@ public static class administrator_surface_policy
         ["Sequences.ExportedEvent"] = "read-only event export",
         ["Sequences.ClosedStream"] = "read-only stream state",
         ["Sequences.EventSequenceTail"] = "read-only sequence state",
+        ["Sequences.ScheduledAppendSnapshot"] = "read-only schedule diagnostics",
         ["Sequences.AppendedEvent"] = "read-only event browsing",
         ["Servers.ServerInstanceDetails"] = "read-only server diagnostics",
         ["Statistics.EventStatistics"] = "read-only event diagnostics"

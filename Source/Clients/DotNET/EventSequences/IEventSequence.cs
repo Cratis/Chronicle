@@ -50,6 +50,11 @@ public interface IEventSequence
     bool SupportsIdempotentAppends => false;
 
     /// <summary>
+    /// Gets a value indicating whether this implementation can schedule appends, so the kernel appends an event when it is due. Defaults to <see langword="false"/>.
+    /// </summary>
+    bool SupportsScheduledAppends => false;
+
+    /// <summary>
     /// Snapshots an event using this store's serializer and additional-information providers exactly once.
     /// </summary>
     /// <param name="event">The event to prepare.</param>
@@ -684,6 +689,81 @@ public interface IEventSequence
         CorrelationId? correlationId = default,
         IEnumerable<string>? tags = default,
         DateTimeOffset? occurred = default) => throw new CompensationsNotSupported(GetType());
+
+    /// <summary>
+    /// Schedules an event to be appended when it is due: the kernel stores the intent durably and appends the event then.
+    /// </summary>
+    /// <param name="key">The key of the schedule, unique in the event sequence. Scheduling a key that is pending replaces it; scheduling the same content again changes nothing.</param>
+    /// <param name="due">When the event is appended. A time in the past is appended as soon as the kernel delivers it.</param>
+    /// <param name="eventSourceId">The event source the event is appended to.</param>
+    /// <param name="event">The event.</param>
+    /// <param name="eventStreamType">Optional stream type.</param>
+    /// <param name="eventStreamId">Optional stream id.</param>
+    /// <param name="eventSourceType">Optional source type.</param>
+    /// <param name="correlationId">Optional correlation id. Defaults to <see cref="ICorrelationIdAccessor.Current"/>.</param>
+    /// <param name="tags">Optional plain tags.</param>
+    /// <param name="occurred">Optional occurred time. If not set, the event occurred when it was due.</param>
+    /// <param name="subject">Optional subject.</param>
+    /// <returns>The <see cref="ScheduleAppendResult"/>.</returns>
+    /// <remarks>
+    /// <para>
+    /// Nothing enters the event sequence until the event is due: a schedule is stored intent, not a future event, so observers see
+    /// it when it is appended. The event is appended as the identity that scheduled it, once, however delivery repeats.
+    /// </para>
+    /// <para>
+    /// The event is held until it is due, so an event type with personal or protected data is rejected.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ScheduledAppendsNotSupported">The kernel or this implementation cannot schedule appends; nothing was sent.</exception>
+    Task<ScheduleAppendResult> ScheduleAppend(
+        string key,
+        DateTimeOffset due,
+        EventSourceId eventSourceId,
+        object @event,
+        EventStreamType? eventStreamType = default,
+        EventStreamId? eventStreamId = default,
+        EventSourceType? eventSourceType = default,
+        CorrelationId? correlationId = default,
+        IEnumerable<string>? tags = default,
+        DateTimeOffset? occurred = default,
+        Subject? subject = default) =>
+        throw new ScheduledAppendsNotSupported(GetType());
+
+    /// <summary>
+    /// Cancels a scheduled append that is still pending, so its event is never appended.
+    /// </summary>
+    /// <param name="key">The key of the schedule.</param>
+    /// <returns>The <see cref="CancelScheduledAppendResult"/>.</returns>
+    /// <remarks>
+    /// A cancel and the delivery cannot both win: whichever the kernel commits first decides. When the schedule is already being
+    /// delivered, or was delivered, it is not cancelled and the result says so.
+    /// </remarks>
+    /// <exception cref="ScheduledAppendsNotSupported">The kernel or this implementation cannot schedule appends; nothing was sent.</exception>
+    Task<CancelScheduledAppendResult> CancelScheduledAppend(string key) =>
+        throw new ScheduledAppendsNotSupported(GetType());
+
+    /// <summary>
+    /// Gets a scheduled append.
+    /// </summary>
+    /// <param name="key">The key of the schedule.</param>
+    /// <returns>The <see cref="ScheduledAppend"/>, or null when there is none.</returns>
+    /// <exception cref="ScheduledAppendsNotSupported">The kernel or this implementation cannot schedule appends; nothing was sent.</exception>
+    Task<ScheduledAppend?> GetScheduledAppend(string key) =>
+        throw new ScheduledAppendsNotSupported(GetType());
+
+    /// <summary>
+    /// Gets the scheduled appends of the event sequence, earliest due first.
+    /// </summary>
+    /// <param name="eventSourceId">Only the schedules of this event source, or all when not given.</param>
+    /// <param name="state">Only the schedules in this state, or all when not given.</param>
+    /// <param name="limit">The most schedules to return. Defaults to 100 and is at most 1000.</param>
+    /// <returns>The scheduled appends.</returns>
+    /// <exception cref="ScheduledAppendsNotSupported">The kernel or this implementation cannot schedule appends; nothing was sent.</exception>
+    Task<IEnumerable<ScheduledAppend>> GetScheduledAppends(
+        EventSourceId? eventSourceId = default,
+        ScheduledAppendState? state = default,
+        int? limit = default) =>
+        throw new ScheduledAppendsNotSupported(GetType());
 
     /// <summary>
     /// Redact an event at a specific sequence number.

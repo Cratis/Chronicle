@@ -45,6 +45,7 @@ internal sealed class TestingEventStore : IDisposable
 {
     readonly ConcurrentDictionary<EventSequenceId, Lazy<KernelSequences::IEventSequence>> _grains = new();
     readonly ConcurrentDictionary<string, Occurrences.InProcessOccurrenceQueue> _occurrenceQueues = new();
+    readonly ConcurrentDictionary<string, ScheduledAppends.InProcessScheduledAppends> _scheduledAppends = new();
     readonly EventStoreStorages _storages;
     readonly Func<IEventTypes> _eventTypes;
     readonly JsonSerializerOptions _json = Globals.JsonSerializerOptions ?? new JsonSerializerOptions();
@@ -74,7 +75,8 @@ internal sealed class TestingEventStore : IDisposable
         Time = time ?? new ScenarioTime();
         Capabilities = capabilities ?? new KernelCapabilitiesForTesting();
         if (capabilities is null) Capabilities.Current();
-        _grainFactory = new InProcessGrainFactory(sequenceResolver: ResolveSequence, occurrenceResolver: ResolveOccurrenceQueue);
+        _grainFactory = new InProcessGrainFactory(sequenceResolver: ResolveSequence, occurrenceResolver: ResolveOccurrenceQueue, scheduledAppendsResolver: ResolveScheduledAppends);
+        Time.Advanced += DeliverScheduledAppends;
         _system = new(() => InProcessSystemEventSequence.Create(
             new KernelSequences::EventSequencesReactor(_grainFactory, _json, NullLogger<KernelSequences::EventSequencesReactor>.Instance, Storage, Compliance.Manager),
             new(Name.Value),
@@ -137,6 +139,8 @@ internal sealed class TestingEventStore : IDisposable
             ((IDisposable)grain.Value).Dispose();
         }
         foreach (var queue in _occurrenceQueues.Values) queue.Dispose();
+        foreach (var scheduled in _scheduledAppends.Values) scheduled.Dispose();
+        Time.Advanced -= DeliverScheduledAppends;
         _storages.Dispose();
     }
 
@@ -207,6 +211,25 @@ internal sealed class TestingEventStore : IDisposable
     {
         if (_grains.TryRemove(id, out var grain) && grain.IsValueCreated) ((IDisposable)grain.Value).Dispose();
         ((EventStoreNamespaceStorage)Store.GetNamespace(new(Namespace.Value))).RemoveEventSequence(new(id.Value));
+    }
+
+    ScheduledAppends.InProcessScheduledAppends ResolveScheduledAppends(string key) =>
+        _scheduledAppends.GetOrAdd(
+            key,
+            static (value, root) => new ScheduledAppends.InProcessScheduledAppends(
+                root.Storage,
+                value,
+                root._json,
+                root.Time,
+                id => root.ResolveSequence(new KernelConceptsNs::EventSequences.EventSequenceKey(id, new(root.Name.Value), new(root.Namespace.Value)))),
+            this);
+
+    void DeliverScheduledAppends()
+    {
+        foreach (var scheduled in _scheduledAppends.Values)
+        {
+            scheduled.Wake().GetAwaiter().GetResult();
+        }
     }
 
     Occurrences.InProcessOccurrenceQueue ResolveOccurrenceQueue(string key) =>
