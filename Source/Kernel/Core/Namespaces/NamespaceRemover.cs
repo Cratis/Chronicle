@@ -240,7 +240,15 @@ public class NamespaceRemover(
             }
             if (!IsSameRemoval(removing, current)) throw new NamespaceClosing(@namespace);
             removing = current;
-            switch (current!.Status)
+
+            // A failed attempt backs off before the owner starts the next one, so the wait covers that retry and the attempt it starts.
+            if (current!.Status == NamespaceLifecycleStatus.Closing && !current.AttemptInProgress && current.RetryAt is { } retryAt)
+            {
+                var retryWindowEnd = retryAt + _lifecycleWaitLimit;
+                if (retryWindowEnd > waitUntil) waitUntil = retryWindowEnd;
+            }
+
+            switch (current.Status)
             {
                 case NamespaceLifecycleStatus.Removed:
                     return;

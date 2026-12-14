@@ -15,7 +15,7 @@ public class when_the_lifecycle_is_between_attempts_while_waiting_for_removal : 
     void Establish()
     {
         var opened = NamespaceLifecycle.Open(_namespace, new NamespaceIncarnationId(Guid.NewGuid()), DateTimeOffset.UtcNow);
-        _closing = opened.BeginRemoval(Guid.NewGuid(), DateTimeOffset.UtcNow) with { AttemptInProgress = false };
+        _closing = opened.BeginRemoval(Guid.NewGuid(), DateTimeOffset.UtcNow) with { AttemptInProgress = false, RetryAt = DateTimeOffset.UtcNow.AddSeconds(2) };
         _incarnations.SupportsLifecycle(_eventStore).Returns(true);
         _incarnations.Remove(_eventStore, _namespace).Returns(Task.FromException(new NamespaceClosing(_namespace)));
         _lifecycles = Substitute.For<INamespaceLifecycleStorage>();
