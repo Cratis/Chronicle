@@ -35,7 +35,8 @@ public class self_reducers : an_explicit_store
         var type = assembly.DefineDynamicModule("SelfReducers").DefineType("EmittedModel", TypeAttributes.Public);
         foreach (var attribute in attributes)
         {
-            var constructor = attribute.GetType().GetConstructors().Single();
+            // The primary constructor takes every parameter; shorter overloads only exist for binary compatibility.
+            var constructor = attribute.GetType().GetConstructors().MaxBy(_ => _.GetParameters().Length)!;
             type.SetCustomAttribute(new CustomAttributeBuilder(constructor, constructor.GetParameters().Select(parameter => parameter.DefaultValue).ToArray()));
         }
         var method = type.DefineMethod("Reduce", MethodAttributes.Public | MethodAttributes.Static, type, [typeof(OwnershipEvent), type]);
