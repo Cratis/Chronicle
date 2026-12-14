@@ -67,7 +67,7 @@ public partial class UnitOfWork
             var eventSequence = _eventSequence;
             var events = eventSequence is null ? [] : GetEventsToCommit();
             var scopes = CaptureCommitScopes(protectedCommit, events);
-            return new(eventSequence, events, scopes, protectedCommit, CaptureReadProtectionCommit());
+            return new(eventSequence, events, scopes, protectedCommit, CaptureReadProtectionCommit()) { Schedules = [.. _schedules] };
         }
     }
 
@@ -112,7 +112,7 @@ public partial class UnitOfWork
 
     bool ShouldAppend(CommitBatch batch) =>
         batch.EventSequence is not null &&
-        (_effectReceipt is null || batch.Events.Length != 0 || batch.Scopes.Length != 0 || batch.ReadProtectionCommit?.Contributions.Count > 0);
+        (_effectReceipt is null || batch.Schedules.Length != 0 || batch.Events.Length != 0 || batch.Scopes.Length != 0 || batch.ReadProtectionCommit?.Contributions.Count > 0);
 
     async Task<AppendManyResult> SendAppend(CommitBatch batch)
     {
@@ -126,10 +126,31 @@ public partial class UnitOfWork
         }
     }
 
+    Task<AppendManyResult> AppendWithSchedules(IEventSequence eventSequence, CommitBatch batch)
+    {
+        // Schedules commit in the events' own transaction; an effect receipt, read protection or an immediate-append refusal commit in a different one.
+        if (_effectReceipt is not null || batch.ReadProtectionCommit is not null || _immediateAppendRefusalLease is not null)
+        {
+            throw new UnitOfWorkSchedulesNotSupported("it also carries an effect receipt, protected reads or an immediate-append refusal, which commit in a different transaction.");
+        }
+
+        if (batch.Events.Length == 0)
+        {
+            throw new UnitOfWorkSchedulesNotSupported("it has scheduled appends but no events to commit them with; schedule on their own with ScheduleAppend.");
+        }
+
+        return eventSequence.AppendManyWithSchedules(batch.Events, batch.Schedules, concurrencyScopes: batch.Scopes);
+    }
+
     Task<AppendManyResult> DispatchAppend(IEventSequence eventSequence, CommitBatch batch)
     {
         var events = batch.Events;
         var scopes = batch.Scopes;
+        if (batch.Schedules.Length != 0)
+        {
+            return AppendWithSchedules(eventSequence, batch);
+        }
+
         if (_effectReceipt is not null)
         {
             return eventSequence is IEventSequenceWithEffectReceipts receipted
@@ -225,5 +246,7 @@ public partial class UnitOfWork
         public bool ProtectedCommit { get; } = protectedCommit;
 
         public ReadProtectionCommit? ReadProtectionCommit { get; } = readProtectionCommit;
+
+        public ScheduledEvent[] Schedules { get; init; } = [];
     }
 }
