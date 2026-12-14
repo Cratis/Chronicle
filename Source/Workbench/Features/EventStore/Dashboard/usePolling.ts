@@ -24,7 +24,7 @@ export interface Polled<T> {
 }
 
 /**
- * Read a value on an interval, for the figures on a dashboard that have no observable query behind them.
+ * Read a value on an interval while the dashboard is visible, for figures without an observable query.
  * @param read Reads the value; a rejected promise marks the poll as failed.
  * @param intervalMilliseconds How long to wait between reads.
  * @param dependencies Restart polling, discarding the previous value, when any of these change.
@@ -37,27 +37,54 @@ export const usePolling = <T>(read: () => Promise<T>, intervalMilliseconds: numb
 
     useEffect(() => {
         let cancelled = false;
+        let reading = false;
+        let refreshAfterRead = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
         setState({ value: undefined, updatedAt: undefined, failed: false });
 
+        const isHidden = () => document.visibilityState === 'hidden';
+
         const poll = async () => {
+            if (cancelled || isHidden()) return;
+
+            reading = true;
+            refreshAfterRead = false;
             try {
                 const value = await readRef.current();
                 if (!cancelled) setState({ value, updatedAt: new Date(), failed: false });
             } catch {
                 if (!cancelled) setState(previous => ({ ...previous, failed: true }));
+            } finally {
+                reading = false;
             }
 
-            // Scheduled after the read rather than on a fixed interval, so a slow server is never asked again while it
-            // is still answering the previous request.
-            if (!cancelled) timer = setTimeout(poll, intervalMilliseconds);
+            if (cancelled || isHidden()) return;
+            if (refreshAfterRead) {
+                // Visibility returned during a read. Refresh without waiting an interval or overlapping requests.
+                void poll();
+            } else {
+                timer = setTimeout(poll, intervalMilliseconds);
+            }
         };
 
-        poll();
+        const onVisibilityChange = () => {
+            clearTimeout(timer);
+            if (isHidden()) {
+                refreshAfterRead = false;
+            } else if (reading) {
+                refreshAfterRead = true;
+            } else {
+                void poll();
+            }
+        };
+
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        void poll();
 
         return () => {
             cancelled = true;
-            if (timer) clearTimeout(timer);
+            clearTimeout(timer);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
         };
     }, [intervalMilliseconds, ...dependencies]);
 
