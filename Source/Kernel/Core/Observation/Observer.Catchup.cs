@@ -29,6 +29,10 @@ public partial class Observer
     /// </summary>
     TaskCompletionSource? _catchUpConclusionsApplied;
 
+    // Where the observer-wide catch-up being prepared reads from; null until the request is stamped.
+    EventSequenceNumber? _preparingCatchUpFrom;
+    bool _preparingCatchUpHandedOver;
+
     bool IsBackingOffCatchUp => _catchUpBackoffUntil != default && DateTimeOffset.UtcNow < _catchUpBackoffUntil;
 
     /// <inheritdoc/>
@@ -36,6 +40,8 @@ public partial class Observer
     {
         if (IsRetired || _removed) return;
         _isPreparingCatchup = true;
+        _preparingCatchUpFrom = null;
+        _preparingCatchUpHandedOver = false;
         InvalidateLagGauge();
         _walkingEveryPartition = false;
         using var scope = logger.BeginObserverScope(State.Identifier, _observerKey);
@@ -136,6 +142,10 @@ public partial class Observer
     {
         if (IsRetired || _removed) return;
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
+
+        // A round that handed over may not have reached everything it was prepared to read.
+        _preparingCatchUpFrom = null;
+        _preparingCatchUpHandedOver = true;
 
         // From the moment the reporting job stops counting as an owner until routing has asked for its successor, the
         // handover itself owns catch-up. The watchdog interleaves with this call and must not rescue in that window.
@@ -569,6 +579,7 @@ public partial class Observer
                 // A job that concluded during the lookup was excluded before its position was applied (#6145).
                 await CatchUpConclusionsApplied();
                 request = request with { FromEventSequenceNumber = State.NextEventSequenceNumber };
+                _preparingCatchUpFrom = request.FromEventSequenceNumber;
                 var epoch = await GrantObserverWideBeforeStart(ClaimHolderKind.ObserverCatchUp, request.FromEventSequenceNumber);
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };

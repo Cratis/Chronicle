@@ -10,6 +10,7 @@ public partial class Observer
 {
     readonly Dictionary<Key, EventSequenceNumber> _missedDeliveries = new();
     readonly Dictionary<Key, (EventSequenceNumber First, EventSequenceNumber Last)> _heldBackDeliveries = new();
+    readonly Dictionary<Key, EventSequenceNumber> _caughtUpThrough = new();
 
     /// <inheritdoc/>
     public async Task LiveDeliveriesDiscarded(IReadOnlyList<DiscardedLiveDelivery> discarded)
@@ -17,6 +18,10 @@ public partial class Observer
         if (IsRetired || _removed) return;
         foreach (var delivery in discarded.Where(_ => _.First.IsActualValue))
         {
+            // The notification is not awaited by the queue, so it can arrive after the spill's own catch-up already read and
+            // delivered the range. Rewinding then would deliver those events a second time.
+            if (_caughtUpThrough.TryGetValue(delivery.Partition, out var through) && through >= delivery.Last) continue;
+
             // Hold the cursor at or before the range before anything is awaited: another partition's catch-up reporting a
             // later event must not move the cursor past events that never reached this observer.
             _heldBackDeliveries[delivery.Partition] = _heldBackDeliveries.TryGetValue(delivery.Partition, out var existing)
@@ -65,6 +70,7 @@ public partial class Observer
     void CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
     {
         if (!through.IsActualValue) return;
+        if (!_caughtUpThrough.TryGetValue(partition, out var reached) || through > reached) _caughtUpThrough[partition] = through;
         if (_missedDeliveries.TryGetValue(partition, out var missed) && missed <= through) _missedDeliveries.Remove(partition);
         if (!_heldBackDeliveries.TryGetValue(partition, out var range) || through < range.First) return;
         if (through >= range.Last)
@@ -121,6 +127,11 @@ public partial class Observer
         foreach (var (partition, first) in _missedDeliveries.OrderBy(_ => _.Value).ToArray())
         {
             if (!CanRepairMissedDeliveries()) return;
+
+            // An observer-wide catch-up being prepared reads this range itself; a partition job started now would deliver it twice (#6809).
+            // The entry stays, so it is repaired once preparation ends if the catch-up did not take the partition on.
+            if (_isPreparingCatchup && !_preparingCatchUpHandedOver && (_preparingCatchUpFrom is not { } from || first >= from)) continue;
+
             if (State.InFlightPartitions.Contains(partition) || MissedDeliveryAlreadyOwned(partition)) continue;
             await RepairMissedDelivery(partition, first);
         }

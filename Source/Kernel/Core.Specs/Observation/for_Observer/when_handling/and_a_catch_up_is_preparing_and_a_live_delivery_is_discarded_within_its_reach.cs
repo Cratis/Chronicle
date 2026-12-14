@@ -1,0 +1,41 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Monads;
+
+namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
+
+/// <summary>
+/// While the observer-wide catch-up is preparing, it reads the discarded range itself. A partition catch-up started for that
+/// range as well would deliver those events twice (#6809).
+/// </summary>
+public class and_a_catch_up_is_preparing_and_a_live_delivery_is_discarded_within_its_reach : given.an_observer_with_skip_detection
+{
+    readonly TaskCompletionSource<Result<JobId, StartJobError>> _heldStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    Task _catchUp;
+    bool _partitionCatchingUpWhilePreparing;
+
+    void Establish()
+    {
+        _jobsManager
+            .Start<ICatchUpObserver, CatchUpObserverRequest>(Arg.Any<CatchUpObserverRequest>())
+            .Returns(_ => _heldStart.Task);
+        _eventSequence.GetTailSequenceNumber().Returns((EventSequenceNumber)103UL);
+        _stateStorage.State = _stateStorage.State with { NextEventSequenceNumber = 0UL };
+    }
+
+    async Task Because()
+    {
+        _catchUp = _observer.CatchUp();
+        await _observer.LiveDeliveriesDiscarded([new DiscardedLiveDelivery("Q", 5UL, 5UL)]);
+        _partitionCatchingUpWhilePreparing = _stateStorage.State.CatchingUpPartitions.Contains((Key)"Q");
+        _heldStart.SetResult(Result<JobId, StartJobError>.Success(JobId.New()));
+        await _catchUp;
+    }
+
+    [Fact] void should_not_start_a_partition_catch_up_while_the_observer_catch_up_is_preparing() => _partitionCatchingUpWhilePreparing.ShouldBeFalse();
+}
