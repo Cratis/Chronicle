@@ -82,6 +82,9 @@ internal static class ReadModelDefinitionProvenance
         ISinkConfigurations? sinkConfigurations = null)
     {
         var names = namespaces.Select(_ => _.Name).Append(EventStoreNamespaceName.Default).Append(EventStoreNamespaceName.NotSet).Distinct().ToArray();
+        var ensureReadable = provenance is ReadModelSinkProvenance coordinator
+            ? coordinator.BeginReadabilityPass(eventStore)
+            : (@namespace, definition) => provenance.EnsureReadable(eventStore, @namespace, definition);
         var validated = new HashSet<(EventStoreNamespaceName, Destination)>();
         foreach (var definition in definitions)
         {
@@ -99,7 +102,7 @@ internal static class ReadModelDefinitionProvenance
         {
             if (destination is null || validated.Add((@namespace, destination.Value)))
             {
-                await provenance.EnsureReadable(eventStore, @namespace, definition);
+                await ensureReadable(@namespace, definition);
             }
         }
     }
