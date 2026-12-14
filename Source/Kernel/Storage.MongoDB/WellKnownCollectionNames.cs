@@ -322,6 +322,11 @@ public static class WellKnownCollectionNames
     public const string Occurrences = "occurrences";
 
     /// <summary>
+    /// The name of the collection holding the scheduled appends of a namespace.
+    /// </summary>
+    public const string ScheduledAppends = "scheduled-appends";
+
+    /// <summary>
     /// The collection that holds occurrence claim fences.
     /// </summary>
     public const string OccurrenceClaimFences = "occurrence-claim-fences";

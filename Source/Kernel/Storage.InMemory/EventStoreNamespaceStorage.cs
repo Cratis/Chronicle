@@ -55,6 +55,7 @@ public sealed class EventStoreNamespaceStorage(
     readonly ConcurrentDictionary<EventSequenceId, IEventSequenceStorage> _readEventSequences = new();
     readonly Occurrences.OccurrencesStorage _occurrences = new();
     readonly Occurrences.EffectReceiptState _effectReceipts = new();
+    readonly ScheduledAppends.ScheduledAppendsStorage _scheduledAppends = new();
     readonly IJobsStorage _jobsStorage = jobsStorage;
 
     readonly ConcurrentDictionary<EventSequenceId, EventSequenceStorage> _eventSequences = new();
@@ -68,6 +69,9 @@ public sealed class EventStoreNamespaceStorage(
 
     /// <inheritdoc/>
     public Chronicle.Storage.Occurrences.IScheduleStorage Schedules => _occurrences;
+
+    /// <inheritdoc/>
+    public Chronicle.Storage.ScheduledAppends.IScheduledAppendsStorage ScheduledAppends => _scheduledAppends;
 
     /// <inheritdoc/>
     public Chronicle.Storage.Imports.IImportStorage Imports { get; } = new Imports.ImportStorage();
