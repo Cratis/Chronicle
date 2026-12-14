@@ -12,10 +12,14 @@ public partial class Observer
     readonly Dictionary<Key, (EventSequenceNumber First, EventSequenceNumber Last)> _heldBackDeliveries = new();
     readonly HashSet<Key> _repairingMissedDeliveries = [];
 
-    // First sequence number per partition of a discard notice not yet repaired; repairing these never rewinds the observer-wide cursor.
+    /// <summary>
+    /// First sequence number per partition of a discard notice not yet repaired; repairing these never rewinds the observer-wide cursor.
+    /// </summary>
     readonly Dictionary<Key, EventSequenceNumber> _discardNoticeFirsts = new();
 
-    // The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.
+    /// <summary>
+    /// The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.
+    /// </summary>
     (EventSequenceNumber From, EventSequenceNumber Through)? _lastCatchUpCoverage;
 
     /// <inheritdoc/>

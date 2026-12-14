@@ -29,7 +29,9 @@ public partial class Observer
     /// </summary>
     TaskCompletionSource? _catchUpConclusionsApplied;
 
-    // Where the observer-wide catch-up being prepared reads from; null until the request is stamped.
+    /// <summary>
+    /// Where the observer-wide catch-up being prepared reads from; null until the request is stamped.
+    /// </summary>
     EventSequenceNumber? _preparingCatchUpFrom;
     bool _preparingCatchUpHandedOver;
 
