@@ -199,6 +199,7 @@ public sealed class NamespaceIncarnation(
     /// <inheritdoc/>
     async Task<NamespaceRemovalStageOutcome> INamespaceIncarnationEffects.Remove(NamespaceLifecycle state)
     {
+        if (state.Stage == NamespaceRemovalStage.Cleanup) return await steps.ExecuteForIncarnation(_eventStore, state, _inFlight!.Progressed);
         if (state.Stage != NamespaceRemovalStage.Forget) return await steps.ExecuteForIncarnation(_eventStore, state);
         await steps.ForgetForIncarnation(_eventStore, state);
         return NamespaceRemovalStageOutcome.Completed;

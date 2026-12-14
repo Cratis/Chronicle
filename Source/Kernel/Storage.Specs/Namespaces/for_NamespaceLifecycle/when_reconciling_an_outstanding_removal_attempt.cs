@@ -10,6 +10,7 @@ public class when_reconciling_an_outstanding_removal_attempt : Specification
     static readonly DateTimeOffset _now = DateTimeOffset.UnixEpoch;
 
     [Theory]
+    [InlineData(NamespaceRemovalStage.Cleanup, NamespaceRemovalStage.SettleReactions, NamespaceLifecycleStatus.RecoveryRequired)]
     [InlineData(NamespaceRemovalStage.Drop, NamespaceRemovalStage.VerifyDropped, NamespaceLifecycleStatus.RecoveryRequired)]
     [InlineData(NamespaceRemovalStage.DeleteListing, NamespaceRemovalStage.Complete, NamespaceLifecycleStatus.Removed)]
     public void should_preserve_removal_history_at_the_next_checkpoint(

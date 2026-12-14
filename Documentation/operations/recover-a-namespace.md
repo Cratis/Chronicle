@@ -45,16 +45,19 @@ Choose the next action from the state:
 
 Keep the observed `OperationId` and `Revision`. If either changes, re-evaluate the target and action rather than automatically replacing the request's preconditions.
 
-## 2. Reconcile an unknown Drop or DeleteListing
+## 2. Reconcile an unknown Cleanup, Drop or DeleteListing
 
-Call `ReconcileNamespaceRemoval` with the event store, namespace, observed `OperationId`, and `ExpectedRevision` equal to the observed `Revision`. It requires `RecoveryRequired` and an outstanding destructive attempt at `Drop` or `DeleteListing`. It checks storage without repeating the effect:
+Call `ReconcileNamespaceRemoval` with the event store, namespace, observed `OperationId`, and `ExpectedRevision` equal to the observed `Revision`. It requires `RecoveryRequired` and an outstanding destructive attempt at `Cleanup`, `Drop`, or `DeleteListing`. It checks storage without repeating the effect:
 
+- **Cleanup:** No observer state rows or observer reminders may remain for the namespace to advance to the next checkpoint.
 - **Drop:** MongoDB and SQL providers must report that the namespace database or SQLite file is absent. SQL storage placed by a connection resolver is intentionally retained and is not included in the check.
 - **DeleteListing:** The exact stored namespace name must be absent from the event store's namespace listing.
 
 **A timed-out drop can still run by name on MongoDB and SQL.** An absent database does not prove that a prior drop has stopped. A late drop could delete the database of a newly created incarnation. The kernel refuses reconciliation while the issuing node still tracks the drop as running. That check cannot see a drop issued on another node or before a restart. In those cases, confirm that the issuing kernel node has restarted or use the provider's diagnostics to confirm that no drop is still running before reconciling. If the outcome is uncertain, leave admission closed and seek maintainer assistance. Apply the same caution to pending listing deletions.
 
-A verified Drop leaves the removal in `RecoveryRequired` at `VerifyDropped`. Read status again and use the new revision to resume. A verified DeleteListing records `Removed`; it does not require resume. If the expected result is not visible, `NamespaceRemovalOutcomeUnverified` leaves the lifecycle unchanged. Other outstanding effects such as `Forget` or `Cleanup` return `NamespaceRemovalNotReconcilable`. Do not edit lifecycle rows or repeat the effect to clear either refusal.
+The kernel also refuses Cleanup reconciliation while the issuing node still tracks Cleanup as running. Like the drop check, it cannot see a Cleanup issued on another node, before a restart, or by a kernel version without this check. A Cleanup still running there can reactivate removed observers. Reconcile a Cleanup only after every kernel node runs a version that supports it and the issuing node has restarted or no longer runs that Cleanup. Once reconciliation is allowed, if no observers remain, the removal moves to `RecoveryRequired` at `SettleReactions`. If observers remain, the kernel releases the outstanding Cleanup and records `NamespaceObserversRemain`; the namespace stays in `RecoveryRequired` at `Cleanup`. In both cases, read status again and use the new revision to resume. Resuming at `Cleanup` runs that checkpoint again.
+
+A verified Drop leaves the removal in `RecoveryRequired` at `VerifyDropped`. Read status again and use the new revision to resume. A verified DeleteListing records `Removed`; it does not require resume. If the expected Drop or DeleteListing result is not visible, `NamespaceRemovalOutcomeUnverified` leaves the lifecycle unchanged. Other outstanding effects such as `Forget` return `NamespaceRemovalNotReconcilable`. Do not edit lifecycle rows or repeat the effect to clear either refusal.
 
 ## 3. Resume only after terminal reconciliation
 
@@ -94,8 +97,8 @@ These are Core/.NET contract member names on the generated Namespaces service (`
 | Operation | Request members | Successful envelope |
 | --- | --- | --- |
 | `GetNamespaceRemovalStatus` | `EventStore`, `Namespace` | `QueryResult<NamespaceRemovalStatusResponse>` containing the observed snapshot. |
-| `ReconcileNamespaceRemoval` | `EventStore`, `Namespace`, `OperationId`, `ExpectedRevision` | `CommandResult` after recording the verified checkpoint. |
+| `ReconcileNamespaceRemoval` | `EventStore`, `Namespace`, `OperationId`, `ExpectedRevision` | `CommandResult` after recording the verified checkpoint or releasing an unfinished Cleanup. |
 | `ResumeNamespaceRemoval` | `EventStore`, `Namespace`, `OperationId`, `ExpectedRevision` | `CommandResult` acknowledging the request, not completed deletion. |
 | `AbortNamespaceRemoval` | `EventStore`, `Namespace`, `OperationId`, `ExpectedRevision` | `CommandResult` after safe replacement's Open acknowledgement. |
 
-The owner checkpoints are CloseMarker, Forget, Cleanup, SettleReactions, Deactivate, Drop, VerifyDropped, DeleteListing, and Complete. Only SettleReactions, Deactivate, and VerifyDropped are repeated automatically after an unknown outcome, because they only read or request. Drop and DeleteListing address storage by namespace name and require reconciliation. The [removal retry budget and observation deadline](../namespaces/incarnation-fence.md#retries-and-deadlines) persist across activation changes. Neither an operator retry nor a new activation is permission to repeat an unresolved destructive checkpoint.
+The owner checkpoints are CloseMarker, Forget, Cleanup, SettleReactions, Deactivate, Drop, VerifyDropped, DeleteListing, and Complete. Only SettleReactions, Deactivate, and VerifyDropped are repeated automatically after an unknown outcome, because they only read or request. Cleanup keeps its attempt open while it makes progress removing observers. An outstanding Cleanup, Drop, or DeleteListing requires operator reconciliation. The [removal retry budget and observation deadline](../namespaces/incarnation-fence.md#retries-and-deadlines) persist across activation changes. Neither an operator retry nor a new activation is permission to repeat an unresolved destructive checkpoint.

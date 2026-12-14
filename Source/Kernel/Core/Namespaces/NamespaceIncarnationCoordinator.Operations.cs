@@ -30,13 +30,13 @@ public sealed partial class NamespaceIncarnationCoordinator
         return await Save(current, next);
     }
 
-    /// <summary>Records a verified outcome without issuing the outstanding effect again.</summary>
+    /// <summary>Records a verified outcome or releases an unfinished Cleanup without issuing the effect again.</summary>
     /// <param name="operation">The observed operation identity.</param>
     /// <param name="revision">The observed revision.</param>
-    /// <returns>The next recovery checkpoint or the acknowledged removal tombstone.</returns>
+    /// <returns>A checkpoint to resume or the acknowledged removal tombstone.</returns>
     /// <exception cref="NamespaceLifecycleChanged">The observed operation, revision, or incarnation no longer matches.</exception>
-    /// <exception cref="NamespaceRemovalNotReconcilable">There is no outstanding recovery attempt at Drop or DeleteListing.</exception>
-    /// <exception cref="NamespaceRemovalOutcomeUnverified">The effect is still running on this silo, or storage did not verify the expected terminal outcome.</exception>
+    /// <exception cref="NamespaceRemovalNotReconcilable">There is no outstanding recovery attempt at Cleanup, Drop or DeleteListing.</exception>
+    /// <exception cref="NamespaceRemovalOutcomeUnverified">The effect is still running on this silo, or storage did not verify the terminal outcome of Drop or DeleteListing.</exception>
     public async Task<NamespaceLifecycle> Reconcile(Guid operation, long revision)
     {
         var current = await ReconciliationState(operation, revision);
@@ -44,16 +44,16 @@ public sealed partial class NamespaceIncarnationCoordinator
         {
             throw new NamespaceRemovalOutcomeUnverified();
         }
-        if (!await effects.OutcomeReached(current)) throw new NamespaceRemovalOutcomeUnverified();
+        var reached = await effects.OutcomeReached(current);
+        if (!reached && !NamespaceRemovalStages.IsRepeatableAfterReconciliation(current.Stage)) throw new NamespaceRemovalOutcomeUnverified();
 
         // Evidence belongs to the lifetime observed before the read. The storage CAS uses the revision, which
         // never resets, even across incarnations, so a change after this check also loses the conditional write.
         var observed = await ReconciliationState(operation, revision);
         if (observed.Incarnation != current.Incarnation) throw new NamespaceLifecycleChanged(name);
-        var reconciled = await Save(observed, observed.ReconcileStage(clock.GetUtcNow()));
-        if (observed.Stage == NamespaceRemovalStage.Drop) await effects.ReleaseReconciledDrop(reconciled);
-        if (reconciled.Status == NamespaceLifecycleStatus.Removed) await effects.ReleaseReconciledListing(reconciled);
-        return reconciled;
+        return reached
+            ? await SaveReconciledStage(observed)
+            : await Save(observed, observed.ReleaseUnfinishedStage("NamespaceObserversRemain"));
     }
 
     /// <summary>Aborts only pre-destructive removal, replacing the retired lifetime rather than reopening it.</summary>
@@ -86,6 +86,14 @@ public sealed partial class NamespaceIncarnationCoordinator
     static void RequireAbortable(NamespaceLifecycle current)
     {
         if (HasOutstandingAttempt(current) || current.DestructiveActionIssued) throw new NamespaceRemovalCannotBeAborted();
+    }
+
+    async Task<NamespaceLifecycle> SaveReconciledStage(NamespaceLifecycle current)
+    {
+        var reconciled = await Save(current, current.ReconcileStage(clock.GetUtcNow()));
+        if (current.Stage == NamespaceRemovalStage.Drop) await effects.ReleaseReconciledDrop(reconciled);
+        if (reconciled.Status == NamespaceLifecycleStatus.Removed) await effects.ReleaseReconciledListing(reconciled);
+        return reconciled;
     }
 
     async Task<NamespaceLifecycle> ReconciliationState(Guid operation, long revision)

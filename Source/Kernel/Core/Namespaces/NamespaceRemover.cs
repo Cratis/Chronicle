@@ -98,7 +98,7 @@ public class NamespaceRemover(
         Execute(eventStore, @namespace, stage, deadline: null);
 
     /// <inheritdoc/>
-    public Task<NamespaceRemovalStageOutcome> ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state)
+    public Task<NamespaceRemovalStageOutcome> ExecuteForIncarnation(EventStoreName eventStore, NamespaceLifecycle state, Action? progressed = null)
     {
         GuardDefaultNamespace(eventStore, state.Namespace);
         return state.Stage switch
@@ -108,7 +108,7 @@ public class NamespaceRemover(
             NamespaceRemovalStage.VerifyDropped => VerifyDropped(eventStore, state),
             NamespaceRemovalStage.Drop => Completed(storage.GetEventStore(eventStore).DropNamespaceForIncarnation(state)),
             NamespaceRemovalStage.DeleteListing => Completed(DeleteListing(eventStore, state.Namespace, state.Deadline, state.LastFailure == NamespaceRemovalRecovery.CachesNotForgottenCode)),
-            _ => Completed(Execute(eventStore, state.Namespace, state.Stage, state.Deadline))
+            _ => Completed(Execute(eventStore, state.Namespace, state.Stage, state.Deadline, progressed))
         };
     }
 
@@ -118,6 +118,7 @@ public class NamespaceRemover(
         GuardDefaultNamespace(eventStore, state.Namespace);
         return state.Stage switch
         {
+            NamespaceRemovalStage.Cleanup => !await ObserversRemain(eventStore, state.Namespace),
             NamespaceRemovalStage.Drop => !await storage.GetEventStore(eventStore).NamespaceDataRemains(state.Namespace),
             NamespaceRemovalStage.DeleteListing => !await storage.GetEventStore(eventStore).Namespaces.IsListed(state.Namespace),
             _ => false
@@ -256,13 +257,13 @@ public class NamespaceRemover(
         }
     }
 
-    Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage, DateTimeOffset? deadline)
+    Task Execute(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceRemovalStage stage, DateTimeOffset? deadline, Action? progressed = null)
     {
         GuardDefaultNamespace(eventStore, @namespace);
         return stage switch
         {
             NamespaceRemovalStage.Forget => Forget(eventStore, @namespace),
-            NamespaceRemovalStage.Cleanup => Cleanup(eventStore, @namespace),
+            NamespaceRemovalStage.Cleanup => Cleanup(eventStore, @namespace, progressed),
             NamespaceRemovalStage.Drop => storage.GetEventStore(eventStore).DropNamespace(@namespace),
             NamespaceRemovalStage.DeleteListing => DeleteListing(eventStore, @namespace, deadline),
             _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "The lifecycle owner must handle this checkpoint.")
@@ -281,12 +282,23 @@ public class NamespaceRemover(
         await grainFactory.GetGrain<INamespaces>(eventStore).Forget(@namespace);
     }
 
-    Task Cleanup(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    Task Cleanup(EventStoreName eventStore, EventStoreNamespaceName @namespace, Action? progressed)
     {
         // Legacy observers cannot activate now, so remove any remaining reminders directly.
         return NamespaceNameRules.ContainsComma(@namespace.Value)
-            ? RemoveRemindersOf(eventStore, @namespace)
-            : RemoveObservers(eventStore, @namespace);
+            ? RemoveRemindersOf(eventStore, @namespace, progressed)
+            : RemoveObservers(eventStore, @namespace, progressed);
+    }
+
+    async Task<bool> ObserversRemain(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    {
+        // Cleanup removes only the reminders of a legacy name; its observer state rows go when the incarnation is forgotten.
+        if (!NamespaceNameRules.ContainsComma(@namespace.Value) &&
+            (await storage.GetEventStore(eventStore).GetNamespace(@namespace).Observers.GetAll()).Any())
+        {
+            return true;
+        }
+        return (await GetObserverReminders(eventStore, @namespace)).Any();
     }
 
     async Task<NamespaceRemovalStageOutcome> SettleReactions(EventSequenceNumber? settleThrough)
@@ -405,7 +417,7 @@ public class NamespaceRemover(
         return half < maximum ? half : maximum;
     }
 
-    async Task RemoveObservers(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    async Task RemoveObservers(EventStoreName eventStore, EventStoreNamespaceName @namespace, Action? progressed = null)
     {
         var eventStoreStorage = storage.GetEventStore(eventStore);
         var namespaceStorage = eventStoreStorage.GetNamespace(@namespace);
@@ -419,12 +431,13 @@ public class NamespaceRemover(
             if (definitions.TryGetValue(state.Identifier, out var sequence))
             {
                 await UnsubscribeAndRemove(grainFactory.GetGrain<IObserver>(new ObserverKey(state.Identifier, eventStore, @namespace, sequence)));
+                progressed?.Invoke();
                 continue;
             }
 
             foreach (var eventSequenceId in fallbackSequences)
             {
-                await RemoveObserverWithoutDefinition(new ObserverKey(state.Identifier, eventStore, @namespace, eventSequenceId));
+                await RemoveObserverWithoutDefinition(new ObserverKey(state.Identifier, eventStore, @namespace, eventSequenceId), progressed);
             }
         }
 
@@ -433,14 +446,16 @@ public class NamespaceRemover(
         foreach (var (observerKey, _) in await GetObserverReminders(eventStore, @namespace))
         {
             await UnsubscribeAndRemove(grainFactory.GetGrain<IObserver>(observerKey));
+            progressed?.Invoke();
         }
     }
 
-    async Task RemoveObserverWithoutDefinition(ObserverKey key)
+    async Task RemoveObserverWithoutDefinition(ObserverKey key, Action? progressed)
     {
         try
         {
             await UnsubscribeAndRemove(grainFactory.GetGrain<IObserver>(key));
+            progressed?.Invoke();
         }
         catch (ObserverKeyDoesNotMatchDefinition)
         {
@@ -448,11 +463,12 @@ public class NamespaceRemover(
         }
     }
 
-    async Task RemoveRemindersOf(EventStoreName eventStore, EventStoreNamespaceName @namespace)
+    async Task RemoveRemindersOf(EventStoreName eventStore, EventStoreNamespaceName @namespace, Action? progressed)
     {
         foreach (var (_, reminder) in await GetObserverReminders(eventStore, @namespace))
         {
             await reminderTable.RemoveRow(reminder.GrainId, reminder.ReminderName, reminder.ETag ?? string.Empty);
+            progressed?.Invoke();
         }
     }
 
