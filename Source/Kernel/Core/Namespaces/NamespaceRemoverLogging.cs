@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Microsoft.Extensions.Logging;
 
@@ -17,6 +18,9 @@ internal static partial class NamespaceRemoverLogging
 
     [LoggerMessage(LogLevel.Warning, "The cache acknowledgement deadline passed for namespace '{Namespace}' in event store '{EventStore}'; continuing removal with a best-effort sweep")]
     internal static partial void NamespaceCacheReleaseDeadline(this ILogger<NamespaceRemover> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace);
+
+    [LoggerMessage(LogLevel.Information, "Removal of namespace '{Namespace}' in event store '{EventStore}' is waiting for reactor '{Reactor}': its next event sequence number is {NextEventSequenceNumber}, and it must pass {SettleThrough}")]
+    internal static partial void WaitingForNamespaceReactor(this ILogger<NamespaceRemover> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, ObserverId reactor, EventSequenceNumber nextEventSequenceNumber, EventSequenceNumber settleThrough);
 
     [LoggerMessage(LogLevel.Debug, "Skipping observer address '{ObserverKey}' that is on another event sequence")]
     internal static partial void SkippingMismatchingObserverAddress(this ILogger<NamespaceRemover> logger, ObserverKey observerKey);

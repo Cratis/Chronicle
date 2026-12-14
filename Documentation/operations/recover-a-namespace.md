@@ -43,6 +43,8 @@ Choose the next action from the state:
 - **Removed:** the removal lifecycle completed. Verify provider-specific and application-owned cleanup separately; this is not a universal data-erasure assertion.
 - **RecoveryRequired:** investigate the last issued checkpoint and outstanding-effect flags before selecting resume or abort.
 
+`LastFailure = NamespaceReactionsNotSettled` at `Stage = SettleReactions` means removal ran out of attempts while waiting for the `$system` reactors that handle namespace notifications to pass removal's start. While it waits, the kernel logs an Information entry starting with `Removal of namespace '<name>' in event store '<store>' is waiting for reactor`. The entry names the reactor and gives its next event sequence number and the position it must pass. Check that observer's state and failed partitions before resuming. Resuming while the reactor is still stuck uses up the new budget in the same way.
+
 Keep the observed `OperationId` and `Revision`. If either changes, re-evaluate the target and action rather than automatically replacing the request's preconditions.
 
 ## 2. Reconcile an unknown Cleanup, Drop or DeleteListing

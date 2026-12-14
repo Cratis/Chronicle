@@ -103,7 +103,7 @@ public class NamespaceRemover(
         GuardDefaultNamespace(eventStore, state.Namespace);
         return state.Stage switch
         {
-            NamespaceRemovalStage.SettleReactions => SettleReactions(state.ReactionsSettleThrough),
+            NamespaceRemovalStage.SettleReactions => SettleReactions(eventStore, state.Namespace, state.ReactionsSettleThrough),
             NamespaceRemovalStage.Deactivate => Deactivate(eventStore, state.Namespace, state.Deadline),
             NamespaceRemovalStage.VerifyDropped => VerifyDropped(eventStore, state),
             NamespaceRemovalStage.Drop => Completed(storage.GetEventStore(eventStore).DropNamespaceForIncarnation(state)),
@@ -301,7 +301,7 @@ public class NamespaceRemover(
         return (await GetObserverReminders(eventStore, @namespace)).Any();
     }
 
-    async Task<NamespaceRemovalStageOutcome> SettleReactions(EventSequenceNumber? settleThrough)
+    async Task<NamespaceRemovalStageOutcome> SettleReactions(EventStoreName eventStore, EventStoreNamespaceName @namespace, EventSequenceNumber? settleThrough)
     {
         // The reactors to a namespace notification write into the namespace (seeding) or register its observers.
         // Reacting after the drop would recreate its data, so removal waits until they have passed removal's start.
@@ -310,7 +310,12 @@ public class NamespaceRemover(
         foreach (var reactor in _namespaceReactors)
         {
             var state = await observers.Get(reactor);
-            if (state.NextEventSequenceNumber <= settleThrough.Value) return NamespaceRemovalStageOutcome.Waiting;
+            if (state.NextEventSequenceNumber <= settleThrough.Value)
+            {
+                // The recorded NamespaceReactionsNotSettled code names the checkpoint; this names the reactor behind it.
+                logger.WaitingForNamespaceReactor(eventStore, @namespace, reactor, state.NextEventSequenceNumber, settleThrough.Value);
+                return NamespaceRemovalStageOutcome.Waiting;
+            }
         }
         return NamespaceRemovalStageOutcome.Completed;
     }
