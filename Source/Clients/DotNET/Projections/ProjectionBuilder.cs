@@ -319,6 +319,7 @@ public class ProjectionBuilder<TReadModel, TBuilder>(
         {
             Key = routing.Key,
             ParentKey = routing.ParentKey,
+            UpdateOnly = routing.UpdateOnly,
             Properties = properties
         };
     }

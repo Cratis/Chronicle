@@ -28,6 +28,7 @@ internal static class VariantReclassifier
     /// <param name="join">The update-only handlers, modified in place.</param>
     /// <param name="enteringEventTypes">The event types that activate this variant.</param>
     /// <param name="keyPropertyName">The variant's own key member, used as the join's correlation property.</param>
+    /// <exception cref="InvalidOperationException">An update-only handler would be reclassified as a variant join.</exception>
     internal static void Reclassify(
         IDictionary<EventType, FromDefinition> from,
         IDictionary<EventType, JoinDefinition> join,
@@ -39,6 +40,11 @@ internal static class VariantReclassifier
         foreach (var eventType in from.Keys.Where(candidate => !entering.Exists(candidate.IsSameEventType)).ToList())
         {
             var fromDefinition = from[eventType];
+            if (fromDefinition.UpdateOnly)
+            {
+                throw new InvalidOperationException($"Update-only handler for event type '{eventType.Id}' cannot be reclassified as a variant join.");
+            }
+
             from.Remove(eventType);
             var joinEventType = join.Keys.FirstOrDefault(eventType.IsSameEventType) ?? eventType;
             if (join.TryGetValue(joinEventType, out var explicitJoin))

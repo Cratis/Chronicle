@@ -9,9 +9,22 @@ namespace Cratis.Chronicle.Projections.ModelBound;
 /// <typeparam name="TEvent">The type of event to set from.</typeparam>
 /// <param name="key">Optional property name on the event that identifies the read model instance. Defaults to using the event source identifier.</param>
 /// <param name="parentKey">Optional property name on the event that identifies the parent read model instance for child relationships.</param>
+/// <param name="updateOnly">Whether to discard the event if the root read model does not exist or is not initialized.</param>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true)]
-public sealed class FromEventAttribute<TEvent>(string? key = default, string? parentKey = default) : Attribute, IProjectionAnnotation, IFromEventAttribute
+public sealed class FromEventAttribute<TEvent>(string? key = default, string? parentKey = default, bool updateOnly = false) : Attribute, IProjectionAnnotation, IFromEventAttribute
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="FromEventAttribute{TEvent}"/> class for a handler that can create a read model.
+    /// </summary>
+    /// <param name="key">Optional property name on the event that identifies the read model instance.</param>
+    /// <param name="parentKey">Optional property name on the event that identifies the parent read model instance.</param>
+    public FromEventAttribute(string? key, string? parentKey) : this(key, parentKey, false)
+    {
+    }
+
+    /// <inheritdoc/>
+    public bool UpdateOnly { get; } = updateOnly;
+
     /// <summary>
     /// Gets the type of event this attribute projects from.
     /// </summary>

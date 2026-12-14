@@ -33,7 +33,7 @@ public static class PartitionReplayabilityClassifier
             nameof(ProjectionDefinition.HasLegacyStorageFields), nameof(ProjectionDefinition.IsKernelOwned),
             nameof(ProjectionDefinition.IsEmpty), nameof(ProjectionDefinition.Graph)
         ],
-        [typeof(FromDefinition)] = [nameof(FromDefinition.Properties), nameof(FromDefinition.Key), nameof(FromDefinition.ParentKey)],
+        [typeof(FromDefinition)] = [nameof(FromDefinition.Properties), nameof(FromDefinition.Key), nameof(FromDefinition.ParentKey), nameof(FromDefinition.UpdateOnly)],
         [typeof(FromEveryDefinition)] =
         [
             nameof(FromEveryDefinition.Properties), nameof(FromEveryDefinition.IncludeChildren),

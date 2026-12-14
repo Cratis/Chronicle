@@ -275,6 +275,34 @@ public class ProjectionFactory(
         }
     }
 
+    static void ValidateUpdateOnly(ProjectionDefinition definition)
+    {
+        var updateOnlyEventTypes = definition.From.Where(from => from.Value.UpdateOnly).Select(from => from.Key.Id).ToHashSet();
+        if (definition.From.Any(from => from.Value.UpdateOnly &&
+                (!string.IsNullOrEmpty(from.Value.ParentKey?.Value) || from.Key == definition.FromEventProperty?.Event)) ||
+            (updateOnlyEventTypes.Count > 0 && definition.Graph is not null))
+        {
+            throw new UpdateOnlyIsOnlySupportedForRootFrom(definition.Identifier);
+        }
+
+        ValidateUpdateOnlyScope(definition, definition.Identifier, updateOnlyEventTypes, isRoot: true);
+    }
+
+    static void ValidateUpdateOnlyScope(ProjectionDefinition scope, ProjectionId projectionId, HashSet<EventTypeId> updateOnlyEventTypes, bool isRoot)
+    {
+        if ((!isRoot && scope.From.Values.Any(from => from.UpdateOnly)) ||
+            (scope.FromDerivatives?.Any(derivatives => derivatives.From.UpdateOnly) ?? false) ||
+            scope.Join.Keys.Concat(scope.RemovedWithJoin.Keys).Any(eventType => updateOnlyEventTypes.Contains(eventType.Id)))
+        {
+            throw new UpdateOnlyIsOnlySupportedForRootFrom(projectionId);
+        }
+
+        foreach (var child in scope.Children.Values.Concat(scope.Nested?.Values ?? []))
+        {
+            ValidateUpdateOnlyScope(child, projectionId, updateOnlyEventTypes, isRoot: false);
+        }
+    }
+
     static IReadOnlyList<EventTypeSchema> AsList(IEnumerable<EventTypeSchema> schemas) => schemas as IReadOnlyList<EventTypeSchema> ?? [.. schemas];
 
     static async ValueTask<long?> RevisionOf(IEventTypesStorage eventTypes) =>
@@ -612,6 +640,7 @@ public class ProjectionFactory(
 
     ProjectionPlan CreatePlan(EventStoreName eventStore, ProjectionDefinition definition, ReadModelDefinition readModelDefinition, string fingerprint, IReadOnlyList<EventTypeSchema> schemas)
     {
+        ValidateUpdateOnly(definition);
         var readModelFingerprint = ReadModelFingerprintFor(readModelDefinition);
         if (definition.Graph is not null)
         {
@@ -1181,7 +1210,9 @@ public class ProjectionFactory(
         // Derivative and from-event-property registrations count too: a parent derives ChildrenAffected from its
         // children's entries, so an event type a child handles only that way must be in the child's map or the
         // parent would treat the event as one that creates its own instance.
-        var operationTypes = fromEventTypes.Select(_ => (_.EventType, Op: ProjectionOperationType.From))
+        var operationTypes = fromEventTypes.Select(_ => (_.EventType, Op: projectionDefinition.From[_.EventType].UpdateOnly
+                ? ProjectionOperationType.From | ProjectionOperationType.UpdateOnly
+                : ProjectionOperationType.From))
             .Concat(joinEventTypes.Select(_ => (_.EventType, Op: ProjectionOperationType.Join)))
             .Concat(removedWithEventTypes.Select(_ => (_.EventType, Op: ProjectionOperationType.Remove)))
             .Concat(removedWithJoinEventTypes.Select(_ => (_.EventType, Op: ProjectionOperationType.Join | ProjectionOperationType.Remove)))

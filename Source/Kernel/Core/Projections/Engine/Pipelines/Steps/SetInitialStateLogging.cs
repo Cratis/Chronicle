@@ -13,4 +13,7 @@ internal static partial class SetInitialStateLogging
 {
     [LoggerMessage(LogLevel.Trace, "Getting initial values for event with sequence number {SequenceNumber}")]
     internal static partial void GettingInitialValues(this ILogger<SetInitialState> logger, ulong sequenceNumber);
+
+    [LoggerMessage(LogLevel.Debug, "Discarding update-only event with sequence number {SequenceNumber}: no initialized target instance")]
+    internal static partial void UpdateOnlyTargetMissing(this ILogger<SetInitialState> logger, ulong sequenceNumber);
 }

@@ -32,5 +32,10 @@ public enum ProjectionOperationType
     /// <summary>
     /// Children are affected.
     /// </summary>
-    ChildrenAffected = 1 << 3
+    ChildrenAffected = 1 << 3,
+
+    /// <summary>
+    /// The root from handler only applies to an existing, initialized instance.
+    /// </summary>
+    UpdateOnly = 1 << 4
 }

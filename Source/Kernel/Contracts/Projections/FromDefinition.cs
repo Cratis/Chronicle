@@ -26,4 +26,12 @@ public class FromDefinition
     /// </summary>
     [ProtoMember(3)]
     public string? ParentKey { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether this handler applies only to an existing, initialized read model instance.
+    /// A miss is discarded permanently and never creates the instance.
+    /// </summary>
+    /// <remarks>Kernels that predate this flag ignore it and may create an instance on a miss.</remarks>
+    [ProtoMember(4)]
+    public bool UpdateOnly { get; set; }
 }

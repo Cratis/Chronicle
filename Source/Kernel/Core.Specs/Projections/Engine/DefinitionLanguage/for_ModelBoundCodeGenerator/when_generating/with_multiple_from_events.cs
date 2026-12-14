@@ -51,7 +51,7 @@ public class with_multiple_from_events : given.a_model_bound_code_generator
                     [new PropertyPath("Description")] = "NewDescription"
                 },
                 new PropertyExpression(WellKnownExpressions.EventSourceId),
-                null)
+                null) { UpdateOnly = true }
         };
 
         _definition = CreateProjectionDefinition(from: from);
@@ -60,6 +60,11 @@ public class with_multiple_from_events : given.a_model_bound_code_generator
     void Because() => _result = _generator.Generate(_definition, _readModelDefinition);
 
     [Fact] void should_generate_compilation_unit() => _result.ShouldNotBeNull();
+
+    [Fact]
+    void should_keep_update_only_only_on_the_marked_event() => _result.DescendantNodes().OfType<AttributeSyntax>()
+        .Where(attribute => attribute.ArgumentList?.Arguments.Any(argument => argument.NameColon?.Name.Identifier.ValueText == "updateOnly" && argument.Expression.ToString() == "true") == true)
+        .Select(attribute => attribute.Name.ToString()).ShouldContainOnly("FromEvent<ProductDescriptionChanged>");
 
     [Fact] void should_have_three_from_event_attributes()
     {

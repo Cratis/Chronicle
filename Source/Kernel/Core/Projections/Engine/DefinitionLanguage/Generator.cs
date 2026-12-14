@@ -165,6 +165,11 @@ public partial class Generator : IGenerator
 
     void GenerateOnEventBlock(StringBuilder sb, string eventTypeName, FromDefinition from, int indent, JsonSchema schema)
     {
+        if (from.UpdateOnly)
+        {
+            sb.AppendLine($"{Indent(indent)}// update only: not expressible in the projection declaration language");
+        }
+
         // Determine if we should use inline key syntax or block key syntax
         // Use inline syntax for simple keys
         // Use block syntax for composite keys or when other content exists
