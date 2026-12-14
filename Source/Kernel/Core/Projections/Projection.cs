@@ -327,7 +327,10 @@ public class Projection(
         if (projection.OperationTypes.Values.Any(operation => operation.HasFlag(ProjectionOperationType.UpdateOnly)))
         {
             var properties = (IDictionary<string, object?>)initialState;
-            var isInitialized = properties.TryGetValue(WellKnownProperties.ReadModelInstanceInitialized, out var initialized) && initialized is true;
+
+            // Only an explicit false marks a placeholder; existing state without the marker is initialized, as in the sinks.
+            var isInitialized = properties.Count > 0 &&
+                !(properties.TryGetValue(WellKnownProperties.ReadModelInstanceInitialized, out var initialized) && initialized is false);
             var folded = await FoldSingleReadModel(eventStoreNamespace, new(initialState, properties.Count > 0, isInitialized), events);
             if (folded.Exists)
             {

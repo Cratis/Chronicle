@@ -10,15 +10,15 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_SetInitialStat
 public class when_performing_update_only_for_a_missing_instance : given.a_set_initial_state_step
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    async Task should_discard_without_seeding(bool rowExists, bool hasExplicitUninitializedMarker)
+    [InlineData(false)]
+    [InlineData(true)]
+    async Task should_discard_without_seeding(bool rowExistsAsNotInitialized)
     {
-        var stored = rowExists ? new ExpandoObject() : null;
-        if (hasExplicitUninitializedMarker)
+        ExpandoObject? stored = null;
+        if (rowExistsAsNotInitialized)
         {
-            ((IDictionary<string, object?>)stored!)[WellKnownProperties.ReadModelInstanceInitialized] = false;
+            stored = new ExpandoObject();
+            ((IDictionary<string, object?>)stored)[WellKnownProperties.ReadModelInstanceInitialized] = false;
         }
 
         _sink.FindOrDefault(Arg.Any<Key>()).Returns(stored);

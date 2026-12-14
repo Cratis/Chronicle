@@ -9,18 +9,22 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps.for_SetInitialStat
 
 public class when_performing_update_only_for_an_initialized_instance : given.a_set_initial_state_step
 {
-    ExpandoObject _stored;
-    ProjectionEventContext _result;
-
-    void Establish()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    async Task should_continue_with_the_loaded_row(bool hasInitializedMarker)
     {
-        _stored = new();
-        ((IDictionary<string, object?>)_stored)[WellKnownProperties.ReadModelInstanceInitialized] = true;
-        _sink.FindOrDefault(Arg.Any<Key>()).Returns(_stored);
+        // A row stored before the marker existed carries no marker and is visible, so it is a hit.
+        var stored = new ExpandoObject();
+        if (hasInitializedMarker)
+        {
+            ((IDictionary<string, object?>)stored)[WellKnownProperties.ReadModelInstanceInitialized] = true;
+        }
+
+        _sink.FindOrDefault(Arg.Any<Key>()).Returns(stored);
+        var result = await _step.Perform(_projection, CreateContext(ProjectionOperationType.From | ProjectionOperationType.UpdateOnly));
+
+        result.IsUnresolvable.ShouldBeFalse();
+        Assert.Same(stored, result.Changeset.InitialState);
     }
-
-    async Task Because() => _result = await _step.Perform(_projection, CreateContext(ProjectionOperationType.From | ProjectionOperationType.UpdateOnly));
-
-    [Fact] void should_continue_with_the_loaded_row() => Assert.Same(_stored, _result.Changeset.InitialState);
-    [Fact] void should_not_discard_the_event() => _result.IsUnresolvable.ShouldBeFalse();
 }

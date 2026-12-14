@@ -56,7 +56,10 @@ public class SetInitialState(ISink sink, ILogger<SetInitialState> logger) : ICan
         var initialState = projection.SupportsFencedGlobalWrites
             ? await sink.FindOrDefault(context.Key, SinkWriteMode.FencedGlobal)
             : await sink.FindOrDefault(context.Key);
-        if (context.IsUpdateOnly && (initialState is null || !HasBeenInitialized(initialState)))
+
+        // Only a missing row or one explicitly stored as not initialized is a miss: a row without the marker is
+        // visible to queries and is initialized by the next event, like it is for every other operation.
+        if (context.IsUpdateOnly && (initialState is null || IsStoredAsNotInitialized(initialState)))
         {
             return DiscardUpdateOnly(context);
         }
