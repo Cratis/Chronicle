@@ -239,8 +239,16 @@ public class ProjectionObserverSubscriber(
         }
     }
 
+    static bool IsPlainRoot(ProjectionDefinition definition) =>
+        definition.Join.Count == 0 &&
+        definition.Children.Count == 0 &&
+        definition.Nested is null or { Count: 0 } &&
+        definition.Graph?.IsEmpty != false &&
+        definition.RemovedWith.Count == 0 &&
+        definition.RemovedWithJoin.Count == 0;
+
     async ValueTask<Dictionary<Key, PageChange>?> StartPageChangeTracking(int pageLength) =>
-        pageLength > 0 && CanReadFinalPageState() && !await AskNotifierWhetherWatched() ? [] : null;
+        pageLength > 0 && !_watchGate.IsOpen && CanReadFinalPageState() && !await AskNotifierWhetherWatched() ? [] : null;
 
     bool CanReadFinalPageState() =>
         // Keep protected, cross-key (including child removals), removal, and publication projections eager:
@@ -250,14 +258,6 @@ public class ProjectionObserverSubscriber(
         projection.ReadModel.Sink.Type != WellKnownSinkTypes.EventSequence &&
         _definition.Scope == ProjectionScope.Namespaced &&
         IsPlainRoot(_definition);
-
-    static bool IsPlainRoot(ProjectionDefinition definition) =>
-        definition.Join.Count == 0 &&
-        definition.Children.Count == 0 &&
-        definition.Nested is null or { Count: 0 } &&
-        definition.Graph?.IsEmpty != false &&
-        definition.RemovedWith.Count == 0 &&
-        definition.RemovedWithJoin.Count == 0;
 
     async Task PublishPageNotifications(Dictionary<Key, PageChange>? touched, IProjectionPipeline? pipeline, JsonSchema? schema, List<ReadModelChangeNotification> notifications)
     {

@@ -5,6 +5,7 @@ using System.Dynamic;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Changes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.Schemas;
@@ -16,6 +17,8 @@ public class and_a_later_run_mutates_the_cached_children : given.a_run_with_affe
     readonly List<string> _children = ["removed-group", "remaining-group"];
     readonly List<ReadModelChangeNotification> _notifications = [];
     AppendedEvent _change;
+
+    protected override IReadOnlyList<(Key Key, ExpandoObject State)> CurrentParents() => [(_firstParent, _firstParentState)];
 
     void Establish()
     {
