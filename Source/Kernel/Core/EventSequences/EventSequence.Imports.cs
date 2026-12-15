@@ -194,11 +194,7 @@ public partial class EventSequence
         {
             foreach (var @event in cursor.Current)
             {
-                var causation = @event.Context.Causation.FirstOrDefault(_ =>
-                    _.Type == CausationType.Import &&
-                    _.Properties.TryGetValue(ImportIdProperty, out var id) &&
-                    string.Equals(id, import, StringComparison.OrdinalIgnoreCase));
-                if (causation?.Properties.TryGetValue(ImportEventIndexProperty, out var index) == true &&
+                if (TryGetImportMarkers(@event, import, out var index) &&
                     long.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out var eventIndex) &&
                     indexes.Contains(eventIndex))
                 {
@@ -208,6 +204,31 @@ public partial class EventSequence
         }
 
         return found;
+    }
+
+    static bool TryGetImportMarkers(AppendedEvent @event, string import, out string? index)
+    {
+        index = null;
+        if (@event.Context.EventType.Id == GlobalEventTypes.Redaction)
+        {
+            // Redaction replaces the causation chain, so the import markers live in the redaction content.
+            var content = (IDictionary<string, object?>)@event.Content;
+            if (content.TryGetValue(RedactionEventContent.ImportIdField, out var redactedId) &&
+                string.Equals(redactedId?.ToString(), import, StringComparison.OrdinalIgnoreCase) &&
+                content.TryGetValue(RedactionEventContent.ImportEventIndexField, out var redactedIndex))
+            {
+                index = redactedIndex?.ToString();
+                return index is not null;
+            }
+
+            return false;
+        }
+
+        var causation = @event.Context.Causation.FirstOrDefault(_ =>
+            _.Type == CausationType.Import &&
+            _.Properties.TryGetValue(ImportIdProperty, out var id) &&
+            string.Equals(id, import, StringComparison.OrdinalIgnoreCase));
+        return causation?.Properties.TryGetValue(ImportEventIndexProperty, out index) == true;
     }
 
     static string DescribeViolation(ConstraintViolation violation) => $"{violation.ConstraintName.Value}: {violation.Message.Value}";
