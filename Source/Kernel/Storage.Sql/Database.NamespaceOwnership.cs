@@ -14,8 +14,8 @@ public partial class Database
 {
     static async Task<NamespaceDatabaseCreation?> FindCreation(ClusterDbContext cluster, DatabaseIdentity identity, CancellationToken cancellationToken = default)
     {
-        var creation = await cluster.NamespaceDatabaseCreations.FindAsync([identity.EventStore, identity.Namespace], cancellationToken);
-        return creation?.EventStore == identity.EventStore && creation.Namespace == identity.Namespace ? creation : null;
+        var creation = await cluster.NamespaceDatabaseCreations.FindAsync([identity.EventStore, identity.BindingNamespace], cancellationToken);
+        return creation?.EventStore == identity.EventStore && creation.Namespace == identity.BindingNamespace ? creation : null;
     }
 
     static bool IsMissingSqliteProof(Exception error) => error is SqliteException { SqliteErrorCode: 1 } sqlite &&
@@ -29,7 +29,7 @@ public partial class Database
         var creation = await FindCreation(cluster, identity, cancellationToken);
         if (creation is null)
         {
-            creation = new() { EventStore = identity.EventStore, Namespace = identity.Namespace };
+            creation = new() { EventStore = identity.EventStore, Namespace = identity.BindingNamespace };
             cluster.NamespaceDatabaseCreations.Add(creation);
         }
 
@@ -58,7 +58,7 @@ public partial class Database
     {
         await using var cluster = await OpenUnmigratedClusterAsync(ConnectionPurpose.Schema);
         var creation = cluster.NamespaceDatabaseCreations
-            .Where(row => row.EventStore == identity.EventStore && row.Namespace == identity.Namespace && row.CreationId == creationId);
+            .Where(row => row.EventStore == identity.EventStore && row.Namespace == identity.BindingNamespace && row.CreationId == creationId);
         if (await stillRemoving()) await creation.ExecuteDeleteAsync();
     }
 

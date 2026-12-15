@@ -3,7 +3,6 @@
 
 using Cratis.Arc.Connections;
 using Cratis.Chronicle.Concepts;
-using Cratis.Chronicle.Storage.Sql.Cluster;
 using Cratis.Chronicle.Storage.Sql.EventStores.Namespaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -17,7 +16,7 @@ public partial class Database
     /// <inheritdoc/>
     public async Task<bool> NamespaceHasEvents(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
-        var target = await ExistingTarget(new(DatabaseKind.Namespace, eventStore.Value, @namespace.Value), ConnectionPurpose.Runtime);
+        var target = await ExistingTarget(await CurrentNamespaceIdentity(eventStore, @namespace), ConnectionPurpose.Runtime);
         if (target is null)
         {
             return false;

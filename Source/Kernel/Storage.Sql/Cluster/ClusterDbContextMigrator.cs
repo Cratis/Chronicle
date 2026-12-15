@@ -46,7 +46,7 @@ public class ClusterDbContextMigrator(IDatabase database) : IStartupTask
                 .Append(EventStoreNamespaceName.Default.Value).Distinct(StringComparer.Ordinal);
             foreach (var ns in namespaces.Where(ns => !Concepts.Branches.BranchScope.IsScoped(ns)))
             {
-                await sql.PrepareReadModels(new(DatabaseKind.Namespace, store, ns), true);
+                await sql.PrepareReadModels(await sql.CurrentNamespaceIdentity(store, ns), true);
             }
         }
     }
