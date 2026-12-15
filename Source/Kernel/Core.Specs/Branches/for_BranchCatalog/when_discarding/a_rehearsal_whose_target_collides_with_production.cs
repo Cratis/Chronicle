@@ -7,7 +7,7 @@ public class a_rehearsal_whose_target_collides_with_production : given.a_rehears
 {
     Exception? _error;
 
-    void Establish() => _readModels.GetAll().Returns([ReadModel("orders"), ReadModel("orders~staging")]);
+    void Establish() => _readModels.GetAllWithoutProvisioning().Returns([ReadModel("orders"), ReadModel("orders~staging")]);
 
     async Task Because() => _error = await Catch.Exception(() => Discard());
 

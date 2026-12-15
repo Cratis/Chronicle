@@ -358,6 +358,24 @@ public partial class Database
         return name;
     }
 
+    internal async Task VerifyRehearsalDatabaseOwnership(EventStoreName store, EventStoreNamespaceName @namespace, string? databaseName)
+    {
+        // A resolver or a named sink can bypass the cluster-wide unique DatabaseNames bindings.
+        if (!UsesBindings || _resolution.IsConfigured || options.Value.Sinks.Configurations.Count != 0)
+        {
+            throw new InvalidOperationException("Exclusive rehearsal database ownership requires SQL database name bindings without custom connection resolution or named sinks.");
+        }
+
+        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, @namespace.Value);
+        await using var cluster = await OpenUnmigratedClusterAsync(ConnectionPurpose.Schema);
+        var binding = await cluster.DatabaseNames.AsNoTracking().SingleOrDefaultAsync(row =>
+            row.Kind == identity.Kind && row.EventStore == identity.EventStore && row.Namespace == identity.Namespace);
+        if (binding is null || binding.Identity != identity || !string.Equals(binding.PhysicalName, databaseName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The rehearsal database does not match its exclusive SQL database name binding.");
+        }
+    }
+
     async Task<string?> KnownDropConnection(DatabaseIdentity identity)
     {
         try

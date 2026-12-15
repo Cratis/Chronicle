@@ -64,6 +64,13 @@ public class ClusterStorage(
     public Task<IEnumerable<EventStoreName>> GetEventStores() => GetEventStores(CancellationToken.None);
 
     /// <inheritdoc/>
+    public async Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName)
+    {
+        var stores = (await GetEventStores()).Concat(await DiscoverEventStores(CancellationToken.None));
+        await RehearsalDatabaseOwnership.Verify(database, options.Value, stores, eventStore, @namespace, databaseName);
+    }
+
+    /// <inheritdoc/>
     public ISubject<IEnumerable<EventStoreName>> ObserveEventStores()
     {
         var collection = GetCollection();

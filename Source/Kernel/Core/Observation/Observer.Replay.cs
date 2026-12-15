@@ -36,6 +36,7 @@ public partial class Observer
     /// </remarks>
     public async Task<JobId> Replay()
     {
+        await using var admission = await AdmitRehearsalObserverStart();
         if (!await CanStartReplay())
         {
             return JobId.NotSet;
@@ -319,6 +320,7 @@ public partial class Observer
 
     async Task ReplayPartitionTo(Key partition, EventSequenceNumber sequenceNumber, IEnumerable<EventType> eventTypes, bool retainOtherCounts)
     {
+        await using var admission = await AdmitRehearsalObserverStart();
         ThrowIfSealed();
         await ThrowIfKeyDoesNotOwnDefinition();
         if (IsRetired || !Definition.IsReplayable)

@@ -56,6 +56,10 @@ public class Storage(
     public async Task<IEnumerable<EventStoreName>> GetEventStores() => (await clusterStorage.GetEventStores()).Where(IsListed);
 
     /// <inheritdoc/>
+    public Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) =>
+        clusterStorage.VerifyRehearsalDatabaseOwnership(eventStore, @namespace, databaseName);
+
+    /// <inheritdoc/>
     public async Task<bool> HasEventStore(EventStoreName eventStore)
     {
         var eventStores = await GetEventStores();
@@ -85,14 +89,7 @@ public class Storage(
         // The storage is created first: creating it validates the name and throws for one that cannot be resolved,
         // and such a name must never be registered.
         // A rehearsal or branch gets sinks overlaying its origin, resolved through this event store once it exists.
-        IEventStoreStorage? created = null;
-        created = clusterStorage.CreateStorageForEventStore(
-            eventStore,
-            (eventStoreNamespaceName) => Sinks.Overlays.BranchSinks.For(
-                eventStoreNamespaceName,
-                @namespace => new Sinks.Sinks(eventStore, @namespace, sinkFactories, sinkConfigurations),
-                () => created!,
-                snapshotBranches));
+        var created = CreateEventStoreStorage(eventStore);
 
         var eventStores = Task.Run(clusterStorage.GetEventStores).GetAwaiter().GetResult();
         var existingEventStore = eventStores.SingleOrDefault(e => e == eventStore);
@@ -102,6 +99,23 @@ public class Storage(
         }
 
         return _eventStores.GetOrAdd(eventStore, created);
+    }
+
+    /// <inheritdoc/>
+    public IEventStoreStorage GetEventStoreWithoutProvisioning(EventStoreName eventStore) =>
+        _eventStores.TryGetValue(eventStore, out var existing) ? existing : CreateEventStoreStorage(eventStore);
+
+    IEventStoreStorage CreateEventStoreStorage(EventStoreName eventStore)
+    {
+        IEventStoreStorage? created = null;
+        created = clusterStorage.CreateStorageForEventStore(
+            eventStore,
+            (eventStoreNamespaceName) => Sinks.Overlays.BranchSinks.For(
+                eventStoreNamespaceName,
+                @namespace => new Sinks.Sinks(eventStore, @namespace, sinkFactories, sinkConfigurations),
+                () => created!,
+                snapshotBranches));
+        return created;
     }
 
     /// <inheritdoc/>

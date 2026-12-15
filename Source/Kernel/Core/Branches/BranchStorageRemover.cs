@@ -60,9 +60,10 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
     public async Task<RehearsalDiscardTargets> DiscardRehearsal(EventStoreName eventStore, BranchScope scope, BranchScope[] otherScopes, bool dryRun)
     {
         var scopedNamespace = RehearsalDiscardScope.EnsureSuffixed(scope);
-        var eventStoreStorage = storage.GetEventStore(eventStore);
+        var eventStoreStorage = storage.GetEventStoreWithoutProvisioning(eventStore);
         var database = await ResolveNamespaceTarget(eventStoreStorage, scope, scopedNamespace, otherScopes);
-        var readModels = (await eventStoreStorage.ReadModels.GetAll()).ToArray();
+        await storage.VerifyRehearsalDatabaseOwnership(eventStore, scopedNamespace, database);
+        var readModels = (await eventStoreStorage.ReadModels.GetAllWithoutProvisioning()).ToArray();
         var targets = PlanReadModelRemovals(scope, otherScopes, readModels);
         await RefuseRunningObservers(eventStoreStorage, scopedNamespace, scope.Rehearsal!);
 
@@ -104,7 +105,7 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
         }
 
         var database = await eventStoreStorage.GetNamespaceDatabaseName(scopedNamespace, requireRemovable: true);
-        var listed = await eventStoreStorage.Namespaces.GetAll();
+        var listed = await eventStoreStorage.Namespaces.GetAllWithoutProvisioning();
         if (listed.Any(item => item.Name != scopedNamespace && SameName(item.Name.Value, scopedNamespace.Value)))
         {
             throw new RehearsalDiscardTargetCollision(scopedNamespace.Value);

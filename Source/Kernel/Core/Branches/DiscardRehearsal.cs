@@ -16,7 +16,7 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="Namespace">The production <see cref="EventStoreNamespaceName"/>.</param>
 /// <param name="Rehearsal">The <see cref="RehearsalName"/>.</param>
 /// <param name="DryRun">Whether to return the targets without deleting them.</param>
-[StoreAccess(StoreAccess.Append)]
+[StoreAccess(StoreAccess.Manage)]
 [Command]
 [BelongsTo(WellKnownServices.Branches)]
 public record DiscardRehearsal(EventStoreName EventStore, EventStoreNamespaceName Namespace, RehearsalName Rehearsal, bool DryRun = false)

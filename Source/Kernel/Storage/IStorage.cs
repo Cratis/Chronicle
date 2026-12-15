@@ -71,6 +71,14 @@ public interface IStorage
     /// <returns>Collection of <see cref="EventStoreName"/>.</returns>
     Task<IEnumerable<EventStoreName>> GetEventStores();
 
+    /// <summary>Proves that a physical database targeted by a rehearsal discard has no other Chronicle owner.</summary>
+    /// <param name="eventStore">The rehearsal's event store.</param>
+    /// <param name="namespace">The scoped rehearsal namespace.</param>
+    /// <param name="databaseName">The provider-resolved physical database name, if bound.</param>
+    /// <returns>Awaitable task; fails if exclusive ownership cannot be proven without provisioning.</returns>
+    Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) =>
+        throw new NotSupportedException("This provider cannot verify exclusive rehearsal database ownership.");
+
     /// <summary>
     /// Checks if an event store exists.
     /// </summary>
@@ -90,6 +98,11 @@ public interface IStorage
     /// <param name="eventStore"><see cref="EventStoreName"/> to get.</param>
     /// <returns>The <see cref="IEventStoreStorage"/> instance.</returns>
     IEventStoreStorage GetEventStore(EventStoreName eventStore);
+
+    /// <summary>Gets a storage handle without registering or provisioning the event store.</summary>
+    /// <param name="eventStore">The name of the existing event store.</param>
+    /// <returns>A storage handle for existing-only reads.</returns>
+    IEventStoreStorage GetEventStoreWithoutProvisioning(EventStoreName eventStore) => GetEventStore(eventStore);
 
     /// <summary>
     /// Evicts every cached <see cref="IEventStoreStorage"/> so the next <see cref="GetEventStore"/>

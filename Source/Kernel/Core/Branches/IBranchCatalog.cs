@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Branches;
 /// so two callers starting the same branch cannot both succeed, and records every lifecycle transition as a system
 /// event before the catalog entry is saved.
 /// </remarks>
-[Version(1)]
+[Version(2)]
 public interface IBranchCatalog : IGrainWithStringKey
 {
     /// <summary>
@@ -32,6 +32,17 @@ public interface IBranchCatalog : IGrainWithStringKey
     /// <param name="dryRun">Whether to preview without reserving.</param>
     /// <returns>The other branch and rehearsal entries used to check for collisions.</returns>
     Task<BranchDescriptor[]> PrepareDiscardRehearsal(RehearsalName rehearsal, bool dryRun);
+
+    /// <summary>Admits an observer start only while the rehearsal is registered and not reserved for discard.</summary>
+    /// <param name="rehearsal">The observed rehearsal.</param>
+    /// <param name="admission">The identifier of the admission to release after the start.</param>
+    /// <returns>True if the observer may start.</returns>
+    Task<bool> TryAdmitRehearsalObserver(RehearsalName rehearsal, Guid admission);
+
+    /// <summary>Releases an observer start previously admitted by the catalog.</summary>
+    /// <param name="admission">The admission identifier.</param>
+    /// <returns>Awaitable task.</returns>
+    Task ReleaseRehearsalObserver(Guid admission);
 
     /// <summary>
     /// Release the discard reservation, recording the discard and deleting the entry only if cleanup succeeded.

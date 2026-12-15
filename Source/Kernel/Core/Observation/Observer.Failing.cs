@@ -230,6 +230,7 @@ public partial class Observer
 
     async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartition(Key partition, Action? onJobStarted = null)
     {
+        await using var admission = await AdmitRehearsalObserverStart();
         ThrowIfSealed();
         await ThrowIfKeyDoesNotOwnDefinition();
         await CancelWebhookProbe();

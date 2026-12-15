@@ -18,6 +18,7 @@ public partial class Observer
     /// </remarks>
     public async Task<DefinitionChangeReplay> ReplayForDefinitionChange(DefinitionChangeReplayRequest request)
     {
+        await using var admission = await AdmitRehearsalObserverStart();
         // Resolved before the first guard: nothing between the guard's last await and the transition may yield.
         var replayState = (await GetStates()).OfType<Replay>().First();
         try

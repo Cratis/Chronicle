@@ -19,6 +19,9 @@ public sealed class ClusterStorage(EventStoreStorages eventStoreStorages) : IClu
     public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) => eventStoreStorages.ReadGenerationFloors(cancellationToken);
 
     /// <inheritdoc/>
+    public Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) => Task.CompletedTask;
+
+    /// <inheritdoc/>
     public Task<IEnumerable<EventStoreName>> GetEventStores() => Task.FromResult(eventStoreStorages.Names);
 
     /// <inheritdoc/>

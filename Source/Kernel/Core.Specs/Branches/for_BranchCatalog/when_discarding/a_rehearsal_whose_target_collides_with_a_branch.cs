@@ -13,7 +13,7 @@ public class a_rehearsal_whose_target_collides_with_a_branch : given.a_rehearsal
 
     async Task Establish()
     {
-        _readModels.GetAll().Returns([ReadModel("orders"), ReadModel("orders~main")]);
+        _readModels.GetAllWithoutProvisioning().Returns([ReadModel("orders"), ReadModel("orders~main")]);
         await StartSimulation();
     }
 

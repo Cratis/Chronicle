@@ -22,7 +22,7 @@ namespace Cratis.Chronicle.Branches;
 /// A branch is never started again, so the storage of each one is removed once per activation, however many times it is asked for.
 /// </para>
 /// </remarks>
-[Version(1)]
+[Version(2)]
 public interface IBranchStorageCleanup : IGrainWithStringKey
 {
     /// <summary>

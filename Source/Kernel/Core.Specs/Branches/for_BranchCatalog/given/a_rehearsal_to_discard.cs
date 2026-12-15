@@ -20,6 +20,7 @@ public class a_rehearsal_to_discard : a_branch_catalog
 {
     protected BranchScope _scope;
     protected string _database;
+    protected IStorage _storage;
     protected INamespaceRemover _namespaceRemover;
     protected IReadModelDefinitionsStorage _readModels;
     protected IObserverStateStorage _observers;
@@ -45,10 +46,11 @@ public class a_rehearsal_to_discard : a_branch_catalog
             return Task.CompletedTask;
         });
 
-        var storage = Substitute.For<IStorage>();
-        storage.GetEventStore("shop").Returns(_eventStoreStorage);
+        _storage = Substitute.For<IStorage>();
+        _storage.GetEventStoreWithoutProvisioning("shop").Returns(_eventStoreStorage);
+        _storage.VerifyRehearsalDatabaseOwnership("shop", _scope.ScopedNamespace, _database).Returns(Task.CompletedTask);
         var namespaces = Substitute.For<INamespaceStorage>();
-        namespaces.GetAll().Returns([]);
+        namespaces.GetAllWithoutProvisioning().Returns([]);
         _eventStoreStorage.Namespaces.Returns(namespaces);
         _eventStoreStorage.GetNamespaceDatabaseName(Arg.Any<EventStoreNamespaceName>(), Arg.Any<bool>()).Returns(call =>
             call.Arg<EventStoreNamespaceName>() == _scope.ScopedNamespace ? _database : null);
@@ -59,7 +61,7 @@ public class a_rehearsal_to_discard : a_branch_catalog
         _branchNamespaceStorage.Observers.Returns(_observers);
 
         _readModels = Substitute.For<IReadModelDefinitionsStorage>();
-        _readModels.GetAll().Returns([ReadModel("orders")]);
+        _readModels.GetAllWithoutProvisioning().Returns([ReadModel("orders")]);
         _eventStoreStorage.ReadModels.Returns(_readModels);
 
         var main = _eventStoreStorage.GetNamespace(_scope.Namespace);
@@ -73,7 +75,7 @@ public class a_rehearsal_to_discard : a_branch_catalog
             return Task.CompletedTask;
         });
 
-        _remover = new BranchStorageRemover(storage, _namespaceRemover, NullLogger<BranchStorageRemover>.Instance);
+        _remover = new BranchStorageRemover(_storage, _namespaceRemover, NullLogger<BranchStorageRemover>.Instance);
         var cleanupSilo = new TestKitSilo();
         cleanupSilo.AddService<IBranchStorageRemover>(_remover);
         cleanupSilo.AddProbe<IBranchCatalog>(_ => _catalog);

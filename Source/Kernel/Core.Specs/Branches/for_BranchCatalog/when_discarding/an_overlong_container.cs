@@ -7,7 +7,7 @@ public class an_overlong_container : given.a_rehearsal_to_discard
 {
     Exception? _error;
 
-    void Establish() => _readModels.GetAll().Returns([ReadModel(new string('é', 30))]);
+    void Establish() => _readModels.GetAllWithoutProvisioning().Returns([ReadModel(new string('é', 30))]);
 
     async Task Because() => _error = await Catch.Exception(() => Discard());
 

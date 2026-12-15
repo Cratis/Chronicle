@@ -10,6 +10,30 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
+    async Task<IAsyncDisposable?> AdmitRehearsalObserverStart()
+    {
+        if (!BranchScope.TryParse(_observerKey.Namespace, out var scope) || !scope.IsRehearsal)
+        {
+            return null;
+        }
+
+        return await TryAdmitObserverStart(scope) ?? throw new RehearsalInUse(scope.Rehearsal!, "it is not registered or is reserved for discard");
+    }
+
+    async Task<IAsyncDisposable?> TryAdmitObserverStart(BranchScope scope)
+    {
+        var catalog = GrainFactory.GetGrain<IBranchCatalog>(new BranchCatalogKey(_observerKey.EventStore, scope.Namespace));
+        var admission = Guid.NewGuid();
+        return await catalog.TryAdmitRehearsalObserver(scope.Rehearsal!, admission)
+            ? new RehearsalObserverAdmission(catalog, admission)
+            : null;
+    }
+
+    sealed class RehearsalObserverAdmission(IBranchCatalog catalog, Guid admission) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(catalog.ReleaseRehearsalObserver(admission));
+    }
+
     /// <summary>
     /// Position an observer of the event log of a rehearsal or branch after what it reads of its origin, when it has nothing to do there.
     /// </summary>
