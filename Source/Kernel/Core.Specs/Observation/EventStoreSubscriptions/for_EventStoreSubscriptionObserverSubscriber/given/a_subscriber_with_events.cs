@@ -90,7 +90,7 @@ public class a_subscriber_with_events : Specification
 
     IEnumerable<ICall> InboxAppendCalls() => _inboxSequence.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IEventSequence.AppendForwardedFromSubscription));
 
-    static AppendedEvent CreateEvent(EventSequenceNumber sequenceNumber, EventTypeId eventTypeId)
+    protected static AppendedEvent CreateEvent(EventSequenceNumber sequenceNumber, EventTypeId eventTypeId)
     {
         dynamic content = new ExpandoObject();
         content.message = "private-content-marker";
