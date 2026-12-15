@@ -16,12 +16,12 @@ public class materialized_reactors_with_a_delivery_hook : Specification
 {
     protected readonly Subject<IEnumerable<Item>> _instances = new();
     protected readonly List<string> _log = [];
-    protected readonly TaskCompletionSource _invoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    protected readonly TaskCompletionSource _left = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    protected TaskCompletionSource _invoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    protected TaskCompletionSource _left = new(TaskCreationOptions.RunContinuationsAsynchronously);
     ReadModelReactors _reactors;
     ServiceProvider _services;
 
-    void Establish()
+    async Task Establish()
     {
         var eventStore = Substitute.For<IEventStore>();
         eventStore.Name.Returns((EventStoreName)"store");
@@ -50,6 +50,10 @@ public class materialized_reactors_with_a_delivery_hook : Specification
         _reactors = new ReadModelReactors(eventStore, artifacts, activator, _services, invoker, new JsonSerializerOptions(), Substitute.For<ILogger<ReadModelReactors>>());
         _reactors.Start();
         _instances.OnNext([new Item("1", "original")]);
+        await _left.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        _log.Clear();
+        _invoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _left = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     void Destroy()

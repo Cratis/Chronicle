@@ -5,10 +5,11 @@ namespace Cratis.Chronicle.ReadModels.for_ReadModelReactors;
 
 public class when_an_instance_beyond_the_default_window_changes : given.materialized_reactors
 {
-    void Because()
+    async Task Because()
     {
         _items[50] = _items[50] with { Name = "modified" };
         _instances.OnNext(_items);
+        await WaitForInvocations(1);
     }
 
     [Fact] void should_observe_all_instances() => _take.ShouldEqual(InstanceCount.Unlimited);
