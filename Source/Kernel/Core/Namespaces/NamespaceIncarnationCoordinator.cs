@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging;
@@ -117,7 +118,13 @@ public sealed partial class NamespaceIncarnationCoordinator(
             // Notifications recorded before admission closed must have been reacted to before the drop, so a late
             // reaction cannot recreate the namespace's data afterwards.
             var reactionsSettleThrough = await effects.GetReactionsSettleThrough();
-            await Save(current, current.BeginRemoval(Guid.NewGuid(), clock.GetUtcNow(), reactionsSettleThrough));
+            var removal = current.BeginRemoval(Guid.NewGuid(), clock.GetUtcNow(), reactionsSettleThrough);
+            if (separateRecreatedNamespaceData && BranchScope.TryParse(current.Namespace, out var scope))
+            {
+                var origin = await lifecycle.Get(scope.Namespace);
+                removal = removal with { StorageName = NamespaceDataLocation.ResolveScope(scope, origin) };
+            }
+            await Save(current, removal);
         }
         return await _recovery.Tick(name) ?? throw new NamespaceLifecycleChanged(name);
     }
@@ -143,14 +150,17 @@ public sealed partial class NamespaceIncarnationCoordinator(
 
     async Task<NamespaceLifecycle> Reserve(NamespaceLifecycle? previous, bool listed)
     {
+        var canonical = previous?.Namespace ?? name;
         var dataGeneration = previous?.DataGeneration ?? 0;
         string? storageName = null;
-        if (previous?.Status == NamespaceLifecycleStatus.Removed && separateRecreatedNamespaceData && lifecycle.SeparatesRecreatedData && store is not null)
+        if (separateRecreatedNamespaceData && previous?.Status == NamespaceLifecycleStatus.Removed &&
+            !BranchScope.TryParse(canonical, out _) && lifecycle.SeparatesRecreatedData && store is not null &&
+            await store.ReserveRecreatedNamespaceData(canonical, dataGeneration) is { } reservation)
         {
-            (dataGeneration, storageName) = await ReserveDataLocation(store, previous);
+            (storageName, dataGeneration) = reservation;
         }
 
-        var prepared = new NamespaceLifecycle(previous?.Namespace ?? name, NamespaceIncarnationId.New(), clock.GetUtcNow())
+        var prepared = new NamespaceLifecycle(canonical, NamespaceIncarnationId.New(), clock.GetUtcNow())
         {
             Revision = (previous?.Revision ?? 0) + 1,
             DataGeneration = dataGeneration,
@@ -161,24 +171,6 @@ public sealed partial class NamespaceIncarnationCoordinator(
         await effects.EnsureWake(prepared.Revision);
         if (!await lifecycle.TryWrite(name, previous?.Revision, prepared)) throw new NamespaceLifecycleChanged(name);
         return prepared;
-    }
-
-    async Task<(long Generation, string Name)> ReserveDataLocation(IEventStoreStorage store, NamespaceLifecycle previous)
-    {
-        var listed = (await store.Namespaces.GetAll()).Select(entry => entry.Name.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var generation = previous.DataGeneration;
-        while (true)
-        {
-            generation = checked(generation + 1);
-            var candidate = NamespaceDataLocation.Candidate(previous.Namespace, generation);
-            if (!listed.Contains(candidate.Value) &&
-                await lifecycle.Get(candidate) is null &&
-                !await store.Namespaces.IsListed(candidate) &&
-                !await store.NamespaceDataRemains(candidate))
-            {
-                return (generation, candidate.Value);
-            }
-        }
     }
 
     async Task<NamespaceLifecycle> VerifyOpen(NamespaceLifecycle current)

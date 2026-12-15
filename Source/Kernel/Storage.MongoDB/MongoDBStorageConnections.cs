@@ -3,6 +3,7 @@
 
 using Cratis.Arc.Connections;
 using Cratis.Arc.MongoDB;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -80,50 +81,8 @@ public class MongoDBStorageConnections(
     }
 
     /// <inheritdoc/>
-    public IMongoDatabase GetDatabase(StorageConnectionKind kind, string derivedName, string eventStore = "", string @namespace = "")
-    {
-        var configured = new MongoUrl(mongoDBOptions.Value.Server);
-        if (!resolution.IsConfigured)
-        {
-            return Acquire(kind, derivedName, WithDirectConnection(MongoClientSettings.FromUrl(configured)), scopeKey: null);
-        }
-
-        var resolver = resolution.Resolver;
-        var request = resolution.RequestFor(_purpose, kind, eventStore, @namespace);
-
-        // Synchronous opens can wait for uncached resolution. The event store, namespace and read-model caches
-        // make opens single-flight per cached handle.
-        var resolved = resolution.Resolve(_purpose, kind, eventStore, @namespace).GetAwaiter().GetResult();
-
-        var key = request.ToKey();
-        Scope scope;
-        lock (_gate)
-        {
-            if (!_scopes.TryGetValue(key, out scope!))
-            {
-                scope = new(new(resolver, request, TimeProvider.System), new(resolver, request));
-                _scopes.Add(key, scope);
-            }
-
-            scope.References++;
-        }
-
-        try
-        {
-            var settings = WithDirectConnection(resolved.ToMongoClientSettings(configured, scope.Hooks));
-            settings.ClusterConfigurator = scope.Listener.ConfigureCluster;
-            return Acquire(kind, resolved.Database ?? derivedName, settings, key);
-        }
-        catch
-        {
-            lock (_gate)
-            {
-                ReleaseScope(key);
-            }
-
-            throw;
-        }
-    }
+    public IMongoDatabase GetDatabase(StorageConnectionKind kind, string derivedName, string eventStore = "", string @namespace = "") =>
+        GetDatabase(kind, derivedName, eventStore, @namespace, requiresDerivedName: false);
 
     /// <inheritdoc/>
     public void Release(IMongoDatabase database)
@@ -195,6 +154,23 @@ public class MongoDBStorageConnections(
         return removal.Completion.Task;
     }
 
+    /// <summary>Gets the database name listing if the identity can prove it is complete.</summary>
+    /// <param name="client">The routed Mongo client.</param>
+    /// <returns>All database names, or null when full listing is unauthorized.</returns>
+    internal static async Task<IReadOnlyList<string>?> GetDatabaseInventory(IMongoClient client)
+    {
+        try
+        {
+            using var names = await client.ListDatabaseNamesAsync(new ListDatabaseNamesOptions { AuthorizedDatabases = false }).ConfigureAwait(false);
+            return await names.ToListAsync().ConfigureAwait(false);
+        }
+        catch (MongoCommandException error) when (error.Code == 13)
+        {
+            // An authorized-only listing cannot prove that a candidate is unused.
+            return null;
+        }
+    }
+
     /// <summary>
     /// Returns a task that completes when every scheduled retirement has forgotten its handle.
     /// </summary>
@@ -204,6 +180,104 @@ public class MongoDBStorageConnections(
         lock (_gate)
         {
             return Task.WhenAll(_retiring.Values.Select(_ => _.Cleanup ?? Task.CompletedTask));
+        }
+    }
+
+    /// <summary>Opens a database without accepting an override that would alias a separated namespace.</summary>
+    /// <param name="kind">The connection kind.</param>
+    /// <param name="derivedName">The derived database name.</param>
+    /// <param name="eventStore">The logical event store.</param>
+    /// <param name="namespace">The logical namespace for routing.</param>
+    /// <param name="requiresDerivedName">Whether a database override would be unsafe.</param>
+    /// <returns>The routed database handle.</returns>
+    /// <exception cref="InvalidOperationException">A database override aliases a separated namespace.</exception>
+    internal IMongoDatabase GetDatabase(StorageConnectionKind kind, string derivedName, string eventStore, string @namespace, bool requiresDerivedName)
+    {
+        var configured = new MongoUrl(mongoDBOptions.Value.Server);
+        if (!resolution.IsConfigured)
+        {
+            return Acquire(kind, derivedName, WithDirectConnection(MongoClientSettings.FromUrl(configured)), scopeKey: null);
+        }
+
+        var resolver = resolution.Resolver;
+        var request = resolution.RequestFor(_purpose, kind, eventStore, @namespace);
+
+        // Synchronous opens can wait for uncached resolution. The event store, namespace and read-model caches
+        // make opens single-flight per cached handle.
+        var resolved = resolution.Resolve(_purpose, kind, eventStore, @namespace).GetAwaiter().GetResult();
+        if (requiresDerivedName && resolved.Database is not null)
+        {
+            throw new InvalidOperationException("A database override cannot be applied to a separated namespace location.");
+        }
+
+        var key = request.ToKey();
+        Scope scope;
+        lock (_gate)
+        {
+            if (!_scopes.TryGetValue(key, out scope!))
+            {
+                scope = new(new(resolver, request, TimeProvider.System), new(resolver, request));
+                _scopes.Add(key, scope);
+            }
+
+            scope.References++;
+        }
+
+        try
+        {
+            var settings = WithDirectConnection(resolved.ToMongoClientSettings(configured, scope.Hooks));
+            settings.ClusterConfigurator = scope.Listener.ConfigureCluster;
+            return Acquire(kind, resolved.Database ?? derivedName, settings, key);
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                ReleaseScope(key);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Lists the actual routed server and, if different, the configured job server.</summary>
+    /// <param name="store">The logical event store.</param>
+    /// <param name="name">The logical namespace.</param>
+    /// <returns>All names to check, or null when separation cannot be verified.</returns>
+    internal async Task<IReadOnlyList<string>?> GetNamespaceDatabaseInventory(EventStoreName store, EventStoreNamespaceName name)
+    {
+        var configured = new MongoUrl(mongoDBOptions.Value.Server);
+        var configuredSettings = WithDirectConnection(MongoClientSettings.FromUrl(configured));
+        var settings = configuredSettings;
+        if (resolution.IsConfigured)
+        {
+            var resolved = await resolution.Resolve(_purpose, StorageConnectionKind.Namespace, store.Value, name.Value).ConfigureAwait(false);
+            if (resolved.Database is not null) return null;
+            var request = resolution.RequestFor(_purpose, StorageConnectionKind.Namespace, store.Value, name.Value);
+            settings = WithDirectConnection(resolved.ToMongoClientSettings(configured, new MongoDBConnectionResolutionHooks(resolution.Resolver, request, TimeProvider.System)));
+        }
+
+        var client = clientManager.Acquire(settings);
+        try
+        {
+            var names = await GetDatabaseInventory(client).ConfigureAwait(false);
+            if (names is null || PhysicalDatabase.DeploymentOf(settings) == PhysicalDatabase.DeploymentOf(configuredSettings)) return names;
+
+            // Shared jobs still use the configured server even when namespace data is routed.
+            var jobs = clientManager.Acquire(configuredSettings);
+            try
+            {
+                var jobNames = await GetDatabaseInventory(jobs).ConfigureAwait(false);
+                return jobNames is null ? null : names.Concat(jobNames).ToArray();
+            }
+            finally
+            {
+                clientManager.Release(jobs);
+            }
+        }
+        finally
+        {
+            clientManager.Release(client);
         }
     }
 

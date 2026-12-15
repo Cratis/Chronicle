@@ -18,11 +18,11 @@ public class when_verifying_the_drop_and_a_raced_grain_flushes_before_the_invent
             _flushed = true;
             return true;
         });
-        _eventStoreStorage.NamespaceDataRemains(_namespace).Returns(_ => _flushed);
+        _eventStoreStorage.NamespaceDataRemains(Arg.Is<NamespaceLifecycle>(state => state.StorageName == "pinned~#1")).Returns(_ => _flushed);
         _cacheRelease.TryForgetEverywhere(_eventStore, _namespace, Arg.Any<TimeSpan>()).Returns(true);
     }
 
-    async Task Because() => _outcome = await _remover.ExecuteForIncarnation(_eventStore, InStage(NamespaceRemovalStage.VerifyDropped));
+    async Task Because() => _outcome = await _remover.ExecuteForIncarnation(_eventStore, InStage(NamespaceRemovalStage.VerifyDropped) with { StorageName = "pinned~#1" });
 
     [Fact] void should_send_removal_back_to_deactivating_and_dropping() => _outcome.ShouldEqual(NamespaceRemovalStageOutcome.RequiresDeactivation);
 }

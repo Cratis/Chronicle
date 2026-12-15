@@ -353,7 +353,7 @@ public class NamespaceRemover(
         if (budget < _minimumGrainRelease)
         {
             // Too little time for another inventory is not evidence that grains returned after the previous drain.
-            return state.LastFailure == NamespaceRemovalRecovery.CachesNotForgottenCode && !await DataRemains(eventStore, @namespace)
+            return state.LastFailure == NamespaceRemovalRecovery.CachesNotForgottenCode && !await DataRemains(eventStore, state)
                 ? NamespaceRemovalStageOutcome.Waiting
                 : NamespaceRemovalStageOutcome.RequiresDeactivation;
         }
@@ -362,7 +362,7 @@ public class NamespaceRemover(
         // would otherwise leave data behind that neither sees. Only a write made after the data check, by a grain that
         // activated after the inventory, still escapes this stage.
         if (!await grainDeactivation.TryDrain(eventStore, @namespace, budget)) return NamespaceRemovalStageOutcome.RequiresDeactivation;
-        if (await DataRemains(eventStore, @namespace)) return NamespaceRemovalStageOutcome.RequiresDeactivation;
+        if (await DataRemains(eventStore, state)) return NamespaceRemovalStageOutcome.RequiresDeactivation;
 
         budget = GrainReleaseBudget(state.Deadline);
         return budget >= _minimumGrainRelease && await cacheRelease.TryForgetEverywhere(eventStore, @namespace, budget)
@@ -370,8 +370,8 @@ public class NamespaceRemover(
             : NamespaceRemovalStageOutcome.Waiting;
     }
 
-    Task<bool> DataRemains(EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
-        storage.GetEventStore(eventStore).NamespaceDataRemains(@namespace);
+    Task<bool> DataRemains(EventStoreName eventStore, NamespaceLifecycle state) =>
+        storage.GetEventStore(eventStore).NamespaceDataRemains(state);
 
     async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline, bool cacheReleaseTimedOut = false)
     {

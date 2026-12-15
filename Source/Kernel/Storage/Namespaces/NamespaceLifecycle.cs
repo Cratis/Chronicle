@@ -27,6 +27,8 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
     /// <summary>
     /// Gets the physical data location, or null to use the namespace name unchanged. A separate location is chosen
     /// only on recreation after removal and is shared with any replacement reserved by aborting a removal.
+    /// A scope records its location only when closing, and a scope removed and recreated under the same base
+    /// reuses its location. The pre-drop ownership re-check still applies.
     /// </summary>
     public string? StorageName { get; init; }
 
