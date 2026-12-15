@@ -115,6 +115,64 @@ public partial class Database
         return target is not null && await DropTargetExists(target);
     }
 
+    /// <summary>Gets the physical database name of a namespace, optionally requiring that it can be removed safely.</summary>
+    /// <param name="store">The event store.</param>
+    /// <param name="namespace">The exact namespace name.</param>
+    /// <param name="requireRemovable">Whether to refuse a database which cannot be removed safely.</param>
+    /// <returns>The physical database name, or null if there is none.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when removal is required but the database is platform-owned or cannot be safely removed.</exception>
+    internal async Task<string?> GetNamespaceDatabaseName(EventStoreName store, EventStoreNamespaceName @namespace, bool requireRemovable)
+    {
+        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, BranchScope.EventStoreNamespaceOf(@namespace).Value);
+        if (requireRemovable && (SqlConnectionStrings.OwnsPlacement(await _resolution.Resolve(identity, ConnectionPurpose.Runtime)) ||
+            SqlConnectionStrings.OwnsPlacement(await _resolution.Resolve(identity, ConnectionPurpose.Schema))))
+        {
+            throw new InvalidOperationException($"Namespace '{@namespace}' uses platform-owned placement and cannot be physically discarded.");
+        }
+
+        var connection = UsesBindings ? await KnownDropConnection(identity) : ConnectionStringFor(identity.LogicalName(string.Empty));
+        if (connection is null)
+        {
+            return null;
+        }
+
+        var name = PhysicalDropName(connection);
+        if (requireRemovable && await FindDropTarget(identity) is null)
+        {
+            var catalog = UsesBindings ? new SqlDatabaseCatalog(options.Value.Storage.ConnectionDetails, _resolution.PrepareRawConnection) : null;
+            if (string.IsNullOrEmpty(name) || (catalog is { } ? await catalog.ExistsExactly(name) : SqliteFiles(name).Any()))
+            {
+                throw new InvalidOperationException($"Namespace '{@namespace}' has a database that cannot be safely removed.");
+            }
+        }
+
+        return name;
+    }
+
+    /// <summary>Verifies that the rehearsal database matches its exclusive SQL database name binding.</summary>
+    /// <param name="store">The event store.</param>
+    /// <param name="namespace">The exact namespace name.</param>
+    /// <param name="databaseName">The physical database name to verify.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when ownership cannot be verified or the binding does not match.</exception>
+    internal async Task VerifyRehearsalDatabaseOwnership(EventStoreName store, EventStoreNamespaceName @namespace, string? databaseName)
+    {
+        // A resolver or a named sink can bypass the cluster-wide unique DatabaseNames bindings.
+        if (!UsesBindings || _resolution.IsConfigured || options.Value.Sinks.Configurations.Count != 0)
+        {
+            throw new InvalidOperationException("Exclusive rehearsal database ownership requires SQL database name bindings without custom connection resolution or named sinks.");
+        }
+
+        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, @namespace.Value);
+        await using var cluster = await OpenUnmigratedClusterAsync(ConnectionPurpose.Schema);
+        var binding = await cluster.DatabaseNames.AsNoTracking().SingleOrDefaultAsync(row =>
+            row.Kind == identity.Kind && row.EventStore == identity.EventStore && row.Namespace == identity.Namespace);
+        if (binding is null || binding.Identity != identity || !string.Equals(binding.PhysicalName, databaseName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The rehearsal database does not match its exclusive SQL database name binding.");
+        }
+    }
+
     static Task<bool> DropTargetExists(NamespaceDropTarget target) => target.Catalog is { } catalog
         ? catalog.ExistsExactly(target.Name)
         : Task.FromResult(SqliteFiles(target.Name).Any());
@@ -322,52 +380,6 @@ public partial class Database
         {
             if (logger is not null) NamespaceDatabaseRetained(logger, identity.LogicalName(string.Empty), reason);
             return null;
-        }
-    }
-
-    internal async Task<string?> GetNamespaceDatabaseName(EventStoreName store, EventStoreNamespaceName @namespace, bool requireRemovable)
-    {
-        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, BranchScope.EventStoreNamespaceOf(@namespace).Value);
-        if (requireRemovable && (SqlConnectionStrings.OwnsPlacement(await _resolution.Resolve(identity, ConnectionPurpose.Runtime)) ||
-            SqlConnectionStrings.OwnsPlacement(await _resolution.Resolve(identity, ConnectionPurpose.Schema))))
-        {
-            throw new InvalidOperationException($"Namespace '{@namespace}' uses platform-owned placement and cannot be physically discarded.");
-        }
-
-        var connection = UsesBindings ? await KnownDropConnection(identity) : ConnectionStringFor(identity.LogicalName(string.Empty));
-        if (connection is null)
-        {
-            return null;
-        }
-
-        var name = PhysicalDropName(connection);
-        if (requireRemovable && await FindDropTarget(identity) is null)
-        {
-            var catalog = UsesBindings ? new SqlDatabaseCatalog(options.Value.Storage.ConnectionDetails, _resolution.PrepareRawConnection) : null;
-            if (string.IsNullOrEmpty(name) || (catalog is { } ? await catalog.ExistsExactly(name) : SqliteFiles(name).Any()))
-            {
-                throw new InvalidOperationException($"Namespace '{@namespace}' has a database that cannot be safely removed.");
-            }
-        }
-
-        return name;
-    }
-
-    internal async Task VerifyRehearsalDatabaseOwnership(EventStoreName store, EventStoreNamespaceName @namespace, string? databaseName)
-    {
-        // A resolver or a named sink can bypass the cluster-wide unique DatabaseNames bindings.
-        if (!UsesBindings || _resolution.IsConfigured || options.Value.Sinks.Configurations.Count != 0)
-        {
-            throw new InvalidOperationException("Exclusive rehearsal database ownership requires SQL database name bindings without custom connection resolution or named sinks.");
-        }
-
-        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, @namespace.Value);
-        await using var cluster = await OpenUnmigratedClusterAsync(ConnectionPurpose.Schema);
-        var binding = await cluster.DatabaseNames.AsNoTracking().SingleOrDefaultAsync(row =>
-            row.Kind == identity.Kind && row.EventStore == identity.EventStore && row.Namespace == identity.Namespace);
-        if (binding is null || binding.Identity != identity || !string.Equals(binding.PhysicalName, databaseName, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("The rehearsal database does not match its exclusive SQL database name binding.");
         }
     }
 

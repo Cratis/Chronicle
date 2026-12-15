@@ -168,6 +168,12 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         }
     }
 
+    /// <summary>Gets the logger for optional index failures.</summary>
+    internal ILogger IndexLogger { get; init; } = NullLogger.Instance;
+
+    /// <summary>Gets the kernel shutdown token for background index builds.</summary>
+    internal CancellationToken ApplicationStopping { get; init; }
+
     /// <inheritdoc/>
     public string GetDatabaseName(bool requireRemovable = false)
     {
@@ -180,12 +186,6 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
 
         return name;
     }
-
-    /// <summary>Gets the logger for optional index failures.</summary>
-    internal ILogger IndexLogger { get; init; } = NullLogger.Instance;
-
-    /// <summary>Gets the kernel shutdown token for background index builds.</summary>
-    internal CancellationToken ApplicationStopping { get; init; }
 
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? name = null)

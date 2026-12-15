@@ -53,6 +53,7 @@ public interface IDatabase
     /// <summary>Opens existing event store storage without provisioning it.</summary>
     /// <param name="eventStore">The event store name.</param>
     /// <returns>The scope, or null if the event store storage is absent.</returns>
+    /// <exception cref="NotSupportedException">Thrown when the implementation does not support it.</exception>
     Task<DbContextScope<EventStoreDbContext>?> ExistingEventStore(EventStoreName eventStore) => throw new NotSupportedException();
 
     /// <summary>
