@@ -3,7 +3,6 @@
 
 using System.Dynamic;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Auditing;
@@ -48,20 +47,13 @@ public class and_the_event_occurred_before_it_is_forwarded : Specification
         _silo.AddService(_encryptionKeyStorage);
 
         _inboxSequence = Substitute.For<IEventSequence>();
-        _inboxSequence.Append(
-            Arg.Any<EventSourceType>(),
-            Arg.Any<EventSourceId>(),
-            Arg.Any<EventStreamType>(),
-            Arg.Any<EventStreamId>(),
-            Arg.Any<EventType>(),
-            Arg.Any<JsonObject>(),
+        _inboxSequence.AppendForwardedFromSubscription(
+            Arg.Any<EventToAppend>(),
+            Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),
             Arg.Any<IEnumerable<Causation>>(),
             Arg.Any<Concepts.Identities.Identity>(),
-            Arg.Any<IEnumerable<Tag>>(),
-            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>(),
-            Arg.Any<DateTimeOffset?>(),
-            Arg.Any<Subject?>()).Returns(AppendResult.Success(CorrelationId.New(), 1UL));
+            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>()).Returns(new IdempotentAppendResult(AppendResult.Success(CorrelationId.New(), 1UL)));
         _silo.AddProbe(_ => _inboxSequence);
 
         var subscriberKey = new ObserverSubscriberKey(
@@ -99,18 +91,11 @@ public class and_the_event_occurred_before_it_is_forwarded : Specification
 
     [Fact]
     void should_forward_with_the_time_the_event_originally_occurred() =>
-        _inboxSequence.Received(1).Append(
-            Arg.Any<EventSourceType>(),
-            Arg.Any<EventSourceId>(),
-            Arg.Any<EventStreamType>(),
-            Arg.Any<EventStreamId>(),
-            Arg.Any<EventType>(),
-            Arg.Any<JsonObject>(),
+        _inboxSequence.Received(1).AppendForwardedFromSubscription(
+            Arg.Is<EventToAppend>(@event => @event.Occurred == _occurred),
+            Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),
             Arg.Any<IEnumerable<Causation>>(),
             Arg.Any<Concepts.Identities.Identity>(),
-            Arg.Any<IEnumerable<Tag>>(),
-            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>(),
-            Arg.Is<DateTimeOffset?>(occurred => occurred == _occurred),
-            Arg.Any<Subject?>());
+            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>());
 }

@@ -24,6 +24,6 @@ public class with_a_source_generation_the_target_also_registers : given.a_subscr
 
     async Task Because() => _result = await Forward();
     [Fact] void should_succeed() => _result.State.ShouldEqual(ObserverSubscriberState.Ok);
-    [Fact] void should_forward_the_source_generation() => ((EventType)_inboxSequence.ReceivedCalls().Single(call => call.GetMethodInfo().Name == "Append").GetArguments()[4]!).Generation.ShouldEqual((EventTypeGeneration)2);
+    [Fact] void should_forward_the_source_generation() => ForwardedEvents().Single().EventType.Generation.ShouldEqual((EventTypeGeneration)2);
     [Fact] void should_not_release_again() => _generationRelease.ReceivedCalls().ShouldBeEmpty();
 }

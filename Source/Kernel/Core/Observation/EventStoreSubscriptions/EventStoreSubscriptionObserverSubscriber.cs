@@ -41,6 +41,8 @@ public class EventStoreSubscriptionObserverSubscriber(
     IEventGenerationRelease generationRelease,
     INamespaceCasing namespaceCasing) : Grain, IEventStoreSubscriptionObserverSubscriber
 {
+    const string ForwardKeyPrefix = "event-store-subscription:";
+
     ObserverKey _key = ObserverKey.NotSet;
 
     /// <inheritdoc/>
@@ -69,7 +71,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         var inboxSequence = grainFactory.GetEventSequence(inboxSequenceId, targetEventStore, targetNamespace);
 
         var generation = new EventStoreSubscriptionTargetGeneration(storage.GetEventStore(_key.EventStore).EventTypes, storage.GetEventStore(targetEventStore).EventTypes, generationRelease, _key.EventStore, targetEventStore, storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).GetEventSequence(_key.EventSequenceId));
-        var state = new ForwardingState(inboxSequence, targetEventStore, targetNamespace, generation);
+        var state = new ForwardingState(inboxSequence, targetEventStore, targetNamespace, generation) { ReplayEpoch = context.ReplayEpoch };
         try
         {
             var definition = await ResolveDefinition(targetEventStore);
@@ -124,39 +126,55 @@ public class EventStoreSubscriptionObserverSubscriber(
         _ => "unknown append failure"
     };
 
-    static Task<AppendResult> AppendToInbox(IEventSequence inboxSequence, AppendedEvent @event, JsonObject content)
+    static IdempotencyKey ForwardKey(ObserverKey observer, AppendedEvent incoming, ReplayEpoch? replayEpoch)
     {
-        var namedTags = @event.Context.NamedTags.ToArray();
-        return namedTags.Length == 0
-            ? inboxSequence.Append(
-                @event.Context.EventSourceType,
-                @event.Context.EventSourceId,
-                @event.Context.EventStreamType,
-                @event.Context.EventStreamId,
-                @event.Context.EventType,
-                content,
-                @event.Context.CorrelationId,
-                @event.Context.Causation,
-                @event.Context.CausedBy,
-                @event.Context.Tags,
-                ConcurrencyScope.None,
-                occurred: @event.Context.Occurred,
-                subject: @event.Context.Subject)
-            : inboxSequence.Append(
-                @event.Context.EventSourceType,
-                @event.Context.EventSourceId,
-                @event.Context.EventStreamType,
-                @event.Context.EventStreamId,
-                @event.Context.EventType,
-                content,
-                @event.Context.CorrelationId,
-                @event.Context.Causation,
-                @event.Context.CausedBy,
-                @event.Context.Tags,
-                ConcurrencyScope.None,
-                @event.Context.Occurred,
-                @event.Context.Subject,
-                namedTags);
+        // An unambiguous encoding of the delivery's identity, hashed so it always fits the key length and cannot be
+        // composed by a caller. The source event's own occurrence time and correlation, fixed when it was appended, tell a
+        // recreated source history apart from the one the inbox already holds. A replay forwards the history again, so
+        // each replay operation has its own keys.
+        var identity = JsonSerializer.Serialize(new[]
+        {
+            observer.ObserverId.Value,
+            observer.EventStore.Value,
+            observer.Namespace.Value,
+            observer.EventSequenceId.Value,
+            incoming.Context.SequenceNumber.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            incoming.Context.Occurred.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            incoming.Context.CorrelationId.Value.ToString("N"),
+            replayEpoch?.Value.ToString("N") ?? string.Empty
+        });
+        return new($"{ForwardKeyPrefix}{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)))}");
+    }
+
+    async Task<AppendResult> AppendToInbox(ForwardingState state, AppendedEvent incoming, AppendedEvent @event, JsonObject content)
+    {
+        // Observer delivery is at least once. The key names the source event, so a delivery repeated after a lost
+        // checkpoint finds the copy already in the inbox and appends nothing.
+        var toAppend = new EventToAppend(
+            @event.Context.EventSourceType,
+            @event.Context.EventSourceId,
+            @event.Context.EventStreamType,
+            @event.Context.EventStreamId,
+            @event.Context.EventType,
+            @event.Context.Tags,
+            content,
+            @event.Context.Occurred,
+            @event.Context.Subject)
+        {
+            NamedTags = @event.Context.NamedTags.ToArray()
+        };
+
+        var result = await state.InboxSequence.AppendForwardedFromSubscription(
+            toAppend,
+            ForwardKey(_key, incoming, state.ReplayEpoch),
+            @event.Context.CorrelationId,
+            @event.Context.Causation,
+            @event.Context.CausedBy,
+            ConcurrencyScope.None);
+
+        // A conflict (the same source event would now be copied differently) fails the partition: it is never
+        // acknowledged as forwarded, so a changed or redacted copy is not silently dropped.
+        return result.Result;
     }
 
     async Task<EventStoreSubscriptionDefinition?> ResolveDefinition(EventStoreName targetEventStore)
@@ -207,7 +225,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         }
 
         var content = await MapToTargetSchema(SerializeContent(@event.Content), @event.Context.EventType, state.TargetSchemas, state.TargetEventStore);
-        return (@event, await AppendToInbox(state.InboxSequence, @event, content));
+        return (@event, await AppendToInbox(state, incoming, @event, content));
     }
 
     ObserverSubscriberResult FailAppend(ForwardingState state, AppendedEvent @event, AppendResult appendResult, EventSequenceId inboxSequenceId)
@@ -299,5 +317,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         public HashSet<Subject> CopiedSubjects { get; } = [];
 
         public EventSequenceNumber LastForwarded { get; set; } = EventSequenceNumber.Unavailable;
+
+        public ReplayEpoch? ReplayEpoch { get; init; }
     }
 }

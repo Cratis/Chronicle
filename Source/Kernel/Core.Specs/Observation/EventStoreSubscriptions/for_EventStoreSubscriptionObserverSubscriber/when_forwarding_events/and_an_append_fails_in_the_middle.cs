@@ -11,9 +11,9 @@ public class and_an_append_fails_in_the_middle : given.a_subscriber_with_events
 {
     ObserverSubscriberResult _result = null!;
 
-    void Establish() => _appendResultFor = eventType => eventType.Id == (EventTypeId)"event-type-2"
-        ? AppendResult.Failed(CorrelationId.New(), new ConcurrencyViolation("source-1", 1UL, 2UL))
-        : AppendResult.Success(CorrelationId.New(), 1UL);
+    void Establish() => _appendResultFor = (@event, _, correlationId) => @event.EventType.Id == (EventTypeId)"event-type-2"
+        ? new(AppendResult.Failed(correlationId, new ConcurrencyViolation("source-1", 1UL, 2UL)))
+        : new(AppendResult.Success(correlationId, 1UL));
 
     async Task Because() => _result = await Forward();
 
