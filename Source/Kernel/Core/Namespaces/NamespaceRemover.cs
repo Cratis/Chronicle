@@ -340,13 +340,15 @@ public class NamespaceRemover(
 
     async Task<NamespaceRemovalStageOutcome> Deactivate(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
     {
-        // Only the lifecycle owner runs this checkpoint, inside its own grain call. A grain deactivating may flush its
-        // state from its deactivation callback, a write the closed marker does not fence, and may need the owner while
-        // doing so. The owner therefore never waits for it here: it requests deactivation and is woken again until the
-        // cluster-wide inventory is empty. Only then may the namespace be dropped.
+        // Deactivate is persisted before this checkpoint runs. Once each silo evicts its cached admission, a miss
+        // reads the lifecycle and refuses state access. Only then take the inventory of activations that may remain.
         var budget = GrainReleaseBudget(deadline);
         if (budget < _minimumGrainRelease) return NamespaceRemovalStageOutcome.Waiting;
-        return await grainDeactivation.TryDrain(eventStore, @namespace, budget)
+        if (!await cacheRelease.TryForgetEverywhere(eventStore, @namespace, budget)) return NamespaceRemovalStageOutcome.Waiting;
+
+        // A deactivating grain may still need the lifecycle owner. Request deactivation without waiting in its turn.
+        budget = GrainReleaseBudget(deadline);
+        return budget >= _minimumGrainRelease && await grainDeactivation.TryDrain(eventStore, @namespace, budget)
             ? NamespaceRemovalStageOutcome.Completed
             : NamespaceRemovalStageOutcome.Waiting;
     }

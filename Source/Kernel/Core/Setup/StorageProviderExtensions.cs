@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation;
@@ -79,25 +80,25 @@ public static class StorageProviderExtensions
                 serviceProvider.GetRequiredService<IStorage>(),
                 serviceProvider.GetRequiredService<ILogger<ObserverStateGrainStorageProvider>>(),
                 serviceProvider.GetService<MetricSet>()));
-            services.AddKeyedSingleton(WellKnownGrainStorageProviders.ObserverState, CreateResilientStorageFor<ObserverStateGrainStorageProvider>);
-            services.AddKeyedSingleton(WellKnownGrainStorageProviders.FailedPartitions, CreateResilientStorageFor<Cratis.Chronicle.Observation.FailedPartitionGrainStorageProvider>);
-            services.AddKeyedSingleton(Cratis.Choreography.WellKnownGrainStorageProviders.Jobs, CreateResilientStorageFor<Cratis.Choreography.Jobs.JobGrainStorageProvider>);
-            services.AddKeyedSingleton(Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps, CreateResilientStorageFor<Cratis.Choreography.Jobs.JobStepGrainStorageProvider>);
-            services.AddKeyedSingleton(WellKnownGrainStorageProviders.Recommendations, CreateResilientStorageFor<Cratis.Chronicle.Recommendations.RecommendationGrainStorageProvider>);
+            services.AddKeyedSingleton(WellKnownGrainStorageProviders.ObserverState, CreateAdmittedResilientStorageFor<ObserverStateGrainStorageProvider>(NamespaceGrainScopes.Observer));
+            services.AddKeyedSingleton(WellKnownGrainStorageProviders.FailedPartitions, CreateAdmittedResilientStorageFor<Cratis.Chronicle.Observation.FailedPartitionGrainStorageProvider>(NamespaceGrainScopes.Observer));
+            services.AddKeyedSingleton(Cratis.Choreography.WellKnownGrainStorageProviders.Jobs, CreateAdmittedResilientStorageFor<Cratis.Choreography.Jobs.JobGrainStorageProvider>(NamespaceGrainScopes.Job));
+            services.AddKeyedSingleton(Cratis.Choreography.WellKnownGrainStorageProviders.JobSteps, CreateAdmittedResilientStorageFor<Cratis.Choreography.Jobs.JobStepGrainStorageProvider>(NamespaceGrainScopes.JobStep));
+            services.AddKeyedSingleton(WellKnownGrainStorageProviders.Recommendations, CreateAdmittedResilientStorageFor<Cratis.Chronicle.Recommendations.RecommendationGrainStorageProvider>(NamespaceGrainScopes.Recommendation));
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.Projections, CreateResilientStorageFor<Cratis.Chronicle.Projections.ProjectionDefinitionStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.ProjectionsManager, CreateResilientStorageFor<Cratis.Chronicle.Projections.ProjectionsManagerStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.Webhooks, CreateResilientStorageFor<Cratis.Chronicle.Observation.Webhooks.WebhookDefinitionStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.WebhooksManager, CreateResilientStorageFor<Cratis.Chronicle.Observation.Webhooks.WebhooksStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.WebhookSigningKeys, CreateResilientStorageFor<Cratis.Chronicle.Observation.Webhooks.Signing.WebhookSigningKeyRingStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.EventStoreSubscriptionsManager, CreateResilientStorageFor<Cratis.Chronicle.Observation.EventStoreSubscriptions.EventStoreSubscriptionsManagerStorageProvider>);
-            services.AddKeyedSingleton(WellKnownGrainStorageProviders.ProjectionFutures, CreateResilientStorageFor<Cratis.Chronicle.Projections.ProjectionFuturesStorageProvider>);
+            services.AddKeyedSingleton(WellKnownGrainStorageProviders.ProjectionFutures, CreateAdmittedResilientStorageFor<Cratis.Chronicle.Projections.ProjectionFuturesStorageProvider>(NamespaceGrainScopes.ProjectionFutures));
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.Reducers, CreateResilientStorageFor<Cratis.Chronicle.Observation.Reducers.Clients.ReducerDefinitionStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.Constraints, CreateResilientStorageFor<Cratis.Chronicle.Events.Constraints.ConstraintsStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.ReadModels, CreateResilientStorageFor<Cratis.Chronicle.ReadModels.ReadModelDefinitionStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.ReadModelsManager, CreateResilientStorageFor<Cratis.Chronicle.ReadModels.ReadModelsManagerStorageProvider>);
-            services.AddKeyedSingleton(WellKnownGrainStorageProviders.ReadModelReplayManager, CreateResilientStorageFor<Cratis.Chronicle.ReadModels.ReadModelReplayManagerStorageProvider>);
-            services.AddKeyedSingleton(WellKnownGrainStorageProviders.EventSeeding, CreateResilientStorageFor<Cratis.Chronicle.Seeding.EventSeedingGrainStorageProvider>);
-            services.AddKeyedSingleton(WellKnownGrainStorageProviders.Imports, CreateResilientStorageFor<Cratis.Chronicle.Imports.ImportGrainStorageProvider>);
+            services.AddKeyedSingleton(WellKnownGrainStorageProviders.ReadModelReplayManager, CreateAdmittedResilientStorageFor<Cratis.Chronicle.ReadModels.ReadModelReplayManagerStorageProvider>(NamespaceGrainScopes.ReadModelReplayManager));
+            services.AddKeyedSingleton(WellKnownGrainStorageProviders.EventSeeding, CreateAdmittedResilientStorageFor<Cratis.Chronicle.Seeding.EventSeedingGrainStorageProvider>(NamespaceGrainScopes.EventSeeding));
+            services.AddKeyedSingleton(WellKnownGrainStorageProviders.Imports, CreateAdmittedResilientStorageFor<Cratis.Chronicle.Imports.ImportGrainStorageProvider>(NamespaceGrainScopes.Imports));
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.DataProtectionKeys, CreateResilientStorageFor<Cratis.Chronicle.Security.DataProtectionKeysStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.System, CreateResilientStorageFor<Cratis.Chronicle.Sys.SystemStorageProvider>);
         });
@@ -111,6 +112,16 @@ public static class StorageProviderExtensions
         where TStorage : class, IGrainStorage
         => new ResilientGrainStorage(
             serviceProvider.GetRequiredService<TStorage>(),
+            serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>(),
+            serviceProvider.GetRequiredService<StorageConcurrencyGate>());
+
+    static Func<IServiceProvider, object?, IGrainStorage> CreateAdmittedResilientStorageFor<TStorage>(
+        Func<GrainId, (EventStoreName Store, EventStoreNamespaceName Namespace)?> scopeOf)
+        where TStorage : class, IGrainStorage => (serviceProvider, _) => new ResilientGrainStorage(
+            new NamespaceAdmittingGrainStorage(
+                serviceProvider.GetRequiredService<TStorage>(),
+                serviceProvider.GetRequiredService<INamespaceStateAdmission>(),
+                scopeOf),
             serviceProvider.GetRequiredService<ResiliencePipelineProvider<string>>(),
             serviceProvider.GetRequiredService<StorageConcurrencyGate>());
 }
