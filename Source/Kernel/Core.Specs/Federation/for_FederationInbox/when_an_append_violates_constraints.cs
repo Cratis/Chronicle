@@ -24,7 +24,7 @@ public class when_an_append_violates_constraints : Specification
     void Establish()
     {
         _binding = new("binding", "logical-source", "https://producer.example:35100", string.Empty, "client", "remote", "Default", "local", "Default", FederationOrigin.Runtime);
-        _event = given.FakePull.Event(1, $"{EventTypeId}+1").ToCore() with { Content = $$"""{"orderNumber":"{{PrivateValue}}"}""" };
+        _event = Federation.given.FakePull.Event(1, $"{EventTypeId}+1").ToCore() with { Content = $$"""{"orderNumber":"{{PrivateValue}}"}""" };
 
         var result = AppendResult.Failed(CorrelationId.New(),
         [
@@ -32,7 +32,7 @@ public class when_an_append_violates_constraints : Specification
             new ConstraintViolation(EventTypeId, 1UL, ConstraintType.Unique, "OrderNumber", $"Order number '{PrivateValue}' already exists.", new ConstraintViolationDetails())
         ]);
         var sequence = Substitute.For<IEventSequence>();
-        sequence.Append(default!, default!, default!, default!, default!, default!, default!, default!, default!, default!, default!, default, default)
+        sequence.AppendPublication(default!, default!, default!, default!, default!, default!)
             .ReturnsForAnyArgs(result);
 
         var grains = Substitute.For<IGrainFactory>();
