@@ -226,6 +226,32 @@ public class EventStoreStorage(
     }
 
     /// <inheritdoc/>
+    public async Task DropNamespaceForIncarnation(NamespaceLifecycle removal)
+    {
+        if (!await StillRemoving())
+        {
+            return;
+        }
+
+        if (await eventStoreDatabase.GetNamespaceDatabase(removal.Namespace).Drop(StillRemoving))
+        {
+            await ForgetNamespace(removal.Namespace);
+        }
+
+        async Task<bool> StillRemoving()
+        {
+            var current = await NamespaceLifecycles.Get(removal.Namespace);
+            if (NamespaceRemovalStages.IsIssuingDrop(current, removal))
+            {
+                return true;
+            }
+
+            loggerFactory.CreateLogger<EventStoreStorage>().NamespaceDropSkipped(EventStore.Value, removal.Namespace.Value);
+            return false;
+        }
+    }
+
+    /// <inheritdoc/>
     public Task ForgetNamespace(EventStoreNamespaceName @namespace)
     {
         // Forget the database handle before evicting the cached storage, so that a concurrent GetNamespace cannot

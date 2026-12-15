@@ -20,6 +20,14 @@ public sealed class ControllableEventStoreDatabase : IEventStoreDatabase, IDispo
     int _arrivals;
     int _namespaceDatabaseCalls;
 
+    public ControllableEventStoreDatabase()
+    {
+        var lifecycles = GetCollection<BsonDocument>(WellKnownCollectionNames.NamespaceLifecycles);
+        lifecycles.WithWriteConcern(WriteConcern.WMajority).Returns(lifecycles);
+        lifecycles.WithReadConcern(ReadConcern.Majority).Returns(lifecycles);
+        lifecycles.WithReadPreference(ReadPreference.Primary).Returns(lifecycles);
+    }
+
     public bool RendezvousOnGetNamespaceDatabase { get; set; }
 
     public EventStoreNamespaceName? ForgottenNamespace { get; private set; }
@@ -84,10 +92,17 @@ public sealed class ControllableEventStoreDatabase : IEventStoreDatabase, IDispo
 
         public IMongoClient Client { get; } = Substitute.For<IMongoClient>();
 
-        public Task Drop()
+        public Task Drop() => Drop(null);
+
+        public async Task<bool> Drop(Func<Task<bool>>? stillRemoving)
         {
+            if (stillRemoving is not null && !await stillRemoving())
+            {
+                return false;
+            }
+
             _hasOwnDatabase = false;
-            return Task.CompletedTask;
+            return true;
         }
 
         public IMongoCollection<T> GetCollection<T>(string? name = default)
