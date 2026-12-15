@@ -26,6 +26,7 @@ public class and_the_commit_result_is_unknown : given.an_event_sequence_storage
         _commitError.AddErrorLabel("TransientTransactionError");
         _session = Substitute.For<IClientSessionHandle>();
         var client = Substitute.For<IMongoClient>();
+        client.Settings.Returns(MongoClientSettings.FromConnectionString("mongodb://localhost:27017/?w=1&journal=true&wtimeoutMS=250"));
         _database.Client.Returns(client);
         client.StartSessionAsync(Arg.Any<ClientSessionOptions>(), Arg.Any<CancellationToken>()).Returns(_session);
         _session.CommitTransactionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(_commitError));
@@ -40,6 +41,16 @@ public class and_the_commit_result_is_unknown : given.an_event_sequence_storage
     }
 
     async Task Because() => _error = await Catch.Exception(() => _storage.AppendManyWithIdentities([_event]));
+
+    [Fact]
+    void should_start_with_event_data_consistency()
+    {
+        var expectedWriteConcern = WriteConcern.WMajority.With(wTimeout: TimeSpan.FromMilliseconds(250), journal: true);
+        _session.Received(1).StartTransaction(Arg.Is<TransactionOptions>(options =>
+            ReadPreference.Primary.Equals(options.ReadPreference) &&
+            ReadConcern.Majority.Equals(options.ReadConcern) &&
+            expectedWriteConcern.Equals(options.WriteConcern)));
+    }
 
     [Fact] void should_preserve_the_unknown_outcome_even_with_a_transient_label() => _error.ShouldBeSame(_commitError);
     [Fact] void should_not_claim_the_transaction_was_aborted() => _session.DidNotReceive().AbortTransactionAsync(Arg.Any<CancellationToken>());
