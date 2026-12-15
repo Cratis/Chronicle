@@ -88,4 +88,11 @@ public interface IEventStoreNamespaceDatabase
     /// </summary>
     /// <returns>Awaitable task.</returns>
     Task Drop();
+
+    /// <summary>
+    /// Drops the namespace, with an optional checkpoint re-check before removing its database.
+    /// </summary>
+    /// <param name="stillRemoving">Optional check before dropping the database.</param>
+    /// <returns>False if the check refused the drop; otherwise true.</returns>
+    Task<bool> Drop(Func<Task<bool>>? stillRemoving);
 }

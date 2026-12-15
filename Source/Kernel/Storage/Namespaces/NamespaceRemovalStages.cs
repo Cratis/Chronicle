@@ -58,4 +58,13 @@ public static class NamespaceRemovalStages
     /// <returns>True for Cleanup once the earlier issue is no longer running.</returns>
     /// <remarks>Cleanup only removes the closing name's observers, and the name cannot be admitted before removal completes.</remarks>
     public static bool IsRepeatableAfterReconciliation(NamespaceRemovalStage stage) => stage is NamespaceRemovalStage.Cleanup;
+
+    /// <summary>Checks whether the persisted lifecycle still authorizes the issued drop.</summary>
+    /// <param name="current">The current persisted lifecycle.</param>
+    /// <param name="issued">The checkpoint that issued the drop.</param>
+    /// <returns>Whether the exact issuing checkpoint is still current.</returns>
+    internal static bool IsIssuingDrop(NamespaceLifecycle? current, NamespaceLifecycle issued) =>
+        current is { Status: NamespaceLifecycleStatus.Closing, Stage: NamespaceRemovalStage.Drop, DestructiveAttemptOutstanding: true } &&
+        (current.Namespace.Value, current.Revision, current.Incarnation, current.OperationId) ==
+        (issued.Namespace.Value, issued.Revision, issued.Incarnation, issued.OperationId);
 }
