@@ -325,6 +325,52 @@ public partial class Database
         }
     }
 
+    internal async Task<string?> GetNamespaceDatabaseName(EventStoreName store, EventStoreNamespaceName @namespace, bool requireRemovable)
+    {
+        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, BranchScope.EventStoreNamespaceOf(@namespace).Value);
+        if (requireRemovable && (SqlConnectionStrings.OwnsPlacement(await _resolution.Resolve(identity, ConnectionPurpose.Runtime)) ||
+            SqlConnectionStrings.OwnsPlacement(await _resolution.Resolve(identity, ConnectionPurpose.Schema))))
+        {
+            throw new InvalidOperationException($"Namespace '{@namespace}' uses platform-owned placement and cannot be physically discarded.");
+        }
+
+        var connection = UsesBindings ? await KnownDropConnection(identity) : ConnectionStringFor(identity.LogicalName(string.Empty));
+        if (connection is null)
+        {
+            return null;
+        }
+
+        var name = PhysicalDropName(connection);
+        if (requireRemovable && await FindDropTarget(identity) is null)
+        {
+            var catalog = UsesBindings ? new SqlDatabaseCatalog(options.Value.Storage.ConnectionDetails, _resolution.PrepareRawConnection) : null;
+            if (string.IsNullOrEmpty(name) || (catalog is { } ? await catalog.ExistsExactly(name) : SqliteFiles(name).Any()))
+            {
+                throw new InvalidOperationException($"Namespace '{@namespace}' has a database that cannot be safely removed.");
+            }
+        }
+
+        return name;
+    }
+
+    internal async Task VerifyRehearsalDatabaseOwnership(EventStoreName store, EventStoreNamespaceName @namespace, string? databaseName)
+    {
+        // A resolver or a named sink can bypass the cluster-wide unique DatabaseNames bindings.
+        if (!UsesBindings || _resolution.IsConfigured || options.Value.Sinks.Configurations.Count != 0)
+        {
+            throw new InvalidOperationException("Exclusive rehearsal database ownership requires SQL database name bindings without custom connection resolution or named sinks.");
+        }
+
+        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, @namespace.Value);
+        await using var cluster = await OpenUnmigratedClusterAsync(ConnectionPurpose.Schema);
+        var binding = await cluster.DatabaseNames.AsNoTracking().SingleOrDefaultAsync(row =>
+            row.Kind == identity.Kind && row.EventStore == identity.EventStore && row.Namespace == identity.Namespace);
+        if (binding is null || binding.Identity != identity || !string.Equals(binding.PhysicalName, databaseName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The rehearsal database does not match its exclusive SQL database name binding.");
+        }
+    }
+
     async Task<string?> KnownDropConnection(DatabaseIdentity identity)
     {
         try

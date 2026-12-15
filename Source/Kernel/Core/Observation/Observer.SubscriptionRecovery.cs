@@ -87,6 +87,7 @@ public partial class Observer
         ObserverFilters? filters = default)
         where TObserverSubscriber : IObserverSubscriber
     {
+        await using var admission = await AdmitRehearsalObserverStart();
         if (await RelinquishOwnershipIfMoved()) return;
         var allowQuarantinedWebhook = typeof(Webhooks.IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber));
         var guard = new ReconciliationGuard(this, allowQuarantinedWebhook, subscriberArgs is not ConnectedClient);

@@ -21,6 +21,17 @@ public interface IBranches
     Task RegisterRehearsal(RehearsalName rehearsal, bool allowMerge = false, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Preview a rehearsal's discard targets. Destructive discard is not yet available (Chronicle#6826).
+    /// </summary>
+    /// <param name="rehearsal">The rehearsal to preview.</param>
+    /// <param name="dryRun">Pass true to preview the targets. False is refused by the server.</param>
+    /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
+    /// <returns>The rehearsal's discard targets.</returns>
+    /// <exception cref="NotSupportedException">The implementation does not support discarding rehearsals.</exception>
+    Task<RehearsalDiscardResult> DiscardRehearsal(RehearsalName rehearsal, bool dryRun = false, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    /// <summary>
     /// Start a branch of main.
     /// </summary>
     /// <param name="name">The <see cref="BranchName"/>: what kind of work the branch holds.</param>

@@ -28,7 +28,7 @@ public class when_a_removal_request_reaches_a_silo
         incarnations.SupportsLifecycle(store).Returns(supportsLifecycle);
         incarnations.IsAdmitted(store, name).Returns(admitted);
         var casing = NamespaceCasingContext.Create();
-        var caches = new LocalNamespaceCaches(storage, incarnations, casing, localSilo);
+        var caches = new LocalNamespaceCaches(storage, incarnations, casing, localSilo, Substitute.For<INamespaceStateAdmission>());
 
         var acknowledged = await caches.Forget(addressedSilo, store, name);
 

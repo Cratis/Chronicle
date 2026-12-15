@@ -70,6 +70,13 @@ public class NamespaceStorage(
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<NamespaceState>> GetAllWithoutProvisioning()
+    {
+        var rows = await GetCollection().Find(_ => true).ToListAsync();
+        return rows.Select(row => new NamespaceState(row.Name, row.Created)).ToArray();
+    }
+
+    /// <inheritdoc/>
     public ISubject<IEnumerable<NamespaceState>> ObserveAll() =>
         Subject.Create<IEnumerable<NamespaceState>>(
             System.Reactive.Observer.Create<IEnumerable<NamespaceState>>(_ => { }),

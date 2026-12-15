@@ -189,6 +189,11 @@ public class EventStoreStorage(
     }
 
     /// <inheritdoc/>
+    public Task<string?> GetNamespaceDatabaseName(EventStoreNamespaceName @namespace, bool requireRemovable = false) => database is Database sql
+        ? sql.GetNamespaceDatabaseName(eventStore, @namespace, requireRemovable)
+        : throw new NotSupportedException();
+
+    /// <inheritdoc/>
     public async Task<bool> HasOwnNamespaceData(EventStoreNamespaceName @namespace)
     {
         await using var scope = await database.ExistingNamespace(eventStore, @namespace);

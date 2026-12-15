@@ -22,6 +22,13 @@ public class BranchCatalogStorage : IBranchCatalogStorage
     }
 
     /// <inheritdoc/>
+    public Task Delete(BranchName name, BranchId id)
+    {
+        _branches.TryRemove(KeyFor(name, id), out _);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
     public Task<BranchDescriptor?> Get(BranchName name, BranchId id) =>
         Task.FromResult(_branches.TryGetValue(KeyFor(name, id), out var branch) ? branch : null);
 
