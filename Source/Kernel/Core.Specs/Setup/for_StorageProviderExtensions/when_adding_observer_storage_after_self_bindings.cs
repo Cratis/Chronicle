@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Namespaces;
 using Cratis.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,7 @@ public class when_adding_observer_storage_after_self_bindings : Specification
         _services.AddLogging();
         _services.AddOptions<ChronicleOptions>();
         _services.AddSingleton(Substitute.For<Storage.IStorage>());
+        _services.AddSingleton(Substitute.For<INamespaceStateAdmission>());
     }
 
     void Because()
