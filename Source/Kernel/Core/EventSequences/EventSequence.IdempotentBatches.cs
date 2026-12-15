@@ -30,25 +30,43 @@ public partial class EventSequence
         return MergeKeyedResults(requests, correlationId);
     }
 
-    static Dictionary<EventSourceId, ConcurrencyScope> GuardOnlyScopes(IEnumerable<KeyedAppend> requests, ConcurrencyScopes scopes)
-    {
-        // Scopes for event sources the batch does not write are guards only (e.g. decision reads).
-        var written = requests.Select(request => request.Event.EventSourceId).ToHashSet();
-        return scopes.Scopes.Where(_ => !written.Contains(_.Key)).ToDictionary(_ => _.Key, _ => _.Value);
-    }
+    static ConcurrencyScopes RemainingScopes(IReadOnlyCollection<KeyedAppend> pending, ConcurrencyScopes submitted, IReadOnlyCollection<KeyedAppend>? batch) =>
+        RemainingScopes(batch ?? pending, submitted);
 
-    static ConcurrencyScopes RemainingScopes(IEnumerable<KeyedAppend> requests, ConcurrencyScopes scopes, IReadOnlyDictionary<EventSourceId, ConcurrencyScope>? guards = null)
+    static ConcurrencyScopes RemainingScopes(IReadOnlyCollection<KeyedAppend> batch, ConcurrencyScopes submitted)
     {
-        var remaining = requests.Where(request => request.Result is null).Select(request => request.Event.EventSourceId).Distinct()
-            .ToDictionary(source => source, scopes.GetFor);
+        var remaining = batch.Where(request => request.Result is null).Select(request => request.Event.EventSourceId).Distinct()
+            .ToDictionary(source => source, submitted.GetFor);
 
         // Guards still protect the remainder while anything remains to be written; a fully applied replay checks nothing.
-        if (remaining.Count > 0 && guards is not null)
+        if (remaining.Count == 0 || submitted.Scopes.Count == 0) return new(remaining);
+
+        var requestsBySource = batch.ToLookup(request => request.Event.EventSourceId);
+        foreach (var (source, scope) in submitted.Scopes)
         {
-            foreach (var guard in guards) remaining[guard.Key] = guard.Value;
+            if (remaining.ContainsKey(source)) continue;
+            if (!requestsBySource.Contains(source))
+            {
+                remaining.Add(source, scope);
+            }
+            else if (scope.ShouldBeValidated)
+            {
+                remaining.Add(source, FromHighestDurable(scope, requestsBySource[source]));
+            }
         }
 
         return new(remaining);
+    }
+
+    static ConcurrencyScope FromHighestDurable(ConcurrencyScope scope, IEnumerable<KeyedAppend> settledRequests)
+    {
+        var highest = (EventSequenceNumber)settledRequests.Max(request => request.Result!.Result.SequenceNumber.Value);
+
+        // The batch's own durable events moved the tail, so check from that point onward.
+        // This cannot detect a concurrent write between the read and the batch's own durable event.
+        return scope.SequenceNumber.IsActualValue && scope.SequenceNumber >= highest
+            ? scope
+            : scope with { SequenceNumber = highest };
     }
 
     static IdempotentAppendManyResult MergeKeyedResults(List<KeyedAppend> requests, CorrelationId correlationId)
