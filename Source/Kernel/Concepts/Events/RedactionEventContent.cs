@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
+using System.Globalization;
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Identities;
 
@@ -59,8 +60,9 @@ public record RedactionEventContent(
         var causes = causation.ToArray();
         var import = causes.FirstOrDefault(cause =>
             cause.Type == CausationType.Import &&
-            cause.Properties.ContainsKey(ImportIdField) &&
-            cause.Properties.ContainsKey("eventIndex"));
+            cause.Properties.TryGetValue(ImportIdField, out var id) && Guid.TryParse(id, out _) &&
+            cause.Properties.TryGetValue("eventIndex", out var index) &&
+            long.TryParse(index, NumberStyles.None, CultureInfo.InvariantCulture, out _));
         return new(
             reason,
             originalEventType,
@@ -68,8 +70,8 @@ public record RedactionEventContent(
             correlationId,
             causes.Select(cause => new Causation(cause.Occurred, cause.Type, new Dictionary<string, string>())).ToArray(),
             causedBy.ToArray(),
-            import?.Properties[ImportIdField],
-            import?.Properties["eventIndex"]);
+            import is null ? null : Guid.Parse(import.Properties[ImportIdField]).ToString("D", CultureInfo.InvariantCulture),
+            import is null ? null : long.Parse(import.Properties["eventIndex"], NumberStyles.None, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>
