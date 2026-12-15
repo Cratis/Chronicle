@@ -29,8 +29,14 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover) : Grain,
     /// <inheritdoc/>
     public async Task Remove(BranchScope scope)
     {
-        // A merged rehearsal comes back under the same namespace, so only a branch is remembered as removed.
-        if (!scope.IsRehearsal && !_removed.Add(scope.ScopedNamespace))
+        // Rehearsal storage is removed only by a merge, which calls the remover directly; reaching it here would
+        // be a destructive discard, which is not yet available (Chronicle#6826).
+        if (scope.IsRehearsal)
+        {
+            RehearsalDiscardScope.RequireDryRun(false);
+        }
+
+        if (!_removed.Add(scope.ScopedNamespace))
         {
             return;
         }

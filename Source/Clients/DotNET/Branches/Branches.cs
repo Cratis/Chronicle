@@ -44,6 +44,11 @@ public class Branches(IEventStore eventStore) : IBranches
     public async Task<RehearsalDiscardResult> DiscardRehearsal(RehearsalName rehearsal, bool dryRun = false, CancellationToken cancellationToken = default)
     {
         RehearsalName.EnsureValid(rehearsal);
+        if (!dryRun)
+        {
+            throw new NotSupportedException("Destructive rehearsal discard is not yet available (Chronicle#6826). Use dryRun: true to preview the targets.");
+        }
+
         var services = await _servicesAccessor.GetServices(cancellationToken);
         var result = await services.Branches.DiscardRehearsal(
             new()
