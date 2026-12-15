@@ -105,6 +105,9 @@ public class Storage(
     public IEventStoreStorage GetEventStoreWithoutProvisioning(EventStoreName eventStore) =>
         _eventStores.TryGetValue(eventStore, out var existing) ? existing : CreateEventStoreStorage(eventStore);
 
+    /// <inheritdoc/>
+    public void Clear() => _eventStores.Clear();
+
     IEventStoreStorage CreateEventStoreStorage(EventStoreName eventStore)
     {
         IEventStoreStorage? created = null;
@@ -117,9 +120,6 @@ public class Storage(
                 snapshotBranches));
         return created;
     }
-
-    /// <inheritdoc/>
-    public void Clear() => _eventStores.Clear();
 
     static bool IsListed(EventStoreName name) => !string.IsNullOrWhiteSpace(name?.Value) && name != EventStoreName.NotSet;
 

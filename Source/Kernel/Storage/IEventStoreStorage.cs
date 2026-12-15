@@ -256,6 +256,7 @@ public interface IEventStoreStorage
     /// <param name="namespace">The namespace whose database is addressed.</param>
     /// <param name="requireRemovable">Whether to refuse a namespace whose database cannot be safely removed.</param>
     /// <returns>The database name, or null when there is no database bound to the namespace.</returns>
+    /// <exception cref="NotSupportedException">The provider cannot do this.</exception>
     Task<string?> GetNamespaceDatabaseName(EventStoreNamespaceName @namespace, bool requireRemovable = false) => throw new NotSupportedException();
 
     /// <summary>

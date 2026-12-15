@@ -22,6 +22,7 @@ public interface IClusterStorage : Generations.IGenerationFloorDiscovery
     /// <param name="eventStore">The rehearsal's event store.</param>
     /// <param name="namespace">The scoped rehearsal namespace.</param>
     /// <param name="databaseName">The provider-resolved database name.</param>
+    /// <exception cref="NotSupportedException">The provider cannot do this.</exception>
     /// <returns>Awaitable task; fails if ownership cannot be verified.</returns>
     Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) =>
         throw new NotSupportedException("This provider cannot verify exclusive rehearsal database ownership.");

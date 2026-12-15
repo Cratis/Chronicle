@@ -75,6 +75,7 @@ public interface IStorage
     /// <param name="eventStore">The rehearsal's event store.</param>
     /// <param name="namespace">The scoped rehearsal namespace.</param>
     /// <param name="databaseName">The provider-resolved physical database name, if bound.</param>
+    /// <exception cref="NotSupportedException">The provider cannot do this.</exception>
     /// <returns>Awaitable task; fails if exclusive ownership cannot be proven without provisioning.</returns>
     Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) =>
         throw new NotSupportedException("This provider cannot verify exclusive rehearsal database ownership.");

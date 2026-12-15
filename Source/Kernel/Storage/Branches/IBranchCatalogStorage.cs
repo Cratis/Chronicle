@@ -27,6 +27,7 @@ public interface IBranchCatalogStorage
     /// <param name="name">The branch or rehearsal name.</param>
     /// <param name="id">The identifier.</param>
     /// <returns>Awaitable task.</returns>
+    /// <exception cref="NotSupportedException">The provider cannot do this.</exception>
     Task Delete(BranchName name, BranchId id) => throw new NotSupportedException();
 
     /// <summary>
