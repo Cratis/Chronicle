@@ -62,9 +62,9 @@ public class PatternDetection
     /// Gets the Lossy Counting error parameter, bounding how far a counted frequency may lag the true one.
     /// </summary>
     /// <remarks>
-    /// Memory is bounded at roughly the logarithm of the observed count over this value, so a smaller value buys
-    /// accuracy with memory. It must be greater than zero and smaller than <see cref="MinimumSupport"/> for the
-    /// guarantee to mean anything.
+    /// With at most C candidate itemsets per event, the number of retained entries grows on the order of
+    /// (C / Error) × log(1 + Error × observed events), so a smaller value buys accuracy with memory. It must be
+    /// greater than zero and smaller than <see cref="MinimumSupport"/> for the guarantee to mean anything.
     /// </remarks>
     public double Error { get; init; } = 0.001;
 
@@ -99,6 +99,18 @@ public class PatternDetection
     /// or below zero are treated as one second.
     /// </remarks>
     public int PersistenceInterval { get; init; } = 5;
+
+    /// <summary>
+    /// Gets the maximum number of grouping scopes held in memory per event store and namespace miner.
+    /// </summary>
+    /// <remarks>
+    /// The positive limit defaults to 256 to keep hundreds of active scopes without allowing thousands of
+    /// sketches to accumulate. A sample with the default facets retained about 100 MiB at this limit; actual
+    /// memory depends on facet diversity and event history. Least-recently-mined scopes are persisted if dirty
+    /// before being evicted. A batch that touches more scopes than the limit, or a storage failure while
+    /// persisting for eviction, can temporarily exceed the limit.
+    /// </remarks>
+    public int MaximumResidentScopes { get; init; } = 256;
 
     /// <summary>
     /// Gets whether pattern capture is on for a namespace of an event store.

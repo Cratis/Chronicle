@@ -454,6 +454,10 @@
             "weight": 0.0005174992447227868
         },
         {
+            "prefix": "Cratis.Chronicle.Observation.for_UnresolvedFailedPartitionCount.",
+            "weight": 0.0015
+        },
+        {
             "prefix": "Cratis.Chronicle.Observation.for_UnseenObserverRemoval.",
             "weight": 0.0005744241616422934
         },

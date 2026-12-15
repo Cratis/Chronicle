@@ -18,7 +18,7 @@ public class and_cancellation_arrives_before_the_tags_are_written(PostgreSqlFixt
     {
         using var cancellation = new CancellationTokenSource();
         using var host = CreateHost(new CancelWhenSavingTags(cancellation, count => _eventsAtCancellation = count));
-        _failure = await Catch.Exception(() => ((EventSequenceStorage)host.Open()).AppendBatch(Batch, false, cancellation.Token));
+        _failure = await Catch.Exception(() => ((EventSequenceStorage)host.Open()).AppendBatch(Batch, false, cancellationToken: cancellation.Token));
         _counts = await ReadCounts(host);
     }
 

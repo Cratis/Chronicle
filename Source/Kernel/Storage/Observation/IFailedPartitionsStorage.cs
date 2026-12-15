@@ -43,6 +43,12 @@ public interface IFailedPartitionsStorage
     Task RemoveAllFor(ObserverId observerId);
 
     /// <summary>
+    /// Counts the unresolved failed partitions across all observers in this namespace.
+    /// </summary>
+    /// <returns>The number of unresolved failed partitions.</returns>
+    Task<long> CountUnresolved();
+
+    /// <summary>
     /// Get all the failed partitions for a specific <see cref="ObserverId"/>.
     /// </summary>
     /// <param name="observerId">Optional <see cref="ObserverId"/> to get for.</param>

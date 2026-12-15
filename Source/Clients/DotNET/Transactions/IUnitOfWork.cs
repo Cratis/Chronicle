@@ -175,6 +175,16 @@ public interface IUnitOfWork : IDisposable
         throw new UnitOfWorkBatchEnrollmentNotSupported(GetType());
 
     /// <summary>
+    /// Enrolls events to append when they are due. They are committed with the events of the unit of work in one
+    /// transaction, so the events and the schedules exist together or not at all.
+    /// </summary>
+    /// <param name="eventSequenceId">The event sequence.</param>
+    /// <param name="schedules">The scheduled events. A pending schedule of the same key is replaced.</param>
+    /// <exception cref="UnitOfWorkSchedulesNotSupported">Thrown when this unit of work cannot commit them with its events.</exception>
+    void AddScheduledEvents(EventSequenceId eventSequenceId, IEnumerable<ScheduledEvent> schedules) =>
+        throw new UnitOfWorkSchedulesNotSupported($"'{GetType().FullName}' does not support scheduled appends.");
+
+    /// <summary>
     /// Enrolls an event with its scope origin. Alternate implementations retain their existing enrollment behavior.
     /// </summary>
     /// <param name="eventSequenceId">The event sequence.</param>

@@ -9,7 +9,7 @@ import './OccurredRangeFilter.css';
  * Props for {@link OccurredRangeFilter}.
  */
 export interface OccurredRangeFilterProps {
-    /** The pre-counted buckets to render, as counted by the backend over the whole sequence. */
+    /** The pre-counted buckets to render, as counted by the backend over the effective time window. */
     buckets: HistogramBucket[];
     /** The earliest instant the picker can select. */
     min: number;
@@ -30,9 +30,8 @@ const formatInstant = (value: number) => new Date(value).toLocaleString();
 /**
  * A time range picker drawn over a histogram of when events actually occurred.
  *
- * The counts come from the backend rather than from the loaded page, so the shape of the data is
- * the shape of the whole sequence - dragging to a busy region selects a range that really does
- * contain those events.
+ * The counts come from the backend rather than from the loaded page. Dragging to a busy region
+ * selects a range within the effective time window that contains those events.
  * @param props The {@link OccurredRangeFilterProps}.
  * @returns The rendered picker.
  */
@@ -74,8 +73,19 @@ export const OccurredRangeFilter = ({
         setDragStartBucket(null);
     };
 
+    const clearButton = selectedRange !== null && (
+        <button type='button' className='occurred-range__clear' onClick={() => onChange(null)}>
+            {clearLabel}
+        </button>
+    );
+
     if (buckets.length === 0) {
-        return <div className='occurred-range__empty'>{emptyMessage}</div>;
+        return (
+            <div className='occurred-range'>
+                <div className='occurred-range__empty'>{emptyMessage}</div>
+                {clearButton}
+            </div>
+        );
     }
 
     const left = positionOf(currentRange[0]);
@@ -112,11 +122,7 @@ export const OccurredRangeFilter = ({
                 <span>{formatInstant(currentRange[1])}</span>
             </div>
 
-            {selectedRange !== null && (
-                <button type='button' className='occurred-range__clear' onClick={() => onChange(null)}>
-                    {clearLabel}
-                </button>
-            )}
+            {clearButton}
         </div>
     );
 };

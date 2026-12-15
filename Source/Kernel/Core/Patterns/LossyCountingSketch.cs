@@ -6,8 +6,7 @@ using Cratis.Chronicle.Concepts.Patterns;
 namespace Cratis.Chronicle.Patterns;
 
 /// <summary>
-/// Represents a Lossy Counting sketch over candidate itemsets, holding bounded state no matter how many events
-/// flow through it.
+/// Represents a Lossy Counting sketch over candidate itemsets, pruning entries as events flow through it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,10 +16,10 @@ namespace Cratis.Chronicle.Patterns;
 /// boundary every itemset whose frequency plus error has not kept up with the bucket number is dropped.
 /// </para>
 /// <para>
-/// The guarantee that buys: nothing with true frequency above the support threshold is ever missed, nothing
-/// reported is off by more than the error parameter times the number of observations, and the number of retained
-/// itemsets is bounded regardless of stream length. That last part is the point - the whole feature exists to
-/// summarize an unbounded event history in memory that does not grow with it.
+/// Bucket pruning bounds the count error by the error parameter times the number of observations. For a stream
+/// of N observations with at most C candidate itemsets each and error ε, the retained entry count is on the
+/// order of (C / ε) × log(1 + ε × N). This is not a fixed cap: dropping additional entries solely to meet a
+/// hard limit could discard frequent itemsets and invalidate the count error bound.
 /// </para>
 /// <para>
 /// The sketch is not thread-safe. It is owned by whatever mines a single grouping scope, and that owner serializes

@@ -17,6 +17,14 @@ internal static class EventToAppendConverters
         new(eventToAppend.EventType.ToApi(), eventToAppend.Content, eventToAppend.Subject);
 
     /// <summary>
+    /// Converts a scheduled append from the generated contract.
+    /// </summary>
+    /// <param name="schedule">The contract schedule.</param>
+    /// <returns>The converted schedule.</returns>
+    public static ScheduledEvent ToApi(this Contracts.Sequences.ScheduledEvent schedule) =>
+        new(schedule.Key, schedule.Due, schedule.Event.ToApi());
+
+    /// <summary>
     /// Converts a named-tag batch event from the generated contract.
     /// </summary>
     /// <param name="eventToAppend">The contract event.</param>
@@ -78,4 +86,22 @@ internal static class EventToAppendConverters
     /// <returns>The converted event.</returns>
     public static KeyedEventForEventSourceIdWithNamedTags ToApi(this Contracts.Sequences.KeyedEventForEventSourceIdWithNamedTags @event) =>
         new(@event.Event.ToApi(), @event.IdempotencyKey);
+
+    /// <summary>
+    /// Drops the named tags of an event, which are carried beside it.
+    /// </summary>
+    /// <param name="event">The event with its named tags.</param>
+    /// <returns>The event without them.</returns>
+    public static EventForEventSourceId ToEventForEventSourceId(this EventForEventSourceIdWithNamedTags @event) => new(
+        EventSourceId: @event.EventSourceId,
+        EventSourceType: @event.EventSourceType,
+        EventStreamType: @event.EventStreamType,
+        EventStreamId: @event.EventStreamId,
+        EventType: @event.EventType,
+        Content: @event.Content,
+        Tags: @event.Tags,
+        Occurred: @event.Occurred,
+        Subject: @event.Subject,
+        Causation: @event.Causation,
+        EventSource: @event.EventSource);
 }

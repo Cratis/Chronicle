@@ -366,8 +366,12 @@ public partial class BranchEventSequenceStorage(
         own.GetPage(criteria, skip, take, sort, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IEnumerable<HistogramBucket>> GetHistogram(HistogramResolution resolution, EventSequenceQueryCriteria criteria) =>
-        own.GetHistogram(resolution, criteria);
+    public Task<IEnumerable<HistogramBucket>> GetHistogram(
+        HistogramResolution resolution,
+        EventSequenceQueryCriteria criteria,
+        TimeSpan? maximumDuration = null,
+        CancellationToken cancellationToken = default) =>
+        own.GetHistogram(resolution, criteria, maximumDuration, cancellationToken);
 
     /// <inheritdoc/>
     public Task<EventSequenceNumber?> GetForkPoint() => ForkPoint();

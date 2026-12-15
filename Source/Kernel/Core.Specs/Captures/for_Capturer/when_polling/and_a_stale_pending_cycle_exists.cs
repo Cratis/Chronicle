@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Captures;
 
 namespace Cratis.Chronicle.Captures.for_Capturer.when_polling;
@@ -16,7 +15,7 @@ public class and_a_stale_pending_cycle_exists : given.a_capturer
             oldBaseline,
             Guid.NewGuid(),
             _capture.Declaration,
-            new Dictionary<string, JsonObject> { [ItemKey] = Item("inactive") });
+            [new CaptureObservedItem(ItemKey, Item("inactive").ToJsonString())]);
         _sourceItems.Add(Item("active"));
     }
 
@@ -25,4 +24,5 @@ public class and_a_stale_pending_cycle_exists : given.a_capturer
     [Fact] void should_read_the_source() => _sourceReads.ShouldEqual(1);
     [Fact] void should_not_append_when_the_source_is_unchanged() => _appends.Count.ShouldEqual(0);
     [Fact] void should_clear_the_stale_pending_cycle() => _observations[PendingId].Items.Count.ShouldEqual(0);
+    [Fact] void should_not_rewrite_the_baseline() => _observationWrites.Single().ShouldEqual(PendingId);
 }

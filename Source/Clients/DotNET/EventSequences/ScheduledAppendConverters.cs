@@ -19,6 +19,14 @@ static class ScheduledAppendConverters
         new((ScheduleAppendStatus)(int)response.Status, response.Revision, response.Errors?.ToArray() ?? []);
 
     /// <summary>
+    /// Converts what happened to a scheduled append that an append carried.
+    /// </summary>
+    /// <param name="result">The result.</param>
+    /// <returns>The client result.</returns>
+    internal static ScheduleAppendResult ToClient(this Contracts.ScheduledAppends.ScheduleAppendResult result) =>
+        new((ScheduleAppendStatus)(int)result.Status, result.Revision, result.Errors?.ToArray() ?? []);
+
+    /// <summary>
     /// Converts the response to cancelling a scheduled append.
     /// </summary>
     /// <param name="response">The response.</param>

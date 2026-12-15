@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Dynamic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,6 +11,8 @@ using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using JsonCons.JmesPath;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.EventSequences.Migrations;
 
@@ -18,10 +21,22 @@ namespace Cratis.Chronicle.EventSequences.Migrations;
 /// </summary>
 /// <param name="storage">The <see cref="IStorage"/> for accessing the underlying storage.</param>
 /// <param name="expandoObjectConverter">The <see cref="IExpandoObjectConverter"/> for converting between JSON and ExpandoObject.</param>
+/// <param name="logger">The optional <see cref="ILogger"/> that reports a migration expression that could not be applied.</param>
 public class EventTypeMigrations(
     IStorage storage,
-    IExpandoObjectConverter expandoObjectConverter) : IEventTypeMigrations
+    IExpandoObjectConverter expandoObjectConverter,
+    ILogger<EventTypeMigrations>? logger = null) : IEventTypeMigrations
 {
+    /// <summary>
+    /// The most parsed migration expressions kept. Expressions come from event type definitions, so the set is small;
+    /// the bound only keeps a store whose definitions keep changing from growing the cache without limit.
+    /// </summary>
+    internal const int MaximumCachedTransformers = 1024;
+
+    static readonly ConcurrentDictionary<string, JsonTransformer> _transformers = new(StringComparer.Ordinal);
+
+    readonly ILogger _logger = logger ?? NullLogger<EventTypeMigrations>.Instance;
+
     /// <inheritdoc/>
     public async Task<IDictionary<EventTypeGeneration, ExpandoObject>> MigrateToAllGenerations(EventStoreName eventStore, EventType eventType, JsonObject content, ExpandoObject contentAsExpandoObject, Action<JsonObject, JsonSchema, ExpandoObject>? onConverted = null, Action<JsonObject, JsonObject>? onMigrating = null)
     {
@@ -144,6 +159,23 @@ public class EventTypeMigrations(
         }
     }
 
+    static JsonTransformer GetTransformer(string expression)
+    {
+        if (_transformers.TryGetValue(expression, out var transformer))
+        {
+            return transformer;
+        }
+
+        transformer = JsonTransformer.Parse(expression);
+        if (_transformers.Count >= MaximumCachedTransformers)
+        {
+            _transformers.Clear();
+        }
+
+        _transformers.TryAdd(expression, transformer);
+        return transformer;
+    }
+
     ExpandoObject Convert(JsonObject content, JsonSchema schema, Action<JsonObject, JsonSchema, ExpandoObject>? onConverted)
     {
         var converted = expandoObjectConverter.ToExpandoObject(content, schema);
@@ -172,7 +204,7 @@ public class EventTypeMigrations(
         {
             // Apply the upcast migration
             onMigrating?.Invoke(migration.UpcastJmesPath, currentContent);
-            currentContent = ApplyUpcastMigration(currentContent, migration);
+            currentContent = ApplyUpcastMigration(currentContent, definition.Id, migration);
             currentGeneration = migration.ToGeneration;
             var targetGenerationDef = definition.Generations.First(g => g.Generation == currentGeneration);
             var converted = Convert(currentContent, targetGenerationDef.Schema, onConverted);
@@ -204,7 +236,7 @@ public class EventTypeMigrations(
         {
             // Apply the downcast migration (reverse direction)
             onMigrating?.Invoke(migration.DowncastJmesPath, currentContent);
-            currentContent = ApplyDowncastMigration(currentContent, migration);
+            currentContent = ApplyDowncastMigration(currentContent, definition.Id, migration);
             currentGeneration = migration.FromGeneration;
             var targetGenerationDef = definition.Generations.First(g => g.Generation == currentGeneration);
             var converted = Convert(currentContent, targetGenerationDef.Schema, onConverted);
@@ -215,17 +247,17 @@ public class EventTypeMigrations(
         await Task.CompletedTask;
     }
 
-    JsonObject ApplyUpcastMigration(JsonObject content, EventTypeMigrationDefinition migration)
+    JsonObject ApplyUpcastMigration(JsonObject content, EventTypeId eventTypeId, EventTypeMigrationDefinition migration)
     {
-        return ApplyJmesPathTransformation(content, migration.UpcastJmesPath);
+        return ApplyJmesPathTransformation(content, migration.UpcastJmesPath, eventTypeId, migration.FromGeneration, migration.ToGeneration);
     }
 
-    JsonObject ApplyDowncastMigration(JsonObject content, EventTypeMigrationDefinition migration)
+    JsonObject ApplyDowncastMigration(JsonObject content, EventTypeId eventTypeId, EventTypeMigrationDefinition migration)
     {
-        return ApplyJmesPathTransformation(content, migration.DowncastJmesPath);
+        return ApplyJmesPathTransformation(content, migration.DowncastJmesPath, eventTypeId, migration.ToGeneration, migration.FromGeneration);
     }
 
-    JsonObject ApplyJmesPathTransformation(JsonObject content, JsonObject? jmesPath)
+    JsonObject ApplyJmesPathTransformation(JsonObject content, JsonObject? jmesPath, EventTypeId eventTypeId, EventTypeGeneration fromGeneration, EventTypeGeneration toGeneration)
     {
         // Apply JmesPath transformation if defined
         if (jmesPath?.Count == 0 || jmesPath is null)
@@ -297,23 +329,23 @@ public class EventTypeMigrations(
         {
             try
             {
-                var jmesPathExpr = regularJmesPath.ToJsonString();
-                var contentJson = content.ToJsonString();
-                using var contentDoc = JsonDocument.Parse(contentJson);
-                using var resultDoc = JsonTransformer.Transform(contentDoc.RootElement, jmesPathExpr);
-                var resultJson = JsonSerializer.Serialize(resultDoc.RootElement);
-                result = JsonNode.Parse(resultJson)?.AsObject() ?? new JsonObject();
+                var transformer = GetTransformer(regularJmesPath.ToJsonString());
+                using var contentDoc = JsonSerializer.SerializeToDocument(content);
+                using var resultDoc = transformer.Transform(contentDoc.RootElement);
+                result = JsonNode.Parse(resultDoc.RootElement.GetRawText())?.AsObject() ?? new JsonObject();
             }
-            catch
+            catch (Exception ex)
             {
-                // If transformation fails, preserve the original content
-                result = JsonNode.Parse(content.ToJsonString())?.AsObject() ?? new JsonObject();
+                // The original content is kept so existing migrations behave as before, but the failure is reported
+                // instead of passing silently as a successful migration.
+                _logger.MigrationExpressionFailed(ex, eventTypeId, fromGeneration, toGeneration);
+                result = content.DeepClone().AsObject();
             }
         }
         else
         {
             // No standard JmesPath — start from a copy of the original content
-            result = JsonNode.Parse(content.ToJsonString())?.AsObject() ?? new JsonObject();
+            result = content.DeepClone().AsObject();
         }
 
         // Apply custom expression results (split / combine / rename). The property name is a path, so a target

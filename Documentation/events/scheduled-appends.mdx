@@ -24,6 +24,27 @@ The key names the intent, and it is unique in the event sequence. Choose it from
 
 An event the schedule refuses comes back as `Rejected` with the reasons: the event type is not registered, the content does not satisfy its schema, or the event carries personal or protected data. Chronicle holds the event unprotected until it is due, so an event type with personal data cannot be scheduled.
 
+## Scheduling together with an append
+
+A command that records a fact and the moment it ends makes two changes that belong together: the event, and the schedule of the event that ends it. Making them as two calls leaves a failure in either order. Schedule first and a refused append leaves a schedule for a trial that never started, or replaces the end of one that did. Append first and a crash leaves a trial that never ends.
+
+`AppendManyWithSchedules` sends both in one append, and Chronicle commits them in one transaction: the events and the schedules exist together or not at all.
+
+<ChronicleClientTabs snippet="events/scheduled-appends/append-with-schedules" />
+
+Everything the append refuses refuses the schedules too, and everything a schedule refuses refuses the append:
+
+| What happens | Result |
+| --- | --- |
+| a constraint or a concurrency check refuses an event | nothing is appended or scheduled |
+| a schedule is refused: invalid key, unregistered event type, personal or protected data | nothing is appended or scheduled, with `SchedulesRefused` and the reasons |
+| a key is being delivered right now | nothing is appended or scheduled, with `SchedulesDelivering`; retry the append |
+| everything is accepted | the events are appended and each schedule is `Scheduled` or `AlreadyScheduled`, in the order you gave them |
+
+A unit of work does the same for the events it commits: `AddScheduledEvents` enrolls events to append when they are due, and `Commit` sends them with the unit's events in one `AppendManyWithSchedules`, so enrolled events and schedules exist together or not at all. Enrolling the same key twice keeps the last. A unit of work that also carries an effect receipt or protected reads cannot commit schedules, and one with schedules but no events is refused with `UnitOfWorkSchedulesNotSupported`: those commit in a different transaction or have nothing to commit the schedule with.
+
+A key can appear once in an append. An append with schedules cannot be combined with an idempotency key, an effect receipt or a namespace binding: those commit in a different transaction, so the call is refused with `SchedulesNotSupported` instead of committing the parts separately. An append that carries schedules needs at least one event; schedule on its own with `ScheduleAppend`.
+
 ## Cancelling
 
 <ChronicleClientTabs snippet="events/scheduled-appends/cancel" />
@@ -51,6 +72,8 @@ The schedules are stored with the event store's namespace in the same storage pr
 ## Older kernels
 
 `ScheduleAppend` needs a kernel that advertises scheduled appends. Against an older kernel it throws `ScheduledAppendsNotSupported`, and nothing is sent. Check `SupportsScheduledAppends` first when an older kernel might be connected.
+
+`AppendManyWithSchedules` needs a kernel that also advertises `append-with-schedules`, which every kernel that can schedule appends from the release that introduced it does. Against an older kernel it throws `ScheduledAppendsNotSupported` and nothing is sent: it never falls back to two calls.
 
 ## Testing
 

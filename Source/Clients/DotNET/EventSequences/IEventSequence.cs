@@ -730,6 +730,29 @@ public interface IEventSequence
         throw new ScheduledAppendsNotSupported(GetType());
 
     /// <summary>
+    /// Appends events and schedules appends in one commit: the events and the schedules exist together or not at all.
+    /// </summary>
+    /// <param name="events">The events to append, for one or several event sources.</param>
+    /// <param name="schedules">The events to append when they are due. A pending schedule of the same key is replaced.</param>
+    /// <param name="correlationId">Optional correlation id. Defaults to <see cref="ICorrelationIdAccessor.Current"/>.</param>
+    /// <param name="tags">Optional plain tags, applied to every event.</param>
+    /// <param name="concurrencyScopes">Optional concurrency scopes per event source.</param>
+    /// <returns>The <see cref="AppendManyResult"/>, whose <see cref="AppendManyResult.Schedules"/> says what happened to each schedule.</returns>
+    /// <remarks>
+    /// A refused event (a constraint, a concurrency violation), a refused schedule (an event type with personal or protected data, an invalid
+    /// key) or a schedule whose key is being delivered at this moment refuses the whole call, and nothing is appended or scheduled.
+    /// Use this where a command records a fact and the moment it ends: <c language="csharp">TrialGranted</c> with a scheduled <c language="csharp">TrialExpired</c>.
+    /// </remarks>
+    /// <exception cref="ScheduledAppendsNotSupported">The kernel or this implementation cannot commit scheduled appends with an append; nothing was sent.</exception>
+    Task<AppendManyResult> AppendManyWithSchedules(
+        IEnumerable<EventForEventSourceId> events,
+        IEnumerable<ScheduledEvent> schedules,
+        CorrelationId? correlationId = default,
+        IEnumerable<string>? tags = default,
+        IEnumerable<KeyValuePair<EventSourceId, ConcurrencyScope>>? concurrencyScopes = default) =>
+        throw new ScheduledAppendsNotSupported(GetType());
+
+    /// <summary>
     /// Cancels a scheduled append that is still pending, so its event is never appended.
     /// </summary>
     /// <param name="key">The key of the schedule.</param>

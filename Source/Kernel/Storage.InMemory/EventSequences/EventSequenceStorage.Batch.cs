@@ -4,13 +4,48 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.ScheduledAppends;
 using Cratis.Monads;
 
 namespace Cratis.Chronicle.Storage.InMemory.EventSequences;
 
 public partial class EventSequenceStorage
 {
-    async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatch(IEnumerable<EventToAppendToStorage> events, bool persistIdentities)
+    /// <summary>Stands for "a schedule refused the batch" inside AppendBatch; AppendManyWithSchedules reads the reason from the schedules and never returns this.</summary>
+    static readonly DuplicateEventSequenceNumber _schedulesRefusedTheBatch = new(EventSequenceNumber.First);
+
+    /// <inheritdoc/>
+    public async Task<Result<AppendedWithSchedules, AppendWithSchedulesFailure>> AppendManyWithSchedules(
+        IEnumerable<EventToAppendToStorage> events,
+        IReadOnlyList<ScheduledAppend> schedules)
+    {
+        if (scheduledAppends is null)
+        {
+            throw new InvalidOperationException("This storage was created without the namespace's scheduled appends.");
+        }
+
+        IReadOnlyList<ScheduleResult>? results = null;
+        IReadOnlyList<string> delivering = [];
+        var appended = await AppendBatch(events, false, () =>
+        {
+            (results, delivering) = scheduledAppends.TryScheduleAll(schedules);
+            return results is not null;
+        });
+
+        if (appended.TryGetResult(out var committed))
+        {
+            return Result<AppendedWithSchedules, AppendWithSchedulesFailure>.Success(new(committed, results!));
+        }
+
+        return delivering.Count > 0
+            ? Result<AppendedWithSchedules, AppendWithSchedulesFailure>.Failed(new SchedulesDelivering(delivering))
+            : Result<AppendedWithSchedules, AppendWithSchedulesFailure>.Failed(appended.AsT1.AsT0);
+    }
+
+    async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatch(
+        IEnumerable<EventToAppendToStorage> events,
+        bool persistIdentities,
+        Func<bool>? commitSchedules = null)
     {
         var (eventsToAppend, causedByPerEvent) = await SnapshotBatch(events);
         var appended = new List<AppendedEvent>();
@@ -36,6 +71,12 @@ public partial class EventSequenceStorage
             }
 
             var (stored, metadata) = BuildBatch(eventsToAppend, causedByPerEvent, appended);
+
+            // The schedules commit with the events or the events do not commit: a key being delivered refuses both.
+            if (commitSchedules is not null && !commitSchedules())
+            {
+                return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(_schedulesRefusedTheBatch);
+            }
 
             // Publish only after the entire batch, its acknowledgments and metadata have been built.
             for (var index = 0; index < eventsToAppend.Length; index++)

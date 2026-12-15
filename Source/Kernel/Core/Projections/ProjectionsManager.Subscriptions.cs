@@ -15,6 +15,13 @@ namespace Cratis.Chronicle.Projections;
 
 public partial class ProjectionsManager
 {
+    const int NamespaceRepairConcurrency = 2;
+
+    /// <summary>
+    /// Matches automatic subscribe admission without sharing its permits or honoring its configured override.
+    /// </summary>
+    static readonly int _projectionSubscriptionConcurrency = SubscriptionAdmission.ResolveLimit(0, Environment.ProcessorCount);
+
     /// <inheritdoc/>
     public Task EnsureSubscribedIn(EventStoreNamespaceName @namespace) => SubscribeInNamespace(@namespace);
 
@@ -36,6 +43,23 @@ public partial class ProjectionsManager
         // An observer that cannot say is not held back: only a subscription known to be another one is.
         var subscribed = await observer.GetEventTypes();
         return subscribed?.Ids.SetEquals(projection.EventTypes.Select(eventType => eventType.Id)) != false;
+    }
+
+    static Task RunSubscriptionWorkers<T>(IReadOnlyList<T> items, int concurrency, Func<T, Task> handle)
+    {
+        var next = -1;
+
+        async Task Work()
+        {
+            int index;
+            while ((index = Interlocked.Increment(ref next)) < items.Count)
+            {
+                await handle(items[index]);
+            }
+        }
+
+        // Start workers on the activation scheduler, and let each take more work as soon as it finishes an item.
+        return Task.WhenAll(Enumerable.Range(0, Math.Min(concurrency, items.Count)).Select(_ => Work()));
     }
 
     Task SubscribeInNamespace(EventStoreNamespaceName @namespace, bool reconcile = true)
@@ -102,7 +126,7 @@ public partial class ProjectionsManager
     {
         var definitions = State.Projections.Where(IsCurrentActiveDefinition).ToArray();
         var missing = new ConcurrentBag<ProjectionDefinition>();
-        await Task.WhenAll(definitions.Select(async definition =>
+        await RunSubscriptionWorkers(definitions, _projectionSubscriptionConcurrency, async definition =>
         {
             try
             {
@@ -145,13 +169,13 @@ public partial class ProjectionsManager
             {
                 logger.FailedSettingDefinitionAndSubscribing(exception, definition.Identifier);
             }
-        }));
+        });
 
         // The projection engine needs no setup per namespace: it compiles a projection for a namespace the first time an
         // observer of that namespace asks for it, once per silo, and shares the compiled plan between namespaces.
         if (!missing.IsEmpty)
         {
-            await SubscribeMissingInNamespace(@namespace, missing, reconcile);
+            await SubscribeMissingInNamespace(@namespace, missing.ToArray(), reconcile);
         }
     }
 
@@ -178,11 +202,11 @@ public partial class ProjectionsManager
         }
     }
 
-    async Task SubscribeMissingInNamespace(EventStoreNamespaceName @namespace, IEnumerable<ProjectionDefinition> definitions, bool reconcile)
+    async Task SubscribeMissingInNamespace(EventStoreNamespaceName @namespace, IReadOnlyList<ProjectionDefinition> definitions, bool reconcile)
     {
         var readModels = (await GrainFactory.GetGrain<IReadModelsManager>(_eventStoreName).GetDefinitions())
             .ToDictionary(readModel => readModel.Identifier);
-        await Task.WhenAll(definitions.Select(async definition =>
+        await RunSubscriptionWorkers(definitions, _projectionSubscriptionConcurrency, async definition =>
         {
             try
             {
@@ -220,7 +244,7 @@ public partial class ProjectionsManager
                 // An unhealthy artifact must not prevent healthy subscriptions or namespace creation.
                 logger.FailedSettingDefinitionAndSubscribing(exception, definition.Identifier);
             }
-        }));
+        });
     }
 
     /// <summary>
@@ -270,9 +294,11 @@ public partial class ProjectionsManager
         // A pair a registration still owes is repaired even when it is cached: a pass that began before the
         // registration can have cached the subscription made with the definition it replaced.
         var owedNamespaces = _pendingRevival.Keys.Concat(_owedResubscribe.Keys).Select(pair => pair.Namespace).ToHashSet();
+
+        // Select this pass's namespaces before repair starts changing the subscription cache.
         var missingNamespaces = namespaces.Where(namespaceName => reconcileAll || owedNamespaces.Contains(namespaceName) ||
-            activeDefinitions.Any(definition => !_subscribed.ContainsKey((definition.Identifier, namespaceName))));
-        await Task.WhenAll(missingNamespaces.Select(async namespaceName =>
+            activeDefinitions.Any(definition => !_subscribed.ContainsKey((definition.Identifier, namespaceName)))).ToArray();
+        await RunSubscriptionWorkers(missingNamespaces, NamespaceRepairConcurrency, async namespaceName =>
         {
             try
             {
@@ -283,7 +309,7 @@ public partial class ProjectionsManager
                 // The namespace pass logs individual failures; this scheduled repair has no caller to fail.
                 logger.FailedEnsuringSubscriptionsInNamespace(exception, namespaceName);
             }
-        }));
+        });
     }
 
     bool IsCurrentActiveDefinition(ProjectionDefinition definition) =>

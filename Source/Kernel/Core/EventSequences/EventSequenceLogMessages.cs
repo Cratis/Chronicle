@@ -123,4 +123,7 @@ internal static partial class EventSequenceLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Failed telling the rehearsals of namespace {Namespace} in event store '{EventStore}' that production appended; they copy the events before their next event or at the next notification")]
     internal static partial void FailedNotifyingRehearsals(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Could not wake the scheduled appends of namespace {Namespace} in event store '{EventStore}' after an append committed schedules; they are stored and the next reminder delivers them")]
+    internal static partial void ScheduledAppendsCouldNotBeArmed(this ILogger<EventSequence> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
 }

@@ -2,12 +2,12 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 import { QueryResult } from '@cratis/arc/queries';
-import { AllObservers, GetFailedPartitions } from 'Features/Observation';
+import { AllObservers, CountUnresolvedFailedPartitions } from 'Features/Observation';
 import { AllJobs } from 'Features/Jobs';
 import { GetRecommendations } from 'Features/Recommendations';
 import { SequenceHistogram, TailSequenceNumber } from 'Features/Sequences';
 import { StatisticsForNamespace } from 'Features/Statistics';
-import { countUnresolved, isJobRunning, NamespaceHealth, summarizeObservers } from './health';
+import { isJobRunning, NamespaceHealth, summarizeObservers } from './health';
 import { layOutThroughput, ThroughputPoint, ThroughputRange, throughputRanges, windowStartFor } from './throughput';
 
 /**
@@ -26,22 +26,20 @@ const dataOf = <T>(result: QueryResult<T>): T => {
 };
 
 /**
- * Read the health figures of one namespace.
+ * Read the health figures queried per namespace. Failed partition counts are read separately for the whole store.
  * @param eventStore The event store.
  * @param namespace The namespace.
- * @returns The {@link NamespaceHealth}.
+ * @returns The namespace health figures other than the failed partition count.
  */
-export const readNamespaceHealth = async (eventStore: string, namespace: string): Promise<NamespaceHealth> => {
-    const [observers, failedPartitions, recommendations, jobs] = await Promise.all([
+const readNamespaceHealth = async (eventStore: string, namespace: string): Promise<Omit<NamespaceHealth, 'failedPartitions'>> => {
+    const [observers, recommendations, jobs] = await Promise.all([
         new AllObservers().perform({ eventStore, namespace }),
-        new GetFailedPartitions().perform({ eventStore, namespace }),
         new GetRecommendations().perform({ eventStore, namespace }),
         new AllJobs().perform({ eventStore, namespace })
     ]);
 
     return {
         observers: summarizeObservers(dataOf(observers)),
-        failedPartitions: countUnresolved(dataOf(failedPartitions)),
         recommendations: dataOf(recommendations).length,
         runningJobs: dataOf(jobs).filter(isJobRunning).length
     };
@@ -54,8 +52,17 @@ export const readNamespaceHealth = async (eventStore: string, namespace: string)
  * @returns The figures, keyed by namespace.
  */
 export const readHealthForNamespaces = async (eventStore: string, namespaces: string[]): Promise<Record<string, NamespaceHealth>> => {
-    const figures = await Promise.all(namespaces.map(namespace => readNamespaceHealth(eventStore, namespace)));
-    return Object.fromEntries(namespaces.map((namespace, index) => [namespace, figures[index]]));
+    if (namespaces.length === 0) return {};
+
+    const [figures, failedPartitions] = await Promise.all([
+        Promise.all(namespaces.map(namespace => readNamespaceHealth(eventStore, namespace))),
+        new CountUnresolvedFailedPartitions().perform({ eventStore }).then(dataOf)
+    ]);
+    const countByNamespace = new Map(failedPartitions.map(row => [row.namespace, row.count]));
+    return Object.fromEntries(namespaces.map((namespace, index) => [namespace, {
+        ...figures[index],
+        failedPartitions: countByNamespace.get(namespace) ?? 0
+    }]));
 };
 
 /**

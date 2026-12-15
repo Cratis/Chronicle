@@ -75,6 +75,10 @@ public class DeclarativeCodeGenerator
             {
                 operations.Add(DeclarativeExpressions.ParentKey(from.Value.ParentKey, schema));
             }
+            if (from.Value.UpdateOnly)
+            {
+                operations.Add(".UpdateOnly()");
+            }
             operations.AddRange(from.Value.Properties.Select(property => DeclarativeExpressions.Operation(property.Key, property.Value)));
             var callback = operations.Count == 0 ? string.Empty : $"_ => _{string.Concat(operations)}";
             lines.Add($".From<{from.Key.Id.Value}>({callback})");

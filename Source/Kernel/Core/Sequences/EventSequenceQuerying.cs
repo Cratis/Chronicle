@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Cratis.Arc.Queries;
 using Cratis.Chronicle.Concepts.EventTypes;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
@@ -114,25 +115,52 @@ internal static class EventSequenceQuerying
     /// <param name="eventSequenceId">The event sequence.</param>
     /// <param name="resolution">The bucket resolution.</param>
     /// <param name="criteria">The criteria to narrow by.</param>
-    /// <returns>Nonempty buckets, ordered by time.</returns>
-    internal static async Task<IEnumerable<SequenceHistogramBucket>> Histogram(
+    /// <param name="budget">The histogram bucket and time limits.</param>
+    /// <param name="timeProvider">The clock used for the implicit upper bound and aggregation deadline.</param>
+    /// <returns>Nonempty buckets, ordered by time, and the effective window.</returns>
+    /// <exception cref="TimeoutException">The histogram aggregation exceeded its time budget.</exception>
+    internal static async Task<SequenceHistogramWindow> Histogram(
         IStorage storage,
         string eventStore,
         string @namespace,
         string eventSequenceId,
         HistogramResolution resolution,
-        EventSequenceQueryCriteria criteria)
+        EventSequenceQueryCriteria criteria,
+        Histograms budget,
+        TimeProvider timeProvider)
     {
-        var narrowed = await OutboxEventTypeQueryFilter.Narrow(storage, eventStore, eventSequenceId, criteria);
-        if (narrowed is null)
+        var to = (criteria.OccurredTo ?? timeProvider.GetUtcNow()).ToUniversalTime();
+        var earliest = EarliestHistogramStart(to, resolution, budget.MaximumBuckets);
+        var from = criteria.OccurredFrom is { } requestedFrom && requestedFrom > earliest ? requestedFrom.ToUniversalTime() : earliest;
+        var wasClamped = criteria.OccurredFrom != from || criteria.OccurredTo is null;
+        if (from >= to)
         {
-            return [];
+            return new([], from, to, wasClamped);
         }
 
-        var eventSequence = storage.GetEventStore(eventStore).GetNamespace(@namespace).GetEventSequence(eventSequenceId);
-        var buckets = await eventSequence.GetHistogram(resolution, narrowed);
+        var narrowed = await OutboxEventTypeQueryFilter.Narrow(storage, eventStore, eventSequenceId, criteria with { OccurredFrom = from, OccurredTo = to });
+        if (narrowed is null)
+        {
+            return new([], from, to, wasClamped);
+        }
 
-        return buckets.Select(_ => new SequenceHistogramBucket(_.Occurred, SequenceHistogramBucket.EndOf(_.Occurred, resolution), _.Count)).ToArray();
+        var duration = TimeSpan.FromSeconds(budget.TimeoutSeconds);
+        using var timeout = new CancellationTokenSource(duration, timeProvider);
+        var eventSequence = storage.GetEventStore(eventStore).GetNamespace(@namespace).GetEventSequence(eventSequenceId);
+        try
+        {
+            var buckets = await eventSequence.GetHistogram(resolution, narrowed, duration, timeout.Token).WaitAsync(timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
+            return new(
+                buckets.Select(_ => new SequenceHistogramBucket(_.Occurred, SequenceHistogramBucket.EndOf(_.Occurred, resolution), _.Count)).ToArray(),
+                from,
+                to,
+                wasClamped);
+        }
+        catch (Exception exception) when (exception is TimeoutException || (exception is OperationCanceledException && timeout.IsCancellationRequested))
+        {
+            throw new TimeoutException($"The event sequence histogram exceeded its {budget.TimeoutSeconds}-second time budget. Narrow the occurrence range and try again.", exception);
+        }
     }
 
     /// <summary>
@@ -314,6 +342,21 @@ internal static class EventSequenceQuerying
         IStorage storage,
         string eventStore,
         IEventCompliance eventCompliance) => ReleaseCompliance(events, storage, eventStore, eventCompliance.Release);
+
+    static DateTimeOffset EarliestHistogramStart(DateTimeOffset to, HistogramResolution resolution, int maximumBuckets)
+    {
+        // Count the partial bucket at the upper edge, but not the bucket starting exactly at an exclusive bound.
+        var lastBucket = HistogramResolutions.Truncate(to == DateTimeOffset.MinValue ? to : to.AddTicks(-1), resolution);
+        var earlierBuckets = maximumBuckets - 1;
+        if (resolution == HistogramResolution.Month)
+        {
+            var availableMonths = ((lastBucket.Year - 1) * 12) + lastBucket.Month - 1;
+            return lastBucket.AddMonths(-Math.Min(earlierBuckets, availableMonths));
+        }
+
+        var bucketTicks = (SequenceHistogramBucket.EndOf(DateTimeOffset.MinValue, resolution) - DateTimeOffset.MinValue).Ticks;
+        return lastBucket.AddTicks(-Math.Min(earlierBuckets, lastBucket.Ticks / bucketTicks) * bucketTicks);
+    }
 
     static async Task<IEnumerable<Concepts.Events.AppendedEvent>> ReleaseCompliance(
         IEnumerable<Concepts.Events.AppendedEvent> events,

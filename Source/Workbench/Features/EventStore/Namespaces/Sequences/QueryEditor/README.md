@@ -71,13 +71,11 @@ than the label, which only covers a sliver of it; and the filter panel, which po
 document body and positions itself from its trigger's *left* edge, is pulled back on screen by a
 class on the body while it is open. Both are commented where they happen.
 
-**The histogram is counted by the backend.** `SequenceHistogram` aggregates over the whole sequence,
-not the loaded page, so the shape the user drags over is the real distribution. It is fetched twice:
-once coarsely to learn the total span, then at the resolution that span deserves.
-
-**The time range is excluded from its own histogram.** `toHistogramArguments` applies every filter
-*except* the occurred bounds — narrowing the histogram by the range already picked would collapse it
-to the selection and make the rest of the span unreachable.
+**The histogram is counted by the backend.** `HistogramForQueryEditor` applies the current filters,
+including the selected occurrence range, independent of the loaded page. A coarse request picks a
+resolution; a second request runs only if another resolution is needed. The editor shows the effective
+histogram range when the backend clamps it. Clearing the selection removes the requested occurrence
+bounds without removing the server budget.
 
 **Folders are stored in their own right.** A folder that holds nothing has no query to be inferred
 from, and creating one before deciding what goes in it is the normal order of doing things — so

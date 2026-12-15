@@ -82,7 +82,7 @@ public class a_projection_factory_for_definitions : a_projection_factory_and_an_
         CreateReadModelDefinition(),
         []);
 
-    static ProjectionDefinition CreateProjectionDefinition(IReadOnlyDictionary<EventType, FromDefinition> from, IReadOnlyDictionary<PropertyPath, ChildrenDefinition> children) => new(
+    protected static ProjectionDefinition CreateProjectionDefinition(IReadOnlyDictionary<EventType, FromDefinition> from, IReadOnlyDictionary<PropertyPath, ChildrenDefinition> children) => new(
         ProjectionOwner.Client,
         EventSequenceId.Log,
         "Core.Slots",
@@ -99,7 +99,7 @@ public class a_projection_factory_for_definitions : a_projection_factory_and_an_
         new Dictionary<EventType, RemovedWithJoinDefinition>(),
         AutoMap: AutoMap.Disabled);
 
-    static ReadModelDefinition CreateReadModelDefinition() =>
+    protected static ReadModelDefinition CreateReadModelDefinition() =>
         new(
             "Core.Slots",
             "slots",

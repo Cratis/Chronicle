@@ -80,6 +80,8 @@ internal sealed partial class TestingServices
                     NullLogger<KernelLargeReadWarnings>.Instance,
                     TimeProvider.System),
                 context.GrainFactory,
+                Microsoft.Extensions.Options.Options.Create(new KernelChronicleOptions()),
+                TimeProvider.System,
                 context.NamespaceCasing,
                 NullLogger<KernelSequencesService>.Instance),
             context.Replies ?? new());

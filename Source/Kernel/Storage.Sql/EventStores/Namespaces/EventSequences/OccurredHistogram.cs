@@ -22,17 +22,18 @@ public static class OccurredHistogram
     /// <param name="context">The event sequence table context.</param>
     /// <param name="events">The events to count.</param>
     /// <param name="resolution">The bucket size.</param>
+    /// <param name="cancellationToken">Cancels the database query.</param>
     /// <returns>The counts ordered by UTC bucket start.</returns>
-    public static async Task<HistogramBucket[]> Count(EventSequenceDbContext context, IQueryable<EventEntry> events, HistogramResolution resolution)
+    public static async Task<HistogramBucket[]> Count(EventSequenceDbContext context, IQueryable<EventEntry> events, HistogramResolution resolution, CancellationToken cancellationToken)
     {
         if (context.Database.IsNpgsql())
         {
-            var starts = await Group(PostgreSqlStarts(events, resolution)).ToListAsync();
+            var starts = await Group(PostgreSqlStarts(events, resolution)).ToListAsync(cancellationToken);
             return [.. starts.Select(bucket => new HistogramBucket(bucket.Key, bucket.Count)).OrderBy(bucket => bucket.Occurred)];
         }
 
         var keys = context.Database.IsSqlite() ? SqliteKeys(events, resolution) : SqlServerKeys(events, resolution);
-        var counts = await Group(keys).ToListAsync();
+        var counts = await Group(keys).ToListAsync(cancellationToken);
 
         return [.. counts.Select(bucket => new HistogramBucket(StartOf(bucket.Key, resolution), bucket.Count)).OrderBy(bucket => bucket.Occurred)];
     }

@@ -28,14 +28,15 @@ namespace Cratis.Chronicle.Patterns;
 /// persistence is deferred: mining marks the scope dirty, and the silo's <see cref="ISiloSupervisor"/> rewrites what the
 /// interval touched on the <see cref="PatternDetection.PersistenceInterval"/> cadence. A failed flush keeps the scopes
 /// dirty and answers nothing but the log - the next pass simply tries again, and rewriting a scope is idempotent.
+/// A dirty scope being evicted under <see cref="PatternDetection.MaximumResidentScopes"/> is saved ahead of that cadence.
 /// The activation is registered with the supervisor only while it has something to persist, so no grain timer runs
 /// per namespace, and a pass that finds nothing mined for a whole interval releases the activation. Everything it
 /// held was persisted, and the next batch restores it.
 /// </para>
 /// <para>
 /// The activation dies with its silo while what survived it is persisted, so a scope acting for the first time in
-/// an activation's life has its established patterns restored into the sketch before anything is mined - a fresh
-/// sketch would hold its first events with full support, and the next flush would rewrite the scope from that,
+/// an activation's life or returning after eviction has its established patterns restored before anything is mined -
+/// a fresh sketch would hold its first events with full support, and the next flush would rewrite the scope from that,
 /// wiping established behavior. A small tail of events can still be re-mined after a crash, because observer
 /// progress is checkpointed in batches; that over-counts by at most the checkpoint window, and occurrences are a
 /// bounded approximation.
@@ -64,7 +65,8 @@ public class PatternMiner(
 {
     readonly Dictionary<PatternGroupingKey, LossyCountingSketch> _sketches = [];
     readonly HashSet<PatternGroupingKey> _touchedScopes = [];
-    readonly HashSet<PatternGroupingKey> _restoredScopes = [];
+    readonly Dictionary<PatternGroupingKey, LinkedListNode<PatternGroupingKey>> _restoredScopes = [];
+    readonly LinkedList<PatternGroupingKey> _scopesByRecency = [];
     readonly PatternDetection _configuration = options.Value.PatternDetection;
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     PatternMinerKey _key = PatternMinerKey.NotSet;
@@ -96,10 +98,11 @@ public class PatternMiner(
     public async Task Mine(IEnumerable<EventFeatures> features)
     {
         var mined = features.Where(feature => feature.GroupingKey.IsSpecified).ToArray();
+        var batchScopes = mined.Select(feature => feature.GroupingKey).ToHashSet();
 
         // Every scope the batch touches is restored before anything is mined, so a restore failure part-way
         // through fails the whole batch with nothing counted - the redelivery counts nothing twice.
-        await RestoreScopesActingForTheFirstTime(mined.Select(feature => feature.GroupingKey));
+        await RestoreScopesActingForTheFirstTime(batchScopes);
 
         foreach (var feature in mined)
         {
@@ -110,14 +113,22 @@ public class PatternMiner(
             }
 
             var itemsets = generator.Generate(facets, _configuration.MaximumCombinationSize);
-            GetSketch(feature.GroupingKey).Observe(itemsets, feature.Occurred);
-            _touchedScopes.Add(feature.GroupingKey);
+            var scope = feature.GroupingKey;
+            _sketches[scope].Observe(itemsets, feature.Occurred);
+            _touchedScopes.Add(scope);
+
+            MarkRecentlyMined(scope);
         }
 
         if (_touchedScopes.Count > 0)
         {
             _lastMined = _clock.GetUtcNow();
             Supervise();
+        }
+
+        if (_sketches.Count > _configuration.MaximumResidentScopes)
+        {
+            await EvictLeastRecentlyMinedScopes(batchScopes);
         }
     }
 
@@ -146,9 +157,7 @@ public class PatternMiner(
 
             foreach (var scope in scopes)
             {
-                var surviving = (await GetSurvivingPatterns(scope)).ToArray();
-                await patterns.Save(surviving);
-                await patterns.RemoveAllExcept(scope, surviving.Select(pattern => pattern.Facets.Key));
+                await PersistScope(patterns, scope);
             }
         }
         catch (Exception ex)
@@ -250,13 +259,79 @@ public class PatternMiner(
         DeactivateOnIdle();
     }
 
+    void MarkRecentlyMined(PatternGroupingKey scope)
+    {
+        var recent = _restoredScopes[scope];
+        _scopesByRecency.Remove(recent);
+        _scopesByRecency.AddLast(recent);
+    }
+
+    async Task EvictLeastRecentlyMinedScopes(HashSet<PatternGroupingKey> batchScopes)
+    {
+        var evicted = 0;
+        var candidate = _scopesByRecency.First;
+        while (_sketches.Count > _configuration.MaximumResidentScopes && candidate is not null)
+        {
+            var scope = candidate.Value;
+            var next = candidate.Next;
+            if (!batchScopes.Contains(scope))
+            {
+                // Storage that fails one scope is likely to fail the next, so the pass stops rather than
+                // issuing a failing write per resident scope; the next batch or flush tries again.
+                if (!await TryPersistBeforeEviction(scope))
+                {
+                    break;
+                }
+
+                _sketches.Remove(scope);
+                _restoredScopes.Remove(scope);
+                _scopesByRecency.Remove(candidate);
+                evicted++;
+            }
+
+            candidate = next;
+        }
+
+        if (evicted > 0)
+        {
+            logger.EvictedScopes(_key.EventStore, _key.Namespace, evicted);
+        }
+    }
+
+    async Task<bool> TryPersistBeforeEviction(PatternGroupingKey scope)
+    {
+        if (!_touchedScopes.Contains(scope))
+        {
+            return true;
+        }
+
+        try
+        {
+            await PersistScope(Patterns, scope);
+            _touchedScopes.Remove(scope);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.FailedPersistingScopeForEviction(_key.EventStore, _key.Namespace, ex);
+            return false;
+        }
+    }
+
+    async Task PersistScope(IBehaviorPatternStorage patterns, PatternGroupingKey scope)
+    {
+        var surviving = (await GetSurvivingPatterns(scope)).ToArray();
+        await patterns.Save(surviving);
+        await patterns.RemoveAllExcept(scope, surviving.Select(pattern => pattern.Facets.Key));
+    }
+
     async Task RestoreScopesActingForTheFirstTime(IEnumerable<PatternGroupingKey> scopes)
     {
-        foreach (var scope in scopes.Distinct().Where(scope => !_restoredScopes.Contains(scope)))
+        foreach (var scope in scopes.Where(scope => !_restoredScopes.ContainsKey(scope)))
         {
             var established = (await Patterns.GetForScope(scope)).ToArray();
             Restore(scope, established);
-            _restoredScopes.Add(scope);
+            _restoredScopes.Add(scope, _scopesByRecency.AddFirst(scope));
         }
     }
 
@@ -299,17 +374,6 @@ public class PatternMiner(
         }
 
         _sketches[groupingKey] = sketch;
-    }
-
-    LossyCountingSketch GetSketch(PatternGroupingKey groupingKey)
-    {
-        if (!_sketches.TryGetValue(groupingKey, out var sketch))
-        {
-            sketch = new LossyCountingSketch(_configuration.Error, _configuration.DecayFactor);
-            _sketches[groupingKey] = sketch;
-        }
-
-        return sketch;
     }
 
     /// <summary>

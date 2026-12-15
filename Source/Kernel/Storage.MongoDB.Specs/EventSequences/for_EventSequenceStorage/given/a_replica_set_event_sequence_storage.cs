@@ -21,6 +21,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.EventSequences.for_EventSequenceStora
 public abstract class a_replica_set_event_sequence_storage(ReplicaSetMongoDBFixture fixture) : Specification
 {
     protected EventSequenceStorage _storage;
+    protected ScheduledAppends.ScheduledAppendsStorage _schedules;
     protected IMongoCollection<Event> _collection;
     protected Json.IExpandoObjectConverter _expandoObjectConverter;
     protected IEventTypesStorage _eventTypesStorage;
@@ -56,6 +57,7 @@ public abstract class a_replica_set_event_sequence_storage(ReplicaSetMongoDBFixt
         _expandoObjectConverter = Substitute.For<Json.IExpandoObjectConverter>();
         _expandoObjectConverter.ToJsonObject(Arg.Any<ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(new JsonObject());
 
+        _schedules = new ScheduledAppends.ScheduledAppendsStorage(database);
         _storage = new EventSequenceStorage(
             "test-store",
             "test-namespace",
@@ -66,7 +68,8 @@ public abstract class a_replica_set_event_sequence_storage(ReplicaSetMongoDBFixt
             identityStorage,
             _expandoObjectConverter,
             new JsonSerializerOptions(),
-            Substitute.For<ILogger<EventSequenceStorage>>());
+            Substitute.For<ILogger<EventSequenceStorage>>(),
+            _schedules);
     }
 
     async Task Destroy()

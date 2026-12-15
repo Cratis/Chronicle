@@ -60,9 +60,11 @@ Weight is separate from these thresholds. When a combination occurs again, its p
 
 Mining updates the sketch as events are observed. Persistence happens later, on the `PersistenceInterval` cadence, and rewrites the surviving patterns for scopes touched during that interval. Allow for observer processing and this persistence delay before expecting a newly appended event to affect a query.
 
-### Across restarts
+When a miner exceeds `MaximumResidentScopes`, it evicts the least recently mined scopes, saving changed scopes before evicting them. It skips scopes in the current batch and keeps scopes it cannot persist, so either can temporarily put the miner over the limit. This limit counts scopes, not entries: each sketch's memory still depends on the diversity of its facet combinations and the length of its event history.
 
-Before mining new events for a scope after a restart, Chronicle restores its persisted patterns into the sketch. This preserves established behavior instead of treating the first few new events as the scope's entire history.
+### After eviction or restart
+
+Before mining new events for an evicted scope or after a restart, Chronicle restores the scope's persisted patterns into the sketch. This preserves established behavior instead of treating the first few new events as the scope's entire history. Combinations that did not survive as patterns are not persisted.
 
 `Occurrences` remains approximate. Lossy Counting can undercount combinations, and events after the observer's last checkpoint can be mined again after a crash. Use the event log when you need an exact tally.
 
@@ -85,6 +87,7 @@ Configure mining under `Cratis:Chronicle:PatternDetection`. Start with the defau
 | `MinimumConfidence` | `0.5` | The smallest confidence a combination must hold to survive |
 | `DecayFactor` | `0.99` | Daily decay factor applied to a combination's weight between observations |
 | `PersistenceInterval` | `5` | Seconds between persisting the scopes mining has touched |
+| `MaximumResidentScopes` | `256` | Number of scopes kept in memory per event store and namespace miner; must be a positive integer |
 
 `Year` and `Month` are available but excluded from `Facets` by default. Including them splits otherwise recurring behavior across separate years or months and increases the number of distinct combinations to track. Add them when that seasonal distinction matters. `FirstSeen` and `LastSeen` retain the pattern's observed time range without adding those dimensions.
 
