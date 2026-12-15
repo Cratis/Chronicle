@@ -31,7 +31,7 @@ internal sealed class PostgreSqlEventCopy
         // A complex or shadow property would be silently skipped or fail here; refuse to build rather than drop a column.
         if (entity.GetComplexProperties().Any() || entity.GetProperties().Any(property => property.IsShadowProperty()))
         {
-            throw new NotSupportedException($"The event entry has complex or shadow properties that the PostgreSQL COPY writer does not map; add support before introducing them.");
+            throw new NotSupportedException("The event entry has complex or shadow properties that the PostgreSQL COPY writer does not map; add support before introducing them.");
         }
 
         // Include every insertable column. Like EF, leave append-ignored history columns to the database.
