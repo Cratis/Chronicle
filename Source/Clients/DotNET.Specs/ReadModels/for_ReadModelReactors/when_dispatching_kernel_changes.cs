@@ -5,12 +5,13 @@ namespace Cratis.Chronicle.ReadModels.for_ReadModelReactors;
 
 public class when_dispatching_kernel_changes : given.watched_reactors
 {
-    void Because()
+    async Task Because()
     {
         Emit(ReadModelChangeType.Added);
         Emit(ReadModelChangeType.Modified);
         Emit(ReadModelChangeType.Removed);
         Emit(ReadModelChangeType.Added);
+        await WaitForInvocations(4);
     }
 
     [Fact] void should_dispatch_each_authoritative_change() => _changes.ShouldEqual([ReadModelChangeType.Added, ReadModelChangeType.Modified, ReadModelChangeType.Removed, ReadModelChangeType.Added]);

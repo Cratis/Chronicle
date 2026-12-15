@@ -13,6 +13,7 @@ public class when_a_subscription_fails_during_start : for_ReadModels.given.reduc
     readonly Subject<ReadModelChangeset<OtherModel>> _healthyFrames = new();
     ReadModelReactors _reactors;
     ServiceProvider _servicesProvider;
+    readonly TaskCompletionSource _invoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     int _invocations;
 
     void Establish()
@@ -38,7 +39,8 @@ public class when_a_subscription_fails_during_start : for_ReadModels.given.reduc
         invoker.Invoke(_eventStore, Arg.Any<object>(), Arg.Any<ReadModelReactorMethod>(), Arg.Any<object>(), Arg.Any<Events.EventContext>(), Arg.Any<IServiceProvider>())
             .Returns(_ =>
             {
-                _invocations++;
+                Interlocked.Increment(ref _invocations);
+                _invoked.TrySetResult();
                 return Task.CompletedTask;
             });
         _servicesProvider = new ServiceCollection().BuildServiceProvider();
@@ -49,6 +51,7 @@ public class when_a_subscription_fails_during_start : for_ReadModels.given.reduc
     {
         await Task.Run(_reactors.Start).WaitAsync(TimeSpan.FromSeconds(10));
         _healthyFrames.OnNext(new("tenant", "other", new OtherModel(), false, ReadModelChangeType.Added, _context));
+        await _invoked.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact] void should_subscribe_later_reactors_despite_the_failed_acknowledgment() => _invocations.ShouldEqual(1);

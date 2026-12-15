@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reactive.Linq;
 using System.Reflection;
 using System.Text.Json;
 using Cratis.Chronicle.Events;
@@ -35,12 +36,18 @@ public class ReadModelReactors(
     int _generation;
     Type[]? _reactorTypes;
 
+    /// <summary>
+    /// Gets the dispatch limits configured for the event store.
+    /// </summary>
+    internal ReadModelReactorOptions Options { get; init; } = new();
+
     /// <inheritdoc/>
     public void Start()
     {
         var reactorTypes = clientArtifactsProvider.ReadModelReactors.ToArray();
         int generation;
         List<IDisposable> previous;
+        ReadModelReactorDispatcher dispatcher;
         lock (_sync)
         {
             if (_released || _reactorTypes?.SequenceEqual(reactorTypes) == true)
@@ -52,6 +59,10 @@ public class ReadModelReactors(
             generation = ++_generation;
             previous = _subscriptions.ToList();
             _subscriptions.Clear();
+            dispatcher = new(Options.MaxConcurrency, Options.MaxPendingInvocations);
+
+            // Stop the dispatcher before disposing subscriptions, including during synchronous subscription setup.
+            _subscriptions.Add(dispatcher);
         }
 
         // Registration can discover a new reactor catalog after reconnecting.
@@ -65,7 +76,7 @@ public class ReadModelReactors(
             {
                 foreach (var readModelType in ReadModelReactorMethods.GetReadModelTypesFor(reactorType))
                 {
-                    SubscribeFor(reactorType, readModelType, started);
+                    SubscribeFor(reactorType, readModelType, started, dispatcher);
                 }
             }
         }
@@ -126,42 +137,46 @@ public class ReadModelReactors(
         DisposeAll(started);
     }
 
-    void SubscribeFor(Type reactorType, Type readModelType, List<IDisposable> subscriptions)
+    void SubscribeFor(Type reactorType, Type readModelType, List<IDisposable> subscriptions, ReadModelReactorDispatcher dispatcher)
     {
         var subscribe = typeof(ReadModelReactors)
             .GetMethod(nameof(Subscribe), BindingFlags.Instance | BindingFlags.NonPublic)!
             .MakeGenericMethod(readModelType);
-        subscribe.Invoke(this, [reactorType, subscriptions]);
+        subscribe.Invoke(this, [reactorType, subscriptions, dispatcher]);
     }
 
-    void Subscribe<TReadModel>(Type reactorType, List<IDisposable> subscriptions)
+    void Subscribe<TReadModel>(Type reactorType, List<IDisposable> subscriptions, ReadModelReactorDispatcher dispatcher)
     {
         if (Attribute.IsDefined(reactorType, typeof(MaterializedAttribute)))
         {
-            subscriptions.Add(SubscribeMaterialized<TReadModel>(reactorType));
+            subscriptions.Add(SubscribeMaterialized<TReadModel>(reactorType, dispatcher));
             return;
         }
 
-        var subscription = eventStore.ReadModels.Watch<TReadModel>().Subscribe(
+        // Admit all methods of one change in order, even if queue pressure pauses this notification.
+        var subscription = eventStore.ReadModels.Watch<TReadModel>().Synchronize().Subscribe(
             changeset => DispatchAll(
-                reactorType,
-                typeof(TReadModel),
+                dispatcher,
+                new(reactorType, typeof(TReadModel), changeset.ModelKey),
                 changeset.ReadModel,
-                changeset.ChangeType,
-                changeset.ChangeContext ?? EventContext.EmptyWithEventSourceId(changeset.ModelKey)),
+                (changeset.ChangeType, changeset.ChangeContext ?? EventContext.EmptyWithEventSourceId(changeset.ModelKey))),
             error => logger.FailedDispatchingReadModelChange(reactorType.Name, error));
         subscriptions.Add(subscription);
     }
 
-    IDisposable SubscribeMaterialized<TReadModel>(Type reactorType)
+    IDisposable SubscribeMaterialized<TReadModel>(Type reactorType, ReadModelReactorDispatcher dispatcher)
     {
         var differ = new MaterializedReadModelDiffer(jsonSerializerOptions);
-        return eventStore.ReadModels.Materialized.ObserveInstances<TReadModel>(take: InstanceCount.Unlimited).Subscribe(
+        return eventStore.ReadModels.Materialized.ObserveInstances<TReadModel>(take: InstanceCount.Unlimited).Synchronize().Subscribe(
             window =>
             {
                 foreach (var change in differ.Diff(window.Cast<object>()))
                 {
-                    DispatchMaterialized(reactorType, typeof(TReadModel), change.Instance, change.ChangeType, change.ModelKey);
+                    DispatchAll(
+                        dispatcher,
+                        new(reactorType, typeof(TReadModel), change.ModelKey),
+                        change.Instance,
+                        (change.ChangeType, EventContext.EmptyWithEventSourceId(change.ModelKey)));
                 }
             },
 
@@ -169,16 +184,17 @@ public class ReadModelReactors(
             error => logger.FailedObservingMaterializedReadModel(typeof(TReadModel).Name, reactorType.Name, error));
     }
 
-    void DispatchMaterialized(Type reactorType, Type readModelType, object? readModel, ReadModelChangeType changeType, string modelKey) =>
-        DispatchAll(reactorType, readModelType, readModel, changeType, EventContext.EmptyWithEventSourceId(modelKey));
-
-    void DispatchAll(Type reactorType, Type readModelType, object? readModel, ReadModelChangeType changeType, EventContext changeContext)
+    void DispatchAll(
+        ReadModelReactorDispatcher dispatcher,
+        ReadModelReactorDispatcher.Key key,
+        object? readModel,
+        (ReadModelChangeType Type, EventContext Context) change)
     {
-        var methods = ReadModelReactorMethods.GetFor(reactorType)
-            .Where(_ => _.ReadModelType == readModelType && _.ChangeType == changeType);
+        var methods = ReadModelReactorMethods.GetFor(key.ReactorType)
+            .Where(_ => _.ReadModelType == key.ReadModelType && _.ChangeType == change.Type);
         foreach (var method in methods)
         {
-            _ = Dispatch(reactorType, method, readModel, changeContext);
+            dispatcher.Enqueue(key, () => Dispatch(key.ReactorType, method, readModel, change.Context));
         }
     }
 

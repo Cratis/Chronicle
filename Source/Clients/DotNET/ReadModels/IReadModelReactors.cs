@@ -12,10 +12,14 @@ public interface IReadModelReactors : IDisposable
     /// <summary>
     /// Discover all read model reactors and start watching the read models they react to.
     /// </summary>
+    /// <remarks>
+    /// When the pending invocation queue is full, the watch or materialized observation's OnNext call blocks until
+    /// there is room. No invocations are dropped while the reactors are running.
+    /// </remarks>
     void Start();
 
     /// <summary>
-    /// Stop watching and dispose of all subscriptions.
+    /// Stop watching, discard queued invocations and release blocked producers without waiting for running handlers.
     /// </summary>
     void Stop();
 }

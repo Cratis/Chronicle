@@ -10,6 +10,7 @@ using Cratis.Chronicle.Discovery;
 using Cratis.Chronicle.EventSequences.Concurrency;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Reactors;
+using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Reducers;
 using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Serverless;
@@ -44,6 +45,7 @@ public class ChronicleOptions(
     internal const string DefaultProgramIdentifier = "[N/A]";
 
     ReactorOptions _reactors = new();
+    ReadModelReactorOptions _readModelReactors = new();
     ReducerOptions _reducers = new();
 
     /// <summary>
@@ -337,6 +339,22 @@ public class ChronicleOptions(
         {
             ArgumentNullException.ThrowIfNull(value);
             _reactors = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the concurrency and pending invocation limits for read model reactors.
+    /// </summary>
+    public ReadModelReactorOptions ReadModelReactors
+    {
+        get
+        {
+            return _readModelReactors;
+        }
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _readModelReactors = value;
         }
     }
 
