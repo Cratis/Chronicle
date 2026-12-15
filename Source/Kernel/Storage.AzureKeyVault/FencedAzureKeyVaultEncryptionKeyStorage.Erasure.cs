@@ -182,6 +182,9 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage
     static bool IsAuthorizationRetry(EncryptionKeyErasure fence, ulong version, uint lifecycle) =>
         fence.NewKeyAllowed && fence.Version > version && fence.Version - version == 1 && fence.Lifecycle > lifecycle && fence.Lifecycle - lifecycle == 1;
 
+    static bool IsIdentifiedLegacyVersion(string name, Azure.Security.KeyVault.Secrets.SecretProperties version) =>
+        IsLegacyVersion(version) && !string.IsNullOrWhiteSpace(version.Version) && name.Equals(version.Name, StringComparison.OrdinalIgnoreCase);
+
     void EnsureDurable(EncryptionKeyIdentifier identifier)
     {
         if (!authority.IsDurable) throw new EncryptionKeyFenceUnavailable(identifier);
@@ -245,9 +248,11 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage
             return value is null ? null : LegacyAzureKeyVaultEncryptionKeyStorage.Deserialize(value.Value);
         }
 
-        // New staged versions retain their fingerprint even when disabled. Unknown disabled legacy
-        // material cannot be declared erased: silently losing its fingerprint would permit resurrection.
         if (version.Tags.ContainsKey(FingerprintTag) || secret.Revision.Value <= state.Erasure.ErasedThrough.Value) return null;
+
+        // Without a fingerprint, only a disabled legacy version identified by the listing can be
+        // covered by revision alone. Confirmation still requires the whole name to be purged.
+        if (IsIdentifiedLegacyVersion(secret.Name, version)) return null;
         throw new EncryptionKeyFenceUnavailable(address.Identifier);
     }
 
