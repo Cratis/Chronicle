@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Imports;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 using Orleans.Storage;
 
@@ -17,7 +18,7 @@ public class ImportGrainStorageProvider(IStorage storage) : IGrainStorage
     public async Task ClearStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState)
     {
         var key = ImportKey.Parse(grainId.Key.ToString());
-        await storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).Imports.Remove(key.ImportId);
+        await (await Resolve(key)).Imports.Remove(key.ImportId);
     }
 
     /// <inheritdoc/>
@@ -25,7 +26,7 @@ public class ImportGrainStorageProvider(IStorage storage) : IGrainStorage
     {
         var key = ImportKey.Parse(grainId.Key.ToString()!);
         var actual = (grainState as IGrainState<ImportGrainState>)!;
-        var record = await storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).Imports.Get(key.ImportId);
+        var record = await (await Resolve(key)).Imports.Get(key.ImportId);
         actual.State = new() { Record = record };
         actual.RecordExists = record is not null;
     }
@@ -36,7 +37,14 @@ public class ImportGrainStorageProvider(IStorage storage) : IGrainStorage
         var key = ImportKey.Parse(grainId.Key.ToString()!);
         var actual = (grainState as IGrainState<ImportGrainState>)!;
         if (actual.State?.Record is not { } record) return;
-        await storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).Imports.Save(record);
+        await (await Resolve(key)).Imports.Save(record);
         actual.RecordExists = true;
+    }
+
+    async Task<IEventStoreNamespaceStorage> Resolve(ImportKey key)
+    {
+        var store = storage.GetEventStore(key.EventStore);
+        await NamespaceNameRules.RequireImplicitName(key.Namespace, store);
+        return store.GetNamespace(key.Namespace);
     }
 }

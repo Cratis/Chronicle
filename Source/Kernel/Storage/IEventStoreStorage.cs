@@ -261,4 +261,9 @@ public interface IEventStoreStorage
     /// this read to verify an outstanding drop without reissuing it.
     /// </remarks>
     Task<bool> NamespaceDataRemains(EventStoreNamespaceName @namespace) => Task.FromResult(false);
+
+    /// <summary>Checks whether data belonging to the given removal checkpoint still exists.</summary>
+    /// <param name="removal">The removal checkpoint identifying the data location being dropped.</param>
+    /// <returns>True when the data from that lifetime exists.</returns>
+    Task<bool> NamespaceDataRemains(NamespaceLifecycle removal) => NamespaceDataRemains(removal.Namespace);
 }

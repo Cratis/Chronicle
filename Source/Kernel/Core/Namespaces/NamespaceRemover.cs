@@ -119,7 +119,7 @@ public class NamespaceRemover(
         return state.Stage switch
         {
             NamespaceRemovalStage.Cleanup => !await ObserversRemain(eventStore, state.Namespace),
-            NamespaceRemovalStage.Drop => !await storage.GetEventStore(eventStore).NamespaceDataRemains(state.Namespace),
+            NamespaceRemovalStage.Drop => !await storage.GetEventStore(eventStore).NamespaceDataRemains(state),
             NamespaceRemovalStage.DeleteListing => !await storage.GetEventStore(eventStore).Namespaces.IsListed(state.Namespace),
             _ => false
         };

@@ -5,10 +5,12 @@ using System.Globalization;
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Orleans.BroadcastChannel;
 
 namespace Cratis.Chronicle.Namespaces;
@@ -21,6 +23,7 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="logger">The recovery diagnostic logger.</param>
 /// <param name="abandonedEffects">The silo's tracker for unfinished non-reissuable effects.</param>
 /// <param name="clock">The optional kernel clock.</param>
+/// <param name="options">The deployment configuration.</param>
 [GrainType(GrainTypeName)]
 public sealed class NamespaceIncarnation(
     IStorage storage,
@@ -29,7 +32,8 @@ public sealed class NamespaceIncarnation(
     IClusterClient client,
     ILogger<NamespaceIncarnation> logger,
     NamespaceRemovalAbandonedEffects abandonedEffects,
-    TimeProvider? clock = null) : Grain, INamespaceIncarnation, IRemindable, INamespaceIncarnationEffects
+    TimeProvider? clock = null,
+    IOptions<ChronicleOptions>? options = null) : Grain, INamespaceIncarnation, IRemindable, INamespaceIncarnationEffects
 {
     /// <summary>
     /// The grain type of the namespace lifecycle owner.
@@ -70,7 +74,7 @@ public sealed class NamespaceIncarnation(
 
     /// <inheritdoc/>
     /// <exception cref="NamespaceLifecycleChanged">The requested namespace does not belong to this owner.</exception>
-    /// <exception cref="InvalidNamespaceName">An unlisted name contains a comma.</exception>
+    /// <exception cref="InvalidNamespaceName">The name would create an unlisted namespace with a reserved separator.</exception>
     public async Task<EventStoreNamespaceName> Ensure(EventStoreNamespaceName @namespace)
     {
         if (!_name.Value.Equals(@namespace.Value, StringComparison.OrdinalIgnoreCase)) throw new NamespaceLifecycleChanged(@namespace);
@@ -79,6 +83,10 @@ public sealed class NamespaceIncarnation(
         var canonical = current?.Namespace ?? listed?.Name ?? @namespace;
         if (canonical.Value.Equals(EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase)) canonical = EventStoreNamespaceName.Default;
         if (listed is null && NamespaceNameRules.ContainsComma(canonical.Value)) throw new InvalidNamespaceName(_eventStore, canonical);
+        if (listed is null && (current is null || current.Status == NamespaceLifecycleStatus.Removed))
+        {
+            await NamespaceNameRules.RequireImplicitName(canonical, _store);
+        }
         var opened = await Coordinator(canonical).Ensure(listed is not null);
         await ClearTerminalWake(opened);
         return opened.Namespace;
@@ -224,7 +232,17 @@ public sealed class NamespaceIncarnation(
             : null;
 
     NamespaceIncarnationCoordinator Coordinator(EventStoreNamespaceName name) => new(
-        name, _capability.NamespaceLifecycles, _capability.GetNamespaceMarker(name), this, _clock, _inFlight, _eventStore, abandonedEffects, logger);
+        name,
+        _capability.NamespaceLifecycles,
+        _capability.GetNamespaceMarker(name),
+        this,
+        _clock,
+        _inFlight,
+        _eventStore,
+        abandonedEffects,
+        logger,
+        _store,
+        options?.Value?.Features.SeparateRecreatedNamespaceData == true);
 
     void GuardDefaultNamespace()
     {

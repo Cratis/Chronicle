@@ -71,6 +71,8 @@ public sealed partial class NamespaceIncarnationCoordinator
         {
             Revision = current.Revision + 1,
             PreviousIncarnation = current.Incarnation,
+            DataGeneration = current.DataGeneration,
+            StorageName = current.StorageName,
             OperationId = current.OperationId,
             TotalAttempts = current.TotalAttempts,
             BudgetStartAttempts = current.TotalAttempts,

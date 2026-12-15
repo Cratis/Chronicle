@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging;
 
@@ -17,6 +18,8 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="eventStore">The event store owning the namespace.</param>
 /// <param name="abandonedEffects">The silo's tracker for unfinished non-reissuable effects.</param>
 /// <param name="logger">The logger for the failure behind a failed removal checkpoint.</param>
+/// <param name="store">The event store storage used to check proposed physical locations.</param>
+/// <param name="separateRecreatedNamespaceData">Whether to reserve new data locations on recreation.</param>
 /// <remarks>
 /// The owning grain must serialize Ensure, Remove, and recovery calls and refuse default-namespace removal before calling
 /// this coordinator. Creation effects must not call back into an INamespaces grain awaiting Ensure. A lost effect reply
@@ -31,7 +34,9 @@ public sealed partial class NamespaceIncarnationCoordinator(
     NamespaceRemovalInFlight? inFlight = null,
     EventStoreName? eventStore = null,
     NamespaceRemovalAbandonedEffects? abandonedEffects = null,
-    ILogger? logger = null)
+    ILogger? logger = null,
+    IEventStoreStorage? store = null,
+    bool separateRecreatedNamespaceData = false)
 {
     readonly NamespaceRemovalRecovery _recovery = new(
         lifecycle,
@@ -138,15 +143,42 @@ public sealed partial class NamespaceIncarnationCoordinator(
 
     async Task<NamespaceLifecycle> Reserve(NamespaceLifecycle? previous, bool listed)
     {
+        var dataGeneration = previous?.DataGeneration ?? 0;
+        string? storageName = null;
+        if (previous?.Status == NamespaceLifecycleStatus.Removed && separateRecreatedNamespaceData && lifecycle.SeparatesRecreatedData && store is not null)
+        {
+            (dataGeneration, storageName) = await ReserveDataLocation(store, previous);
+        }
+
         var prepared = new NamespaceLifecycle(previous?.Namespace ?? name, NamespaceIncarnationId.New(), clock.GetUtcNow())
         {
             Revision = (previous?.Revision ?? 0) + 1,
+            DataGeneration = dataGeneration,
+            StorageName = storageName,
             PreviousIncarnation = previous?.Incarnation,
             NotifyOnOpen = previous is not null || !listed
         };
         await effects.EnsureWake(prepared.Revision);
         if (!await lifecycle.TryWrite(name, previous?.Revision, prepared)) throw new NamespaceLifecycleChanged(name);
         return prepared;
+    }
+
+    async Task<(long Generation, string Name)> ReserveDataLocation(IEventStoreStorage store, NamespaceLifecycle previous)
+    {
+        var listed = (await store.Namespaces.GetAll()).Select(entry => entry.Name.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var generation = previous.DataGeneration;
+        while (true)
+        {
+            generation = checked(generation + 1);
+            var candidate = NamespaceDataLocation.Candidate(previous.Namespace, generation);
+            if (!listed.Contains(candidate.Value) &&
+                await lifecycle.Get(candidate) is null &&
+                !await store.Namespaces.IsListed(candidate) &&
+                !await store.NamespaceDataRemains(candidate))
+            {
+                return (generation, candidate.Value);
+            }
+        }
     }
 
     async Task<NamespaceLifecycle> VerifyOpen(NamespaceLifecycle current)
