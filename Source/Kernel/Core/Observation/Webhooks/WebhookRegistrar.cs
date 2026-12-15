@@ -393,7 +393,7 @@ public sealed class WebhookRegistrar(
             basic => Append(eventSequence, webhookId, new BasicAuthorizationSetForWebhook(basic.Username, basic.Password)),
             bearer => Append(eventSequence, webhookId, new BearerTokenAuthorizationSetForWebhook(bearer.Token)),
             oauth => AppendOAuth(eventSequence, webhookId, oauth),
-            none => Task.CompletedTask,
+            none => Append(eventSequence, webhookId, new AuthorizationClearedForWebhook()),
             managedIdentity => Append(eventSequence, webhookId, new ManagedIdentityAuthorizationSetForWebhook(managedIdentity.ClientId, managedIdentity.Scope)));
     }
 

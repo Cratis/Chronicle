@@ -24,6 +24,9 @@ internal static partial class WebhookReactorLogging
     [LoggerMessage(LogLevel.Debug, "Setting OAuth authorization for webhook {WebhookId}")]
     internal static partial void SettingOAuthAuthorizationForWebhook(this ILogger<WebhookReactor> logger, WebhookId webhookId);
 
+    [LoggerMessage(LogLevel.Debug, "Clearing authorization for webhook {WebhookId}")]
+    internal static partial void ClearingAuthorizationForWebhook(this ILogger<WebhookReactor> logger, WebhookId webhookId);
+
     [LoggerMessage(LogLevel.Debug, "Setting event types for webhook {WebhookId}")]
     internal static partial void SettingEventTypesForWebhook(this ILogger<WebhookReactor> logger, WebhookId webhookId);
 
