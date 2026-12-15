@@ -153,7 +153,8 @@ public static class MongoDBChronicleBuilderExtensions
                 // A rehearsal keeps its jobs in its own database; a branch in suffixed collections of its origin's database.
                 var nativeClient = sp.GetRequiredService<IMongoDBClientManager>().GetClientFor(settings);
                 var jobsClient = new BranchJobsMongoClient(nativeClient);
-                var database = sp.GetRequiredService<IDatabase>();
+                // Resolve the database only when separation is on, so the default path creates no extra client.
+                var database = new Lazy<IDatabase>(sp.GetRequiredService<IDatabase>);
                 var separated = sp.GetRequiredService<IOptions<ChronicleOptions>>().Value.Features.SeparateRecreatedNamespaceData;
                 var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<MongoDBJobsStorage>();
                 return new MongoDBJobsStorage(
@@ -164,7 +165,7 @@ public static class MongoDBChronicleBuilderExtensions
                     {
                         DatabaseNameResolver = (scope, @namespace) =>
                         {
-                            var physical = separated ? database.GetEventStoreDatabase(scope).ResolveStorageName(@namespace) : null;
+                            var physical = separated ? database.Value.GetEventStoreDatabase(scope).ResolveStorageName(@namespace) : null;
                             var derived = Storage.MongoDB.DatabaseNames.ForPhysicalEventStoreNamespace(
                                 scope,
                                 Storage.MongoDB.DatabaseNames.PhysicalEventStoreNamespace(@namespace, physical),
