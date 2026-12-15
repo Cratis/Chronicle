@@ -281,6 +281,7 @@ public static class SurfaceInventory
         ["Arc:Alerts.AlertIncidentPage.GetOpenIncidents"] = new(StoreRead),
         ["Arc:Alerts.AlertIncidentSummary.GetOpenIncidentCounts"] = new(StoreRead),
         ["Arc:Observation.ObserverLag.GetObserverLag"] = new(StoreRead),
+        ["Arc:Observation.UnresolvedFailedPartitionCount.CountUnresolvedFailedPartitions"] = new(StoreRead),
         ["Arc:Branches.BranchHistoryEntry.GetBranchHistory"] = new(StoreRead),
         ["Arc:Branches.BranchInformation.AllBranches"] = new(StoreRead),
         ["Arc:Branches.BranchInformation.GetBranch"] = new(StoreRead),
