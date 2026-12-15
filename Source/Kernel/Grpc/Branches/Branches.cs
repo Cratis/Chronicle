@@ -26,6 +26,13 @@ internal sealed class Branches(
             new global::Cratis.Chronicle.Branches.DiscardBranch((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.Branches.BranchName)request.Name, (global::Cratis.Chronicle.Concepts.Branches.BranchId)request.Id));
 
     /// <inheritdoc/>
+    public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult<global::Cratis.Chronicle.Contracts.Branches.DiscardRehearsalResponse>> DiscardRehearsal(global::Cratis.Chronicle.Contracts.Branches.DiscardRehearsalRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
+        CommandExecutor.Execute<global::Cratis.Chronicle.Branches.RehearsalDiscardTargets, global::Cratis.Chronicle.Contracts.Branches.DiscardRehearsalResponse>(
+            commandPipeline,
+            new global::Cratis.Chronicle.Branches.DiscardRehearsal((global::Cratis.Chronicle.Concepts.EventStoreName)request.EventStore, (global::Cratis.Chronicle.Concepts.EventStoreNamespaceName)request.Namespace, (global::Cratis.Chronicle.Concepts.Branches.RehearsalName)request.Rehearsal, request.DryRun),
+            response => ToDiscardRehearsalResponse(response));
+
+    /// <inheritdoc/>
     public Task<global::Cratis.Chronicle.Contracts.Commands.CommandResult> MergeBranch(global::Cratis.Chronicle.Contracts.Branches.MergeBranchRequest request, global::ProtoBuf.Grpc.CallContext callContext = default) =>
         CommandExecutor.Execute(
             commandPipeline,
@@ -118,6 +125,14 @@ internal sealed class Branches(
                 return result.Select(ToBranchInformationResponse).ToList();
             },
             exception => logger.QueryFailed(exception, "Branches", "GetOpenBranches"));
+
+    static global::Cratis.Chronicle.Contracts.Branches.DiscardRehearsalResponse ToDiscardRehearsalResponse(global::Cratis.Chronicle.Branches.RehearsalDiscardTargets source) =>
+        new()
+        {
+            ScopedNamespace = source.ScopedNamespace,
+            EventStoreDatabase = source.EventStoreDatabase,
+            ReadModelContainers = source.ReadModelContainers
+        };
 
     static global::Cratis.Chronicle.Contracts.Branches.BranchHistoryEntryResponse ToBranchHistoryEntryResponse(global::Cratis.Chronicle.Branches.BranchHistoryEntry source) =>
         new()

@@ -48,16 +48,19 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
 
     static readonly TimeSpan _sweepPeriod = TimeSpan.FromMinutes(1);
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    readonly Dictionary<Guid, string> _rehearsalObserverStarts = [];
     BranchCatalogKey _key = default!;
-    IBranchCatalogStorage _catalog = default!;
+    IBranchCatalogStorage? _catalogStorage;
     Dictionary<(BranchName Name, BranchId Id), BranchDescriptor>? _open;
     int _mergedEvents;
+    RehearsalName? _discardingRehearsal;
+
+    IBranchCatalogStorage Catalog => _catalogStorage ??= storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Branches;
 
     /// <inheritdoc/>
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
         _key = BranchCatalogKey.Parse(this.GetPrimaryKeyString());
-        _catalog = storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Branches;
         return Task.CompletedTask;
     }
 
@@ -65,6 +68,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     public async Task<BranchDescriptor> RegisterRehearsal(RehearsalName rehearsal, bool allowMerge)
     {
         RehearsalName.EnsureValid(rehearsal);
+        EnsureNotDiscarding();
         var id = BranchId.ForRehearsal(rehearsal);
         var existing = await FindRehearsal(rehearsal);
         if (existing is not null && existing.AllowMerge == allowMerge)
@@ -87,18 +91,91 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     }
 
     /// <inheritdoc/>
+    public async Task<BranchDescriptor[]> PrepareDiscardRehearsal(RehearsalName rehearsal, bool dryRun)
+    {
+        RehearsalDiscardScope.RequireDryRun(dryRun);
+        EnsureNotDiscarding();
+        var scope = BranchScope.ForRehearsal(_key.Namespace, rehearsal);
+        var catalog = storage.GetEventStoreWithoutProvisioning(_key.EventStore).GetNamespace(_key.Namespace).Branches;
+        var entries = (await catalog.GetAllWithoutProvisioning()).ToArray();
+        var entry = entries.FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
+        var others = entries.Where(other => !other.IsRehearsal || other.Id != entry.Id).ToArray();
+        if (!dryRun && _rehearsalObserverStarts.ContainsValue(rehearsal.Physical))
+        {
+            throw new RehearsalInUse(rehearsal, "an observer is starting");
+        }
+
+        if (others.Any(other => !other.IsRehearsal && other.Status.IsOpen() && other.Origin.Rehearsal?.Physical == rehearsal.Physical))
+        {
+            throw new RehearsalInUse(rehearsal, "a branch is still open on it");
+        }
+
+        if (!dryRun)
+        {
+            _discardingRehearsal = rehearsal;
+        }
+
+        return others;
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> TryAdmitRehearsalObserver(RehearsalName rehearsal, Guid admission)
+    {
+        if (_discardingRehearsal?.Physical == rehearsal.Physical || await FindRehearsal(rehearsal) is null)
+        {
+            return false;
+        }
+
+        _rehearsalObserverStarts.Add(admission, rehearsal.Physical);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public Task ReleaseRehearsalObserver(Guid admission)
+    {
+        _rehearsalObserverStarts.Remove(admission);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public async Task DiscardRehearsal(RehearsalName rehearsal, bool storageRemoved)
+    {
+        RehearsalDiscardScope.RequireDryRun(dryRun: false);
+        if (_discardingRehearsal?.Physical != rehearsal.Physical)
+        {
+            throw new InvalidOperationException("The rehearsal is not reserved for discard.");
+        }
+
+        try
+        {
+            if (storageRemoved)
+            {
+                var entry = await FindRehearsal(rehearsal) ?? throw new BranchNotFoundForScope(BranchScope.ForRehearsal(_key.Namespace, rehearsal));
+                await Append(entry.Name, entry.Id, new RehearsalDiscarded(rehearsal));
+                await Catalog.Delete(entry.Name, entry.Id);
+                _open?.Remove((entry.Name, entry.Id));
+            }
+        }
+        finally
+        {
+            _discardingRehearsal = null;
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task<BranchDescriptor> Start(BranchName name, BranchId id, BranchOrigin origin, IEnumerable<string> tags, BranchLease lease)
     {
+        EnsureNotDiscarding();
         BranchName.EnsureValid(name);
         BranchId.EnsureValid(id);
-        if (await _catalog.Get(name, id) is not null)
+        if (await Catalog.Get(name, id) is not null)
         {
             throw new BranchAlreadyExists(name, id);
         }
 
         if (!origin.IsMain)
         {
-            BranchRules.EnsureCanStartFrom(origin, await _catalog.GetOpen(origin.Value));
+            BranchRules.EnsureCanStartFrom(origin, await Catalog.GetOpen(origin.Value));
         }
 
         var forkPoint = await ForkPointOf(origin);
@@ -124,7 +201,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     /// <inheritdoc/>
     public async Task<BranchDescriptor?> Get(BranchName name, BranchId id)
     {
-        var branch = await _catalog.Get(name, id);
+        var branch = await Catalog.Get(name, id);
         return branch is null ? null : await Record(BranchLifecycle.Advance(branch, _clock.GetUtcNow()));
     }
 
@@ -133,7 +210,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     {
         var now = _clock.GetUtcNow();
         var open = new List<BranchDescriptor>();
-        foreach (var branch in await _catalog.GetOpen(name))
+        foreach (var branch in await Catalog.GetOpen(name))
         {
             var current = await Record(BranchLifecycle.Advance(branch, now));
             if (current.Status.IsOpen())
@@ -150,31 +227,43 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     {
         if (scope.IsRehearsal)
         {
+            EnsureNotDiscarding(scope.Rehearsal);
+
             return await FindRehearsal(scope.Rehearsal!) ?? await RegisterRehearsal(scope.Rehearsal!, allowMerge: false);
         }
 
-        var branch = (await _catalog.GetOpen()).FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
+        var branch = (await Catalog.GetOpen()).FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
         return await Record(BranchLifecycle.RenewOnActivity(branch, _clock.GetUtcNow()));
     }
 
     /// <inheritdoc/>
     public async Task<BranchDescriptor?> Find(BranchScope scope)
     {
-        var branch = (await _catalog.GetOpen()).FirstOrDefault(scope.Describes);
+        if (scope.Rehearsal is { } rehearsal)
+        {
+            EnsureNotDiscarding(rehearsal);
+        }
+
+        var branch = (await Catalog.GetOpen()).FirstOrDefault(scope.Describes);
         return branch is null ? null : await Record(BranchLifecycle.Advance(branch, _clock.GetUtcNow()));
     }
 
     /// <inheritdoc/>
     public async Task<IEnumerable<BranchForkPoint>> GetForkPoints(BranchOrigin origin)
     {
-        _open ??= (await _catalog.GetOpen()).ToDictionary(branch => (branch.Name, branch.Id));
+        _open ??= (await Catalog.GetOpen()).ToDictionary(branch => (branch.Name, branch.Id));
         return BranchForkPoint.For(_key.Namespace, _open.Values, origin).All;
     }
 
     /// <inheritdoc/>
     public async Task<BranchDescriptor> RecordMerge(BranchScope scope, int mergedEvents)
     {
-        var branch = (await _catalog.GetOpen()).FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
+        if (scope.Rehearsal is { } rehearsal)
+        {
+            EnsureNotDiscarding(rehearsal);
+        }
+
+        var branch = (await Catalog.GetOpen()).FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
         var transition = BranchLifecycle.Merge(branch, _clock.GetUtcNow());
         _mergedEvents = mergedEvents;
         var merged = await Record(transition);
@@ -205,7 +294,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     {
         var now = _clock.GetUtcNow();
         var leased = 0;
-        foreach (var branch in await _catalog.GetOpen())
+        foreach (var branch in await Catalog.GetOpen())
         {
             if (branch.IsRehearsal)
             {
@@ -250,7 +339,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     /// <exception cref="BranchNotFound">There is no branch with the name and identifier.</exception>
     async Task<BranchDescriptor> Current(BranchName name, BranchId id)
     {
-        var branch = await _catalog.Get(name, id) ?? throw new BranchNotFound(name, id);
+        var branch = await Catalog.Get(name, id) ?? throw new BranchNotFound(name, id);
         return await Record(BranchLifecycle.Advance(branch, _clock.GetUtcNow()));
     }
 
@@ -281,7 +370,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
 
     async Task Save(BranchDescriptor branch)
     {
-        await _catalog.Save(branch);
+        await Catalog.Save(branch);
         if (_open is null)
         {
             return;
@@ -316,10 +405,18 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             .GetEventSequence(EventSequenceId.Log)
             .GetTailSequenceNumber();
 
+    void EnsureNotDiscarding(RehearsalName? target = null)
+    {
+        if (_discardingRehearsal is { } rehearsal && (target is null || rehearsal.Physical == target.Physical))
+        {
+            throw new RehearsalInUse(rehearsal, "discard is already in progress");
+        }
+    }
+
     async Task<BranchDescriptor?> FindRehearsal(RehearsalName rehearsal)
     {
         var suffix = BranchSuffix.For(rehearsal);
-        return (await _catalog.GetOpen()).FirstOrDefault(entry => entry.IsRehearsal && entry.Suffix == suffix);
+        return (await Catalog.GetOpen()).FirstOrDefault(entry => entry.IsRehearsal && entry.Suffix == suffix);
     }
 
     async Task EnsureSweeping()

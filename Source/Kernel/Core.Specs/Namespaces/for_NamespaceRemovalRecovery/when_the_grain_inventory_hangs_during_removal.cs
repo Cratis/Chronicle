@@ -32,6 +32,10 @@ public class when_the_grain_inventory_hangs_during_removal : given.a_removal
             .Returns(call => _eventStoreStorage.DropNamespace(call.Arg<NamespaceLifecycle>().Namespace));
         storage.GetEventStore(_eventStore).Returns(_eventStoreStorage);
 
+        // Every silo has forgotten the namespace, so Deactivate goes on to take the inventory.
+        var cacheRelease = Substitute.For<INamespaceCacheRelease>();
+        cacheRelease.TryForgetEverywhere(_eventStore, _name, Arg.Any<TimeSpan>()).Returns(true);
+
         var deactivation = new NamespaceGrainDeactivation(grainFactory, NullLogger<NamespaceGrainDeactivation>.Instance, _clock);
         var remover = new NamespaceRemover(
             grainFactory,
@@ -40,7 +44,7 @@ public class when_the_grain_inventory_hangs_during_removal : given.a_removal
             NullLogger<NamespaceRemover>.Instance,
             NamespaceCasingContext.Create(),
             deactivation,
-            Substitute.For<INamespaceCacheRelease>(),
+            cacheRelease,
             clock: _clock);
 
         _execute = state => state.Stage is NamespaceRemovalStage.Deactivate or NamespaceRemovalStage.Drop or NamespaceRemovalStage.VerifyDropped or NamespaceRemovalStage.DeleteListing

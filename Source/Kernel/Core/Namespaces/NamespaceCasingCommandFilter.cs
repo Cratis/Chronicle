@@ -5,8 +5,10 @@ using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
 using Cratis.Arc.Commands;
+using Cratis.Chronicle.Branches;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Security;
+using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.Chronicle.Namespaces;
@@ -42,8 +44,10 @@ public class NamespaceCasingCommandFilter(IServiceProvider services) : ICommandF
         var property = properties.FirstOrDefault();
         if (property is null) return null!;
 
-        var casing = (context.ServiceProvider ?? services).GetRequiredService<INamespaceCasing>();
-        var canonical = await casing.Canonicalize(eventStore, @namespace);
+        var provider = context.ServiceProvider ?? services;
+        var canonical = context.Command is DiscardRehearsal discard
+            ? await ResolveDiscardNamespace(provider, discard)
+            : await provider.GetRequiredService<INamespaceCasing>().Canonicalize(eventStore, @namespace);
         if (!string.Equals(canonical.Value, @namespace, StringComparison.Ordinal))
         {
             var setter = _setters.GetOrAdd(
@@ -60,5 +64,23 @@ public class NamespaceCasingCommandFilter(IServiceProvider services) : ICommandF
             setter(context.Command, canonical);
         }
         return null!;
+    }
+
+    static async Task<EventStoreNamespaceName> ResolveDiscardNamespace(IServiceProvider provider, DiscardRehearsal discard)
+    {
+        if (!discard.DryRun)
+        {
+            return discard.Namespace;
+        }
+
+        if (string.Equals(discard.Namespace.Value, EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            return EventStoreNamespaceName.Default;
+        }
+
+        var storage = provider.GetRequiredService<IStorage>().GetEventStoreWithoutProvisioning(discard.EventStore);
+        var namespaces = await storage.Namespaces.GetAllWithoutProvisioning();
+        return namespaces.Select(item => item.Name).SingleOrDefault(name =>
+            string.Equals(name.Value, discard.Namespace.Value, StringComparison.OrdinalIgnoreCase)) ?? discard.Namespace;
     }
 }

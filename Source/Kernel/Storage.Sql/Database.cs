@@ -159,6 +159,20 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     }
 
     /// <inheritdoc/>
+    public async Task<DbContextScope<EventStoreDbContext>?> ExistingEventStore(EventStoreName eventStore)
+    {
+#pragma warning disable CA2000
+        var dbContext = await CreateExistingContext(new ExistingContextRequest<EventStoreDbContext>(
+            DatabaseIdentity.Store(eventStore.Value),
+            $"event-store-read:{eventStore.Value}",
+            _eventStoreOptions,
+            static options => new EventStoreDbContext(options),
+            (context, _) => TableMigrator<EventStoreDbContext>.TableExists(context, WellKnownTableNames.ReadModelDefinitions)));
+#pragma warning restore CA2000
+        return dbContext is null ? null : new DbContextScope<EventStoreDbContext>(dbContext, static () => { });
+    }
+
+    /// <inheritdoc/>
     public async Task<DbContextScope<NamespaceDbContext>> Namespace(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
         var key = $"namespace:{eventStore.Value}:{@namespace.Value}";

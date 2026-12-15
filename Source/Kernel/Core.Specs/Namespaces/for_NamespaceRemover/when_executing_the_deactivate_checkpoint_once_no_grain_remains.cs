@@ -14,5 +14,12 @@ public class when_executing_the_deactivate_checkpoint_once_no_grain_remains : gi
     async Task Because() => _outcome = await _remover.ExecuteForIncarnation(_eventStore, InStage(NamespaceRemovalStage.Deactivate));
 
     [Fact] void should_complete() => _outcome.ShouldEqual(NamespaceRemovalStageOutcome.Completed);
+    [Fact]
+    void should_release_caches_before_taking_the_inventory() => Received.InOrder(() =>
+    {
+        _ = _cacheRelease.TryForgetEverywhere(_eventStore, _namespace, Arg.Any<TimeSpan>());
+        _ = _grainDeactivation.TryDrain(_eventStore, _namespace, Arg.Any<TimeSpan>());
+    });
+
     [Fact] async Task should_not_drop_the_data() => await _eventStoreStorage.DidNotReceive().DropNamespace(_namespace);
 }

@@ -188,6 +188,9 @@ public sealed class EventStoreStorage(
     public Task<bool> HasOwnNamespaceData(EventStoreNamespaceName @namespace) => Task.FromResult(_namespaces.ContainsKey(@namespace));
 
     /// <inheritdoc/>
+    public Task<string?> GetNamespaceDatabaseName(EventStoreNamespaceName @namespace, bool requireRemovable = false) => Task.FromResult<string?>(@namespace.Value);
+
+    /// <inheritdoc/>
     public Task DropNamespace(EventStoreNamespaceName @namespace)
     {
         _namespaces.TryRemove(@namespace, out _);

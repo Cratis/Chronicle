@@ -16,6 +16,10 @@ public interface IReadModelDefinitionsStorage
     /// <returns>A collection of read model definitions.</returns>
     Task<IEnumerable<ReadModelDefinition>> GetAll();
 
+    /// <summary>Reads the stored inventory without creating or migrating storage.</summary>
+    /// <returns>The entries already stored.</returns>
+    Task<IEnumerable<ReadModelDefinition>> GetAllWithoutProvisioning() => GetAll();
+
     /// <summary>
     /// Checks if a read model definition exists by its name.
     /// </summary>

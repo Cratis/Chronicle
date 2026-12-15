@@ -26,6 +26,9 @@ public sealed class Storage(EventStoreStorages eventStoreStorages, ISystemStorag
     public Task<IEnumerable<EventStoreName>> GetEventStores() => Task.FromResult(eventStoreStorages.Names);
 
     /// <inheritdoc/>
+    public Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) => Task.CompletedTask;
+
+    /// <inheritdoc/>
     public Task<bool> HasEventStore(EventStoreName eventStore) => Task.FromResult(eventStoreStorages.Has(eventStore));
 
     /// <inheritdoc/>

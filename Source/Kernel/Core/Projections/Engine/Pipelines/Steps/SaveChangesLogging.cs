@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Projections;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
@@ -11,6 +12,9 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 
 internal static partial class SaveChangesLogging
 {
+    [LoggerMessage(LogLevel.Warning, "Could not check whether projection {Projection} is watched; discovering parents affected by the removal")]
+    internal static partial void AskingWhetherWatchedFailed(this ILogger<SaveChanges> logger, Exception exception, ProjectionId projection);
+
     [LoggerMessage(LogLevel.Trace, "Saving result for event with sequence number {SequenceNumber}")]
     internal static partial void SavingResult(this ILogger<SaveChanges> logger, ulong sequenceNumber);
 

@@ -24,6 +24,15 @@ public class ReadModelDefinitionsStorage(EventStoreName eventStore, IDatabase da
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<Concepts.ReadModels.ReadModelDefinition>> GetAllWithoutProvisioning()
+    {
+        await using var scope = await database.ExistingEventStore(eventStore)
+            ?? throw new InvalidOperationException("The existing event store inventory could not be verified without provisioning storage.");
+
+        return (await scope.DbContext.ReadModels.AsNoTracking().ToListAsync()).Select(readModel => readModel.ToKernel()).ToArray();
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> Has(ReadModelIdentifier identifier)
     {
         await using var scope = await database.EventStore(eventStore);
