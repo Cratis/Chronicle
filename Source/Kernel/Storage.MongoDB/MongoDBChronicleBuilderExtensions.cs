@@ -153,6 +153,7 @@ public static class MongoDBChronicleBuilderExtensions
                 // A rehearsal keeps its jobs in its own database; a branch in suffixed collections of its origin's database.
                 var nativeClient = sp.GetRequiredService<IMongoDBClientManager>().GetClientFor(settings);
                 var jobsClient = new BranchJobsMongoClient(nativeClient);
+
                 // Resolve the database only when separation is on, so the default path creates no extra client.
                 var database = new Lazy<IDatabase>(sp.GetRequiredService<IDatabase>);
                 var separated = sp.GetRequiredService<IOptions<ChronicleOptions>>().Value.Features.SeparateRecreatedNamespaceData;
