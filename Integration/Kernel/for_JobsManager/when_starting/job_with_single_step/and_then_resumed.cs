@@ -25,7 +25,7 @@ public class and_then_resumed(context context) : Given<context>(context)
             var taskCompletionSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             JobStepProcessor.SetStartTask(taskCompletionSource.Task);
             StartJobResult = await JobsManager.Start<IJobWithSingleStep, JobWithSingleStepRequest>(new() { KeepAfterCompleted = true });
-            JobId = StartJobResult.AsT0;
+            JobId = RequireStartedJob(StartJobResult);
             await JobStepProcessor.WaitForAllPreparedStepsToBeStarted();
             await EventStore.Jobs.Resume(JobId.Value);
             taskCompletionSource.SetResult();
