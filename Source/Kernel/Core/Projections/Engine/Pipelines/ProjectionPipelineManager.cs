@@ -421,7 +421,8 @@ public partial class ProjectionPipelineManager(
             resolveFuturesStep,
             new SaveChanges(projectionFutures, sink, changesetStorage, options.Value.ReadModels.GuardSinkWritesOnWatermark, loggerFactory.CreateLogger<SaveChanges>(), generation?.Destination)
             {
-                WatchGate = watchGates?.GateFor(new ProjectionChangesetNotifierKey(projection.Identifier.Value, eventStore, @namespace)) ?? ProjectionWatchGate.Closed
+                WatchGate = watchGates?.GateFor(new ProjectionChangesetNotifierKey(projection.Identifier.Value, eventStore, @namespace)) ?? ProjectionWatchGate.Closed,
+                AnyoneWatching = watchGates is null ? null : () => grainFactory.GetGrain<IProjectionChangesetNotifier>(new ProjectionChangesetNotifierKey(projection.Identifier.Value, eventStore, @namespace)).HasSubscribers()
             }
         ];
 
