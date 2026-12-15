@@ -386,7 +386,23 @@ public partial class Sink(
         Key key,
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
-        SinkWriteMode mode) => ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode));
+        SinkWriteMode mode)
+    {
+        // A buffered write answers before the bulk executes, so a rejection decided by the server cannot be reported
+        // on it. When the window does not know the key's watermark yet, send the guarded write immediately instead:
+        // the server's zero-match is then reported as superseded. This costs one bulk flush for that write; once it
+        // is applied its watermark is cached and later writes for the key buffer again.
+        return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode)
+            ? ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
+            : ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode));
+    }
+
+    bool IsGuardedWithUnknownWatermark(Key key, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
+        _isBulkMode &&
+        !writes.IsInBatch &&
+        mode == SinkWriteMode.OnlyWhenAdvancingWatermark &&
+        eventSequenceNumber.IsActualValue &&
+        !_bulkWatermarks.ContainsKey(SinkCacheKey.For(converter.ToBsonValue(key)));
 
     /// <inheritdoc/>
     public async Task<IEnumerable<FailedPartition>> ApplyChangesImmediately(
