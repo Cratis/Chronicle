@@ -293,12 +293,19 @@ public class NamespaceRemover(
         await grainFactory.GetGrain<INamespaces>(eventStore).Forget(@namespace);
     }
 
-    Task Cleanup(EventStoreName eventStore, EventStoreNamespaceName @namespace, Action? progressed)
+    async Task Cleanup(EventStoreName eventStore, EventStoreNamespaceName @namespace, Action? progressed)
     {
         // Legacy observers cannot activate now, so remove any remaining reminders directly.
-        return NamespaceNameRules.ContainsComma(@namespace.Value)
-            ? RemoveRemindersOf(eventStore, @namespace, progressed)
-            : RemoveObservers(eventStore, @namespace, progressed);
+        if (NamespaceNameRules.ContainsComma(@namespace.Value))
+        {
+            await RemoveRemindersOf(eventStore, @namespace, progressed);
+            return;
+        }
+
+        // Removing an observer reads and deletes its jobs. A namespace removed soon after its first use may not have had
+        // its jobs tables created yet, so prepare them (idempotently, under the cluster migration lock) before cleanup.
+        await storage.GetEventStore(eventStore).GetNamespace(@namespace).PrepareJobsStorage();
+        await RemoveObservers(eventStore, @namespace, progressed);
     }
 
     async Task<bool> ObserversRemain(EventStoreName eventStore, EventStoreNamespaceName @namespace)
