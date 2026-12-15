@@ -63,7 +63,7 @@ public partial class Database
         async Task<bool> StillRemoving()
         {
             var current = await lifecycles.Get(removal.Namespace);
-            if (IsIssuingDrop(current, removal)) return true;
+            if (NamespaceRemovalStages.IsIssuingDrop(current, removal)) return true;
 
             NamespaceDropSkipped(logger, identity.LogicalName(string.Empty));
             return false;
@@ -118,11 +118,6 @@ public partial class Database
     static Task<bool> DropTargetExists(NamespaceDropTarget target) => target.Catalog is { } catalog
         ? catalog.ExistsExactly(target.Name)
         : Task.FromResult(SqliteFiles(target.Name).Any());
-
-    static bool IsIssuingDrop(NamespaceLifecycle? current, NamespaceLifecycle issued) =>
-        current is { Status: NamespaceLifecycleStatus.Closing, Stage: NamespaceRemovalStage.Drop, DestructiveAttemptOutstanding: true } &&
-        (current.Namespace.Value, current.Revision, current.Incarnation, current.OperationId) ==
-        (issued.Namespace.Value, issued.Revision, issued.Incarnation, issued.OperationId);
 
     static bool HasUnsafeSqliteIdentity(DatabaseIdentity identity) => HasUnsafeFileName(identity.EventStore) || HasUnsafeFileName(identity.Namespace);
 

@@ -219,7 +219,10 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     }
 
     /// <inheritdoc/>
-    public async Task Drop()
+    public Task Drop() => Drop(null);
+
+    /// <inheritdoc/>
+    public async Task<bool> Drop(Func<Task<bool>>? stillRemoving)
     {
         ThrowIfDisposed();
         _indexedEventSequences.Clear();
@@ -227,32 +230,42 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         if (!_suffix.IsNone)
         {
             // A branch owns only its suffixed collections; the database is its origin's.
+            if (stillRemoving is not null && !await stillRemoving().ConfigureAwait(false))
+            {
+                return false;
+            }
+
             foreach (var collection in await OwnCollectionNames().ConfigureAwait(false))
             {
                 await _database.DropCollectionAsync(collection).ConfigureAwait(false);
             }
 
-            return;
+            return true;
         }
 
         var databaseName = _database.DatabaseNamespace.DatabaseName;
 
         // A database opened by another casing than this namespace's belongs to the namespace that has that casing.
         // Dropping it would delete that namespace's events, so it is kept.
-        if (!string.Equals(databaseName, _requestedDatabaseName, StringComparison.Ordinal) &&
-            string.Equals(databaseName, _requestedDatabaseName, StringComparison.OrdinalIgnoreCase))
+        if (BelongsToAnotherCasing(databaseName))
         {
-            return;
+            return true;
+        }
+
+        if (stillRemoving is not null && !await stillRemoving().ConfigureAwait(false))
+        {
+            return false;
         }
 
         if (_connections is not null && _handle is ReleasableMongoDatabase)
         {
             // Closes admission and waits for operations already admitted before dropping.
             await _connections.Remove(_handle).ConfigureAwait(false);
-            return;
+            return true;
         }
 
         await Client.DropDatabaseAsync(databaseName).ConfigureAwait(false);
+        return true;
     }
 
     /// <inheritdoc/>
@@ -483,6 +496,10 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         MongoDBCollectionClassification.Register(_database, collection, MongoDBCollectionClassification.EventSequence);
         return _database.GetCollection<T>(collection);
     }
+
+    bool BelongsToAnotherCasing(string databaseName) =>
+        !string.Equals(databaseName, _requestedDatabaseName, StringComparison.Ordinal) &&
+        string.Equals(databaseName, _requestedDatabaseName, StringComparison.OrdinalIgnoreCase);
 
     async Task<IReadOnlyList<string>> OwnCollectionNames()
     {
