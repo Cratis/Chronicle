@@ -27,6 +27,13 @@ public partial class Sink
 {
     const int MaxInsertRaceReruns = 5;
 
+    enum DirectWriteOutcome
+    {
+        NoWrite = 0,
+        Written = 1,
+        Superseded = 2
+    }
+
     /// <summary>
     /// Determines whether the changes need two or more writes. Joins and child removals count one step each and every other
     /// change together counts as one direct step. It allocates nothing for the list and array shapes a changeset has.
@@ -61,50 +68,53 @@ public partial class Sink
     static bool IsVerifyDrift(bool verifying, Exception exception) =>
         verifying && IsMissingReceiptTable(exception);
 
-    async Task<IEnumerable<FailedPartition>> ApplyCycle(CycleWrite write)
+    async Task<SinkWriteResult> ApplyCycle(CycleWrite write)
     {
         var nonJoinedChanges = write.Changeset.Changes
             .Where(c => c is not Joined and not ChildRemovedFromAll)
             .ToArray();
-        var wroteDirect = await RunInCycleTransaction(write.Scope, write.SequenceNumber, nonJoinedChanges.Length > 0, () => ApplyJoinsThenDirectChanges(write, nonJoinedChanges));
-        if (wroteDirect)
+        var outcome = await RunInCycleTransaction(write.Scope, write.SequenceNumber, nonJoinedChanges.Length > 0, () => ApplyJoinsThenDirectChanges(write, nonJoinedChanges));
+        if (outcome == DirectWriteOutcome.Written)
         {
             await _compositeKeyShadow.Stamp(write.Scope.DbContext, write.Key, write.Id, _logger);
         }
 
-        return _noFailedPartitions;
+        return outcome == DirectWriteOutcome.Superseded ? SinkWriteResult.Superseded : _appliedWrite;
     }
 
-    async Task<bool> ApplyJoinsThenDirectChanges(CycleWrite write, Change[] nonJoinedChanges)
+    async Task<DirectWriteOutcome> ApplyJoinsThenDirectChanges(CycleWrite write, Change[] nonJoinedChanges)
     {
         var scope = write.Scope;
         var order = OrderWrites(write.Changeset.Changes);
         await ApplyJoinsAndChildRemovals(scope, order.Leading, write.SequenceNumber, write.Key.ArrayIndexers);
-        var wroteDirect = await TryApplyFirstDirectRun(write, nonJoinedChanges, order.FirstDirect);
-        await ApplyTrailingRuns(scope, write.Key, write.Id, write.SequenceNumber, order.Trailing, wroteDirect);
-        return wroteDirect;
+        var outcome = await TryApplyFirstDirectRun(write, nonJoinedChanges, order.FirstDirect);
+        await ApplyTrailingRuns(scope, write.Key, write.Id, write.SequenceNumber, order.Trailing, outcome == DirectWriteOutcome.Written);
+        return outcome;
     }
 
-    async Task<bool> TryApplyFirstDirectRun(CycleWrite write, Change[] nonJoinedChanges, Change[] firstDirect)
+    async Task<DirectWriteOutcome> TryApplyFirstDirectRun(CycleWrite write, Change[] nonJoinedChanges, Change[] firstDirect)
     {
         var scope = write.Scope;
         if (nonJoinedChanges.Length == 0 || !await ShouldWriteDirectChanges(scope, write.Id, write.Changeset, nonJoinedChanges))
         {
-            return false;
+            return DirectWriteOutcome.NoWrite;
         }
 
         var entry = await GetOrAttachEntity(scope, write.Id, write.Key);
         if (IsSkippedByWatermark(entry, write.Mode, write.SequenceNumber))
         {
             entry.State = EntityState.Detached;
-            return false;
+            return DirectWriteOutcome.Superseded;
         }
 
         ApplyChangesToEntity(entry, firstDirect, write.Key.ArrayIndexers);
         AdvanceLastHandledSequenceNumber(entry, write.SequenceNumber);
         await SaveRecoveringFromInsertRace(scope, entry, new PendingWrite(write.Id, firstDirect, write.SequenceNumber, write.Key.ArrayIndexers));
-        return true;
+        return DirectWriteOutcome.Written;
     }
+
+    Task<DirectWriteOutcome> RunInCycleTransaction(DbContextScope<ReadModelDbContext> scope, EventSequenceNumber sequenceNumber, bool hasDirectChanges, Func<Task<bool>> body) =>
+        RunInCycleTransaction(scope, sequenceNumber, hasDirectChanges, async () => await body() ? DirectWriteOutcome.Written : DirectWriteOutcome.NoWrite);
 
     /// <summary>
     /// Runs the body of a cycle in a transaction together with the cycle's receipt.
@@ -112,9 +122,9 @@ public partial class Sink
     /// <param name="scope">The scope holding the context.</param>
     /// <param name="sequenceNumber">The sequence number applied.</param>
     /// <param name="hasDirectChanges">Whether the cycle has a direct change. When an earlier attempt of this call already committed, its direct change counts as written.</param>
-    /// <param name="body">The writes. Returns whether the direct change was written.</param>
-    /// <returns>Whether the direct change was written.</returns>
-    async Task<bool> RunInCycleTransaction(DbContextScope<ReadModelDbContext> scope, EventSequenceNumber sequenceNumber, bool hasDirectChanges, Func<Task<bool>> body)
+    /// <param name="body">The writes. Returns the outcome of the direct change.</param>
+    /// <returns>The outcome of the direct change.</returns>
+    async Task<DirectWriteOutcome> RunInCycleTransaction(DbContextScope<ReadModelDbContext> scope, EventSequenceNumber sequenceNumber, bool hasDirectChanges, Func<Task<DirectWriteOutcome>> body)
     {
         var context = scope.DbContext;
         await EnsureCycleReceiptTable(context);
@@ -140,7 +150,7 @@ public partial class Sink
 
                         // The probe is the first statement of every retry attempt, in that attempt's transaction, so there is nothing to verify here.
                         () => Task.FromResult(false));
-                    return state.WroteDirect;
+                    return state.DirectOutcome;
                 }
                 catch (CycleRerun)
                 {
@@ -150,7 +160,7 @@ public partial class Sink
                 {
                     // The receipt key is already taken: an earlier attempt of this call committed. Never rerun.
                     // That attempt wrote the direct change, so the idempotent composite-key stamp must still run.
-                    return hasDirectChanges;
+                    return hasDirectChanges ? DirectWriteOutcome.Written : DirectWriteOutcome.NoWrite;
                 }
                 catch (DbUpdateException exception) when (IsUniqueViolation(exception) && ++insertRaceReruns <= MaxInsertRaceReruns)
                 {
@@ -187,19 +197,19 @@ public partial class Sink
     Task CleanUpReceiptsWhenUsed(ReadModelDbContext context, CycleAttemptState state) =>
         state.UsesReceipt ? CleanUpReceipts(context, state.ReceiptId) : Task.CompletedTask;
 
-    async Task RunCycleAttempt(ReadModelDbContext context, CycleAttemptState state, Func<Task<bool>> body)
+    async Task RunCycleAttempt(ReadModelDbContext context, CycleAttemptState state, Func<Task<DirectWriteOutcome>> body)
     {
         context.ChangeTracker.Clear();
         if (!state.UsesReceipt)
         {
-            state.WroteDirect = await body();
+            state.DirectOutcome = await body();
             return;
         }
 
         await RunReceiptedCycleAttempt(context, state, body);
     }
 
-    async Task RunReceiptedCycleAttempt(ReadModelDbContext context, CycleAttemptState state, Func<Task<bool>> body)
+    async Task RunReceiptedCycleAttempt(ReadModelDbContext context, CycleAttemptState state, Func<Task<DirectWriteOutcome>> body)
     {
         if (state.Attempts++ > 0 && await ProbeReceipt(context, state.ReceiptId, state.StartedAt, state.Sequence))
         {
@@ -207,11 +217,11 @@ public partial class Sink
             return;
         }
 
-        state.WroteDirect = false;
+        state.DirectOutcome = DirectWriteOutcome.NoWrite;
 
         var receipt = new SinkCycleReceipt(state.ReceiptId, ActiveTableName, state.Sequence, 0);
         context.SinkCycleReceipts.Add(receipt);
-        state.WroteDirect = await body();
+        state.DirectOutcome = await body();
         await FlushReceiptIfPending(context, receipt);
         state.StartedAt ??= receipt.CreatedAt;
     }
@@ -270,7 +280,7 @@ public partial class Sink
 
         internal int Attempts { get; set; }
 
-        internal bool WroteDirect { get; set; }
+        internal DirectWriteOutcome DirectOutcome { get; set; }
     }
 
 #pragma warning disable CA1064 // Private control-flow signal that never leaves this class.

@@ -56,6 +56,8 @@ public class Namespaces(
             throw new InvalidNamespaceName(eventStoreName, @namespace);
         }
 
+        if (!NamespaceNameRules.IsAdmissibleImplicitName(@namespace.Value)) throw new InvalidNamespaceName(NamespaceNameRules.BranchSeparatorMessage);
+
         logger.AddingNamespace(@namespace);
         var added = new NamespaceAdded(eventStoreName, @namespace);
 

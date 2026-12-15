@@ -51,7 +51,7 @@ public class and_a_fenced_changeset_is_too_large_to_split : Specification
         var writes = Substitute.For<ISinkWrites>();
         writes.IsInBatch.Returns(false);
         writes.MaxBatchSize.Returns(2);
-        writes.InBatch(Arg.Any<Func<Task<IEnumerable<FailedPartition>>>>())
+        writes.InBatch(Arg.Any<Func<Task<SinkWriteResult>>>())
             .ThrowsAsync(new NonIdempotentWriteCannotBeSplit("bulk", ["$push"], 2));
         _sink = new Sink(readModel, converter, collections, changesetConverter, Substitute.For<IExpandoObjectConverter>(), Substitute.For<IReadModelChangeStreams>(), _logger, writes);
     }

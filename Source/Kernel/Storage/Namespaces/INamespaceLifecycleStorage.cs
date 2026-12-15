@@ -11,6 +11,9 @@ namespace Cratis.Chronicle.Storage.Namespaces;
 /// </summary>
 public interface INamespaceLifecycleStorage
 {
+    /// <summary>Gets whether the provider persists and honors physical locations for recreated namespace data.</summary>
+    bool SeparatesRecreatedData => false;
+
     /// <summary>Gets the control state, without creating or opening a namespace.</summary>
     /// <param name="name">The canonical namespace name.</param>
     /// <returns>The control state, or null for an uninitialized legacy namespace.</returns>

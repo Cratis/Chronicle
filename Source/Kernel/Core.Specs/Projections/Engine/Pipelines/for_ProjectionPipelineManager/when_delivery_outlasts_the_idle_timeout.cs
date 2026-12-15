@@ -35,8 +35,8 @@ public class when_delivery_outlasts_the_idle_timeout : given.a_silo_sweeping_idl
         _namespaceStorage.Sinks.GetGraphFor(_readModel).Returns(graphSink);
         graphSink.ApplyGraphChanges(Arg.Any<GraphChangeset>(), 42UL)
             .Returns(call => Write(() => savedGraph = call.Arg<GraphChangeset>()));
-        _liveSink.ApplyChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), 42UL, Arg.Any<SinkWriteMode>())
-            .Returns(call => Write(() => savedDocument = call.Arg<IChangeset<AppendedEvent, ExpandoObject>>().CurrentState));
+        _liveSink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), 42UL, Arg.Any<SinkWriteMode>())
+            .Returns(async call => SinkWriteResult.Applied(await Write(() => savedDocument = call.Arg<IChangeset<AppendedEvent, ExpandoObject>>().CurrentState)));
 
         var pipeline = await _manager.GetFor(_store, _namespace, graph ? _graphProjection : _projection);
         FindBinding().ShouldEqual(pipeline);

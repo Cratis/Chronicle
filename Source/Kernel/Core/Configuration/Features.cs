@@ -31,6 +31,13 @@ public class Features
     /// </remarks>
     public bool NamespaceIncarnations { get; init; }
 
+    /// <summary>Gets whether a recreated namespace reserves a separate physical data location. Default false.</summary>
+    /// <remarks>
+    /// Requires namespace incarnations and a provider that supports separate locations. Do not turn this off after
+    /// recreated namespaces exist: their data would look empty when the legacy location is used.
+    /// </remarks>
+    public bool SeparateRecreatedNamespaceData { get; init; }
+
     /// <summary>
     /// Whether the OAuth Authority is enabled. Default true.
     /// </summary>

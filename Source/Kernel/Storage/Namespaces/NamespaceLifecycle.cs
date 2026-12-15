@@ -20,6 +20,18 @@ public record NamespaceLifecycle(EventStoreNamespaceName Namespace, NamespaceInc
     /// <summary>Gets the compare-and-swap revision.</summary>
     public long Revision { get; init; } = 1;
 
+    /// <summary>Gets the highest data generation reserved for this namespace. A new namespace starts at zero.</summary>
+    /// <remarks>The development-only kernel reset discards lifecycles and restarts generations.</remarks>
+    public long DataGeneration { get; init; }
+
+    /// <summary>
+    /// Gets the physical data location, or null to use the namespace name unchanged. A separate location is chosen
+    /// only on recreation after removal and is shared with any replacement reserved by aborting a removal.
+    /// A scope records its location only when closing, and a scope removed and recreated under the same base
+    /// reuses its location. The pre-drop ownership re-check still applies.
+    /// </summary>
+    public string? StorageName { get; init; }
+
     /// <summary>Gets the retired marker identity that a prepared replacement may supersede.</summary>
     public NamespaceIncarnationId? PreviousIncarnation { get; init; }
 

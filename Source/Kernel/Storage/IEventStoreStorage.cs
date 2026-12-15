@@ -270,4 +270,16 @@ public interface IEventStoreStorage
     /// this read to verify an outstanding drop without reissuing it.
     /// </remarks>
     Task<bool> NamespaceDataRemains(EventStoreNamespaceName @namespace) => Task.FromResult(false);
+
+    /// <summary>Finds a free physical data location for a recreated namespace on its routed storage.</summary>
+    /// <param name="name">The logical namespace.</param>
+    /// <param name="afterGeneration">The high-water mark; only higher generations may be proposed.</param>
+    /// <returns>A verified free reservation, or null when this namespace cannot be separated.</returns>
+    Task<NamespaceDataReservation?> ReserveRecreatedNamespaceData(EventStoreNamespaceName name, long afterGeneration) =>
+        Task.FromResult<NamespaceDataReservation?>(null);
+
+    /// <summary>Checks whether data belonging to the given removal checkpoint still exists.</summary>
+    /// <param name="removal">The removal checkpoint identifying the data location being dropped.</param>
+    /// <returns>True when the data from that lifetime exists.</returns>
+    Task<bool> NamespaceDataRemains(NamespaceLifecycle removal) => NamespaceDataRemains(removal.Namespace);
 }
