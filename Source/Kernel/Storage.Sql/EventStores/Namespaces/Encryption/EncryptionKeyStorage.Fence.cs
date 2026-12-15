@@ -54,7 +54,8 @@ public partial class EncryptionKeyStorage
     public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
         await ProbeKeyState(eventStore, eventStoreNamespace, identifier, async (context, stored) =>
             await context.EncryptionKeyErasures.AnyAsync(_ => _.Identifier == stored) ||
-            await context.EncryptionKeys.AnyAsync(_ => _.Identifier == stored));
+            await context.EncryptionKeys.AnyAsync(_ => _.Identifier == stored) ||
+            await context.EncryptionKeyExternalFences.AnyAsync(_ => _.Identifier == stored));
 
     /// <inheritdoc/>
     public async Task<bool> HasExternalFenceFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
@@ -88,9 +89,8 @@ public partial class EncryptionKeyStorage
 
     async Task<bool> ProbeKeyState(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, Func<NamespaceDbContext, string, Task<bool>> probe)
     {
-        await using var scope = await database.ExistingNamespace(eventStore, eventStoreNamespace);
-        if (scope is null) return false;
-
+        // A missing read-model table or an unreachable database also produces null, even if encryption state exists.
+        await using var scope = await database.ExistingNamespace(eventStore, eventStoreNamespace) ?? throw new EncryptionKeyFenceUnavailable(identifier);
         var context = scope.DbContext;
         context.Database.SetCommandTimeout(TimeSpan.FromSeconds(10));
         return await probe(context, EncryptionKeyIdentifierColumn.Value(context, identifier));

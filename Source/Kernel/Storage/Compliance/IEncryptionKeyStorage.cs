@@ -85,10 +85,9 @@ public interface IEncryptionKeyStorage
     /// <param name="eventStoreNamespace">The namespace as stored.</param>
     /// <param name="identifier">The key identifier.</param>
     /// <returns>True if state exists; false only if it is absent. Errors that prevent determining absence must propagate.</returns>
-    /// <remarks>Override if either read initializes storage or can hide material that has no readable guard.</remarks>
-    async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
-        await GetFenceFor(eventStore, eventStoreNamespace, identifier) is not null ||
-        await HasFor(eventStore, eventStoreNamespace, identifier);
+    /// <exception cref="EncryptionKeyFenceUnavailable">The provider cannot establish absence without initializing state.</exception>
+    Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        throw new EncryptionKeyFenceUnavailable(identifier);
 
     /// <summary>
     /// Record an immutable, retry-safe erasure boundary (C1, C4).
