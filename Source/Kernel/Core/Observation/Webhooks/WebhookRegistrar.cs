@@ -304,6 +304,13 @@ public sealed class WebhookRegistrar(
         WebhookDefinitionChangedProperties changedProperties)
     {
         await AppendGenerationChanges(eventSequence, webhook, changedProperties);
+        var authorizationCleared = changedProperties.AuthorizationChanged && webhook.Target.Authorization.IsT3;
+        if (authorizationCleared)
+        {
+            // Clear before any retarget so the previous credential is never sent to a new receiver.
+            await Append(eventSequence, webhook.Identifier, new AuthorizationClearedForWebhook());
+        }
+
         if (changedProperties.TargetUrlChanged)
         {
             await Append(eventSequence, webhook.Identifier, new TargetUrlSetForWebhook(webhook.Target.Url));
@@ -312,7 +319,7 @@ public sealed class WebhookRegistrar(
         {
             await Append(eventSequence, webhook.Identifier, new TargetHeadersSetForWebhook(webhook.Target.Headers));
         }
-        if (changedProperties.AuthorizationChanged)
+        if (changedProperties.AuthorizationChanged && !authorizationCleared)
         {
             await AppendAuthorizationEvent(eventSequence, webhook.Identifier, webhook.Target.Authorization);
         }
@@ -393,7 +400,7 @@ public sealed class WebhookRegistrar(
             basic => Append(eventSequence, webhookId, new BasicAuthorizationSetForWebhook(basic.Username, basic.Password)),
             bearer => Append(eventSequence, webhookId, new BearerTokenAuthorizationSetForWebhook(bearer.Token)),
             oauth => AppendOAuth(eventSequence, webhookId, oauth),
-            none => Append(eventSequence, webhookId, new AuthorizationClearedForWebhook()),
+            none => Task.CompletedTask,
             managedIdentity => Append(eventSequence, webhookId, new ManagedIdentityAuthorizationSetForWebhook(managedIdentity.ClientId, managedIdentity.Scope)));
     }
 

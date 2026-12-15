@@ -37,7 +37,7 @@ public class with_existing_webhook_and_authorization_removed : given.a_webhook_r
 
         var changedProperties = new WebhookDefinitionChangedProperties(
             EventTypesChanged: false,
-            TargetUrlChanged: false,
+            TargetUrlChanged: true,
             TargetHeadersChanged: false,
             AuthorizationChanged: true,
             IsReplayableChanged: false,
@@ -64,6 +64,12 @@ public class with_existing_webhook_and_authorization_removed : given.a_webhook_r
     }
 
     async Task Because() => await _registrar.Add("test-event-store", _webhooks);
+
+    [Fact] void should_clear_authorization_before_retargeting() =>
+        _eventSequence.ReceivedCalls()
+            .Where(_ => _.GetMethodInfo().Name == "Append")
+            .Select(_ => _.GetArguments()[1]!.GetType())
+            .SequenceEqual([typeof(AuthorizationClearedForWebhook), typeof(TargetUrlSetForWebhook)]).ShouldBeTrue();
 
     [Fact] void should_append_authorization_cleared_event() =>
         _eventSequence.Received(1).Append(
