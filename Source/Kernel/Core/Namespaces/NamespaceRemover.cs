@@ -338,22 +338,29 @@ public class NamespaceRemover(
         // A grain activated by a call that raced removal, or a late flush, may have recreated the namespace's data.
         // Either sends removal back to deactivating the namespace's grains and dropping it again.
         var @namespace = state.Namespace;
-        if (await storage.GetEventStore(eventStore).NamespaceDataRemains(@namespace)) return NamespaceRemovalStageOutcome.RequiresDeactivation;
         var budget = GrainReleaseBudget(state.Deadline);
         if (budget < _minimumGrainRelease)
         {
             // Too little time for another inventory is not evidence that grains returned after the previous drain.
-            return state.LastFailure == NamespaceRemovalRecovery.CachesNotForgottenCode
+            return state.LastFailure == NamespaceRemovalRecovery.CachesNotForgottenCode && !await DataRemains(eventStore, @namespace)
                 ? NamespaceRemovalStageOutcome.Waiting
                 : NamespaceRemovalStageOutcome.RequiresDeactivation;
         }
+
+        // The inventory comes before the data check. A grain that activated, flushed and deactivated between the two
+        // would otherwise leave data behind that neither sees. Only a write made after the data check, by a grain that
+        // activated after the inventory, still escapes this stage.
         if (!await grainDeactivation.TryDrain(eventStore, @namespace, budget)) return NamespaceRemovalStageOutcome.RequiresDeactivation;
+        if (await DataRemains(eventStore, @namespace)) return NamespaceRemovalStageOutcome.RequiresDeactivation;
 
         budget = GrainReleaseBudget(state.Deadline);
         return budget >= _minimumGrainRelease && await cacheRelease.TryForgetEverywhere(eventStore, @namespace, budget)
             ? NamespaceRemovalStageOutcome.Completed
             : NamespaceRemovalStageOutcome.Waiting;
     }
+
+    Task<bool> DataRemains(EventStoreName eventStore, EventStoreNamespaceName @namespace) =>
+        storage.GetEventStore(eventStore).NamespaceDataRemains(@namespace);
 
     async Task DeleteListing(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline, bool cacheReleaseTimedOut = false)
     {
