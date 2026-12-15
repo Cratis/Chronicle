@@ -61,6 +61,7 @@ public class WebhookObserverSubscriber(
     {
         AppendedEvent[] batch;
         WebhookMessageIdentity? signingIdentity;
+        WebhookTarget target;
         try
         {
             // Read the committed policy once, rather than relying on a possibly stale grain snapshot.
@@ -75,18 +76,15 @@ public class WebhookObserverSubscriber(
             }
 
             signingIdentity = CreateSigningIdentity(definition.Signing, partition, batch, context);
+
+            // Deliver to the receiver and with the credential of the same committed definition, not the grain snapshot.
+            target = DecryptAuthorization(definition.Target);
         }
         catch (Exception error)
         {
             return HandleError(error);
         }
 
-        var target = State.Target;
-        if (target.Authorization.IsT2)
-        {
-            var oauth = target.Authorization.AsT2;
-            target = target with { Authorization = oauth with { ClientSecret = encryption.Decrypt(oauth.ClientSecret) } };
-        }
         var onNextResult = await webhookMediator.Deliver(_key.EventStore, target, partition, batch, signingIdentity: signingIdentity, cancellationToken: cancellationToken);
         if (onNextResult.Deferral is { } deferral)
         {
@@ -124,6 +122,16 @@ public class WebhookObserverSubscriber(
             await oAuthClient.AcquireToken(oauth with { ClientSecret = encryption.Decrypt(oauth.ClientSecret) }, _key.EventStore);
         }
     }
+
+    WebhookTarget DecryptAuthorization(WebhookTarget target) => target with
+    {
+        Authorization = target.Authorization.Match(
+            basic => (WebhookAuthorization)(basic with { Password = new(encryption.Decrypt(basic.Password.Value)) }),
+            bearer => (WebhookAuthorization)(bearer with { Token = new(encryption.Decrypt(bearer.Token.Value)) }),
+            oauth => (WebhookAuthorization)(oauth with { ClientSecret = encryption.Decrypt(oauth.ClientSecret) }),
+            none => (WebhookAuthorization)none,
+            managedIdentity => (WebhookAuthorization)managedIdentity)
+    };
 
     WebhookMessageIdentity? CreateSigningIdentity(WebhookSigningMode signing, Key partition, AppendedEvent[] batch, ObserverSubscriberContext context) =>
         signing == WebhookSigningMode.Ed25519
