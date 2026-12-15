@@ -108,19 +108,6 @@ public class Storage(
     /// <inheritdoc/>
     public void Clear() => _eventStores.Clear();
 
-    IEventStoreStorage CreateEventStoreStorage(EventStoreName eventStore)
-    {
-        IEventStoreStorage? created = null;
-        created = clusterStorage.CreateStorageForEventStore(
-            eventStore,
-            (eventStoreNamespaceName) => Sinks.Overlays.BranchSinks.For(
-                eventStoreNamespaceName,
-                @namespace => new Sinks.Sinks(eventStore, @namespace, sinkFactories, sinkConfigurations),
-                () => created!,
-                snapshotBranches));
-        return created;
-    }
-
     static bool IsListed(EventStoreName name) => !string.IsNullOrWhiteSpace(name?.Value) && name != EventStoreName.NotSet;
 
     static void ThrowIfEventStoreNameIsInvalid(EventStoreName eventStore)
@@ -134,5 +121,18 @@ public class Storage(
         {
             throw new InvalidEventStoreName(eventStore, "EventStoreName cannot be '[NotSet]'. It must be properly configured.");
         }
+    }
+
+    IEventStoreStorage CreateEventStoreStorage(EventStoreName eventStore)
+    {
+        IEventStoreStorage? created = null;
+        created = clusterStorage.CreateStorageForEventStore(
+            eventStore,
+            (eventStoreNamespaceName) => Sinks.Overlays.BranchSinks.For(
+                eventStoreNamespaceName,
+                @namespace => new Sinks.Sinks(eventStore, @namespace, sinkFactories, sinkConfigurations),
+                () => created!,
+                snapshotBranches));
+        return created;
     }
 }
