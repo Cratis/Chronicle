@@ -23,9 +23,6 @@ internal static partial class EventStoreSubscriptionObserverSubscriberLogging
     [LoggerMessage(LogLevel.Debug, "Successfully forwarded events from observer '{ObserverKey}' to event store '{TargetEventStore}' inbox sequence '{InboxSequenceId}'")]
     internal static partial void SuccessfullyForwardedEvents(this ILogger<EventStoreSubscriptionObserverSubscriber> logger, ObserverKey observerKey, EventStoreName targetEventStore, EventSequenceId inboxSequenceId);
 
-    [LoggerMessage(LogLevel.Warning, "Event {SourceSequenceNumber} from observer '{ObserverKey}' was already forwarded to the target inbox and would be copied differently now; it is not forwarded again")]
-    internal static partial void AlreadyForwardedDifferently(this ILogger<EventStoreSubscriptionObserverSubscriber> logger, ObserverKey observerKey, EventSequenceNumber sourceSequenceNumber);
-
     [LoggerMessage(LogLevel.Error, "Failed forwarding event type '{EventTypeId}' from observer '{ObserverKey}' to event store '{TargetEventStore}' inbox sequence '{InboxSequenceId}': {FailureKind}")]
     internal static partial void FailedForwardingEvent(this ILogger<EventStoreSubscriptionObserverSubscriber> logger, ObserverKey observerKey, EventStoreName targetEventStore, EventSequenceId inboxSequenceId, EventTypeId eventTypeId, string failureKind);
 

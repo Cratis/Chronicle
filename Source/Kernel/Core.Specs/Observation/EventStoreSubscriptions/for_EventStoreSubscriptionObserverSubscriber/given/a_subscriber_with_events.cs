@@ -79,8 +79,8 @@ public class a_subscriber_with_events : Specification
 
     protected virtual IEventGenerationRelease CreateGenerationRelease() => Substitute.For<IEventGenerationRelease>();
 
-    protected Task<ObserverSubscriberResult> Forward() =>
-        _subscriber.OnNext(new Key("partition", ArrayIndexers.NoIndexers), _events, new ObserverSubscriberContext("Lobby"));
+    protected Task<ObserverSubscriberResult> Forward(Concepts.Observation.ReplayEpoch? replayEpoch = null) =>
+        _subscriber.OnNext(new Key("partition", ArrayIndexers.NoIndexers), _events, new ObserverSubscriberContext("Lobby") { ReplayEpoch = replayEpoch });
 
     protected int AppendCalls() => InboxAppendCalls().Count();
 

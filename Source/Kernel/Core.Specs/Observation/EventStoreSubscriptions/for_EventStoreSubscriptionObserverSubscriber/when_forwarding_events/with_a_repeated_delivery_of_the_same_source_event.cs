@@ -42,7 +42,5 @@ public class with_a_repeated_delivery_of_the_same_source_event : given.a_subscri
     [Fact] void should_acknowledge_the_same_source_position_on_redelivery() => _second.LastSuccessfulObservation.ShouldEqual(_first.LastSuccessfulObservation);
     [Fact] void should_reuse_each_events_key_on_redelivery() => _keys.Take(_events.Length).SequenceEqual(_keys.Skip(_events.Length)).ShouldBeTrue();
     [Fact] void should_use_a_different_key_for_each_source_event() => _keys.Distinct().Count().ShouldEqual(_events.Length);
-    [Fact] void should_name_each_source_sequence_number_in_its_key() => _keys.Take(_events.Length)
-        .Zip(_events, (key, @event) => key.Value.EndsWith($"-{@event.Context.SequenceNumber}", StringComparison.Ordinal))
-        .All(matches => matches).ShouldBeTrue();
+    [Fact] void should_keep_the_key_within_the_supported_length() => _keys.All(key => key.Value.Length <= IdempotencyKey.MaxLength).ShouldBeTrue();
 }
