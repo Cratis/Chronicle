@@ -872,11 +872,17 @@ public partial class EventSequenceStorage(
     }
 
     /// <inheritdoc/>
-    public async Task<IEnumerable<HistogramBucket>> GetHistogram(HistogramResolution resolution, EventSequenceQueryCriteria criteria)
+    public async Task<IEnumerable<HistogramBucket>> GetHistogram(
+        HistogramResolution resolution,
+        EventSequenceQueryCriteria criteria,
+        TimeSpan? maximumDuration = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return await OccurredHistogram.Count(scope.DbContext, ApplyCriteria(scope.DbContext, eventSequenceId.Value, criteria), resolution);
+        return await OccurredHistogram.Count(scope.DbContext, ApplyCriteria(scope.DbContext, eventSequenceId.Value, criteria), resolution, cancellationToken);
     }
 
     /// <summary>

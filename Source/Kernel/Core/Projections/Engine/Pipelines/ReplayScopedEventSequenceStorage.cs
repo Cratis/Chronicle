@@ -152,8 +152,12 @@ internal sealed partial class ReplayScopedEventSequenceStorage(IEventSequenceSto
         inner.GetPage(criteria, skip, take, sort, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IEnumerable<HistogramBucket>> GetHistogram(HistogramResolution resolution, EventSequenceQueryCriteria criteria) =>
-        inner.GetHistogram(resolution, criteria);
+    public Task<IEnumerable<HistogramBucket>> GetHistogram(
+        HistogramResolution resolution,
+        EventSequenceQueryCriteria criteria,
+        TimeSpan? maximumDuration = null,
+        CancellationToken cancellationToken = default) =>
+        inner.GetHistogram(resolution, criteria, maximumDuration, cancellationToken);
 
     /// <inheritdoc/>
     public Task<Result<AppendedEvent, DuplicateEventSequenceNumber>> Append(

@@ -67,6 +67,11 @@ public class FailedPartitionStorage(IEventStoreNamespaceDatabase database) : IFa
     }
 
     /// <inheritdoc/>
+    public Task<long> CountUnresolved() =>
+        // A missing IsResolved field has the same meaning as false on older documents.
+        _collection.CountDocumentsAsync(Builders<FailedPartition>.Filter.Ne(partition => partition.IsResolved, true));
+
+    /// <inheritdoc/>
     public async Task<FailedPartitions> GetFor(ObserverId? observerId)
     {
         await EnsureIndexes().ConfigureAwait(false);

@@ -166,6 +166,11 @@ public class ChronicleOptions : IValidatableObject
     public ConstraintIndexRepairOptions ConstraintIndexRepair { get; init; } = new();
 
     /// <summary>
+    /// Gets the limits for event sequence histogram queries.
+    /// </summary>
+    public Histograms Histograms { get; init; } = new();
+
+    /// <summary>
     /// Gets the durable occurrence delivery configuration.
     /// </summary>
     public Occurrences Occurrences { get; init; } = new();
@@ -328,6 +333,7 @@ public class ChronicleOptions : IValidatableObject
             ValidateSingleWriterLeaseAndAlerts,
             () => ObserverRetryOverrides.SelectMany(_ => _.Value.Validate(_.Key)),
             ValidateConstraintIndexRepair,
+            Histograms.Validate,
             ValidateShutdown,
             ValidateSinksAsEnumerable,
             ValidateStartup,

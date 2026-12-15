@@ -43,14 +43,39 @@ public partial class EventSequenceStorage
     }
 
     /// <inheritdoc/>
-    public Task<IEnumerable<HistogramBucket>> GetHistogram(HistogramResolution resolution, EventSequenceQueryCriteria criteria)
+    public Task<IEnumerable<HistogramBucket>> GetHistogram(
+        HistogramResolution resolution,
+        EventSequenceQueryCriteria criteria,
+        TimeSpan? maximumDuration = null,
+        CancellationToken cancellationToken = default)
     {
-        var buckets = Matching(Events, criteria)
-            .GroupBy(_ => HistogramResolutions.Truncate(_.Context.Occurred, resolution))
-            .OrderBy(_ => _.Key)
-            .Select(_ => new HistogramBucket(_.Key, _.LongCount()));
+        cancellationToken.ThrowIfCancellationRequested();
+        var counts = new Dictionary<DateTimeOffset, long>();
+        while (!_lock.TryEnter(TimeSpan.FromMilliseconds(50)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
 
-        return Task.FromResult<IEnumerable<HistogramBucket>>([.. buckets]);
+        try
+        {
+            // Walk the events without first constructing an uncancellable snapshot of the sequence.
+            foreach (var appendedEvent in _events)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (criteria.Matches(appendedEvent.Context))
+                {
+                    var bucket = HistogramResolutions.Truncate(appendedEvent.Context.Occurred, resolution);
+                    counts[bucket] = counts.GetValueOrDefault(bucket) + 1;
+                }
+            }
+        }
+        finally
+        {
+            _lock.Exit();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<IEnumerable<HistogramBucket>>([.. counts.OrderBy(_ => _.Key).Select(_ => new HistogramBucket(_.Key, _.Value))]);
     }
 
     /// <inheritdoc/>

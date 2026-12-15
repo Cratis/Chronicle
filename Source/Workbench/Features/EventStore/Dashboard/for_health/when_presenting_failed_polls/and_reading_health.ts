@@ -3,7 +3,7 @@
 
 import { QueryResult } from '@cratis/arc/queries';
 import { ObserverRunningState } from 'Features/Contracts/Observation';
-import { ObserverInformation, FailedPartitionDetails } from 'Features/Observation';
+import { ObserverInformation } from 'Features/Observation';
 import { a_dashboard } from './given/a_dashboard';
 import strings from 'Strings';
 
@@ -70,12 +70,9 @@ describe('when presenting health polls', () => {
         });
     });
 
-    describe('given the first combined health read rejects', () => {
+    describe('given the first failed partition count read rejects', () => {
         beforeEach(async () => {
-            context.observers.mockImplementation(async args => {
-                if (args?.namespace === 'second') throw new Error('private server failure');
-                return QueryResult.empty([]);
-            });
+            context.partitions.mockRejectedValueOnce(new Error('private server failure'));
             context.render();
             await context.settle();
         });
@@ -89,7 +86,6 @@ describe('when presenting health polls', () => {
 
         describe('and health recovers', () => {
             beforeEach(async () => {
-                context.observers.mockResolvedValue(QueryResult.empty([]));
                 await context.poll();
             });
 
@@ -104,15 +100,15 @@ describe('when presenting health polls', () => {
                 { runningState: ObserverRunningState.disconnected, nextEventSequenceNumber: 1, tailEventSequenceNumber: 2 } as ObserverInformation
             ]));
             context.partitions.mockResolvedValue(QueryResult.empty([
-                { isResolved: false }, { isResolved: false }, { isResolved: false }
-            ] as FailedPartitionDetails[]));
+                { namespace: 'second', count: 2 }, { namespace: 'first', count: 3 }
+            ]));
             context.render();
             await context.settle();
             context.observers.mockRejectedValue(new Error('private server failure'));
             await context.poll();
         });
 
-        it('should retain the combined failed partition count', () => context.widget(texts.failures).should.include('dashboard-tile__value">6'));
+        it('should retain the combined failed partition count', () => context.widget(texts.failures).should.include('dashboard-tile__value">5'));
         it('should identify retained failures as stale', () => context.widget(texts.failures).should.include(stale));
         it('should retain the stopped observers in the namespace row', () => context.cells()[2].should.include(`(1 ${texts.stopped})`));
         it('should retain the failed partition count in each namespace', () => context.cells()[5].should.include('3'));
