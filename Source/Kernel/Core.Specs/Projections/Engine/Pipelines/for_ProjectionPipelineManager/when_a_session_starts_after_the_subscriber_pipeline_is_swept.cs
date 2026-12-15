@@ -42,13 +42,13 @@ public class when_a_session_starts_after_the_subscriber_pipeline_is_swept : give
 
         _liveSink.When(sink => sink.BeginBulk()).Do(_ => open = true);
         _liveSink.When(sink => sink.BeginReplay(_replay)).Do(_ => inReplay = true);
-        _liveSink.ApplyChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
+        _liveSink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
             .Returns(call =>
             {
                 open.ShouldBeTrue();
                 inReplay.ShouldEqual(replay);
                 buffer.Add(call.Arg<EventSequenceNumber>());
-                return [];
+                return SinkWriteResult.Applied([]);
             });
         _liveSink.FlushBulk().Returns(_ =>
         {

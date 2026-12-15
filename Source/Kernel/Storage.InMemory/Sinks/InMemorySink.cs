@@ -36,6 +36,8 @@ public partial class InMemorySink(
     ITypeFormats typeFormats,
     ISinkProvenanceStorage? provenance = null) : ISink, ISinkCompositeKeyLookup, IDisposable
 {
+    static readonly SinkWriteResult _appliedWrite = SinkWriteResult.Applied([]);
+
     readonly Dictionary<object, ExpandoObject> _collection = [];
     readonly Dictionary<object, ExpandoObject> _rewindCollection = [];
     readonly Dictionary<object, ulong> _lastHandledEventSequenceNumbers = [];
@@ -156,30 +158,16 @@ public partial class InMemorySink(
         ApplyChanges(key, changeset, eventSequenceNumber, SinkWriteMode.Always);
 
     /// <inheritdoc/>
-    public Task<IEnumerable<FailedPartition>> ApplyChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
-    {
-        // Every row the update touches is evaluated as a private candidate first, so an evaluation failure leaves the
-        // published rows and their watermarks exactly as they were and a retry of the same sequence number is admitted.
-        // Only completed candidates are published, together, and observers are told once the lock is released.
-        StagedWrite staged;
-        bool wrotePrimary;
-        lock (_collectionLock)
-        {
-            staged = Stage(key, changeset, eventSequenceNumber, mode);
+    public Task<IEnumerable<FailedPartition>> ApplyChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
+        Task.FromResult(ApplyStagedChanges(key, changeset, eventSequenceNumber, mode).FailedPartitions);
 
-            // Decided together with the write: reading the flag after the lock is released could see a replay
-            // that began in between and drop the announcement of a write that did reach the primary collection.
-            wrotePrimary = !_isReplaying;
-            Publish(staged, eventSequenceNumber);
-        }
+    /// <inheritdoc/>
+    public Task<SinkWriteResult> ApplyChangesWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
+        Task.FromResult(ApplyStagedChanges(key, changeset, eventSequenceNumber, mode));
 
-        foreach (var changedKey in staged.ChangedKeys)
-        {
-            NotifyChanged(changedKey, wrotePrimary);
-        }
-
-        return Task.FromResult<IEnumerable<FailedPartition>>([]);
-    }
+    /// <inheritdoc/>
+    public Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
+        ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
 
     /// <inheritdoc/>
     public Task BeginBulk() => Task.CompletedTask;
@@ -399,6 +387,31 @@ public partial class InMemorySink(
     {
         _changeSubject?.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    SinkWriteResult ApplyStagedChanges(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode)
+    {
+        // Every row the update touches is evaluated as a private candidate first, so an evaluation failure leaves the
+        // published rows and their watermarks exactly as they were and a retry of the same sequence number is admitted.
+        // Only completed candidates are published, together, and observers are told once the lock is released.
+        StagedWrite staged;
+        bool wrotePrimary;
+        lock (_collectionLock)
+        {
+            staged = Stage(key, changeset, eventSequenceNumber, mode);
+
+            // Decided together with the write: reading the flag after the lock is released could see a replay
+            // that began in between and drop the announcement of a write that did reach the primary collection.
+            wrotePrimary = !_isReplaying;
+            Publish(staged, eventSequenceNumber);
+        }
+
+        foreach (var changedKey in staged.ChangedKeys)
+        {
+            NotifyChanged(changedKey, wrotePrimary);
+        }
+
+        return staged.IsSuperseded ? SinkWriteResult.Superseded : _appliedWrite;
     }
 
     /// <summary>

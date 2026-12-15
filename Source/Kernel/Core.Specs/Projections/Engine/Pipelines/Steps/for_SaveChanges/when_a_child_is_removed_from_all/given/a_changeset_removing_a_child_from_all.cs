@@ -29,10 +29,10 @@ public class a_changeset_removing_a_child_from_all : for_SaveChanges.given.a_sav
             _operations.Add("lookup");
             return Task.FromResult<IReadOnlyCollection<Key>>([_firstParent, _secondParent]);
         });
-        _writingSink.ApplyChanges(_context.Key, _context.Changeset, _context.EventSequenceNumber, Arg.Any<SinkWriteMode>()).Returns(_ =>
+        _writingSink.ApplyChangesWithResult(_context.Key, _context.Changeset, _context.EventSequenceNumber, Arg.Any<SinkWriteMode>()).Returns(_ =>
         {
             _operations.Add("write");
-            return Task.FromResult<IEnumerable<FailedPartition>>([]);
+            return Task.FromResult(SinkWriteResult.Applied([]));
         });
     }
 }
