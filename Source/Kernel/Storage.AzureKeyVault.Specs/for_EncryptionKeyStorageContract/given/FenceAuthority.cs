@@ -31,6 +31,9 @@ public class FenceAuthority : IEncryptionKeyFence, IEncryptionKeyFenceRecords
         return await _storage.ReadFor(eventStore, eventStoreNamespace, identifier);
     }
 
+    public Task<bool> HasExternalFenceFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        Unavailable ? throw new EncryptionKeyFenceUnavailable(identifier) : _storage.HasExternalFenceFor(eventStore, eventStoreNamespace, identifier);
+
     public async Task<bool> CompareExchangeFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyFenceState observed, EncryptionKeyFenceState next)
     {
         if (Unavailable) throw new EncryptionKeyFenceUnavailable(identifier);

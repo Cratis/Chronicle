@@ -50,6 +50,21 @@ public partial class EncryptionKeyStorage
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    {
+        if (await GetFenceFor(eventStore, eventStoreNamespace, identifier) is not null) return true;
+
+        var collection = database.GetEventStoreDatabase(eventStore).GetNamespaceDatabase(eventStoreNamespace).GetCollection<EncryptionKeyForIdentifier>(CollectionName);
+        return await Bounded(identifier, cancellationToken => collection.WithReadConcern(Linearizability).WithReadPreference(ReadPreference.Primary)
+            .Find(_ => _.Id.Identifier == identifier, new FindOptions { MaxTime = _readTimeout }).Limit(1).AnyAsync(cancellationToken));
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasExternalFenceFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        await Bounded(identifier, cancellationToken => ExternalFences(eventStore, eventStoreNamespace).WithReadConcern(ReadConcern.Linearizable).WithReadPreference(ReadPreference.Primary)
+            .Find(new BsonDocument("_id", identifier.Value), new FindOptions { MaxTime = _readTimeout }).Limit(1).AnyAsync(cancellationToken));
+
+    /// <inheritdoc/>
     public async Task<bool> CompareExchangeFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyFenceState observed, EncryptionKeyFenceState next)
     {
         await EncryptionKeyRequestArchive.ValidateTransition(this, eventStore, eventStoreNamespace, identifier, observed, next);

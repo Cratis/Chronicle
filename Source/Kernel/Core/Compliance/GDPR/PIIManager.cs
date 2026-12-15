@@ -235,7 +235,7 @@ public class PIIManager(
             return;
         }
 
-        var addresses = await ResolveAddresses(eventStores, key.Namespace, failures);
+        var addresses = await ResolveAddresses(eventStores, key.Namespace, identifier, failures);
         if (supportsProtocolErasure)
         {
             await DeleteProtocolEncryptionKey(identifier, addresses, failures, requestId);
@@ -319,7 +319,7 @@ public class PIIManager(
 
     async Task AllowNewEncryptionKey(EncryptionKeyIdentifier identifier, PIIManagerKey key, IReadOnlyList<EventStoreName> eventStores, List<Exception> failures)
     {
-        var addresses = await ResolveAddresses(eventStores, key.Namespace, failures);
+        var addresses = await ResolveAddresses(eventStores, key.Namespace, identifier, failures);
         await ForEach(addresses, failures, address => SupportsProtocolErasure()
             ? keyStore.AuthorizeConfirmedSuccessorFor(address.EventStore, address.Namespace, identifier)
             : keyStore.AllowNewKeyFor(address.EventStore, address.Namespace, identifier));
@@ -403,23 +403,25 @@ public class PIIManager(
         }
     }
 
-    async Task<IReadOnlyList<EventStoreAndNamespace>> ResolveAddresses(IEnumerable<EventStoreName> eventStores, EventStoreNamespaceName @namespace, List<Exception> failures)
+    async Task<IReadOnlyList<EventStoreAndNamespace>> ResolveAddresses(IEnumerable<EventStoreName> eventStores, EventStoreNamespaceName @namespace, EncryptionKeyIdentifier identifier, List<Exception> failures)
     {
-        var outcomes = await Across(eventStores, eventStore => GrainFactory.GetGrain<INamespaces>(eventStore).GetCanonical(@namespace));
-        List<EventStoreAndNamespace> addresses = [];
-        foreach (var (eventStore, canonical, error) in outcomes)
+        var outcomes = await Across(eventStores, eventStore => ResolveAddress(eventStore, @namespace, identifier));
+        failures.AddRange(outcomes.Select(outcome => outcome.Error).OfType<Exception>());
+        return [.. outcomes.Select(outcome => outcome.Result).OfType<EventStoreAndNamespace>()];
+    }
+
+    async Task<EventStoreAndNamespace?> ResolveAddress(EventStoreName eventStore, EventStoreNamespaceName @namespace, EncryptionKeyIdentifier identifier)
+    {
+        var canonical = await GrainFactory.GetGrain<INamespaces>(eventStore).GetCanonical(@namespace);
+        if (canonical is not null) return new(eventStore, canonical);
+
+        if (await keyStore.HasKeyStateFor(eventStore, @namespace, identifier))
         {
-            if (canonical is not null)
-            {
-                addresses.Add(new(eventStore, canonical));
-            }
-            else
-            {
-                failures.Add(error ?? new ErasureNamespaceUnresolved(eventStore, @namespace));
-            }
+            throw new ErasureNamespaceUnresolved(eventStore, @namespace);
         }
 
-        return addresses;
+        logger.NamespaceAbsent(eventStore, @namespace);
+        return null;
     }
 
     async Task RemoveUniqueClaimsFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, EncryptionKeyIdentifier identifier)

@@ -51,6 +51,27 @@ public partial class EncryptionKeyStorage
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        await ProbeKeyState(eventStore, eventStoreNamespace, identifier, async (context, stored) =>
+            await context.EncryptionKeyErasures.AnyAsync(_ => _.Identifier == stored) ||
+            await context.EncryptionKeys.AnyAsync(_ => _.Identifier == stored));
+
+    /// <inheritdoc/>
+    public async Task<bool> HasExternalFenceFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        await ProbeKeyState(eventStore, eventStoreNamespace, identifier, (context, stored) =>
+            context.EncryptionKeyExternalFences.AnyAsync(_ => _.Identifier == stored));
+
+    async Task<bool> ProbeKeyState(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, Func<NamespaceDbContext, string, Task<bool>> probe)
+    {
+        await using var scope = await database.ExistingNamespace(eventStore, eventStoreNamespace);
+        if (scope is null) return false;
+
+        var context = scope.DbContext;
+        context.Database.SetCommandTimeout(TimeSpan.FromSeconds(10));
+        return await probe(context, EncryptionKeyIdentifierColumn.Value(context, identifier));
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> CompareExchangeFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyFenceState observed, EncryptionKeyFenceState next)
     {
         await EncryptionKeyRequestArchive.ValidateTransition(this, eventStore, eventStoreNamespace, identifier, observed, next);
