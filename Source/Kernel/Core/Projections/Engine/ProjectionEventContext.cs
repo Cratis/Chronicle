@@ -135,6 +135,11 @@ public record ProjectionEventContext(
     internal bool HasPendingFutureSaves => _pendingFutureSaves.Count > 0;
 
     /// <summary>
+    /// Gets a value indicating whether the sink reported the write as superseded by the stored watermark.
+    /// </summary>
+    internal bool IsSuperseded { get; private set; }
+
+    /// <summary>
     /// Creates a new empty <see cref="ProjectionEventContext"/> with the given <see cref="IObjectComparer"/> and
     /// <see cref="AppendedEvent"/>.
     /// </summary>
@@ -231,4 +236,9 @@ public record ProjectionEventContext(
     /// <param name="futureId">The identity of the persisted future.</param>
     public void AddPendingFutureSave(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, ProjectionFutureId futureId) =>
         _pendingFutureSaves.Add(new PendingFutureSave(key, changeset) { FutureId = futureId });
+
+    /// <summary>
+    /// Marks that the sink reported the write as superseded by the stored watermark.
+    /// </summary>
+    internal void MarkSuperseded() => IsSuperseded = true;
 }

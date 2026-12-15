@@ -463,7 +463,11 @@ public class ProjectionObserverSubscriber(
                     ? await _projection!.ReleaseEvent(pin, @event)
                     : @event;
                 var pipelineContext = await _pipeline.Handle(eventToHandle);
-                lastContext = pipelineContext;
+                if (!pipelineContext.IsSuperseded)
+                {
+                    lastContext = pipelineContext;
+                }
+
                 TrackAffectedParents(pipelineContext, @event);
 
                 // Accumulate across the batch: a single OnNext delivers all events for one partition

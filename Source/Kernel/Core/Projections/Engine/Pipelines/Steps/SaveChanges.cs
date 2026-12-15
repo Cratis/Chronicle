@@ -142,8 +142,8 @@ public class SaveChanges : ICanPerformProjectionPipelineStep
     {
         _logger.SavingResult(context.Event.Context.SequenceNumber);
 
-        // TODO: Return the number of affected records and pass this along to the changeset storage
-        var failedPartitions = await ApplyMainChanges(projection, context, pendingSavesToFold);
+        var result = await ApplyMainChanges(projection, context, pendingSavesToFold);
+        var failedPartitions = result.FailedPartitions;
 
         // A bulk flush may report partitions other than this event's. Every one is recorded, but only a failure
         // of this event's own partition stops the rest of the save: the other partitions' events are retried.
@@ -155,6 +155,14 @@ public class SaveChanges : ICanPerformProjectionPipelineStep
         if (HasFailedOwnPartition(failedPartitions, context.Changeset, context.Key))
         {
             return false;
+        }
+
+        if (result.IsSuperseded)
+        {
+            context.MarkSuperseded();
+            _logger.NotSavingSupersededWrite(context.Event.Context.SequenceNumber);
+            await ResolveSavedFutures(pendingSavesToFold);
+            return true;
         }
 
         await ResolveSavedFutures(pendingSavesToFold);
@@ -176,8 +184,8 @@ public class SaveChanges : ICanPerformProjectionPipelineStep
     /// <param name="projection">The projection being handled.</param>
     /// <param name="context">The event context holding the changeset.</param>
     /// <param name="foldedFutureSaves">Future saves already folded into the changeset.</param>
-    /// <returns>The failed partitions reported by the sink.</returns>
-    Task<IEnumerable<FailedPartition>> ApplyMainChanges(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
+    /// <returns>The outcome reported by the sink.</returns>
+    Task<SinkWriteResult> ApplyMainChanges(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
     {
         if (WatchGate.IsOpen && ChangesetChildRemovals.HasChildRemovalsFromAll(context.Changeset))
         {
@@ -187,15 +195,15 @@ public class SaveChanges : ICanPerformProjectionPipelineStep
         return ApplyToSink(projection, context, foldedFutureSaves);
     }
 
-    Task<IEnumerable<FailedPartition>> ApplyToSink(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
+    Task<SinkWriteResult> ApplyToSink(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
     {
         var mode = WriteModeFor(projection, context);
         return foldedFutureSaves.Length > 0
-            ? _sink.ApplyChangesImmediately(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode)
-            : _sink.ApplyChanges(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode);
+            ? _sink.ApplyChangesImmediatelyWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode)
+            : _sink.ApplyChangesWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode);
     }
 
-    async Task<IEnumerable<FailedPartition>> RecordAffectedParentsThenApply(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
+    async Task<SinkWriteResult> RecordAffectedParentsThenApply(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
     {
         foreach (var removal in context.Changeset.Changes.OfType<ChildRemovedFromAll>())
         {

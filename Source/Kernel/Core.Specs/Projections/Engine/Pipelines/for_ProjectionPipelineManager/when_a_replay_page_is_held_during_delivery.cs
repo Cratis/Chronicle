@@ -28,11 +28,11 @@ public class when_a_replay_page_is_held_during_delivery : given.a_silo_sweeping_
         var finishEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         FailedPartition[] endResult = [new("source", 42UL)];
 
-        sink.ApplyChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), 42UL, Arg.Any<SinkWriteMode>()).Returns(async _ =>
+        sink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), 42UL, Arg.Any<SinkWriteMode>()).Returns(async _ =>
         {
             atWrite.SetResult();
             await finishWrite.Task.WaitAsync(_deadline, TimeProvider.System);
-            return [];
+            return SinkWriteResult.Applied([]);
         });
         sink.EndReplay(_replay).Returns(async _ =>
         {

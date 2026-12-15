@@ -52,6 +52,7 @@ namespace Cratis.Chronicle.Storage.Sql.Sinks;
 public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 {
     static readonly IEnumerable<FailedPartition> _noFailedPartitions = [];
+    static readonly SinkWriteResult _appliedWrite = SinkWriteResult.Applied(_noFailedPartitions);
 
     /// <summary>
     /// The exception type suffixes and message fragments identifying a unique constraint violation.
@@ -239,11 +240,18 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         Key key,
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
+        SinkWriteMode mode) => (await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode)).FailedPartitions;
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyChangesWithResult(
+        Key key,
+        IChangeset<AppendedEvent, ExpandoObject> changeset,
+        EventSequenceNumber eventSequenceNumber,
         SinkWriteMode mode)
     {
         if (mode == SinkWriteMode.GuardedUpsert && eventSequenceNumber.IsActualValue)
         {
-            return await ApplyGuardedUpsert(key, changeset, eventSequenceNumber);
+            return SinkWriteResult.Applied(await ApplyGuardedUpsert(key, changeset, eventSequenceNumber));
         }
 
         var id = GetIdString(key);
@@ -252,7 +260,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         if (changeset.HasBeenRemoved())
         {
             await RemoveEntry(scope, id);
-            return _noFailedPartitions;
+            return _appliedWrite;
         }
 
         if (IsMultiWrite(changeset.Changes))
@@ -267,14 +275,14 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             .ToArray();
         if (nonJoinedChanges.Length == 0 || !await ShouldWriteDirectChanges(scope, id, changeset, nonJoinedChanges))
         {
-            return _noFailedPartitions;
+            return _appliedWrite;
         }
 
         var entry = await GetOrAttachEntity(scope, id, key);
         if (IsSkippedByWatermark(entry, mode, eventSequenceNumber))
         {
             entry.State = EntityState.Detached;
-            return _noFailedPartitions;
+            return SinkWriteResult.Superseded;
         }
 
         ApplyChangesToEntity(entry, nonJoinedChanges, key.ArrayIndexers);
@@ -282,8 +290,15 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         await SaveRecoveringFromInsertRace(scope, entry, new PendingWrite(id, nonJoinedChanges, eventSequenceNumber, key.ArrayIndexers));
         await _compositeKeyShadow.Stamp(scope.DbContext, key, id, _logger);
 
-        return _noFailedPartitions;
+        return _appliedWrite;
     }
+
+    /// <inheritdoc/>
+    public Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(
+        Key key,
+        IChangeset<AppendedEvent, ExpandoObject> changeset,
+        EventSequenceNumber eventSequenceNumber,
+        SinkWriteMode mode) => ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
 
     async Task RemoveEntry(DbContextScope<ReadModelDbContext> scope, string id)
     {

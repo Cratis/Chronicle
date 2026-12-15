@@ -15,7 +15,7 @@ public class when_a_folded_future_write_fails : given.a_pending_future_save
     {
         _context.Changeset.HasChanges.Returns(true);
         _failure = new FailedPartition(_context.Key, _context.EventSequenceNumber);
-        _writingSink.ApplyChangesImmediately(_context.Key, _context.Changeset, _context.EventSequenceNumber, SinkWriteMode.OnlyWhenAdvancingWatermark).Returns(Task.FromResult<IEnumerable<FailedPartition>>([_failure]));
+        _writingSink.ApplyChangesImmediatelyWithResult(_context.Key, _context.Changeset, _context.EventSequenceNumber, SinkWriteMode.OnlyWhenAdvancingWatermark).Returns(Task.FromResult(SinkWriteResult.Applied([_failure])));
     }
 
     async Task Because() => _result = await _step.Perform(_projection, _context);
