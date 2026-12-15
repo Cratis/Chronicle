@@ -25,7 +25,7 @@ public class and_job_is_stopped(context context) : Given<context>(context)
             var taskCompletionSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             JobStepProcessor.SetStartTask(taskCompletionSource.Task);
             StartJobResult = await JobsManager.Start<IJobWithSingleStep, JobWithSingleStepRequest>(new() { KeepAfterCompleted = true });
-            JobId = StartJobResult.AsT0;
+            JobId = RequireStartedJob(StartJobResult);
             var job = await EventStore.Jobs.GetJob(JobId.Value);
             await JobStepProcessor.WaitForAllPreparedStepsToBeStarted();
             await JobsManager.Stop(JobId);
@@ -57,7 +57,7 @@ public class and_job_is_stopped(context context) : Given<context>(context)
     public void should_have_job_progress_with_one_stopped_step() => Context.CompletedJobState.Progress.StoppedSteps.ShouldEqual(1);
 
     [Fact]
-    public void should_perform_work_for_job_step_only_once() => Context.JobStepProcessor.GetNumPerformCallsPerJobStep(Context.StartJobResult.AsT0).ShouldContainSingleItem();
+    public void should_perform_work_for_job_step_only_once() => Context.JobStepProcessor.GetNumPerformCallsPerJobStep(Context.JobId).ShouldContainSingleItem();
 
     [Fact]
     public void should_have_stopped_work_for_one_job_step() => Context.JobStepProcessor.ShouldHaveCompletedJobSteps(Context.JobId, Cratis.Choreography.Jobs.JobStepStatus.Stopped, 1);

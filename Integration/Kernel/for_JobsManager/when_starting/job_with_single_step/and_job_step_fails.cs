@@ -26,7 +26,7 @@ public class and_job_step_fails(context context) : Given<context>(context)
             JobStepProcessor.SetNumJobStepsToComplete(1);
             StartJobResult = await JobsManager.Start<IJobWithSingleStep, JobWithSingleStepRequest>(new() { KeepAfterCompleted = true, ShouldFail = true });
             await JobStepProcessor.WaitForStepsToBeCompleted();
-            JobId = StartJobResult.AsT0;
+            JobId = RequireStartedJob(StartJobResult);
             var getJobState = await JobStorage.GetJob(JobId);
             var getJobStepState = await JobStepStorage.GetForJob(JobId);
 
@@ -65,7 +65,7 @@ public class and_job_step_fails(context context) : Given<context>(context)
     public void should_have_job_progress_with_one_failed_step() => Context.CompletedJobState.Progress.FailedSteps.ShouldEqual(1);
 
     [Fact]
-    public void should_perform_work_for_job_step_only_once() => Context.JobStepProcessor.GetNumPerformCallsPerJobStep(Context.StartJobResult.AsT0).ShouldContainSingleItem();
+    public void should_perform_work_for_job_step_only_once() => Context.JobStepProcessor.GetNumPerformCallsPerJobStep(Context.JobId).ShouldContainSingleItem();
 
     [Fact]
     public void should_have_completed_work_unsuccessfully_for_one_job_step() => Context.JobStepProcessor.ShouldHaveCompletedJobSteps(Context.JobId, Cratis.Choreography.Jobs.JobStepStatus.CompletedWithFailure, 1);
