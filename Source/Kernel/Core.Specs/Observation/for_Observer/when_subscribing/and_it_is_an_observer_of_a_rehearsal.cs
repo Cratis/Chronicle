@@ -1,11 +1,13 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Branches;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Storage.EventSequences.Branches;
+using Orleans.TestKit;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_subscribing;
 
@@ -18,6 +20,13 @@ public class and_it_is_an_observer_of_a_rehearsal : given.an_observer_under_a_mi
     static readonly BranchScope _rehearsal = BranchScope.ForRehearsal("tenant-a", "Staging");
 
     protected override ObserverKey _observerKey => new(_observerId, "shop", _rehearsal.ScopedNamespace, EventSequenceId.Log);
+
+    protected override void ConfigureProbes(TestKitSilo silo)
+    {
+        var catalog = Substitute.For<IBranchCatalog>();
+        catalog.TryAdmitRehearsalObserver("staging", Arg.Any<Guid>()).Returns(true);
+        silo.AddProbe(_ => catalog);
+    }
 
     void Establish()
     {
