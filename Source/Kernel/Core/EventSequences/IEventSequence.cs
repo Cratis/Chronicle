@@ -385,7 +385,10 @@ public partial interface IEventSequence : IGrainWithStringKey
     /// <param name="correlationId">The attempt's correlation identifier.</param>
     /// <param name="causation">The causation chain.</param>
     /// <param name="causedBy">The identity causing the append.</param>
-    /// <param name="concurrencyScopes">The scopes checked for the new remainder only.</param>
+    /// <param name="concurrencyScopes">
+    /// Checked while any event remains to be written: as given for sources with events still to write and for sources the batch only reads,
+    /// and from their highest durable event onward for sources whose events are all already durable. A fully settled replay checks nothing.
+    /// </param>
     /// <returns>The batch settlement, with sequence numbers and outcomes in request order on success.</returns>
     Task<IdempotentAppendManyResult> AppendManyWithIdempotencyKeys(IEnumerable<EventToAppend> events, IReadOnlyList<IdempotencyKey?> idempotencyKeys, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScopes concurrencyScopes);
 
