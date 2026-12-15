@@ -166,7 +166,14 @@ public class EventStoreSubscriptionObserverSubscriber(
             @event.Context.CausedBy,
             ConcurrencyScope.None);
 
-        // A conflict (the same source event would now be copied differently) fails the partition: it is never
+        // The copy of this source event is already in the inbox but under another generation of its event type, which
+        // happens when the target registered a newer generation after a checkpoint was lost. It is already forwarded.
+        if (result.Conflicts.Any() && result.Conflicts.All(conflict => conflict.Reason == IdempotencyConflictReason.Generation))
+        {
+            return AppendResult.Success(@event.Context.CorrelationId, result.Conflicts.First().ExistingSequenceNumber);
+        }
+
+        // Any other conflict (the same source event would now be copied differently) fails the partition: it is never
         // acknowledged as forwarded, so a changed or redacted copy is not silently dropped.
         return result.Result;
     }
