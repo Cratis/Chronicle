@@ -3,7 +3,6 @@
 
 using System.Dynamic;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Auditing;
@@ -48,20 +47,13 @@ public class and_event_has_explicit_subject : Specification
         _silo.AddService(_encryptionKeyStorage);
 
         _inboxSequence = Substitute.For<IEventSequence>();
-        _inboxSequence.Append(
-            Arg.Any<EventSourceType>(),
-            Arg.Any<EventSourceId>(),
-            Arg.Any<EventStreamType>(),
-            Arg.Any<EventStreamId>(),
-            Arg.Any<EventType>(),
-            Arg.Any<JsonObject>(),
+        _inboxSequence.AppendWithIdempotencyKey(
+            Arg.Any<EventToAppend>(),
+            Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),
             Arg.Any<IEnumerable<Causation>>(),
             Arg.Any<Concepts.Identities.Identity>(),
-            Arg.Any<IEnumerable<Tag>>(),
-            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>(),
-            Arg.Any<DateTimeOffset?>(),
-            Arg.Any<Subject?>()).Returns(AppendResult.Success(CorrelationId.New(), 1UL));
+            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>()).Returns(new IdempotentAppendResult(AppendResult.Success(CorrelationId.New(), 1UL)));
         _silo.AddProbe(_ => _inboxSequence);
 
         var subscriberKey = new ObserverSubscriberKey(
@@ -99,20 +91,13 @@ public class and_event_has_explicit_subject : Specification
 
     [Fact]
     void should_forward_with_original_subject() =>
-        _inboxSequence.Received(1).Append(
-            Arg.Any<EventSourceType>(),
-            Arg.Any<EventSourceId>(),
-            Arg.Any<EventStreamType>(),
-            Arg.Any<EventStreamId>(),
-            Arg.Any<EventType>(),
-            Arg.Any<JsonObject>(),
+        _inboxSequence.Received(1).AppendWithIdempotencyKey(
+            Arg.Is<EventToAppend>(@event => @event.Subject == _explicitSubject),
+            Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),
             Arg.Any<IEnumerable<Causation>>(),
             Arg.Any<Concepts.Identities.Identity>(),
-            Arg.Any<IEnumerable<Tag>>(),
-            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>(),
-            Arg.Any<DateTimeOffset?>(),
-            Arg.Is<Subject?>(subject => subject == _explicitSubject));
+            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>());
 
     [Fact]
     Task should_copy_encryption_key_to_target_event_store() =>

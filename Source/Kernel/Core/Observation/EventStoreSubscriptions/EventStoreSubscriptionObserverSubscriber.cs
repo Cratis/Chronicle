@@ -124,39 +124,44 @@ public class EventStoreSubscriptionObserverSubscriber(
         _ => "unknown append failure"
     };
 
-    static Task<AppendResult> AppendToInbox(IEventSequence inboxSequence, AppendedEvent @event, JsonObject content)
+    static IdempotencyKey ForwardKey(ObserverKey observer, AppendedEvent incoming) =>
+        new($"event-store-subscription-{observer.ObserverId}-{observer.EventStore}-{observer.Namespace}-{observer.EventSequenceId}-{incoming.Context.SequenceNumber}");
+
+    async Task<AppendResult> AppendToInbox(IEventSequence inboxSequence, AppendedEvent incoming, AppendedEvent @event, JsonObject content)
     {
-        var namedTags = @event.Context.NamedTags.ToArray();
-        return namedTags.Length == 0
-            ? inboxSequence.Append(
-                @event.Context.EventSourceType,
-                @event.Context.EventSourceId,
-                @event.Context.EventStreamType,
-                @event.Context.EventStreamId,
-                @event.Context.EventType,
-                content,
-                @event.Context.CorrelationId,
-                @event.Context.Causation,
-                @event.Context.CausedBy,
-                @event.Context.Tags,
-                ConcurrencyScope.None,
-                occurred: @event.Context.Occurred,
-                subject: @event.Context.Subject)
-            : inboxSequence.Append(
-                @event.Context.EventSourceType,
-                @event.Context.EventSourceId,
-                @event.Context.EventStreamType,
-                @event.Context.EventStreamId,
-                @event.Context.EventType,
-                content,
-                @event.Context.CorrelationId,
-                @event.Context.Causation,
-                @event.Context.CausedBy,
-                @event.Context.Tags,
-                ConcurrencyScope.None,
-                @event.Context.Occurred,
-                @event.Context.Subject,
-                namedTags);
+        // Observer delivery is at least once. The key names the source event, so a delivery repeated after a lost
+        // checkpoint finds the copy already in the inbox and appends nothing.
+        var toAppend = new EventToAppend(
+            @event.Context.EventSourceType,
+            @event.Context.EventSourceId,
+            @event.Context.EventStreamType,
+            @event.Context.EventStreamId,
+            @event.Context.EventType,
+            @event.Context.Tags,
+            content,
+            @event.Context.Occurred,
+            @event.Context.Subject)
+        {
+            NamedTags = @event.Context.NamedTags.ToArray()
+        };
+
+        var result = await inboxSequence.AppendWithIdempotencyKey(
+            toAppend,
+            ForwardKey(_key, incoming),
+            @event.Context.CorrelationId,
+            @event.Context.Causation,
+            @event.Context.CausedBy,
+            ConcurrencyScope.None);
+
+        if (result.Conflicts.Any())
+        {
+            // The source event was forwarded before, but would be copied differently now (for example a changed pin).
+            // It is in the inbox; copying it again would tell the target twice.
+            logger.AlreadyForwardedDifferently(_key, incoming.Context.SequenceNumber);
+            return AppendResult.Success(@event.Context.CorrelationId, EventSequenceNumber.Unavailable);
+        }
+
+        return result.Result;
     }
 
     async Task<EventStoreSubscriptionDefinition?> ResolveDefinition(EventStoreName targetEventStore)
@@ -207,7 +212,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         }
 
         var content = await MapToTargetSchema(SerializeContent(@event.Content), @event.Context.EventType, state.TargetSchemas, state.TargetEventStore);
-        return (@event, await AppendToInbox(state.InboxSequence, @event, content));
+        return (@event, await AppendToInbox(state.InboxSequence, incoming, @event, content));
     }
 
     ObserverSubscriberResult FailAppend(ForwardingState state, AppendedEvent @event, AppendResult appendResult, EventSequenceId inboxSequenceId)

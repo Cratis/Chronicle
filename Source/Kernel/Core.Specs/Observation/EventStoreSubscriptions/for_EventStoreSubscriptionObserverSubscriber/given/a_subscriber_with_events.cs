@@ -3,7 +3,6 @@
 
 using System.Dynamic;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Cratis.Chronicle.Compliance;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Auditing;
@@ -33,7 +32,7 @@ public class a_subscriber_with_events : Specification
     protected string _inboxKey;
     protected virtual EventStoreName SourceEventStore => "Admin";
     protected virtual EventStoreNamespaceName SourceNamespace => EventStoreNamespaceName.Default;
-    protected Func<EventType, AppendResult> _appendResultFor = _ => AppendResult.Success(CorrelationId.New(), 1UL);
+    protected Func<EventToAppend, IdempotencyKey, CorrelationId, IdempotentAppendResult> _appendResultFor = (_, _, correlationId) => new(AppendResult.Success(correlationId, 1UL));
 
     async Task Establish()
     {
@@ -54,20 +53,13 @@ public class a_subscriber_with_events : Specification
         silo.AddService(_encryptionKeyStorage);
 
         _inboxSequence = Substitute.For<IEventSequence>();
-        _inboxSequence.Append(
-            Arg.Any<EventSourceType>(),
-            Arg.Any<EventSourceId>(),
-            Arg.Any<EventStreamType>(),
-            Arg.Any<EventStreamId>(),
-            Arg.Any<EventType>(),
-            Arg.Any<JsonObject>(),
+        _inboxSequence.AppendWithIdempotencyKey(
+            Arg.Any<EventToAppend>(),
+            Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),
             Arg.Any<IEnumerable<Causation>>(),
             Arg.Any<Concepts.Identities.Identity>(),
-            Arg.Any<IEnumerable<Tag>>(),
-            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>(),
-            Arg.Any<DateTimeOffset?>(),
-            Arg.Any<Subject?>()).Returns(call => _appendResultFor(call.ArgAt<EventType>(4)));
+            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>()).Returns(call => _appendResultFor(call.Arg<EventToAppend>(), call.Arg<IdempotencyKey>(), call.Arg<CorrelationId>()));
         silo.AddProbe<IEventSequence>(identity =>
         {
             _inboxKey = identity.ToString();
@@ -90,7 +82,13 @@ public class a_subscriber_with_events : Specification
     protected Task<ObserverSubscriberResult> Forward() =>
         _subscriber.OnNext(new Key("partition", ArrayIndexers.NoIndexers), _events, new ObserverSubscriberContext("Lobby"));
 
-    protected int AppendCalls() => _inboxSequence.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IEventSequence.Append));
+    protected int AppendCalls() => InboxAppendCalls().Count();
+
+    protected IEnumerable<EventToAppend> ForwardedEvents() => InboxAppendCalls().Select(call => (EventToAppend)call.GetArguments()[0]!);
+
+    protected IEnumerable<IdempotencyKey> ForwardingKeys() => InboxAppendCalls().Select(call => (IdempotencyKey)call.GetArguments()[1]!);
+
+    IEnumerable<ICall> InboxAppendCalls() => _inboxSequence.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IEventSequence.AppendWithIdempotencyKey));
 
     static AppendedEvent CreateEvent(EventSequenceNumber sequenceNumber, EventTypeId eventTypeId)
     {
