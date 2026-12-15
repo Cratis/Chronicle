@@ -48,13 +48,14 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
 
     static readonly TimeSpan _sweepPeriod = TimeSpan.FromMinutes(1);
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    readonly Dictionary<Guid, string> _rehearsalObserverStarts = [];
     BranchCatalogKey _key = default!;
     IBranchCatalogStorage? _catalogStorage;
-    IBranchCatalogStorage Catalog => _catalogStorage ??= storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Branches;
     Dictionary<(BranchName Name, BranchId Id), BranchDescriptor>? _open;
     int _mergedEvents;
     RehearsalName? _discardingRehearsal;
-    readonly Dictionary<Guid, string> _rehearsalObserverStarts = [];
+
+    IBranchCatalogStorage Catalog => _catalogStorage ??= storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Branches;
 
     /// <inheritdoc/>
     public override Task OnActivateAsync(CancellationToken cancellationToken)

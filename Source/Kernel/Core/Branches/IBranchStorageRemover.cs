@@ -32,6 +32,7 @@ public interface IBranchStorageRemover
     /// <param name="otherScopes">Other scopes registered in the same catalog.</param>
     /// <param name="dryRun">Whether to preview without deleting anything.</param>
     /// <returns>The storage targets.</returns>
+    /// <exception cref="NotSupportedException">The implementation does not support discarding rehearsals.</exception>
     Task<RehearsalDiscardTargets> DiscardRehearsal(EventStoreName eventStore, BranchScope scope, BranchScope[] otherScopes, bool dryRun) =>
         throw new NotSupportedException();
 }

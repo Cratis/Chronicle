@@ -16,6 +16,7 @@ internal static class RehearsalDiscardScope
     /// </summary>
     /// <param name="scope">The proposed discard scope.</param>
     /// <returns>The suffixed namespace.</returns>
+    /// <exception cref="UnsafeRehearsalDiscardTarget">The scope cannot safely identify a rehearsal namespace.</exception>
     internal static EventStoreNamespaceName EnsureSuffixed(BranchScope scope)
     {
         if (!scope.IsRehearsal || !RehearsalName.IsValid(scope.Rehearsal?.Value) || scope.Suffix.IsNone || BranchScope.IsScoped(scope.Namespace))

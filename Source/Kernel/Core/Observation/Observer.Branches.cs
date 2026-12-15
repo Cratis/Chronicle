@@ -29,11 +29,6 @@ public partial class Observer
             : null;
     }
 
-    sealed class RehearsalObserverAdmission(IBranchCatalog catalog, Guid admission) : IAsyncDisposable
-    {
-        public ValueTask DisposeAsync() => new(catalog.ReleaseRehearsalObserver(admission));
-    }
-
     /// <summary>
     /// Position an observer of the event log of a rehearsal or branch after what it reads of its origin, when it has nothing to do there.
     /// </summary>
@@ -172,5 +167,10 @@ public partial class Observer
         {
             State = State with { NextEventSequenceNumber = first };
         }
+    }
+
+    sealed class RehearsalObserverAdmission(IBranchCatalog catalog, Guid admission) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(catalog.ReleaseRehearsalObserver(admission));
     }
 }

@@ -33,5 +33,6 @@ public interface INamespaceRemover
     /// <param name="eventStore">The rehearsal's event store.</param>
     /// <param name="scope">The rehearsal scope.</param>
     /// <returns>Awaitable task.</returns>
+    /// <exception cref="NotSupportedException">The implementation does not support removing rehearsal namespaces.</exception>
     Task RemoveRehearsal(EventStoreName eventStore, BranchScope scope) => throw new NotSupportedException();
 }

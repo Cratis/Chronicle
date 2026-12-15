@@ -27,6 +27,7 @@ public interface IBranches
     /// <param name="dryRun">Whether to return the targets without deleting them.</param>
     /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
     /// <returns>The rehearsal's discard targets.</returns>
+    /// <exception cref="NotSupportedException">The implementation does not support discarding rehearsals.</exception>
     Task<RehearsalDiscardResult> DiscardRehearsal(RehearsalName rehearsal, bool dryRun = false, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
