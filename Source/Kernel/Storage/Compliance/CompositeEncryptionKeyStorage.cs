@@ -292,6 +292,17 @@ public class CompositeEncryptionKeyStorage : IEncryptionKeyStorage, IEvictEncryp
         (await GetOrAddWithRevisionFor(eventStore, eventStoreNamespace, identifier, key)).Key;
 
     /// <inheritdoc/>
+    public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    {
+        foreach (var store in _inner)
+        {
+            if (await store.HasKeyStateFor(eventStore, eventStoreNamespace, identifier)) return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> HasFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyRevision? revision = null)
     {
         List<Exception>? failures = null;

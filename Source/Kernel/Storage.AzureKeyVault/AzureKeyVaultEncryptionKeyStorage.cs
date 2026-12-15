@@ -129,6 +129,10 @@ public class AzureKeyVaultEncryptionKeyStorage : IEncryptionKeyStorage
         _storage.TryGetAtRevisionFor(eventStore, eventStoreNamespace, identifier, revision);
 
     /// <inheritdoc/>
+    public Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        _storage.HasKeyStateFor(eventStore, eventStoreNamespace, identifier);
+
+    /// <inheritdoc/>
     public Task<bool> HasFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyRevision? revision = null) =>
         _storage.HasFor(eventStore, eventStoreNamespace, identifier, revision);
 
