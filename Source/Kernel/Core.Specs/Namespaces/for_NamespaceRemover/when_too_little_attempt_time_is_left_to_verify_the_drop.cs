@@ -9,10 +9,12 @@ namespace Cratis.Chronicle.Namespaces.for_NamespaceRemover;
 public class when_too_little_attempt_time_is_left_to_verify_the_drop : given.a_namespace_remover
 {
     [Theory]
-    [InlineData("NamespaceCachesNotForgotten", NamespaceRemovalStageOutcome.Waiting)]
-    [InlineData("", NamespaceRemovalStageOutcome.RequiresDeactivation)]
-    public async Task should_skip_release_and_only_keep_waiting_for_cache_acknowledgements(string lastFailure, NamespaceRemovalStageOutcome expected)
+    [InlineData("NamespaceCachesNotForgotten", false, NamespaceRemovalStageOutcome.Waiting)]
+    [InlineData("NamespaceCachesNotForgotten", true, NamespaceRemovalStageOutcome.RequiresDeactivation)]
+    [InlineData("", false, NamespaceRemovalStageOutcome.RequiresDeactivation)]
+    public async Task should_skip_release_and_only_keep_waiting_for_cache_acknowledgements(string lastFailure, bool dataRemains, NamespaceRemovalStageOutcome expected)
     {
+        _eventStoreStorage.NamespaceDataRemains(_namespace).Returns(dataRemains);
         var now = DateTimeOffset.UtcNow;
         var state = NamespaceLifecycle.Open(_namespace, NamespaceIncarnationId.New(), now)
             .BeginRemoval(Guid.NewGuid(), now)
