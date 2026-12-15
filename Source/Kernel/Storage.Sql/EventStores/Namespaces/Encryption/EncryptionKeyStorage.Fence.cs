@@ -61,16 +61,6 @@ public partial class EncryptionKeyStorage
         await ProbeKeyState(eventStore, eventStoreNamespace, identifier, (context, stored) =>
             context.EncryptionKeyExternalFences.AnyAsync(_ => _.Identifier == stored));
 
-    async Task<bool> ProbeKeyState(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, Func<NamespaceDbContext, string, Task<bool>> probe)
-    {
-        await using var scope = await database.ExistingNamespace(eventStore, eventStoreNamespace);
-        if (scope is null) return false;
-
-        var context = scope.DbContext;
-        context.Database.SetCommandTimeout(TimeSpan.FromSeconds(10));
-        return await probe(context, EncryptionKeyIdentifierColumn.Value(context, identifier));
-    }
-
     /// <inheritdoc/>
     public async Task<bool> CompareExchangeFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyFenceState observed, EncryptionKeyFenceState next)
     {
@@ -94,5 +84,15 @@ public partial class EncryptionKeyStorage
         {
             throw new EncryptionKeyFenceUnavailable(identifier);
         }
+    }
+
+    async Task<bool> ProbeKeyState(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, Func<NamespaceDbContext, string, Task<bool>> probe)
+    {
+        await using var scope = await database.ExistingNamespace(eventStore, eventStoreNamespace);
+        if (scope is null) return false;
+
+        var context = scope.DbContext;
+        context.Database.SetCommandTimeout(TimeSpan.FromSeconds(10));
+        return await probe(context, EncryptionKeyIdentifierColumn.Value(context, identifier));
     }
 }

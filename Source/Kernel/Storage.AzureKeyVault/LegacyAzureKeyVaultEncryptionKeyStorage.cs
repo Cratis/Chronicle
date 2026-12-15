@@ -142,17 +142,8 @@ internal class LegacyAzureKeyVaultEncryptionKeyStorage : IEncryptionKeyStorage
     public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
     {
         var locations = SecretLocations.For(eventStore, eventStoreNamespace, identifier);
-        await foreach (var properties in _secretClient.GetPropertiesOfSecretsAsync())
-        {
-            if (MatchesKeyState(properties.Name, locations)) return true;
-        }
-
-        await foreach (var deleted in _secretClient.GetDeletedSecretsAsync())
-        {
-            if (MatchesKeyState(deleted.Name, locations)) return true;
-        }
-
-        return false;
+        return await _secretClient.GetPropertiesOfSecretsAsync().AnyAsync(properties => MatchesKeyState(properties.Name, locations)) ||
+            await _secretClient.GetDeletedSecretsAsync().AnyAsync(deleted => MatchesKeyState(deleted.Name, locations));
     }
 
     /// <inheritdoc/>
