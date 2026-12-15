@@ -12,7 +12,7 @@ public class an_unsuffixed_scope : given.a_rehearsal_to_discard
     async Task Because()
     {
         var scope = new BranchScope("tenant-a", new RehearsalName(string.Empty), BranchSuffix.None);
-        _error = await Catch.Exception(() => _remover.DiscardRehearsal("shop", scope, [], dryRun: false));
+        _error = await Catch.Exception(() => _remover.DiscardRehearsal("shop", scope, [], dryRun: true));
     }
 
     [Fact] void should_refuse_to_discard() => _error.ShouldBeOfExactType<UnsafeRehearsalDiscardTarget>();

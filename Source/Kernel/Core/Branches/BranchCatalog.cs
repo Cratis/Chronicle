@@ -93,6 +93,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     /// <inheritdoc/>
     public async Task<BranchDescriptor[]> PrepareDiscardRehearsal(RehearsalName rehearsal, bool dryRun)
     {
+        RehearsalDiscardScope.RequireDryRun(dryRun);
         EnsureNotDiscarding();
         var scope = BranchScope.ForRehearsal(_key.Namespace, rehearsal);
         var catalog = storage.GetEventStoreWithoutProvisioning(_key.EventStore).GetNamespace(_key.Namespace).Branches;
@@ -139,6 +140,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     /// <inheritdoc/>
     public async Task DiscardRehearsal(RehearsalName rehearsal, bool storageRemoved)
     {
+        RehearsalDiscardScope.RequireDryRun(dryRun: false);
         if (_discardingRehearsal?.Physical != rehearsal.Physical)
         {
             throw new InvalidOperationException("The rehearsal is not reserved for discard.");

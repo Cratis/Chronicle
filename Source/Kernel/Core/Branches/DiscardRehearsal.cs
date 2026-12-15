@@ -26,6 +26,9 @@ public record DiscardRehearsal(EventStoreName EventStore, EventStoreNamespaceNam
     /// </summary>
     /// <param name="grainFactory">The <see cref="IGrainFactory"/> for accessing rehearsal storage cleanup.</param>
     /// <returns>The storage targets.</returns>
-    public Task<RehearsalDiscardTargets> Handle(IGrainFactory grainFactory) =>
-        grainFactory.GetGrain<IBranchStorageCleanup>(new BranchCatalogKey(EventStore, Namespace)).DiscardRehearsal(Rehearsal, DryRun);
+    public Task<RehearsalDiscardTargets> Handle(IGrainFactory grainFactory)
+    {
+        RehearsalDiscardScope.RequireDryRun(DryRun);
+        return grainFactory.GetGrain<IBranchStorageCleanup>(new BranchCatalogKey(EventStore, Namespace)).DiscardRehearsal(Rehearsal, DryRun);
+    }
 }

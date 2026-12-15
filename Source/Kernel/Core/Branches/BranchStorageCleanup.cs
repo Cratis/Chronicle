@@ -44,6 +44,7 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover) : Grain,
     /// <inheritdoc/>
     public async Task<RehearsalDiscardTargets> DiscardRehearsal(RehearsalName rehearsal, bool dryRun)
     {
+        RehearsalDiscardScope.RequireDryRun(dryRun);
         var scope = BranchScope.ForRehearsal(_key.Namespace, rehearsal);
         var catalog = GrainFactory.GetGrain<IBranchCatalog>(_key);
         var entries = await catalog.PrepareDiscardRehearsal(rehearsal, dryRun);

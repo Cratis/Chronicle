@@ -21,10 +21,10 @@ public interface IBranches
     Task RegisterRehearsal(RehearsalName rehearsal, bool allowMerge = false, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Discard a rehearsal and its storage, or list the targets without deleting anything.
+    /// Preview a rehearsal's discard targets. Destructive discard is not yet available (Chronicle#6826).
     /// </summary>
-    /// <param name="rehearsal">The rehearsal to discard.</param>
-    /// <param name="dryRun">Whether to return the targets without deleting them.</param>
+    /// <param name="rehearsal">The rehearsal to preview.</param>
+    /// <param name="dryRun">Pass true to preview the targets. False is refused by the server.</param>
     /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
     /// <returns>The rehearsal's discard targets.</returns>
     /// <exception cref="NotSupportedException">The implementation does not support discarding rehearsals.</exception>

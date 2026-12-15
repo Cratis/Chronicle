@@ -11,6 +11,17 @@ namespace Cratis.Chronicle.Branches;
 /// </summary>
 internal static class RehearsalDiscardScope
 {
+    /// <summary>Refuses destructive rehearsal discard while only previews are supported.</summary>
+    /// <param name="dryRun">Whether this request only previews the targets.</param>
+    /// <exception cref="NotSupportedException">The request would discard data.</exception>
+    internal static void RequireDryRun(bool dryRun)
+    {
+        if (!dryRun)
+        {
+            throw new NotSupportedException("Destructive rehearsal discard is not yet available (Chronicle#6826). Use dryRun: true to preview the targets.");
+        }
+    }
+
     /// <summary>
     /// Get the namespace addressed by a valid, suffixed rehearsal scope.
     /// </summary>

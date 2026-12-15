@@ -59,6 +59,7 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
     /// <inheritdoc/>
     public async Task<RehearsalDiscardTargets> DiscardRehearsal(EventStoreName eventStore, BranchScope scope, BranchScope[] otherScopes, bool dryRun)
     {
+        RehearsalDiscardScope.RequireDryRun(dryRun);
         var scopedNamespace = RehearsalDiscardScope.EnsureSuffixed(scope);
         var eventStoreStorage = storage.GetEventStoreWithoutProvisioning(eventStore);
         var database = await ResolveNamespaceTarget(eventStoreStorage, scope, scopedNamespace, otherScopes);

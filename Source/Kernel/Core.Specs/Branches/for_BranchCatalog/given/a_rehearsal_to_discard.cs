@@ -83,7 +83,7 @@ public class a_rehearsal_to_discard : a_branch_catalog
         _registered = await _catalog.RegisterRehearsal(_scope.Rehearsal!, allowMerge: true);
     }
 
-    protected Task<RehearsalDiscardTargets> Discard(bool dryRun = false) => _cleanup.DiscardRehearsal(_scope.Rehearsal!, dryRun);
+    protected Task<RehearsalDiscardTargets> Discard(bool dryRun = true) => _cleanup.DiscardRehearsal(_scope.Rehearsal!, dryRun);
 
     protected static ReadModelDefinition ReadModel(string container) => new(
         container,
