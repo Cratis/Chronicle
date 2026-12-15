@@ -11,28 +11,24 @@ namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.EventSequences;
 
 public partial class EventSequenceStorage
 {
+    /// <summary>The #6157 append profile found COPY cut latency by 76% and allocation by 89% for 100 events.</summary>
+    const int PostgreSqlCopyThreshold = 100;
+
     /// <summary>Stands for "a schedule refused the batch" inside AppendBatch; AppendManyWithSchedules reads the reason from the schedules and never returns this.</summary>
     static readonly DuplicateEventSequenceNumber _schedulesRefusedTheBatch = new(EventSequenceNumber.First);
 
-    static async Task<bool> HasOccupiedSequenceNumber(EventSequenceDbContext context, EventToAppendToStorage[] events)
-    {
-        const int chunkSize = 1000;
-        foreach (var chunk in events.Chunk(chunkSize))
-        {
-            var sequenceNumbers = chunk.Select(@event => @event.SequenceNumber.Value).ToArray();
-            if (await context.Events.AnyAsync(@event => sequenceNumbers.Contains(@event.SequenceNumber)))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatch(
+    /// <summary>Appends a batch of events and their named tags atomically.</summary>
+    /// <param name="events">The events to append.</param>
+    /// <param name="persistIdentities">Whether to persist supplied publication identities.</param>
+    /// <param name="commitSchedules">Joins scheduled appends to the events' transaction; the batch then uses SaveChanges instead of COPY.</param>
+    /// <param name="cancellationToken">The cancellation token for the write.</param>
+    /// <returns>The appended events or the classified collision.</returns>
+    /// <exception cref="EventsNotCommitted">The batch failed before dispatch, or the write was definitely refused.</exception>
+    internal async Task<Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>> AppendBatch(
         IEnumerable<EventToAppendToStorage> events,
         bool persistIdentities,
-        Func<EventSequenceDbContext, Task<bool>>? commitSchedules = null)
+        Func<EventSequenceDbContext, Task<bool>>? commitSchedules = null,
+        CancellationToken cancellationToken = default)
     {
         EventToAppendToStorage[] eventsArray;
         try
@@ -52,6 +48,8 @@ public partial class EventSequenceStorage
         try
         {
             await using var scope = await database.EventSequenceTable(eventStore, @namespace, eventSequenceId);
+
+            // Keep the occupied-slot pre-check on both paths; unique-violation classification covers races after it.
             if (await HasOccupiedSequenceNumber(scope.DbContext, eventsArray))
             {
                 // Keyed batches must settle identities before classifying an occupied slot.
@@ -63,6 +61,9 @@ public partial class EventSequenceStorage
             }
 
             var appendedEvents = new List<AppendedEvent>();
+            var copyEntries = commitSchedules is null && eventsArray.Length >= PostgreSqlCopyThreshold && scope.DbContext.Database.IsNpgsql()
+                ? new List<EventEntry>(eventsArray.Length)
+                : null;
 
             foreach (var eventToAppend in eventsArray)
             {
@@ -95,7 +96,14 @@ public partial class EventSequenceStorage
                     eventEntry.PublicationFingerprint = identity.Fingerprint;
                 }
 
-                scope.DbContext.Events.Add(eventEntry);
+                if (copyEntries is null)
+                {
+                    scope.DbContext.Events.Add(eventEntry);
+                }
+                else
+                {
+                    copyEntries.Add(eventEntry);
+                }
                 scope.DbContext.NamedTags.AddRange(eventToAppend.NamedTags.Select((tag, position) => NamedTagEntry.From(eventSequenceId.Value, eventToAppend.SequenceNumber.Value, position, tag)));
 
                 var resolvedSubject = eventToAppend.Subject?.IsSet == true
@@ -132,28 +140,36 @@ public partial class EventSequenceStorage
                 });
             }
 
-            writeIssued = true;
             if (commitSchedules is null)
             {
-                await scope.DbContext.SaveChangesAsync();
+                if (copyEntries is null)
+                {
+                    writeIssued = true;
+                    await scope.DbContext.SaveChangesAsync(cancellationToken);
+                }
+                else
+                {
+                    await PostgreSqlEventCopy.WriteBatch(scope.DbContext, copyEntries, () => writeIssued = true, cancellationToken);
+                }
                 return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
             }
 
             // The schedules join the events' transaction, so they commit with the events or not at all; a key being delivered refuses both.
-            await using var transaction = await scope.DbContext.Database.BeginTransactionAsync();
+            writeIssued = true;
+            await using var transaction = await scope.DbContext.Database.BeginTransactionAsync(cancellationToken);
             if (!await commitSchedules(scope.DbContext))
             {
-                await transaction.RollbackAsync();
+                await transaction.RollbackAsync(CancellationToken.None);
                 return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(_schedulesRefusedTheBatch);
             }
 
-            await scope.DbContext.SaveChangesAsync();
-            await transaction.CommitAsync();
+            await scope.DbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(CancellationToken.None);
             return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Success(appendedEvents);
         }
         catch (DbUpdateException error) when (persistIdentities && error.IsUniqueViolation())
         {
-            // SaveChanges has rolled back; fresh scopes must not read attempted tracked inserts.
+            // The failed write scope has rolled back; classify in a fresh scope.
             if (await ClassifyIdentityCollision(eventsArray) is { } collision)
             {
                 return Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure>.Failed(collision);
@@ -180,6 +196,21 @@ public partial class EventSequenceStorage
             if (!writeIssued) throw new EventsNotCommitted(ex);
             throw;
         }
+    }
+
+    static async Task<bool> HasOccupiedSequenceNumber(EventSequenceDbContext context, EventToAppendToStorage[] events)
+    {
+        const int chunkSize = 1000;
+        foreach (var chunk in events.Chunk(chunkSize))
+        {
+            var sequenceNumbers = chunk.Select(@event => @event.SequenceNumber.Value).ToArray();
+            if (await context.Events.AnyAsync(@event => sequenceNumbers.Contains(@event.SequenceNumber)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     async Task<bool> HasOccupiedSequenceNumber(EventToAppendToStorage[] events)
