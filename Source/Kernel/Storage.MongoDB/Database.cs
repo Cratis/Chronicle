@@ -71,6 +71,8 @@ public class Database : IDatabase
 
     CancellationToken ApplicationStopping { get; init; }
 
+    bool ResolveNamespaceLifetimes { get; init; }
+
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? collectionName = null)
     {
@@ -91,6 +93,7 @@ public class Database : IDatabase
                 () => new EventStoreDatabase(name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections)
                 {
                     ReleaseReadModels = owner.ForgetReadModels,
+                    ResolveNamespaceLifetimes = owner.ResolveNamespaceLifetimes,
                     IndexLogger = owner.IndexLogger,
                     ApplicationStopping = owner.ApplicationStopping
                 },
@@ -146,6 +149,7 @@ public class Database : IDatabase
         provider.GetService<IOptions<MongoDBStorageOptions>>(),
         provider.GetService<IMongoDBStorageConnections>())
     {
+        ResolveNamespaceLifetimes = provider.GetService<IOptions<ChronicleOptions>>()?.Value?.Features.SeparateRecreatedNamespaceData == true,
         IndexLogger = provider.GetService<ILogger<EventStoreNamespaceDatabase>>() ?? NullLogger<EventStoreNamespaceDatabase>.Instance,
         ApplicationStopping = provider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None
     };

@@ -76,7 +76,7 @@ public static class DatabaseNames
     public static string ForEventStoreNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace, string prefix = "", string systemDatabaseName = Configuration.Storage.DefaultSystemDatabaseName)
     {
         var storageNamespace = BranchScope.EventStoreNamespaceOf(@namespace);
-        return Validated($"{prefix}{NameFor(eventStore, systemDatabaseName, prefix)}+es+{storageNamespace}", eventStore, storageNamespace);
+        return ForPhysicalEventStoreNamespace(eventStore, storageNamespace, prefix, systemDatabaseName);
     }
 
     /// <summary>
@@ -119,6 +119,33 @@ public static class DatabaseNames
     /// <returns>The <see cref="EventStoreName"/>.</returns>
     public static EventStoreName EventStoreFor(string name, string systemDatabaseName = Configuration.Storage.DefaultSystemDatabaseName) =>
         string.Equals(name, systemDatabaseName, StringComparison.OrdinalIgnoreCase) ? EventStoreName.System : new EventStoreName(name);
+
+    /// <summary>Composes the database name without re-parsing an already physical namespace as a logical scope.</summary>
+    /// <param name="eventStore">The logical event store.</param>
+    /// <param name="physicalNamespace">The namespace segment for the physical database.</param>
+    /// <param name="prefix">The configured database prefix.</param>
+    /// <param name="systemDatabaseName">The physical system store name.</param>
+    /// <returns>The validated database name.</returns>
+    internal static string ForPhysicalEventStoreNamespace(EventStoreName eventStore, EventStoreNamespaceName physicalNamespace, string prefix, string systemDatabaseName) =>
+        Validated($"{prefix}{NameFor(eventStore, systemDatabaseName, prefix)}+es+{physicalNamespace}", eventStore, physicalNamespace);
+
+    /// <summary>Checks space for a branch of the longest possible rehearsal.</summary>
+    /// <param name="databaseName">The full proposed database name of the base.</param>
+    /// <returns>Whether the longest scope suffix would fit.</returns>
+    internal static bool FitsScopeSuffix(string databaseName) => Encoding.UTF8.GetByteCount(databaseName) +
+        2 + RehearsalName.MaximumLength + BranchSuffix.BranchLength <= MaximumLengthInBytes;
+
+    /// <summary>Gets the physical namespace segment of the database that holds the logical namespace's events.</summary>
+    /// <param name="logical">The logical namespace or scope.</param>
+    /// <param name="physicalScope">The optional pinned or current physical scope.</param>
+    /// <returns>The namespace segment before composing the database name.</returns>
+    internal static EventStoreNamespaceName PhysicalEventStoreNamespace(EventStoreNamespaceName logical, string? physicalScope)
+    {
+        if (physicalScope is null) return BranchScope.EventStoreNamespaceOf(logical);
+        if (!BranchScope.TryParse(logical, out var scope) || !scope.IsBranch) return new(physicalScope);
+        var collectionSuffixLength = scope.ScopedNamespace.Value.Length - scope.EventStoreNamespace.Value.Length;
+        return new(physicalScope[..^collectionSuffixLength]);
+    }
 
     static bool IsClusterDatabaseName(string databaseName, string prefix) =>
         databaseName.Length == prefix.Length + WellKnownDatabaseNames.Chronicle.Length &&

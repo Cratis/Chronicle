@@ -12,9 +12,11 @@ public class when_checking_a_drop_outcome : given.a_namespace_remover
     [InlineData(false)]
     public async Task should_verify_the_outcome_without_reissuing_the_effect(bool dataRemains)
     {
-        _eventStoreStorage.NamespaceDataRemains(_namespace).Returns(dataRemains);
+        var removal = InStage(NamespaceRemovalStage.Drop) with { DataGeneration = 2, StorageName = "tenant~#2" };
+        _eventStoreStorage.NamespaceDataRemains(removal).Returns(dataRemains);
+        _eventStoreStorage.NamespaceDataRemains(_namespace).Returns(!dataRemains);
 
-        var verified = await _remover.OutcomeReached(_eventStore, InStage(NamespaceRemovalStage.Drop));
+        var verified = await _remover.OutcomeReached(_eventStore, removal);
 
         verified.ShouldEqual(!dataRemains);
         await _eventStoreStorage.DidNotReceive().DropNamespace(_namespace);
