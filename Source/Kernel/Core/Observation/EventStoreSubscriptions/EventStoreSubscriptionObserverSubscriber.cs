@@ -18,7 +18,6 @@ using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
-using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
@@ -72,7 +71,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         var inboxSequence = grainFactory.GetEventSequence(inboxSequenceId, targetEventStore, targetNamespace);
 
         var generation = new EventStoreSubscriptionTargetGeneration(storage.GetEventStore(_key.EventStore).EventTypes, storage.GetEventStore(targetEventStore).EventTypes, generationRelease, _key.EventStore, targetEventStore, storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).GetEventSequence(_key.EventSequenceId));
-        var state = new ForwardingState(inboxSequence, targetEventStore, targetNamespace, generation) { ReplayEpoch = context.ReplayEpoch, SourceIncarnation = await ResolveSourceIncarnation() };
+        var state = new ForwardingState(inboxSequence, targetEventStore, targetNamespace, generation) { ReplayEpoch = context.ReplayEpoch };
         try
         {
             var definition = await ResolveDefinition(targetEventStore);
@@ -127,35 +126,24 @@ public class EventStoreSubscriptionObserverSubscriber(
         _ => "unknown append failure"
     };
 
-    static IdempotencyKey ForwardKey(ObserverKey observer, AppendedEvent incoming, string sourceIncarnation, ReplayEpoch? replayEpoch)
+    static IdempotencyKey ForwardKey(ObserverKey observer, AppendedEvent incoming, ReplayEpoch? replayEpoch)
     {
         // An unambiguous encoding of the delivery's identity, hashed so it always fits the key length and cannot be
-        // composed by a caller. A replay forwards the history again, so each replay operation has its own keys.
+        // composed by a caller. The source event's own occurrence time and correlation, fixed when it was appended, tell a
+        // recreated source history apart from the one the inbox already holds. A replay forwards the history again, so
+        // each replay operation has its own keys.
         var identity = JsonSerializer.Serialize(new[]
         {
             observer.ObserverId.Value,
             observer.EventStore.Value,
             observer.Namespace.Value,
             observer.EventSequenceId.Value,
-            sourceIncarnation,
             incoming.Context.SequenceNumber.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            incoming.Context.Occurred.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            incoming.Context.CorrelationId.Value.ToString("N"),
             replayEpoch?.Value.ToString("N") ?? string.Empty
         });
         return new($"{ForwardKeyPrefix}{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)))}");
-    }
-
-    async Task<string> ResolveSourceIncarnation()
-    {
-        // A source namespace that is removed and recreated starts again at sequence number 0. Its incarnation keeps the
-        // keys of the new history apart from those of the old one that the target inbox still holds. A store that does
-        // not track incarnations has none.
-        if (storage.GetEventStore(_key.EventStore) is not IHaveNamespaceIncarnations incarnations)
-        {
-            return string.Empty;
-        }
-
-        var marker = await incarnations.GetNamespaceMarker(_key.Namespace).Get();
-        return marker?.Incarnation.Value.ToString("N") ?? string.Empty;
     }
 
     async Task<AppendResult> AppendToInbox(ForwardingState state, AppendedEvent incoming, AppendedEvent @event, JsonObject content)
@@ -178,7 +166,7 @@ public class EventStoreSubscriptionObserverSubscriber(
 
         var result = await state.InboxSequence.AppendForwardedFromSubscription(
             toAppend,
-            ForwardKey(_key, incoming, state.SourceIncarnation, state.ReplayEpoch),
+            ForwardKey(_key, incoming, state.ReplayEpoch),
             @event.Context.CorrelationId,
             @event.Context.Causation,
             @event.Context.CausedBy,
@@ -338,7 +326,5 @@ public class EventStoreSubscriptionObserverSubscriber(
         public EventSequenceNumber LastForwarded { get; set; } = EventSequenceNumber.Unavailable;
 
         public ReplayEpoch? ReplayEpoch { get; init; }
-
-        public string SourceIncarnation { get; init; } = string.Empty;
     }
 }
