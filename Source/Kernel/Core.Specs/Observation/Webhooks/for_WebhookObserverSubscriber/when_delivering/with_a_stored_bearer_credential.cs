@@ -10,6 +10,8 @@ public class with_a_stored_bearer_credential : given.a_subscriber_with_a_stored_
 {
     protected override WebhookAuthorization Stored => new BearerTokenAuthorization("cipher");
 
+    async Task Because() => await _subscriber.OnNext("partition", [], new(null));
+
     [Fact] void should_send_the_plain_token() => _delivered.Authorization.AsT1.Token.Value.ShouldEqual("plain(cipher)");
     [Fact] void should_deliver_to_the_committed_receiver() => _delivered.Url.Value.ShouldEqual("https://receiver.example");
 }

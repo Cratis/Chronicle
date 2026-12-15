@@ -22,7 +22,6 @@ namespace Cratis.Chronicle.Observation.Webhooks;
 /// Initializes a new instance of the <see cref="WebhookObserverSubscriber"/> class.
 /// </remarks>
 /// <param name="webhookMediator">The <see cref="IWebhookMediator"/>.</param>
-/// <param name="oAuthClient">The <see cref="IOAuthClient"/>.</param>
 /// <param name="encryption">The <see cref="IEncryption"/>.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="generationRelease">The pinned generation release boundary.</param>
@@ -30,7 +29,6 @@ namespace Cratis.Chronicle.Observation.Webhooks;
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.Webhooks)]
 public class WebhookObserverSubscriber(
     IWebhookMediator webhookMediator,
-    IOAuthClient oAuthClient,
     IEncryption encryption,
     ILogger<WebhookObserverSubscriber> logger,
     IEventGenerationRelease generationRelease,
@@ -39,14 +37,10 @@ public class WebhookObserverSubscriber(
     ObserverKey _key = ObserverKey.NotSet;
 
     /// <inheritdoc/>
-    public override async Task OnActivateAsync(CancellationToken cancellationToken)
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
         (_key, _) = this.GetKeys();
-        if (State.Target.Authorization.IsT2)
-        {
-            var oauth = State.Target.Authorization.AsT2;
-            await oAuthClient.AcquireToken(oauth with { ClientSecret = encryption.Decrypt(oauth.ClientSecret) }, _key.EventStore, cancellationToken);
-        }
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc/>
@@ -103,25 +97,18 @@ public class WebhookObserverSubscriber(
 
         ObserverSubscriberResult HandleError(Exception error)
         {
-            logger.DeliveryFailed(_key, WebhookDiagnostics.Describe(State.Target, error));
+            var diagnostic = WebhookDiagnostics.Describe(State.Target, error);
+            logger.DeliveryFailed(_key, diagnostic);
             return new ObserverSubscriberResult(
                 ObserverSubscriberState.Failed,
                 EventSequenceNumber.Unavailable,
-                error.GetAllMessages(),
-                error.StackTrace ?? string.Empty);
+                [diagnostic],
+                string.Empty);
         }
     }
 
     /// <inheritdoc/>
-    public async Task OnWebhookDefinitionsChanged()
-    {
-        await ReadStateAsync();
-        if (State.Target.Authorization.IsT2)
-        {
-            var oauth = State.Target.Authorization.AsT2;
-            await oAuthClient.AcquireToken(oauth with { ClientSecret = encryption.Decrypt(oauth.ClientSecret) }, _key.EventStore);
-        }
-    }
+    public Task OnWebhookDefinitionsChanged() => ReadStateAsync();
 
     WebhookTarget DecryptAuthorization(WebhookTarget target) => target with
     {

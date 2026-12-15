@@ -45,6 +45,4 @@ public abstract class a_subscriber_with_a_stored_credential : Specification
         silo.AddService(Substitute.For<IEventGenerationRelease>());
         _subscriber = await silo.CreateGrainAsync<WebhookObserverSubscriber>(new ObserverSubscriberKey("webhook", "orders", "namespace", "log", "partition", string.Empty).ToString());
     }
-
-    async Task Because() => await _subscriber.OnNext("partition", [], new(null));
 }
