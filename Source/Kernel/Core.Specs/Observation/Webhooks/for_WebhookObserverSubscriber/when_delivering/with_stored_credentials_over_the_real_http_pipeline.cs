@@ -10,6 +10,8 @@ public class with_a_stored_basic_credential_over_the_real_http_pipeline : given.
 {
     protected override WebhookTarget Target => new("https://receiver.example/hook", new BasicAuthorization("user", "cipher"), new Dictionary<string, string>());
 
+    protected override WebhookDefinition StaleSnapshot(WebhookDefinition committed) => committed with { Target = new("https://stale.example/old", new BasicAuthorization("stale", "stale-cipher"), new Dictionary<string, string>()) };
+
     protected override IWebhookHttpClientFactory CreateHttpClientFactory()
     {
         _encryption.Decrypt("cipher").Returns("plain");
@@ -29,6 +31,8 @@ public class with_a_stored_basic_credential_over_the_real_http_pipeline : given.
 public class with_a_stored_bearer_credential_over_the_real_http_pipeline : given.a_webhook_delivery
 {
     protected override WebhookTarget Target => new("https://receiver.example/hook", new BearerTokenAuthorization("cipher"), new Dictionary<string, string>());
+
+    protected override WebhookDefinition StaleSnapshot(WebhookDefinition committed) => committed with { Target = new("https://stale.example/old", new BasicAuthorization("stale", "stale-cipher"), new Dictionary<string, string>()) };
 
     protected override IWebhookHttpClientFactory CreateHttpClientFactory()
     {

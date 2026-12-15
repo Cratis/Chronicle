@@ -78,7 +78,7 @@ public class a_webhook_delivery : Events.for_EventGenerationRelease.given.a_rele
             GenerationDelivery = EventGenerationDelivery.Pinned
         };
         var stateStorage = Substitute.For<IStorage<WebhookDefinition>>();
-        stateStorage.State = _webhookDefinition;
+        stateStorage.State = StaleSnapshot(_webhookDefinition);
         _silo.Options.StorageFactory = _ => stateStorage;
         _webhookDefinitions = Substitute.For<IWebhookDefinitionsStorage>();
         _storage.GetEventStore("store").Webhooks.Returns(_webhookDefinitions);
@@ -105,6 +105,8 @@ public class a_webhook_delivery : Events.for_EventGenerationRelease.given.a_rele
         _silo.AddService<IWebhookMediator>(new WebhookMediator(factory, _jsonOptions));
         _subscriber = await _silo.CreateGrainAsync<WebhookObserverSubscriber>(new ObserverSubscriberKey("webhook", "store", "namespace", "log", "person", string.Empty).ToString());
     }
+
+    protected virtual WebhookDefinition StaleSnapshot(WebhookDefinition committed) => committed;
 
     protected virtual IWebhookHttpClientFactory CreateHttpClientFactory()
     {
