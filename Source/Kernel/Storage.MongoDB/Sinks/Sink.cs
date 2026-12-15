@@ -811,7 +811,7 @@ public partial class Sink(
                 IsUpsert = write.IsUpsert,
                 ArrayFilters = write.Converted.ArrayFilters
             });
-        CacheImmediateWrite(write, changeset, options);
+        CacheImmediateWrite(write, changeset, options, result);
 
         return ([], result);
     }
@@ -864,14 +864,16 @@ public partial class Sink(
         return null;
     }
 
-    void CacheImmediateWrite(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
+    void CacheImmediateWrite(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options, UpdateResult result)
     {
         if (!options.IsImmediate)
         {
             return;
         }
 
-        if (options.Mode == SinkWriteMode.GuardedUpsert)
+        // A guarded update that matched nothing was rejected: the candidate state was never stored, so it must not be cached.
+        var rejected = options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark && result.MatchedCount == 0;
+        if (options.Mode == SinkWriteMode.GuardedUpsert || rejected)
         {
             writes.AfterCommit(() => EvictBulkState(write.Key));
         }
