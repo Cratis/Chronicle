@@ -330,6 +330,34 @@ public partial class Database
         }
     }
 
+    internal async Task<string?> GetNamespaceDatabaseName(EventStoreName store, EventStoreNamespaceName @namespace, bool requireRemovable)
+    {
+        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, BranchScope.EventStoreNamespaceOf(@namespace).Value);
+        if (requireRemovable && (SqlConnectionStrings.OwnsPlacement(await _resolution.Resolve(identity, ConnectionPurpose.Runtime)) ||
+            SqlConnectionStrings.OwnsPlacement(await _resolution.Resolve(identity, ConnectionPurpose.Schema))))
+        {
+            throw new InvalidOperationException($"Namespace '{@namespace}' uses platform-owned placement and cannot be physically discarded.");
+        }
+
+        var connection = UsesBindings ? await KnownDropConnection(identity) : ConnectionStringFor(identity.LogicalName(string.Empty));
+        if (connection is null)
+        {
+            return null;
+        }
+
+        var name = PhysicalDropName(connection);
+        if (requireRemovable && await FindDropTarget(identity) is null)
+        {
+            var catalog = UsesBindings ? new SqlDatabaseCatalog(options.Value.Storage.ConnectionDetails, _resolution.PrepareRawConnection) : null;
+            if (string.IsNullOrEmpty(name) || (catalog is { } ? await catalog.ExistsExactly(name) : SqliteFiles(name).Any()))
+            {
+                throw new InvalidOperationException($"Namespace '{@namespace}' has a database that cannot be safely removed.");
+            }
+        }
+
+        return name;
+    }
+
     async Task<string?> KnownDropConnection(DatabaseIdentity identity)
     {
         try

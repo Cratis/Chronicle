@@ -35,6 +35,17 @@ public class BranchCatalogStorage(EventStoreName eventStore, EventStoreNamespace
     }
 
     /// <inheritdoc/>
+    public async Task Delete(BranchName name, BranchId id)
+    {
+        var nameKey = NameKey(name);
+        await using var scope = await database.Namespace(eventStore, @namespace);
+        await scope.DbContext.Branches
+            .WhereExact(scope.DbContext, branch => branch.NameKey, nameKey)
+            .WhereExact(scope.DbContext, branch => branch.BranchId, id.Value)
+            .ExecuteDeleteAsync();
+    }
+
+    /// <inheritdoc/>
     public async Task<BranchDescriptor?> Get(BranchName name, BranchId id)
     {
         var nameKey = NameKey(name);
@@ -75,6 +86,19 @@ public class BranchCatalogStorage(EventStoreName eventStore, EventStoreNamespace
     public async Task<IEnumerable<BranchDescriptor>> GetAll()
     {
         await using var scope = await database.Namespace(eventStore, @namespace);
+        var entries = await scope.DbContext.Branches.AsNoTracking().ToListAsync();
+        return [.. entries.Select(ToDescriptor)];
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<BranchDescriptor>> GetAllWithoutProvisioning()
+    {
+        await using var scope = await database.ExistingNamespace(eventStore, @namespace);
+        if (scope is null)
+        {
+            return [];
+        }
+
         var entries = await scope.DbContext.Branches.AsNoTracking().ToListAsync();
         return [.. entries.Select(ToDescriptor)];
     }

@@ -23,4 +23,15 @@ public interface IBranchStorageRemover
     /// What is left of an ended rehearsal or branch is unreachable and only takes space, so a failure is logged rather than thrown.
     /// </remarks>
     Task Remove(EventStoreName eventStore, BranchScope scope);
+
+    /// <summary>
+    /// Resolve, validate and, unless previewing, strictly remove the targets of a rehearsal discard.
+    /// </summary>
+    /// <param name="eventStore">The rehearsal's event store.</param>
+    /// <param name="scope">The rehearsal scope.</param>
+    /// <param name="otherScopes">Other scopes registered in the same catalog.</param>
+    /// <param name="dryRun">Whether to preview without deleting anything.</param>
+    /// <returns>The storage targets.</returns>
+    Task<RehearsalDiscardTargets> DiscardRehearsal(EventStoreName eventStore, BranchScope scope, BranchScope[] otherScopes, bool dryRun) =>
+        throw new NotSupportedException();
 }

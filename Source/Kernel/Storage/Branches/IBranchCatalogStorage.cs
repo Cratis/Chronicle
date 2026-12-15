@@ -22,6 +22,14 @@ public interface IBranchCatalogStorage
     Task Save(BranchDescriptor branch);
 
     /// <summary>
+    /// Delete an entry by name and identifier.
+    /// </summary>
+    /// <param name="name">The branch or rehearsal name.</param>
+    /// <param name="id">The identifier.</param>
+    /// <returns>Awaitable task.</returns>
+    Task Delete(BranchName name, BranchId id) => throw new NotSupportedException();
+
+    /// <summary>
     /// Get an entry by its name and identifier.
     /// </summary>
     /// <param name="name">The <see cref="BranchName"/>.</param>
@@ -47,4 +55,10 @@ public interface IBranchCatalogStorage
     /// </summary>
     /// <returns>All entries.</returns>
     Task<IEnumerable<BranchDescriptor>> GetAll();
+
+    /// <summary>
+    /// Read the existing catalog without creating or migrating its storage.
+    /// </summary>
+    /// <returns>All entries that already exist.</returns>
+    Task<IEnumerable<BranchDescriptor>> GetAllWithoutProvisioning() => GetAll();
 }

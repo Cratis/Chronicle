@@ -19,6 +19,13 @@ public interface IEventStoreNamespaceDatabase
     IMongoClient Client { get; }
 
     /// <summary>
+    /// Get the physical database name, optionally requiring it to be owned by the namespace.
+    /// </summary>
+    /// <param name="requireRemovable">Whether to refuse a database shared with another namespace.</param>
+    /// <returns>The physical database name.</returns>
+    string GetDatabaseName(bool requireRemovable = false) => throw new NotSupportedException();
+
+    /// <summary>
     /// Get a collection - optionally by its name. If no name is given, it will go by convention from the type name.
     /// </summary>
     /// <param name="name">Optional name of the collection.</param>

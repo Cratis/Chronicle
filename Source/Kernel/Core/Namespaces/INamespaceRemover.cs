@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 
 namespace Cratis.Chronicle.Namespaces;
 
@@ -25,4 +26,12 @@ public interface INamespaceRemover
     /// <exception cref="NamespaceCannotBeRemoved">The namespace is the default namespace.</exception>
     /// <exception cref="NamespaceIncarnationUnavailable">An expected incarnation was given and the event store keeps no namespace lifecycles.</exception>
     Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceIncarnationId? expectedIncarnation = default);
+
+    /// <summary>
+    /// Remove the rehearsal namespace, including storage prepared before it received any events.
+    /// </summary>
+    /// <param name="eventStore">The rehearsal's event store.</param>
+    /// <param name="scope">The rehearsal scope.</param>
+    /// <returns>Awaitable task.</returns>
+    Task RemoveRehearsal(EventStoreName eventStore, BranchScope scope) => throw new NotSupportedException();
 }

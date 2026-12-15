@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Branches;
+using Orleans.CodeGeneration;
 
 namespace Cratis.Chronicle.Branches;
 
@@ -13,6 +14,7 @@ namespace Cratis.Chronicle.Branches;
 /// so two callers starting the same branch cannot both succeed, and records every lifecycle transition as a system
 /// event before the catalog entry is saved.
 /// </remarks>
+[Version(1)]
 public interface IBranchCatalog : IGrainWithStringKey
 {
     /// <summary>
@@ -22,6 +24,22 @@ public interface IBranchCatalog : IGrainWithStringKey
     /// <param name="allowMerge">Whether the rehearsal may be merged into main.</param>
     /// <returns>The catalog entry of the rehearsal.</returns>
     Task<BranchDescriptor> RegisterRehearsal(RehearsalName rehearsal, bool allowMerge);
+
+    /// <summary>
+    /// Check that the rehearsal can be discarded and, unless previewing, reserve its catalog until cleanup finishes.
+    /// </summary>
+    /// <param name="rehearsal">The rehearsal to discard.</param>
+    /// <param name="dryRun">Whether to preview without reserving.</param>
+    /// <returns>The other branch and rehearsal entries used to check for collisions.</returns>
+    Task<BranchDescriptor[]> PrepareDiscardRehearsal(RehearsalName rehearsal, bool dryRun);
+
+    /// <summary>
+    /// Release the discard reservation, recording the discard and deleting the entry only if cleanup succeeded.
+    /// </summary>
+    /// <param name="rehearsal">The rehearsal to discard.</param>
+    /// <param name="storageRemoved">Whether cleanup succeeded.</param>
+    /// <returns>Awaitable task.</returns>
+    Task DiscardRehearsal(RehearsalName rehearsal, bool storageRemoved);
 
     /// <summary>
     /// Start a branch.

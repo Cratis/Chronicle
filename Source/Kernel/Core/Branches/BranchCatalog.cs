@@ -52,6 +52,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     IBranchCatalogStorage _catalog = default!;
     Dictionary<(BranchName Name, BranchId Id), BranchDescriptor>? _open;
     int _mergedEvents;
+    RehearsalName? _discardingRehearsal;
 
     /// <inheritdoc/>
     public override Task OnActivateAsync(CancellationToken cancellationToken)
@@ -65,6 +66,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     public async Task<BranchDescriptor> RegisterRehearsal(RehearsalName rehearsal, bool allowMerge)
     {
         RehearsalName.EnsureValid(rehearsal);
+        EnsureNotDiscarding();
         var id = BranchId.ForRehearsal(rehearsal);
         var existing = await FindRehearsal(rehearsal);
         if (existing is not null && existing.AllowMerge == allowMerge)
@@ -87,8 +89,54 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     }
 
     /// <inheritdoc/>
+    public async Task<BranchDescriptor[]> PrepareDiscardRehearsal(RehearsalName rehearsal, bool dryRun)
+    {
+        EnsureNotDiscarding();
+        var scope = BranchScope.ForRehearsal(_key.Namespace, rehearsal);
+        var entries = (await _catalog.GetAllWithoutProvisioning()).ToArray();
+        var entry = entries.FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
+        var others = entries.Where(other => !other.IsRehearsal || other.Id != entry.Id).ToArray();
+        if (others.Any(other => !other.IsRehearsal && other.Status.IsOpen() && other.Origin.Rehearsal?.Physical == rehearsal.Physical))
+        {
+            throw new RehearsalInUse(rehearsal, "a branch is still open on it");
+        }
+
+        if (!dryRun)
+        {
+            _discardingRehearsal = rehearsal;
+        }
+
+        return others;
+    }
+
+    /// <inheritdoc/>
+    public async Task DiscardRehearsal(RehearsalName rehearsal, bool storageRemoved)
+    {
+        if (_discardingRehearsal?.Physical != rehearsal.Physical)
+        {
+            throw new InvalidOperationException("The rehearsal is not reserved for discard.");
+        }
+
+        try
+        {
+            if (storageRemoved)
+            {
+                var entry = await FindRehearsal(rehearsal) ?? throw new BranchNotFoundForScope(BranchScope.ForRehearsal(_key.Namespace, rehearsal));
+                await Append(entry.Name, entry.Id, new RehearsalDiscarded(rehearsal));
+                await _catalog.Delete(entry.Name, entry.Id);
+                _open?.Remove((entry.Name, entry.Id));
+            }
+        }
+        finally
+        {
+            _discardingRehearsal = null;
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task<BranchDescriptor> Start(BranchName name, BranchId id, BranchOrigin origin, IEnumerable<string> tags, BranchLease lease)
     {
+        EnsureNotDiscarding();
         BranchName.EnsureValid(name);
         BranchId.EnsureValid(id);
         if (await _catalog.Get(name, id) is not null)
@@ -150,6 +198,8 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     {
         if (scope.IsRehearsal)
         {
+            EnsureNotDiscarding(scope.Rehearsal);
+
             return await FindRehearsal(scope.Rehearsal!) ?? await RegisterRehearsal(scope.Rehearsal!, allowMerge: false);
         }
 
@@ -160,6 +210,11 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     /// <inheritdoc/>
     public async Task<BranchDescriptor?> Find(BranchScope scope)
     {
+        if (scope.Rehearsal is { } rehearsal)
+        {
+            EnsureNotDiscarding(rehearsal);
+        }
+
         var branch = (await _catalog.GetOpen()).FirstOrDefault(scope.Describes);
         return branch is null ? null : await Record(BranchLifecycle.Advance(branch, _clock.GetUtcNow()));
     }
@@ -174,6 +229,11 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     /// <inheritdoc/>
     public async Task<BranchDescriptor> RecordMerge(BranchScope scope, int mergedEvents)
     {
+        if (scope.Rehearsal is { } rehearsal)
+        {
+            EnsureNotDiscarding(rehearsal);
+        }
+
         var branch = (await _catalog.GetOpen()).FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
         var transition = BranchLifecycle.Merge(branch, _clock.GetUtcNow());
         _mergedEvents = mergedEvents;
@@ -315,6 +375,14 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             .GetNamespace(origin.IsMain ? _key.Namespace : BranchScope.ForRehearsal(_key.Namespace, origin.Rehearsal!).ScopedNamespace)
             .GetEventSequence(EventSequenceId.Log)
             .GetTailSequenceNumber();
+
+    void EnsureNotDiscarding(RehearsalName? target = null)
+    {
+        if (_discardingRehearsal is { } rehearsal && (target is null || rehearsal.Physical == target.Physical))
+        {
+            throw new RehearsalInUse(rehearsal, "discard is already in progress");
+        }
+    }
 
     async Task<BranchDescriptor?> FindRehearsal(RehearsalName rehearsal)
     {

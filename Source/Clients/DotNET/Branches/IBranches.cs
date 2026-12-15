@@ -21,6 +21,16 @@ public interface IBranches
     Task RegisterRehearsal(RehearsalName rehearsal, bool allowMerge = false, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Discard a rehearsal and its storage, or list the targets without deleting anything.
+    /// </summary>
+    /// <param name="rehearsal">The rehearsal to discard.</param>
+    /// <param name="dryRun">Whether to return the targets without deleting them.</param>
+    /// <param name="cancellationToken">Optional <see cref="CancellationToken"/>.</param>
+    /// <returns>The rehearsal's discard targets.</returns>
+    Task<RehearsalDiscardResult> DiscardRehearsal(RehearsalName rehearsal, bool dryRun = false, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    /// <summary>
     /// Start a branch of main.
     /// </summary>
     /// <param name="name">The <see cref="BranchName"/>: what kind of work the branch holds.</param>

@@ -47,6 +47,18 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<Observation.ObserverState>> GetAllWithoutProvisioning()
+    {
+        await using var scope = await database.ExistingNamespace(eventStore, @namespace);
+        if (scope is null)
+        {
+            return [];
+        }
+
+        return (await scope.DbContext.Observers.AsNoTracking().ToListAsync()).Select(state => state.ToKernel());
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<ObserverId>> GetRetired(IEnumerable<ObserverId> observerIds)
     {
         var ids = observerIds.Distinct().ToArray();

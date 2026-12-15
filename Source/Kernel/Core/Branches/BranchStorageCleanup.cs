@@ -40,4 +40,27 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover) : Grain,
 
     /// <inheritdoc/>
     public Task StartRemoving(BranchScope scope) => Remove(scope);
+
+    /// <inheritdoc/>
+    public async Task<RehearsalDiscardTargets> DiscardRehearsal(RehearsalName rehearsal, bool dryRun)
+    {
+        var scope = BranchScope.ForRehearsal(_key.Namespace, rehearsal);
+        var catalog = GrainFactory.GetGrain<IBranchCatalog>(_key);
+        var entries = await catalog.PrepareDiscardRehearsal(rehearsal, dryRun);
+        var removed = false;
+        try
+        {
+            var otherScopes = entries.Select(entry => BranchScope.For(_key.Namespace, entry)).ToArray();
+            var targets = await storageRemover.DiscardRehearsal(_key.EventStore, scope, otherScopes, dryRun);
+            removed = !dryRun;
+            return targets;
+        }
+        finally
+        {
+            if (!dryRun)
+            {
+                await catalog.DiscardRehearsal(rehearsal, removed);
+            }
+        }
+    }
 }
