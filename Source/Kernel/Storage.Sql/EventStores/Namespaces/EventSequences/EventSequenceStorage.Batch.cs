@@ -17,21 +17,6 @@ public partial class EventSequenceStorage
     /// <summary>Stands for "a schedule refused the batch" inside AppendBatch; AppendManyWithSchedules reads the reason from the schedules and never returns this.</summary>
     static readonly DuplicateEventSequenceNumber _schedulesRefusedTheBatch = new(EventSequenceNumber.First);
 
-    static async Task<bool> HasOccupiedSequenceNumber(EventSequenceDbContext context, EventToAppendToStorage[] events)
-    {
-        const int chunkSize = 1000;
-        foreach (var chunk in events.Chunk(chunkSize))
-        {
-            var sequenceNumbers = chunk.Select(@event => @event.SequenceNumber.Value).ToArray();
-            if (await context.Events.AnyAsync(@event => sequenceNumbers.Contains(@event.SequenceNumber)))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /// <summary>Appends a batch of events and their named tags atomically.</summary>
     /// <param name="events">The events to append.</param>
     /// <param name="persistIdentities">Whether to persist supplied publication identities.</param>
@@ -211,6 +196,21 @@ public partial class EventSequenceStorage
             if (!writeIssued) throw new EventsNotCommitted(ex);
             throw;
         }
+    }
+
+    static async Task<bool> HasOccupiedSequenceNumber(EventSequenceDbContext context, EventToAppendToStorage[] events)
+    {
+        const int chunkSize = 1000;
+        foreach (var chunk in events.Chunk(chunkSize))
+        {
+            var sequenceNumbers = chunk.Select(@event => @event.SequenceNumber.Value).ToArray();
+            if (await context.Events.AnyAsync(@event => sequenceNumbers.Contains(@event.SequenceNumber)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     async Task<bool> HasOccupiedSequenceNumber(EventToAppendToStorage[] events)
