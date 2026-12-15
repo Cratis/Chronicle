@@ -30,6 +30,11 @@ public record RedactionEventContent(
     string? ImportEventIndex = null)
 {
     /// <summary>
+    /// The payload field carrying <see cref="OriginalEventType"/>; present in every kernel-created redaction.
+    /// </summary>
+    public const string OriginalEventTypeField = "originalEventType";
+
+    /// <summary>
     /// The payload field carrying <see cref="ImportId"/>.
     /// </summary>
     public const string ImportIdField = "importId";
@@ -83,7 +88,7 @@ public record RedactionEventContent(
         var payload = new ExpandoObject();
         var values = (IDictionary<string, object?>)payload;
         values["reason"] = Reason.Value;
-        values["originalEventType"] = OriginalEventType.Value;
+        values[OriginalEventTypeField] = OriginalEventType.Value;
         values["occurred"] = Occurred;
         values["correlationId"] = CorrelationId.Value;
         values["causation"] = Causation.Select(cause => new { type = cause.Type.Value, occurred = cause.Occurred }).ToArray();

@@ -120,6 +120,11 @@ public partial class EventSequence
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
 
+        // An index that wrapped negative (staged before overflow was refused) cannot be matched to what was stored, so
+        // neither resuming nor appending is safe: refuse rather than risk appending an event twice.
+        if (events.Any(_ => _.Index < 0))
+            return ImportChunkAppendResult.NotSettled("The chunk carries an event index that overflowed; it cannot be committed safely.");
+
         var outcomes = new Dictionary<long, ImportEventOutcome>();
         if (mayBeCommitted && committedFrom < State.SequenceNumber)
         {
@@ -208,29 +213,28 @@ public partial class EventSequence
 
     static bool TryGetImportMarkers(AppendedEvent @event, string import, out string? index)
     {
-        // An ordinary append (including a client event that happens to share the redaction event type id) carries
-        // its markers in the causation; a kernel redaction replaced the causation and keeps them in its content.
+        index = null;
+        var content = @event.Context.EventType.Id == GlobalEventTypes.Redaction ? (IDictionary<string, object?>)@event.Content : null;
+        if (content?.ContainsKey(RedactionEventContent.OriginalEventTypeField) == true)
+        {
+            // A kernel-created tombstone: its causation is the redaction request's, so trust only the markers kept
+            // from the original event.
+            if (content.TryGetValue(RedactionEventContent.ImportIdField, out var redactedId) &&
+                string.Equals(redactedId?.ToString(), import, StringComparison.OrdinalIgnoreCase) &&
+                content.TryGetValue(RedactionEventContent.ImportEventIndexField, out var redactedIndex))
+            {
+                index = redactedIndex?.ToString();
+            }
+
+            return index is not null;
+        }
+
+        // An ordinary append, including a client event that shares the redaction event type id.
         var causation = @event.Context.Causation.FirstOrDefault(_ =>
             _.Type == CausationType.Import &&
             _.Properties.TryGetValue(ImportIdProperty, out var id) &&
             string.Equals(id, import, StringComparison.OrdinalIgnoreCase));
-        if (causation?.Properties.TryGetValue(ImportEventIndexProperty, out index) == true)
-        {
-            return true;
-        }
-
-        index = null;
-        if (@event.Context.EventType.Id != GlobalEventTypes.Redaction) return false;
-
-        var content = (IDictionary<string, object?>)@event.Content;
-        if (content.TryGetValue(RedactionEventContent.ImportIdField, out var redactedId) &&
-            string.Equals(redactedId?.ToString(), import, StringComparison.OrdinalIgnoreCase) &&
-            content.TryGetValue(RedactionEventContent.ImportEventIndexField, out var redactedIndex))
-        {
-            index = redactedIndex?.ToString();
-        }
-
-        return index is not null;
+        return causation?.Properties.TryGetValue(ImportEventIndexProperty, out index) == true;
     }
 
     static string DescribeViolation(ConstraintViolation violation) => $"{violation.ConstraintName.Value}: {violation.Message.Value}";

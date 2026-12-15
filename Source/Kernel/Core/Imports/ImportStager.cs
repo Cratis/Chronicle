@@ -27,6 +27,9 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         if (chunkIndex < 0) return ImportChunkStagingResult.Refused(chunkIndex, "The chunk index must not be negative.");
         if (firstEventIndex < 0) return ImportChunkStagingResult.Refused(chunkIndex, "The index of the first event must not be negative.");
 
+        if (events.Count > 0 && firstEventIndex > long.MaxValue - (events.Count - 1))
+            return ImportChunkStagingResult.Refused(chunkIndex, "The chunk's event indexes would exceed the largest index an import can carry.");
+
         var namespaceStorage = storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace);
         var existing = await namespaceStorage.Imports.GetChunk(key.ImportId, chunkIndex);
         if (existing is not null) return AlreadyStaged(existing, firstEventIndex, events.Count);
