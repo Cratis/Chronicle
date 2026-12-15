@@ -4,8 +4,9 @@
 namespace Cratis.Chronicle.Projections;
 
 /// <summary>
-/// Kernel infrastructure: tells the projection pipeline of one projection whether anyone is watching it, so work that
-/// only serves watchers is skipped when nobody does. Checking the gate does not allocate, lock or call a grain.
+/// Kernel infrastructure: an open gate lets a projection notify watchers without asking the notifier first.
+/// A gate that is not open proves nothing; ask the notifier before skipping work. Checking the gate does not
+/// allocate, lock or call a grain.
 /// </summary>
 /// <param name="timeProvider">The <see cref="TimeProvider"/> the open period is measured with.</param>
 /// <remarks>
@@ -23,7 +24,7 @@ public sealed class ProjectionWatchGate(TimeProvider timeProvider)
     public static ProjectionWatchGate Closed { get; } = new(TimeProvider.System);
 
     /// <summary>
-    /// Gets a value indicating whether the projection is currently watched.
+    /// Gets a value indicating whether to treat the projection as watched without asking the notifier.
     /// </summary>
     public bool IsOpen => Volatile.Read(ref _openUntil) is var until && until != 0 && until > _timeProvider.GetTimestamp();
 

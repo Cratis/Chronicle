@@ -62,6 +62,11 @@ public class SaveChanges : ICanPerformProjectionPipelineStep
     /// </summary>
     internal ProjectionWatchGate WatchGate { get; init; } = ProjectionWatchGate.Closed;
 
+    /// <summary>
+    /// Gets the authoritative watch probe to use when the local gate is not open.
+    /// </summary>
+    internal Func<Task<bool>>? AnyoneWatching { get; init; }
+
     /// <inheritdoc/>
     public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context)
     {
@@ -170,8 +175,8 @@ public class SaveChanges : ICanPerformProjectionPipelineStep
     }
 
     /// <summary>
-    /// Applies the main changes. Deliberately not async: with the watch gate closed it forwards the sink task directly, as it always did,
-    /// so an unwatched write allocates no state machine. Only the watched path goes through the async helper.
+    /// Applies the main changes. Deliberately not async: a write without a cross-parent removal forwards
+    /// the sink task directly. Only a child removal from all may need watch discovery.
     /// </summary>
     /// <param name="projection">The projection being handled.</param>
     /// <param name="context">The event context holding the changeset.</param>
@@ -179,12 +184,34 @@ public class SaveChanges : ICanPerformProjectionPipelineStep
     /// <returns>The failed partitions reported by the sink.</returns>
     Task<IEnumerable<FailedPartition>> ApplyMainChanges(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
     {
-        if (WatchGate.IsOpen && ChangesetChildRemovals.HasChildRemovalsFromAll(context.Changeset))
+        var gateIsOpen = WatchGate.IsOpen;
+        var canDiscoverParents = gateIsOpen || AnyoneWatching is not null;
+        if (canDiscoverParents && ChangesetChildRemovals.HasChildRemovalsFromAll(context.Changeset))
         {
-            return RecordAffectedParentsThenApply(projection, context, foldedFutureSaves);
+            return gateIsOpen
+                ? RecordAffectedParentsThenApply(projection, context, foldedFutureSaves)
+                : CheckForWatchersThenApply(projection, context, foldedFutureSaves);
         }
 
         return ApplyToSink(projection, context, foldedFutureSaves);
+    }
+
+    async Task<IEnumerable<FailedPartition>> CheckForWatchersThenApply(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
+    {
+        bool watching;
+        try
+        {
+            watching = await AnyoneWatching!();
+        }
+        catch (Exception ex)
+        {
+            _logger.AskingWhetherWatchedFailed(ex, projection.Identifier);
+            watching = true;
+        }
+
+        return watching
+            ? await RecordAffectedParentsThenApply(projection, context, foldedFutureSaves)
+            : await ApplyToSink(projection, context, foldedFutureSaves);
     }
 
     Task<IEnumerable<FailedPartition>> ApplyToSink(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
