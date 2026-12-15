@@ -54,7 +54,7 @@ internal sealed class RecommendationIndex(IRecommendationStorage storage)
 
         // Issue every read before awaiting so the storage round trips overlap; results keep the indexed order.
         var candidateIds = ids.ToArray();
-        var rows = await Task.WhenAll(candidateIds.Select(id => storage.Get(id)));
+        var rows = await Task.WhenAll(candidateIds.Select(storage.Get));
 
         // Forget vanished rows after the reads settle, so the index is never mutated while reads are in flight.
         for (var i = 0; i < candidateIds.Length; i++)
