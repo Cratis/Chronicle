@@ -96,4 +96,17 @@ public class QuarantinedObserver(
             _leavingToRouting = false;
         }
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The permits of an explicit leave end with the state exit. The state machine runs the transitions queued behind
+    /// the leave before the leave call returns and reuses this instance if one of them quarantines the observer again,
+    /// so a permit that outlived the exit would admit a later queued request and undo that quarantine.
+    /// </remarks>
+    protected override Task<ObserverState> Leave(ObserverState state)
+    {
+        _leavingForSubscription = false;
+        _leavingToRouting = false;
+        return base.Leave(state);
+    }
 }
