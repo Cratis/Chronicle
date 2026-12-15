@@ -16,7 +16,7 @@ public interface IFederationInbox
     Task<FederationResumePoint?> GetResumePoint(FederationBindingState binding);
 
     /// <summary>
-    /// Append a forwarded event to the inbox, recording the origin and source sequence number as causation.
+    /// Append a forwarded event to the inbox idempotently per origin and source sequence number, recording both as causation.
     /// </summary>
     /// <param name="binding">The binding.</param>
     /// <param name="originEventStore">The event store the event originated in.</param>
