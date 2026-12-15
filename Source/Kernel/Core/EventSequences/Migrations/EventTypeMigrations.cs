@@ -159,6 +159,23 @@ public class EventTypeMigrations(
         }
     }
 
+    static JsonTransformer GetTransformer(string expression)
+    {
+        if (_transformers.TryGetValue(expression, out var transformer))
+        {
+            return transformer;
+        }
+
+        transformer = JsonTransformer.Parse(expression);
+        if (_transformers.Count >= MaximumCachedTransformers)
+        {
+            _transformers.Clear();
+        }
+
+        _transformers.TryAdd(expression, transformer);
+        return transformer;
+    }
+
     ExpandoObject Convert(JsonObject content, JsonSchema schema, Action<JsonObject, JsonSchema, ExpandoObject>? onConverted)
     {
         var converted = expandoObjectConverter.ToExpandoObject(content, schema);
@@ -228,23 +245,6 @@ public class EventTypeMigrations(
         }
 
         await Task.CompletedTask;
-    }
-
-    static JsonTransformer GetTransformer(string expression)
-    {
-        if (_transformers.TryGetValue(expression, out var transformer))
-        {
-            return transformer;
-        }
-
-        transformer = JsonTransformer.Parse(expression);
-        if (_transformers.Count >= MaximumCachedTransformers)
-        {
-            _transformers.Clear();
-        }
-
-        _transformers.TryAdd(expression, transformer);
-        return transformer;
     }
 
     JsonObject ApplyUpcastMigration(JsonObject content, EventTypeId eventTypeId, EventTypeMigrationDefinition migration)
