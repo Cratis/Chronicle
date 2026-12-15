@@ -6,6 +6,7 @@ using System.Text;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.ProtectedValues;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
@@ -145,26 +146,26 @@ public class PIIManager(
     /// grow with the number of event stores until it outlasted the grain call timeout.
     /// </para>
     /// </remarks>
-    /// <param name="eventStores">The event stores to reach.</param>
+    /// <param name="addresses">The canonical namespace addresses to reach.</param>
     /// <param name="failures">The failures of the operation as a whole, appended to in event store order.</param>
-    /// <param name="operation">The step to run against one event store.</param>
-    /// <param name="unreachable">Optional set that event stores whose fence did not answer in time are added to.</param>
+    /// <param name="operation">The step to run against one namespace address.</param>
+    /// <param name="unreachable">Optional set that addresses whose fence did not answer in time are added to.</param>
     /// <returns>Awaitable task.</returns>
-    static async Task ForEach(IEnumerable<EventStoreName> eventStores, List<Exception> failures, Func<EventStoreName, Task> operation, HashSet<EventStoreName>? unreachable = null)
+    static async Task ForEach(IEnumerable<EventStoreAndNamespace> addresses, List<Exception> failures, Func<EventStoreAndNamespace, Task> operation, HashSet<EventStoreAndNamespace>? unreachable = null)
     {
-        var outcomes = await Across(eventStores, async eventStore =>
+        var outcomes = await Across(addresses, async address =>
         {
-            await operation(eventStore);
+            await operation(address);
             return true;
         });
 
-        foreach (var (eventStore, _, error) in outcomes)
+        foreach (var (address, _, error) in outcomes)
         {
             if (error is null) continue;
 
             // A store whose fence did not answer in time is not asked again during this call: each further step would
             // wait for the same timeout, and together they would outlast the caller.
-            if (unreachable is not null && IsUnavailable(error)) unreachable.Add(eventStore);
+            if (unreachable is not null && IsUnavailable(error)) unreachable.Add(address);
             failures.Add(error);
         }
     }
@@ -177,23 +178,24 @@ public class PIIManager(
     /// storage calls themselves overlap. The outcomes are collected per store rather than written to shared state, and
     /// are returned in the order the event stores were given.
     /// </remarks>
+    /// <typeparam name="TTarget">Type of target of the operation.</typeparam>
     /// <typeparam name="TResult">Type of result of the operation.</typeparam>
-    /// <param name="eventStores">The event stores to reach.</param>
-    /// <param name="operation">The operation to run against one event store.</param>
-    /// <returns>The outcome for every event store, in the order given.</returns>
-    static async Task<(EventStoreName EventStore, TResult? Result, Exception? Error)[]> Across<TResult>(IEnumerable<EventStoreName> eventStores, Func<EventStoreName, Task<TResult>> operation)
+    /// <param name="targets">The event stores or namespace addresses to reach.</param>
+    /// <param name="operation">The operation to run against one target.</param>
+    /// <returns>The outcome for every target, in the order given.</returns>
+    static async Task<(TTarget Target, TResult? Result, Exception? Error)[]> Across<TTarget, TResult>(IEnumerable<TTarget> targets, Func<TTarget, Task<TResult>> operation)
     {
         using var slots = new SemaphoreSlim(MaxConcurrentEventStores);
-        return await Task.WhenAll(eventStores.Select(async eventStore =>
+        return await Task.WhenAll(targets.Select(async target =>
         {
             await slots.WaitAsync();
             try
             {
-                return (eventStore, await operation(eventStore), (Exception?)null);
+                return (target, await operation(target), (Exception?)null);
             }
             catch (Exception error)
             {
-                return (eventStore, default(TResult), error);
+                return (target, default(TResult), error);
             }
             finally
             {
@@ -202,8 +204,8 @@ public class PIIManager(
         }));
     }
 
-    static EventStoreName[] Reachable(IEnumerable<EventStoreName> eventStores, HashSet<EventStoreName> unreachable) =>
-        [.. eventStores.Where(eventStore => !unreachable.Contains(eventStore))];
+    static EventStoreAndNamespace[] Reachable(IEnumerable<EventStoreAndNamespace> addresses, HashSet<EventStoreAndNamespace> unreachable) =>
+        [.. addresses.Where(address => !unreachable.Contains(address))];
 
     static bool IsUnavailable(Exception error) => error is EncryptionKeyFenceUnavailable or EncryptionKeyStorageUnavailable;
 
@@ -224,13 +226,8 @@ public class PIIManager(
 
     async Task DeleteEncryptionKey(EncryptionKeyIdentifier identifier, PIIManagerKey key, IReadOnlyList<EventStoreName> eventStores, List<Exception> failures, string? requestId)
     {
-        if (SupportsProtocolErasure())
-        {
-            await DeleteProtocolEncryptionKey(identifier, key, eventStores, failures, requestId);
-            return;
-        }
-
-        if (requestId is not null)
+        var supportsProtocolErasure = SupportsProtocolErasure();
+        if (!supportsProtocolErasure && requestId is not null)
         {
             // Retry identities promise immutable boundaries. A legacy provider cannot make that promise.
             failures.Add(new EncryptionKeyFenceUnavailable(identifier));
@@ -238,44 +235,54 @@ public class PIIManager(
             return;
         }
 
-        await DeleteLegacyEncryptionKey(identifier, key, eventStores, failures);
+        var addresses = await ResolveAddresses(eventStores, key.Namespace, failures);
+        if (supportsProtocolErasure)
+        {
+            await DeleteProtocolEncryptionKey(identifier, addresses, failures, requestId);
+        }
+        else
+        {
+            await DeleteLegacyEncryptionKey(identifier, addresses, failures);
+        }
+
+        CompleteErasure(identifier, key, eventStores, failures);
     }
 
-    async Task DeleteProtocolEncryptionKey(EncryptionKeyIdentifier identifier, PIIManagerKey key, IReadOnlyList<EventStoreName> eventStores, List<Exception> failures, string? requestId)
+    async Task DeleteProtocolEncryptionKey(EncryptionKeyIdentifier identifier, IReadOnlyList<EventStoreAndNamespace> addresses, List<Exception> failures, string? requestId)
     {
         // A store whose fence did not answer in time is not asked again during this call: each further step would wait
         // for the same timeout, and together they would outlast the caller. The erasure reports it as incomplete instead.
-        var unreachable = new HashSet<EventStoreName>();
-        requestId ??= await PendingRequest(identifier, key, eventStores, unreachable, failures) ?? Guid.NewGuid().ToString("N");
+        var unreachable = new HashSet<EventStoreAndNamespace>();
+        requestId ??= await PendingRequest(identifier, addresses, unreachable, failures) ?? Guid.NewGuid().ToString("N");
         var request = new EncryptionKeyErasureRequest(requestId);
 
         // Fence every reachable store before sweeping any. Never substitute an unbounded delete on failure.
-        await ForEach(Reachable(eventStores, unreachable), failures, eventStore => Retry(() => keyStore.RecordErasureFor(eventStore, key.Namespace, identifier, request)), unreachable);
+        await ForEach(Reachable(addresses, unreachable), failures, address => Retry(() => keyStore.RecordErasureFor(address.EventStore, address.Namespace, identifier, request)), unreachable);
         await ForEach(
-            Reachable(eventStores, unreachable),
+            Reachable(addresses, unreachable),
             failures,
-            async eventStore =>
+            async address =>
             {
-                var recorded = await keyStore.GetErasureRequestFor(eventStore, key.Namespace, identifier, requestId);
+                var recorded = await keyStore.GetErasureRequestFor(address.EventStore, address.Namespace, identifier, requestId);
                 if (recorded?.Confirmed == true) return;
-                await Retry(() => keyStore.DeleteThroughFor(eventStore, key.Namespace, identifier, requestId));
-                await RemoveUniqueClaimsFor(eventStore, key.Namespace, identifier);
+                await Retry(() => keyStore.DeleteThroughFor(address.EventStore, address.Namespace, identifier, requestId));
+                await RemoveUniqueClaimsFor(address.EventStore, address.Namespace, identifier);
             },
             unreachable);
 
         // Evict even after a partial storage failure. Confirmation is only legal after eviction and the grace.
-        await ForEach(eventStores, failures, eventStore => cacheClient.Evict(eventStore, key.Namespace, identifier));
+        await ForEach(addresses, failures, address => cacheClient.Evict(address.EventStore, address.Namespace, identifier));
         if (failures.Count == 0)
         {
             // One grace for the erasure as a whole, never one per store: every store was swept and evicted above.
             await _delay(_erasureOptions.RevocationGrace);
-            await ForEach(eventStores, failures, eventStore => Retry(() => keyStore.ConfirmErasureFor(eventStore, key.Namespace, identifier, requestId)));
+            await ForEach(addresses, failures, address => Retry(() => keyStore.ConfirmErasureFor(address.EventStore, address.Namespace, identifier, requestId)));
             if (failures.Count == 0)
             {
                 // Compaction is housekeeping: a failure cannot undo an acknowledged confirmation.
-                var compactions = await Across(eventStores, async eventStore =>
+                var compactions = await Across(addresses, async address =>
                 {
-                    await keyStore.CompactErasureRequestsFor(eventStore, key.Namespace, identifier);
+                    await keyStore.CompactErasureRequestsFor(address.EventStore, address.Namespace, identifier);
                     return true;
                 });
                 for (var deferred = compactions.Count(_ => _.Error is not null); deferred > 0; deferred--)
@@ -285,17 +292,15 @@ public class PIIManager(
                 }
             }
         }
-        CompleteErasure(identifier, key, eventStores, failures);
     }
 
-    async Task DeleteLegacyEncryptionKey(EncryptionKeyIdentifier identifier, PIIManagerKey key, IReadOnlyList<EventStoreName> eventStores, List<Exception> failures)
+    async Task DeleteLegacyEncryptionKey(EncryptionKeyIdentifier identifier, IReadOnlyList<EventStoreAndNamespace> addresses, List<Exception> failures)
     {
         // Release N retains the old provider contract. This path deliberately makes no protocol-confirmation claim.
-        await ForEach(eventStores, failures, eventStore => keyStore.RecordErasureFor(eventStore, key.Namespace, identifier));
-        await ForEach(eventStores, failures, eventStore => keyStore.DeleteFor(eventStore, key.Namespace, identifier));
-        await ForEach(eventStores, failures, eventStore => RemoveUniqueClaimsFor(eventStore, key.Namespace, identifier));
-        await ForEach(eventStores, failures, eventStore => cacheClient.Evict(eventStore, key.Namespace, identifier));
-        CompleteErasure(identifier, key, eventStores, failures);
+        await ForEach(addresses, failures, address => keyStore.RecordErasureFor(address.EventStore, address.Namespace, identifier));
+        await ForEach(addresses, failures, address => keyStore.DeleteFor(address.EventStore, address.Namespace, identifier));
+        await ForEach(addresses, failures, address => RemoveUniqueClaimsFor(address.EventStore, address.Namespace, identifier));
+        await ForEach(addresses, failures, address => cacheClient.Evict(address.EventStore, address.Namespace, identifier));
     }
 
     bool SupportsProtocolErasure() => keyStore.FenceGuarantees == (EncryptionKeyFenceGuarantees.MonotonicFence | EncryptionKeyFenceGuarantees.FencedSave);
@@ -314,12 +319,13 @@ public class PIIManager(
 
     async Task AllowNewEncryptionKey(EncryptionKeyIdentifier identifier, PIIManagerKey key, IReadOnlyList<EventStoreName> eventStores, List<Exception> failures)
     {
-        await ForEach(eventStores, failures, eventStore => SupportsProtocolErasure()
-            ? keyStore.AuthorizeConfirmedSuccessorFor(eventStore, key.Namespace, identifier)
-            : keyStore.AllowNewKeyFor(eventStore, key.Namespace, identifier));
+        var addresses = await ResolveAddresses(eventStores, key.Namespace, failures);
+        await ForEach(addresses, failures, address => SupportsProtocolErasure()
+            ? keyStore.AuthorizeConfirmedSuccessorFor(address.EventStore, address.Namespace, identifier)
+            : keyStore.AllowNewKeyFor(address.EventStore, address.Namespace, identifier));
 
         // A cached absence must not hide the authorization to provision a fresh key.
-        await ForEach(eventStores, failures, eventStore => cacheClient.Evict(eventStore, key.Namespace, identifier));
+        await ForEach(addresses, failures, address => cacheClient.Evict(address.EventStore, address.Namespace, identifier));
         if (failures.Count > 0)
         {
             logger.NewEncryptionKeyAuthorizationIncomplete(BindingFor(identifier), key.Namespace, failures.Count, eventStores.Count, Names(eventStores));
@@ -330,14 +336,14 @@ public class PIIManager(
         logger.AllowedNewEncryptionKey(BindingFor(identifier), key.Namespace, eventStores.Count, Names(eventStores));
     }
 
-    async Task<string?> PendingRequest(EncryptionKeyIdentifier identifier, PIIManagerKey key, IReadOnlyList<EventStoreName> eventStores, HashSet<EventStoreName> unreachable, List<Exception> failures)
+    async Task<string?> PendingRequest(EncryptionKeyIdentifier identifier, IReadOnlyList<EventStoreAndNamespace> addresses, HashSet<EventStoreAndNamespace> unreachable, List<Exception> failures)
     {
-        var outcomes = await Across(eventStores, eventStore => keyStore.GetFenceFor(eventStore, key.Namespace, identifier));
+        var outcomes = await Across(addresses, address => keyStore.GetFenceFor(address.EventStore, address.Namespace, identifier));
 
         // Every store's fence is read concurrently, including stores after the one holding the pending request; that
         // extra reading is the accepted cost of not reaching the stores one at a time. Read in event store order,
         // stopping at the first pending request, so the request resumed is the same one a sequential lookup would find.
-        foreach (var (eventStore, fence, error) in outcomes)
+        foreach (var (address, fence, error) in outcomes)
         {
             if (error is null)
             {
@@ -348,7 +354,7 @@ public class PIIManager(
             if (IsUnavailable(error))
             {
                 // The fence did not answer within its timeout; asking it to record the erasure would wait again.
-                unreachable.Add(eventStore);
+                unreachable.Add(address);
                 failures.Add(error);
             }
             else
@@ -395,6 +401,25 @@ public class PIIManager(
             failures.Add(error);
             return [key.EventStore];
         }
+    }
+
+    async Task<IReadOnlyList<EventStoreAndNamespace>> ResolveAddresses(IEnumerable<EventStoreName> eventStores, EventStoreNamespaceName @namespace, List<Exception> failures)
+    {
+        var outcomes = await Across(eventStores, eventStore => GrainFactory.GetGrain<INamespaces>(eventStore).GetCanonical(@namespace));
+        List<EventStoreAndNamespace> addresses = [];
+        foreach (var (eventStore, canonical, error) in outcomes)
+        {
+            if (canonical is not null)
+            {
+                addresses.Add(new(eventStore, canonical));
+            }
+            else
+            {
+                failures.Add(error ?? new ErasureNamespaceUnresolved(eventStore, @namespace));
+            }
+        }
+
+        return addresses;
     }
 
     async Task RemoveUniqueClaimsFor(EventStoreName eventStore, EventStoreNamespaceName @namespace, EncryptionKeyIdentifier identifier)
