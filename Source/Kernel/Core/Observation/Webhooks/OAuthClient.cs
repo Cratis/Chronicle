@@ -28,12 +28,12 @@ public class OAuthClient(IHttpClientFactory httpClientFactory, IWebhookTargetPol
     /// </summary>
     public const string HttpClientName = "webhook-oauth";
 
-    readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     /// <summary>
     /// How long a discovered token endpoint is trusted before it is discovered again.
     /// </summary>
     public static readonly TimeSpan DiscoveryLifetime = TimeSpan.FromHours(1);
 
+    readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly ConcurrentDictionary<string, DiscoveredEndpoint> _endpoints = new();
     readonly ConcurrentDictionary<OAuthTokenKey, Lazy<Task<AccessTokenInfo>>> _tokens = new();
 
