@@ -59,7 +59,7 @@ public class and_the_target_event_store_erased_the_subject : Specification
         _silo.AddService(_encryptionKeyStorage);
 
         _inboxSequence = Substitute.For<IEventSequence>();
-        _inboxSequence.AppendWithIdempotencyKey(
+        _inboxSequence.AppendForwardedFromSubscription(
             Arg.Any<EventToAppend>(),
             Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),

@@ -53,7 +53,7 @@ public class a_subscriber_with_events : Specification
         silo.AddService(_encryptionKeyStorage);
 
         _inboxSequence = Substitute.For<IEventSequence>();
-        _inboxSequence.AppendWithIdempotencyKey(
+        _inboxSequence.AppendForwardedFromSubscription(
             Arg.Any<EventToAppend>(),
             Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),
@@ -88,7 +88,7 @@ public class a_subscriber_with_events : Specification
 
     protected IEnumerable<IdempotencyKey> ForwardingKeys() => InboxAppendCalls().Select(call => (IdempotencyKey)call.GetArguments()[1]!);
 
-    IEnumerable<ICall> InboxAppendCalls() => _inboxSequence.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IEventSequence.AppendWithIdempotencyKey));
+    IEnumerable<ICall> InboxAppendCalls() => _inboxSequence.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IEventSequence.AppendForwardedFromSubscription));
 
     static AppendedEvent CreateEvent(EventSequenceNumber sequenceNumber, EventTypeId eventTypeId)
     {

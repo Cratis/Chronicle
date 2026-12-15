@@ -21,9 +21,7 @@ internal static class IdempotencyKeyRules
         rule.Must(key => string.IsNullOrEmpty(key) || !string.IsNullOrWhiteSpace(key))
             .WithMessage("Idempotency key must not be only whitespace.")
             .Must(key => key is null || key.Length <= IdempotencyKey.MaxLength)
-            .WithMessage($"Idempotency key must not exceed {IdempotencyKey.MaxLength} characters.")
-            .Must(key => key is null || !key.StartsWith(IdempotencyKey.EventStoreSubscriptionPrefix, StringComparison.Ordinal))
-            .WithMessage($"Idempotency key must not start with '{IdempotencyKey.EventStoreSubscriptionPrefix}', which is reserved for the kernel.");
+            .WithMessage($"Idempotency key must not exceed {IdempotencyKey.MaxLength} characters.");
 
     /// <summary>
     /// Requires an idempotency key of a supported length.
