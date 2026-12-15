@@ -137,7 +137,7 @@ public class EventStoreSubscriptionObserverSubscriber(
             incoming.Context.SequenceNumber.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
             replayEpoch?.Value.ToString("N") ?? string.Empty
         });
-        return new($"event-store-subscription:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)))}");
+        return new($"{IdempotencyKey.EventStoreSubscriptionPrefix}{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)))}");
     }
 
     async Task<AppendResult> AppendToInbox(ForwardingState state, AppendedEvent incoming, AppendedEvent @event, JsonObject content)

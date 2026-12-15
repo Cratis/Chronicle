@@ -16,6 +16,7 @@ public class with_various_idempotency_keys : Specification
     CommandResult _whitespace;
     CommandResult _tooLong;
     CommandResult _longestAllowed;
+    CommandResult _reserved;
 
     void Establish()
     {
@@ -32,10 +33,12 @@ public class with_various_idempotency_keys : Specification
         _whitespace = await _scenario.Validate(With("   "));
         _tooLong = await _scenario.Validate(With(new string('k', 513)));
         _longestAllowed = await _scenario.Validate(With(new string('k', 512)));
+        _reserved = await _scenario.Validate(With("event-store-subscription:abc"));
     }
 
     [Fact] void should_refuse_an_empty_key() => _empty.ShouldNotBeSuccessful();
     [Fact] void should_refuse_a_whitespace_only_key() => _whitespace.ShouldNotBeSuccessful();
     [Fact] void should_refuse_a_key_of_513_characters() => _tooLong.ShouldNotBeSuccessful();
+    [Fact] void should_refuse_a_key_reserved_for_subscription_forwarding() => _reserved.ShouldNotBeSuccessful();
     [Fact] void should_accept_a_key_of_512_characters() => _longestAllowed.ShouldBeValid();
 }

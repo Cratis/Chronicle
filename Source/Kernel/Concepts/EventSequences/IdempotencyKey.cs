@@ -15,6 +15,11 @@ public record IdempotencyKey(string Value) : ConceptAs<string>(Value)
     public const int MaxLength = 512;
 
     /// <summary>
+    /// The prefix of keys the kernel derives itself when it forwards an event store subscription into an inbox. Callers cannot supply it.
+    /// </summary>
+    public const string EventStoreSubscriptionPrefix = "event-store-subscription:";
+
+    /// <summary>
     /// Gets the durable identity, disjoint from publication sink identities.
     /// </summary>
     public string Identity => $"append-key:{Value}";
