@@ -23,6 +23,7 @@ public interface IEventStoreNamespaceDatabase
     /// </summary>
     /// <param name="requireRemovable">Whether to refuse a database shared with another namespace.</param>
     /// <returns>The physical database name.</returns>
+    /// <exception cref="NotSupportedException">Thrown when the implementation does not support it.</exception>
     string GetDatabaseName(bool requireRemovable = false) => throw new NotSupportedException();
 
     /// <summary>

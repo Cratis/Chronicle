@@ -7,7 +7,7 @@ public class a_rehearsal_with_an_open_branch : given.a_rehearsal_to_discard
 {
     Exception? _error;
 
-    async Task Establish() => await StartSimulation(_scope.Rehearsal!);
+    async Task Establish() => await StartSimulation(_scope.Rehearsal);
 
     async Task Because() => _error = await Catch.Exception(() => Discard());
 

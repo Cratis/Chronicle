@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
-using Cratis.Chronicle.EventStores;
 using Cratis.Chronicle.Storage.MongoDB.Namespaces;
 using MongoDB.Driver;
 
@@ -12,6 +11,15 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// <summary>Checks ownership of built-in MongoDB database placements before a rehearsal can be discarded.</summary>
 internal static class RehearsalDatabaseOwnership
 {
+    /// <summary>Verifies that no other Chronicle storage identity owns the rehearsal database.</summary>
+    /// <param name="database">The MongoDB database.</param>
+    /// <param name="options">The Chronicle options.</param>
+    /// <param name="stores">The known event stores.</param>
+    /// <param name="eventStore">The event store of the rehearsal.</param>
+    /// <param name="namespace">The rehearsal namespace.</param>
+    /// <param name="databaseName">The physical database name to verify.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when ownership cannot be verified or the database is shared.</exception>
     internal static async Task Verify(
         IDatabase database,
         ChronicleOptions options,

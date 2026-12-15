@@ -123,6 +123,9 @@ public class Storage(
     public IEventStoreStorage GetEventStoreWithoutProvisioning(EventStoreName eventStore) =>
         _eventStores.TryGetValue(eventStore, out var existing) ? existing : CreateEventStoreStorage(eventStore);
 
+    /// <inheritdoc/>
+    public void Clear() => _eventStores.Clear();
+
     EventStoreStorage CreateEventStoreStorage(EventStoreName eventStore)
     {
         EventStoreStorage? created = null;
@@ -144,9 +147,6 @@ public class Storage(
 
         return created;
     }
-
-    /// <inheritdoc/>
-    public void Clear() => _eventStores.Clear();
 
     void ThrowIfEventStoreNameIsInvalid(EventStoreName eventStore)
     {
