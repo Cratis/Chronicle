@@ -537,6 +537,7 @@ public partial class Observer(
 
         logger.Subscribing();
         logger.SubscribingToAllEvents();
+        await using var admission = await AdmitRehearsalObserverStart();
         await EnsureObservedNamespaceExists();
 
         var storageWasReset = await ReloadObserverState();
@@ -1064,6 +1065,7 @@ public partial class Observer(
         EventGenerationDelivery generationDelivery = EventGenerationDelivery.Compatibility)
         where TObserverSubscriber : IObserverSubscriber
     {
+        await using var admission = await AdmitRehearsalObserverStart();
         eventTypes = eventTypes.ToArray();
         await ValidateGenerationDelivery(eventTypes, generationDelivery);
 

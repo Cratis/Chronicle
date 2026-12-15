@@ -19,20 +19,25 @@ class [GrainType("branchcatalog")] Cratis.Chronicle.Branches.BranchCatalog
 
 class [GrainType("branchstoragecleanup")] Cratis.Chronicle.Branches.BranchStorageCleanup
 
-interface [GrainInterfaceType("Cratis.Chronicle.Branches.IBranchCatalog")] Cratis.Chronicle.Branches.IBranchCatalog [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Branches.IBranchCatalog")] Cratis.Chronicle.Branches.IBranchCatalog [Version(2)]
   6C62EA7A: Discard(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  F52D3865: DiscardRehearsal(Cratis.Chronicle.Concepts.Branches.RehearsalName, bool) -> Task
   C19F148C: EnsureWritable(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   1B1AAA33: Find(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   18620FF7: Get(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   E359C78C: GetForkPoints(Cratis.Chronicle.Concepts.Branches.BranchOrigin) -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Branches.BranchForkPoint>>
   7EF2A4D6: GetOpen(Cratis.Chronicle.Concepts.Branches.BranchName) -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>>
+  2313A76C: PrepareDiscardRehearsal(Cratis.Chronicle.Concepts.Branches.RehearsalName, bool) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor[]>
   2058F99D: RecordMerge(Cratis.Chronicle.Concepts.Branches.BranchScope, int) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   BB52E242: RegisterRehearsal(Cratis.Chronicle.Concepts.Branches.RehearsalName, bool) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
+  7FC6455C: ReleaseRehearsalObserver(System.Guid) -> Task
   7D9E9819: Renew(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   158EA61D: Start(Cratis.Chronicle.Concepts.Branches.BranchName, Cratis.Chronicle.Concepts.Branches.BranchId, Cratis.Chronicle.Concepts.Branches.BranchOrigin, System.Collections.Generic.IEnumerable<string>, Cratis.Chronicle.Concepts.Branches.BranchLease) -> Task<Cratis.Chronicle.Concepts.Branches.BranchDescriptor>
   0ACBDDA4: Sweep() -> Task
+  5B336D93: TryAdmitRehearsalObserver(Cratis.Chronicle.Concepts.Branches.RehearsalName, System.Guid) -> Task<bool>
 
-interface [GrainInterfaceType("Cratis.Chronicle.Branches.IBranchStorageCleanup")] Cratis.Chronicle.Branches.IBranchStorageCleanup [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Branches.IBranchStorageCleanup")] Cratis.Chronicle.Branches.IBranchStorageCleanup [Version(2)]
+  90BB20B8: DiscardRehearsal(Cratis.Chronicle.Concepts.Branches.RehearsalName, bool) -> Task<Cratis.Chronicle.Branches.RehearsalDiscardTargets>
   973E89B6: Remove(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task
   9F383DEA: StartRemoving(Cratis.Chronicle.Concepts.Branches.BranchScope) -> Task
 

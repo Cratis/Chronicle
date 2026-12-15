@@ -40,6 +40,12 @@ public interface IObserverStateStorage
     Task<IEnumerable<ObserverState>> GetAll();
 
     /// <summary>
+    /// Read existing observer state without creating or migrating namespace storage.
+    /// </summary>
+    /// <returns>The observer states that already exist.</returns>
+    Task<IEnumerable<ObserverState>> GetAllWithoutProvisioning() => GetAll();
+
+    /// <summary>
     /// Gets the identifiers of retired observers among the submitted candidates without loading their state.
     /// </summary>
     /// <param name="observerIds">The candidate observer identifiers.</param>

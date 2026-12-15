@@ -168,6 +168,19 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         }
     }
 
+    /// <inheritdoc/>
+    public string GetDatabaseName(bool requireRemovable = false)
+    {
+        ThrowIfDisposed();
+        var name = _database.DatabaseNamespace.DatabaseName;
+        if (requireRemovable && (!_suffix.IsNone || !string.Equals(name, _requestedDatabaseName, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException($"Namespace database '{name}' is not owned exclusively by the requested namespace.");
+        }
+
+        return name;
+    }
+
     /// <summary>Gets the logger for optional index failures.</summary>
     internal ILogger IndexLogger { get; init; } = NullLogger.Instance;
 

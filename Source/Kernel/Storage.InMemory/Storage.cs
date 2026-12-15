@@ -25,6 +25,10 @@ public sealed class Storage(EventStoreStorages eventStoreStorages, ISystemStorag
     /// <inheritdoc/>
     public Task<IEnumerable<EventStoreName>> GetEventStores() => Task.FromResult(eventStoreStorages.Names);
 
+    // In-memory storage is keyed by event store and namespace, not a shared physical database name.
+    /// <inheritdoc/>
+    public Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) => Task.CompletedTask;
+
     /// <inheritdoc/>
     public Task<bool> HasEventStore(EventStoreName eventStore) => Task.FromResult(eventStoreStorages.Has(eventStore));
 

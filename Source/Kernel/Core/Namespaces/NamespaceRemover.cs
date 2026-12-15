@@ -1,7 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Branches;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
@@ -57,6 +59,32 @@ public class NamespaceRemover(
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     IEventStoreStorage SystemStore => storage.GetEventStore(EventStoreName.System);
+
+    /// <inheritdoc/>
+    public async Task RemoveRehearsal(EventStoreName eventStore, BranchScope scope)
+    {
+        var @namespace = RehearsalDiscardScope.EnsureSuffixed(scope);
+        try
+        {
+            await Remove(eventStore, @namespace);
+        }
+        catch (NamespaceIncarnationUnavailable error) when (error.IsLifecycleNotFound)
+        {
+            // Registration can provision a SQL database before the first append lists the namespace.
+            if (!await storage.GetEventStore(eventStore).HasOwnNamespaceData(@namespace))
+            {
+                return;
+            }
+
+            var listed = await grainFactory.GetGrain<INamespaces>(eventStore).EnsureCanonical(@namespace);
+            if (listed != @namespace)
+            {
+                throw new RehearsalDiscardTargetCollision(@namespace.Value);
+            }
+
+            await Remove(eventStore, @namespace);
+        }
+    }
 
     /// <inheritdoc/>
     public async Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceIncarnationId? expectedIncarnation = default)

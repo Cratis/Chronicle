@@ -50,6 +50,11 @@ public interface IDatabase
     /// <returns>A <see cref="DbContextScope{EventStoreDbContext}"/> for the specified event store.</returns>
     Task<DbContextScope<EventStoreDbContext>> EventStore(EventStoreName eventStore);
 
+    /// <summary>Opens existing event store storage without provisioning it.</summary>
+    /// <param name="eventStore">The event store name.</param>
+    /// <returns>The scope, or null if the event store storage is absent.</returns>
+    Task<DbContextScope<EventStoreDbContext>?> ExistingEventStore(EventStoreName eventStore) => throw new NotSupportedException();
+
     /// <summary>
     /// Gets a database context scope for the specified event store namespace.
     /// </summary>
