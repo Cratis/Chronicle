@@ -61,7 +61,7 @@ public class SchemaProvisioner(Database database, ILogger<SchemaProvisioner> log
             // A rehearsal's own database and a branch's suffixed tables are prepared when it is registered or started.
             foreach (var ns in namespaces.Where(ns => !Concepts.Branches.BranchScope.IsScoped(ns)))
             {
-                var identity = new DatabaseIdentity(DatabaseKind.Namespace, store, ns);
+                var identity = await database.CurrentNamespaceIdentity(store, ns);
                 await Visit<NamespaceDbContext>(identity, static opts => new NamespaceDbContext(opts), traversal, ctx => PrepareNamespace(identity, ctx, traversal));
                 await Visit<JobsDbContext>(identity, static opts => new JobsDbContext(opts), traversal, _ => Task.CompletedTask);
                 if (!traversal.Verify && !await context.Namespaces.AnyAsync(row => row.Name == ns))

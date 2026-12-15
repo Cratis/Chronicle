@@ -452,7 +452,7 @@ public partial class Database
         // DbContext ownership transfers to DbContextScope, which disposes it.
 #pragma warning disable CA2000
         var dbContext = await CreateContext(
-            new(DatabaseKind.Namespace, eventStore.Value, @namespace.Value),
+            await CurrentNamespaceIdentity(eventStore, @namespace),
             $"{eventStore.Value}:{@namespace.Value}:{tableName}",
             optionsCache,
             options => createDbContext(options, TableSuffixes.Name(suffix, tableName, TableSuffixes.ProviderOf(options))),

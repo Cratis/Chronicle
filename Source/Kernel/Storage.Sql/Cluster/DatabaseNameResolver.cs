@@ -194,7 +194,7 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
     }
 
     static IQueryable<DatabaseNameBinding> Query(ClusterDbContext context, DatabaseIdentity identity) =>
-        context.DatabaseNames.AsNoTracking().Where(row => row.Kind == identity.Kind && row.EventStore == identity.EventStore && row.Namespace == identity.Namespace);
+        context.DatabaseNames.AsNoTracking().Where(row => row.Kind == identity.Kind && row.EventStore == identity.EventStore && row.Namespace == identity.BindingNamespace);
 
     static bool IsUniqueViolation(DbUpdateException exception) => exception.InnerException switch
     {
@@ -216,7 +216,7 @@ internal sealed class DatabaseNameResolver(string connectionString, Func<DbConne
 
     async Task<string?> Insert(ClusterDbContext context, DatabaseIdentity identity, string name, bool hashed, CancellationToken cancellationToken = default)
     {
-        var binding = new DatabaseNameBinding { Kind = identity.Kind, EventStore = identity.EventStore, Namespace = identity.Namespace, PhysicalName = name };
+        var binding = new DatabaseNameBinding { Kind = identity.Kind, EventStore = identity.EventStore, Namespace = identity.BindingNamespace, PhysicalName = name };
         context.DatabaseNames.Add(binding);
         try
         {

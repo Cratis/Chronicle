@@ -29,15 +29,15 @@ public partial class Database
     /// <returns>Awaitable task.</returns>
     internal async Task DropNamespace(EventStoreName store, NamespaceLifecycle removal, INamespaceLifecycleStorage lifecycles)
     {
+        var identity = DatabaseIdentity.ForNamespace(store, removal);
+        var logger = serviceProvider.GetService<ILogger<Database>>() ?? NullLogger<Database>.Instance;
         if (!BranchScope.EventStoreSuffixOf(removal.Namespace).IsNone)
         {
             // A branch owns its suffixed tables, never its origin's database. A rehearsal owns its database.
-            await DropScopeTables(store, removal.Namespace);
+            await DropScopeTables(store, removal.Namespace, identity, removal.StorageName is null ? null : StillRemoving);
             return;
         }
 
-        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, removal.Namespace.Value);
-        var logger = serviceProvider.GetService<ILogger<Database>>() ?? NullLogger<Database>.Instance;
         var target = await FindDropTarget(identity, logger);
         if (target is null) return;
 
@@ -83,7 +83,7 @@ public partial class Database
             return;
         }
 
-        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, @namespace.Value);
+        var identity = await CurrentNamespaceIdentity(store, @namespace);
         var target = await FindDropTarget(identity, requireCreationProof: false);
         if (target is not null)
         {
@@ -104,22 +104,22 @@ public partial class Database
     /// <param name="store">The event store.</param>
     /// <param name="namespace">The exact namespace name.</param>
     /// <returns>Whether the namespace's own database exists.</returns>
-    internal async Task<bool> NamespaceDatabaseExists(EventStoreName store, EventStoreNamespaceName @namespace)
-    {
-        if (!BranchScope.EventStoreSuffixOf(@namespace).IsNone)
-        {
-            return await ScopeTablesExist(store, @namespace);
-        }
+    internal async Task<bool> NamespaceDatabaseExists(EventStoreName store, EventStoreNamespaceName @namespace) =>
+        await NamespaceDatabaseExists(@namespace, await CurrentNamespaceIdentity(store, @namespace));
 
-        var target = await FindDropTarget(new(DatabaseKind.Namespace, store.Value, @namespace.Value));
-        return target is not null && await DropTargetExists(target);
-    }
+    /// <summary>Checks the location pinned by a removal checkpoint without opening the current namespace.</summary>
+    /// <param name="store">The event store.</param>
+    /// <param name="removal">The pinned removal checkpoint.</param>
+    /// <returns>Whether the checkpoint's own database or tables remain.</returns>
+    internal Task<bool> NamespaceDatabaseExists(EventStoreName store, NamespaceLifecycle removal) =>
+        NamespaceDatabaseExists(removal.Namespace, DatabaseIdentity.ForNamespace(store, removal));
 
     static Task<bool> DropTargetExists(NamespaceDropTarget target) => target.Catalog is { } catalog
         ? catalog.ExistsExactly(target.Name)
         : Task.FromResult(SqliteFiles(target.Name).Any());
 
-    static bool HasUnsafeSqliteIdentity(DatabaseIdentity identity) => HasUnsafeFileName(identity.EventStore) || HasUnsafeFileName(identity.Namespace);
+    static bool HasUnsafeSqliteIdentity(DatabaseIdentity identity) => HasUnsafeFileName(identity.EventStore) || HasUnsafeFileName(identity.Namespace) ||
+        identity.StorageName?.IndexOfAny(['+', '/', '\\', '?', '%', ':']) >= 0;
 
     static bool HasUnsafeFileName(string name) => name.IndexOfAny(['+', '/', '\\', '?', '#', '%']) >= 0;
 
@@ -286,6 +286,17 @@ public partial class Database
         if (!await DropTargetExists(target)) await ClearNamespaceCreationProof(identity, target.CreationId, stillRemoving);
     }
 
+    async Task<bool> NamespaceDatabaseExists(EventStoreNamespaceName name, DatabaseIdentity identity)
+    {
+        if (!BranchScope.EventStoreSuffixOf(name).IsNone)
+        {
+            return await ScopeTablesExist(name, identity);
+        }
+
+        var target = await FindDropTarget(identity);
+        return target is not null && await DropTargetExists(target);
+    }
+
     async Task<NamespaceDropTarget?> FindDropTarget(DatabaseIdentity identity, ILogger? logger = null, bool requireCreationProof = true)
     {
         if (string.Equals(identity.Namespace, EventStoreNamespaceName.Default.Value, StringComparison.OrdinalIgnoreCase)) return null;
@@ -370,7 +381,7 @@ public partial class Database
     {
         // SQLite has no DatabaseNames catalog. The legacy '+'-delimited names can alias another store
         // or a read-model database (whose name has no '+es+' discriminator of its own).
-        var combined = $"{identity.EventStore}+{identity.Namespace}";
+        var combined = $"{identity.EventStore}+{identity.BindingNamespace}";
         var possibleOwners = new[] { combined, "es", $"es+{identity.EventStore}", $"es+{combined}" };
         var target = WithoutCreate(await ClusterTargetAsync(ConnectionPurpose.Schema));
         await using var cluster = new ClusterDbContext(BuildOptions<ClusterDbContext>(target));

@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
+using Cratis.Chronicle.Storage.Namespaces;
 
 namespace Cratis.Chronicle.Storage.Sql.Cluster;
 
@@ -29,6 +31,12 @@ internal sealed record DatabaseIdentity(DatabaseKind Kind, string EventStore, st
         _ => Namespace
     };
 
+    /// <summary>Gets the namespace segment of the reserved location, or null for legacy naming.</summary>
+    public string? StorageName { get; init; }
+
+    /// <summary>Gets the namespace component of the durable binding and creation-proof key.</summary>
+    public string BindingNamespace => Kind == DatabaseKind.Namespace ? StorageName ?? Namespace : Namespace;
+
     /// <summary>
     /// Gets the reserved cluster identity.
     /// </summary>
@@ -40,6 +48,29 @@ internal sealed record DatabaseIdentity(DatabaseKind Kind, string EventStore, st
     /// <param name="store">The event store.</param>
     /// <returns>The identity.</returns>
     internal static DatabaseIdentity Store(string store) => new(DatabaseKind.EventStore, store, EventStoreNamespaceName.Default.Value);
+
+    /// <summary>Names the event database for a logical namespace or scope and optional physical location.</summary>
+    /// <param name="store">The event store.</param>
+    /// <param name="name">The logical namespace or scope.</param>
+    /// <param name="storageName">The resolved or pinned physical location, including the canonical scope suffix.</param>
+    /// <returns>The database identity, with branch tables addressed in their origin database.</returns>
+    internal static DatabaseIdentity ForNamespace(EventStoreName store, EventStoreNamespaceName name, string? storageName = null)
+    {
+        var identity = new DatabaseIdentity(DatabaseKind.Namespace, store.Value, name.Value);
+        if (storageName is not null && BranchScope.TryParse(name, out var scope) && scope.IsBranch)
+        {
+            var suffixLength = scope.ScopedNamespace.Value.Length - scope.EventStoreNamespace.Value.Length;
+            storageName = storageName[..^suffixLength];
+        }
+        return identity with { StorageName = storageName };
+    }
+
+    /// <summary>Names the namespace database pinned by a removal checkpoint.</summary>
+    /// <param name="store">The event store.</param>
+    /// <param name="checkpoint">The checkpoint retaining the physical location.</param>
+    /// <returns>The pinned database identity.</returns>
+    internal static DatabaseIdentity ForNamespace(EventStoreName store, NamespaceLifecycle checkpoint) =>
+        ForNamespace(store, checkpoint.Namespace, checkpoint.StorageName);
 
     /// <summary>
     /// Get the suffix a rehearsal's own event store database adds to the name of the namespace's, kept whole when the name
@@ -55,8 +86,9 @@ internal sealed record DatabaseIdentity(DatabaseKind Kind, string EventStore, st
     /// Get the identity of the database the rehearsal's own event store database is named after: the namespace's.
     /// </summary>
     /// <returns>The <see cref="DatabaseIdentity"/> of the namespace's database; the identity itself when it is not scoped.</returns>
-    internal DatabaseIdentity WithoutRehearsal() =>
-        Concepts.Branches.BranchScope.TryParse(Namespace, out var scope) ? this with { Namespace = scope.Namespace.Value } : this;
+    internal DatabaseIdentity WithoutRehearsal() => BranchScope.TryParse(Namespace, out var scope)
+        ? this with { Namespace = scope.Namespace.Value, StorageName = StorageName?[..^(scope.Suffix.Value.Length + 1)] }
+        : this;
 
     /// <summary>
     /// Builds the original, unclipped database name.
@@ -67,7 +99,7 @@ internal sealed record DatabaseIdentity(DatabaseKind Kind, string EventStore, st
     {
         DatabaseKind.Cluster => cluster,
         DatabaseKind.EventStore => $"{cluster}+es+{EventStore}",
-        DatabaseKind.Namespace => $"{cluster}+es+{EventStore}+{Namespace}",
+        DatabaseKind.Namespace => $"{cluster}+es+{EventStore}+{BindingNamespace}",
         _ => Namespace == EventStoreNamespaceName.Default.Value ? $"{cluster}+{EventStore}" : $"{cluster}+{EventStore}+{Namespace}"
     };
 

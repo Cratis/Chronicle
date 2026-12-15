@@ -14,6 +14,8 @@ public class when_round_tripping_recovery_evidence : given.a_lifecycle_storage
 
     void Establish() => _state = Open() with
     {
+        DataGeneration = 3,
+        StorageName = "Orders~#3",
         PreviousIncarnation = NamespaceIncarnationId.New(),
         NotifyOnOpen = true,
         Status = NamespaceLifecycleStatus.RecoveryRequired,

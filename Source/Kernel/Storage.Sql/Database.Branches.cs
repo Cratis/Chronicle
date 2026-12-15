@@ -27,24 +27,8 @@ public partial class Database
     /// A branch owns no database, only the tables carrying its suffix, including the history of their
     /// migrations. Dropping them, and forgetting that they were migrated, leaves nothing of the branch behind.
     /// </remarks>
-    internal async Task DropScopeTables(EventStoreName store, EventStoreNamespaceName @namespace)
-    {
-        var suffix = BranchScope.EventStoreSuffixOf(@namespace);
-        var target = await ExistingTarget(new(DatabaseKind.Namespace, store.Value, @namespace.Value), ConnectionPurpose.Schema);
-        if (target is null || suffix.IsNone)
-        {
-            return;
-        }
-
-        await using var context = new DbContext(BuildOptions<DbContext>(target));
-        var helper = context.GetService<ISqlGenerationHelper>();
-        foreach (var table in (await ListTables(context)).Where(_ => TableSuffixes.Owns(_, suffix)))
-        {
-            await ExecuteOnConnection(context, $"DROP TABLE {helper.DelimitIdentifier(table)}");
-        }
-
-        ForgetScope(store, @namespace, suffix, target);
-    }
+    internal async Task DropScopeTables(EventStoreName store, EventStoreNamespaceName @namespace) =>
+        await DropScopeTables(store, @namespace, await CurrentNamespaceIdentity(store, @namespace));
 
     /// <summary>
     /// Check whether a branch has tables in its origin's event store database.
@@ -52,18 +36,8 @@ public partial class Database
     /// <param name="store">The event store.</param>
     /// <param name="namespace">The namespace addressing the branch.</param>
     /// <returns>True if any of its tables exist.</returns>
-    internal async Task<bool> ScopeTablesExist(EventStoreName store, EventStoreNamespaceName @namespace)
-    {
-        var suffix = BranchScope.EventStoreSuffixOf(@namespace);
-        var target = await ExistingTarget(new(DatabaseKind.Namespace, store.Value, @namespace.Value), ConnectionPurpose.Runtime);
-        if (target is null || suffix.IsNone)
-        {
-            return false;
-        }
-
-        await using var context = new DbContext(BuildOptions<DbContext>(target, SchemaMode.Verify));
-        return (await ListTables(context)).Any(_ => TableSuffixes.Owns(_, suffix));
-    }
+    internal async Task<bool> ScopeTablesExist(EventStoreName store, EventStoreNamespaceName @namespace) =>
+        await ScopeTablesExist(@namespace, await CurrentNamespaceIdentity(store, @namespace));
 
     static async Task<IReadOnlyList<string>> ListTables(DbContext context)
     {
@@ -96,6 +70,39 @@ public partial class Database
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync();
+    }
+
+    async Task<bool> ScopeTablesExist(EventStoreNamespaceName @namespace, DatabaseIdentity identity)
+    {
+        var suffix = BranchScope.EventStoreSuffixOf(@namespace);
+        var target = await ExistingTarget(identity, ConnectionPurpose.Runtime);
+        if (target is null || suffix.IsNone)
+        {
+            return false;
+        }
+
+        await using var context = new DbContext(BuildOptions<DbContext>(target, SchemaMode.Verify));
+        return (await ListTables(context)).Any(_ => TableSuffixes.Owns(_, suffix));
+    }
+
+    async Task DropScopeTables(EventStoreName store, EventStoreNamespaceName @namespace, DatabaseIdentity identity, Func<Task<bool>>? stillRemoving = null)
+    {
+        var suffix = BranchScope.EventStoreSuffixOf(@namespace);
+        var target = await ExistingTarget(identity, ConnectionPurpose.Schema);
+        if (target is null || suffix.IsNone)
+        {
+            return;
+        }
+
+        await using var context = new DbContext(BuildOptions<DbContext>(target));
+        var helper = context.GetService<ISqlGenerationHelper>();
+        foreach (var table in (await ListTables(context)).Where(_ => TableSuffixes.Owns(_, suffix)))
+        {
+            if (stillRemoving is not null && !await stillRemoving()) return;
+            await ExecuteOnConnection(context, $"DROP TABLE {helper.DelimitIdentifier(table)}");
+        }
+
+        ForgetScope(store, @namespace, suffix, target);
     }
 
     /// <summary>
