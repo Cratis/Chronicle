@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -28,7 +29,12 @@ public class OAuthClient(IHttpClientFactory httpClientFactory, IWebhookTargetPol
     public const string HttpClientName = "webhook-oauth";
 
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
-    readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _endpoints = new();
+    /// <summary>
+    /// How long a discovered token endpoint is trusted before it is discovered again.
+    /// </summary>
+    public static readonly TimeSpan DiscoveryLifetime = TimeSpan.FromHours(1);
+
+    readonly ConcurrentDictionary<string, DiscoveredEndpoint> _endpoints = new();
     readonly ConcurrentDictionary<OAuthTokenKey, Lazy<Task<AccessTokenInfo>>> _tokens = new();
 
     /// <inheritdoc/>
@@ -45,7 +51,7 @@ public class OAuthClient(IHttpClientFactory httpClientFactory, IWebhookTargetPol
     {
         var authority = authorization.Authority.Value.TrimEnd('/');
         await Validate($"{authority}/.well-known/openid-configuration", eventStore, cancellationToken);
-        var discovery = _endpoints.GetOrAdd(authority, static (key, state) => new(() => state.Client.Discover(key, state.EventStore)), (Client: this, EventStore: eventStore));
+        var discovery = GetDiscovery(authority, eventStore);
         var endpoint = await AwaitDiscovery(_endpoints, authority, discovery, cancellationToken);
 
         if (string.IsNullOrWhiteSpace(endpoint))
@@ -78,6 +84,10 @@ public class OAuthClient(IHttpClientFactory httpClientFactory, IWebhookTargetPol
             catch when (HasFailed(task))
             {
                 _tokens.TryRemove(new(key, request));
+                if (IsPermanentEndpointFailure(task))
+                {
+                    _endpoints.TryRemove(new(authority, discovery));
+                }
                 throw;
             }
         }
@@ -87,7 +97,7 @@ public class OAuthClient(IHttpClientFactory httpClientFactory, IWebhookTargetPol
     public void Invalidate(OAuthAuthorization authorization, AccessTokenInfo token)
     {
         var authority = authorization.Authority.Value.TrimEnd('/');
-        if (_endpoints.TryGetValue(authority, out var discovery) && HasCompleted(discovery) && discovery.Value.Result is { } endpoint)
+        if (_endpoints.TryGetValue(authority, out var discovery) && HasCompleted(discovery.Task) && discovery.Task.Value.Result is { } endpoint)
         {
             var key = Key(endpoint, authorization);
             if (_tokens.TryGetValue(key, out var request) && IsCurrentToken(request, token))
@@ -108,17 +118,20 @@ public class OAuthClient(IHttpClientFactory httpClientFactory, IWebhookTargetPol
     static bool IsCurrentToken(Lazy<Task<AccessTokenInfo>> request, AccessTokenInfo token) =>
         HasCompleted(request) && ReferenceEquals(request.Value.Result, token);
 
+    static bool IsPermanentEndpointFailure(Task task) =>
+        task.Exception?.GetBaseException() is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone };
+
     static async Task<string?> AwaitDiscovery(
-        ConcurrentDictionary<string, Lazy<Task<string?>>> endpoints,
+        ConcurrentDictionary<string, DiscoveredEndpoint> endpoints,
         string authority,
-        Lazy<Task<string?>> discovery,
+        DiscoveredEndpoint discovery,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await discovery.Value.WaitAsync(cancellationToken);
+            return await discovery.Task.Value.WaitAsync(cancellationToken);
         }
-        catch when (HasFailed(discovery))
+        catch when (HasFailed(discovery.Task))
         {
             endpoints.TryRemove(new(authority, discovery));
             throw;
@@ -147,6 +160,22 @@ public class OAuthClient(IHttpClientFactory httpClientFactory, IWebhookTargetPol
 
         response.EnsureSuccessStatusCode();
     }
+
+    DiscoveredEndpoint GetDiscovery(string authority, EventStoreName? eventStore)
+    {
+        var state = (Client: this, EventStore: eventStore);
+        var discovery = _endpoints.GetOrAdd(authority, static (key, state) => state.Client.StartDiscovery(key, state.EventStore), state);
+        if (discovery.ExpiresAt <= _clock.GetUtcNow() && HasCompleted(discovery.Task))
+        {
+            _endpoints.TryRemove(new(authority, discovery));
+            discovery = _endpoints.GetOrAdd(authority, static (key, state) => state.Client.StartDiscovery(key, state.EventStore), state);
+        }
+
+        return discovery;
+    }
+
+    DiscoveredEndpoint StartDiscovery(string authority, EventStoreName? eventStore) =>
+        new(new(() => Discover(authority, eventStore)), _clock.GetUtcNow().Add(DiscoveryLifetime));
 
     async Task<string?> Discover(string authority, EventStoreName? eventStore)
     {
@@ -193,6 +222,7 @@ public class OAuthClient(IHttpClientFactory httpClientFactory, IWebhookTargetPol
         if (!result.IsAllowed) throw new WebhookTargetRejected(result.Reason);
     }
 
+    record DiscoveredEndpoint(Lazy<Task<string?>> Task, DateTimeOffset ExpiresAt);
     record OAuthTokenKey(string Endpoint, string ClientId, string Scope, string SecretHash);
     record OpenIdConfiguration([property: JsonPropertyName("token_endpoint")] string? TokenEndpoint);
     record TokenResponse(
