@@ -47,7 +47,7 @@ public class and_multiple_events_share_subject : Specification
         _silo.AddService(_encryptionKeyStorage);
 
         _inboxSequence = Substitute.For<IEventSequence>();
-        _inboxSequence.AppendWithIdempotencyKey(
+        _inboxSequence.AppendForwardedFromSubscription(
             Arg.Any<EventToAppend>(),
             Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),

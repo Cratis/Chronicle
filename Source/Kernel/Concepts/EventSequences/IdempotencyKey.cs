@@ -15,12 +15,13 @@ public record IdempotencyKey(string Value) : ConceptAs<string>(Value)
     public const int MaxLength = 512;
 
     /// <summary>
-    /// The prefix of keys the kernel derives itself when it forwards an event store subscription into an inbox. Callers cannot supply it.
-    /// </summary>
-    public const string EventStoreSubscriptionPrefix = "event-store-subscription:";
-
-    /// <summary>
     /// Gets the durable identity, disjoint from publication sink identities.
     /// </summary>
-    public string Identity => $"append-key:{Value}";
+    public string Identity => IsKernelForward ? $"kernel-forward:{Value}" : $"append-key:{Value}";
+
+    /// <summary>
+    /// Gets whether the key was derived by the kernel when it forwards an event store subscription. Such a key lives in its own
+    /// durable identity domain that keys supplied by callers cannot reach. It is set inside the event sequence and is not serialized.
+    /// </summary>
+    public bool IsKernelForward { get; init; }
 }

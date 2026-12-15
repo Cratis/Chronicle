@@ -43,7 +43,7 @@ public class and_target_store_already_has_encryption_key : Specification
         _silo.AddService(_encryptionKeyStorage);
 
         _inboxSequence = Substitute.For<IEventSequence>();
-        _inboxSequence.AppendWithIdempotencyKey(
+        _inboxSequence.AppendForwardedFromSubscription(
             Arg.Any<EventToAppend>(),
             Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),

@@ -47,7 +47,7 @@ public class and_event_has_explicit_subject : Specification
         _silo.AddService(_encryptionKeyStorage);
 
         _inboxSequence = Substitute.For<IEventSequence>();
-        _inboxSequence.AppendWithIdempotencyKey(
+        _inboxSequence.AppendForwardedFromSubscription(
             Arg.Any<EventToAppend>(),
             Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),
@@ -91,7 +91,7 @@ public class and_event_has_explicit_subject : Specification
 
     [Fact]
     void should_forward_with_original_subject() =>
-        _inboxSequence.Received(1).AppendWithIdempotencyKey(
+        _inboxSequence.Received(1).AppendForwardedFromSubscription(
             Arg.Is<EventToAppend>(@event => @event.Subject == _explicitSubject),
             Arg.Any<IdempotencyKey>(),
             Arg.Any<CorrelationId>(),
