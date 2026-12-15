@@ -47,18 +47,24 @@ internal sealed class RecommendationIndex(IRecommendationStorage storage)
     /// <returns>The subject's remaining rows.</returns>
     internal async Task<IEnumerable<RecommendationState>> CandidatesFor(IRecommendationRequest request)
     {
-        var rows = new List<RecommendationState>();
-        if (_subjects.TryGetValue(Subject(request), out var ids))
+        if (!_subjects.TryGetValue(Subject(request), out var ids))
         {
-            foreach (var id in ids.ToArray())
+            return [];
+        }
+
+        // Issue every read before awaiting so the storage round trips overlap; results keep the indexed order.
+        var candidateIds = ids.ToArray();
+        var rows = await Task.WhenAll(candidateIds.Select(id => storage.Get(id)));
+
+        // Forget vanished rows after the reads settle, so the index is never mutated while reads are in flight.
+        for (var i = 0; i < candidateIds.Length; i++)
+        {
+            if (rows[i] is null)
             {
-                if (await Get(id) is { } row)
-                {
-                    rows.Add(row);
-                }
+                Remove(candidateIds[i]);
             }
         }
-        return rows;
+        return rows.OfType<RecommendationState>().ToArray();
     }
 
     /// <summary>
