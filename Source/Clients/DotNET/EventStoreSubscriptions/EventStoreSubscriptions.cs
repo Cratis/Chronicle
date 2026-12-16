@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Observation;
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using ContractEventStoreSubscriptionDefinition = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using ContractEventType = Cratis.Chronicle.Contracts.Events.EventType;
@@ -63,6 +64,27 @@ public class EventStoreSubscriptions(IEventTypes eventTypes, IEventStore eventSt
         };
 
         await _servicesAccessor.Services.EventStoreSubscriptions.Remove(request);
+    }
+
+    /// <inheritdoc/>
+    public async Task<EventStoreSubscriptionReadiness> WaitUntilReady(EventStoreSubscriptionId subscriptionId, TimeSpan timeout)
+    {
+        var request = new WaitForEventStoreSubscriptions
+        {
+            TargetEventStore = eventStore.Name,
+            SubscriptionIds = [subscriptionId.Value],
+            TimeoutMilliseconds = (int)Math.Clamp(timeout.TotalMilliseconds, 0, int.MaxValue)
+        };
+
+        try
+        {
+            var readiness = await _servicesAccessor.Services.EventStoreSubscriptions.WaitUntilReady(request);
+            return readiness.NotReady.Contains(subscriptionId.Value) ? EventStoreSubscriptionReadiness.NotReady : EventStoreSubscriptionReadiness.Ready;
+        }
+        catch (RpcException exception) when (exception.StatusCode == StatusCode.Unimplemented)
+        {
+            return EventStoreSubscriptionReadiness.Unknown;
+        }
     }
 
     /// <inheritdoc/>

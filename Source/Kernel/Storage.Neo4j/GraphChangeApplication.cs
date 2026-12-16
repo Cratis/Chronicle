@@ -88,7 +88,7 @@ public class GraphChangeApplication(
         var nodes = new HashSet<NodeKey>(NodeKeyComparer.Instance);
         var edges = new HashSet<EdgeKey>(EdgeKeyComparer.Instance);
         var (count, failure) = Collect(operations, nodes, edges);
-        await Load(nodes, edges);
+        await Load(nodes, edges, operations.Take(count).Any(_ => _ is DeleteNode { Detach: false }));
         for (var i = 0; i < count; i++)
         {
             await Decide(operations[i]);
@@ -327,11 +327,11 @@ public class GraphChangeApplication(
         }
     }
 
-    async Task Load(HashSet<NodeKey> nodes, HashSet<EdgeKey> edges)
+    async Task Load(HashSet<NodeKey> nodes, HashSet<EdgeKey> edges, bool withEdgeCounts)
     {
         foreach (var label in nodes.GroupBy(_ => _.Label, StringComparer.Ordinal))
         {
-            await ReadNodes(label.ToList());
+            await ReadNodes(label.ToList(), withEdgeCounts);
         }
 
         foreach (var type in edges.GroupBy(_ => _.Type, StringComparer.Ordinal))
@@ -340,13 +340,13 @@ public class GraphChangeApplication(
         }
     }
 
-    async Task ReadNodes(List<NodeKey> keys)
+    async Task ReadNodes(List<NodeKey> keys, bool withEdgeCounts = true)
     {
-        var records = await Read(cypher.ReadNodeBatch(keys[0].Label, keys.ConvertAll(node => node.Key)));
+        var records = await Read(cypher.ReadNodeBatch(keys[0].Label, keys.ConvertAll(node => node.Key), withEdgeCounts));
         var found = new Dictionary<long, StoredElement>();
         foreach (var record in records)
         {
-            found.TryAdd(record["i"].As<long>(), new StoredElement(record["properties"].As<IReadOnlyDictionary<string, object>>(), record["edges"].As<long>()));
+            found.TryAdd(record["i"].As<long>(), new StoredElement(record["properties"].As<IReadOnlyDictionary<string, object>>(), withEdgeCounts ? record["edges"].As<long>() : 0));
         }
 
         for (var i = 0; i < keys.Count; i++)

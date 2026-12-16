@@ -16,6 +16,7 @@ public class and_registration_mode_changes_after_store_construction : given.an_e
     async Task Because()
     {
         await _store.DiscoverAll();
+        await _connection.Lifecycle.Connected();
         await _store.RegisterAll();
         await _store.RegisterAll();
     }

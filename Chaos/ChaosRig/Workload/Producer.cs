@@ -17,19 +17,20 @@ internal static class Producer
     /// <param name="ledger">The append intention ledger.</param>
     /// <param name="cancellation">The workload cancellation token.</param>
     /// <returns>The producer lifetime task.</returns>
-    public static async Task Run(IEventStore store, Ledger ledger, CancellationToken cancellation)
+    public static Task Run(IEventStore store, Ledger ledger, CancellationToken cancellation) => RunPaced(store, ledger, null, cancellation);
+
+    /// <summary>
+    /// Produces at a target rate without scheduling a backlog of concurrent append attempts.
+    /// </summary>
+    /// <param name="store">The isolated event store.</param>
+    /// <param name="ledger">The append intention ledger.</param>
+    /// <param name="eventsPerSecond">The target append attempts per second.</param>
+    /// <param name="cancellation">The workload cancellation token.</param>
+    /// <returns>The producer lifetime task.</returns>
+    internal static async Task RunAtRate(IEventStore store, Ledger ledger, int eventsPerSecond, CancellationToken cancellation)
     {
-        var index = 0;
-        while (!cancellation.IsCancellationRequested)
-        {
-            var pending = await ledger.Pending();
-            var id = pending?.Entry.Id ?? Guid.NewGuid().ToString("N");
-            var source = pending?.Entry.Source ?? $"source-{index++ % 4}";
-            var @event = pending?.Event ?? new ChaosEvent(id, DateTimeOffset.UtcNow, (index % 97) + 1);
-            if (pending is null) await ledger.Intend(id, source, @event);
-            await Attempt(store, ledger, source, @event, cancellation);
-            await Task.Delay(TimeSpan.FromMilliseconds(20), cancellation);
-        }
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1d / eventsPerSecond));
+        await RunPaced(store, ledger, timer, cancellation);
     }
 
     /// <summary>
@@ -44,6 +45,22 @@ internal static class Producer
         if (result.HasConstraintViolations) return "failed";
         if (result.HasConcurrencyViolations) return "failed";
         return result.IsSuccess ? "acked" : "unknown";
+    }
+
+    static async Task RunPaced(IEventStore store, Ledger ledger, PeriodicTimer? timer, CancellationToken cancellation)
+    {
+        var index = 0;
+        while (!cancellation.IsCancellationRequested)
+        {
+            var pending = await ledger.Pending();
+            var id = pending?.Entry.Id ?? Guid.NewGuid().ToString("N");
+            var source = pending?.Entry.Source ?? $"source-{index++ % 4}";
+            var @event = pending?.Event ?? new ChaosEvent(id, DateTimeOffset.UtcNow, (index % 97) + 1);
+            if (pending is null) await ledger.Intend(id, source, @event);
+            await Attempt(store, ledger, source, @event, cancellation);
+            if (timer is null) await Task.Delay(TimeSpan.FromMilliseconds(20), cancellation);
+            else await timer.WaitForNextTickAsync(cancellation);
+        }
     }
 
     static async Task Attempt(IEventStore store, Ledger ledger, string source, ChaosEvent @event, CancellationToken cancellation)

@@ -96,7 +96,7 @@ public class ImportEventsStep(
     async Task<Dictionary<long, AppendedEvent>> Recover(ImportKey key, EventSequenceId sequence, (EventSequenceNumber From, HashSet<long> Indexes) range, CancellationToken cancellationToken)
     {
         var sequenceStorage = storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace).GetEventSequence(sequence);
-        var recovered = await EventSequence.FindCommittedImportEvents(sequenceStorage, key.ImportId, range.From, range.Indexes, cancellationToken);
+        var recovered = await EventSequence.FindCommittedImportEvents(sequenceStorage, key.ImportId, range.From, range.Indexes, cancellationToken: cancellationToken);
         if (recovered.Count > 0)
         {
             var queues = grainFactory.GetGrain<IAppendedEventsQueues>(new EventSequenceKey(sequence, key.EventStore, key.Namespace));

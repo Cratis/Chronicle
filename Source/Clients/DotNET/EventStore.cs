@@ -980,6 +980,7 @@ public partial class EventStore : IEventStore
         // Another process of the application registered the artifacts at deployment time.
         if (_registrationMode == RegistrationMode.AtDeployment)
         {
+            await RegisterExplicitReactors();
             return;
         }
 
@@ -990,6 +991,9 @@ public partial class EventStore : IEventStore
 
     async Task RegisterPendingStages(Func<Task> registerEventTypes, Func<Task> registerReadModels, RegistrationPass pass)
     {
+        // A disconnect renews the connection id, so a pass that outlived its connection can tell.
+        var connection = Connection.Lifecycle.ConnectionId;
+
         // Ensure the event store exists before registering artifacts.
         await pass.Progress.Run(
             RegistrationStage.EventStore,
@@ -999,6 +1003,21 @@ public partial class EventStore : IEventStore
         if (_registrationMode == RegistrationMode.EventTypesOnly)
         {
             await RegisterStage(pass, RegistrationStage.EventTypes, RegistrationArtifactKind.EventType, registerEventTypes);
+
+            // After the event types, so an explicit reactor never subscribes to a type the kernel does not know yet.
+            // A dropped connection fails the pass instead, so its retry registers the event types on the current
+            // connection first. A caller that joined this pass gets that outcome, never a success without reactors.
+            if (!ClientObserverHosting.IsAvailable(Connection))
+            {
+                return;
+            }
+
+            if (!Connection.Lifecycle.IsConnected || Connection.Lifecycle.ConnectionId != connection)
+            {
+                throw new RegistrationConnectionChanged();
+            }
+
+            await Reactors.Register();
             return;
         }
 
@@ -1065,6 +1084,20 @@ public partial class EventStore : IEventStore
             _logger.ClientObserversNotRegistered(skipped);
         }
     }
+
+    /// <summary>
+    /// Starts the reactors registered explicitly at runtime when this mode does not register client-hosted observers.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// These modes do not discover reactors, so the registry holds only what the application put there: reactors
+    /// registered at runtime, or discovered by an explicit call to <see cref="Reactors.IReactors.Discover"/>. They are
+    /// hosted by this process whatever the mode. A disconnect leaves them pending, and without this pass they would never
+    /// receive events again on the new connection. Manual registration starts them through the application's own
+    /// <see cref="RegisterAll"/> after a reconnect.
+    /// </remarks>
+    Task RegisterExplicitReactors() =>
+        ClientObserverHosting.IsAvailable(Connection) ? Reactors.Register() : Task.CompletedTask;
 
     Task RegisterClientHostedObservers(bool hostsClientObservers, RegistrationPass pass)
     {

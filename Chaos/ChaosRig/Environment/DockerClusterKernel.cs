@@ -44,7 +44,7 @@ internal sealed class DockerClusterKernel(string runId, string name, int hostPor
         reservation.Dispose();
         Id = (await NativeCommand.Run("docker", StartArguments(imageId, network), cancellation)).Trim();
         await DockerEnvironment.LogMapping((Id, name, ClientPort, hostPort), "started", verify: true, cancellation);
-        Address = IPAddress.Parse((await Inspect("{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cancellation)).Trim());
+        Address = await ReadAddress(cancellation);
         if (memoryLimitBytes is null) return;
 
         MemoryLimitVerified = KernelContainerEvidence.MemoryLimitMatches(memoryLimitBytes, await Inspect(KernelContainerEvidence.MemoryFormat, cancellation));
@@ -74,7 +74,11 @@ internal sealed class DockerClusterKernel(string runId, string name, int hostPor
     /// <summary>Starts this stopped container again using its original port binding.</summary>
     /// <param name="cancellation">The control-operation deadline.</param>
     /// <returns>The restart and mapping verification task.</returns>
-    internal Task Restart(CancellationToken cancellation) => DockerEnvironment.Restart((Id, name, ClientPort, hostPort), cancellation);
+    internal async Task Restart(CancellationToken cancellation)
+    {
+        await DockerEnvironment.Restart((Id, name, ClientPort, hostPort), cancellation);
+        Address = await ReadAddress(cancellation);
+    }
 
     /// <summary>Reads the current start and exit evidence for this kernel.</summary>
     /// <param name="cancellation">The inspect deadline.</param>
@@ -111,6 +115,9 @@ internal sealed class DockerClusterKernel(string runId, string name, int hostPor
             imageId, "--", "/bin/bash", "-c", AdvertiseContainerIP
         ];
     }
+
+    async Task<IPAddress> ReadAddress(CancellationToken cancellation) =>
+        IPAddress.Parse((await Inspect("{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cancellation)).Trim());
 
     Task<string> Inspect(string format, CancellationToken cancellation) =>
         NativeCommand.Run("docker", ["inspect", "--format", format, Id], cancellation);

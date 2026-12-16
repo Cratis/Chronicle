@@ -229,14 +229,16 @@ internal sealed class DockerEnvironment : IAsyncDisposable
     /// <param name="alias">The DNS alias for the database inside the run network.</param>
     /// <param name="port">The reserved loopback port.</param>
     /// <param name="replicaSet">Whether to configure MongoDB as a replica-set member.</param>
+    /// <param name="memoryLimitBytes">The optional Docker memory limit.</param>
     /// <returns>The configured but unstarted container.</returns>
-    internal static IContainer MongoContainer((INetwork Network, string Id) run, string alias, HostPortReservation port, bool replicaSet)
+    internal static IContainer MongoContainer((INetwork Network, string Id) run, string alias, HostPortReservation port, bool replicaSet, long? memoryLimitBytes = null)
     {
         var builder = new ContainerBuilder("mongo:8.0").WithNetwork(run.Network).WithNetworkAliases(alias)
             .WithPortBinding(port.Port, 27017).WithLabel(Cleanup.Label, run.Id).WithCleanUp(false).WithAutoRemove(false)
             .WithCreateParameterModifier(parameters =>
             {
                 foreach (var binding in parameters.HostConfig?.PortBindings?.Values.SelectMany(bindings => bindings) ?? []) binding.HostIP = "127.0.0.1";
+                if (memoryLimitBytes is long bytes) parameters.HostConfig!.Memory = bytes;
             })
             .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("mongosh", "--quiet", "--eval", "db.adminCommand({ping:1})"));
         if (replicaSet) builder = builder.WithCommand("mongod", "--replSet", "rs0", "--bind_ip_all");

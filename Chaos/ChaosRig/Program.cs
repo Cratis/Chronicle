@@ -25,13 +25,7 @@ internal static class Program
         try
         {
             if (args.Length == 0) throw new ArgumentException("Use run or cleanup.");
-            return args[0] switch
-            {
-                "run" => await ChaosRun.Run(RunOptionsParser.Parse(args[1..]), cancellation.Token),
-                "producer" or "consumer" => await WorkloadApplication.Run(args, cancellation.Token),
-                "cleanup" => await Clean(args[1..], cancellation.Token),
-                _ => throw new ArgumentException($"Unknown verb: {args[0]}")
-            };
+            return await Dispatch(args, cancellation.Token);
         }
         catch (Exception exception)
         {
@@ -39,6 +33,17 @@ internal static class Program
             return 2;
         }
     }
+
+    static Task<int> Dispatch(string[] args, CancellationToken cancellation) => args[0] switch
+    {
+        "run" => ChaosRun.Run(RunOptionsParser.Parse(args[1..]), cancellation),
+        "calibrate" => CalibrationRun.Run(CalibrationOptions.Parse(args[1..]), cancellation),
+        "recover" => RecoveryRun.Run(RecoveryOptions.Parse(args[1..]), cancellation),
+        ShapeWorkerCommand.Verb => ShapeWorkerCommand.Run(args[1..], cancellation),
+        "producer" or "consumer" => WorkloadApplication.Run(args, cancellation),
+        "cleanup" => Clean(args[1..], cancellation),
+        _ => throw new ArgumentException($"Unknown verb: {args[0]}")
+    };
 
     static async Task<int> Clean(string[] args, CancellationToken cancellation)
     {

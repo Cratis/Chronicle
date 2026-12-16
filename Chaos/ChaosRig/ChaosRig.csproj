@@ -17,6 +17,7 @@
     <ProjectReference Include="../../Source/Clients/DotNET/DotNET.csproj" AdditionalProperties="DisableDockerBuild=true;DisableProxyGenerator=true" />
     <Compile Remove="ShapeWorker/**/*.cs" />
     <ProjectReference Include="ShapeWorker/ShapeWorker.csproj" />
+    <ProjectReference Include="../../Source/Kernel/Contracts/Contracts.csproj" AdditionalProperties="DisableDockerBuild=true;DisableProxyGenerator=true" />
     <InternalsVisibleTo Include="ChaosRig.Specs" />
   </ItemGroup>
 </Project>

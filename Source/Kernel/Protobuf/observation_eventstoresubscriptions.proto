@@ -18,6 +18,9 @@ message EventStoreSubscriptionDefinition {
    repeated NamedTag NamedTags = 5;
    repeated string SourceNamespaces = 6;
 }
+message EventStoreSubscriptionsReadiness {
+   repeated string NotReady = 1;
+}
 message EventType {
    string Id = 1;
    uint32 Generation = 2;
@@ -37,8 +40,14 @@ message RemoveEventStoreSubscriptions {
    string TargetEventStore = 1;
    repeated string SubscriptionIds = 2;
 }
+message WaitForEventStoreSubscriptions {
+   string TargetEventStore = 1;
+   repeated string SubscriptionIds = 2;
+   int32 TimeoutMilliseconds = 3;
+}
 service EventStoreSubscriptions {
    rpc Add (AddEventStoreSubscriptions) returns (.google.protobuf.Empty);
    rpc GetSubscriptions (GetEventStoreSubscriptionsRequest) returns (IEnumerable_EventStoreSubscriptionDefinition);
    rpc Remove (RemoveEventStoreSubscriptions) returns (.google.protobuf.Empty);
+   rpc WaitUntilReady (WaitForEventStoreSubscriptions) returns (EventStoreSubscriptionsReadiness);
 }
