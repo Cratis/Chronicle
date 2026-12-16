@@ -141,7 +141,7 @@ A node binds its listeners before starting its silo, so a schema lock wait or st
 
 - **Startup probe.** Use `tcpSocket` on port 35000 or an HTTP probe on `/health/live`. Raising `failureThreshold` is not the fix for backlog-dependent startup restarts; do not use readiness as the startup probe.
 - **Liveness probe.** Use `/health/live`, which remains successful while the silo is starting, including while waiting on a schema lock.
-- **Shutdown.** The Chronicle images forward `SIGTERM` to the kernel, which then leaves the cluster in an orderly way. The host allows 10 seconds for that graceful stop (`HostOptions.ShutdownTimeout`). Docker also waits only 10 seconds by default before killing the container, which leaves no margin, so give the container at least 30 seconds: `docker stop --time 30`, or `stop_grace_period: 30s` in Docker Compose. In Kubernetes, keep `terminationGracePeriodSeconds` at 30 seconds or more (30 is the default). The server treats a signal during startup as an orderly stop.
+- **Shutdown.** The Chronicle images forward `SIGTERM` to the kernel, which then leaves the cluster in an orderly way. The host allows 13 seconds for that graceful stop by default: an 8-second observer drain (`shutdown.drainTimeout`, `Cratis__Chronicle__Shutdown__DrainTimeout`) plus a 5-second reserve for the silo stop, reminders and hosted services (`shutdown.hostShutdownReserve`, `Cratis__Chronicle__Shutdown__HostShutdownReserve`); both are configurable, see [Root properties](configuration/root-properties.md). Pair the platform's termination grace period with the whole host stop plus margin. Raising the grace period does not extend the host's own timer; raise the shutdown settings for that. Docker waits only 10 seconds by default before killing the container, which is less than the host stop, so give the container at least 30 seconds: `docker stop --time 30`, or `stop_grace_period: 30s` in Docker Compose. In Kubernetes, keep `terminationGracePeriodSeconds` at 30 seconds or more (30 is the default). The server treats a signal during startup as an orderly stop.
 - **Defunct entries.** A node that restarts joins as a new silo and never reuses an old identity. Old entries stay in the membership table until the sweep removes them. `defunctSiloExpiration` defaults to three hours and `defunctSiloCleanupPeriod` to one hour. They only control cleanup of dead entries, so do not raise them to make a rollout safer. See [Clustering](configuration/clustering.md).
 
 Orleans' own failure detection settings, such as probe timeouts and the number of missed probes, are not exposed by Chronicle's configuration. Chronicle sets only the defunct-silo cleanup and the response timeout. If a node restarts slowly, raise `clustering.responseTimeout` (`Cratis__Chronicle__Clustering__ResponseTimeout`, default 30 seconds), which governs how long the startup grain calls wait.
@@ -161,6 +161,39 @@ Use `/health/live` for liveness, not `/health`. A TCP connection or successful l
 - **A startup step reports an incompatible release, or fails with `Unable to resolve type alias`.** The old and new versions cannot share a cluster. See [Check that the two versions can share a cluster](#check-that-the-two-versions-can-share-a-cluster).
 
 If a new version cannot run against the migrated schema, restore the backup from step 1 and start the previous version. Chronicle does not downgrade a schema.
+
+## Before replacing the next node
+
+Replace the next node only after the one before it has shown that it carries load again. A node that reports ready has not necessarily done that.
+
+### Prerequisites still on hold
+
+Until a connection hand-over capability ships, do not configure a maximum connection age, a forced rebalance or an overload-triggered withdrawal. Old clients take the full registration path after a node is replaced, so the replacement receives every registration at once.
+
+### Readiness policy
+
+Overload alone reports `Degraded` with HTTP 200 on readiness, so the kernel never takes itself out of rotation for it; see [Health endpoints](configuration/health-endpoint.md#kernel-overload). The deployment, not the kernel, decides to pause a planned replacement. The kernel does not poll its peers. Stopping, failed startup and infrastructure failure always take precedence and report 503.
+
+### Stop condition
+
+Do not replace the next silo until all of the following hold for the replacement:
+
+- It serves.
+- Its client registrations are applied.
+- Its heap has recovered.
+- A known marker event has been processed within the deadline you declared for the roll.
+
+Ready alone is not enough.
+
+### Hold path
+
+If the replacement misses its readiness deadline, never touch the surviving node. A kernel held out of rotation is still a cluster member and keeps its observers, so record it separately from a silo that died.
+
+### Abort path
+
+Keep the survivor. Restore the known-good template or image before changing the partition, and verify that the replacement is recreated from it. Do not silence out-of-memory or silo-down alerts during a roll.
+
+Run the first real roll only after both the hold path and the abort path have passed a rehearsal.
 
 ## Run without database creation rights
 
