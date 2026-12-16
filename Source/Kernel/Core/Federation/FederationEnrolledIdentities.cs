@@ -85,7 +85,18 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
             return null;
         }
 
-        var pkcs8 = await protection.Unprotect(Convert.FromBase64String(pending.ProtectedPrivateKey), PendingPurpose, pending.Reason, pending.StagingId);
+        byte[] pkcs8;
+        try
+        {
+            pkcs8 = await protection.Unprotect(Convert.FromBase64String(pending.ProtectedPrivateKey), PendingPurpose, pending.Reason, pending.StagingId);
+        }
+        catch (CryptographicException)
+        {
+            // A key that cannot be unwrapped is as good as none: it is dropped and the caller generates a new one.
+            await ClearPendingKey();
+            return null;
+        }
+
         var key = ECDsa.Create();
         try
         {

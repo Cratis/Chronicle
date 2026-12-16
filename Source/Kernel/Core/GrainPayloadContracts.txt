@@ -977,6 +977,7 @@ enum Cratis.Chronicle.Federation.FederationIssuanceOutcome : int
   InvalidRequest = 2
   Issued = 0
   Rejected = 1
+  Unanswered = 3
 enum Cratis.Chronicle.Imports.ImportAdmission : int
   Administrator = 1
   ExplicitGrant = 0

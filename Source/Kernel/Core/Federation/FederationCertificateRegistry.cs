@@ -43,9 +43,7 @@ public class FederationCertificateRegistry(
         typeof(FederationPolicySuspended).GetEventType(),
         typeof(FederationPolicyResumed).GetEventType(),
         typeof(FederationPolicyRevoked).GetEventType(),
-        typeof(FederationPolicyDirectionRevoked).GetEventType(),
-        typeof(FederationPendingKeyStaged).GetEventType(),
-        typeof(FederationPendingKeyCleared).GetEventType()
+        typeof(FederationPolicyDirectionRevoked).GetEventType()
     ];
 
     readonly SemaphoreSlim _lock = new(1, 1);
@@ -93,6 +91,23 @@ public class FederationCertificateRegistry(
     /// <inheritdoc/>
     public async Task Append(string eventSourceId, object @event)
     {
+        if (@event is FederationPendingKeyStaged or FederationPendingKeyCleared)
+        {
+            // The pending key is kept on this silo only. These event types are new, and an older silo in a mixed-version cluster cannot
+            // take them through the event log, so they are not appended until the staging is made cluster-wide.
+            await _lock.WaitAsync();
+            try
+            {
+                _history.Apply(eventSourceId, @event);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+
+            return;
+        }
+
         var result = await grainFactory.GetEventLog().Append(eventSourceId, @event);
         if (!result.IsSuccess)
         {

@@ -58,9 +58,20 @@ public class FakeCertificateRegistry : IFederationCertificateRegistry
     /// <inheritdoc/>
     public Task<FederationPendingKeyStaged?> GetPendingKey() => Task.FromResult(_history.PendingKey);
 
+    /// <summary>
+    /// Gets or sets something that returns an exception to throw for an event about to be appended, to make an append fail.
+    /// </summary>
+    public Func<object, Exception?>? FailAppend { get; set; }
+
     /// <inheritdoc/>
     public Task Append(string eventSourceId, object @event)
     {
+        var failure = FailAppend?.Invoke(@event);
+        if (failure is not null)
+        {
+            throw failure;
+        }
+
         Appended.Add((eventSourceId, @event));
         _history.Apply(eventSourceId, @event);
         return Task.CompletedTask;

@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Cratis.Chronicle.Configuration;
 using Cratis.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -29,10 +30,10 @@ public sealed class FederationPeerEnrollment(
     IFederationStatus? status = null) : IFederationPeerEnrollment, IDisposable
 {
     /// <summary>
-    /// How long a pending key pair is reused for a retry. It is shorter than the grace the authority allows by default, and an authority that
-    /// has stopped answering the retry refuses it, which clears the key.
+    /// How long a pending key pair is reused for a retry. It matches the grace an authority allows by default. An authority configured
+    /// with a shorter one refuses the retry, which clears the key.
     /// </summary>
-    static readonly TimeSpan _pendingGrace = TimeSpan.FromDays(1);
+    static readonly TimeSpan _pendingGrace = new FederationHostedOptions().EnrollmentLifetime;
 
     readonly SemaphoreSlim _lock = new(1, 1);
 

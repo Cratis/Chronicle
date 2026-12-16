@@ -268,6 +268,7 @@ public class FederationAuthority(
             // A code is single use. The claim is made after the request was found to be valid, so a bad request does not burn the code, and
             // it is the event log that decides between concurrent redemptions, not the order this grain happens to serve them in.
             var requestKey = FederationCertificateAuthority.RequestKey(certificateRequest);
+            IReadOnlyList<FederationIssuedCertificateState> supersededByRetry = [];
             if (reason == FederationIssuanceReasons.Enrollment && !await registry.ClaimRedemption(enrollmentId, certificate.SerialNumber))
             {
                 // The code is spent. The one request it may still answer is a retry of the request it was spent on, inside the grace: the response
@@ -281,15 +282,18 @@ public class FederationAuthority(
                     return FederationIssuance.Rejected;
                 }
 
-                foreach (var superseded in earlier)
-                {
-                    await Revoke(superseded, "enrollment retried");
-                }
+                supersededByRetry = earlier;
             }
 
             // Recorded before it is handed out: a certificate that is not in the registry is never accepted.
             await registry.Append(certificate.SerialNumber, new FederationCertificateIssued(enrollmentId, subject, instance, identity, new DateTimeOffset(certificate.NotBefore), new DateTimeOffset(certificate.NotAfter), reason, actedBy, requestKey));
             logger.CertificateIssued(certificate.SerialNumber, identity, new DateTimeOffset(certificate.NotAfter), reason);
+
+            // The earlier unconfirmed certificate is revoked only once its replacement is recorded, so a failed append leaves the retry possible.
+            foreach (var superseded in supersededByRetry)
+            {
+                await Revoke(superseded, "enrollment retried");
+            }
 
             return new(
                 FederationIssuanceOutcome.Issued,
