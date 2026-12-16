@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Alerts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
@@ -94,13 +95,7 @@ public partial class Observer
 
     async Task DropJobsSkippedByFastForward()
     {
-        var jobs = await _jobsManager.GetUnfinishedJobs();
-        var skipped = jobs
-            .Where(job => job is { Request: IObserverJobRequest request } &&
-                          request is not ReplayObserverRequest &&
-                          request.ObserverKey == _observerKey)
-            .ToArray();
-
+        var skipped = await GetOutstandingJobsSkippedByFastForward();
         var stops = await Task.WhenAll(skipped.Select(async job => (job.Id, Result: await _jobsManager.Stop(job.Id))));
         var unstoppable = stops
             .Where(_ => _.Result.TryGetError(out var error) && error == StopJobError.CouldNotPersistStop)
@@ -116,11 +111,26 @@ public partial class Observer
             await _jobsManager.Delete(job.Id);
         }
 
-        // The holds may only be released once the jobs are gone; a job that is still listed may still be delivering.
-        var remaining = (await _jobsManager.GetUnfinishedJobs()).Select(_ => _.Id).Intersect(skipped.Select(_ => _.Id)).ToArray();
+        // The holds may only be released once no such job owns work any more. A removing job still drains, and
+        // a successor started in the meantime is caught as well, since this matches on the request, not the id.
+        var remaining = await GetOutstandingJobsSkippedByFastForward();
         if (remaining.Length != 0)
         {
-            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': catch-up job(s) {string.Join(", ", remaining)} are still draining, so their holds are kept.");
+            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': catch-up job(s) {string.Join(", ", remaining.Select(_ => _.Id))} are still draining, so their holds are kept. Retry once they are gone.");
         }
+    }
+
+    async Task<JobState[]> GetOutstandingJobsSkippedByFastForward()
+    {
+        var lookup = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetOutstandingJobs();
+        if (!lookup.TryGetResult(out var jobs))
+        {
+            // A failed lookup is not proof that nothing is running, so the holds stay.
+            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': the outstanding jobs could not be read, so the catch-up holds are kept.");
+        }
+
+        return [.. jobs.Where(job => job is { Request: IObserverJobRequest request } &&
+                                   request is not ReplayObserverRequest &&
+                                   request.ObserverKey == _observerKey)];
     }
 }
