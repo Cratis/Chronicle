@@ -28,8 +28,10 @@ public sealed class FederationPeerEnrollment(
     ILogger<FederationPeerEnrollment> logger,
     IFederationStatus? status = null) : IFederationPeerEnrollment, IDisposable
 {
-    // How long a pending key pair is reused for a retry. It is shorter than the grace the authority allows by default, and an authority that
-    // has stopped answering the retry refuses it, which clears the key.
+    /// <summary>
+    /// How long a pending key pair is reused for a retry. It is shorter than the grace the authority allows by default, and an authority that
+    /// has stopped answering the retry refuses it, which clears the key.
+    /// </summary>
     static readonly TimeSpan _pendingGrace = TimeSpan.FromDays(1);
 
     readonly SemaphoreSlim _lock = new(1, 1);

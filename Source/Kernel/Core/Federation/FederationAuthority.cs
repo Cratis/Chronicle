@@ -169,7 +169,7 @@ public class FederationAuthority(
                     return FederationIssuance.Rejected;
                 }
 
-                if (requestKey is null || !successors.Any(_ => _.RequestKey == requestKey))
+                if (requestKey is null || !successors.Exists(_ => _.RequestKey == requestKey))
                 {
                     logger.RenewalRefused();
                     return FederationIssuance.Rejected;

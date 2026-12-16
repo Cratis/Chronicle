@@ -192,18 +192,6 @@ public static class FederationCertificateAuthority
         return serial;
     }
 
-    static bool HasUsage(X509Certificate2 certificate, string requiredUsage)
-    {
-        var usage = certificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
-        if (usage?.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature) != true)
-        {
-            return false;
-        }
-
-        var enhanced = certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().FirstOrDefault();
-        return enhanced?.EnhancedKeyUsages.OfType<Oid>().Any(_ => _.Value == requiredUsage) == true;
-    }
-
     /// <summary>
     /// Get the identifier of the public key a certificate request carries: its SHA-256, as base64. It is what ties a retried request to the one a certificate was issued for.
     /// </summary>
@@ -220,6 +208,18 @@ public static class FederationCertificateAuthority
         {
             return null;
         }
+    }
+
+    static bool HasUsage(X509Certificate2 certificate, string requiredUsage)
+    {
+        var usage = certificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
+        if (usage?.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature) != true)
+        {
+            return false;
+        }
+
+        var enhanced = certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().FirstOrDefault();
+        return enhanced?.EnhancedKeyUsages.OfType<Oid>().Any(_ => _.Value == requiredUsage) == true;
     }
 
     static CertificateRequest Create(byte[] certificateRequest, string subject)

@@ -23,6 +23,9 @@ internal sealed class FederationCertificateHistory
     /// </summary>
     public FederationIdentityInstalled? Identity { get; private set; }
 
+    /// <summary>
+    /// Gets the key pair staged for an enrollment or renewal that has not been answered yet, or null when there is none.
+    /// </summary>
     public FederationPendingKeyStaged? PendingKey { get; private set; }
 
     /// <summary>
