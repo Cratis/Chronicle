@@ -40,10 +40,16 @@ internal class UniqueConstraintRelease(
         UniqueConstraintEventDefinition definition,
         AppendedEvent @event)
     {
-        var schema = (await eventTypeSchemas.GetFor(@event.Context.EventType.Id, @event.Context.EventType.Generation)).Schema;
+        var type = @event.Context.EventType;
+        var schema = await eventTypeSchemas.FindStoredSchemaFor(type);
         var content = JsonSerializer.SerializeToNode(@event.Content, Globals.JsonSerializerOptions)!.AsObject();
+        if (schema is null)
+        {
+            return new(componentsBuilder.Build(definition, content, new JsonSchema()), UniqueConstraintReleaseOutcome.Claim);
+        }
+
         var identifier = @event.Context.Subject.IsSet ? @event.Context.Subject.Value : @event.Context.EventSourceId.Value;
-        var protectionSchema = await schemaCache.GetProtectionSchemaFor(eventStore, @event.Context.EventType.Id, @event.Context.EventType.Generation, schema);
+        var protectionSchema = await schemaCache.GetProtectionSchemaFor(eventStore, type.Id, type.Generation, schema);
         var released = await metadataManager.ReleaseWithStatus(eventStore, @namespace, protectionSchema, identifier, content);
         if (ErasedComponentPaths.Affects(definition, released.Statuses))
         {

@@ -110,8 +110,8 @@ public partial class EventSequenceStorage
                 var generationalContent = new Dictionary<string, BsonDocument>();
                 foreach (var (generation, content) in eventToAppend.GenerationalContent)
                 {
-                    var schema = await eventTypesStorage.GetFor(eventToAppend.EventType.Id, generation);
-                    generationalContent[generation.ToString()] = SerializeContent(content, schema.Schema);
+                    var schema = await ResolveSchemaForSerialization(eventToAppend.EventType.Id, generation);
+                    generationalContent[generation.ToString()] = SerializeContent(content, schema);
                 }
 
                 var hashesForStorage = eventToAppend.ContentHashes.ToDictionary(

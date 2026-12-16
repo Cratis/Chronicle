@@ -156,7 +156,7 @@ public partial class EventTypesStorage(EventStoreName eventStore, IDatabase data
         var storedTypes = await scope.DbContext.EventTypes.WhereExactEventTypes(scope.DbContext, e => e.Id, ids).ToListAsync();
         var storedTypeMap = storedTypes.ToDictionary(s => s.Id);
         return eventTypesList
-            .Where(et => storedTypeMap.ContainsKey(et.Id))
+            .Where(et => storedTypeMap.TryGetValue(et.Id, out var storedType) && storedType.Schemas.ContainsKey(et.Generation))
             .Select(et => storedTypeMap[et.Id].ToKernel(et.Generation));
     }
 

@@ -58,8 +58,8 @@ public partial class EventSequenceStorage
         var contentField = nameof(Event.Content).ToCamelCase();
         foreach (var (generation, content) in observed.Content)
         {
-            var schema = await eventTypesStorage.GetFor(observed.EventTypeId, generation);
-            filter &= builder.Eq($"{contentField}.{generation.Value}", EventContentBson.FromJson(content, schema.Schema));
+            var schema = await ResolveSchemaForSerialization(observed.EventTypeId, generation);
+            filter &= builder.Eq($"{contentField}.{generation.Value}", EventContentBson.FromJson(content, schema));
         }
 
         var updates = new List<UpdateDefinition<Event>>();

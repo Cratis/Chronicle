@@ -34,6 +34,7 @@ public class the_job_step : Specification
     protected TestKitSilo _silo = new();
     protected IEventSequence _sequence;
     protected IEventSequenceStorage _sequenceStorage;
+    protected IEventTypesStorage _eventTypes;
     protected EventSourceId _sourceId;
     protected EventSourceId _targetId;
     protected EventTypeId _eventTypeId;
@@ -57,14 +58,14 @@ public class the_job_step : Specification
         _request = new CopyEventSourceEventsRequest(Destination, _sourceId, _targetId, RequestedEventTypes.ToArray());
 
         var schema = await JsonSchema.FromJsonAsync("""{"type":"object","properties":{"name":{"type":"string"}}}""");
-        var eventTypes = Substitute.For<IEventTypesStorage>();
-        eventTypes.GetFor(_eventTypeId, 1).Returns(new EventTypeSchema(new EventType(_eventTypeId, 1), EventTypeOwner.Server, EventTypeSource.Code, schema));
+        _eventTypes = Substitute.For<IEventTypesStorage>();
+        _eventTypes.GetFor(_eventTypeId, 1).Returns(new EventTypeSchema(new EventType(_eventTypeId, 1), EventTypeOwner.Server, EventTypeSource.Code, schema));
 
         _sequenceStorage = Substitute.For<IEventSequenceStorage>();
         var namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
         namespaceStorage.GetEventSequence(Destination).Returns(_sequenceStorage);
         var eventStoreStorage = Substitute.For<IEventStoreStorage>();
-        eventStoreStorage.EventTypes.Returns(eventTypes);
+        eventStoreStorage.EventTypes.Returns(_eventTypes);
         eventStoreStorage.GetNamespace(NamespaceName).Returns(namespaceStorage);
         var storage = Substitute.For<IStorage>();
         storage.GetEventStore(StoreName).Returns(eventStoreStorage);
