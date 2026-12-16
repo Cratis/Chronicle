@@ -10,9 +10,11 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Storage.MongoDB.Sinks;
+using Cratis.Chronicle.Storage.MongoDB.Sinks.for_Sink.given;
 using Cratis.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -28,6 +30,29 @@ namespace Cratis.Chronicle.Storage.MongoDB.for_MongoDBCommandTelemetry;
 [Collection(MongoDBCollection.Name)]
 public class when_running_commands(MongoDBFixture fixture) : Specification
 {
+    [Fact]
+    async Task should_attribute_a_slow_command_to_the_calling_grain_type()
+    {
+        using var meter = new Meter(nameof(should_attribute_a_slow_command_to_the_calling_grain_type));
+        var logger = new RecordingLogger();
+        var telemetry = new MongoDBCommandTelemetry(meter, new ManualTime(), logger, TimeSpan.FromTicks(1));
+        var settings = MongoClientSettings.FromConnectionString(fixture.ConnectionString);
+        using var client = new MongoClient(MongoDBClientSettingsPreparation.Prepare(settings, "telemetry-spec", telemetry));
+        var database = client.GetDatabase(MongoDBSpecDatabaseNames.New());
+
+        using (CallingGrain.Enter("IObserver"))
+        {
+            await database.GetCollection<BsonDocument>(WellKnownCollectionNames.Administrators).Find(new BsonDocument()).ToListAsync();
+        }
+
+        await database.GetCollection<BsonDocument>(WellKnownCollectionNames.EventStores).Find(new BsonDocument()).ToListAsync();
+
+        var findWarnings = logger.Warnings.Where(entry => Equals(entry.Values["Command"], "find"))
+            .ToDictionary(entry => (string)entry.Values["CollectionClass"]!, entry => entry.Values["GrainType"]);
+        findWarnings[WellKnownCollectionNames.Administrators].ShouldEqual("IObserver");
+        findWarnings[WellKnownCollectionNames.EventStores].ShouldEqual(CallingGrain.None);
+    }
+
     [Fact]
     async Task should_record_one_find_with_the_storage_owned_collection_class_only()
     {

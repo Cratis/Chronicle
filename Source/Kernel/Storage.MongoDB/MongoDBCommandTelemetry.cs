@@ -2,6 +2,10 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Diagnostics.Metrics;
+using System.Runtime.InteropServices;
+using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
+using Microsoft.Extensions.Logging;
 using MongoDB.Driver.Core.Configuration;
 using MongoDB.Driver.Core.Connections;
 using MongoDB.Driver.Core.Events;
@@ -9,7 +13,7 @@ using MongoDB.Driver.Core.Events;
 namespace Cratis.Chronicle.Storage.MongoDB;
 
 /// <summary>
-/// Records driver command and pool measurements across the kernel's MongoDB clients.
+/// Records driver command and pool measurements and warns about slow commands across the kernel's MongoDB clients.
 /// </summary>
 internal sealed class MongoDBCommandTelemetry
 {
@@ -50,12 +54,19 @@ internal sealed class MongoDBCommandTelemetry
     internal const string ReasonTag = "cratis.chronicle.mongodb.pool.checkout_failure_reason";
 
     const int MaximumTrackedCommands = 4096;
+    const string Unknown = "unknown";
 
     readonly Meter _meter;
     readonly TimeProvider _time;
     readonly int _capacity;
     readonly Lock _gate = new();
     readonly Dictionary<(ConnectionId Connection, int Request), TrackedCommand> _pending = [];
+    readonly ILogger? _logger;
+    readonly TimeSpan _slowCommandThreshold;
+    readonly TimeSpan _slowCommandLogInterval;
+    readonly Lock _slowGate = new();
+    readonly Dictionary<(string Command, string Collection), SlowWindow> _slowWindows = [];
+    readonly ITimer? _report;
     readonly Histogram<double> _duration;
     readonly Counter<long> _failures;
     readonly Counter<long> _overflow;
@@ -64,13 +75,25 @@ internal sealed class MongoDBCommandTelemetry
 
     /// <summary>Initializes a subscriber on a kernel meter.</summary>
     /// <param name="meter">The meter that publishes the instruments.</param>
-    /// <param name="time">The monotonic time provider for tracking command age.</param>
+    /// <param name="time">The monotonic time provider for tracking command age and scheduling reports.</param>
+    /// <param name="logger">The logger for slow-command warnings, if enabled.</param>
+    /// <param name="slowCommandThreshold">The duration or age at which a command is slow. Zero or below disables logging.</param>
+    /// <param name="slowCommandLogInterval">The throttle window and in-flight report period. Defaults to one minute.</param>
     /// <param name="capacity">Maximum simultaneously tracked commands.</param>
-    internal MongoDBCommandTelemetry(Meter meter, TimeProvider time, int capacity = MaximumTrackedCommands)
+    internal MongoDBCommandTelemetry(
+        Meter meter,
+        TimeProvider time,
+        ILogger? logger = null,
+        TimeSpan slowCommandThreshold = default,
+        TimeSpan? slowCommandLogInterval = null,
+        int capacity = MaximumTrackedCommands)
     {
         _meter = meter;
         _time = time;
         _capacity = capacity;
+        _logger = logger;
+        _slowCommandThreshold = slowCommandThreshold;
+        _slowCommandLogInterval = slowCommandLogInterval ?? TimeSpan.FromMinutes(1);
         _duration = meter.CreateHistogram<double>(CommandDuration, "ms", "Time to driver command completion");
         _failures = meter.CreateCounter<long>(CommandFailures, "{command}", "Commands the driver reported as failed");
         _overflow = meter.CreateCounter<long>(TrackingOverflow, "{command}", "Command starts not tracked because the tracker was full");
@@ -78,6 +101,15 @@ internal sealed class MongoDBCommandTelemetry
         _poolFailures = meter.CreateCounter<long>(PoolFailures, "{checkout}", "Failed connection pool checkouts");
         meter.CreateObservableGauge(TrackedCommands, ObserveTrackedCount, "{command}", "Tracked in-flight commands (a lower bound when saturated)");
         meter.CreateObservableGauge(OldestCommandAge, ObserveOldestAge, "ms", "Age of the oldest tracked in-flight command");
+
+        if (_logger is not null && _slowCommandThreshold > TimeSpan.Zero)
+        {
+            _report = DetachedExecution.Start(() => time.CreateTimer(
+                static state => ((MongoDBCommandTelemetry)state!).ReportOldestSlowCommand(),
+                this,
+                _slowCommandLogInterval,
+                _slowCommandLogInterval));
+        }
     }
 
     /// <summary>Publishes the retained client count by authentication mode.</summary>
@@ -91,7 +123,7 @@ internal sealed class MongoDBCommandTelemetry
         .Subscribe<ClusterOpeningEvent>(MongoDBCollectionClassification.TrackCluster)
         .Subscribe<CommandStartedEvent>(Started)
         .Subscribe<CommandSucceededEvent>(Succeeded)
-        .Subscribe<CommandFailedEvent>(failed => Completed((failed.ConnectionId, failed.RequestId), failed.CommandName, failed.Duration, true))
+        .Subscribe<CommandFailedEvent>(Failed)
         .Subscribe<ConnectionPoolCheckedOutConnectionEvent>(checkedOut => _poolWait.Record(checkedOut.Duration.TotalMilliseconds))
         .Subscribe<ConnectionPoolCheckingOutConnectionFailedEvent>(CheckoutFailed);
 
@@ -101,7 +133,8 @@ internal sealed class MongoDBCommandTelemetry
     {
         var command = ClassifyCommand(started.CommandName);
         var collection = MongoDBCollectionClassification.Classify(started, command);
-        var pending = new TrackedCommand(_time.GetTimestamp(), collection);
+        var pending = new TrackedCommand(
+            _time.GetTimestamp(), command, collection, started.DatabaseNamespace?.DatabaseName ?? Unknown, CallingGrain.Current);
         lock (_gate)
         {
             if (_pending.Count < _capacity)
@@ -119,6 +152,26 @@ internal sealed class MongoDBCommandTelemetry
     internal void Succeeded(CommandSucceededEvent succeeded) => Completed(
         (succeeded.ConnectionId, succeeded.RequestId), succeeded.CommandName, succeeded.Duration, false);
 
+    /// <summary>Records driver command failure.</summary>
+    /// <param name="failed">The driver event.</param>
+    internal void Failed(CommandFailedEvent failed) => Completed(
+        (failed.ConnectionId, failed.RequestId), failed.CommandName, failed.Duration, true);
+
+    /// <summary>Reports the oldest tracked command if it has reached the slow-command threshold.</summary>
+    internal void ReportOldestSlowCommand()
+    {
+        if (_report is null || _logger is null)
+        {
+            return;
+        }
+
+        var (oldest, age, overThreshold) = MeasureSlowCommands();
+        if (oldest is { } command)
+        {
+            _logger.SlowCommandInFlight(command.Command, command.Collection, command.Database, age.TotalMilliseconds, command.GrainType, overThreshold);
+        }
+    }
+
     static string ClassifyCommand(string name) => name switch
     {
         "find" or "getMore" or "insert" or "update" or "delete" or "findAndModify" or
@@ -126,24 +179,83 @@ internal sealed class MongoDBCommandTelemetry
         _ => MongoDBCollectionClassification.Other
     };
 
+    (TrackedCommand? Oldest, TimeSpan Age, int OverThreshold) MeasureSlowCommands()
+    {
+        TrackedCommand? oldest = null;
+        var overThreshold = 0;
+        TimeSpan oldestAge = default;
+        lock (_gate)
+        {
+            var now = _time.GetTimestamp();
+            foreach (var pending in _pending.Values)
+            {
+                var age = _time.GetElapsedTime(pending.Timestamp, now);
+                if (age < _slowCommandThreshold)
+                {
+                    continue;
+                }
+
+                overThreshold++;
+                if (oldest is null || pending.Timestamp < oldest.Value.Timestamp)
+                {
+                    oldest = pending;
+                    oldestAge = age;
+                }
+            }
+        }
+
+        return (oldest, oldestAge, overThreshold);
+    }
+
     void Completed((ConnectionId Connection, int Request) key, string commandName, TimeSpan duration, bool failed)
     {
         var command = ClassifyCommand(commandName);
-        string collection;
+        TrackedCommand pending;
         lock (_gate)
         {
-            collection = _pending.Remove(key, out var pending)
-                ? pending.Collection
-                : MongoDBCollectionClassification.Other;
+            if (!_pending.Remove(key, out pending))
+            {
+                pending = new(0, command, MongoDBCollectionClassification.Other, Unknown, Unknown);
+            }
         }
 
         KeyValuePair<string, object?> commandTag = new(CommandTag, command);
-        KeyValuePair<string, object?> collectionTag = new(CollectionTag, collection);
+        KeyValuePair<string, object?> collectionTag = new(CollectionTag, pending.Collection);
         _duration.Record(duration.TotalMilliseconds, commandTag, collectionTag);
         if (failed)
         {
             _failures.Add(1, commandTag, collectionTag);
         }
+
+        if (duration >= _slowCommandThreshold)
+        {
+            LogSlowCompletion(pending, duration, failed);
+        }
+    }
+
+    void LogSlowCompletion(TrackedCommand pending, TimeSpan duration, bool failed)
+    {
+        if (_report is null || _logger is null)
+        {
+            return;
+        }
+
+        var key = (pending.Command, pending.Collection);
+        int suppressed;
+        lock (_slowGate)
+        {
+            var now = _time.GetTimestamp();
+            if (_slowWindows.TryGetValue(key, out var window) && _time.GetElapsedTime(window.Start, now) < _slowCommandLogInterval)
+            {
+                _slowWindows[key] = window with { Suppressed = window.Suppressed + 1 };
+                return;
+            }
+
+            suppressed = window.Suppressed;
+            _slowWindows[key] = new(now, 0);
+        }
+
+        _logger.SlowCommandCompleted(pending.Command, pending.Collection, pending.Database, duration.TotalMilliseconds, failed ? "failed" : "succeeded", pending.GrainType, suppressed);
     }
 
     void CheckoutFailed(ConnectionPoolCheckingOutConnectionFailedEvent failed)
@@ -180,5 +292,8 @@ internal sealed class MongoDBCommandTelemetry
         }
     }
 
-    readonly record struct TrackedCommand(long Timestamp, string Collection);
+    readonly record struct TrackedCommand(long Timestamp, string Command, string Collection, string Database, string GrainType);
+
+    [StructLayout(LayoutKind.Auto)]
+    readonly record struct SlowWindow(long Start, int Suppressed);
 }
