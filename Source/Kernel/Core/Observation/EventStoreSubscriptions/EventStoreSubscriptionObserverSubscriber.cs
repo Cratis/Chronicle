@@ -164,15 +164,13 @@ public class EventStoreSubscriptionObserverSubscriber(
             NamedTags = @event.Context.NamedTags.ToArray()
         };
 
-        var result = await state.InboxSequence.AppendForwardedFromSubscription(
+        return await state.InboxSequence.AppendForwardedFromSubscription(
             toAppend,
             ForwardKey(_key, incoming, state.ReplayEpoch),
             @event.Context.CorrelationId,
             @event.Context.Causation,
             @event.Context.CausedBy,
             ConcurrencyScope.None);
-
-        return result;
     }
 
     async Task<EventStoreSubscriptionDefinition?> ResolveDefinition(EventStoreName targetEventStore)
