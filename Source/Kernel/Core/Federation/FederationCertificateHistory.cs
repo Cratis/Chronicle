@@ -98,7 +98,7 @@ internal sealed class FederationCertificateHistory
 
             case FederationCertificateIssued issued:
                 var serial = Normalize(id);
-                _certificates[serial] = new(serial, issued.EnrollmentId, issued.Subject, issued.Instance, issued.Identity, issued.NotBefore, issued.NotAfter, issued.Reason, false, issued.RequestKey);
+                _certificates[serial] = new(serial, issued.EnrollmentId, issued.Subject, issued.Instance, issued.Identity, issued.NotBefore, issued.NotAfter, issued.Reason, false, issued.RequestKey, issued.PredecessorSerial);
                 if (issued.Reason == FederationIssuanceReasons.Enrollment && _enrollments.TryGetValue(issued.EnrollmentId, out var redeemed))
                 {
                     _enrollments[issued.EnrollmentId] = redeemed with { Redeemed = true };
