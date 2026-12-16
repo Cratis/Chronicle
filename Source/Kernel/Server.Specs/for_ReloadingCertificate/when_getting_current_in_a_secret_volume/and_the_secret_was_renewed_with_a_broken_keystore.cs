@@ -18,9 +18,9 @@ public class and_the_secret_was_renewed_with_a_broken_keystore : given.a_kuberne
 
     void Because()
     {
-        _time.Advance(TimeSpan.FromMinutes(1));
+        _certificate.Refresh();
         _result = _certificate.Current;
-        _time.Advance(TimeSpan.FromMinutes(1));
+        _certificate.Refresh();
         _ = _certificate.Current;
     }
 

@@ -9,7 +9,7 @@ public class and_the_file_is_unchanged : given.a_reloading_certificate
 
     void Because()
     {
-        _time.Advance(TimeSpan.FromMinutes(5));
+        _certificate.Refresh();
         _result = _certificate.Current;
     }
 

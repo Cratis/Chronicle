@@ -3,17 +3,14 @@
 using System.Security.Cryptography.X509Certificates;
 namespace Cratis.Chronicle.Server.for_ReloadingCertificate.when_getting_current;
 
-public class and_the_file_was_replaced_within_the_check_interval : given.a_reloading_certificate
+public class and_the_file_was_replaced_without_a_refresh : given.a_reloading_certificate
 {
     X509Certificate2 _result;
 
     void Establish() => Write(_second);
 
-    void Because()
-    {
-        _time.Advance(TimeSpan.FromSeconds(5));
-        _result = _certificate.Current;
-    }
+    void Because() => _result = _certificate.Current;
 
     [Fact] void should_still_return_the_initial_certificate() => _result.Thumbprint.ShouldEqual(_first.Thumbprint);
+    [Fact] void should_not_reload() => _reloads.ShouldEqual(0);
 }

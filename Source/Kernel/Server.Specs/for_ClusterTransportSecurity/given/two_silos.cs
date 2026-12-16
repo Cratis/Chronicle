@@ -46,7 +46,7 @@ public class two_silos : Specification
     protected IHost CreateSilo(int siloPort, int gatewayPort, X509Certificate2 certificate)
     {
         var tls = new Tls { CertificatePath = Path.Combine(Path.GetTempPath(), $"chronicle-silo-{Guid.NewGuid():N}.pfx") };
-        var reloading = new ReloadingCertificate(tls, certificate, TimeSpan.FromSeconds(30), TimeProvider.System);
+        var reloading = new ReloadingCertificate(tls, certificate);
         return Host.CreateDefaultBuilder()
             .ConfigureLogging(logging => logging.ClearProviders())
             .UseOrleans(silo =>

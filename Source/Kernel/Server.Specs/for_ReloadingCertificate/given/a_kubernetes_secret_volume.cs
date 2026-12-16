@@ -12,7 +12,6 @@ public class a_kubernetes_secret_volume : Specification
 {
     protected string _volume;
     protected string _keystore;
-    protected ManualTime _time;
     protected X509Certificate2 _first;
     protected X509Certificate2 _second;
     internal ReloadingCertificate _certificate;
@@ -25,7 +24,6 @@ public class a_kubernetes_secret_volume : Specification
         _volume = Path.Combine(Path.GetTempPath(), $"chronicle-secret-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_volume);
         _keystore = Path.Combine(_volume, "keystore.p12");
-        _time = new ManualTime();
         _first = TestCertificates.Create("CN=first");
         _second = CreateRenewal();
 
@@ -39,8 +37,6 @@ public class a_kubernetes_secret_volume : Specification
         _certificate = new ReloadingCertificate(
             new Tls { Enabled = true, CertificatePath = _keystore, CertificatePassword = TestCertificates.Password },
             _first,
-            TimeSpan.FromSeconds(30),
-            _time,
             _ => _reloads++,
             _ => _failures++);
     }

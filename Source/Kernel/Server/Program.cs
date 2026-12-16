@@ -239,11 +239,21 @@ var reloadingCertificate = certificate is not null && !string.IsNullOrEmpty(chro
     ? new ReloadingCertificate(
         chronicleOptions.Tls,
         certificate,
-        TimeSpan.FromSeconds(30),
-        TimeProvider.System,
         reloaded => logger.TlsCertificateReloaded(reloaded.Subject, reloaded.Thumbprint, new DateTimeOffset(reloaded.NotAfter)),
         logger.TlsCertificateReloadFailed)
     : null;
+
+// Refreshing and expiry reporting run on a timer, never on a handshake, and only when there is a certificate file to watch.
+if (reloadingCertificate is not null)
+{
+    builder.Services.AddHostedService(sp => new ReloadingCertificateRefresher(
+        reloadingCertificate,
+        TimeSpan.FromSeconds(30),
+        TimeProvider.System,
+        sp.GetRequiredService<ILogger<Kernel>>(),
+        sp.GetRequiredKeyedService<Cratis.Metrics.IMeter<ReloadingCertificateRefresher>>(Cratis.Chronicle.Concepts.WellKnown.MeterName).ActualMeter));
+}
+
 var listeners = new List<(int Port, HttpProtocols Protocols, X509Certificate2? Certificate)>();
 KernelListeners.Configure(chronicleOptions, certificate, logger, (port, protocols, listenerCertificate) =>
     listeners.Add((port, protocols, listenerCertificate)));
