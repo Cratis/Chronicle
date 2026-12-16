@@ -39,8 +39,17 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
         var store = await CalibrationCohort.Open(writer, storeName, startup.Token);
         using var cohort = new CalibrationCohort(options.CohortSize, topology.Connection, storeName, new SideLedger(ledger, runId), Path.Combine(output, "clients"));
         var run = new CalibrationRun(options, topology, cohort, store, output);
-        var samples = await run.CollectDuring(new Ledger(ledger, runId), lifetime);
-        await CalibrationOutput.Save(output, runId, options, run._timeline, samples, cancellation);
+        try
+        {
+            var samples = await run.CollectDuring(new Ledger(ledger, runId), lifetime);
+            await CalibrationOutput.Save(output, runId, options, run._timeline, samples, cancellation);
+        }
+        finally
+        {
+            // The kernels' own logs explain what the timeline only measures; capture them before teardown.
+            await topology.CaptureKernelLogs(output, CancellationToken.None);
+        }
+
         return 0;
     }
 
