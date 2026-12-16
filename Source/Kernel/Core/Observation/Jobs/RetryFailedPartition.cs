@@ -181,7 +181,8 @@ public class RetryFailedPartition(
                 eventTypes,
                 Request.Key);
 
-            return nextSequenceNumber.IsActualValue;
+            // An event past a replay bound belongs to catch-up, not to this bounded retry.
+            return nextSequenceNumber.IsActualValue && nextSequenceNumber <= (Request.ReplayUpTo ?? EventSequenceNumber.Max);
         }
         catch (Exception ex)
         {
