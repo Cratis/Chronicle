@@ -51,6 +51,22 @@ internal static class CalibrationOutput
         }
     }
 
+    /// <summary>Writes the per-reactor evidence for a marker that was not handled by every reactor.</summary>
+    /// <param name="output">The run output directory.</param>
+    /// <param name="phase">The marker phase.</param>
+    /// <param name="diagnostics">The marker diagnostics.</param>
+    /// <param name="cancellation">The run cancellation token.</param>
+    /// <returns>The write task.</returns>
+    internal static async Task SaveMarkerDiagnostics(string output, string phase, CalibrationMarkerDiagnostics diagnostics, CancellationToken cancellation)
+    {
+        await SaveJson(output, $"diagnostics-{phase}.json", diagnostics, cancellation);
+        Console.WriteLine($"CALIBRATION {phase} appended={diagnostics.Appended} missed: [{string.Join(", ", diagnostics.Missed)}]");
+        foreach (var check in diagnostics.Reactors.Where(reactor => !reactor.Handled).Select(reactor => reactor.Activity is { } activity ? activity.Reason ?? "active-but-unhandled" : "no-reading").GroupBy(reason => reason, StringComparer.Ordinal))
+        {
+            Console.WriteLine($"CALIBRATION {phase} missed {check.Key}: {check.Count()}");
+        }
+    }
+
     static Task SaveJson(string output, string file, object value, CancellationToken cancellation) =>
         File.WriteAllTextAsync(Path.Combine(output, file), JsonSerializer.Serialize(value, _json), cancellation);
 

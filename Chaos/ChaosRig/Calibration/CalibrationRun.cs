@@ -105,6 +105,20 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
             snapshot => cancellation.IsCancellationRequested ? Task.CompletedTask : CalibrationOutput.SaveDiagnostics(output, phase, snapshot, cancellation),
             deadline);
 
+    Task Mark(string phase, CancellationToken deadline, CancellationToken cancellation) =>
+        cohort.Mark(
+            store,
+            async (appended, handled) =>
+            {
+                if (cancellation.IsCancellationRequested) return;
+
+                // The phase deadline has expired; read the cohort on its own short budget so the evidence is complete.
+                using var read = Deadline(TimeSpan.FromSeconds(15), cancellation);
+                var diagnostics = CalibrationMarkerDiagnostics.From(appended, handled, await cohort.Snapshot(read.Token));
+                await CalibrationOutput.SaveMarkerDiagnostics(output, phase, diagnostics, cancellation);
+            },
+            deadline);
+
     async Task Measure(CancellationToken cancellation)
     {
         const string phase = "registration-wave";
@@ -120,7 +134,7 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
             cancellation);
         using var markerBudget = Deadline(options.Deadline, cancellation);
         if (!waveReached) await markerBudget.CancelAsync();
-        var markerReached = await _timeline.Observe("initial-marker", token => cohort.Mark(store, token), markerBudget.Token, cancellation);
+        var markerReached = await _timeline.Observe("initial-marker", token => Mark("initial-marker", token, cancellation), markerBudget.Token, cancellation);
         await _timeline.Observe("steady", token => Task.Delay(options.Duration, token), cancellation, cancellation);
 
         if (options.Scenario == "healthy") return;
@@ -148,7 +162,7 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
             failover.Token,
             cancellation);
         using var survivorMarker = Deadline(options.Deadline, cancellation);
-        await _timeline.Observe("survivor-marker", token => cohort.Mark(store, token), survivorMarker.Token, cancellation);
+        await _timeline.Observe("survivor-marker", token => Mark("survivor-marker", token, cancellation), survivorMarker.Token, cancellation);
         if (!stopped) return;
 
         await _timeline.ReadLifecycle(topology, "before-restart", cancellation);
@@ -172,6 +186,6 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
             recovery.Token,
             cancellation);
         using var recoveryMarker = Deadline(options.Deadline, cancellation);
-        await _timeline.Observe("recovery-marker", token => cohort.Mark(store, token), recoveryMarker.Token, cancellation);
+        await _timeline.Observe("recovery-marker", token => Mark("recovery-marker", token, cancellation), recoveryMarker.Token, cancellation);
     }
 }

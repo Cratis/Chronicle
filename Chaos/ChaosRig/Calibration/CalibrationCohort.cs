@@ -120,11 +120,13 @@ internal sealed class CalibrationCohort : IDisposable
 
     /// <summary>Appends one marker and waits for every reactor to finish its Chaos handler for that exact event.</summary>
     /// <param name="producer">The store used to append the marker.</param>
+    /// <param name="reportTimeout">Receives whether the append was acknowledged and which reactors handled the marker when the deadline expires.</param>
     /// <param name="cancellation">The marker observation deadline.</param>
     /// <returns>The completion task.</returns>
     /// <exception cref="InvalidOperationException">The marker append was refused.</exception>
-    internal async Task Mark(IEventStore producer, CancellationToken cancellation)
+    internal async Task Mark(IEventStore producer, Func<bool, bool[], Task> reportTimeout, CancellationToken cancellation)
     {
+        var appended = false;
         var id = Guid.NewGuid().ToString("N");
         var markerEvent = new ChaosEvent(id, DateTimeOffset.UtcNow, 1);
         var deliveries = Enumerable.Range(0, _stores.Length).Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
@@ -140,6 +142,7 @@ internal sealed class CalibrationCohort : IDisposable
 
                     // A lost acknowledgement can leave this same marker in the log; require its deliveries either way.
                     if (!append.IsSuccess && !append.HasIdempotencyConflicts) throw new InvalidOperationException("Calibration marker append was refused.");
+                    appended = true;
                     break;
                 }
                 catch (RpcException exception) when (IsTransient(exception))
@@ -149,6 +152,11 @@ internal sealed class CalibrationCohort : IDisposable
             }
 
             await Task.WhenAll(deliveries.Select(delivery => delivery.Task)).WaitAsync(cancellation);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            await reportTimeout(appended, deliveries.Select(delivery => delivery.Task.IsCompletedSuccessfully).ToArray());
+            throw;
         }
         finally
         {
