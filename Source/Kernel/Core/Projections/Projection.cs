@@ -743,10 +743,28 @@ public class Projection(
         // before it starts the replay for this change. Compared by id: the observer is subscribed with the
         // delivery-specific generations of the registered definition, while this grain's projection always resolves
         // compatibility generations.
-        var eventTypeIds = State.SubscribesToAllEvents
-            ? []
-            : (await GetOrCreateProjectionForNamespace(@namespace)).EventTypes.Select(_ => _.Id).ToArray();
-        var result = await observer.ReplayForDefinitionChange(new(changeId, eventTypeIds, State.SubscribesToAllEvents, State.GenerationDelivery));
+        DefinitionChangeReplay result;
+        try
+        {
+            var eventTypeIds = State.SubscribesToAllEvents
+                ? []
+                : (await GetOrCreateProjectionForNamespace(@namespace)).EventTypes.Select(_ => _.Id).ToArray();
+            result = await observer.ReplayForDefinitionChange(new(changeId, eventTypeIds, State.SubscribesToAllEvents, State.GenerationDelivery));
+        }
+        catch (Exception exception)
+        {
+            // An exception thrown from a timer callback is swallowed by Orleans, so the replay would be lost silently.
+            if (attempt < MaxReplayAttempts)
+            {
+                logger.RetryingReplayAfterFailure(key.ProjectionId, key.EventStore, @namespace, exception);
+                this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, attempt + 1), ReplayRetryDelay(attempt));
+                return;
+            }
+
+            await AddReplayRecommendationFromDefinition(key, @namespace, State, exception);
+            return;
+        }
+
         switch (result.Outcome)
         {
             case DefinitionChangeReplayOutcome.SubscriptionDoesNotMatch:
@@ -778,6 +796,30 @@ public class Projection(
             default:
                 logger.AutoReplayingProjection(key.ProjectionId, @namespace);
                 break;
+        }
+    }
+
+    async Task AddReplayRecommendationFromDefinition(ProjectionKey key, EventStoreNamespaceName @namespace, ProjectionDefinition currentDefinition, Exception cause)
+    {
+        // Built from the committed definition alone: the read model storage lookup is what the failed attempt may have hit.
+        try
+        {
+            logger.ReplayFailedRecommending(key.ProjectionId, key.EventStore, @namespace, cause);
+            var recommendationsManager = GrainFactory.GetGrain<IRecommendationsManager>(0, new RecommendationsManagerKey(key.EventStore, @namespace));
+            await recommendationsManager.Add<IReplayCandidateRecommendation, ReplayCandidateRequest>(
+                "Projection definition has changed.",
+                new()
+                {
+                    ObserverId = key.ProjectionId,
+                    ObserverKey = new(key.ProjectionId, key.EventStore, @namespace, currentDefinition.EventSequenceId),
+                    ChangeId = DefinitionChangeIdentity.For(currentDefinition),
+                    Reasons = [new ProjectionDefinitionChangedReplayCandidateReason()]
+                });
+        }
+        catch (Exception exception)
+        {
+            logger.FailedToCompleteReplayRecommendation(key.ProjectionId, key.EventStore, @namespace, exception);
+            throw;
         }
     }
 
