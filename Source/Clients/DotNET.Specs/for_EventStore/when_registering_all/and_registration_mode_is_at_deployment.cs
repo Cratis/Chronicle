@@ -29,4 +29,5 @@ public class and_registration_mode_is_at_deployment : given.an_event_store_with_
     [Fact] void should_not_ensure_the_event_store() => _servicesAccessor.Services.EventStores.DidNotReceive().EnsureEventStore(Arg.Any<Contracts.EventStores.EnsureEventStoreRequest>());
     [Fact] void should_not_register_event_types() => _eventStore.EventTypes.DidNotReceive().Register();
     [Fact] void should_not_register_projections() => _eventStore.Projections.DidNotReceive().Register();
+    [Fact] void should_start_the_explicit_reactors() => _eventStore.Reactors.Received(1).Register();
 }

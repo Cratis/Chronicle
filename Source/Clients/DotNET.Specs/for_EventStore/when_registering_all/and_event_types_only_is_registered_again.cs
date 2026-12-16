@@ -14,6 +14,7 @@ public class and_event_types_only_is_registered_again : given.an_event_store_wit
     async Task Because()
     {
         await _projections.Discover();
+        await _connectionLifecycle.Connected();
         await _eventStore.RegisterAll();
         await _eventStore.RegisterAll();
     }
