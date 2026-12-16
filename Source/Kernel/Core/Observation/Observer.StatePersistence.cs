@@ -33,8 +33,10 @@ public partial class Observer
             if (!CanContinueStateWrite()) return;
             PrepareStateWrite();
             var revision = _alertRevision;
+            var ledgerVersion = _heldBackLedgerVersion;
             if (!await PersistStateWithOwnershipRecovery(checkpoint, cause)) return;
             await CompleteStateWrite(checkpoint, revision);
+            _heldBackLedgerPersistedVersion = Math.Max(_heldBackLedgerPersistedVersion, ledgerVersion);
         }
         catch (Exception error) when (SnapshotWriteRejected(error))
         {

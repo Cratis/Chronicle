@@ -13,6 +13,12 @@ public partial class Observer
     readonly HashSet<Key> _repairingMissedDeliveries = [];
 
     /// <summary>
+    /// Counts changes to the held-back ledger, and the count the last confirmed state save carried, so a clear whose save failed stays pending.
+    /// </summary>
+    long _heldBackLedgerVersion;
+    long _heldBackLedgerPersistedVersion;
+
+    /// <summary>
     /// First sequence number per partition of a discard notice not yet repaired; repairing these never rewinds the observer-wide cursor.
     /// </summary>
     readonly Dictionary<Key, EventSequenceNumber> _discardNoticeFirsts = new();
@@ -91,6 +97,8 @@ public partial class Observer
         return _heldBackDeliveries.TryGetValue(partition, out var after) && after != before;
     }
 
+    bool HeldBackLedgerNeedsPersistence => _heldBackLedgerVersion != _heldBackLedgerPersistedVersion;
+
     bool CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
     {
         if (!through.IsActualValue) return false;
@@ -106,6 +114,7 @@ public partial class Observer
             _heldBackDeliveries[partition] = (through.Next(), range.Last);
         }
 
+        _heldBackLedgerVersion++;
         return true;
     }
 

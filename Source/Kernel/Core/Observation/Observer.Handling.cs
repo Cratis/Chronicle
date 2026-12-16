@@ -51,12 +51,13 @@ public partial class Observer
     {
         Skips.JobReported(partition);
         Skips.Delivered(partition, handledUpTo);
-        var ledgerChanged = CompleteHeldBackDelivery(partition, handledUpTo);
+        CompleteHeldBackDelivery(partition, handledUpTo);
         if (IsRetired || _removed || !_observerExists) return;
 
         // A delivered held-back range is made durable now, not with the coalesced counts: a restart in between would otherwise
         // read the stale range back and deliver an event that already succeeded.
-        if (ledgerChanged && !CannotWriteState()) await WriteStateAsync();
+        // The ledger stays pending until a save is confirmed, so a retried report after a failed save writes it again.
+        if (HeldBackLedgerNeedsPersistence && !CannotWriteState()) await WriteStateAsync();
         if (!_handledEventsReports.TryTake(reportedBy, partition, handledUpTo)) return;
 
         MergeHandledCounts(partition, countsPerEventType);
@@ -66,16 +67,15 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task ReportHandledEventsBatch(JobStepId reportedBy, IReadOnlyList<Jobs.HandledEventsReport> reports)
     {
-        var ledgerChanged = false;
         foreach (var report in reports)
         {
             Skips.JobReported(report.Partition);
             Skips.Delivered(report.Partition, report.HandledUpTo);
-            ledgerChanged |= CompleteHeldBackDelivery(report.Partition, report.HandledUpTo);
+            CompleteHeldBackDelivery(report.Partition, report.HandledUpTo);
         }
 
         if (IsRetired || _removed || !_observerExists) return;
-        if (ledgerChanged && !CannotWriteState()) await WriteStateAsync();
+        if (HeldBackLedgerNeedsPersistence && !CannotWriteState()) await WriteStateAsync();
         foreach (var report in reports)
         {
             if (_handledEventsReports.TryTake(reportedBy, report.Partition, report.HandledUpTo))
