@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Orleans.TestKit;
-
 namespace Cratis.Chronicle.Observation.Webhooks.for_Webhook.when_the_definition_changes;
 
 public class and_the_save_fails_before_committing : given.a_webhook_grain_with_replay_on_definition_change
