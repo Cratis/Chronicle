@@ -91,11 +91,11 @@ public partial class Observer
         return _heldBackDeliveries.TryGetValue(partition, out var after) && after != before;
     }
 
-    void CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
+    bool CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
     {
-        if (!through.IsActualValue) return;
+        if (!through.IsActualValue) return false;
         if (_missedDeliveries.TryGetValue(partition, out var missed) && missed <= through) _missedDeliveries.Remove(partition);
-        if (!_heldBackDeliveries.TryGetValue(partition, out var range) || through < range.First) return;
+        if (!_heldBackDeliveries.TryGetValue(partition, out var range) || through < range.First) return false;
         if (through >= range.Last)
         {
             _heldBackDeliveries.Remove(partition);
@@ -105,6 +105,8 @@ public partial class Observer
             // A conservative lower bound is sufficient: the catch-up reader selects applicable events.
             _heldBackDeliveries[partition] = (through.Next(), range.Last);
         }
+
+        return true;
     }
 
     void QueueMissedDelivery(Key partition, EventSequenceNumber first)
