@@ -1536,6 +1536,10 @@ orleans [Alias("Cratis.Chronicle.Storage.Observation.DeliveryFenceState")] Crati
   [Id(0,Level=0,Constructor=true)] Partition: Cratis.Chronicle.Concepts.Keys.Key
   [Id(1,Level=0,Constructor=true)] ReleaseBy: System.DateTimeOffset
   [Id(2,Level=0,Constructor=true)] Targets: System.Collections.Generic.IReadOnlyList<Cratis.Chronicle.Concepts.Observation.DeliveryFenceTarget>
+orleans [Alias("Cratis.Chronicle.Storage.Observation.HeldBackPartition")] Cratis.Chronicle.Storage.Observation.HeldBackPartition
+  [Id(0,Level=0,Constructor=true)] Partition: Cratis.Chronicle.Concepts.Keys.Key
+  [Id(1,Level=0,Constructor=true)] First: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
+  [Id(2,Level=0,Constructor=true)] Last: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
 orleans [Alias("Cratis.Chronicle.Storage.Observation.ObserverCompatibilityContract")] Cratis.Chronicle.Storage.Observation.ObserverCompatibilityContract
   [Id(0,Level=0,Constructor=true)] SubscriberType: string
   [Id(1,Level=0,Constructor=true)] Filters: Cratis.Chronicle.Concepts.Observation.ObserverFilters
@@ -1620,6 +1624,7 @@ orleans [Alias("Cratis.Chronicle.Storage.Observation.ObserverState")] Cratis.Chr
   [Id(26)] _nextEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(27)] QuarantineReason: Cratis.Chronicle.Storage.Observation.ObserverQuarantineReason
   [Id(28)] QuarantineReasonEpisodeId: System.Guid?
+  [Id(29)] HeldBackDeliveries: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.Observation.HeldBackPartition>
   [Id(0,Level=0,Constructor=true)] Identifier: Cratis.Chronicle.Concepts.Observation.ObserverId
   [Id(1,Level=0,Constructor=true)] LastHandledEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(2,Level=0,Constructor=true)] RunningState: Cratis.Chronicle.Concepts.Observation.ObserverRunningState

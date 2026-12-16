@@ -26,6 +26,8 @@ public class an_observer_with_skip_detection : an_observer_with_subscription_for
 
     protected readonly RecordingObserverLogger _recordedLogs = new();
 
+    protected override bool HeldBackFloorIsReached => true;
+
     protected override ObserverId _observerId => _metrics.ObserverId;
 
     protected int _suspectedSkips => _metrics.SumOf(EventsSuspectedSkipped);

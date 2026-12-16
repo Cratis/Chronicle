@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Releases;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -11,6 +12,12 @@ public partial class Observer
     readonly Dictionary<Key, EventSequenceNumber> _missedDeliveries = new();
     readonly Dictionary<Key, (EventSequenceNumber First, EventSequenceNumber Last)> _heldBackDeliveries = new();
     readonly HashSet<Key> _repairingMissedDeliveries = [];
+
+    /// <summary>
+    /// Counts changes to the held-back ledger, and the count the last confirmed state save carried, so a clear whose save failed stays pending.
+    /// </summary>
+    long _heldBackLedgerVersion;
+    long _heldBackLedgerPersistedVersion;
 
     /// <summary>
     /// First sequence number per partition of a discard notice not yet repaired; repairing these never rewinds the observer-wide cursor.
@@ -66,22 +73,43 @@ public partial class Observer
     bool PartitionHasPendingWork(Key partition) => Failures.IsFailed(partition) ||
         IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
-    void RememberHeldBackDeliveries(Key partition, IEnumerable<AppendedEvent> events)
+    /// <summary>
+    /// Gets whether the held-back ledger is persisted; a mixed-release cluster keeps today's memory-only ledger (#4583).
+    /// </summary>
+    bool HeldBackPersistenceAllowed => HeldBackDeliveryFloor.IsReached(clusterReleases);
+
+    Storage.Observation.HeldBackPartition[]? HeldBackSnapshot() => !HeldBackPersistenceAllowed ? null : _heldBackDeliveries.Select(_ => new Storage.Observation.HeldBackPartition(_.Key, _.Value.First, _.Value.Last)).ToArray();
+
+    void SeedHeldBackDeliveries()
+    {
+        if (!HeldBackPersistenceAllowed) return;
+        foreach (var held in State.HeldBackDeliveries ?? [])
+        {
+            _heldBackDeliveries[held.Partition] = (held.First, held.Last);
+        }
+    }
+
+    bool RememberHeldBackDeliveries(Key partition, IEnumerable<AppendedEvent> events)
     {
         // Legacy replay handover has its own persisted held-back position and is intentionally unchanged.
-        if (HeldBackReasonFor(partition) is not { } reason || reason == SuspectedSkipReason.HeldBackWhileReplaying) return;
+        if (HeldBackReasonFor(partition) is not { } reason || reason == SuspectedSkipReason.HeldBackWhileReplaying) return false;
+        var before = _heldBackDeliveries.GetValueOrDefault(partition);
         foreach (var sequence in events.Where(_ => IsOfInterest(_subscription, State.SubscribesToAllEvents, _)).Select(_ => _.Context.SequenceNumber))
         {
             var range = _heldBackDeliveries.GetValueOrDefault(partition, (First: sequence, Last: sequence));
             _heldBackDeliveries[partition] = (sequence < range.First ? sequence : range.First, sequence > range.Last ? sequence : range.Last);
         }
+
+        return _heldBackDeliveries.TryGetValue(partition, out var after) && after != before;
     }
 
-    void CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
+    bool HeldBackLedgerNeedsPersistence => HeldBackPersistenceAllowed && _heldBackLedgerVersion != _heldBackLedgerPersistedVersion;
+
+    bool CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
     {
-        if (!through.IsActualValue) return;
+        if (!through.IsActualValue) return false;
         if (_missedDeliveries.TryGetValue(partition, out var missed) && missed <= through) _missedDeliveries.Remove(partition);
-        if (!_heldBackDeliveries.TryGetValue(partition, out var range) || through < range.First) return;
+        if (!_heldBackDeliveries.TryGetValue(partition, out var range) || through < range.First) return false;
         if (through >= range.Last)
         {
             _heldBackDeliveries.Remove(partition);
@@ -91,6 +119,9 @@ public partial class Observer
             // A conservative lower bound is sufficient: the catch-up reader selects applicable events.
             _heldBackDeliveries[partition] = (through.Next(), range.Last);
         }
+
+        _heldBackLedgerVersion++;
+        return true;
     }
 
     void QueueMissedDelivery(Key partition, EventSequenceNumber first)

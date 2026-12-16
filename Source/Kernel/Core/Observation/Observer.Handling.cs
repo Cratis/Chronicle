@@ -53,6 +53,11 @@ public partial class Observer
         Skips.Delivered(partition, handledUpTo);
         CompleteHeldBackDelivery(partition, handledUpTo);
         if (IsRetired || _removed || !_observerExists) return;
+
+        // A delivered held-back range is made durable now, not with the coalesced counts: a restart in between would otherwise
+        // read the stale range back and deliver an event that already succeeded.
+        // The ledger stays pending until a save is confirmed, so a retried report after a failed save writes it again.
+        if (HeldBackLedgerNeedsPersistence && !CannotWriteState()) await WriteStateAsync();
         if (!_handledEventsReports.TryTake(reportedBy, partition, handledUpTo)) return;
 
         MergeHandledCounts(partition, countsPerEventType);
@@ -70,6 +75,7 @@ public partial class Observer
         }
 
         if (IsRetired || _removed || !_observerExists) return;
+        if (HeldBackLedgerNeedsPersistence && !CannotWriteState()) await WriteStateAsync();
         foreach (var report in reports)
         {
             if (_handledEventsReports.TryTake(reportedBy, report.Partition, report.HandledUpTo))
@@ -92,8 +98,11 @@ public partial class Observer
 
         if (!ShouldHandleEvent(partition))
         {
-            RememberHeldBackDeliveries(partition, events);
+            var remembered = RememberHeldBackDeliveries(partition, events);
             NoteHeldBackEvents(partition, events);
+
+            // The ledger is memory-only otherwise: a reactivation before the handover would leave these events without an owner (#4583).
+            if (remembered && HeldBackPersistenceAllowed) await WriteStateAsync();
             return;
         }
 
