@@ -164,7 +164,7 @@ public class FederationAuthority(
                 // the replacement may never have reached the peer. After the grace it is revoked, so an unconfirmed replacement can never keep an
                 // older certificate renewable.
                 // The deadline is fixed by the first replacement issued for this request, revoked retries included, so retrying cannot extend it.
-                var firstReplacement = all.Where(_ => IsNewerThan(_, issued) && (_.RequestKey == requestKey || successors.Contains(_))).OrderBy(_ => _.NotBefore).First();
+                var firstReplacement = all.Where(_ => successors.Contains(_) || (_.EnrollmentId == issued.EnrollmentId && _.Reason == FederationIssuanceReasons.Renewal && requestKey is not null && _.RequestKey == requestKey && _.NotBefore >= issued.NotBefore)).OrderBy(_ => _.NotBefore).First();
                 if (now >= IssuedAt(firstReplacement) + Hosted.EnrollmentLifetime)
                 {
                     await Revoke(issued, "renewal grace expired");
