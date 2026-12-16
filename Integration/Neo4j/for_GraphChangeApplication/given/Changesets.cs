@@ -54,7 +54,7 @@ public static class Changesets
             new("i_unknown_label_first", [seed, new([N("p3"), new DeleteNode(new("Nope", "x"), false), Del("g1", false)], 10)]),
             new("k_edge_stays_deleted_after_recreate", [seed, new([N("p1"), N("g1"), Up(E("p1", "g1")), Del("p1", true), N("p1")], 10)]),
             new("l_nan_delete_after_valid_write", [new([N("p1"), new DeleteNode(new("Group", double.NaN), false), N("p2")], 10)]),
-            new("l_nan_upsert_twice", [new([new UpsertNode(new("Group", double.NaN), Props(("name", "a"))), new UpsertNode(new("Group", double.NaN), Props(("name", "b")))], 10)]),
+            new("l_nan_upsert_twice", [new([N("p1")], 5), new([new UpsertNode(new("Group", double.NaN), Props(("name", "a"))), new UpsertNode(new("Group", double.NaN), Props(("name", "b")))], 10)]),
             new("m_offsets_are_different_keys", [new([new UpsertNode(new("Group", new DateTimeOffset(2026, 1, 2, 3, 0, 0, TimeSpan.Zero)), Props(("name", "a"))), new UpsertNode(new("Group", new DateTimeOffset(2026, 1, 2, 5, 0, 0, TimeSpan.FromHours(2))), Props(("name", "b")))], 10)]),
             new("j_rejected_value", [new([N("p1")], 20), new([new SetProperties(new NodeReference("Person", "p1"), Props(("bad", new Dictionary<string, object>())))], 10), new([new SetProperties(new NodeReference("Person", "p1"), Props(("bad", new Dictionary<string, object>())))], 30)]),
             new("j_rejected_value_in_changeset", [new([N("p1")], 20), new([new UpsertNode(new("Person", "p1"), Props(("bad", new Dictionary<string, object>()))), new UpsertNode(new("Person", "p2"), Props(("bad", new Dictionary<string, object>())))], 10)])

@@ -16,6 +16,20 @@ internal sealed class GraphKeyComparer : IEqualityComparer<object?>
     /// </summary>
     public static readonly GraphKeyComparer Instance = new();
 
+    /// <summary>
+    /// Gets whether a key holds a NaN, which the database never matches, not even with itself.
+    /// </summary>
+    /// <param name="key">The key.</param>
+    /// <returns>True when the key, or an item of it, is NaN.</returns>
+    public static bool HoldsNaN(object? key) => key switch
+    {
+        double number => double.IsNaN(number),
+        float number => float.IsNaN(number),
+        string => false,
+        IEnumerable items => items.Cast<object?>().Any(HoldsNaN),
+        _ => false
+    };
+
     /// <inheritdoc/>
     public new bool Equals(object? x, object? y) => (x, y) switch
     {
@@ -44,20 +58,6 @@ internal sealed class GraphKeyComparer : IEqualityComparer<object?>
         DateTimeOffset moment => HashCode.Combine(moment.UtcTicks, moment.Offset),
         IList list => ListHash(list),
         _ => obj.GetHashCode()
-    };
-
-    /// <summary>
-    /// Gets whether a key holds a NaN, which the database never matches, not even with itself.
-    /// </summary>
-    /// <param name="key">The key.</param>
-    /// <returns>True when the key, or an item of it, is NaN.</returns>
-    public static bool HoldsNaN(object? key) => key switch
-    {
-        double number => double.IsNaN(number),
-        float number => float.IsNaN(number),
-        string => false,
-        IEnumerable items => items.Cast<object?>().Any(HoldsNaN),
-        _ => false
     };
 
     static bool IsIntegral(double value) => value >= -9.2233720368547758E18 && value < 9.2233720368547758E18 && Math.Floor(value) == value;

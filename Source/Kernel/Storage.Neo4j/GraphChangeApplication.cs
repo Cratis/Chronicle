@@ -68,21 +68,6 @@ public class GraphChangeApplication(
         await ApplyBatched(operations);
     }
 
-    async Task ApplyBatched(IReadOnlyList<GraphOperation> operations)
-    {
-        var nodes = new HashSet<NodeKey>(NodeKeyComparer.Instance);
-        var edges = new HashSet<EdgeKey>(EdgeKeyComparer.Instance);
-        var (count, failure) = Collect(operations, nodes, edges);
-        await Load(nodes, edges);
-        for (var i = 0; i < count; i++)
-        {
-            await Decide(operations[i]);
-        }
-
-        failure?.Throw();
-        await Flush();
-    }
-
     static bool HoldsNaNKey(GraphOperation operation) => operation switch
     {
         UpsertNode upsert => HoldsNaN(upsert.Node),
@@ -97,6 +82,21 @@ public class GraphChangeApplication(
     static bool HoldsNaN(NodeReference node) => GraphKeyComparer.HoldsNaN(node.Key);
 
     static bool HoldsNaN(EdgeReference edge) => HoldsNaN(edge.Source) || HoldsNaN(edge.Target) || GraphKeyComparer.HoldsNaN(edge.Identity);
+
+    async Task ApplyBatched(IReadOnlyList<GraphOperation> operations)
+    {
+        var nodes = new HashSet<NodeKey>(NodeKeyComparer.Instance);
+        var edges = new HashSet<EdgeKey>(EdgeKeyComparer.Instance);
+        var (count, failure) = Collect(operations, nodes, edges);
+        await Load(nodes, edges);
+        for (var i = 0; i < count; i++)
+        {
+            await Decide(operations[i]);
+        }
+
+        failure?.Throw();
+        await Flush();
+    }
 
     (int Count, ExceptionDispatchInfo? Failure) Collect(IReadOnlyList<GraphOperation> operations, HashSet<NodeKey> nodes, HashSet<EdgeKey> edges)
     {
