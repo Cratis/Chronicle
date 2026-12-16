@@ -99,7 +99,7 @@ internal static class ChildEveryEventMappings
                value.StartsWith($"{WellKnownExpressions.Add}(", StringComparison.Ordinal) ||
                value.StartsWith($"{WellKnownExpressions.Subtract}(", StringComparison.Ordinal) ||
                value.StartsWith($"{WellKnownExpressions.SetOnce}(", StringComparison.Ordinal) ||
-               value.Equals(WellKnownExpressions.Remove, StringComparison.Ordinal);
+               string.Equals(expression.TrimStart(), WellKnownExpressions.Remove, StringComparison.Ordinal);
     }
 
     /// <summary>

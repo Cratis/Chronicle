@@ -44,15 +44,14 @@ internal sealed record ChildJoinMappings(
     }
 
     /// <summary>
-    /// Gets the array levels between the root and the ancestor, outermost first.
+    /// Resolves a join's child key from the result already produced while handling the event.
     /// </summary>
-    /// <returns>The ancestral child projections, excluding the root.</returns>
-    Stack<IProjection> AncestorLevels()
-    {
-        var levels = new Stack<IProjection>();
-        for (var level = Ancestor; level.HasParent; level = level.Parent!) levels.Push(level);
-        return levels;
-    }
+    /// <param name="context">The event's projection context.</param>
+    /// <returns>The join's target array indexer, or null if the child key wasn't resolved.</returns>
+    internal ArrayIndexer? TargetFor(ProjectionEventContext context) =>
+        context.TryGetResolvedKey(Child.GetKeyResolverFor(context.Event.Context.EventType), out var result) && result is ResolvedKey resolved
+            ? resolved.Key.ArrayIndexers.All.LastOrDefault()
+            : null;
 
     /// <summary>
     /// Follows the path to an ancestral child and adds its identity to the indexers.
@@ -92,9 +91,8 @@ internal sealed record ChildJoinMappings(
     static IEnumerable<ExpandoObject> FollowProperty(ExpandoObject state, IPropertyPathSegment segment)
     {
         if (!((IDictionary<string, object?>)state).TryGetValue(segment.Value, out var member)) return [];
-        return segment is ArrayProperty
-            ? (member as IEnumerable)?.OfType<ExpandoObject>() ?? []
-            : member is ExpandoObject item ? [item] : [];
+        if (segment is ArrayProperty) return (member as IEnumerable)?.OfType<ExpandoObject>() ?? [];
+        return member is ExpandoObject item ? [item] : [];
     }
 
     /// <summary>
@@ -107,14 +105,15 @@ internal sealed record ChildJoinMappings(
         ChildIdentity.TryGetValue(child, target.IdentifierProperty, out var identity) && KeyValueEquality.AreEqual(identity, target.Identifier);
 
     /// <summary>
-    /// Resolves a join's child key from the result already produced while handling the event.
+    /// Gets the array levels between the root and the ancestor, outermost first.
     /// </summary>
-    /// <param name="context">The event's projection context.</param>
-    /// <returns>The join's target array indexer, or null if the child key wasn't resolved.</returns>
-    internal ArrayIndexer? TargetFor(ProjectionEventContext context) =>
-        context.TryGetResolvedKey(Child.GetKeyResolverFor(context.Event.Context.EventType), out var result) && result is ResolvedKey resolved
-            ? resolved.Key.ArrayIndexers.All.LastOrDefault()
-            : null;
+    /// <returns>The ancestral child projections, excluding the root.</returns>
+    Stack<IProjection> AncestorLevels()
+    {
+        var levels = new Stack<IProjection>();
+        for (var level = Ancestor; level.HasParent; level = level.Parent!) levels.Push(level);
+        return levels;
+    }
 
     /// <summary>
     /// A containing ancestor and the array indexers that reach it from the root.
