@@ -136,7 +136,8 @@ public sealed class ObserverStateRowComparer : IEqualityComparer<ObserverState>,
         x.IsQuarantined == y.IsQuarantined &&
         x.WebhookDisposition == y.WebhookDisposition &&
         x.WebhookRecoveryId == y.WebhookRecoveryId &&
-        x.ReplayEpoch == y.ReplayEpoch;
+        x.ReplayEpoch == y.ReplayEpoch &&
+        x.ReplayUpTo == y.ReplayUpTo;
 
     static bool SameFailureRecovery(FailedPartition x, FailedPartition y) =>
         x.AttemptsBeforeBudgetReset == y.AttemptsBeforeBudgetReset &&

@@ -324,7 +324,11 @@ public partial class Observer
             var failure = failures.State.RegisterAttempt(partition, sequenceNumber, exceptionMessages, exceptionStackTrace, kind);
 
             // The epoch is an identity tag: a failure from a non-replay delivery never clears it.
-            if (context.ReplayEpoch is { } replayEpoch) failure.ReplayEpoch = replayEpoch;
+            if (context.ReplayEpoch is { } replayEpoch)
+            {
+                failure.ReplayEpoch = replayEpoch;
+                failure.ReplayUpTo = context.ReplayUpTo;
+            }
             if (partitionWasAlreadyFailed)
             {
                 logger.PartitionFailedAgain(partition, sequenceNumber, failure.AttemptsInCurrentBudget);
@@ -648,7 +652,8 @@ public partial class Observer
             ReaderScope = ReaderScope,
             EpisodeId = usesDeferrals ? failedPartition.Id : null,
             DeferralId = failedPartition.Deferral?.Id,
-            ReplayEpoch = failedPartition.ReplayEpoch
+            ReplayEpoch = failedPartition.ReplayEpoch,
+            ReplayUpTo = failedPartition.ReplayUpTo
         };
 
     async Task<JobId> StartRecoveryJob(FailedPartition failedPartition, RetryFailedPartitionRequest request, Action? onStartAttempted = null)

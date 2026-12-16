@@ -36,6 +36,10 @@ public record FailedPartition(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ReplayEpoch { get; init; }
 
+    /// <summary>Gets the last event the replay that produced the failure was bounded to.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ulong? ReplayUpTo { get; init; }
+
     /// <summary>
     /// Gets the number of attempts made before the retry budget was last reset.
     /// </summary>
