@@ -119,3 +119,21 @@ Cleanup selects only the `chronicle-chaos` label. It does not touch unlabeled lo
 After the hold lifts, build with the repository's approved iterate profile and run the pure `ChaosRig.Specs` executable (no containers). Then run a no-fault smoke, `--self-test-violation`, and seeds 1, 2, 3 for two minutes each, through the prescribed phase runner. Run repository Tier 1/2 gates before declaring PR readiness. None has run during the hold.
 
 On a dirty verdict, preserve the seed, checkout/image version, flags, logs and snapshots. Reproduce with a smaller fault set/window, then report a minimized product issue with concrete expected/observed behavior and acceptance criteria. Do not fix Chronicle product code in this rig change. Distinguish at-least-once side-effect redelivery from acknowledged event loss. Never post raw connection details or sensitive logs. This phase does not add CI, publish images, or file findings automatically.
+
+### Contract client and recovery scoring
+
+`ChaosRig/ShapeWorker` depends on Chronicle's wire contracts and benchmark shape, not the SDK.
+One worker process keeps its generation, connection ID and registrant across sessions. It
+rotates the two local endpoints, sends the same registration waves after session loss,
+answers reactor and reducer deliveries, and verifies unique acknowledged markers against
+the materialized projection (not an on-demand replay).
+
+`RecoveryRig` drives a fresh two-kernel case through fault/evidence and worker interfaces.
+Reconnect requires every original worker to lose and reapply its session and reports actual
+silo death separately. Memory checks both limits before starting load and requires every
+projection marker and no OOMs or restarts. Rolling restart fences A before restarting B,
+then fences B: each fence allows at most 60 one-second polls for a new acknowledged marker.
+Lifecycle counters must include historical starts/OOMs; a final healthy Docker inspect is
+not enough. Only `Recovered` passes; `Violation` means a disproven invariant and
+`Incomplete` means missing evidence, including a case deadline. The Docker-free specs
+exercise these paths; nightly hosting and live evidence collection belong to the next slice.
