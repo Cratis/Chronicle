@@ -237,9 +237,17 @@ public class Observers
     /// </summary>
     /// <remarks>
     /// Defaults to 30 minutes. Zero or a negative value disables the ObserverStuckBehind warning and the
-    /// <c language="text">cratis.chronicle.observer.stuck_behind</c> counter. This check does not change delivery or wake an observer.
+    /// <c language="text">cratis.chronicle.observer.stuck_behind</c> counter, as well as any opt-in subscription repair.
     /// </remarks>
     public TimeSpan StuckBehindAfter { get; init; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Gets whether to attempt to restore subscriptions in a namespace when the queue reports a stuck projection with no live subscription.
+    /// </summary>
+    /// <remarks>
+    /// Disabled by default. Each queue attempts repair at most once per namespace per <see cref="StuckBehindAfter"/>.
+    /// </remarks>
+    public bool RepairStuckProjectionSubscriptions { get; init; }
 
     /// <summary>
     /// Gets how many seconds an observer that has no subscription and no pending work stays resident before it is released.

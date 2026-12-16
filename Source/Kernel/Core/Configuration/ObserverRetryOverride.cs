@@ -71,6 +71,7 @@ public class ObserverRetryOverride
         WatchdogInterval = observers.WatchdogInterval,
         StallWindow = observers.StallWindow,
         StuckBehindAfter = observers.StuckBehindAfter,
+        RepairStuckProjectionSubscriptions = observers.RepairStuckProjectionSubscriptions,
         IdleDeactivationAfter = observers.IdleDeactivationAfter,
         DurableSubscriptions = observers.DurableSubscriptions,
         DormantAfter = observers.DormantAfter,

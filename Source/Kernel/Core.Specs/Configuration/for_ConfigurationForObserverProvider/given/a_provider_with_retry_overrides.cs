@@ -44,6 +44,7 @@ public class a_provider_with_retry_overrides : Specification
             WatchdogInterval = 31,
             StallWindow = TimeSpan.FromMinutes(7),
             StuckBehindAfter = TimeSpan.FromMinutes(11),
+            RepairStuckProjectionSubscriptions = true,
             IdleDeactivationAfter = 1801,
             DurableSubscriptions = DurableSubscriptionMode.Off,
             DormantAfter = 601,
