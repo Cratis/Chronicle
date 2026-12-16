@@ -1,9 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts.Events;
-using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 
@@ -13,13 +13,18 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 /// </summary>
 public class and_saving_the_cleared_held_back_ledger_fails_once : given.an_observer_with_skip_detection
 {
+    readonly given.faultable_observer_state_storage _faultable = new();
     Exception _firstAttempt;
+    int _writesDuringReports;
     JobStepId _step;
+
+    public and_saving_the_cleared_held_back_ledger_fails_once() =>
+        _silo.Options.StorageFactory = type => type == typeof(ObserverState) ? _faultable : null!;
 
     void Establish()
     {
         PersistStartedPartitionCatchUps();
-        _stateStorage.State = _stateStorage.State with { NextEventSequenceNumber = 5UL };
+        _faultable.State = _faultable.State with { NextEventSequenceNumber = 5UL };
         _step = JobStepId.New();
     }
 
@@ -27,13 +32,14 @@ public class and_saving_the_cleared_held_back_ledger_fails_once : given.an_obser
     {
         await _observer.RegisterCatchingUpPartitions(["B"]);
         await _observer.Handle("B", [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 10UL)]);
-        _stateStorage.ClearReceivedCalls();
-        _stateStorage.WriteStateAsync().Returns(Task.FromException(new InvalidOperationException("storage unavailable")), Task.CompletedTask);
+        var before = _faultable.Stats.Writes;
+        _faultable.FailNextWrite(new InvalidOperationException("storage unavailable"));
         var counts = new Dictionary<EventTypeId, EventCount> { [event_type.Id] = 1 };
         _firstAttempt = await Catch.Exception(() => _observer.ReportHandledEvents("B", counts, _step, 10UL));
         await _observer.ReportHandledEvents("B", counts, _step, 10UL);
+        _writesDuringReports = _faultable.Stats.Writes - before;
     }
 
     [Fact] void should_fail_the_first_report() => _firstAttempt.ShouldNotBeNull();
-    [Fact] void should_save_the_cleared_ledger_again_on_the_retry() => _stateStorage.Received(2).WriteStateAsync();
+    [Fact] void should_save_the_cleared_ledger_on_the_retry() => (_writesDuringReports >= 1).ShouldBeTrue();
 }

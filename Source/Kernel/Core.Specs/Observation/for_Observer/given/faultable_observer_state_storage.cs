@@ -12,6 +12,7 @@ public class faultable_observer_state_storage : IStorage<ObserverState>, IStorag
 {
     ObserverRunningState? _failNextWriteOf;
     Exception? _writeFailure;
+    Exception? _failNextWrite;
 
     public ObserverState State { get; set; } = new();
     public TestStorageStats Stats { get; } = new() { Reads = -1 };
@@ -24,6 +25,8 @@ public class faultable_observer_state_storage : IStorage<ObserverState>, IStorag
         _writeFailure = failure;
     }
 
+    public void FailNextWrite(Exception failure) => _failNextWrite = failure;
+
     public Task ReadStateAsync()
     {
         Stats.Reads++;
@@ -32,6 +35,12 @@ public class faultable_observer_state_storage : IStorage<ObserverState>, IStorag
 
     public Task WriteStateAsync()
     {
+        if (_failNextWrite is { } failure)
+        {
+            _failNextWrite = null;
+            return Task.FromException(failure);
+        }
+
         if (_failNextWriteOf is { } runningState && State.RunningState == runningState)
         {
             _failNextWriteOf = null;

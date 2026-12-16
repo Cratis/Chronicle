@@ -46,6 +46,15 @@ public static class ClusterReleaseBoundary
     public static readonly SemanticVersion TypedProtectedValues = new(19, 196, 0);
 
     /// <summary>
+    /// Gets the first release that persists the held-back delivery ledger in the observer state (#4583).
+    /// </summary>
+    /// <remarks>
+    /// An earlier silo does not know the field and can finish a catch-up without clearing it, so it is persisted and read back only
+    /// while every silo runs one release at or after this one.
+    /// </remarks>
+    public static readonly SemanticVersion HeldBackDeliveries = new(20, 1, 0);
+
+    /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
     /// </summary>
     /// <param name="local">The release of this silo.</param>

@@ -3,11 +3,14 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+
 namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 
 public class and_partition_is_catching_uo : given.an_observer_with_subscription_for_specific_event_type
 {
     const string EventSourceId = "Something";
+
+    protected override bool HeldBackFloorIsReached => true;
 
     void Establish()
     {

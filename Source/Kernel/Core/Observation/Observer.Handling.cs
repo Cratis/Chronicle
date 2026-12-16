@@ -102,7 +102,7 @@ public partial class Observer
             NoteHeldBackEvents(partition, events);
 
             // The ledger is memory-only otherwise: a reactivation before the handover would leave these events without an owner (#4583).
-            if (remembered) await WriteStateAsync();
+            if (remembered && HeldBackPersistenceAllowed) await WriteStateAsync();
             return;
         }
 

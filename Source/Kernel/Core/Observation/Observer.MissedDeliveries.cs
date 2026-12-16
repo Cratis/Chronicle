@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Releases;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -72,11 +73,16 @@ public partial class Observer
     bool PartitionHasPendingWork(Key partition) => Failures.IsFailed(partition) ||
         State.CatchingUpPartitions.Contains(partition) || State.ReplayingPartitions.Contains(partition);
 
-    Storage.Observation.HeldBackPartition[] HeldBackSnapshot() =>
-        _heldBackDeliveries.Select(_ => new Storage.Observation.HeldBackPartition(_.Key, _.Value.First, _.Value.Last)).ToArray();
+    /// <summary>
+    /// Gets whether the held-back ledger is persisted; a mixed-release cluster keeps today's memory-only ledger (#4583).
+    /// </summary>
+    bool HeldBackPersistenceAllowed => HeldBackDeliveryFloor.IsReached(clusterReleases);
+
+    Storage.Observation.HeldBackPartition[]? HeldBackSnapshot() => !HeldBackPersistenceAllowed ? null : _heldBackDeliveries.Select(_ => new Storage.Observation.HeldBackPartition(_.Key, _.Value.First, _.Value.Last)).ToArray();
 
     void SeedHeldBackDeliveries()
     {
+        if (!HeldBackPersistenceAllowed) return;
         foreach (var held in State.HeldBackDeliveries ?? [])
         {
             _heldBackDeliveries[held.Partition] = (held.First, held.Last);
@@ -97,7 +103,7 @@ public partial class Observer
         return _heldBackDeliveries.TryGetValue(partition, out var after) && after != before;
     }
 
-    bool HeldBackLedgerNeedsPersistence => _heldBackLedgerVersion != _heldBackLedgerPersistedVersion;
+    bool HeldBackLedgerNeedsPersistence => HeldBackPersistenceAllowed && _heldBackLedgerVersion != _heldBackLedgerPersistedVersion;
 
     bool CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
     {
