@@ -28,16 +28,16 @@ public class when_bundle_loads_keep_failing : an_authority_and_certificates
 
     void Because()
     {
-        _authorities.For(_local);
-        _authorities.For(_local);
+        _authorities.Refresh(_local);
+        _authorities.Refresh(_local);
         _clock.Advance(TimeSpan.FromSeconds(5));
-        _authorities.For(_local);
+        _authorities.Refresh(_local);
         _warningsBeforeRotation = WarningCount();
 
-        _authorities.For(_unrelated);
+        _authorities.Refresh(_unrelated);
         _clock.Advance(TimeSpan.FromSeconds(5));
-        _authorities.For(_unrelated);
-        _authorities.For(_local);
+        _authorities.Refresh(_unrelated);
+        _authorities.Refresh(_local);
     }
 
     [Fact] void should_only_warn_once_for_retries_with_the_same_leaf() => _warningsBeforeRotation.ShouldEqual(1);

@@ -25,10 +25,10 @@ internal static class ClusterTransportSecurity
     /// </summary>
     /// <param name="silo">The silo builder.</param>
     /// <param name="clustering">The clustering configuration.</param>
-    /// <param name="tls">The TLS configuration the certificate came from.</param>
     /// <param name="certificate">The reloading certificate loaded from a file, or null when there is none.</param>
+    /// <param name="authorities">The authorities to validate peers against, or null when there is no certificate file.</param>
     /// <param name="logger">The kernel logger.</param>
-    internal static void Configure(ISiloBuilder silo, Clustering clustering, Tls tls, ReloadingCertificate? certificate, ILogger<Kernel> logger)
+    internal static void Configure(ISiloBuilder silo, Clustering clustering, ReloadingCertificate? certificate, ClusterCertificateAuthorities? authorities, ILogger<Kernel> logger)
     {
         if (clustering.Type is not (ClusteringType.MongoDB or ClusteringType.Sql))
         {
@@ -41,13 +41,13 @@ internal static class ClusterTransportSecurity
             return;
         }
 
-        if (certificate is null)
+        if (certificate is null || authorities is null)
         {
             logger.ClusterTrafficNotEncrypted();
             return;
         }
 
-        silo.UseTls(options => Apply(options, tls, certificate, logger));
+        silo.UseTls(options => Apply(options, certificate, authorities));
         logger.ClusterTrafficEncrypted();
     }
 
@@ -55,12 +55,10 @@ internal static class ClusterTransportSecurity
     /// Applies the certificate and the peer authentication to the TLS options.
     /// </summary>
     /// <param name="options">The Orleans TLS options.</param>
-    /// <param name="tls">The TLS configuration the certificate came from.</param>
     /// <param name="certificate">The certificate to present.</param>
-    /// <param name="logger">The kernel logger.</param>
-    internal static void Apply(TlsOptions options, Tls tls, ReloadingCertificate certificate, ILogger<Kernel> logger)
+    /// <param name="authorities">The authorities to validate peers against, refreshed in the background.</param>
+    internal static void Apply(TlsOptions options, ReloadingCertificate certificate, ClusterCertificateAuthorities authorities)
     {
-        var authorities = new ClusterCertificateAuthorities(tls, TimeProvider.System, logger);
         options.LocalCertificate = certificate.Current;
         options.LocalServerCertificateSelector = (_, _) => certificate.Current;
         options.LocalClientCertificateSelector = (_, _, _, _, _) => certificate.Current;
@@ -69,7 +67,7 @@ internal static class ClusterTransportSecurity
         options.RemoteCertificateValidation = (peer, chain, _) =>
         {
             var local = certificate.Current;
-            return ClusterPeerCertificateValidator.IsTrusted(local, peer, authorities.For(local), chain);
+            return ClusterPeerCertificateValidator.IsTrusted(local, peer, authorities.For(), chain);
         };
     }
 }

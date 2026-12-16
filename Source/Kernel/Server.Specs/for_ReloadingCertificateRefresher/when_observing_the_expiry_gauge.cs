@@ -11,7 +11,7 @@ public class when_observing_the_expiry_gauge : given.a_refresher
     void Because()
     {
         using var meter = new Meter("chronicle-test-" + Guid.NewGuid().ToString("N"));
-        using var refresher = new ReloadingCertificateRefresher(_reloading, TimeSpan.FromSeconds(30), TimeProvider.System, _logger, meter);
+        using var refresher = new ReloadingCertificateRefresher(_reloading, TimeSpan.FromSeconds(30), TimeProvider.System, _logger, meter: meter);
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, l) =>
         {

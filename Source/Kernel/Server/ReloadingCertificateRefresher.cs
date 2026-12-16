@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Diagnostics.Metrics;
+using System.Security.Cryptography.X509Certificates;
 using Cratis.Chronicle.Diagnostics;
 
 namespace Cratis.Chronicle.Server;
@@ -25,6 +26,7 @@ internal sealed class ReloadingCertificateRefresher : BackgroundService
     readonly TimeSpan _interval;
     readonly TimeProvider _timeProvider;
     readonly ILogger<Kernel> _logger;
+    readonly IReadOnlyList<Action<X509Certificate2>> _afterRefresh;
     DateTimeOffset _lastWarningReport = DateTimeOffset.MinValue;
     DateTimeOffset _lastExpiredReport = DateTimeOffset.MinValue;
 
@@ -35,18 +37,21 @@ internal sealed class ReloadingCertificateRefresher : BackgroundService
     /// <param name="interval">The time between two refreshes.</param>
     /// <param name="timeProvider">The <see cref="TimeProvider"/>.</param>
     /// <param name="logger">The <see cref="ILogger{Kernel}"/>.</param>
+    /// <param name="afterRefresh">Work to run right after each refresh with the freshly swapped certificate, such as loading the authorities that belong to it. Each runs even if another fails.</param>
     /// <param name="meter">Optional <see cref="Meter"/> to publish the expiry and failure instruments on.</param>
     internal ReloadingCertificateRefresher(
         ReloadingCertificate certificate,
         TimeSpan interval,
         TimeProvider timeProvider,
         ILogger<Kernel> logger,
+        IReadOnlyList<Action<X509Certificate2>>? afterRefresh = null,
         Meter? meter = null)
     {
         _certificate = certificate;
         _interval = interval;
         _timeProvider = timeProvider;
         _logger = logger;
+        _afterRefresh = afterRefresh ?? [];
 
         meter?.CreateObservableGauge(
             WellKnownMetricNames.TlsCertificateExpiry,
@@ -63,22 +68,13 @@ internal sealed class ReloadingCertificateRefresher : BackgroundService
     /// </summary>
     internal void Tick()
     {
-        try
+        Guarded(_certificate.Refresh);
+        foreach (var work in _afterRefresh)
         {
-            _certificate.Refresh();
-            ReportExpiry();
+            Guarded(() => work(_certificate.Current));
         }
-        catch (Exception ex)
-        {
-            try
-            {
-                _logger.TlsCertificateRefreshFailed(ex);
-            }
-            catch
-            {
-                // Logging must never end the loop either.
-            }
-        }
+
+        Guarded(ReportExpiry);
     }
 
     /// <inheritdoc/>
@@ -96,6 +92,25 @@ internal sealed class ReloadingCertificateRefresher : BackgroundService
         catch (OperationCanceledException)
         {
             // Stopping.
+        }
+    }
+
+    void Guarded(Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                _logger.TlsCertificateRefreshFailed(ex);
+            }
+            catch
+            {
+                // Logging must never end the loop either.
+            }
         }
     }
 
