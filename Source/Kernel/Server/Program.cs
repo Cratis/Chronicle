@@ -248,7 +248,14 @@ var reloadingCertificate = certificate is not null && !string.IsNullOrEmpty(chro
 var clusterAuthorities = reloadingCertificate is null
     ? null
     : new ClusterCertificateAuthorities(chronicleOptions.Tls, TimeProvider.System, logger);
-clusterAuthorities?.Refresh(reloadingCertificate!.Current);
+try
+{
+    clusterAuthorities?.Refresh(reloadingCertificate!.Current);
+}
+catch (Exception)
+{
+    // Nothing here may stop the kernel from booting; the refresher retries the load on its next tick.
+}
 
 // Refreshing and expiry reporting run on a timer, never on a handshake, and only when there is a certificate file to watch.
 if (reloadingCertificate is not null)
