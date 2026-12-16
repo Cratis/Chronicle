@@ -1,7 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-import { FailedPartitionDetails, ObserverInformation } from 'Features/Observation';
+import { FailedPartitionListItem, ObserverInformation } from 'Features/Observation';
 import { ObserverOwner, ObserverRunningState, ObserverType } from 'Features/Contracts/Observation';
 import { ObserverSequenceType } from '../ObserverSequenceType';
 import {
@@ -17,31 +17,31 @@ import {
 const observer = (id: string, runningState: ObserverRunningState) =>
     Object.assign(new ObserverInformation(), { id, runningState });
 
-const failure = (observerId: string) => Object.assign(new FailedPartitionDetails(), { observerId });
+const failure = (observerId: string) => Object.assign(new FailedPartitionListItem(), { observerId });
 
 describe('when deriving observer rows', () => {
     it('should count nothing when failures have not loaded', () => {
-        countFailedPartitionsByObserver(undefined).size.should.equal(0);
+        (countFailedPartitionsByObserver(undefined) === undefined).should.be.true;
     });
 
     it('should count nothing when there are no failures', () => {
-        countFailedPartitionsByObserver([]).size.should.equal(0);
+        countFailedPartitionsByObserver([])!.size.should.equal(0);
     });
 
     it('should count failures per observer', () => {
         const counts = countFailedPartitionsByObserver([failure('a'), failure('b'), failure('a')]);
-        counts.get('a')!.should.equal(2);
-        counts.get('b')!.should.equal(1);
+        counts!.get('a')!.should.equal(2);
+        counts!.get('b')!.should.equal(1);
     });
 
     it('should give an observer without failures a zero count', () => {
         toObserverRow(observer('a', ObserverRunningState.active), ObserverSequenceType.eventLog, new Map([['b', 3]]))
-            .failedPartitionCount.should.equal(0);
+            .failedPartitionCount!.should.equal(0);
     });
 
     it('should give an observer the count of its own failures', () => {
         toObserverRow(observer('b', ObserverRunningState.active), ObserverSequenceType.eventLog, new Map([['b', 3]]))
-            .failedPartitionCount.should.equal(3);
+            .failedPartitionCount!.should.equal(3);
     });
 
     it('should mark only the quarantined state as quarantined', () => {

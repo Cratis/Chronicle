@@ -1,11 +1,11 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-import { FailedPartitionDetails as FailedPartition } from 'Features/Observation';
+import { type FailedPartitionListItem } from 'Features/Observation';
 import { FailedPartitionStatus } from './FailedPartitionStatus';
 
 export const getFailedPartitionStatus = (
-    failedPartition: FailedPartition,
+    failedPartition: Pick<FailedPartitionListItem, 'isResolved'> & Partial<Pick<FailedPartitionListItem, 'isQuarantined'>>,
 ): FailedPartitionStatus => {
     if (failedPartition.isResolved) return FailedPartitionStatus.Resolved;
     if (failedPartition.isQuarantined === true) return FailedPartitionStatus.Quarantined;

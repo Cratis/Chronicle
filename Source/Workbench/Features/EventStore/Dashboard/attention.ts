@@ -29,7 +29,8 @@ export interface AttentionFailedPartition {
     observerId: string;
     partition: string;
     isResolved: boolean;
-    attempts: { messages: string[] }[];
+    attemptCount: number;
+    lastErrorGlimpse: string;
 }
 
 /**
@@ -56,22 +57,14 @@ export const collectAttention = (
     limit: number): AttentionItem[] => {
     const failed: AttentionItem[] = failedPartitions
         .filter(_ => !_.isResolved)
-        .map(_ => {
-            const lastAttempt = _.attempts.length > 0 ? _.attempts[_.attempts.length - 1] : undefined;
-            const messages = (lastAttempt?.messages ?? []).filter(message => message.trim().length > 0);
-
-            // The messages run from the outermost exception inwards, and the outermost is often a wrapper such as a
-            // reflection invocation exception that says nothing about what went wrong - the innermost does.
-            const reason = messages.length > 0 ? messages[messages.length - 1] : undefined;
-            return {
-                key: `failed-${_.id.toString()}`,
-                kind: 'failedPartition',
-                tone: 'danger',
-                subject: _.observerId,
-                detail: reason ? `${_.partition} · ${reason}` : _.partition,
-                count: _.attempts.length
-            };
-        });
+        .map(_ => ({
+            key: `failed-${_.id.toString()}`,
+            kind: 'failedPartition',
+            tone: 'danger',
+            subject: _.observerId,
+            detail: _.lastErrorGlimpse ? `${_.partition} · ${_.lastErrorGlimpse}` : _.partition,
+            count: _.attemptCount
+        }));
 
     const stopped: AttentionItem[] = observers
         .filter(_ => _.runningState === ObserverRunningState.disconnected || _.runningState === ObserverRunningState.quarantined)

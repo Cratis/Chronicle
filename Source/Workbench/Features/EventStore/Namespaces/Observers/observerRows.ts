@@ -2,7 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 import strings from 'Strings';
-import { type FailedPartitionDetails, type ObserverInformation } from 'Features/Observation';
+import { type FailedPartitionListItem, type ObserverInformation } from 'Features/Observation';
 import { ObserverOwner, ObserverRunningState, ObserverType } from 'Features/Contracts/Observation';
 import { ObserverSequenceType } from './ObserverSequenceType';
 import { getObserverOwnerAsText } from './getObserverOwnerAsText';
@@ -13,15 +13,15 @@ import { getObserverTypeAsText } from './getObserverTypeAsText';
 export type ObserverRow = ObserverInformation & {
     sequenceType: ObserverSequenceType;
     isQuarantined: boolean;
-    failedPartitionCount: number;
+    failedPartitionCount?: number;
 };
 
 /**
  * Counts failed partitions per observer, in the browser, because the hand-written ObserverInformation contract
  * does not carry a count. Every failed partition the query returns counts, tombstones included.
  */
-export const countFailedPartitionsByObserver = (failedPartitions: FailedPartitionDetails[] | undefined) =>
-    (failedPartitions ?? []).reduce((counts, failedPartition) => {
+export const countFailedPartitionsByObserver = (failedPartitions: Pick<FailedPartitionListItem, 'observerId'>[] | undefined) =>
+    failedPartitions?.reduce((counts, failedPartition) => {
         counts.set(failedPartition.observerId, (counts.get(failedPartition.observerId) ?? 0) + 1);
         return counts;
     }, new Map<string, number>());
@@ -29,11 +29,11 @@ export const countFailedPartitionsByObserver = (failedPartitions: FailedPartitio
 export const toObserverRow = (
     observer: ObserverInformation,
     sequenceType: ObserverSequenceType,
-    failedPartitionCounts: Map<string, number>): ObserverRow => ({
+    failedPartitionCounts: Map<string, number> | undefined): ObserverRow => ({
     ...observer,
     sequenceType,
     isQuarantined: observer.runningState === ObserverRunningState.quarantined,
-    failedPartitionCount: failedPartitionCounts.get(observer.id) ?? 0
+    failedPartitionCount: failedPartitionCounts ? failedPartitionCounts.get(observer.id) ?? 0 : undefined
 });
 
 const legacyEventLogSequenceId = '00000000-0000-0000-0000-000000000000';
@@ -62,7 +62,7 @@ const getObserverSequenceType = (eventSequenceId: string) => {
 /** Maps observers to rows and keeps those whose identifier or event sequence contains the search term, ignoring case. */
 export const toObserverRows = (
     observers: ObserverInformation[] | undefined,
-    failedPartitionCounts: Map<string, number>,
+    failedPartitionCounts: Map<string, number> | undefined,
     searchTerm: string): ObserverRow[] => {
     const term = searchTerm.trim().toLowerCase();
     return (observers ?? [])

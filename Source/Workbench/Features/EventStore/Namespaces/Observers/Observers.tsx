@@ -12,7 +12,8 @@ import { IconField } from 'primereact/iconfield';
 import { InputText } from 'primereact/inputtext';
 import { ObserverInformation } from 'Features/Observation';
 import strings from 'Strings';
-import { AllFailedPartitions, AllObservers, AllObserversParameters } from 'Features/Observation';
+import { AllObservers, AllObserversParameters } from 'Features/Observation';
+import { useFailedPartitionSummaries } from '../FailedPartitions/useFailedPartitionSummaries';
 import { Link, useParams } from 'react-router-dom';
 import { type EventStoreAndNamespaceParams } from 'Shared';
 import { Page } from 'Components/Common/Page';
@@ -57,7 +58,7 @@ const quarantined = (observer: ObserverRow) => observer.isQuarantined
     : null;
 
 // A real link, so middle-click, modifier-click and copy-link-address all behave.
-const failedPartitionsLink = (observer: ObserverRow, namespacePath: string) => observer.failedPartitionCount === 0
+const failedPartitionsLink = (observer: ObserverRow, namespacePath: string) => !observer.failedPartitionCount
     ? null
     : <Link className='underline' to={getFailedPartitionsPathForObserver(namespacePath, observer.id)}>{observer.failedPartitionCount}</Link>;
 
@@ -72,8 +73,8 @@ export const Observers = withViewModel(ObserversViewModel, ({ viewModel }) => {
     };
 
     const [observers] = AllObservers.when(!!params.namespace).use(queryArgs);
-    const [failedPartitions] = AllFailedPartitions.when(!!params.namespace).use(queryArgs);
-    const failedPartitionCounts = countFailedPartitionsByObserver(failedPartitions.data);
+    const failedPartitions = useFailedPartitionSummaries(queryArgs.eventStore, queryArgs.namespace);
+    const failedPartitionCounts = countFailedPartitionsByObserver(failedPartitions.rows);
 
     const lagTarget = (observer: ObserverInformation): ObserverLagTarget => ({
         eventStore: params.eventStore!,
@@ -164,6 +165,7 @@ export const Observers = withViewModel(ObserversViewModel, ({ viewModel }) => {
                     />}
                 </div>
             </form>
+            {failedPartitions.failed && <p role='status'>{strings.eventStore.namespaces.failedPartitions.paging.failed}</p>}
             <div className='flex-1 overflow-hidden px-4 pb-4'>
                 <Allotment className='h-full' proportionalLayout={false}>
                     <Allotment.Pane className='flex-grow'>
