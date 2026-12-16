@@ -40,6 +40,7 @@ public class when_a_certificate_was_issued_before_lineage_was_recorded : Specifi
 
     [Fact] void should_replay_without_a_predecessor() => _state.PredecessorSerial.ShouldBeNull();
     [Fact] void should_replay_without_a_request_key() => _state.RequestKey.ShouldBeNull();
+    [Fact] void should_replay_without_the_certificate_bytes() => _state.Certificate.ShouldBeNull();
     [Fact] void should_keep_the_recorded_certificate() => _state.Identity.ShouldEqual("spiffe://example/customer/acme/kernel/prod");
     [Fact] void should_stay_on_the_existing_generation() => _eventType.Generation.Value.ShouldEqual(1u);
 }
