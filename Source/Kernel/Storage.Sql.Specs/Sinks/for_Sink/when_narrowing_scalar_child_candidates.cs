@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Data.Common;
 using System.Dynamic;
 using Cratis.Arc.EntityFrameworkCore;
 using Cratis.Chronicle.Changes;
@@ -11,9 +12,9 @@ using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.Sinks;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
+using Npgsql;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks.for_Sink;
 
@@ -117,15 +118,18 @@ public abstract class when_narrowing_scalar_child_candidates : Specification
     /// </summary>
     async Task<StoredRow[]> ReadStoredRows()
     {
-        var builder = new DbContextOptionsBuilder();
-        builder.UseDatabaseFromConnectionString(_harness.ConnectionString);
-        await using var context = new DbContext(builder.Options);
-        var sql = context.GetService<ISqlGenerationHelper>();
-        var connection = context.Database.GetDbConnection();
+        var type = _harness.ConnectionString.GetDatabaseType();
+        await using DbConnection connection = type switch
+        {
+            DatabaseType.SqlServer => new SqlConnection(_harness.ConnectionString),
+            DatabaseType.PostgreSql => new NpgsqlConnection(_harness.ConnectionString),
+            _ => new SqliteConnection(_harness.ConnectionString)
+        };
+        string Delimit(string name) => type == DatabaseType.SqlServer ? $"[{name}]" : $"\"{name}\"";
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
 #pragma warning disable CA2100 // Only provider-delimited test fixture identifiers enter the query.
-        command.CommandText = $"SELECT {sql.DelimitIdentifier("id")}, {sql.DelimitIdentifier("name")}, {sql.DelimitIdentifier("children")}, {sql.DelimitIdentifier("groups")} FROM {sql.DelimitIdentifier(Table)}";
+        command.CommandText = $"SELECT {Delimit("id")}, {Delimit("name")}, {Delimit("children")}, {Delimit("groups")} FROM {Delimit(Table)}";
 #pragma warning restore CA2100
         await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<StoredRow>();
