@@ -72,6 +72,19 @@ message FailedPartitionAttempt {
    string StackTrace = 4;
    FailureKind Kind = 5;
 }
+message FailedPartitionListItem {
+   .bcl.Guid Id = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   string ObserverId = 2;
+   string Partition = 3;
+   bool IsResolved = 4;
+   bool IsQuarantined = 5;
+   int32 AttemptCount = 6;
+}
+message FailedPartitionListPageResponse {
+   repeated FailedPartitionListItem Items = 1;
+   int64 TotalCount = 2;
+   .bcl.Guid Next = 3;
+}
 enum FailureKind {
    FAILURE_KIND_Unknown = 0;
    Handling = 1;
@@ -102,6 +115,13 @@ message GetConnectedClientsForObserverRequest {
    string Namespace = 2;
    string ObserverId = 3;
    string EventSequenceId = 4;
+}
+message GetFailedPartitionSummariesRequest {
+   string EventStore = 1;
+   string Namespace = 2;
+   string ObserverId = 3;
+   .bcl.Guid After = 4;
+   int32 Limit = 5;
 }
 message GetFailedPartitionsRequest {
    string EventStore = 1;
@@ -215,6 +235,14 @@ enum PartitionRecoveryOutcome {
    PartitionQuarantined = 3;
    PARTITION_RECOVERY_OUTCOME_Accepted = 4;
 }
+message QueryResult_FailedPartitionListPageResponse {
+   .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
+   bool IsAuthorized = 2;
+   repeated ValidationResult ValidationResults = 3;
+   repeated string ExceptionMessages = 4;
+   string ExceptionStackTrace = 5;
+   FailedPartitionListPageResponse Data = 6;
+}
 message QueryResult_ObserverLagResponse {
    .bcl.Guid CorrelationId = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
    bool IsAuthorized = 2;
@@ -309,6 +337,9 @@ message WaitForObserversCaughtUpRequest {
 service FailedPartitions {
    rpc GetFailedPartitions (GetFailedPartitionsRequest) returns (IEnumerable_FailedPartition);
    rpc ObserveFailedPartitions (GetFailedPartitionsRequest) returns (stream IEnumerable_FailedPartition);
+}
+service FailedPartitionSummaries {
+   rpc GetFailedPartitionSummaries (GetFailedPartitionSummariesRequest) returns (QueryResult_FailedPartitionListPageResponse);
 }
 service ObserverProgress {
    rpc GetObserverLag (GetObserverLagRequest) returns (QueryResult_ObserverLagResponse);
