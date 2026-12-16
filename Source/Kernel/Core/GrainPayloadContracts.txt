@@ -1719,6 +1719,12 @@ enum Cratis.Chronicle.Storage.Registrations.RegistrationIntentState : int
   Pending = 0
 enum Cratis.Chronicle.Storage.Registrations.RegistrationKind : int
   Projections = 0
+orleans [Alias("Cratis.Chronicle.Storage.Security.FederationPendingKeyState")] Cratis.Chronicle.Storage.Security.FederationPendingKeyState
+  [Id(0)] Reason: string
+  [Id(1)] StagedAt: System.DateTimeOffset
+  [Id(2)] StagingId: string
+  [Id(3)] ProtectedPrivateKey: string
+  [Id(4)] IdentitySerial: string
 orleans [Alias("Cratis.Chronicle.Storage.Seeding.EventSeeds")] Cratis.Chronicle.Storage.Seeding.EventSeeds
   [Id(0,Level=0,Constructor=true)] ByEventType: System.Collections.Generic.IDictionary<Cratis.Chronicle.Concepts.Events.EventTypeId,System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.Seeding.SeededEventEntry>>
   [Id(1,Level=0,Constructor=true)] ByEventSource: System.Collections.Generic.IDictionary<Cratis.Chronicle.Concepts.Events.EventSourceId,System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.Seeding.SeededEventEntry>>

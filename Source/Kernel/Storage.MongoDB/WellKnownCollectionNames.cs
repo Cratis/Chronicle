@@ -317,6 +317,11 @@ public static class WellKnownCollectionNames
     public const string DataProtectionKeys = "data-protection-keys";
 
     /// <summary>
+    /// The collection that holds the pending federation key.
+    /// </summary>
+    public const string FederationPendingKeys = "federation-pending-keys";
+
+    /// <summary>
     /// The collection that holds infrastructure occurrences.
     /// </summary>
     public const string Occurrences = "occurrences";

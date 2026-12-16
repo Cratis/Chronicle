@@ -86,28 +86,8 @@ public class FederationCertificateRegistry(
     public Task<FederationIdentityInstalled?> GetInstalledIdentity() => Read(_ => _.Identity);
 
     /// <inheritdoc/>
-    public Task<FederationPendingKeyStaged?> GetPendingKey() => Read(_ => _.PendingKey);
-
-    /// <inheritdoc/>
     public async Task Append(string eventSourceId, object @event)
     {
-        if (@event is FederationPendingKeyStaged or FederationPendingKeyCleared)
-        {
-            // The pending key is kept on this silo only. These event types are new, and an older silo in a mixed-version cluster cannot
-            // take them through the event log, so they are not appended until the staging is made cluster-wide.
-            await _lock.WaitAsync();
-            try
-            {
-                _history.Apply(eventSourceId, @event);
-            }
-            finally
-            {
-                _lock.Release();
-            }
-
-            return;
-        }
-
         var result = await grainFactory.GetEventLog().Append(eventSourceId, @event);
         if (!result.IsSuccess)
         {

@@ -62,12 +62,6 @@ public interface IFederationCertificateRegistry
     Task<FederationIdentityInstalled?> GetInstalledIdentity();
 
     /// <summary>
-    /// Get the key pair generated for an enrollment or renewal that was not answered yet.
-    /// </summary>
-    /// <returns>The staged key, or null when none is pending.</returns>
-    Task<FederationPendingKeyStaged?> GetPendingKey();
-
-    /// <summary>
     /// Append an enrollment or certificate event to the system event log.
     /// </summary>
     /// <param name="eventSourceId">The event source id: the authority, an enrollment id, a serial number or the identity slot.</param>

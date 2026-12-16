@@ -100,6 +100,7 @@ public static class StorageProviderExtensions
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.EventSeeding, CreateAdmittedResilientStorageFor<Cratis.Chronicle.Seeding.EventSeedingGrainStorageProvider>(NamespaceGrainScopes.EventSeeding));
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.Imports, CreateAdmittedResilientStorageFor<Cratis.Chronicle.Imports.ImportGrainStorageProvider>(NamespaceGrainScopes.Imports));
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.DataProtectionKeys, CreateResilientStorageFor<Cratis.Chronicle.Security.DataProtectionKeysStorageProvider>);
+            services.AddKeyedSingleton(WellKnownGrainStorageProviders.FederationPendingKeys, CreateResilientStorageFor<Cratis.Chronicle.Federation.FederationPendingKeysStorageProvider>);
             services.AddKeyedSingleton(WellKnownGrainStorageProviders.System, CreateResilientStorageFor<Cratis.Chronicle.Sys.SystemStorageProvider>);
         });
 

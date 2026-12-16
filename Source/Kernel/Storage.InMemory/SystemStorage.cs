@@ -30,6 +30,9 @@ public sealed class SystemStorage : ISystemStorage
     public IDataProtectionKeyStorage DataProtectionKeys { get; } = new DataProtectionKeyStorage();
 
     /// <inheritdoc/>
+    public IFederationPendingKeyStorage FederationPendingKeys { get; } = new FederationPendingKeyStorage();
+
+    /// <inheritdoc/>
     public IPatchStorage Patches { get; } = new PatchStorage();
 
     /// <inheritdoc/>

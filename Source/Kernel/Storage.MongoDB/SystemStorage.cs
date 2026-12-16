@@ -33,6 +33,9 @@ public class SystemStorage(IDatabase database) : ISystemStorage
     public IDataProtectionKeyStorage DataProtectionKeys { get; } = new DataProtectionKeyStorage(database);
 
     /// <inheritdoc/>
+    public IFederationPendingKeyStorage FederationPendingKeys { get; } = new FederationPendingKeyStorage(database);
+
+    /// <inheritdoc/>
     public IPatchStorage Patches { get; } = new PatchStorage(database);
 
     /// <inheritdoc/>

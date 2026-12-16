@@ -114,6 +114,11 @@ public static class WellKnownGrainStorageProviders
     public const string DataProtectionKeys = "data-protection-keys";
 
     /// <summary>
+    /// The name of the storage provider for the pending federation key.
+    /// </summary>
+    public const string FederationPendingKeys = "federation-pending-keys";
+
+    /// <summary>
     /// The name of the storage provider used for system grain.
     /// </summary>
     public const string System = "system";

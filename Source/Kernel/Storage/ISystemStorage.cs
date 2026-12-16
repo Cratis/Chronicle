@@ -33,6 +33,11 @@ public interface ISystemStorage
     IDataProtectionKeyStorage DataProtectionKeys { get; }
 
     /// <summary>
+    /// Gets the storage for the pending federation key.
+    /// </summary>
+    IFederationPendingKeyStorage FederationPendingKeys { get; }
+
+    /// <summary>
     /// Gets the patch storage.
     /// </summary>
     IPatchStorage Patches { get; }

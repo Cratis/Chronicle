@@ -8,9 +8,8 @@ using Cratis.Chronicle.Storage.Compliance;
 
 namespace Cratis.Chronicle.Federation.for_FederationEnrolledIdentities;
 
-public class when_installing_an_identity : Specification
+public class when_installing_an_identity : given.a_shared_pending_key
 {
-    given.FakeCertificateRegistry _registry;
     IEncryptionKeyStorage _custody;
     given.KeyEncryptionKeyFile _kekFiles;
     byte[] _kek;
@@ -25,15 +24,15 @@ public class when_installing_an_identity : Specification
     string _eventAsJson;
     byte[] _pkcs8;
 
-    void Establish()
+    async Task Establish()
     {
-        _registry = new();
+        await _pendingKeys.Stage(_candidate);
         _kekFiles = new();
         _custody = Substitute.For<IEncryptionKeyStorage>();
         var kekPath = _kekFiles.Create();
-        _kek = Convert.FromBase64String(File.ReadAllText(kekPath));
-        _identities = new(_registry, given.KeyEncryptionKeyFile.Protection(kekPath, custody: _custody));
-        _afterRestart = new(_registry, given.KeyEncryptionKeyFile.Protection(kekPath, custody: _custody));
+        _kek = Convert.FromBase64String(await File.ReadAllTextAsync(kekPath));
+        _identities = new(_registry, given.KeyEncryptionKeyFile.Protection(kekPath, custody: _custody), _grainFactory);
+        _afterRestart = new(_registry, given.KeyEncryptionKeyFile.Protection(kekPath, custody: _custody), _grainFactory);
 
         _authority = FederationCertificateAuthority.CreateAuthority("example", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
         _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -44,6 +43,8 @@ public class when_installing_an_identity : Specification
 
     void Destroy()
     {
+        _identities.Dispose();
+        _afterRestart.Dispose();
         _authority.Dispose();
         _certificate.Dispose();
         _key.Dispose();
@@ -68,4 +69,5 @@ public class when_installing_an_identity : Specification
     [Fact] void should_load_the_identity_with_a_working_key() => _loaded.Certificate.GetECDsaPrivateKey().SignData([1, 2, 3], HashAlgorithmName.SHA256).ShouldNotBeEmpty();
     [Fact] void should_load_the_same_key() => _loaded.Certificate.GetECDsaPrivateKey().ExportPkcs8PrivateKey().ShouldEqual(_pkcs8);
     [Fact] void should_load_the_identity_after_a_restart() => _loadedAfterRestart.Serial.ShouldEqual(_certificate.SerialNumber);
+    [Fact] async Task should_delete_the_pending_key() => (await _storage.Get()).ShouldBeNull();
 }

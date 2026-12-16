@@ -252,6 +252,8 @@ class [GrainType("federationauthority")] Cratis.Chronicle.Federation.FederationA
 
 class [GrainType("federationconsumer")] Cratis.Chronicle.Federation.FederationConsumer
 
+class [GrainType("federationpendingkeys")] Cratis.Chronicle.Federation.FederationPendingKeys
+
 class [GrainType("federationsession")] Cratis.Chronicle.Federation.FederationSession
 
 interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationAuthority")] Cratis.Chronicle.Federation.IFederationAuthority [Version(1)]
@@ -264,6 +266,11 @@ interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationAuthority"
 interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationConsumer")] Cratis.Chronicle.Federation.IFederationConsumer [Version(1)]
   4939B1CE: Ensure() -> Task
   5067D72A: Stop() -> Task
+
+interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationPendingKeys")] Cratis.Chronicle.Federation.IFederationPendingKeys [Version(0)]
+  9567308D: Clear(string?) -> Task
+  EE4659B4: Get(string, System.DateTimeOffset) -> Task<Cratis.Chronicle.Storage.Security.FederationPendingKeyState>
+  D09D087F: Stage(Cratis.Chronicle.Storage.Security.FederationPendingKeyState) -> Task<bool>
 
 interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationSession")] Cratis.Chronicle.Federation.IFederationSession [Version(1)]
   73D803A6: Close(string) -> Task

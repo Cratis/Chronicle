@@ -226,6 +226,11 @@ public static class WellKnownTableNames
     public const string DataProtectionKeys = "DataProtectionKeys";
 
     /// <summary>
+    /// The table that holds the pending federation key.
+    /// </summary>
+    public const string FederationPendingKeys = "FederationPendingKeys";
+
+    /// <summary>
     /// The table that holds applied patches.
     /// </summary>
     public const string Patches = "Patches";

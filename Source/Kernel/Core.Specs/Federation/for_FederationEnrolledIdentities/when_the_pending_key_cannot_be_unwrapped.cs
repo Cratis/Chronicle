@@ -6,26 +6,28 @@ using Cratis.Chronicle.Storage.Compliance;
 
 namespace Cratis.Chronicle.Federation.for_FederationEnrolledIdentities;
 
-public class when_the_pending_key_cannot_be_unwrapped : Specification
+public class when_the_pending_key_cannot_be_unwrapped : given.a_shared_pending_key
 {
-    given.FakeCertificateRegistry _registry;
     given.KeyEncryptionKeyFile _kekFiles;
     FederationEnrolledIdentities _identities;
     ECDsa? _pending;
 
-    void Establish()
+    async Task Establish()
     {
-        _registry = new();
         _kekFiles = new();
         var kekPath = _kekFiles.Create();
-        _identities = new(_registry, given.KeyEncryptionKeyFile.Protection(kekPath, custody: Substitute.For<IEncryptionKeyStorage>()));
-        _registry.Append("slot", new FederationPendingKeyStaged("enrollment", DateTimeOffset.UtcNow, "staging", Convert.ToBase64String(new byte[64])));
+        _identities = new(_registry, given.KeyEncryptionKeyFile.Protection(kekPath, custody: Substitute.For<IEncryptionKeyStorage>()), _grainFactory);
+        await _pendingKeys.Stage(_candidate);
     }
 
-    void Destroy() => _kekFiles.Dispose();
+    void Destroy()
+    {
+        _identities.Dispose();
+        _kekFiles.Dispose();
+    }
 
-    async Task Because() => _pending = await _identities.GetPendingKey("enrollment", DateTimeOffset.UtcNow.AddDays(-1));
+    async Task Because() => _pending = await _identities.GetPendingKey(Reason, StagedAt.AddDays(-1));
 
     [Fact] void should_treat_it_as_no_pending_key() => _pending.ShouldBeNull();
-    [Fact] void should_have_cleared_it() => _registry.Appended.Select(_ => _.Event).OfType<FederationPendingKeyCleared>().Count().ShouldEqual(1);
+    [Fact] async Task should_delete_it() => (await _storage.Get()).ShouldBeNull();
 }

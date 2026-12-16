@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Cratis.Chronicle.Storage.Security;
 using Cratis.DependencyInjection;
 
 namespace Cratis.Chronicle.Federation;
@@ -13,16 +14,18 @@ namespace Cratis.Chronicle.Federation;
 /// </summary>
 /// <param name="registry">The <see cref="IFederationCertificateRegistry"/> holding the recorded identity.</param>
 /// <param name="protection">The <see cref="IFederationKeyProtection"/> that wraps the private key.</param>
+/// <param name="grainFactory">The factory for accessing the shared pending key grain.</param>
 [Singleton]
-public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry registry, IFederationKeyProtection protection) : IFederationEnrolledIdentities, IDisposable
+public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry registry, IFederationKeyProtection protection, IGrainFactory grainFactory) : IFederationEnrolledIdentities, IDisposable
 {
     const string Slot = "identity";
     const string Purpose = "identity";
     const string PendingPurpose = "pending-identity";
-    const string PendingSlot = "pending-identity";
 
     readonly SemaphoreSlim _lock = new(1, 1);
     FederationEnrolledIdentity? _cached;
+
+    IFederationPendingKeys PendingKeys => grainFactory.GetGrain<IFederationPendingKeys>(IFederationPendingKeys.Key);
 
     /// <inheritdoc/>
     public void Dispose() => _lock.Dispose();
@@ -72,16 +75,9 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
     /// <inheritdoc/>
     public async Task<ECDsa?> GetPendingKey(string reason, DateTimeOffset notBefore)
     {
-        var pending = await registry.GetPendingKey();
+        var pending = await PendingKeys.Get(reason, notBefore);
         if (pending is null)
         {
-            return null;
-        }
-
-        if (pending.Reason != reason || pending.StagedAt < notBefore)
-        {
-            // A key for something else, or one past its grace, is deleted rather than kept around.
-            await ClearPendingKey();
             return null;
         }
 
@@ -92,8 +88,8 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
         }
         catch (CryptographicException)
         {
-            // A key that cannot be unwrapped is as good as none: it is dropped and the caller generates a new one.
-            await ClearPendingKey();
+            // Do not clear a different attempt that another silo staged in the meantime.
+            await PendingKeys.Clear(pending.StagingId);
             return null;
         }
 
@@ -117,12 +113,17 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
     /// <inheritdoc/>
     public async Task StagePendingKey(ECDsa key, string reason, DateTimeOffset stagedAt)
     {
+        var identitySerial = (await registry.GetInstalledIdentity())?.Serial;
         var pkcs8 = key.ExportPkcs8PrivateKey();
         try
         {
             var stagingId = Guid.NewGuid().ToString("N");
             var wrapped = await protection.Protect(pkcs8, PendingPurpose, reason, stagingId);
-            await registry.Append(PendingSlot, new FederationPendingKeyStaged(reason, stagedAt, stagingId, Convert.ToBase64String(wrapped)));
+            var pending = new FederationPendingKeyState(reason, stagedAt, stagingId, Convert.ToBase64String(wrapped), identitySerial);
+            if (!await PendingKeys.Stage(pending))
+            {
+                throw new InvalidFederationEnrollment("the installed identity or pending key changed while staging a key; retry the operation");
+            }
         }
         finally
         {
@@ -131,13 +132,7 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
     }
 
     /// <inheritdoc/>
-    public async Task ClearPendingKey()
-    {
-        if (await registry.GetPendingKey() is not null)
-        {
-            await registry.Append(PendingSlot, new FederationPendingKeyCleared());
-        }
-    }
+    public Task ClearPendingKey() => PendingKeys.Clear();
 
     /// <inheritdoc/>
     public async Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason)
@@ -163,5 +158,7 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
         {
             CryptographicOperations.ZeroMemory(pkcs8);
         }
+
+        await ClearPendingKey();
     }
 }

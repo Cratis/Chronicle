@@ -80,6 +80,11 @@ public class ClusterDbContext(DbContextOptions<ClusterDbContext> options) : Base
     /// </summary>
     internal DbSet<NamespaceDatabaseCreation> NamespaceDatabaseCreations => Set<NamespaceDatabaseCreation>();
 
+    /// <summary>
+    /// Gets the cluster's pending federation key slot.
+    /// </summary>
+    internal DbSet<FederationPendingKeyEntity> FederationPendingKeys => Set<FederationPendingKeyEntity>();
+
     /// <inheritdoc/>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -91,6 +96,7 @@ public class ClusterDbContext(DbContextOptions<ClusterDbContext> options) : Base
 
         MembershipModel.Configure(modelBuilder, Database.ProviderName);
         SingleWriterLeaseModel.Configure(modelBuilder, Database.ProviderName);
+        modelBuilder.Entity<FederationPendingKeyEntity>().ToTable(WellKnownTableNames.FederationPendingKeys);
         modelBuilder.Entity<Reminder>().HasIndex(row => row.GrainHash).HasDatabaseName("IX_Reminders_GrainHash");
         var collation = Database.ProviderName switch
         {
