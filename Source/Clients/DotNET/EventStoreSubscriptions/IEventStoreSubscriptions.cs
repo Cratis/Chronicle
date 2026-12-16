@@ -34,7 +34,11 @@ public interface IEventStoreSubscriptions
     /// <param name="subscriptionId">The <see cref="EventStoreSubscriptionId"/> to wait for.</param>
     /// <param name="timeout">The longest time to wait. The kernel caps it at its configured subscription readiness timeout; zero answers <see cref="EventStoreSubscriptionReadiness.NotReady"/> without checking.</param>
     /// <returns>The <see cref="EventStoreSubscriptionReadiness"/>; <see cref="EventStoreSubscriptionReadiness.Unknown"/> when the kernel predates the check, which does not mean the subscription is ready.</returns>
-    Task<EventStoreSubscriptionReadiness> WaitUntilReady(EventStoreSubscriptionId subscriptionId, TimeSpan timeout);
+    /// <remarks>
+    /// Custom implementations report <see cref="EventStoreSubscriptionReadiness.Unknown"/> until they implement this method.
+    /// </remarks>
+    Task<EventStoreSubscriptionReadiness> WaitUntilReady(EventStoreSubscriptionId subscriptionId, TimeSpan timeout) =>
+        Task.FromResult(EventStoreSubscriptionReadiness.Unknown);
 
     /// <summary>
     /// Get all subscriptions registered for this event store.
