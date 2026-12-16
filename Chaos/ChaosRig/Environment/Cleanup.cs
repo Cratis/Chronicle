@@ -8,6 +8,9 @@ namespace Cratis.Chronicle.Chaos;
 /// </summary>
 internal static class Cleanup
 {
+    /// <summary>The Docker label key shared by rig resources.</summary>
+    internal const string Label = "chronicle-chaos";
+
     /// <summary>
     /// Removes a selected run or all labeled runs.
     /// </summary>
@@ -16,12 +19,17 @@ internal static class Cleanup
     /// <returns>The cleanup task.</returns>
     public static async Task Run(string? runId, CancellationToken cancellation)
     {
-        var label = runId is null ? "chronicle-chaos" : $"chronicle-chaos={runId}";
+        var label = runId is null ? Label : RunLabel(runId);
         var containers = await NativeCommand.Run("docker", ["ps", "-aq", "--filter", $"label={label}"], cancellation);
         foreach (var id in Ids(containers)) await RemoveContainer(id, cancellation);
         var networks = await NativeCommand.Run("docker", ["network", "ls", "-q", "--filter", $"label={label}"], cancellation);
         foreach (var id in Ids(networks)) await NativeCommand.Run("docker", ["network", "rm", id], cancellation);
     }
+
+    /// <summary>Gets the exact Docker label selector for the run.</summary>
+    /// <param name="runId">The run identity.</param>
+    /// <returns>The label key and value used to select that run.</returns>
+    internal static string RunLabel(string runId) => $"{Label}={runId}";
 
     static async Task RemoveContainer(string id, CancellationToken cancellation)
     {

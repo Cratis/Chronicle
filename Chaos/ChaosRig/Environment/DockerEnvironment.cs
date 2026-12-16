@@ -29,16 +29,16 @@ internal sealed class DockerEnvironment : IAsyncDisposable
     {
         RunId = runId;
         _keep = keep;
-        _network = new NetworkBuilder().WithName($"chronicle-chaos-{runId}").WithLabel("chronicle-chaos", runId).WithCleanUp(false).Build();
-        Mongo = MongoContainer(runId, "mongo", _mongoPort, replicaSet: true);
-        _ledger = MongoContainer(runId, "ledger", _ledgerPort, replicaSet: false);
+        _network = new NetworkBuilder().WithName($"chronicle-chaos-{runId}").WithLabel(Cleanup.Label, runId).WithCleanUp(false).Build();
+        Mongo = MongoContainer((_network, runId), "mongo", _mongoPort, replicaSet: true);
+        _ledger = MongoContainer((_network, runId), "ledger", _ledgerPort, replicaSet: false);
         Kernel = new ContainerBuilder("cratis/chronicle:local-development-slim")
             .WithNetwork(_network).WithNetworkAliases("kernel").WithPortBinding(_kernelPort.Port, 35000)
             .WithCreateParameterModifier(parameters =>
             {
                 foreach (var binding in parameters.HostConfig?.PortBindings?.Values.SelectMany(bindings => bindings) ?? []) binding.HostIP = "127.0.0.1";
             })
-            .WithLabel("chronicle-chaos", runId).WithCleanUp(false).WithAutoRemove(false)
+            .WithLabel(Cleanup.Label, runId).WithCleanUp(false).WithAutoRemove(false)
             .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
             .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
             .WithEnvironment("Cratis__Chronicle__Storage__Type", "MongoDB")
@@ -96,9 +96,7 @@ internal sealed class DockerEnvironment : IAsyncDisposable
         _mongoPort.Dispose();
         await Mongo.StartAsync(cancellation).WaitAsync(cancellation);
         await LogMapping(Mongo, "started", verify: true, cancellation);
-        var initiated = await Mongo.ExecAsync(["mongosh", "--quiet", "--eval", "rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]})"], cancellation);
-        if (initiated.ExitCode != 0) throw new InvalidOperationException($"Mongo replica-set initiation failed: {initiated.Stderr}");
-        await WaitForPrimary(cancellation);
+        await InitializeReplicaSet(Mongo, cancellation);
         _kernelPort.Dispose();
         await Kernel.StartAsync(cancellation).WaitAsync(cancellation);
         await LogMapping(Kernel, "started", verify: true, cancellation);
@@ -110,28 +108,7 @@ internal sealed class DockerEnvironment : IAsyncDisposable
     /// </summary>
     /// <param name="cancellation">The readiness cancellation token.</param>
     /// <returns>The readiness task.</returns>
-    public async Task WaitForKernel(CancellationToken cancellation)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(TimeSpan.FromSeconds(150));
-        using var client = new HttpClient
-        {
-            Timeout = TimeSpan.FromSeconds(3),
-            DefaultRequestVersion = HttpVersion.Version20,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
-        };
-        while (true)
-        {
-            try
-            {
-                using var response = await client.GetAsync($"http://127.0.0.1:{_kernelPort.Port}/health/ready", deadline.Token);
-                if (response.IsSuccessStatusCode) return;
-            }
-            catch (HttpRequestException) { }
-            catch (OperationCanceledException) when (!deadline.IsCancellationRequested) { }
-            await Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
-        }
-    }
+    public async Task WaitForKernel(CancellationToken cancellation) => await WaitForKernel(_kernelPort.Port, cancellation);
 
     /// <summary>
     /// Captures output from every container that was created.
@@ -158,12 +135,8 @@ internal sealed class DockerEnvironment : IAsyncDisposable
     /// <param name="container">The owned container to restart.</param>
     /// <param name="cancellation">The control-operation cancellation token.</param>
     /// <returns>The restart task.</returns>
-    public async Task Restart(IContainer container, CancellationToken cancellation)
-    {
-        await LogMapping(container, "before restart", verify: false, cancellation);
-        await ContainerSignals.Restart(container.Id, cancellation);
-        await LogMapping(container, "after restart", verify: true, cancellation);
-    }
+    public async Task Restart(IContainer container, CancellationToken cancellation) =>
+        await Restart(MappingFor(container), cancellation);
 
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
@@ -180,6 +153,44 @@ internal sealed class DockerEnvironment : IAsyncDisposable
         await _ledger.DisposeAsync().AsTask().WaitAsync(deadline.Token);
         await Kernel.DisposeAsync().AsTask().WaitAsync(deadline.Token);
         await _network.DisposeAsync().AsTask().WaitAsync(deadline.Token);
+    }
+
+    /// <summary>Waits for readiness on a kernel's reserved client port.</summary>
+    /// <param name="port">The reserved loopback port.</param>
+    /// <param name="cancellation">The readiness deadline.</param>
+    /// <returns>The readiness task.</returns>
+    internal static async Task WaitForKernel(int port, CancellationToken cancellation)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(150));
+        using var client = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(3),
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
+        };
+        while (true)
+        {
+            try
+            {
+                using var response = await client.GetAsync($"http://127.0.0.1:{port}/health/ready", deadline.Token);
+                if (response.IsSuccessStatusCode) return;
+            }
+            catch (HttpRequestException) { }
+            catch (OperationCanceledException) when (!deadline.IsCancellationRequested) { }
+            await Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
+        }
+    }
+
+    /// <summary>Restarts the same container and verifies that its client mapping was preserved.</summary>
+    /// <param name="target">The owned container and its fixed port mapping.</param>
+    /// <param name="cancellation">The control-operation deadline.</param>
+    /// <returns>The restart and mapping verification task.</returns>
+    internal static async Task Restart((string Id, string Name, int InternalPort, int HostPort) target, CancellationToken cancellation)
+    {
+        await LogMapping(target, "before restart", verify: false, cancellation);
+        await ContainerSignals.Restart(target.Id, cancellation);
+        await LogMapping(target, "after restart", verify: true, cancellation);
     }
 
     /// <summary>
@@ -213,10 +224,16 @@ internal sealed class DockerEnvironment : IAsyncDisposable
         return lines.Length == 1 && lines[0] == $"{containerPort}/tcp -> 127.0.0.1:{hostPort}";
     }
 
-    IContainer MongoContainer(string runId, string alias, HostPortReservation port, bool replicaSet)
+    /// <summary>Builds a run-labeled MongoDB container with a reserved loopback port.</summary>
+    /// <param name="run">The run-owned Docker network and cleanup label value.</param>
+    /// <param name="alias">The DNS alias for the database inside the run network.</param>
+    /// <param name="port">The reserved loopback port.</param>
+    /// <param name="replicaSet">Whether to configure MongoDB as a replica-set member.</param>
+    /// <returns>The configured but unstarted container.</returns>
+    internal static IContainer MongoContainer((INetwork Network, string Id) run, string alias, HostPortReservation port, bool replicaSet)
     {
-        var builder = new ContainerBuilder("mongo:8.0").WithNetwork(_network).WithNetworkAliases(alias)
-            .WithPortBinding(port.Port, 27017).WithLabel("chronicle-chaos", runId).WithCleanUp(false).WithAutoRemove(false)
+        var builder = new ContainerBuilder("mongo:8.0").WithNetwork(run.Network).WithNetworkAliases(alias)
+            .WithPortBinding(port.Port, 27017).WithLabel(Cleanup.Label, run.Id).WithCleanUp(false).WithAutoRemove(false)
             .WithCreateParameterModifier(parameters =>
             {
                 foreach (var binding in parameters.HostConfig?.PortBindings?.Values.SelectMany(bindings => bindings) ?? []) binding.HostIP = "127.0.0.1";
@@ -226,28 +243,45 @@ internal sealed class DockerEnvironment : IAsyncDisposable
         return builder.Build();
     }
 
-    async Task LogMapping(IContainer container, string stage, bool verify, CancellationToken cancellation)
+    /// <summary>Records and optionally verifies the actual stable mapping for a run container.</summary>
+    /// <param name="target">The owned container and its expected fixed port mapping.</param>
+    /// <param name="stage">The stage at which the mapping is recorded.</param>
+    /// <param name="verify">Whether to reject a mismatched binding.</param>
+    /// <param name="cancellation">The control-operation deadline.</param>
+    /// <returns>The mapping inspection task.</returns>
+    /// <exception cref="InvalidOperationException">The mapping was checked and was not the expected loopback binding.</exception>
+    internal static async Task LogMapping((string Id, string Name, int InternalPort, int HostPort) target, string stage, bool verify, CancellationToken cancellation)
     {
-        var mapping = await NativeCommand.Run("docker", ["port", container.Id], cancellation);
-        var (name, internalPort, hostPort) = MappingFor(container);
+        var (id, name, internalPort, hostPort) = target;
+        var mapping = await NativeCommand.Run("docker", ["port", id], cancellation);
         Console.WriteLine($"PORT {stage} {name} expected=127.0.0.1:{hostPort} actual={mapping.Trim()}");
         if (verify && !MappingMatches(mapping, internalPort, hostPort)) throw new InvalidOperationException($"Unexpected {name} port mapping after {stage}.");
     }
 
-    (string Name, int InternalPort, int HostPort) MappingFor(IContainer container)
+    /// <summary>Initiates the shared backend replica set and waits for an elected primary.</summary>
+    /// <param name="mongo">The running replica-set MongoDB container.</param>
+    /// <param name="cancellation">The setup deadline.</param>
+    /// <returns>The replica-set initialization task.</returns>
+    /// <exception cref="InvalidOperationException">The replica-set initiation command failed.</exception>
+    internal static async Task InitializeReplicaSet(IContainer mongo, CancellationToken cancellation)
     {
-        if (container == Kernel) return ("kernel", 35000, _kernelPort.Port);
-        if (container == Mongo) return ("mongo", 27017, _mongoPort.Port);
-        return ("ledger", 27017, _ledgerPort.Port);
-    }
-
-    async Task WaitForPrimary(CancellationToken cancellation)
-    {
+        var initiated = await mongo.ExecAsync(["mongosh", "--quiet", "--eval", "rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]})"], cancellation);
+        if (initiated.ExitCode != 0) throw new InvalidOperationException($"Mongo replica-set initiation failed: {initiated.Stderr}");
         while (true)
         {
-            var result = await Mongo.ExecAsync(["mongosh", "--quiet", "--eval", "if (!db.hello().isWritablePrimary) quit(1)"], cancellation);
+            var result = await mongo.ExecAsync(["mongosh", "--quiet", "--eval", "if (!db.hello().isWritablePrimary) quit(1)"], cancellation);
             if (result.ExitCode == 0) return;
             await Task.Delay(TimeSpan.FromMilliseconds(250), cancellation);
         }
+    }
+
+    Task LogMapping(IContainer container, string stage, bool verify, CancellationToken cancellation) =>
+        LogMapping(MappingFor(container), stage, verify, cancellation);
+
+    (string Id, string Name, int InternalPort, int HostPort) MappingFor(IContainer container)
+    {
+        if (container == Kernel) return (container.Id, "kernel", 35000, _kernelPort.Port);
+        if (container == Mongo) return (container.Id, "mongo", 27017, _mongoPort.Port);
+        return (container.Id, "ledger", 27017, _ledgerPort.Port);
     }
 }
