@@ -44,7 +44,7 @@ public class and_every_property_is_changed_in_turn : Specification
 
     static object? OtherValue(Type type, object? current) => type switch
     {
-        _ when Nullable.GetUnderlyingType(type) is { } underlying => OtherValue(underlying, current),
+        _ when Nullable.GetUnderlyingType(type) is { } underlying => OtherValue(underlying, current ?? Activator.CreateInstance(underlying)),
         _ when type == typeof(string) => (current as string ?? string.Empty) + "x",
         _ when type == typeof(bool) => !(bool)current!,
         _ when type == typeof(int) => (int)current! + 1,
