@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.ExceptionServices;
 using Cratis.Chronicle.Concepts.Graphs;
 using Cratis.Chronicle.Storage.Graphs;
 using Neo4j.Driver;
@@ -11,9 +12,19 @@ namespace Cratis.Chronicle.Storage.Neo4j;
 /// Applies the operations of one <see cref="GraphChangeset"/> in an open transaction.
 /// </summary>
 /// <remarks>
+/// <para>
 /// It makes the same decisions as the in-memory graph sink, which is the executable reference: the watermark skips a write,
 /// a stale element of the replaying owner reads as absent and is replaced by the first write, an edge creates bare end nodes,
 /// and an element is only handed to another owner when it has none.
+/// </para>
+/// <para>
+/// The number of statements follows the node labels and edge types of the changeset, not its operations. It reads every node
+/// and edge the operations name with one statement per label or type, decides each operation in order against that state and
+/// what the earlier operations wrote, and writes the result with one statement per kind of write and label or type. A delete of
+/// a node that an earlier operation of the changeset touched, and a delete that needs an edge count the state cannot follow,
+/// first write what is queued; the next run starts from the database. The outcome, including the exception a refused operation
+/// throws and which one, is that of applying the operations one at a time.
+/// </para>
 /// </remarks>
 /// <param name="definition">The <see cref="GraphDefinition"/> of the graph.</param>
 /// <param name="cypher">The <see cref="GraphCypher"/> generating the statements.</param>
@@ -31,13 +42,80 @@ public class GraphChangeApplication(
     long generation,
     long? replayGeneration)
 {
+    readonly GraphChangeState _state = new(owner, sequence, generation);
+    readonly GraphChangeBatch _batch = new();
+
     /// <summary>
-    /// Apply an operation.
+    /// Apply the operations of a changeset.
     /// </summary>
-    /// <param name="operation">The <see cref="GraphOperation"/>.</param>
+    /// <param name="operations">The <see cref="GraphOperation">operations</see>, in order.</param>
     /// <returns>Awaitable task.</returns>
-    /// <exception cref="NotSupportedException">Thrown when the operation is not one of the five graph operations.</exception>
-    public async Task Apply(GraphOperation operation)
+    /// <exception cref="NotSupportedException">Thrown when an operation is not one of the five graph operations.</exception>
+    /// <exception cref="NodeStillHasEdges">Thrown when an operation deletes a node that edges are attached to, without detaching them.</exception>
+    public async Task Apply(IReadOnlyList<GraphOperation> operations)
+    {
+        var nodes = new HashSet<NodeKey>(NodeKeyComparer.Instance);
+        var edges = new HashSet<EdgeKey>(EdgeKeyComparer.Instance);
+        var (count, failure) = Collect(operations, nodes, edges);
+        await Load(nodes, edges);
+        for (var i = 0; i < count; i++)
+        {
+            await Decide(operations[i]);
+        }
+
+        failure?.Throw();
+        await Flush();
+    }
+
+    (int Count, ExceptionDispatchInfo? Failure) Collect(IReadOnlyList<GraphOperation> operations, HashSet<NodeKey> nodes, HashSet<EdgeKey> edges)
+    {
+        for (var i = 0; i < operations.Count; i++)
+        {
+            try
+            {
+                Collect(operations[i], nodes, edges);
+            }
+            catch (Exception ex)
+            {
+                // An operation is refused at its place in the changeset, after the ones before it have been decided.
+                return (i, ExceptionDispatchInfo.Capture(ex));
+            }
+        }
+
+        return (operations.Count, null);
+    }
+
+    void Collect(GraphOperation operation, HashSet<NodeKey> nodes, HashSet<EdgeKey> edges)
+    {
+        switch (operation)
+        {
+            case UpsertNode upsert:
+                nodes.Add(KeyOf(upsert.Node));
+                break;
+            case SetProperties { Element: NodeReference node }:
+                nodes.Add(KeyOf(node));
+                break;
+            case DeleteNode delete:
+                nodes.Add(KeyOf(delete.Node));
+                break;
+            case UpsertEdge upsert:
+                var key = KeyOf(upsert.Edge);
+                edges.Add(key);
+                nodes.Add(key.Source);
+                nodes.Add(key.Target);
+                break;
+            case SetProperties { Element: EdgeReference edge }:
+                edges.Add(KeyOf(edge));
+                break;
+            case DeleteEdge delete:
+                edges.Add(KeyOf(delete.Edge));
+                break;
+            default:
+                throw new NotSupportedException($"The graph operation '{operation.GetType().Name}' is not supported.");
+        }
+    }
+
+    async Task Decide(GraphOperation operation)
     {
         switch (operation)
         {
@@ -56,18 +134,16 @@ public class GraphChangeApplication(
             case UpsertEdge upsert:
                 await UpsertEdge(upsert);
                 break;
-            case DeleteEdge delete:
-                await DeleteEdge(delete);
-                break;
             default:
-                throw new NotSupportedException($"The graph operation '{operation.GetType().Name}' is not supported.");
+                await DeleteEdge((DeleteEdge)operation);
+                break;
         }
     }
 
     async Task UpsertNode(UpsertNode upsert)
     {
-        definition.GetNode(upsert.Node.Label);
-        var stored = await GetNode(upsert.Node);
+        var key = KeyOf(upsert.Node);
+        var stored = _state.Node(key);
         if (stored is { } existing && !existing.IsStale(owner, replayGeneration) && existing.IsAtOrBelowWatermark(sequence))
         {
             return;
@@ -76,38 +152,54 @@ public class GraphChangeApplication(
         if (stored?.IsStale(owner, replayGeneration) == true)
         {
             // The first write in a replay starts the stale element over.
-            await Run(cypher.MakeNodeBare(upsert.Node));
+            await Queue(GraphAction.OnNode(GraphPhase.MakeNodeBare, key, cypher.BareRow(upsert.Node)));
+            _state.NodeMadeBare(key);
         }
 
-        await Run(cypher.WriteNode(upsert.Node, upsert.Properties, owner, sequence, generation));
+        await Queue(GraphAction.OnNode(GraphPhase.WriteNode, key, cypher.NodeWriteRow(upsert.Node, upsert.Properties)));
+        _state.NodeWritten(key);
     }
 
     async Task SetNodeProperties(NodeReference node, SetProperties set)
     {
-        definition.GetNode(node.Label);
-        if (await GetNode(node) is not { } stored || stored.IsStale(owner, replayGeneration) || stored.IsAtOrBelowWatermark(sequence))
+        var key = KeyOf(node);
+        if (IsSkipped(_state.Node(key)))
         {
             return;
         }
 
-        await Run(cypher.SetNodeProperties(node, set.Properties, owner, sequence, generation));
+        await Queue(GraphAction.OnNode(GraphPhase.SetNodeProperties, key, cypher.NodeWriteRow(node, set.Properties)));
+        _state.NodeWritten(key);
     }
 
     async Task SetEdgeProperties(EdgeReference edge, SetProperties set)
     {
-        Validate(edge);
-        if (await GetEdge(edge) is not { } stored || stored.IsStale(owner, replayGeneration) || stored.IsAtOrBelowWatermark(sequence))
+        var key = KeyOf(edge);
+        if (IsSkipped(_state.Edge(key)))
         {
             return;
         }
 
-        await Run(cypher.SetEdgeProperties(edge, set.Properties, owner, sequence, generation));
+        await Queue(GraphAction.OnEdge(GraphPhase.SetEdgeProperties, key, cypher.EdgeWriteRow(edge, set.Properties)));
+        _state.EdgeWritten(key);
     }
 
     async Task DeleteNode(DeleteNode delete)
     {
-        definition.GetNode(delete.Node.Label);
-        if (await GetNode(delete.Node) is not { } stored || stored.IsStale(owner, replayGeneration) || stored.IsAtOrBelowWatermark(sequence))
+        var key = KeyOf(delete.Node);
+        if (IsSkipped(_state.Node(key)))
+        {
+            return;
+        }
+
+        if (!delete.Detach && _state.CountsUncertain)
+        {
+            // An earlier operation changed the edges in a way the state cannot count, so the database is asked.
+            await Flush();
+            await ReadNodes([key]);
+        }
+
+        if (_state.Node(key) is not { } stored)
         {
             return;
         }
@@ -117,52 +209,77 @@ public class GraphChangeApplication(
             throw new NodeStillHasEdges(delete.Node);
         }
 
-        await Run(cypher.DeleteNode(delete.Node, delete.Detach));
+        await Queue(GraphAction.OnNode(delete.Detach ? GraphPhase.DeleteNodeDetached : GraphPhase.DeleteNode, key, cypher.NodeRow(delete.Node)));
+        _state.NodeDeleted(key, delete.Detach);
     }
 
     async Task UpsertEdge(UpsertEdge upsert)
     {
-        Validate(upsert.Edge);
-        var stored = await GetEdge(upsert.Edge);
+        var key = KeyOf(upsert.Edge);
+        var stored = _state.Edge(key);
         if (stored is { } existing && !existing.IsStale(owner, replayGeneration) && existing.IsAtOrBelowWatermark(sequence))
         {
             return;
         }
 
-        await EnsureEndpoint(upsert.Edge.Source);
-        await EnsureEndpoint(upsert.Edge.Target);
+        await EnsureEndpoint(upsert.Edge.Source, key.Source);
+        await EnsureEndpoint(upsert.Edge.Target, key.Target);
         if (stored?.IsStale(owner, replayGeneration) == true)
         {
-            await Run(cypher.DeleteEdge(upsert.Edge));
+            await Queue(GraphAction.OnEdge(GraphPhase.DeleteEdge, key, cypher.EdgeRow(upsert.Edge)));
+            _state.EdgeDeleted(key);
         }
 
-        await Run(cypher.WriteEdge(upsert.Edge, upsert.Properties, owner, sequence, generation));
+        await Queue(GraphAction.OnEdge(GraphPhase.WriteEdge, key, cypher.EdgeWriteRow(upsert.Edge, upsert.Properties)));
+        _state.EdgeWritten(key);
     }
 
     async Task DeleteEdge(DeleteEdge delete)
     {
-        Validate(delete.Edge);
-        if (await GetEdge(delete.Edge) is not { } stored || stored.IsStale(owner, replayGeneration) || stored.IsAtOrBelowWatermark(sequence))
+        var key = KeyOf(delete.Edge);
+        if (IsSkipped(_state.Edge(key)))
         {
             return;
         }
 
-        await Run(cypher.DeleteEdge(delete.Edge));
+        await Queue(GraphAction.OnEdge(GraphPhase.DeleteEdge, key, cypher.EdgeRow(delete.Edge)));
+        _state.EdgeDeleted(key);
     }
 
-    async Task EnsureEndpoint(NodeReference node)
+    async Task EnsureEndpoint(NodeReference node, NodeKey key)
     {
-        definition.GetNode(node.Label);
-        var stored = await GetNode(node);
+        var stored = _state.Node(key);
         if (stored is null)
         {
-            await Run(cypher.EnsureEndpoint(node));
+            await Queue(GraphAction.OnNode(GraphPhase.EnsureNode, key, cypher.NodeRow(node)));
+            _state.NodeEnsured(key);
         }
         else if (stored.IsStale(owner, replayGeneration))
         {
             // The edge needs the node, so it must outlive the sweep. It becomes a bare node that the node mapping can claim again.
-            await Run(cypher.MakeNodeBare(node));
+            await Queue(GraphAction.OnNode(GraphPhase.MakeNodeBare, key, cypher.BareRow(node)));
+            _state.NodeMadeBare(key);
         }
+    }
+
+    bool IsSkipped(StoredElement? stored) =>
+        stored is not { } element || element.IsStale(owner, replayGeneration) || element.IsAtOrBelowWatermark(sequence);
+
+    NodeKey KeyOf(NodeReference node)
+    {
+        definition.GetNode(node.Label);
+        return new(node.Label, Neo4jValues.ToDriver(node.Key));
+    }
+
+    EdgeKey KeyOf(EdgeReference edge)
+    {
+        Validate(edge);
+        var source = Neo4jValues.ToDriver(edge.Source.Key);
+        var target = Neo4jValues.ToDriver(edge.Target.Key);
+        var identity = edge.Identity is null ? null : Neo4jValues.ToDriver(edge.Identity);
+        definition.GetNode(edge.Source.Label);
+        definition.GetNode(edge.Target.Label);
+        return new(edge.Type, new(edge.Source.Label, source), new(edge.Target.Label, target), identity);
     }
 
     void Validate(EdgeReference edge)
@@ -179,17 +296,68 @@ public class GraphChangeApplication(
         }
     }
 
-    async Task<StoredElement?> GetNode(NodeReference node)
+    async Task Load(HashSet<NodeKey> nodes, HashSet<EdgeKey> edges)
     {
-        var statement = cypher.ReadNode(node);
-        var records = await Read(statement);
-        return records.Count == 0 ? null : new StoredElement(records[0]["properties"].As<IReadOnlyDictionary<string, object>>(), records[0]["edges"].As<long>());
+        foreach (var label in nodes.GroupBy(_ => _.Label, StringComparer.Ordinal))
+        {
+            await ReadNodes(label.ToList());
+        }
+
+        foreach (var type in edges.GroupBy(_ => _.Type, StringComparer.Ordinal))
+        {
+            await ReadEdges(type.ToList());
+        }
     }
 
-    async Task<StoredElement?> GetEdge(EdgeReference edge)
+    async Task ReadNodes(List<NodeKey> keys)
     {
-        var records = await Read(cypher.ReadEdge(edge));
-        return records.Count == 0 ? null : new StoredElement(records[0]["properties"].As<IReadOnlyDictionary<string, object>>());
+        var records = await Read(cypher.ReadNodeBatch(keys[0].Label, keys.ConvertAll(node => node.Key)));
+        var found = new Dictionary<long, StoredElement>();
+        foreach (var record in records)
+        {
+            found.TryAdd(record["i"].As<long>(), new StoredElement(record["properties"].As<IReadOnlyDictionary<string, object>>(), record["edges"].As<long>()));
+        }
+
+        for (var i = 0; i < keys.Count; i++)
+        {
+            _state.LoadNode(keys[i], found.GetValueOrDefault(i));
+        }
+    }
+
+    async Task ReadEdges(List<EdgeKey> keys)
+    {
+        var records = await Read(cypher.ReadEdgeBatch(keys[0].Type, keys));
+        var found = new Dictionary<long, (StoredElement Stored, long Matches)>();
+        foreach (var record in records)
+        {
+            found.TryAdd(record["i"].As<long>(), (new StoredElement(record["properties"].As<IReadOnlyDictionary<string, object>>()), record["matches"].As<long>()));
+        }
+
+        for (var i = 0; i < keys.Count; i++)
+        {
+            var (stored, matches) = found.TryGetValue(i, out var edge) ? (edge.Stored, edge.Matches) : (null, 0);
+            _state.LoadEdge(keys[i], stored, matches);
+        }
+    }
+
+    async Task Queue(GraphAction action)
+    {
+        if (!_batch.Allows(action))
+        {
+            await Flush();
+        }
+
+        _batch.Add(action);
+    }
+
+    async Task Flush()
+    {
+        var statements = _batch.Statements(cypher, owner, sequence, generation).ToList();
+        _batch.Clear();
+        foreach (var statement in statements)
+        {
+            await Run(statement);
+        }
     }
 
     async Task<IReadOnlyList<IRecord>> Read(CypherStatement statement)
