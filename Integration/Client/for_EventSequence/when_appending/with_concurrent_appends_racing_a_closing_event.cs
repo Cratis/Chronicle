@@ -35,6 +35,7 @@ public class with_concurrent_appends_racing_a_closing_event(context context) : G
             var closing = Task.Run(async () =>
             {
                 await start.Task;
+
                 // The close must not be subject to the optimistic race; this spec tests the closed-stream constraint, not optimistic concurrency.
                 var result = await EventStore.EventLog.Append(Source, new given.StreamClosed(), eventStreamType: StreamType, eventStreamId: StreamId, concurrencyScope: ConcurrencyScope.None);
                 ClosingNumber = result.SequenceNumber;
