@@ -13,13 +13,11 @@ public class and_replaying_the_same_events(context context) : Given<context>(con
 {
     public class context(ChronicleFixture fixture) : Specification(fixture)
     {
-        readonly string[] _invoiceIds = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid().ToString()).ToArray();
-        readonly string _paymentSource = Guid.NewGuid().ToString();
         public Invoice Hit;
         public Invoice Untargeted;
         public string PaymentMethodId { get; } = Guid.NewGuid().ToString();
-        public string PaymentSource => _paymentSource;
-        public string[] InvoiceIds => _invoiceIds;
+        public string PaymentSource { get; } = Guid.NewGuid().ToString();
+        public List<string> InvoiceIds { get; } = [.. Enumerable.Range(0, 6).Select(_ => Guid.NewGuid().ToString())];
         public Invoice[] Live;
         public Invoice[] Replayed;
         public bool[] MissesCreatedRows;
@@ -56,23 +54,23 @@ public class and_replaying_the_same_events(context context) : Given<context>(con
                 return created;
             }
 
-            await Append(_invoiceIds[0], new InvoiceRegistered(_invoiceIds[0], "registered"));
-            await Append(_invoiceIds[5], new InvoiceRegistered(_invoiceIds[5], "untargeted"));
+            await Append(InvoiceIds[0], new InvoiceRegistered(InvoiceIds[0], "registered"));
+            await Append(InvoiceIds[5], new InvoiceRegistered(InvoiceIds[5], "untargeted"));
             await Append(PaymentMethodId, new PaymentMethodRegistered("bank transfer"));
-            await Append(_paymentSource, new PaymentRecorded(_invoiceIds[0], 12, PaymentMethodId));
-            Hit = await ReadInvoice(_invoiceIds[0]);
-            Untargeted = await ReadInvoice(_invoiceIds[5]);
+            await Append(PaymentSource, new PaymentRecorded(InvoiceIds[0], 12, PaymentMethodId));
+            Hit = await ReadInvoice(InvoiceIds[0]);
+            Untargeted = await ReadInvoice(InvoiceIds[5]);
 
-            var missWithSameSource = await PayBeforeCreating(_invoiceIds[1], _invoiceIds[1]);
-            var missWithDifferentSource = await PayBeforeCreating(_invoiceIds[2], _paymentSource);
+            var missWithSameSource = await PayBeforeCreating(InvoiceIds[1], InvoiceIds[1]);
+            var missWithDifferentSource = await PayBeforeCreating(InvoiceIds[2], PaymentSource);
 
-            foreach (var id in _invoiceIds[3..5])
+            foreach (var id in InvoiceIds[3..5])
             {
                 await Append(id, new InvoiceRegistered(id, "original"));
                 await Append(id, new InvoiceRemoved());
             }
-            var removedWithSameSource = await PayBeforeCreating(_invoiceIds[3], _invoiceIds[3]);
-            var removedWithDifferentSource = await PayBeforeCreating(_invoiceIds[4], _paymentSource);
+            var removedWithSameSource = await PayBeforeCreating(InvoiceIds[3], InvoiceIds[3]);
+            var removedWithDifferentSource = await PayBeforeCreating(InvoiceIds[4], PaymentSource);
             MissesCreatedRows = [missWithSameSource, missWithDifferentSource, removedWithSameSource, removedWithDifferentSource];
 
             Live = await ReadAll();
@@ -85,7 +83,7 @@ public class and_replaying_the_same_events(context context) : Given<context>(con
 
         Task<Invoice> ReadInvoice(string id) => EventStore.ReadModels.GetInstanceById<Invoice>(id);
 
-        Task<Invoice[]> ReadAll() => Task.WhenAll(_invoiceIds.Select(ReadInvoice));
+        Task<Invoice[]> ReadAll() => Task.WhenAll(InvoiceIds.Select(ReadInvoice));
     }
 
     [Fact]
