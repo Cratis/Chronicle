@@ -254,6 +254,7 @@ public partial class Observer(
         ActivationCheckpoint("seed running state history", cancellationToken);
         SeedSuspectedSkipOwnership();
         SeedHeldBackDeliveries();
+        Skips.SeedAdvances(State.PassedByPartitionJobs);
 
         _jobsManager = GrainFactory.GetJobsManager(_observerKey.EventStore, _observerKey.Namespace);
 

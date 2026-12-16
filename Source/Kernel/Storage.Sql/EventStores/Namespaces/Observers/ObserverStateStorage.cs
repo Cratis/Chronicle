@@ -272,6 +272,7 @@ public class ObserverStateStorage(EventStoreName eventStore, EventStoreNamespace
             TypeSetControl = existing.TypeSetControl,
             Initialization = existing.Initialization,
             DeliveryFences = existing.DeliveryFences,
+            PassedByPartitionJobs = existing.PassedByPartitionJobs,
             InFlightPartitions = existing.InFlightPartitions,
             HeldBackDeliveries = existing.HeldBackDeliveries,
             AlertLifecycleId = existing.AlertLifecycleId,

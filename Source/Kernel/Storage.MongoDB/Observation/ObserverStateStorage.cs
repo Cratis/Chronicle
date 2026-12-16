@@ -269,6 +269,7 @@ public class ObserverStateStorage(IEventStoreNamespaceDatabase namespaceDatabase
             .Set(_ => _.AlertRevision, document.AlertRevision)
             .Set(_ => _.DeliveryFences, document.DeliveryFences)
             .Set(_ => _.HeldBackDeliveries, document.HeldBackDeliveries)
+            .Set(_ => _.PassedByPartitionJobs, document.PassedByPartitionJobs)
             .Set(_ => _.AlertDisposition, document.AlertDisposition)
             .Set(_ => _.QuarantineEpisodeId, document.QuarantineEpisodeId)
             .Set(_ => _.QuarantineReason, document.QuarantineReason)

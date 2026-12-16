@@ -42,24 +42,31 @@ public partial class Observer
         if (IsRetired || _removed) return;
         foreach (var delivery in discarded.Where(_ => _.First.IsActualValue))
         {
-            // The queue does not await this notice, so it can arrive after the spill's own catch-up round already read the range.
-            // Rewinding then would start a second reader for events that round delivered.
-            if (_lastCatchUpCoverage is { } coverage && coverage.From <= delivery.First && coverage.Through >= delivery.Last) continue;
-
-            // At or beyond the cursor, the observer-wide catch-up that follows every spill reads the range itself; a partition job
-            // as well would deliver it twice. Only a range the cursor already passed needs a repair of its own.
-            if (delivery.First >= State.NextEventSequenceNumber) continue;
+            if (FirstDiscardToRepair(delivery) is not { } first) continue;
 
             // Repaired per partition: the observer-wide cursor is neither rewound nor held back, or the observer-wide catch-up
             // would read through partitions already delivered live and deliver them twice (#6809). The partition job's claim is
             // persisted when it starts, which is what keeps the repair across a restart.
-            _discardNoticeFirsts[delivery.Partition] = _discardNoticeFirsts.TryGetValue(delivery.Partition, out var noticed) && noticed < delivery.First
+            _discardNoticeFirsts[delivery.Partition] = _discardNoticeFirsts.TryGetValue(delivery.Partition, out var noticed) && noticed < first
                 ? noticed
-                : delivery.First;
-            QueueMissedDelivery(delivery.Partition, delivery.First);
+                : first;
+            QueueMissedDelivery(delivery.Partition, first);
         }
 
         await RepairMissedDeliveries();
+    }
+
+    EventSequenceNumber? FirstDiscardToRepair(DiscardedLiveDelivery delivery)
+    {
+        // The queue does not await this notice: a catch-up may already have read all of it, or can still read it from the cursor.
+        var next = State.NextEventSequenceNumber;
+        if (delivery.First >= next) return null;
+        if (_lastCatchUpCoverage is { } coverage && coverage.From <= delivery.First && coverage.Through >= delivery.Last) return null;
+
+        // An ordinary leave only repairs evidence of a partition job passing another partition's live event.
+        return delivery.CheckPartitionJobAdvanceFor is { } positions
+            ? Skips.FirstDiscardPassedByPartitionJob(delivery.Partition, positions, next)
+            : delivery.First;
     }
 
     EventSequenceNumber CursorBeforePending(Key partition, EventSequenceNumber candidate, EventSequenceNumber? previous = null)

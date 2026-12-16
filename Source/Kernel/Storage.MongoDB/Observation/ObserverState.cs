@@ -78,6 +78,12 @@ public class ObserverState
     public IEnumerable<HeldBackPartition>? HeldBackDeliveries { get; set; }
 
     /// <summary>
+    /// Gets or sets the ranges passed by partition jobs, absent when none are known.
+    /// </summary>
+    [BsonIgnoreIfNull]
+    public IEnumerable<PassedPartitionJobRange>? PassedByPartitionJobs { get; set; }
+
+    /// <summary>
     /// Gets or sets the source-owned alert lifecycle token.
     /// </summary>
     public Guid AlertLifecycleId { get; set; }

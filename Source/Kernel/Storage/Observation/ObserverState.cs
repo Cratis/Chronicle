@@ -200,6 +200,12 @@ public record ObserverState(
     public ISet<Key> InFlightPartitions { get; init; } = new HashSet<Key>();
 
     /// <summary>
+    /// Gets the ranges passed by partition jobs that may still contain queued deliveries, or null when none are known.
+    /// </summary>
+    [Id(30)]
+    public IEnumerable<PassedPartitionJobRange>? PassedByPartitionJobs { get; init; }
+
+    /// <summary>
     /// Gets or inits the total number of events the observer has successfully handled.
     /// </summary>
     [Id(24)]

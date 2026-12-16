@@ -19,34 +19,8 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task HandlePage(IReadOnlyList<ObserverPartitionBatch> batches)
     {
-        var merged = MergeByPartition(batches);
-        if (merged.Count <= 1 || !_subscription.DeliversPartitionPages)
-        {
-            foreach (var batch in batches)
-            {
-                await Handle(batch.Partition, batch.Events);
-            }
-
-            return;
-        }
-
-        // The cursor is single, but the partitions of a page are settled one at a time in whatever order. Every partition is filtered
-        // against where the cursor stood when the page arrived, and settling only ever moves the cursor forward.
-        using var delivery = BeginLiveDelivery();
-        _pageFloor = State.NextEventSequenceNumber;
-        try
-        {
-            await DeliverPage(merged);
-            foreach (var batch in merged.OrderBy(_ => _.Events[0].Context.SequenceNumber))
-            {
-                await Handle(batch.Partition, batch.Events);
-            }
-        }
-        finally
-        {
-            _pageFloor = null;
-            _prefetchedPartitions.Clear();
-        }
+        await HandlePartitionPage(batches);
+        await RetirePassedRangesAfterLiveDelivery(batches.SelectMany(batch => batch.Events));
     }
 
     static List<ObserverPartitionBatch> MergeByPartition(IReadOnlyList<ObserverPartitionBatch> batches)
@@ -91,6 +65,38 @@ public partial class Observer
 
         pages.Add(current);
         return [.. pages.Where(_ => _.Count > 1 && !ExceedsLiveBudget(configuration, _.Sum(batch => batch.Events.Count)))];
+    }
+
+    async Task HandlePartitionPage(IReadOnlyList<ObserverPartitionBatch> batches)
+    {
+        var merged = MergeByPartition(batches);
+        if (merged.Count <= 1 || !_subscription.DeliversPartitionPages)
+        {
+            foreach (var batch in batches)
+            {
+                await HandleEvents(batch.Partition, batch.Events);
+            }
+
+            return;
+        }
+
+        // The cursor is single, but the partitions of a page are settled one at a time in whatever order. Every partition is filtered
+        // against where the cursor stood when the page arrived, and settling only ever moves the cursor forward.
+        using var delivery = BeginLiveDelivery();
+        _pageFloor = State.NextEventSequenceNumber;
+        try
+        {
+            await DeliverPage(merged);
+            foreach (var batch in merged.OrderBy(_ => _.Events[0].Context.SequenceNumber))
+            {
+                await HandleEvents(batch.Partition, batch.Events);
+            }
+        }
+        finally
+        {
+            _pageFloor = null;
+            _prefetchedPartitions.Clear();
+        }
     }
 
     EventSequenceNumber CursorAfter(EventSequenceNumber candidate) =>

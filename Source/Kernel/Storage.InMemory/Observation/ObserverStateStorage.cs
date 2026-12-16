@@ -222,7 +222,8 @@ public sealed class ObserverStateStorage : IObserverStateStorage, IDisposable
         // Activations mutate these sets in place. Only a successful save may change the stored snapshot.
         CatchingUpPartitions = new HashSet<Key>(state.CatchingUpPartitions),
         ReplayingPartitions = new HashSet<Key>(state.ReplayingPartitions),
-        InFlightPartitions = new HashSet<Key>(state.InFlightPartitions)
+        InFlightPartitions = new HashSet<Key>(state.InFlightPartitions),
+        PassedByPartitionJobs = state.PassedByPartitionJobs?.ToArray()
     };
 
     ObserverState[] Snapshot() => _states.Values.Select(record => CopyPartitionSets(record.State)).ToArray();

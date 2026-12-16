@@ -90,44 +90,8 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task Handle(Key partition, IEnumerable<AppendedEvent> events)
     {
-        using var scope = logger.BeginObserverScope(_observerId, _observerKey);
-        if (!events.Any())
-        {
-            return;
-        }
-
-        if (!ShouldHandleEvent(partition))
-        {
-            var remembered = RememberHeldBackDeliveries(partition, events);
-            NoteHeldBackEvents(partition, events);
-
-            // The ledger is memory-only otherwise: a reactivation before the handover would leave these events without an owner (#4583).
-            if (remembered && HeldBackPersistenceAllowed) await WriteStateAsync();
-            return;
-        }
-
-        NoteHandledAfterWake();
-        using var span = activitySource.Handle();
-        span?.Activity?.Tag(_observerKey);
-        span?.Activity?.Tag(Definition.Type);
-        if (span?.Activity is { IsAllDataRequested: true } activity && events.TryGetNonEnumeratedCount(out var eventCount))
-        {
-            activity.TagEventCount(eventCount);
-        }
-
-        try
-        {
-            await HandleEventsForPartition(partition, events, span?.Activity);
-        }
-        catch (Exception ex)
-        {
-            span?.Activity?.RecordFailure(ex);
-            throw;
-        }
-        finally
-        {
-            await EvaluateAndRepairMissedDeliveries();
-        }
+        await HandleEvents(partition, events);
+        await RetirePassedRangesAfterLiveDelivery(events);
     }
 
     /// <summary>
@@ -217,6 +181,48 @@ public partial class Observer
         FailureKind.WaitingForHandler => "waiting_for_handler",
         _ => "unknown"
     };
+
+    async Task HandleEvents(Key partition, IEnumerable<AppendedEvent> events)
+    {
+        using var scope = logger.BeginObserverScope(_observerId, _observerKey);
+        if (!events.Any())
+        {
+            return;
+        }
+
+        if (!ShouldHandleEvent(partition))
+        {
+            var remembered = RememberHeldBackDeliveries(partition, events);
+            NoteHeldBackEvents(partition, events);
+
+            // The ledger is memory-only otherwise: a reactivation before the handover would leave these events without an owner (#4583).
+            if (remembered && HeldBackPersistenceAllowed) await WriteStateAsync();
+            return;
+        }
+
+        NoteHandledAfterWake();
+        using var span = activitySource.Handle();
+        span?.Activity?.Tag(_observerKey);
+        span?.Activity?.Tag(Definition.Type);
+        if (span?.Activity is { IsAllDataRequested: true } activity && events.TryGetNonEnumeratedCount(out var eventCount))
+        {
+            activity.TagEventCount(eventCount);
+        }
+
+        try
+        {
+            await HandleEventsForPartition(partition, events, span?.Activity);
+        }
+        catch (Exception ex)
+        {
+            span?.Activity?.RecordFailure(ex);
+            throw;
+        }
+        finally
+        {
+            await EvaluateAndRepairMissedDeliveries();
+        }
+    }
 
     void MergeHandledCounts(Key partition, IReadOnlyDictionary<EventTypeId, EventCount> countsPerEventType)
     {
