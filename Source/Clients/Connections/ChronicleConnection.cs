@@ -337,7 +337,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     /// <summary>
     /// Gets the longest a connect attempt waits for one server to complete its handshake while another server is
-    /// still untried. The last untried server gets whatever remains of the connect timeout.
+    /// still untried. Each such server also gets no more than its even share of what remains of the connect timeout,
+    /// so every server is tried within one attempt. The last untried server gets whatever remains.
     /// </summary>
     internal TimeSpan EndpointHandshakeTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
@@ -897,13 +898,15 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         var started = _timeProvider.GetUtcNow();
 
         // A single endpoint that never answers must not take the whole budget while another one is up, so each
-        // endpoint but the last gets a bounded handshake. The last one gets whatever remains, which for a single
-        // address is the full connect timeout - exactly what it always was.
+        // endpoint but the last gets a bounded handshake: at most EndpointHandshakeTimeout, and at most its even share
+        // of what remains, so the bound holds even when it is as long as the connect timeout itself (#6860). The last
+        // one gets whatever remains, which for a single address is the full connect timeout - exactly what it always was.
+        ChronicleServerAddress? firstFailed = null;
         while (true)
         {
             var address = await TakeNextCandidate(untried);
             var remaining = budget - (_timeProvider.GetUtcNow() - started);
-            var attemptBudget = untried.Count == 0 ? remaining : TimeSpan.FromTicks(Math.Min(EndpointHandshakeTimeout.Ticks, remaining.Ticks));
+            var attemptBudget = untried.Count == 0 ? remaining : BoundedHandshakeBudget(remaining, untried.Count + 1);
             try
             {
                 if (await TryConnectTo(address, attemptBudget, gate))
@@ -918,12 +921,37 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 throw AttemptEnded();
             }
 
+            firstFailed ??= address;
             if (untried.Count == 0 || _timeProvider.GetUtcNow() - started >= budget)
             {
+                LeaveForLastNextTime(firstFailed);
                 return false;
             }
 
             DisposeCurrentAttempt(gate);
+        }
+    }
+
+    TimeSpan BoundedHandshakeBudget(TimeSpan remaining, int candidatesLeft)
+    {
+        var share = remaining.Ticks > 0 ? remaining.Ticks / candidatesLeft : 0;
+        return TimeSpan.FromTicks(Math.Min(EndpointHandshakeTimeout.Ticks, share));
+    }
+
+    /// <summary>
+    /// Leaves the server that failed first in an attempt where no server answered for last in the next attempt.
+    /// </summary>
+    /// <param name="address">The server that failed first.</param>
+    /// <remarks>
+    /// Without this, the server left for last stays the one whose session ended last. When that is the server that
+    /// is still up - it reset the session - and the other server is down, every attempt led with the server that is
+    /// down, and a client could wait minutes for it to come back while the survivor was reachable (#6860).
+    /// </remarks>
+    void LeaveForLastNextTime(ChronicleServerAddress address)
+    {
+        lock (_attemptGate)
+        {
+            _lastDroppedAddress = address;
         }
     }
 
