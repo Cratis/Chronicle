@@ -19,14 +19,19 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="ProtectedPrivateKey">The private key, wrapped by the key-encryption key with the identity and serial as associated data, base64.</param>
 /// <param name="Reason">Why it was installed, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
 [EventType]
+[GenerateSerializer, Alias("Cratis.Chronicle.Federation.FederationIdentityInstalled")]
 public record FederationIdentityInstalled(
-    string Identity,
-    string Serial,
-    DateTimeOffset NotBefore,
-    DateTimeOffset NotAfter,
-    string Endpoint,
-    string AuthorityFingerprint,
-    string Authority,
-    string Certificate,
-    string ProtectedPrivateKey,
-    string Reason);
+    [property: Id(0)] string Identity,
+    [property: Id(1)] string Serial,
+    [property: Id(2)] DateTimeOffset NotBefore,
+    [property: Id(3)] DateTimeOffset NotAfter,
+    [property: Id(4)] string Endpoint,
+    [property: Id(5)] string AuthorityFingerprint,
+    [property: Id(6)] string Authority,
+    [property: Id(7)] string Certificate,
+    [property: Id(8)] string ProtectedPrivateKey,
+    [property: Id(9)] string Reason)
+{
+    /// <inheritdoc/>
+    public override string ToString() => nameof(FederationIdentityInstalled);
+}

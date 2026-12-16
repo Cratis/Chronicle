@@ -21,7 +21,9 @@ public class v20_1_2 : Migration
             StagedAt = table.DateTimeOffsetColumn(migrationBuilder),
             StagingId = table.StringColumn(migrationBuilder, nullable: false),
             ProtectedPrivateKey = table.StringColumn(migrationBuilder, nullable: false),
-            IdentitySerial = table.StringColumn(migrationBuilder, nullable: true)
+            IdentitySerial = table.StringColumn(migrationBuilder, nullable: true),
+            OperationId = table.StringColumn(migrationBuilder, nullable: true),
+            LeaseUntil = table.DateTimeOffsetColumn(migrationBuilder, nullable: true)
         },
         constraints: table => table.PrimaryKey($"PK_{WellKnownTableNames.FederationPendingKeys}", row => row.Id));
 

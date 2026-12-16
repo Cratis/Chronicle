@@ -62,30 +62,14 @@ public sealed class FederationPeerEnrollment(
             using var authority = await transport.GetAuthority(endpoint, parsed.AuthorityFingerprint, cancellationToken)
                 ?? throw new InvalidFederationEnrollment("the authority could not be reached, or it does not present the certificate the enrollment code names");
 
-            // The key is kept until the authority has answered: a response that is lost on its way back leaves this kernel able to ask again with the
-            // same certificate request, which the authority answers for as long as the grace allows.
-            using var key = await GetOrCreateKey(FederationIssuanceReasons.Enrollment, now);
-            var csr = new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest();
+            using var lease = await identities.LeasePendingKey(FederationIssuanceReasons.Enrollment, now, now - _pendingGrace, current?.Serial)
+                ?? throw new InvalidFederationEnrollment("the installed identity or pending key changed while staging a key; retry the operation");
 
-            var issuance = await transport.Redeem(
-                endpoint,
-                authority,
-                new(parsed.EnrollmentId, parsed.Secret, Convert.ToBase64String(csr)),
-                cancellationToken);
-
-            if (issuance.Outcome != FederationIssuanceOutcome.Issued)
-            {
-                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
-                {
-                    // Only an answer ends the attempt. No answer may be a response that was lost on its way back, which the same key can still ask for again.
-                    await identities.ClearPendingKey();
-                }
-
-                logger.EnrollmentWasRefused(parsed.EnrollmentId);
-                throw new InvalidFederationEnrollment("the authority did not accept the enrollment code. It may be unknown, expired or already used");
-            }
-
-            var installed = await Install(key, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment, now, null);
+            var installed = await UseLease(
+                lease,
+                ct => transport.Redeem(endpoint, authority, new(parsed.EnrollmentId, parsed.Secret, CreateSigningRequest(lease.Key)), ct),
+                issuance => AcceptRedemption(parsed, lease, issuance),
+                cancellationToken) ?? throw new InvalidFederationEnrollment("the installed identity or pending key changed while staging a key; retry the operation");
             logger.Enrolled(installed.Identity, installed.Serial, installed.NotAfter);
             return new(installed.Identity, installed.Serial, installed.NotAfter, installed.Endpoint, false);
         }
@@ -108,31 +92,21 @@ public sealed class FederationPeerEnrollment(
                 return false;
             }
 
-            using var key = await GetOrCreateKey(FederationIssuanceReasons.Renewal, now);
-            var csr = new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest();
-
-            var issuance = await transport.Renew(
-                new Uri(current.Endpoint),
-                current.Authority,
-                current.Certificate,
-                new(Convert.ToBase64String(csr)),
-                cancellationToken);
-
-            if (issuance.Outcome != FederationIssuanceOutcome.Issued)
+            using var lease = await identities.LeasePendingKey(FederationIssuanceReasons.Renewal, now, now - _pendingGrace, current.Serial);
+            if (lease is null)
             {
-                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
-                {
-                    await identities.ClearPendingKey();
-                }
-
-                logger.RenewalWasRefused(current.Identity);
                 return false;
             }
 
-            var endpoint = Uri.TryCreate(issuance.Endpoint, UriKind.Absolute, out var moved) && moved.Scheme == Uri.UriSchemeHttps
-                ? moved.ToString()
-                : current.Endpoint;
-            var installed = await Install(key, issuance, current.AuthorityFingerprint, endpoint, FederationIssuanceReasons.Renewal, now, current.Identity);
+            var installed = await UseLease(
+                lease,
+                ct => transport.Renew(new Uri(current.Endpoint), current.Authority, current.Certificate, new(CreateSigningRequest(lease.Key)), ct),
+                issuance => AcceptRenewal(current, lease, issuance),
+                cancellationToken);
+            if (installed is null)
+            {
+                return false;
+            }
 
             logger.Renewed(installed.Identity, installed.Serial, installed.NotAfter);
             status?.RecordDialRenewed();
@@ -144,28 +118,80 @@ public sealed class FederationPeerEnrollment(
         }
     }
 
-    async Task<ECDsa> GetOrCreateKey(string reason, DateTimeOffset now)
-    {
-        var pending = await identities.GetPendingKey(reason, now - _pendingGrace);
-        if (pending is not null)
-        {
-            return pending;
-        }
+    static string CreateSigningRequest(ECDsa key) =>
+        Convert.ToBase64String(new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest());
 
-        var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    async Task<FederationEnrolledIdentity?> UseLease(
+        FederationPendingKeyLease lease,
+        Func<CancellationToken, Task<FederationIssuance>> request,
+        Func<FederationIssuance, Task<FederationEnrolledIdentity?>> accept,
+        CancellationToken cancellationToken)
+    {
+        var discard = false;
+        using var deadline = LeaseDeadline(lease);
         try
         {
-            await identities.StagePendingKey(key, reason, now);
-            return key;
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+            linked.Token.ThrowIfCancellationRequested();
+            var issuance = await request(linked.Token);
+            discard = issuance.Outcome != FederationIssuanceOutcome.Unanswered;
+            return await accept(issuance);
         }
-        catch
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            key.Dispose();
-            throw;
+            return null;
+        }
+        finally
+        {
+            await identities.CompletePendingKey(lease, discard);
         }
     }
 
-    async Task<FederationEnrolledIdentity> Install(ECDsa key, FederationIssuance issuance, string authorityFingerprint, string endpoint, string reason, DateTimeOffset now, string? expectedIdentity)
+    Task<FederationEnrolledIdentity?> AcceptRedemption(FederationEnrollmentCode parsed, FederationPendingKeyLease lease, FederationIssuance issuance)
+    {
+        if (issuance.Outcome != FederationIssuanceOutcome.Issued)
+        {
+            logger.EnrollmentWasRefused(parsed.EnrollmentId);
+            throw new InvalidFederationEnrollment("the authority did not accept the enrollment code. It may be unknown, expired or already used");
+        }
+
+        return Install(lease, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment);
+    }
+
+    Task<FederationEnrolledIdentity?> AcceptRenewal(FederationEnrolledIdentity current, FederationPendingKeyLease lease, FederationIssuance issuance)
+    {
+        if (issuance.Outcome != FederationIssuanceOutcome.Issued)
+        {
+            logger.RenewalWasRefused(current.Identity);
+            return Task.FromResult<FederationEnrolledIdentity?>(null);
+        }
+
+        var endpoint = Uri.TryCreate(issuance.Endpoint, UriKind.Absolute, out var moved) && moved.Scheme == Uri.UriSchemeHttps
+            ? moved.ToString()
+            : current.Endpoint;
+        return Install(lease, issuance, current.AuthorityFingerprint, endpoint, FederationIssuanceReasons.Renewal, current.Identity);
+    }
+
+    CancellationTokenSource LeaseDeadline(FederationPendingKeyLease lease)
+    {
+        var remaining = lease.LeaseUntil - timeProvider.GetUtcNow();
+        if (remaining > TimeSpan.Zero)
+        {
+            return new(remaining, timeProvider);
+        }
+
+        var elapsed = new CancellationTokenSource();
+        elapsed.Cancel();
+        return elapsed;
+    }
+
+    async Task<FederationEnrolledIdentity?> Install(
+        FederationPendingKeyLease lease,
+        FederationIssuance issuance,
+        string authorityFingerprint,
+        string endpoint,
+        string reason,
+        string? expectedIdentity = null)
     {
         using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Certificate));
         using var authority = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Authority));
@@ -175,13 +201,13 @@ public sealed class FederationPeerEnrollment(
             throw new InvalidFederationEnrollment("the authority certificate does not match the fingerprint the enrollment code carries");
         }
 
-        if (!FederationCertificateAuthority.ChainsTo(certificate, authority, now, FederationCertificateAuthority.ClientAuthentication))
+        if (!FederationCertificateAuthority.ChainsTo(certificate, authority, timeProvider.GetUtcNow(), FederationCertificateAuthority.ClientAuthentication))
         {
             throw new InvalidFederationEnrollment("the issued certificate does not chain to the authority");
         }
 
         using var certificateKey = certificate.GetECDsaPublicKey();
-        if (certificateKey?.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo()) != true)
+        if (certificateKey?.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(lease.Key.ExportSubjectPublicKeyInfo()) != true)
         {
             throw new InvalidFederationEnrollment("the issued certificate is not for the key this kernel generated");
         }
@@ -197,7 +223,6 @@ public sealed class FederationPeerEnrollment(
             throw new InvalidFederationEnrollment("the renewed certificate carries a different identity");
         }
 
-        await identities.Install(key, certificate, authority, endpoint, reason);
-        return (await identities.Get())!;
+        return await identities.Install(lease, certificate, authority, endpoint, reason) ? await identities.Get() : null;
     }
 }

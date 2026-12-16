@@ -9,6 +9,7 @@ namespace Cratis.Chronicle.Federation.given;
 public class a_shared_pending_key : Specification
 {
     protected const string Reason = FederationIssuanceReasons.Enrollment;
+    protected const string Operation = "owner";
     protected static readonly DateTimeOffset StagedAt = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     protected FakeCertificateRegistry _registry;
@@ -17,10 +18,12 @@ public class a_shared_pending_key : Specification
     protected IGrainFactory _grainFactory;
     protected FederationPendingKeyState _candidate;
     protected ISystemStorage _system;
+    protected ControllableTimeProvider _clock;
 
     void Establish()
     {
         _registry = new();
+        _clock = new();
         _storage = new Storage.InMemory.Security.FederationPendingKeyStorage();
         _system = Substitute.For<ISystemStorage>();
         _system.FederationPendingKeys.Returns(_ => _storage);
@@ -35,7 +38,7 @@ public class a_shared_pending_key : Specification
         state.RecordExists.Returns(_ => persisted.RecordExists);
         state.WriteStateAsync().Returns(_ => provider.WriteStateAsync(nameof(FederationPendingKeyState), grainId, persisted));
         state.ClearStateAsync().Returns(_ => provider.ClearStateAsync(nameof(FederationPendingKeyState), grainId, persisted));
-        _pendingKeys = new FederationPendingKeys(state, _registry);
+        _pendingKeys = new FederationPendingKeys(state, _registry, _clock);
         _grainFactory = Substitute.For<IGrainFactory>();
         _grainFactory.GetGrain<IFederationPendingKeys>(IFederationPendingKeys.Key).Returns(_pendingKeys);
         _candidate = new(Reason, StagedAt, "attempt", Convert.ToBase64String(new byte[64]), null);

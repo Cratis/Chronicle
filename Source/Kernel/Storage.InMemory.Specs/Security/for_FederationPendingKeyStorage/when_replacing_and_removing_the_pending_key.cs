@@ -9,7 +9,7 @@ public class when_replacing_and_removing_the_pending_key : Specification
 {
     readonly SystemStorage _system = new();
     readonly FederationPendingKeyState _initial = new("enrollment", DateTimeOffset.UnixEpoch, "first", "wrapped-first", null);
-    readonly FederationPendingKeyState _replacement = new("renewal", DateTimeOffset.UnixEpoch.AddDays(1), "second", "wrapped-second", "installed");
+    readonly FederationPendingKeyState _replacement = new("renewal", DateTimeOffset.UnixEpoch.AddDays(1), "second", "wrapped-second", "installed", "operation", DateTimeOffset.UnixEpoch.AddDays(1).AddMinutes(2));
     FederationPendingKeyState? _before;
     FederationPendingKeyState? _afterSave;
     FederationPendingKeyState? _afterReplacement;

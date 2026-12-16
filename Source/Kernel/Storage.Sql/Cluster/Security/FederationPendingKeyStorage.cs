@@ -17,26 +17,42 @@ public sealed class FederationPendingKeyStorage(IDatabase database) : IFederatio
     /// <inheritdoc/>
     public async Task<FederationPendingKeyState?> Get()
     {
-        await using var scope = await database.Cluster();
-        return await scope.DbContext.FederationPendingKeys
-            .Where(row => row.Id == Slot)
-            .Select(row => new FederationPendingKeyState(row.Reason, row.StagedAt, row.StagingId, row.ProtectedPrivateKey, row.IdentitySerial))
-            .SingleOrDefaultAsync();
+        try
+        {
+            await using var scope = await database.Cluster();
+            return await scope.DbContext.FederationPendingKeys
+                .Where(row => row.Id == Slot)
+                .Select(row => new FederationPendingKeyState(row.Reason, row.StagedAt, row.StagingId, row.ProtectedPrivateKey, row.IdentitySerial, row.OperationId, row.LeaseUntil))
+                .SingleOrDefaultAsync();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new InvalidOperationException("Could not load the pending federation key.");
+        }
     }
 
     /// <inheritdoc/>
     public async Task Save(FederationPendingKeyState state)
     {
-        await using var scope = await database.Cluster();
-        await scope.DbContext.FederationPendingKeys.Upsert(new FederationPendingKeyEntity
+        try
         {
-            Id = Slot,
-            Reason = state.Reason,
-            StagedAt = state.StagedAt,
-            StagingId = state.StagingId,
-            ProtectedPrivateKey = state.ProtectedPrivateKey,
-            IdentitySerial = state.IdentitySerial
-        });
+            await using var scope = await database.Cluster();
+            await scope.DbContext.FederationPendingKeys.Upsert(new FederationPendingKeyEntity
+            {
+                Id = Slot,
+                Reason = state.Reason,
+                StagedAt = state.StagedAt,
+                StagingId = state.StagingId,
+                ProtectedPrivateKey = state.ProtectedPrivateKey,
+                IdentitySerial = state.IdentitySerial,
+                OperationId = state.OperationId,
+                LeaseUntil = state.LeaseUntil
+            });
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new InvalidOperationException("Could not save the pending federation key.");
+        }
     }
 
     /// <inheritdoc/>

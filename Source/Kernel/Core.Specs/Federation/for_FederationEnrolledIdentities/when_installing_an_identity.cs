@@ -16,7 +16,7 @@ public class when_installing_an_identity : given.a_shared_pending_key
     FederationEnrolledIdentities _identities;
     X509Certificate2 _authority;
     X509Certificate2 _certificate;
-    ECDsa _key;
+    FederationPendingKeyLease _lease;
     FederationEnrolledIdentity _loaded;
     FederationEnrolledIdentities _afterRestart;
     FederationEnrolledIdentity _loadedAfterRestart;
@@ -26,7 +26,6 @@ public class when_installing_an_identity : given.a_shared_pending_key
 
     async Task Establish()
     {
-        await _pendingKeys.Stage(_candidate);
         _kekFiles = new();
         _custody = Substitute.For<IEncryptionKeyStorage>();
         var kekPath = _kekFiles.Create();
@@ -35,9 +34,9 @@ public class when_installing_an_identity : given.a_shared_pending_key
         _afterRestart = new(_registry, given.KeyEncryptionKeyFile.Protection(kekPath, custody: _custody), _grainFactory);
 
         _authority = FederationCertificateAuthority.CreateAuthority("example", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
-        _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        _pkcs8 = _key.ExportPkcs8PrivateKey();
-        var request = new CertificateRequest("CN=peer", _key, HashAlgorithmName.SHA256).CreateSigningRequest();
+        _lease = (await _identities.LeasePendingKey(Reason, StagedAt, StagedAt, null))!;
+        _pkcs8 = _lease.Key.ExportPkcs8PrivateKey();
+        var request = new CertificateRequest("CN=peer", _lease.Key, HashAlgorithmName.SHA256).CreateSigningRequest();
         _certificate = FederationCertificateAuthority.IssueClient(_authority, request, "spiffe://example/customer/acme/kernel/prod", DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(14));
     }
 
@@ -47,13 +46,13 @@ public class when_installing_an_identity : given.a_shared_pending_key
         _afterRestart.Dispose();
         _authority.Dispose();
         _certificate.Dispose();
-        _key.Dispose();
+        _lease.Dispose();
         _kekFiles.Dispose();
     }
 
     async Task Because()
     {
-        await _identities.Install(_key, _certificate, _authority, "https://federation.example.com:35100/", FederationIssuanceReasons.Enrollment);
+        await _identities.Install(_lease, _certificate, _authority, "https://federation.example.com:35100/", FederationIssuanceReasons.Enrollment);
         _event = _registry.Appended.Select(_ => _.Event).OfType<FederationIdentityInstalled>().Single();
         _eventAsJson = JsonSerializer.Serialize(_event);
         _loaded = await _identities.Get();

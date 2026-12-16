@@ -268,9 +268,10 @@ interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationConsumer")
   5067D72A: Stop() -> Task
 
 interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationPendingKeys")] Cratis.Chronicle.Federation.IFederationPendingKeys [Version(0)]
-  9567308D: Clear(string?) -> Task
-  EE4659B4: Get(string, System.DateTimeOffset) -> Task<Cratis.Chronicle.Storage.Security.FederationPendingKeyState>
-  D09D087F: Stage(Cratis.Chronicle.Storage.Security.FederationPendingKeyState) -> Task<bool>
+  8E1DE240: Acquire(string, System.DateTimeOffset, string?, string) -> Task<Cratis.Chronicle.Federation.FederationPendingKeyAcquisition>
+  26069188: Complete(string, string, bool) -> Task
+  DFDE152F: Install(string, string, Cratis.Chronicle.Federation.FederationIdentityInstalled) -> Task<bool>
+  BD2CB663: Stage(Cratis.Chronicle.Storage.Security.FederationPendingKeyState, string) -> Task<Cratis.Chronicle.Storage.Security.FederationPendingKeyState>
 
 interface [GrainInterfaceType("Cratis.Chronicle.Federation.IFederationSession")] Cratis.Chronicle.Federation.IFederationSession [Version(1)]
   73D803A6: Close(string) -> Task

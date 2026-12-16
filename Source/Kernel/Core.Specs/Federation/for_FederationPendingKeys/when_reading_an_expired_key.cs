@@ -9,9 +9,13 @@ public class when_reading_an_expired_key : given.a_shared_pending_key
 {
     FederationPendingKeyState? _result;
 
-    Task Establish() => _pendingKeys.Stage(_candidate);
+    async Task Establish()
+    {
+        await _pendingKeys.Stage(_candidate, Operation);
+        _clock.Advance(FederationPendingKeys.LeaseDuration);
+    }
 
-    async Task Because() => _result = await _pendingKeys.Get(Reason, StagedAt.AddTicks(1));
+    async Task Because() => _result = (await _pendingKeys.Acquire(Reason, StagedAt.AddTicks(1), null, "reader")).Pending;
 
     [Fact] void should_not_return_the_key() => _result.ShouldBeNull();
     [Fact] async Task should_delete_the_key_from_storage() => (await _storage.Get()).ShouldBeNull();

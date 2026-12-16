@@ -43,4 +43,14 @@ internal sealed class FederationPendingKeyEntity
     /// Gets or sets the installed identity serial, or null before the first enrollment.
     /// </summary>
     public string? IdentitySerial { get; set; }
+
+    /// <summary>
+    /// Gets or sets the lease owner, if any.
+    /// </summary>
+    public string? OperationId { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the lease expires.
+    /// </summary>
+    public DateTimeOffset? LeaseUntil { get; set; }
 }

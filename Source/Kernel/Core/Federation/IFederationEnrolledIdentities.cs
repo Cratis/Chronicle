@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace Cratis.Chronicle.Federation;
@@ -19,36 +18,31 @@ public interface IFederationEnrolledIdentities
     Task<FederationEnrolledIdentity?> Get();
 
     /// <summary>
-    /// Get the key pair kept for an enrollment or renewal that was not answered yet, so the retry presents the same certificate request.
+    /// Leases the key for a retry, or stages a new key when no retry is pending.
     /// </summary>
-    /// <param name="reason">What the key is for, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
-    /// <param name="notBefore">Keys staged before this are outdated: they are deleted and not returned.</param>
-    /// <returns>The key, or null when none is pending for the reason. The caller owns it.</returns>
-    Task<ECDsa?> GetPendingKey(string reason, DateTimeOffset notBefore);
+    /// <param name="reason">What the key is for.</param>
+    /// <param name="stagedAt">When a new key would be staged.</param>
+    /// <param name="notBefore">Keys staged before this are outdated.</param>
+    /// <param name="identitySerial">The installed identity observed at the start of the operation.</param>
+    /// <returns>The caller-owned lease, or null when busy or the identity changed.</returns>
+    Task<FederationPendingKeyLease?> LeasePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial);
 
     /// <summary>
-    /// Keep a freshly generated key pair until the request made with it is answered. The private key is protected exactly like an installed one.
+    /// Finishes using the key without affecting other operations' leases.
     /// </summary>
-    /// <param name="key">The key pair.</param>
-    /// <param name="reason">What it is for, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
-    /// <param name="stagedAt">When it was generated.</param>
+    /// <param name="lease">The lease to finish.</param>
+    /// <param name="discard">Whether an answer ended the attempt and the key can be discarded.</param>
     /// <returns>Awaitable task.</returns>
-    Task StagePendingKey(ECDsa key, string reason, DateTimeOffset stagedAt);
+    Task CompletePendingKey(FederationPendingKeyLease lease, bool discard);
 
     /// <summary>
-    /// Delete the pending key pair, if there is one.
+    /// Installs the identity issued for a pending key while its lease is still valid.
     /// </summary>
-    /// <returns>Awaitable task.</returns>
-    Task ClearPendingKey();
-
-    /// <summary>
-    /// Store a new identity, replacing the previous one. It takes effect without a restart. It also deletes the pending key pair.
-    /// </summary>
-    /// <param name="key">The private key of the certificate.</param>
+    /// <param name="lease">The pending key lease used in the request.</param>
     /// <param name="certificate">The issued certificate.</param>
     /// <param name="authority">The authority certificate.</param>
     /// <param name="endpoint">The public endpoint of the authority.</param>
-    /// <param name="reason">Why it is stored, see <see cref="FederationIssuanceReasons"/>.</param>
-    /// <returns>Awaitable task.</returns>
-    Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason);
+    /// <param name="reason">Why the certificate was issued.</param>
+    /// <returns>Whether the identity was installed.</returns>
+    Task<bool> Install(FederationPendingKeyLease lease, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason);
 }

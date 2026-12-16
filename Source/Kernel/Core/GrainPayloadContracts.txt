@@ -965,6 +965,17 @@ orleans [Alias("Cratis.Chronicle.Federation.FederationEnrollmentCreatedResult")]
   [Id(0,Level=0,Constructor=true)] Id: string
   [Id(1,Level=0,Constructor=true)] Code: string
   [Id(2,Level=0,Constructor=true)] ExpiresAt: System.DateTimeOffset
+orleans [Alias("Cratis.Chronicle.Federation.FederationIdentityInstalled")] Cratis.Chronicle.Federation.FederationIdentityInstalled
+  [Id(0)] Identity: string
+  [Id(1)] Serial: string
+  [Id(2)] NotBefore: System.DateTimeOffset
+  [Id(3)] NotAfter: System.DateTimeOffset
+  [Id(4)] Endpoint: string
+  [Id(5)] AuthorityFingerprint: string
+  [Id(6)] Authority: string
+  [Id(7)] Certificate: string
+  [Id(8)] ProtectedPrivateKey: string
+  [Id(9)] Reason: string
 orleans [Alias("Cratis.Chronicle.Federation.FederationIssuance")] Cratis.Chronicle.Federation.FederationIssuance
   [Id(0,Level=0,Constructor=true)] Outcome: Cratis.Chronicle.Federation.FederationIssuanceOutcome
   [Id(1,Level=0,Constructor=true)] Certificate: string
@@ -978,6 +989,9 @@ enum Cratis.Chronicle.Federation.FederationIssuanceOutcome : int
   Issued = 0
   Rejected = 1
   Unanswered = 3
+orleans [Alias("Cratis.Chronicle.Federation.FederationPendingKeyAcquisition")] Cratis.Chronicle.Federation.FederationPendingKeyAcquisition
+  [Id(0)] CanStage: bool
+  [Id(1)] Pending: Cratis.Chronicle.Storage.Security.FederationPendingKeyState
 enum Cratis.Chronicle.Imports.ImportAdmission : int
   Administrator = 1
   ExplicitGrant = 0
@@ -1725,6 +1739,8 @@ orleans [Alias("Cratis.Chronicle.Storage.Security.FederationPendingKeyState")] C
   [Id(2)] StagingId: string
   [Id(3)] ProtectedPrivateKey: string
   [Id(4)] IdentitySerial: string
+  [Id(5)] OperationId: string
+  [Id(6)] LeaseUntil: System.DateTimeOffset?
 orleans [Alias("Cratis.Chronicle.Storage.Seeding.EventSeeds")] Cratis.Chronicle.Storage.Seeding.EventSeeds
   [Id(0,Level=0,Constructor=true)] ByEventType: System.Collections.Generic.IDictionary<Cratis.Chronicle.Concepts.Events.EventTypeId,System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.Seeding.SeededEventEntry>>
   [Id(1,Level=0,Constructor=true)] ByEventSource: System.Collections.Generic.IDictionary<Cratis.Chronicle.Concepts.Events.EventSourceId,System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.Seeding.SeededEventEntry>>

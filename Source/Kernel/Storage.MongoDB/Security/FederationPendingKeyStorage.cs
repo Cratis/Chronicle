@@ -17,11 +17,31 @@ public sealed class FederationPendingKeyStorage(IDatabase database) : IFederatio
     readonly IMongoCollection<FederationPendingKeyDocument> _collection = database.GetCollection<FederationPendingKeyDocument>(WellKnownCollectionNames.FederationPendingKeys);
 
     /// <inheritdoc/>
-    public async Task<FederationPendingKeyState?> Get() => (await _collection.Find(_filter).FirstOrDefaultAsync())?.State;
+    public async Task<FederationPendingKeyState?> Get()
+    {
+        try
+        {
+            return (await _collection.Find(_filter).FirstOrDefaultAsync())?.State;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new InvalidOperationException("Could not load the pending federation key.");
+        }
+    }
 
     /// <inheritdoc/>
-    public Task Save(FederationPendingKeyState state) =>
-        _collection.ReplaceOneAsync(_filter, new FederationPendingKeyDocument(Slot, state), new ReplaceOptions { IsUpsert = true });
+    public async Task Save(FederationPendingKeyState state)
+    {
+        try
+        {
+            await _collection.ReplaceOneAsync(_filter, new FederationPendingKeyDocument(Slot, state), new ReplaceOptions { IsUpsert = true });
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // A rejected document can appear in driver errors. Do not log or attach the exception.
+            throw new InvalidOperationException("Could not save the pending federation key.");
+        }
+    }
 
     /// <inheritdoc/>
     public Task Delete() => _collection.DeleteOneAsync(_filter);

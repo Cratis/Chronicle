@@ -9,7 +9,7 @@ namespace Cratis.Chronicle.Storage.MongoDB.Security.for_FederationPendingKeyStor
 
 public class when_round_tripping_the_federation_pending_key_document : Specification
 {
-    readonly FederationPendingKeyDocument _document = new("pending-identity", new FederationPendingKeyState("renewal", DateTimeOffset.UnixEpoch, "staging-id", "wrapped-key-marker", "installed"));
+    readonly FederationPendingKeyDocument _document = new("pending-identity", new FederationPendingKeyState("renewal", DateTimeOffset.UnixEpoch, "staging-id", "wrapped-key-marker", "installed", "operation", DateTimeOffset.UnixEpoch.AddMinutes(2)));
     FederationPendingKeyDocument _restored;
 
     void Because() => _restored = BsonSerializer.Deserialize<FederationPendingKeyDocument>(_document.ToBson());

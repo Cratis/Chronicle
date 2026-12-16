@@ -18,7 +18,6 @@ namespace Cratis.Chronicle.Federation;
 [Singleton]
 public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry registry, IFederationKeyProtection protection, IGrainFactory grainFactory) : IFederationEnrolledIdentities, IDisposable
 {
-    const string Slot = "identity";
     const string Purpose = "identity";
     const string PendingPurpose = "pending-identity";
 
@@ -73,76 +72,44 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
     }
 
     /// <inheritdoc/>
-    public async Task<ECDsa?> GetPendingKey(string reason, DateTimeOffset notBefore)
+    public async Task<FederationPendingKeyLease?> LeasePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial)
     {
-        var pending = await PendingKeys.Get(reason, notBefore);
-        if (pending is null)
+        var operationId = Guid.NewGuid().ToString("N");
+        var acquired = await PendingKeys.Acquire(reason, notBefore, identitySerial, operationId);
+        if (acquired.Pending is not { } pending)
         {
-            return null;
+            return acquired.CanStage ? await Stage(reason, stagedAt, identitySerial, operationId) : null;
         }
 
-        byte[] pkcs8;
         try
         {
-            pkcs8 = await protection.Unprotect(Convert.FromBase64String(pending.ProtectedPrivateKey), PendingPurpose, pending.Reason, pending.StagingId);
+            return await Unwrap(pending);
         }
-        catch (CryptographicException)
+        catch (Exception exception) when (exception is CryptographicException or FormatException)
         {
-            // Do not clear a different attempt that another silo staged in the meantime.
-            await PendingKeys.Clear(pending.StagingId);
-            return null;
-        }
-
-        var key = ECDsa.Create();
-        try
-        {
-            key.ImportPkcs8PrivateKey(pkcs8, out _);
-            return key;
+            await PendingKeys.Complete(pending.StagingId, operationId, discard: true);
+            return await Stage(reason, stagedAt, identitySerial, operationId);
         }
         catch
         {
-            key.Dispose();
+            await PendingKeys.Complete(pending.StagingId, operationId, discard: false);
             throw;
         }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(pkcs8);
-        }
     }
 
     /// <inheritdoc/>
-    public async Task StagePendingKey(ECDsa key, string reason, DateTimeOffset stagedAt)
-    {
-        var identitySerial = (await registry.GetInstalledIdentity())?.Serial;
-        var pkcs8 = key.ExportPkcs8PrivateKey();
-        try
-        {
-            var stagingId = Guid.NewGuid().ToString("N");
-            var wrapped = await protection.Protect(pkcs8, PendingPurpose, reason, stagingId);
-            var pending = new FederationPendingKeyState(reason, stagedAt, stagingId, Convert.ToBase64String(wrapped), identitySerial);
-            if (!await PendingKeys.Stage(pending))
-            {
-                throw new InvalidFederationEnrollment("the installed identity or pending key changed while staging a key; retry the operation");
-            }
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(pkcs8);
-        }
-    }
+    public Task CompletePendingKey(FederationPendingKeyLease lease, bool discard) =>
+        PendingKeys.Complete(lease.StagingId, lease.OperationId, discard);
 
     /// <inheritdoc/>
-    public Task ClearPendingKey() => PendingKeys.Clear();
-
-    /// <inheritdoc/>
-    public async Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason)
+    public async Task<bool> Install(FederationPendingKeyLease lease, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason)
     {
-        var pkcs8 = key.ExportPkcs8PrivateKey();
+        var pkcs8 = lease.Key.ExportPkcs8PrivateKey();
         try
         {
             var identity = FederationCertificateAuthority.GetIdentity(certificate) ?? string.Empty;
             var wrapped = await protection.Protect(pkcs8, Purpose, identity, certificate.SerialNumber);
-            await registry.Append(Slot, new FederationIdentityInstalled(
+            return await PendingKeys.Install(lease.StagingId, lease.OperationId, new FederationIdentityInstalled(
                 identity,
                 certificate.SerialNumber,
                 new DateTimeOffset(certificate.NotBefore),
@@ -158,7 +125,59 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
         {
             CryptographicOperations.ZeroMemory(pkcs8);
         }
+    }
 
-        await ClearPendingKey();
+    async Task<FederationPendingKeyLease?> Stage(string reason, DateTimeOffset stagedAt, string? identitySerial, string operationId)
+    {
+        ECDsa? key = null;
+        try
+        {
+            key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var pkcs8 = key.ExportPkcs8PrivateKey();
+            FederationPendingKeyState? staged;
+            try
+            {
+                var stagingId = Guid.NewGuid().ToString("N");
+                var wrapped = await protection.Protect(pkcs8, PendingPurpose, reason, stagingId);
+                var pending = new FederationPendingKeyState(reason, stagedAt, stagingId, Convert.ToBase64String(wrapped), identitySerial);
+                staged = await PendingKeys.Stage(pending, operationId);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(pkcs8);
+            }
+
+            if (staged is null)
+            {
+                return null;
+            }
+
+            var lease = new FederationPendingKeyLease(key, staged.StagingId, operationId, staged.LeaseUntil!.Value);
+            key = null;
+            return lease;
+        }
+        finally
+        {
+            key?.Dispose();
+        }
+    }
+
+    async Task<FederationPendingKeyLease> Unwrap(FederationPendingKeyState pending)
+    {
+        var pkcs8 = await protection.Unprotect(Convert.FromBase64String(pending.ProtectedPrivateKey), PendingPurpose, pending.Reason, pending.StagingId);
+        ECDsa? key = null;
+        try
+        {
+            key = ECDsa.Create();
+            key.ImportPkcs8PrivateKey(pkcs8, out _);
+            var lease = new FederationPendingKeyLease(key, pending.StagingId, pending.OperationId!, pending.LeaseUntil!.Value);
+            key = null;
+            return lease;
+        }
+        finally
+        {
+            key?.Dispose();
+            CryptographicOperations.ZeroMemory(pkcs8);
+        }
     }
 }

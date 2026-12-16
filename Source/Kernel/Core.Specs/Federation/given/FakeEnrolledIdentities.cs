@@ -13,6 +13,7 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
 {
     FederationEnrolledIdentity? _identity;
     ECParameters? _pendingKey;
+    string? _stagingId;
 
     /// <summary>
     /// Gets the reasons the identity was installed, in order.
@@ -30,32 +31,29 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
     public int Staged { get; private set; }
 
     /// <inheritdoc/>
-    public Task<ECDsa?> GetPendingKey(string reason, DateTimeOffset notBefore)
+    public Task<FederationPendingKeyLease?> LeasePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial)
     {
         if (Pending is not { } pending || pending.Reason != reason || pending.StagedAt < notBefore)
         {
-            Pending = null;
-            _pendingKey = null;
-            return Task.FromResult<ECDsa?>(null);
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            _pendingKey = key.ExportParameters(true);
+            _stagingId = Guid.NewGuid().ToString("N");
+            Pending = (reason, stagedAt);
+            Staged++;
         }
 
-        return Task.FromResult<ECDsa?>(ECDsa.Create(_pendingKey!.Value));
+        return Task.FromResult<FederationPendingKeyLease?>(CreateLease(stagedAt));
     }
 
     /// <inheritdoc/>
-    public Task StagePendingKey(ECDsa key, string reason, DateTimeOffset stagedAt)
+    public Task CompletePendingKey(FederationPendingKeyLease lease, bool discard)
     {
-        _pendingKey = key.ExportParameters(true);
-        Pending = (reason, stagedAt);
-        Staged++;
-        return Task.CompletedTask;
-    }
+        if (discard && lease.StagingId == _stagingId)
+        {
+            Pending = null;
+            _pendingKey = null;
+        }
 
-    /// <inheritdoc/>
-    public Task ClearPendingKey()
-    {
-        Pending = null;
-        _pendingKey = null;
         return Task.CompletedTask;
     }
 
@@ -63,9 +61,9 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
     public Task<FederationEnrolledIdentity?> Get() => Task.FromResult(_identity);
 
     /// <inheritdoc/>
-    public Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason)
+    public Task<bool> Install(FederationPendingKeyLease lease, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason)
     {
-        var withKey = certificate.CopyWithPrivateKey(ECDsa.Create(key.ExportParameters(true)));
+        var withKey = certificate.CopyWithPrivateKey(lease.Key);
         _identity = new(
             withKey,
             X509CertificateLoader.LoadCertificate(authority.RawData),
@@ -76,8 +74,24 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
             endpoint,
             FederationCertificateAuthority.Fingerprint(authority));
         Reasons.Add(reason);
-        Pending = null;
-        _pendingKey = null;
-        return Task.CompletedTask;
+        return Task.FromResult(true);
+    }
+
+    FederationPendingKeyLease CreateLease(DateTimeOffset stagedAt)
+    {
+        var operationId = Guid.NewGuid().ToString("N");
+        var leaseUntil = stagedAt + FederationPendingKeys.LeaseDuration;
+        ECDsa? leasedKey = null;
+        try
+        {
+            leasedKey = ECDsa.Create(_pendingKey!.Value);
+            var lease = new FederationPendingKeyLease(leasedKey, _stagingId!, operationId, leaseUntil);
+            leasedKey = null;
+            return lease;
+        }
+        finally
+        {
+            leasedKey?.Dispose();
+        }
     }
 }
