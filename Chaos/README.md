@@ -130,7 +130,7 @@ Run from the repo root with a checkout-matched local kernel image, under the pre
 | `--events-per-second` | `10` | Target append attempts per second (1–1000); actual throughput depends on the kernel. |
 | `--sample-interval` | `1s` | Readiness and Docker memory sampling interval for both kernels. |
 | `--duration` | `60s` | Steady window after the initial wave and marker. |
-| `--deadline` | `120s` | Separate budgets for the initial wave and marker; shared by the stop and survivor measurements, and separately by the restart and recovery measurements. |
+| `--deadline` | `120s` | Separate budgets for the initial wave and marker, stop and survivor registration, and restart and recovery. The survivor and recovery markers each get their own budget, even if the preceding activity check times out. |
 | `--headroom` | `1.5` | Multiplier (at least 1) for measured p95 deadlines; required free margin is `ceil(observed kernel memory peak × (headroom − 1))`. |
 
 Time options take `s`, `m`, or `h`. The wave waits for every reactor to be active and subscribed on its client's current session; during failover those registrations must be on the survivor. Each marker completes only after all cohort handlers record that exact event. Memory comes from Docker stats, including cache; the topology does not expose a managed-heap reading.

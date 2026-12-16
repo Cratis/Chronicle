@@ -13,7 +13,8 @@ namespace Cratis.Chronicle.Chaos;
 /// <param name="topology">The started cluster.</param>
 /// <param name="cohort">The observer cohort.</param>
 /// <param name="store">The input stream and marker writer.</param>
-internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDockerEnvironment topology, CalibrationCohort cohort, IEventStore store)
+/// <param name="output">The run output directory.</param>
+internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDockerEnvironment topology, CalibrationCohort cohort, IEventStore store, string output)
 {
     readonly CalibrationTimeline _timeline = new();
 
@@ -37,8 +38,8 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
         using var startup = Deadline(options.Deadline, cancellation);
         var store = await CalibrationCohort.Open(writer, storeName, startup.Token);
         using var cohort = new CalibrationCohort(options.CohortSize, topology.Connection, storeName, new SideLedger(ledger, runId));
-        var run = new CalibrationRun(options, topology, cohort, store);
-        var samples = await run.CollectDuring(new Ledger(ledger, runId), output, lifetime);
+        var run = new CalibrationRun(options, topology, cohort, store, output);
+        var samples = await run.CollectDuring(new Ledger(ledger, runId), lifetime);
         await CalibrationOutput.Save(output, runId, options, run._timeline, samples, cancellation);
         return 0;
     }
@@ -78,7 +79,7 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
         return deadline;
     }
 
-    async Task<IReadOnlyList<CalibrationSample>> CollectDuring(Ledger ledger, string output, CancellationTokenSource lifetime)
+    async Task<IReadOnlyList<CalibrationSample>> CollectDuring(Ledger ledger, CancellationTokenSource lifetime)
     {
         var samples = new CalibrationSampler(topology, options.SampleInterval, _timeline);
         var sampling = samples.Collect(Path.Combine(output, "samples.jsonl"), lifetime.Token);
@@ -98,15 +99,22 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
         return await sampling;
     }
 
+    Task WaitForActive(string phase, IPEndPoint? endpoint, CancellationToken deadline, CancellationToken cancellation) =>
+        cohort.WaitForActive(
+            endpoint,
+            snapshot => cancellation.IsCancellationRequested ? Task.CompletedTask : CalibrationOutput.SaveDiagnostics(output, phase, snapshot, cancellation),
+            deadline);
+
     async Task Measure(CancellationToken cancellation)
     {
+        const string phase = "registration-wave";
         using var waveBudget = Deadline(options.Deadline, cancellation);
         var waveReached = await _timeline.Observe(
-            "registration-wave",
+            phase,
             async token =>
             {
                 await cohort.Register(token);
-                await cohort.WaitForActive(null, token);
+                await WaitForActive(phase, null, token, cancellation);
             },
             waveBudget.Token,
             cancellation);
@@ -124,27 +132,29 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
         var first = new IPEndPoint(topology.First.Address, DockerClusterKernel.SiloPort);
         var survivor = new IPEndPoint(topology.Second.Address, DockerClusterKernel.SiloPort);
         await _timeline.ReadLifecycle(topology, "before-stop", cancellation);
+        const string survivorPhase = "survivor-registration";
         using var failover = Deadline(options.Deadline, cancellation);
         var stopped = false;
-        var reRegistered = await _timeline.Observe(
-            "survivor-registration",
+        await _timeline.Observe(
+            survivorPhase,
             async token =>
             {
                 stopped = await _timeline.Observe("stop", topology.First.Stop, token, cancellation);
                 await _timeline.ReadLifecycle(topology, "after-stop", cancellation);
                 token.ThrowIfCancellationRequested();
-                await cohort.WaitForActive(survivor, token);
+                await WaitForActive(survivorPhase, survivor, token, cancellation);
             },
             failover.Token,
             cancellation);
-        if (!reRegistered) await failover.CancelAsync();
-        await _timeline.Observe("survivor-marker", token => cohort.Mark(store, token), failover.Token, cancellation);
+        using var survivorMarker = Deadline(options.Deadline, cancellation);
+        await _timeline.Observe("survivor-marker", token => cohort.Mark(store, token), survivorMarker.Token, cancellation);
         if (!stopped) return;
 
         await _timeline.ReadLifecycle(topology, "before-restart", cancellation);
+        const string recoveryPhase = "recovery";
         using var recovery = Deadline(options.Deadline, cancellation);
-        var recovered = await _timeline.Observe(
-            "recovery",
+        await _timeline.Observe(
+            recoveryPhase,
             async token =>
             {
                 await _timeline.Observe("restart", topology.First.Restart, token, cancellation);
@@ -156,11 +166,11 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
                     await Task.Delay(TimeSpan.FromMilliseconds(250), token);
                 }
 
-                await cohort.WaitForActive(null, token);
+                await WaitForActive(recoveryPhase, null, token, cancellation);
             },
             recovery.Token,
             cancellation);
-        if (!recovered) await recovery.CancelAsync();
-        await _timeline.Observe("recovery-marker", token => cohort.Mark(store, token), recovery.Token, cancellation);
+        using var recoveryMarker = Deadline(options.Deadline, cancellation);
+        await _timeline.Observe("recovery-marker", token => cohort.Mark(store, token), recoveryMarker.Token, cancellation);
     }
 }

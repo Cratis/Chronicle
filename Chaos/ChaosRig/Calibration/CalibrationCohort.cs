@@ -85,15 +85,30 @@ internal sealed class CalibrationCohort : IDisposable
 
     /// <summary>Waits for every reactor to be active on its application's current session.</summary>
     /// <param name="endpoint">When supplied, every reactor must be registered on this silo.</param>
+    /// <param name="reportTimeout">Records the last cohort snapshot when the wait is canceled.</param>
     /// <param name="cancellation">The observation deadline.</param>
     /// <returns>The observation task.</returns>
-    internal async Task WaitForActive(IPEndPoint? endpoint, CancellationToken cancellation)
+    internal async Task WaitForActive(IPEndPoint? endpoint, Func<IReadOnlyList<CalibrationReactorActivity>, Task> reportTimeout, CancellationToken cancellation)
     {
-        while (true)
+        var expectedEndpoint = endpoint?.ToString();
+        CalibrationReactorActivity[]? latest = null;
+        try
         {
-            var active = await Task.WhenAll(Enumerable.Range(0, _stores.Length).Select(index => IsActive(index, endpoint, cancellation)));
-            if (active.All(value => value)) return;
-            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellation);
+            while (true)
+            {
+                var activities = await Task.WhenAll(Enumerable.Range(0, _stores.Length).Select(index => ReadActivity(index, expectedEndpoint, cancellation)));
+
+                // Prefer the last complete poll over calls interrupted by the deadline itself.
+                if (latest is null || !cancellation.IsCancellationRequested) latest = activities;
+                cancellation.ThrowIfCancellationRequested();
+                if (activities.All(activity => activity.Reason is null)) return;
+                await Task.Delay(TimeSpan.FromMilliseconds(250), cancellation);
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested && latest is not null)
+        {
+            await reportTimeout(latest);
+            throw;
         }
     }
 
@@ -137,11 +152,20 @@ internal sealed class CalibrationCohort : IDisposable
 
     static string ObserverId(int index) => $"{ChaosReactor.Identifier}-{index}";
 
-    static bool IsTransient(RpcException exception) => exception.StatusCode is StatusCode.Unavailable or StatusCode.Cancelled or StatusCode.DeadlineExceeded;
+    static bool IsTransient(RpcException exception)
+    {
+        // While a stopped silo is still a cluster member, the survivor can answer Unknown for a call routed to a grain
+        // that lived on it (OrleansMessageRejectionException). That is the failover window being measured, not a rig
+        // failure; the phase deadline bounds it and each occurrence is logged.
+        if (exception.StatusCode is StatusCode.Unavailable or StatusCode.Cancelled or StatusCode.DeadlineExceeded) return true;
+        if (exception.StatusCode is not StatusCode.Unknown) return false;
+        Console.WriteLine($"CALIBRATION transient {DateTimeOffset.UtcNow:O} {exception.Status.Detail.Split('\n')[0]}");
+        return true;
+    }
 
     static bool IsCurrentSession(IConnectionLifecycle lifecycle, ConnectionId session) => lifecycle.IsConnected && lifecycle.ConnectionId == session;
 
-    static bool MatchesSilo(string address, IPEndPoint? endpoint) => endpoint is null || address.StartsWith($"{endpoint}@", StringComparison.Ordinal);
+    static string FirstLine(string detail) => detail.Split('\n', 2)[0].TrimEnd('\r');
 
     async Task Register(int index, CancellationToken cancellation)
     {
@@ -157,32 +181,44 @@ internal sealed class CalibrationCohort : IDisposable
         _stores[index] = store;
     }
 
-    async Task<bool> IsActive(int index, IPEndPoint? endpoint, CancellationToken cancellation)
+    async Task<CalibrationReactorActivity> ReadActivity(int index, string? expectedEndpoint, CancellationToken cancellation)
     {
-        cancellation.ThrowIfCancellationRequested();
-        if (_stores[index] is not { } store) return false;
+        var activity = new CalibrationReactorActivity(index, expectedEndpoint);
+        if (_stores[index] is not { } store) return activity;
         var lifecycle = store.Connection.Lifecycle;
-        if (!lifecycle.IsConnected) return false;
+        if (!lifecycle.IsConnected) return activity with { ConnectionId = lifecycle.ConnectionId.Value };
         var session = lifecycle.ConnectionId;
+        activity = activity with { ProbedConnectionId = session.Value };
+        var diagnosticOnly = false;
         try
         {
+            cancellation.ThrowIfCancellationRequested();
             var observers = (await ((IGetServicesAsynchronously)store.Connection).GetServices(cancellation)).Observers;
             var observer = await observers.GetObserverInformation(
                 new() { EventStore = store.Name, Namespace = store.Namespace, EventSequenceId = EventSequenceId.Log, ObserverId = ObserverId(index) },
                 cancellation);
-            if (observer is not { IsSubscribed: true, RunningState: ObserverRunningState.Active }) return false;
+            activity = activity with { RunningState = observer?.RunningState, IsSubscribed = observer?.IsSubscribed };
+
+            // Read the client's silo even for an inactive observer. A diagnostic-only call must not abort the phase.
+            diagnosticOnly = observer is not { IsSubscribed: true, RunningState: ObserverRunningState.Active };
             var clients = await observers.GetConnectedClientsForObserver(
                 new() { EventStore = store.Name, Namespace = store.Namespace, EventSequenceId = EventSequenceId.Log, ObserverId = ObserverId(index) },
                 cancellation);
-            return IsCurrentSession(lifecycle, session) && clients.Any(client => client.ConnectionId == session.Value && MatchesSilo(client.SiloAddress, endpoint));
+            activity = activity with { ConnectedClients = clients.Select(client => new CalibrationConnectedClient(client.ConnectionId, client.SiloAddress)).ToArray() };
         }
-        catch (RpcException exception) when (IsTransient(exception))
+        catch (RpcException exception) when (IsTransient(exception) || diagnosticOnly)
         {
-            return false;
+            activity = activity with { ErrorStatus = exception.StatusCode.ToString(), ErrorDetail = FirstLine(exception.Status.Detail) };
         }
-        catch (ObjectDisposedException) when (!IsCurrentSession(lifecycle, session))
+        catch (ObjectDisposedException exception) when (diagnosticOnly || !IsCurrentSession(lifecycle, session))
         {
-            return false;
+            activity = activity with { ErrorStatus = nameof(ObjectDisposedException), ErrorDetail = FirstLine(exception.Message) };
         }
+        catch (OperationCanceledException exception) when (cancellation.IsCancellationRequested)
+        {
+            activity = activity with { ErrorStatus = nameof(OperationCanceledException), ErrorDetail = FirstLine(exception.Message) };
+        }
+
+        return activity with { IsConnected = lifecycle.IsConnected, ConnectionId = lifecycle.ConnectionId.Value };
     }
 }

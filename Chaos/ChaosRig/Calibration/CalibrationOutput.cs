@@ -3,6 +3,8 @@
 
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Cratis.Chronicle.Contracts.Observation;
 
 namespace Cratis.Chronicle.Chaos;
 
@@ -11,7 +13,11 @@ namespace Cratis.Chronicle.Chaos;
 /// </summary>
 internal static class CalibrationOutput
 {
-    static readonly JsonSerializerOptions _json = new(JsonSerializerOptions.Web) { WriteIndented = true };
+    static readonly JsonSerializerOptions _json = new(JsonSerializerOptions.Web)
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter<ObserverRunningState>() }
+    };
 
     /// <summary>Writes the timeline, summary and proposal for a completed observation window.</summary>
     /// <param name="output">The output directory.</param>
@@ -28,6 +34,21 @@ internal static class CalibrationOutput
         await SaveJson(output, "baseline.json", new { runId, options.Scenario, metrics }, cancellation);
         await SaveJson(output, "proposed-criteria.json", new { runId, options.Headroom, criteria = CalibrationCriteria.Propose(options, metrics) }, cancellation);
         await File.WriteAllLinesAsync(Path.Combine(output, "report.md"), Report(runId, options, timeline, metrics), cancellation);
+    }
+
+    /// <summary>Writes the last activity snapshot and reports the failure counts for a timed-out phase.</summary>
+    /// <param name="output">The output directory.</param>
+    /// <param name="phase">The timed-out phase.</param>
+    /// <param name="snapshot">The last snapshot of the reactor cohort.</param>
+    /// <param name="cancellation">The run cancellation token, independent of the phase deadline.</param>
+    /// <returns>The diagnostic output task.</returns>
+    internal static async Task SaveDiagnostics(string output, string phase, IReadOnlyList<CalibrationReactorActivity> snapshot, CancellationToken cancellation)
+    {
+        await SaveJson(output, $"diagnostics-{phase}.json", snapshot, cancellation);
+        foreach (var check in snapshot.Select(activity => activity.Reason).OfType<string>().GroupBy(reason => reason, StringComparer.Ordinal))
+        {
+            Console.WriteLine($"CALIBRATION {phase} {check.Key}: {check.Count()}");
+        }
     }
 
     static Task SaveJson(string output, string file, object value, CancellationToken cancellation) =>
