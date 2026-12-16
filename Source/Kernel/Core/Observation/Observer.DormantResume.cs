@@ -281,8 +281,8 @@ public partial class Observer
     /// <remarks>
     /// The queue subscription was taken when the observer entered <see cref="Observing"/>, before the tail is read here, so
     /// every event is either at or before the tail (read from the log from the cursor) or after it (pushed to the lane, which
-    /// delivers it after the activation and discards what the cursor has passed). The events share the live handling path,
-    /// but do not prove the lane has drained any queued events below the cursor. A woken observer is a partition with no claim,
+    /// delivers it after the activation and discards what the cursor has passed). The events go through <see cref="HandlePage"/>
+    /// and <see cref="Handle"/>, the same entry the queue delivers through: a woken observer is a partition with no claim,
     /// which decision 0018 gives to live delivery, and anything that is not that (a failed partition, a claim, a fence, a job)
     /// was ruled out before the observer could be dormant. A gap over <see cref="Configuration.Observers.DormantResumeMaxEvents"/>,
     /// one that would be spread over more partition runs than live delivery accepts, or any read that does not succeed
@@ -361,7 +361,7 @@ public partial class Observer
         var runs = AppendedEventsQueue.SplitIntoRuns(gap);
         if (_subscription.DeliversPartitionPages && runs.Count > 1)
         {
-            await HandlePartitionPage([.. runs.Select(run => new ObserverPartitionBatch(run.Partition, run.Events))]);
+            await HandlePage([.. runs.Select(run => new ObserverPartitionBatch(run.Partition, run.Events))]);
             return true;
         }
 
@@ -375,7 +375,7 @@ public partial class Observer
         {
             foreach (var chunk in maxPerCall > 0 ? events.Chunk(maxPerCall) : [events])
             {
-                await HandleEvents(partition, chunk);
+                await Handle(partition, chunk);
             }
         }
 

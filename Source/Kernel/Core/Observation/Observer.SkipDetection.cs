@@ -130,21 +130,6 @@ public partial class Observer
         }
     }
 
-    async Task RetirePassedRangesAfterLiveDelivery(IEnumerable<AppendedEvent> events)
-    {
-        // Only the ordered live lane proves that there are no earlier deliveries still to come. A page's first event
-        // provides that proof even when processing the page groups non-consecutive runs into one partition batch.
-        if (_skipDetector?.Advances is null || events.FirstOrDefault() is not { } first)
-        {
-            return;
-        }
-
-        if (_skipDetector.RemoveAdvancesThrough(first.Context.SequenceNumber))
-        {
-            await WriteStateAsync();
-        }
-    }
-
     void EvaluateSuspectedSkips() => Skips.Evaluate(State.NextEventSequenceNumber);
 
     async Task EvaluateAndRepairMissedDeliveries()

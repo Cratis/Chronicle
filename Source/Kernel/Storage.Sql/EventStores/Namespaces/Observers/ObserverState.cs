@@ -79,11 +79,6 @@ public class ObserverState
     public string? DeliveryFences { get; set; }
 
     /// <summary>
-    /// Gets or sets the serialized ranges passed by partition jobs, absent when none are known or on legacy rows.
-    /// </summary>
-    public string? PassedByPartitionJobs { get; set; }
-
-    /// <summary>
     /// Gets or sets the JSON array of partitions with a batch handed to the subscriber but not yet acknowledged, or null when there are none.
     /// Null for rows written before the column existed.
     /// </summary>
