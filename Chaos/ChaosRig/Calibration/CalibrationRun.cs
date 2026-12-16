@@ -37,7 +37,7 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
         var storeName = $"calibrate-{runId}";
         using var startup = Deadline(options.Deadline, cancellation);
         var store = await CalibrationCohort.Open(writer, storeName, startup.Token);
-        using var cohort = new CalibrationCohort(options.CohortSize, topology.Connection, storeName, new SideLedger(ledger, runId));
+        using var cohort = new CalibrationCohort(options.CohortSize, topology.Connection, storeName, new SideLedger(ledger, runId), Path.Combine(output, "clients"));
         var run = new CalibrationRun(options, topology, cohort, store, output);
         var samples = await run.CollectDuring(new Ledger(ledger, runId), lifetime);
         await CalibrationOutput.Save(output, runId, options, run._timeline, samples, cancellation);
