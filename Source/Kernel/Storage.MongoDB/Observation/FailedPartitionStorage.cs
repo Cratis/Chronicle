@@ -125,12 +125,33 @@ public class FailedPartitionStorage(IEventStoreNamespaceDatabase database) : IFa
                 partition.Partition,
                 IsResolved = (bool?)partition.IsResolved ?? false,
                 IsQuarantined = (bool?)partition.IsQuarantined ?? false,
-                AttemptCount = (partition.Attempts ?? Array.Empty<FailedPartitionAttempt>()).Count()
+                AttemptCount = (partition.Attempts ?? Array.Empty<FailedPartitionAttempt>()).Count(),
+                LastAttempt = (partition.Attempts ?? Array.Empty<FailedPartitionAttempt>()).LastOrDefault()
+            })
+            .Project(row => new
+            {
+                row.Id,
+                row.ObserverId,
+                row.Partition,
+                row.IsResolved,
+                row.IsQuarantined,
+                row.AttemptCount,
+                LastAttemptAt = (DateTimeOffset?)row.LastAttempt!.Occurred,
+                LastFailureKind = (FailureKind?)row.LastAttempt!.Kind ?? FailureKind.Unknown
             })
             .ToListAsync().ConfigureAwait(false);
 
-        return new(rows.Select(row => new FailedPartitionSummary(row.Id, row.ObserverId, row.Partition, row.IsResolved, row.IsQuarantined, row.AttemptCount)).ToArray(), total);
+        var summaries = rows.Select(row => new FailedPartitionSummary(row.Id, row.ObserverId, row.Partition, row.IsResolved, row.IsQuarantined, row.AttemptCount)
+        {
+            LastAttemptAt = row.LastAttemptAt,
+            LastFailureKind = row.LastFailureKind
+        }).ToArray();
+        return new(summaries, total);
     }
+
+    /// <inheritdoc/>
+    public async Task<FailedPartition?> GetById(FailedPartitionId id) =>
+        await _collection.Find(partition => partition.Id == id).FirstOrDefaultAsync().ConfigureAwait(false);
 
     Task EnsureIndexes() => _collection.EnsureIndexesOnceAsync(_ensuredIndexes, Indexes.ToArray());
 }

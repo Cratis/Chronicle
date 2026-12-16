@@ -10,6 +10,8 @@ namespace Cratis.Chronicle.Storage.Observation;
 /// </summary>
 public abstract class when_paging_failed_partition_summaries : Specification
 {
+    const string PayloadMarker = "private event content";
+    static readonly DateTimeOffset _lastAttemptAt = new(2026, 1, 29, 14, 30, 0, TimeSpan.FromHours(2));
     static readonly ObserverId _firstObserver = "observer";
     static readonly ObserverId _secondObserver = "observer ";
     readonly FailedPartition _first = Failure(2, _firstObserver, "quarantined");
@@ -21,6 +23,8 @@ public abstract class when_paging_failed_partition_summaries : Specification
     FailedPartitionSummaryPage _filtered;
     FailedPartitionSummaryPage _changedPage;
     FailedPartitionSummaryPage _refreshed;
+    FailedPartition? _detail;
+    FailedPartition? _missing;
 
     /// <summary>
     /// Gets the failed partition storage under test.
@@ -30,7 +34,18 @@ public abstract class when_paging_failed_partition_summaries : Specification
     async Task Because()
     {
         _first.IsQuarantined = true;
-        _first.Attempts = [new() { Messages = ["attempt message"], StackTrace = "attempt stack" }, new()];
+        _first.Attempts =
+        [
+            new() { Occurred = _lastAttemptAt.AddMinutes(-1), Kind = FailureKind.Handling },
+            new()
+            {
+                Occurred = _lastAttemptAt,
+                Kind = FailureKind.Timeout,
+                Messages = [PayloadMarker + new string('x', 200)],
+                StackTrace = PayloadMarker
+            }
+        ];
+        _third.Attempts = [new() { Kind = FailureKind.Disconnected }];
         await Storage.Save(_firstObserver, new() { Partitions = [_third, _first] });
         await Storage.Save(_secondObserver, new() { Partitions = [_second] });
 
@@ -39,15 +54,19 @@ public abstract class when_paging_failed_partition_summaries : Specification
         _secondPage = await Storage.GetSummariesFor(null, cursor, 2);
         _end = await Storage.GetSummariesFor(null, _secondPage.Items[^1].Id, 2);
         _filtered = await Storage.GetSummariesFor(_firstObserver, _first.Id, 1);
+        _detail = await Storage.GetById(_first.Id);
+        _missing = await Storage.GetById(Id(9));
 
-        _first.Attempts = [.. _first.Attempts, new()];
-        await Storage.Save(_firstObserver, new() { Partitions = [_first, Failure(1, _firstObserver, "before cursor"), Failure(5, _firstObserver, "after cursor")] });
+        var retried = Failure(2, _firstObserver, "quarantined");
+        retried.IsQuarantined = true;
+        retried.Attempts = [.. _first.Attempts, new()];
+        await Storage.Save(_firstObserver, new() { Partitions = [retried, Failure(1, _firstObserver, "before cursor"), Failure(5, _firstObserver, "after cursor")] });
         _changedPage = await Storage.GetSummariesFor(null, cursor, 2);
         _refreshed = await Storage.GetSummariesFor(null, null, 2);
     }
 
     [Fact]
-    void should_page_in_identifier_order_and_count_all_matching_partitions()
+    public void should_page_in_identifier_order_and_count_all_matching_partitions()
     {
         _firstPage.Items.Select(item => item.Id).ShouldEqual([_first.Id, _second.Id]);
         _secondPage.Items.Select(item => item.Id).ShouldEqual([_third.Id]);
@@ -58,15 +77,38 @@ public abstract class when_paging_failed_partition_summaries : Specification
     }
 
     [Fact]
-    void should_return_only_summary_fields_with_the_retained_attempt_count()
+    public void should_return_only_summary_fields_with_the_retained_attempt_count()
     {
         _firstPage.Items.ShouldEqual<FailedPartitionSummary>([
-            new FailedPartitionSummary(_first.Id, _firstObserver, _first.Partition, false, true, 2),
+            new FailedPartitionSummary(_first.Id, _firstObserver, _first.Partition, false, true, 2)
+            {
+                LastAttemptAt = _lastAttemptAt,
+                LastFailureKind = FailureKind.Timeout
+            },
             new FailedPartitionSummary(_second.Id, _secondObserver, _second.Partition, false, false, 0)]);
     }
 
     [Fact]
-    void should_continue_past_the_cursor_even_when_failures_are_retried_or_inserted()
+    public void should_expose_only_a_bounded_payload_free_error_description()
+    {
+        var glimpse = _firstPage.Items[0].LastErrorGlimpse;
+        Assert.InRange(glimpse.Length, 1, 64);
+        Assert.DoesNotContain(PayloadMarker, glimpse);
+        _firstPage.Items[1].LastErrorGlimpse.ShouldEqual(string.Empty);
+    }
+
+    [Fact]
+    public void should_read_only_the_requested_partition_with_its_attempts()
+    {
+        Assert.NotNull(_detail);
+        _detail.Id.ShouldEqual(_first.Id);
+        _detail.Attempts.Select(attempt => attempt.Kind).ShouldEqual<FailureKind>([FailureKind.Handling, FailureKind.Timeout]);
+        Assert.StartsWith(PayloadMarker, _detail.LastAttempt.Messages.Single());
+        Assert.Null(_missing);
+    }
+
+    [Fact]
+    public void should_continue_past_the_cursor_even_when_failures_are_retried_or_inserted()
     {
         _changedPage.Items.Select(item => item.Id).ShouldEqual([Id(5), _third.Id]);
         _changedPage.TotalCount.ShouldEqual(5L);

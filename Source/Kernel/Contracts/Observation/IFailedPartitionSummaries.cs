@@ -20,6 +20,14 @@ namespace Cratis.Chronicle.Contracts.Observation;
 public interface IFailedPartitionSummaries
 {
     /// <summary>
+    /// Executes the GetFailedPartitionDetail query.
+    /// </summary>
+    /// <param name = "request">The query request parameters.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The query result.</returns>
+    [Operation]
+    Task<QueryResult<FailedPartitionDetailResponse?>> GetFailedPartitionDetail(GetFailedPartitionDetailRequest request, CallContext callContext = default);
+    /// <summary>
     /// Executes the GetFailedPartitionSummaries query.
     /// </summary>
     /// <param name = "request">The query request parameters.</param>
@@ -27,6 +35,74 @@ public interface IFailedPartitionSummaries
     /// <returns>The query result.</returns>
     [Operation]
     Task<QueryResult<FailedPartitionListPageResponse>> GetFailedPartitionSummaries(GetFailedPartitionSummariesRequest request, CallContext callContext = default);
+}
+
+/// <summary>
+/// Represents the FailedPartitionDetailResponse message.
+/// </summary>
+[ProtoContract]
+public class FailedPartitionDetailResponse
+{
+    /// <summary>
+    /// Gets or sets the Id.
+    /// </summary>
+    [ProtoMember(1)]
+    public Guid Id { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ObserverId.
+    /// </summary>
+    [ProtoMember(2)]
+    public string ObserverId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Partition.
+    /// </summary>
+    [ProtoMember(3)]
+    public string Partition { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the IsResolved.
+    /// </summary>
+    [ProtoMember(4)]
+    public bool IsResolved { get; set; }
+
+    /// <summary>
+    /// Gets or sets the IsQuarantined.
+    /// </summary>
+    [ProtoMember(5)]
+    public bool IsQuarantined { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Attempts.
+    /// </summary>
+    [ProtoMember(6)]
+    public IEnumerable<global::Cratis.Chronicle.Contracts.Observation.FailedPartitionAttemptDetails> Attempts { get; set; } = new List<global::Cratis.Chronicle.Contracts.Observation.FailedPartitionAttemptDetails>();
+}
+
+/// <summary>
+/// Represents the GetFailedPartitionDetailRequest message.
+/// </summary>
+[ProtoContract]
+public class GetFailedPartitionDetailRequest
+{
+    /// <summary>
+    /// Gets or sets the eventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the id.
+    /// </summary>
+    [ProtoMember(3)]
+    public Guid Id { get; set; }
 }
 
 /// <summary>

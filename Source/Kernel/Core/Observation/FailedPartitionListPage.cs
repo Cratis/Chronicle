@@ -54,7 +54,11 @@ public record FailedPartitionListPage(IEnumerable<FailedPartitionListItem> Items
             take + 1);
         Guid? next = page.Items.Count > take ? page.Items[take - 1].Id.Value : null;
         var items = page.Items.Take(take).Select(row => new FailedPartitionListItem(
-            row.Id.Value, row.ObserverId.Value, row.Partition.ToString(), row.IsResolved, row.IsQuarantined, row.AttemptCount)).ToArray();
+            row.Id.Value, row.ObserverId.Value, row.Partition.ToString(), row.IsResolved, row.IsQuarantined, row.AttemptCount)
+        {
+            LastAttemptAt = row.LastAttemptAt,
+            LastErrorGlimpse = row.LastErrorGlimpse
+        }).ToArray();
         return new(items, page.TotalCount, next);
     }
 }

@@ -12,4 +12,15 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="IsResolved">Whether the failure has been resolved.</param>
 /// <param name="IsQuarantined">Whether automatic retries are quarantined.</param>
 /// <param name="AttemptCount">The number of retained attempts.</param>
-public record FailedPartitionListItem(Guid Id, string ObserverId, string Partition, bool IsResolved, bool IsQuarantined, int AttemptCount);
+public record FailedPartitionListItem(Guid Id, string ObserverId, string Partition, bool IsResolved, bool IsQuarantined, int AttemptCount)
+{
+    /// <summary>
+    /// Gets when the last retained attempt occurred, or null if there are no attempts.
+    /// </summary>
+    public DateTimeOffset? LastAttemptAt { get; init; }
+
+    /// <summary>
+    /// Gets a payload-free description of the last failure category, at most 64 characters. Empty when there are no attempts.
+    /// </summary>
+    public string LastErrorGlimpse { get; init; } = string.Empty;
+}

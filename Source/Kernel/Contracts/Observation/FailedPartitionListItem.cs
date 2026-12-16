@@ -49,4 +49,16 @@ public class FailedPartitionListItem
     /// </summary>
     [ProtoMember(6)]
     public int AttemptCount { get; set; }
+
+    /// <summary>
+    /// Gets or sets the LastAttemptAt.
+    /// </summary>
+    [ProtoMember(7)]
+    public global::Cratis.Chronicle.Contracts.Primitives.SerializableDateTimeOffset LastAttemptAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the LastErrorGlimpse.
+    /// </summary>
+    [ProtoMember(8)]
+    public string LastErrorGlimpse { get; set; } = string.Empty;
 }

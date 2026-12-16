@@ -110,6 +110,7 @@ public static class administrator_surface_policy
         ["Observation.ObserverInformationForEventType"] = "read-only observer diagnostics",
         ["Observation.ObserverInformation"] = "read-only observer diagnostics",
         ["Observation.ObserverLag"] = "read-only observer diagnostics",
+        ["Observation.FailedPartitionDetail"] = "read-only observer diagnostics",
         ["Observation.FailedPartitionDetails"] = "read-only observer diagnostics",
         ["Observation.FailedPartitionGroup"] = "read-only observer diagnostics",
         ["Observation.FailedPartitionListPage"] = "read-only observer diagnostics",

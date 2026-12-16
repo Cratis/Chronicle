@@ -145,4 +145,12 @@ public class FailedPartitionStorage(
         var rows = await page.OrderBy(row => row.Id).Take(take).ToArrayAsync();
         return new(rows.Select(row => row.ToSummary()).ToArray(), total);
     }
+
+    /// <inheritdoc/>
+    public async Task<Concepts.Observation.FailedPartition?> GetById(FailedPartitionId id)
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+        var row = await scope.DbContext.FailedPartitions.SingleOrDefaultAsync(partition => partition.Id == id.Value);
+        return row?.ToFailedPartition();
+    }
 }

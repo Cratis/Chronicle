@@ -116,6 +116,9 @@ public sealed class FailedPartitionStorage : IFailedPartitionsStorage, IDisposab
     }
 
     /// <inheritdoc/>
+    public Task<FailedPartition?> GetById(FailedPartitionId id) => Task.FromResult(_partitions.GetValueOrDefault(id));
+
+    /// <inheritdoc/>
     public void Dispose() => _allSubject.Dispose();
 
     static FailedPartitionSummary[] ReadSummariesInAscendingOrder(PriorityQueue<FailedPartition, Guid> page)
@@ -124,7 +127,13 @@ public sealed class FailedPartitionStorage : IFailedPartitionsStorage, IDisposab
         for (var index = items.Length - 1; index >= 0; index--)
         {
             var partition = page.Dequeue();
-            items[index] = new(partition.Id, partition.ObserverId, partition.Partition, partition.IsResolved, partition.IsQuarantined, partition.Attempts.Count());
+            var attemptCount = partition.Attempts.Count();
+            var lastAttempt = attemptCount == 0 ? null : partition.LastAttempt;
+            items[index] = new(partition.Id, partition.ObserverId, partition.Partition, partition.IsResolved, partition.IsQuarantined, attemptCount)
+            {
+                LastAttemptAt = lastAttempt?.Occurred,
+                LastFailureKind = lastAttempt?.Kind ?? FailureKind.Unknown
+            };
         }
 
         return items;

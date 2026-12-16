@@ -65,6 +65,15 @@ public interface IFailedPartitionsStorage
         throw new NotSupportedException("The provider does not support failed partition summary reads.");
 
     /// <summary>
+    /// Reads one failed partition and its retained attempts by identifier within this namespace.
+    /// </summary>
+    /// <param name="id">The failed partition identifier.</param>
+    /// <returns>The failed partition, or null if it was not found.</returns>
+    /// <exception cref="NotSupportedException">The provider has not implemented row-scoped reads.</exception>
+    Task<FailedPartition?> GetById(FailedPartitionId id) =>
+        throw new NotSupportedException("The provider does not support row-scoped failed partition reads.");
+
+    /// <summary>
     /// Get all the failed partitions for a specific <see cref="ObserverId"/>.
     /// </summary>
     /// <param name="observerId">Optional <see cref="ObserverId"/> to get for.</param>

@@ -15,13 +15,22 @@ internal static class FailedPartitionListItemConverters
     /// </summary>
     /// <param name="source">The source item.</param>
     /// <returns>The transport item.</returns>
-    public static Contracts.Observation.FailedPartitionListItem ToContract(this FailedPartitionListItem source) => new()
+    public static Contracts.Observation.FailedPartitionListItem ToContract(this FailedPartitionListItem source)
     {
-        Id = source.Id,
-        ObserverId = source.ObserverId,
-        Partition = source.Partition,
-        IsResolved = source.IsResolved,
-        IsQuarantined = source.IsQuarantined,
-        AttemptCount = source.AttemptCount
-    };
+        var contract = new Contracts.Observation.FailedPartitionListItem
+        {
+            Id = source.Id,
+            ObserverId = source.ObserverId,
+            Partition = source.Partition,
+            IsResolved = source.IsResolved,
+            IsQuarantined = source.IsQuarantined,
+            AttemptCount = source.AttemptCount,
+            LastErrorGlimpse = source.LastErrorGlimpse
+        };
+        if (source.LastAttemptAt is { } lastAttemptAt)
+        {
+            contract.LastAttemptAt = lastAttemptAt;
+        }
+        return contract;
+    }
 }
