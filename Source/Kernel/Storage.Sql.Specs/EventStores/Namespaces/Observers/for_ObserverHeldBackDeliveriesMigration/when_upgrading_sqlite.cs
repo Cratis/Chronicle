@@ -2,11 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Arc.EntityFrameworkCore.Concepts;
+using Cratis.Chronicle.Storage.Observation;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Cratis.Chronicle.Storage.Observation;
 using KernelObserverState = Cratis.Chronicle.Storage.Observation.ObserverState;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Namespaces.Observers.for_ObserverHeldBackDeliveriesMigration;
