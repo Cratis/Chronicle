@@ -23,7 +23,7 @@ namespace Cratis.Chronicle.Storage.Neo4j;
 /// </remarks>
 /// <param name="definition">The <see cref="GraphDefinition"/> of the graph.</param>
 /// <param name="namespace">The namespace to stamp on everything in single database mode, or null in per-namespace mode.</param>
-public class GraphCypher(GraphDefinition definition, string? @namespace)
+public partial class GraphCypher(GraphDefinition definition, string? @namespace)
 {
     /// <summary>
     /// Gets whether the graph shares its database with other namespaces.
