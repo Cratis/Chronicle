@@ -98,6 +98,9 @@ public class Webhook(
     static string ReplayIdentity(WebhookDefinition definition) =>
         DefinitionChangeIdentity.For(definition with { Signing = WebhookSigningMode.None });
 
+    static TimeSpan ReplayBackoff(int attempt) =>
+        TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
+
     async Task ReplayForAllNamespaces(WebhookKey key, IEnumerable<EventStoreNamespaceName> namespaces, WebhookDefinition definition, string changeId)
     {
         foreach (var @namespace in namespaces)
@@ -124,15 +127,42 @@ public class Webhook(
         var observer = GrainFactory.GetGrain<IObserver>(new ObserverKey(key.WebhookId, key.EventStore, @namespace, State.EventSequenceId));
 
         // The observer checks, in its own turn, that it is subscribed for this definition before replaying for this change.
-        var result = await observer.ReplayForDefinitionChange(new(changeId, definition.EventTypes.Select(_ => _.Id).ToArray(), false, definition.GenerationDelivery, definition.IsReplayable));
+        DefinitionChangeReplay result;
+        try
+        {
+            result = await observer.ReplayForDefinitionChange(new(changeId, definition.EventTypes.Select(_ => _.Id).ToArray(), false, definition.GenerationDelivery, definition.IsReplayable));
+        }
+        catch (Exception exception)
+        {
+            // An exception thrown from a timer callback is swallowed by Orleans, so the replay would be lost silently.
+            if (attempt < MaxReplayAttempts)
+            {
+                logger.RetryingReplayAfterFailure(key.WebhookId, @namespace, exception);
+                this.ScheduleInSeparateTurn(() => ReplayWhenSubscribed(key, @namespace, definition, changeId, attempt + 1), ReplayBackoff(attempt));
+                return;
+            }
+
+            try
+            {
+                logger.ReplayFailedRecommending(key.WebhookId, @namespace, exception);
+                await AddReplayRecommendation(key, @namespace, definition);
+            }
+            catch (Exception recommendationException)
+            {
+                logger.FailedToCompleteReplayRecommendation(key.WebhookId, key.EventStore, @namespace, recommendationException);
+                throw;
+            }
+
+            return;
+        }
+
         switch (result.Outcome)
         {
             case DefinitionChangeReplayOutcome.SubscriptionDoesNotMatch:
             case DefinitionChangeReplayOutcome.ReplacingEarlierReplay:
                 if (attempt < MaxReplayAttempts)
                 {
-                    var delay = TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
-                    this.ScheduleInSeparateTurn(() => ReplayWhenSubscribed(key, @namespace, definition, changeId, attempt + 1), delay);
+                    this.ScheduleInSeparateTurn(() => ReplayWhenSubscribed(key, @namespace, definition, changeId, attempt + 1), ReplayBackoff(attempt));
                     return;
                 }
 
