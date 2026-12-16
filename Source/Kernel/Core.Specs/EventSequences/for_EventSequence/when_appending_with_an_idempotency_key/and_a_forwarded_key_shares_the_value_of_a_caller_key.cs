@@ -11,7 +11,7 @@ public class and_a_forwarded_key_shares_the_value_of_a_caller_key : given.an_eve
     async Task Because()
     {
         await _eventSequence.AppendForwardedFromSubscription(_request, _key, CorrelationId.New(), [], Concepts.Identities.Identity.System, _scope);
-        _forwardedIdentity = _written.Last().Identity!.Id;
+        _forwardedIdentity = _written[^1].Identity!.Id;
         _written.Clear();
         _callerIdentity = await AppendKeyedAndIdentity();
     }
@@ -19,7 +19,7 @@ public class and_a_forwarded_key_shares_the_value_of_a_caller_key : given.an_eve
     async Task<string> AppendKeyedAndIdentity()
     {
         await AppendKeyed();
-        return _written.Last().Identity!.Id;
+        return _written[^1].Identity!.Id;
     }
 
     [Fact] void should_store_the_forwarded_identity_in_its_own_domain() => _forwardedIdentity.ShouldEqual("kernel-forward:one");
