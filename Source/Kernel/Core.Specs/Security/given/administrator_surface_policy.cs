@@ -112,6 +112,7 @@ public static class administrator_surface_policy
         ["Observation.ObserverLag"] = "read-only observer diagnostics",
         ["Observation.FailedPartitionDetails"] = "read-only observer diagnostics",
         ["Observation.FailedPartitionGroup"] = "read-only observer diagnostics",
+        ["Observation.FailedPartitionListPage"] = "read-only observer diagnostics",
         ["Observation.UnresolvedFailedPartitionCount"] = "read-only observer diagnostics",
         ["Observation.Webhooks.WebhookSigningPublicKey"] = "public verification metadata only; no private keys or HMAC secrets",
         ["Observation.Webhooks.WebhookDetails"] = "read-only webhook definitions",
