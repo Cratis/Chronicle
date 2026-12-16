@@ -53,19 +53,20 @@ export const Dashboard = () => {
     const tail = usePolling(() => readTail(eventStore, namespace), 5_000, [eventStore, namespace]);
 
     const ready = observers.isReady && recommendations.isReady && jobs.isReady;
+    const partitions = ready ? failedPartitions.rows : undefined;
 
-    const health = useMemo<NamespaceHealth | undefined>(() => ready && failedPartitions.rows
+    const health = useMemo<NamespaceHealth | undefined>(() => partitions
         ? {
             observers: summarizeObservers(observers.data),
-            failedPartitions: countUnresolved(failedPartitions.rows),
+            failedPartitions: countUnresolved(partitions),
             recommendations: recommendations.data.length,
             runningJobs: jobs.data.filter(isJobRunning).length
         }
-        : undefined, [ready, observers.data, failedPartitions.rows, recommendations.data, jobs.data]);
+        : undefined, [observers.data, partitions, recommendations.data, jobs.data]);
 
-    const attention = useMemo(() => ready && failedPartitions.rows
-        ? collectAttention(observers.data, failedPartitions.rows, recommendations.data, attentionLimit)
-        : undefined, [ready, observers.data, failedPartitions.rows, recommendations.data]);
+    const attention = useMemo(() => partitions
+        ? collectAttention(observers.data, partitions, recommendations.data, attentionLimit)
+        : undefined, [observers.data, partitions, recommendations.data]);
 
     const namespaces = useMemo(() => [namespace], [namespace]);
 
