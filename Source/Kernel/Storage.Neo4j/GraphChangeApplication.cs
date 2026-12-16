@@ -54,6 +54,22 @@ public class GraphChangeApplication(
     /// <exception cref="NodeStillHasEdges">Thrown when an operation deletes a node that edges are attached to, without detaching them.</exception>
     public async Task Apply(IReadOnlyList<GraphOperation> operations)
     {
+        if (operations.Any(HoldsNaNKey))
+        {
+            // The database never matches a NaN key, so the state cannot follow it: the operations are applied one at a time.
+            foreach (var operation in operations)
+            {
+                await new GraphChangeApplication(definition, cypher, transaction, owner, sequence, generation, replayGeneration).ApplyBatched([operation]);
+            }
+
+            return;
+        }
+
+        await ApplyBatched(operations);
+    }
+
+    async Task ApplyBatched(IReadOnlyList<GraphOperation> operations)
+    {
         var nodes = new HashSet<NodeKey>(NodeKeyComparer.Instance);
         var edges = new HashSet<EdgeKey>(EdgeKeyComparer.Instance);
         var (count, failure) = Collect(operations, nodes, edges);
@@ -66,6 +82,21 @@ public class GraphChangeApplication(
         failure?.Throw();
         await Flush();
     }
+
+    static bool HoldsNaNKey(GraphOperation operation) => operation switch
+    {
+        UpsertNode upsert => HoldsNaN(upsert.Node),
+        DeleteNode delete => HoldsNaN(delete.Node),
+        UpsertEdge upsert => HoldsNaN(upsert.Edge),
+        DeleteEdge delete => HoldsNaN(delete.Edge),
+        SetProperties { Element: NodeReference node } => HoldsNaN(node),
+        SetProperties { Element: EdgeReference edge } => HoldsNaN(edge),
+        _ => false
+    };
+
+    static bool HoldsNaN(NodeReference node) => GraphKeyComparer.HoldsNaN(node.Key);
+
+    static bool HoldsNaN(EdgeReference edge) => HoldsNaN(edge.Source) || HoldsNaN(edge.Target) || GraphKeyComparer.HoldsNaN(edge.Identity);
 
     (int Count, ExceptionDispatchInfo? Failure) Collect(IReadOnlyList<GraphOperation> operations, HashSet<NodeKey> nodes, HashSet<EdgeKey> edges)
     {

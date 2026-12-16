@@ -14,7 +14,10 @@ public class when_comparing_keys : Specification
     [Fact] void should_not_equal_strings_that_differ_in_case() => Same("a", "A").ShouldBeFalse();
     [Fact] void should_equal_lists_with_equal_items() => Same(new List<object?> { 1L, "a" }, new List<object?> { 1.0, "a" }).ShouldBeTrue();
     [Fact] void should_not_equal_lists_of_different_length() => Same(new List<object?> { 1L }, new List<object?> { 1L, 2L }).ShouldBeFalse();
-    [Fact] void should_equal_the_same_instant_at_different_offsets() => Same(_instant, _instant.ToOffset(TimeSpan.FromHours(2))).ShouldBeTrue();
+    [Fact] void should_not_equal_the_same_instant_at_different_offsets() => Same(_instant, _instant.ToOffset(TimeSpan.FromHours(2))).ShouldBeFalse();
+    [Fact] void should_equal_the_same_instant_at_the_same_offset() => Same(_instant, new DateTimeOffset(_instant.DateTime, _instant.Offset)).ShouldBeTrue();
+    [Fact] void should_recognize_a_nan_key_nested_in_a_list() => GraphKeyComparer.HoldsNaN(new List<object?> { 1L, new List<object?> { double.NaN } }).ShouldBeTrue();
+    [Fact] void should_not_recognize_an_ordinary_key_as_nan() => GraphKeyComparer.HoldsNaN("a").ShouldBeFalse();
     [Fact] void should_not_equal_different_instants() => Same(_instant, _instant.AddTicks(1)).ShouldBeFalse();
 
     static bool Same(object first, object second) =>
