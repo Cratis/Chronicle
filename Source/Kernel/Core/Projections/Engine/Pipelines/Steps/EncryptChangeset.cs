@@ -30,7 +30,7 @@ public partial class EncryptChangeset(
     /// <inheritdoc/>
     public async ValueTask<ProjectionEventContext> Perform(IProjection projection, ProjectionEventContext context)
     {
-        if (context.IsDeferred)
+        if (context.IsDeferred || (context.ChildJoinMappings.Count > 0 && !context.HasMainChanges))
         {
             return context;
         }

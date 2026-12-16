@@ -11,13 +11,18 @@ public class and_every_event_mappings_include_child_only_joins : given.a_project
 {
     void Establish()
     {
-        _definition = _definition.WithChild("notes", notes => notes
+        _definition = (_definition with
+        {
+            FromEvery = new(new Dictionary<PropertyPath, string> { ["lastUpdated"] = "$eventContext(occurred)" }, true)
+        }).WithChild("notes", notes => notes
             .WithoutFrom()
             .WithJoin(_noteUpdated, new("id", new Dictionary<PropertyPath, string>(), "noteId")));
     }
 
     Task Because() => ProjectChildEvent();
 
-    [Fact] void should_apply_parent_mappings_inside_the_join() => _changeset.Changes.OfType<Joined>().SelectMany(_ => _.Changes).OfType<PropertiesChanged<ExpandoObject>>().Any(_ => ((IDictionary<string, object?>)_.State)["count"] is 1L).ShouldBeTrue();
+    [Fact] void should_apply_parent_mappings_in_a_single_join() => _changeset.Changes.OfType<Joined>()
+        .Count(join => join.Changes.OfType<PropertiesChanged<ExpandoObject>>()
+            .Any(change => Equals(((IDictionary<string, object?>)change.State)["lastUpdated"], _occurred.UtcDateTime))).ShouldEqual(1);
     [Fact] void should_not_write_parent_properties_under_the_join_source_key() => _changeset.Changes.OfType<PropertiesChanged<ExpandoObject>>().ShouldBeEmpty();
 }

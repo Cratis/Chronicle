@@ -15,7 +15,7 @@ namespace Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 /// <summary>
 /// Represents an implementation of <see cref="ICanPerformProjectionPipelineStep"/> that saves changes.
 /// </summary>
-public class SaveChanges : ICanPerformProjectionPipelineStep
+public partial class SaveChanges : ICanPerformProjectionPipelineStep
 {
     readonly ISink _sink;
     readonly IChangesetStorage _changesetStorage;
@@ -78,12 +78,16 @@ public class SaveChanges : ICanPerformProjectionPipelineStep
         GuardFencedFutures(projection, context);
 
         var pendingSavesToFold = FoldPendingProperties(context);
-        if (context.Changeset.HasChanges && !await SaveMainChanges(projection, context, pendingSavesToFold))
+        if (context.HasMainChanges && !await SaveMainChanges(projection, context, pendingSavesToFold))
         {
             return context;
         }
 
         await ApplyPendingFutureSaves(context, pendingSavesToFold);
+        if (context.ChildJoinMappings.Count > 0 && !HasFailedOwnPartition(context.FailedPartitions, context.Changeset, context.Key))
+        {
+            await SaveChildJoinParents(projection, context);
+        }
 
         return context;
     }
@@ -134,7 +138,7 @@ public class SaveChanges : ICanPerformProjectionPipelineStep
             return true;
         }
 
-        if (!context.Changeset.HasChanges && !context.HasPendingFutureSaves)
+        if (!context.HasMainChanges && !context.HasPendingFutureSaves && context.ChildJoinMappings.Count == 0)
         {
             _logger.NotSaving(context.Event.Context.SequenceNumber);
             return true;
