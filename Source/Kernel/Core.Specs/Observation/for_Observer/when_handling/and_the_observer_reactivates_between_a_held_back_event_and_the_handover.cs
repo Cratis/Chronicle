@@ -1,0 +1,37 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Observation.Jobs;
+
+namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
+
+/// <summary>
+/// Chronicle #4583: partition B is held back on event 10 while it catches up, then the grain is lost before partition A's step hands over.
+/// B is still catching up, so live delivery holds the event back. The observer-wide position then moves to 13, and B:10
+/// must still be handed to a catch-up of its own instead of being skipped.
+/// </summary>
+public class and_the_observer_reactivates_between_a_held_back_event_and_the_handover : given.an_observer_with_skip_detection
+{
+    void Establish()
+    {
+        PersistStartedPartitionCatchUps();
+        _stateStorage.State = _stateStorage.State with { NextEventSequenceNumber = 5UL };
+    }
+
+    async Task Because()
+    {
+        await _observer.RegisterCatchingUpPartitions(["A", "B"]);
+        await _observer.Handle("B", [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 10UL)]);
+        await Crash();
+        await _observer.CaughtUp(JobId.NotSet, 12UL, 12UL);
+    }
+
+    [Fact] void should_start_a_catch_up_for_the_partition_that_missed_the_event() =>
+        _jobsManager.Received(1).Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
+            Arg.Is<CatchUpObserverPartitionRequest>(_ => _.Key.Equals((Key)"B") && _.FromSequenceNumber <= (EventSequenceNumber)10UL));
+    [Fact] void should_not_deliver_the_event_live() =>
+        _subscriber.DidNotReceive().OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>());
+}
