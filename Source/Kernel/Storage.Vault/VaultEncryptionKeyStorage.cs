@@ -37,6 +37,11 @@ namespace Cratis.Chronicle.Storage.Vault;
 /// </remarks>
 public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
 {
+    /// <summary>
+    /// The default longest a key read may take.
+    /// </summary>
+    public static readonly TimeSpan DefaultReadBudget = TimeSpan.FromSeconds(30);
+
     const string DefaultMountPoint = "secret";
     const string PublicKeyField = "publicKey";
     const string PrivateKeyField = "privateKey";
@@ -52,6 +57,7 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
 
     readonly IVaultClient _vaultClient;
     readonly string _mountPoint;
+    readonly TimeSpan _readBudget;
     readonly ILogger<VaultEncryptionKeyStorage> _logger;
     readonly VaultKeyStoreUpgradeCheck _layoutCheck;
     volatile bool _layoutProven;
@@ -62,8 +68,9 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
     /// <param name="connectionDetails">The Vault server address (for example <c language="csharp">http://vault:8200</c>).</param>
     /// <param name="mountPoint">KV v2 mount point. Defaults to <c language="csharp">secret</c> when <see langword="null"/> or empty.</param>
     /// <param name="logger">Optional <see cref="ILogger{TCategoryName}"/>.</param>
-    public VaultEncryptionKeyStorage(string connectionDetails, string? mountPoint = null, ILogger<VaultEncryptionKeyStorage>? logger = null)
-        : this(CreateVaultClient(connectionDetails), mountPoint, logger)
+    /// <param name="readBudget">The longest a key read may take before it fails with <see cref="VaultOperationBudgetExceeded"/>. Defaults to <see cref="DefaultReadBudget"/>.</param>
+    public VaultEncryptionKeyStorage(string connectionDetails, string? mountPoint = null, ILogger<VaultEncryptionKeyStorage>? logger = null, TimeSpan? readBudget = null)
+        : this(CreateVaultClient(connectionDetails), mountPoint, logger, readBudget)
     {
     }
 
@@ -73,8 +80,10 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
     /// <param name="vaultClient">The <see cref="IVaultClient"/> to talk to Vault through.</param>
     /// <param name="mountPoint">KV v2 mount point. Defaults to <c language="csharp">secret</c> when <see langword="null"/> or empty.</param>
     /// <param name="logger">Optional <see cref="ILogger{TCategoryName}"/>.</param>
-    internal VaultEncryptionKeyStorage(IVaultClient vaultClient, string? mountPoint = null, ILogger<VaultEncryptionKeyStorage>? logger = null)
+    /// <param name="readBudget">The longest a key read may take before it fails with <see cref="VaultOperationBudgetExceeded"/>. Defaults to <see cref="DefaultReadBudget"/>.</param>
+    internal VaultEncryptionKeyStorage(IVaultClient vaultClient, string? mountPoint = null, ILogger<VaultEncryptionKeyStorage>? logger = null, TimeSpan? readBudget = null)
     {
+        _readBudget = readBudget ?? DefaultReadBudget;
         _logger = logger ?? NullLogger<VaultEncryptionKeyStorage>.Instance;
         _vaultClient = vaultClient;
         _mountPoint = string.IsNullOrEmpty(mountPoint) ? DefaultMountPoint : mountPoint;
@@ -114,7 +123,7 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
 
     /// <inheritdoc/>
     public async Task<EncryptionKeyAtRevision?> TryGetLatestFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
-        await TryGetLatest(await Resolve(eventStore, eventStoreNamespace, identifier));
+        await Bounded(nameof(TryGetLatestFor), async () => await TryGetLatest(await Resolve(eventStore, eventStoreNamespace, identifier)));
 
     /// <inheritdoc/>
     public async Task<EncryptionKeyAtRevision> GetOrAddWithRevisionFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKey key)
@@ -143,50 +152,53 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
     }
 
     /// <inheritdoc/>
-    public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
-    {
-        var locations = await Resolve(eventStore, eventStoreNamespace, identifier);
-        var earlier = locations.LegacyDirectory ?? locations.UnresolvedLegacyDirectory;
-        return await HasStoredKeyStateIn(locations.Directory) || (earlier is not null && await HasStoredKeyStateIn(earlier));
-    }
+    public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        await Bounded(nameof(HasKeyStateFor), async () =>
+        {
+            var locations = await Resolve(eventStore, eventStoreNamespace, identifier);
+            var earlier = locations.LegacyDirectory ?? locations.UnresolvedLegacyDirectory;
+            return await HasStoredKeyStateIn(locations.Directory) || (earlier is not null && await HasStoredKeyStateIn(earlier));
+        });
 
     /// <inheritdoc/>
     public async Task<bool> HasFor(
         EventStoreName eventStore,
         EventStoreNamespaceName eventStoreNamespace,
         EncryptionKeyIdentifier identifier,
-        EncryptionKeyRevision? revision = null)
-    {
-        var locations = await Resolve(eventStore, eventStoreNamespace, identifier);
-        if (await GetErasureFor(locations) is not null)
+        EncryptionKeyRevision? revision = null) =>
+        await Bounded(nameof(HasFor), async () =>
         {
-            return await TryGetFor(eventStore, eventStoreNamespace, identifier, revision) is not null;
-        }
+            var locations = await Resolve(eventStore, eventStoreNamespace, identifier);
+            if (await GetErasureFor(locations) is not null)
+            {
+                return await TryGetFor(eventStore, eventStoreNamespace, identifier, revision) is not null;
+            }
 
-        if (IsLatest(revision))
-        {
-            return (await ListRevisions(locations)).Count > 0;
-        }
+            if (IsLatest(revision))
+            {
+                return (await ListRevisions(locations)).Count > 0;
+            }
 
-        return await SecretExists(locations.Path(revision!)) ||
-            (locations.LegacyPath(revision!) is { } legacyPath && await SecretExists(legacyPath));
-    }
+            return await SecretExists(locations.Path(revision!)) ||
+                (locations.LegacyPath(revision!) is { } legacyPath && await SecretExists(legacyPath));
+        });
 
     /// <inheritdoc/>
     public async Task<EncryptionKey?> TryGetFor(
         EventStoreName eventStore,
         EventStoreNamespaceName eventStoreNamespace,
         EncryptionKeyIdentifier identifier,
-        EncryptionKeyRevision? revision = null)
-    {
-        var locations = await Resolve(eventStore, eventStoreNamespace, identifier);
-        if (IsLatest(revision))
+        EncryptionKeyRevision? revision = null) =>
+        await Bounded(nameof(TryGetFor), async () =>
         {
-            return (await TryGetLatest(locations))?.Key;
-        }
+            var locations = await Resolve(eventStore, eventStoreNamespace, identifier);
+            if (IsLatest(revision))
+            {
+                return (await TryGetLatest(locations))?.Key;
+            }
 
-        return await ReadAvailableKey(locations, revision!);
-    }
+            return await ReadAvailableKey(locations, revision!);
+        });
 
     /// <inheritdoc/>
     public async Task<EncryptionKey> GetFor(
@@ -236,7 +248,7 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
         EventStoreName eventStore,
         EventStoreNamespaceName eventStoreNamespace,
         EncryptionKeyIdentifier identifier) =>
-        await GetErasureFor(await Resolve(eventStore, eventStoreNamespace, identifier));
+        await Bounded(nameof(GetErasureFor), async () => await GetErasureFor(await Resolve(eventStore, eventStoreNamespace, identifier)));
 
     /// <inheritdoc/>
     public async Task RecordErasureFor(
@@ -321,6 +333,36 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
     static VaultClient CreateVaultClient(string address) => VaultClients.Create(address);
 
     static bool IsRevisionLeaf(string key) => !key.EndsWith('/') && uint.TryParse(key, out _);
+
+    /// <summary>
+    /// Runs a read within the read budget. Expiry fails the read; it is never read as an absent key or an absent erasure.
+    /// The abandoned call keeps running, so its outcome is observed and discarded.
+    /// </summary>
+    /// <typeparam name="T">The type of the result.</typeparam>
+    /// <param name="operation">The name of the operation, for the error.</param>
+    /// <param name="read">The read to run.</param>
+    /// <returns>The result of the read.</returns>
+    /// <exception cref="VaultOperationBudgetExceeded">The read did not finish within the budget.</exception>
+    async Task<T> Bounded<T>(string operation, Func<Task<T>> read)
+    {
+        var task = read();
+        using var deadline = new CancellationTokenSource();
+#pragma warning disable CA2027 // The delay is cancelled below when the read wins.
+        var winner = await Task.WhenAny(task, Task.Delay(_readBudget, deadline.Token));
+#pragma warning restore CA2027
+        if (winner == task)
+        {
+            await deadline.CancelAsync();
+            return await task;
+        }
+
+        _ = task.ContinueWith(
+            static abandoned => _ = abandoned.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        throw new VaultOperationBudgetExceeded(operation, _readBudget);
+    }
 
     async Task<VaultKeyLocations> Resolve(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
     {
