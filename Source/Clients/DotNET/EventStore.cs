@@ -335,12 +335,6 @@ public partial class EventStore : IEventStore
         };
         Reactors = reactors;
 
-        // Manual registration has no pass on reconnect, so the reactors start their own registrations again.
-        if (!autoDiscoverAndRegister)
-        {
-            reactors.RegisterAgainAfterReconnect();
-        }
-
         // A branch is for trying things out without effects: no reactor runs in it unless it opts in for the branch name.
         if (global::Cratis.Chronicle.Branches.BranchNamespaces.IsBranch(@namespace))
         {
@@ -997,6 +991,9 @@ public partial class EventStore : IEventStore
 
     async Task RegisterPendingStages(Func<Task> registerEventTypes, Func<Task> registerReadModels, RegistrationPass pass)
     {
+        // A disconnect renews the connection id, so a pass that outlived its connection can tell.
+        var connection = Connection.Lifecycle.ConnectionId;
+
         // Ensure the event store exists before registering artifacts.
         await pass.Progress.Run(
             RegistrationStage.EventStore,
@@ -1008,7 +1005,12 @@ public partial class EventStore : IEventStore
             await RegisterStage(pass, RegistrationStage.EventTypes, RegistrationArtifactKind.EventType, registerEventTypes);
 
             // After the event types, so an explicit reactor never subscribes to a type the kernel does not know yet.
-            await RegisterExplicitReactors();
+            // When the connection dropped meanwhile, the pass on the new connection registers its event types first.
+            if (Connection.Lifecycle.ConnectionId == connection)
+            {
+                await RegisterExplicitReactors();
+            }
+
             return;
         }
 
@@ -1081,8 +1083,11 @@ public partial class EventStore : IEventStore
     /// </summary>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
-    /// These modes do not discover reactors, so only the explicit registrations exist. A disconnect leaves them pending,
-    /// and without this pass they would never receive events again on the new connection.
+    /// These modes do not discover reactors, so the registry holds only what the application put there: reactors
+    /// registered at runtime, or discovered by an explicit call to <see cref="Reactors.IReactors.Discover"/>. They are
+    /// hosted by this process whatever the mode. A disconnect leaves them pending, and without this pass they would never
+    /// receive events again on the new connection. Manual registration starts them through the application's own
+    /// <see cref="RegisterAll"/> after a reconnect.
     /// </remarks>
     Task RegisterExplicitReactors() =>
         ClientObserverHosting.IsAvailable(Connection) ? Reactors.Register() : Task.CompletedTask;

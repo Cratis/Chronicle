@@ -38,23 +38,19 @@ public class and_it_drops_again_while_registering : given.a_paced_reactor_regist
         return Disposable.Empty;
     });
 
-    async Task Establish()
-    {
-        _connectionLifecycle.IsConnected.Returns(true);
-        _reactors.RegisterAgainAfterReconnect();
-        await _reactors.Register<Watching>().WaitAsync(Deadline, TimeProvider.System);
-    }
+    Task Establish() => _reactors.Register<Watching>().WaitAsync(Deadline, TimeProvider.System);
 
     async Task Because()
     {
-        // The lifecycle awaits its handlers, so each reconnect is raised off the spec's thread.
+        // Each reconnect runs a registration pass; the first one is still waiting for its services when the
+        // connection drops again, and resumes only after the next pass has begun.
         _connectionLifecycle.OnDisconnected += Raise.Event<Disconnected>();
-        var interrupted = Task.Run(() => _connectionLifecycle.OnConnected += Raise.Event<Connected>());
+        var interrupted = _reactors.Register();
         await _interruptedStartAsked.Task.WaitAsync(Deadline, TimeProvider.System);
 
         _connectionLifecycle.OnDisconnected += Raise.Event<Disconnected>();
         _interruptedServices.SetResult(_services);
-        var latest = Task.Run(() => _connectionLifecycle.OnConnected += Raise.Event<Connected>());
+        var latest = _reactors.Register();
         await _subscribedAgain.Task.WaitAsync(Deadline, TimeProvider.System);
         await Task.WhenAll(interrupted, latest).WaitAsync(Deadline, TimeProvider.System);
     }

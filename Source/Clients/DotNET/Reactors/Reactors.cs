@@ -277,7 +277,6 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
                 return existing.Task;
             }
 
-            _registeredBefore = true;
             starts = _handlers.Values.Where(_ => !_.IsRegistered && _.StartState == ObserverStartState.Pending)
                 .Select(_ => (_, _.Handler.CancellationToken)).ToArray();
             foreach (var (registration, _) in starts)
@@ -544,7 +543,6 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             _released = true;
             _registrationPass = null;
             _eventStore.Connection.Lifecycle.OnDisconnected -= ConnectionDisconnected;
-            StopRegisteringAgainAfterReconnect();
             DisconnectHandlers();
         }
     }
@@ -689,7 +687,6 @@ public partial class Reactors : IReactors, IReactorPartitionRecovery
             }
 
             registration.StartState = ObserverStartState.Queued;
-            _registeredBefore = true;
             _handlers = _handlers.Append(new KeyValuePair<ReactorId, ReactorRegistration>(handler.Id, registration)).ToFrozenDictionary();
             return cancellationToken;
         }
