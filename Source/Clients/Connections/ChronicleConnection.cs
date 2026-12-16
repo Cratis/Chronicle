@@ -917,7 +917,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             var address = await TakeNextCandidate(untried, leading ? leaders : null);
             if (leading)
             {
-                RecordProbeLeader(address);
+                RecordProbeLeader(address, gate);
                 leaders = null;
             }
 
@@ -978,10 +978,17 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
     }
 
-    void RecordProbeLeader(ChronicleServerAddress address)
+    void RecordProbeLeader(ChronicleServerAddress address, ConnectGate gate)
     {
         lock (_attemptGate)
         {
+            // A replaced or stopping attempt records nothing, so a selection that returns after a newer attempt
+            // connected cannot take a server's turn to lead.
+            if (_stopping || !ReferenceEquals(gate, _connectGate))
+            {
+                return;
+            }
+
             _ledProbe.Add(address);
         }
     }
