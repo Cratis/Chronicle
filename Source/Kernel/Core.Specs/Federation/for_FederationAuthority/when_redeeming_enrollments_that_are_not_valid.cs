@@ -24,7 +24,8 @@ public class when_redeeming_enrollments_that_are_not_valid : given.a_federation_
 
         var used = await Enroll("acme", "two");
         await _authority.Redeem(used.EnrollmentId, used.Secret, csr);
-        _used = await _authority.Redeem(used.EnrollmentId, used.Secret, csr);
+        using var otherKey = NewKey();
+        _used = await _authority.Redeem(used.EnrollmentId, used.Secret, Csr(otherKey));
 
         var revoked = await Enroll("acme", "three");
         await _authority.RevokeEnrollment(revoked.EnrollmentId);
