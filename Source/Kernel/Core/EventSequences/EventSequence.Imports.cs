@@ -61,6 +61,10 @@ public partial class EventSequence
     internal static readonly TimeSpan ImportValidationIdleTimeout = TimeSpan.FromMinutes(5);
 
     readonly Dictionary<ImportId, (ConstraintBatchClaims Claims, DateTimeOffset Touched)> _importClaims = [];
+    const int MaxRememberedAttemptsPerSlice = 16;
+    const int MaxRememberedSlices = 256;
+
+    readonly Dictionary<(ImportId Import, int Chunk, long FirstIndex, int Count), List<(EventSequenceNumber From, EventSequenceNumber To)>> _importAttempts = [];
     bool _committingImport;
 
     /// <inheritdoc/>
@@ -126,9 +130,17 @@ public partial class EventSequence
             return ImportChunkAppendResult.NotSettled("The chunk carries an event index that overflowed; it cannot be committed safely.");
 
         var outcomes = new Dictionary<long, ImportEventOutcome>();
+        var attemptKey = (importId, chunkIndex, events.Count == 0 ? -1L : events.Min(_ => _.Index), events.Count);
+
+        // The calls of a slice made while this grain has been active are remembered with the sequence numbers each one
+        // appended in, so a retry reads only those. A slice this activation has not seen from the start is searched for
+        // in the whole range, as before.
+        var attempts = mayBeCommitted && _importAttempts.TryGetValue(attemptKey, out var known) ? known : null;
+        if (!mayBeCommitted) _importAttempts[attemptKey] = [];
         if (mayBeCommitted && committedFrom < State.SequenceNumber)
         {
-            var found = await FindCommittedImportEvents(EventSequenceStorage, importId, committedFrom, events.Select(_ => _.Index).ToHashSet());
+            var found = await FindCommittedImportEvents(EventSequenceStorage, importId, committedFrom, events.Select(_ => _.Index).ToHashSet(), attempts);
+            if (attempts is null) _importAttempts[attemptKey] = [];
             var recovered = new List<AppendedEvent>();
             foreach (var @event in events.Where(_ => found.ContainsKey(_.Index)))
             {
@@ -146,6 +158,7 @@ public partial class EventSequence
         {
             var requests = remaining.ConvertAll(_ => new KeyedAppend(_.Event, _.IdempotencyKey));
             _committingImport = true;
+            var attemptFrom = State.SequenceNumber;
             try
             {
                 var errors = await AppendImportRequests(remaining, requests, CorrelationId.New());
@@ -158,6 +171,7 @@ public partial class EventSequence
             finally
             {
                 _committingImport = false;
+                await RememberImportAttempt(attemptKey, attemptFrom);
             }
 
             for (var index = 0; index < remaining.Count; index++)
@@ -175,6 +189,38 @@ public partial class EventSequence
         return new(events.Select(_ => outcomes[_.Index]).ToArray(), []);
     }
 
+    async Task RememberImportAttempt((ImportId Import, int Chunk, long FirstIndex, int Count) key, EventSequenceNumber from)
+    {
+        // The sequence numbers a call appended in are contiguous, as the call holds the turn; a failed call may have
+        // stored events the grain state has not counted, so what the storage holds bounds it.
+        var to = State.SequenceNumber;
+        try
+        {
+            var tail = await EventSequenceStorage.GetTailSequenceNumber();
+            if (tail != EventSequenceNumber.Unavailable && tail.Next() > to) to = tail.Next();
+        }
+        catch (Exception)
+        {
+            // Without a bound this slice is searched for in the whole range next time.
+            _importAttempts.Remove(key);
+            return;
+        }
+
+        if (!_importAttempts.TryGetValue(key, out var attempts)) return;
+        if (to > from) attempts.Add((from, to));
+        if (attempts.Count > MaxRememberedAttemptsPerSlice)
+        {
+            var merged = (attempts.Min(_ => _.From), attempts.Max(_ => _.To));
+            attempts.Clear();
+            attempts.Add(merged);
+        }
+
+        if (_importAttempts.Count > MaxRememberedSlices)
+        {
+            _importAttempts.Clear();
+        }
+    }
+
     /// <summary>
     /// Finds the events of a slice of an import that an interrupted call already stored.
     /// </summary>
@@ -185,7 +231,12 @@ public partial class EventSequence
     /// <param name="cancellationToken">Cancellation for the cursor.</param>
     /// <returns>The stored events, by their index in the import.</returns>
     internal static async Task<Dictionary<long, AppendedEvent>> FindCommittedImportEvents(
-        IEventSequenceStorage storage, ImportId importId, EventSequenceNumber searchFrom, HashSet<long> indexes, CancellationToken cancellationToken = default)
+        IEventSequenceStorage storage,
+        ImportId importId,
+        EventSequenceNumber searchFrom,
+        HashSet<long> indexes,
+        IReadOnlyList<(EventSequenceNumber From, EventSequenceNumber To)>? attempts = null,
+        CancellationToken cancellationToken = default)
     {
         var found = new Dictionary<long, AppendedEvent>();
         if (indexes.Count == 0 || !searchFrom.IsActualValue) return found;
@@ -194,18 +245,33 @@ public partial class EventSequence
         if (tail == EventSequenceNumber.Unavailable || tail < searchFrom) return found;
 
         var import = importId.Value.ToString("D", CultureInfo.InvariantCulture);
-        using var cursor = await storage.GetRange(searchFrom, tail, cancellationToken: cancellationToken);
-        while (found.Count < indexes.Count && await cursor.MoveNext())
+
+        // With the attempts known, only the sequence numbers they appended in can hold the events.
+        var ranges = attempts is null
+            ? [(searchFrom, tail)]
+            : attempts
+                .Select(_ => (From: _.From < searchFrom ? searchFrom : _.From, To: _.To.Value == 0 ? EventSequenceNumber.First : new EventSequenceNumber(_.To.Value - 1)))
+                .Select(_ => (_.From, To: _.To > tail ? tail : _.To))
+                .Where(_ => _.To >= _.From)
+                .ToArray();
+
+        foreach (var (from, to) in ranges)
         {
-            foreach (var @event in cursor.Current)
+            using var cursor = await storage.GetRange(from, to, cancellationToken: cancellationToken);
+            while (found.Count < indexes.Count && await cursor.MoveNext())
             {
-                if (TryGetImportMarkers(@event, import, out var index) &&
-                    long.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out var eventIndex) &&
-                    indexes.Contains(eventIndex))
+                foreach (var @event in cursor.Current)
                 {
-                    found[eventIndex] = @event;
+                    if (TryGetImportMarkers(@event, import, out var index) &&
+                        long.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out var eventIndex) &&
+                        indexes.Contains(eventIndex))
+                    {
+                        found[eventIndex] = @event;
+                    }
                 }
             }
+
+            if (found.Count >= indexes.Count) break;
         }
 
         return found;
