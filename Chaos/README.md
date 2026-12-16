@@ -114,6 +114,29 @@ Cleanup selects only the `chronicle-chaos` label. It does not touch unlabeled lo
 - Each `DockerClusterKernel` exposes `Stop`, `Restart` (start the same stopped container), `Pause`, `Unpause` and `WaitForReady`. Its client port stays fixed across restarts. `MemoryLimitVerified` is false without an explicit cap; when a cap is supplied, setup fails unless Docker reports that exact value for both kernels.
 - `ReadActiveMembers` returns `ClusterMembership` observations. Each kernel's `ReadLifecycle` returns `KernelContainerEvidence`: Docker's restart counter, last start timestamp, exit code and OOM flag. Docker's restart counter does not count manual starts, and exit/OOM fields describe only the latest state; sample before restarting if you need to preserve that evidence.
 
+## Calibration (#6371)
+
+```bash
+dotnet run --project Chaos/ChaosRig -- calibrate --scenario healthy
+```
+
+Run from the repo root with a checkout-matched local kernel image, under the prescribed phase runner and memory gates. Run one scenario at a time. The rig disposes its labeled topology; if interrupted forcibly, use `cleanup --run-id <id>` with the printed ID.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--scenario healthy\|one-silo` | `healthy` | Both run the wave, marker and steady window. `one-silo` then stops the first kernel, observes the survivor, and restarts the first kernel. |
+| `--memory-limit-bytes` | `1610612736` | Cap per kernel and each MongoDB container, including the independent ledger. |
+| `--cohort-size` | `27` | One Chaos reactor per independent client; matches the reactor count in the Shape benchmark's `tenth` profile. |
+| `--events-per-second` | `10` | Target append attempts per second (1–1000); actual throughput depends on the kernel. |
+| `--sample-interval` | `1s` | Readiness and Docker memory sampling interval for both kernels. |
+| `--duration` | `60s` | Steady window after the initial wave and marker. |
+| `--deadline` | `120s` | Separate budgets for the initial wave and marker, stop and survivor registration, and restart and recovery. The survivor and recovery markers each get their own budget, even if the preceding activity check times out. |
+| `--headroom` | `1.5` | Multiplier (at least 1) for measured p95 deadlines; required free margin is `ceil(observed kernel memory peak × (headroom − 1))`. |
+
+Time options take `s`, `m`, or `h`. The wave waits for every reactor to be active and subscribed on its client's current session; during failover those registrations must be on the survivor. Each marker completes only after all cohort handlers record that exact event. Memory comes from Docker stats, including cache; the topology does not expose a managed-heap reading.
+
+Under `Chaos/runs/<UTC>-calibrate-<scenario>/`, `samples.jsonl` contains each readiness and memory probe, `timeline.json` contains phase timestamps and Docker lifecycle evidence, and `baseline.json` contains the distributions. `report.md` summarizes the observations; `proposed-criteria.json` cites the source for each proposal. Expired measurements are `not reached`, not passing or failing. When a registration phase expires, `diagnostics-<phase>.json` holds each reactor's last activity check. When a marker phase expires, `diagnostics-<phase>.json` records whether the marker was appended and, per reactor, whether it handled the marker and its activity read after the deadline. Exit `0` means the scenario was measured; exit `2` means it could not run.
+
 ## Verification and findings
 
 After the hold lifts, build with the repository's approved iterate profile and run the pure `ChaosRig.Specs` executable (no containers). Then run a no-fault smoke, `--self-test-violation`, and seeds 1, 2, 3 for two minutes each, through the prescribed phase runner. Run repository Tier 1/2 gates before declaring PR readiness. None has run during the hold.
