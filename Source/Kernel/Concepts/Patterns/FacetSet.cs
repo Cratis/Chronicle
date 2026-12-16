@@ -42,12 +42,15 @@ public sealed record FacetSet
     /// <param name="facets">The <see cref="Facet">facets</see> the set is made of.</param>
     public FacetSet(IEnumerable<Facet> facets)
     {
-        Facets = [.. facets
-            .Where(facet => facet.Value.IsSpecified)
-            .GroupBy(facet => facet.Name)
-            .Select(group => group.First())
-            .OrderBy(facet => facet.Name.Value, StringComparer.Ordinal)
-            .ThenBy(facet => facet.Value.Value, StringComparer.Ordinal)];
+        var materialized = facets as Facet[] ?? [.. facets];
+        Facets = IsCanonical(materialized)
+            ? [.. materialized]
+            : [.. materialized
+                .Where(facet => facet.Value.IsSpecified)
+                .GroupBy(facet => facet.Name)
+                .Select(group => group.First())
+                .OrderBy(facet => facet.Name.Value, StringComparer.Ordinal)
+                .ThenBy(facet => facet.Value.Value, StringComparer.Ordinal)];
 
         Key = BuildKey(Facets);
     }
@@ -152,6 +155,29 @@ public sealed record FacetSet
 
     /// <inheritdoc/>
     public override string ToString() => Key.Value;
+
+    /// <summary>
+    /// Checks whether facets are already canonical: every value specified and names strictly ascending by ordinal.
+    /// </summary>
+    /// <param name="facets">The facets to check.</param>
+    /// <returns>True when canonical, false when not.</returns>
+    static bool IsCanonical(Facet[] facets)
+    {
+        for (var index = 0; index < facets.Length; index++)
+        {
+            if (!facets[index].Value.IsSpecified)
+            {
+                return false;
+            }
+
+            if (index > 0 && string.CompareOrdinal(facets[index - 1].Name.Value, facets[index].Name.Value) >= 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     static FacetSetKey BuildKey(IReadOnlyList<Facet> facets)
     {
