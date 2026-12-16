@@ -1,0 +1,15 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+namespace Cratis.Chronicle.Releases.for_HeldBackDeliveryFloor;
+
+public class when_every_silo_runs_the_floor_release : given.a_cluster
+{
+    bool _result;
+
+    void Establish() => Cluster(0, 0, (ClusterReleaseBoundary.HeldBackDeliveries, 3));
+
+    void Because() => _result = HeldBackDeliveryFloor.IsReached(_releases);
+
+    [Fact] void should_be_reached() => _result.ShouldBeTrue();
+}

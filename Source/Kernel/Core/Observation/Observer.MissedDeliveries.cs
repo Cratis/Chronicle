@@ -28,6 +28,13 @@ public partial class Observer
     /// </summary>
     (EventSequenceNumber From, EventSequenceNumber Through)? _lastCatchUpCoverage;
 
+    /// <summary>
+    /// Gets whether the held-back ledger is persisted; a mixed-release cluster keeps today's memory-only ledger (#4583).
+    /// </summary>
+    bool HeldBackPersistenceAllowed => HeldBackDeliveryFloor.IsReached(clusterReleases);
+
+    bool HeldBackLedgerNeedsPersistence => HeldBackPersistenceAllowed && _heldBackLedgerVersion != _heldBackLedgerPersistedVersion;
+
     /// <inheritdoc/>
     public async Task LiveDeliveriesDiscarded(IReadOnlyList<DiscardedLiveDelivery> discarded)
     {
@@ -72,11 +79,6 @@ public partial class Observer
     bool PartitionHasPendingWork(Key partition) => Failures.IsFailed(partition) ||
         IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
-    /// <summary>
-    /// Gets whether the held-back ledger is persisted; a mixed-release cluster keeps today's memory-only ledger (#4583).
-    /// </summary>
-    bool HeldBackPersistenceAllowed => HeldBackDeliveryFloor.IsReached(clusterReleases);
-
     Storage.Observation.HeldBackPartition[]? HeldBackSnapshot() => !HeldBackPersistenceAllowed ? null : _heldBackDeliveries.Select(_ => new Storage.Observation.HeldBackPartition(_.Key, _.Value.First, _.Value.Last)).ToArray();
 
     void SeedHeldBackDeliveries()
@@ -101,8 +103,6 @@ public partial class Observer
 
         return _heldBackDeliveries.TryGetValue(partition, out var after) && after != before;
     }
-
-    bool HeldBackLedgerNeedsPersistence => HeldBackPersistenceAllowed && _heldBackLedgerVersion != _heldBackLedgerPersistedVersion;
 
     bool CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
     {
