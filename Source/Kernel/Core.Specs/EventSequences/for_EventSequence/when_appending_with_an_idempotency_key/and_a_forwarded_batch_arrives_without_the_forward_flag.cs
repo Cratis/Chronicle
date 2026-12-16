@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Execution;
 
 namespace Cratis.Chronicle.EventSequences.for_EventSequence.when_appending_with_an_idempotency_key;
 
@@ -15,10 +14,10 @@ public class and_a_forwarded_batch_arrives_without_the_forward_flag : given.an_e
     {
         // The Orleans concept serializer sends only the key value, so the flag never survives the grain call.
         await _eventSequence.AppendForwardedBatchFromSubscription([_request], [new IdempotencyKey("one")], CorrelationId.New(), [], Concepts.Identities.Identity.System);
-        _batchIdentity = _written.Last().Identity!.Id;
+        _batchIdentity = _written[^1].Identity!.Id;
         _written.Clear();
         await _eventSequence.AppendForwardedFromSubscription(_request, _key, CorrelationId.New(), [], Concepts.Identities.Identity.System, _scope);
-        _singleIdentity = _written.Last().Identity!.Id;
+        _singleIdentity = _written[^1].Identity!.Id;
     }
 
     [Fact] void should_store_the_batch_identity_in_the_forward_domain() => _batchIdentity.ShouldEqual("kernel-forward:one");
