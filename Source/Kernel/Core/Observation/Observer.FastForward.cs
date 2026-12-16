@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Alerts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
@@ -12,6 +13,8 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
+    bool _isFastForwarding;
+
     /// <inheritdoc/>
     /// <remarks>
     /// Skips everything between where the observer is and the tail of the event sequence without invoking its
@@ -29,23 +32,40 @@ public partial class Observer
             return new(unavailable, previous, previous);
         }
 
+        if (_liveHandOversInFlight > 0)
+        {
+            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': a catch-up job start is in flight, so its holds are kept. Retry once it has been listed.");
+        }
+
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
 
-        var tail = await _eventSequence.GetTailSequenceNumber();
-        if (IsAlreadyAtTail(previous, tail))
+        // From here to the committed state write, no catch-up, repair or retry may start: a call interleaving with an
+        // await below (CaughtUp is AlwaysInterleave) would otherwise start a job bounded by the old tail while the hold
+        // is released, and an event appended afterwards would be delivered both live and by that job.
+        _isFastForwarding = true;
+        EventSequenceNumber next;
+        try
         {
-            return new(FastForwardOutcome.AlreadyAtTail, previous, previous);
-        }
+            var tail = await _eventSequence.GetTailSequenceNumber();
+            if (IsAlreadyAtTail(previous, tail))
+            {
+                return new(FastForwardOutcome.AlreadyAtTail, previous, previous);
+            }
 
-        var next = tail.Next();
-        await DropJobsSkippedByFastForward();
-        if (Failures.HasFailedPartitions)
+            next = tail.Next();
+            await DropJobsSkippedByFastForward();
+            if (Failures.HasFailedPartitions)
+            {
+                await DiscardFailedPartitions(AlertClearedReason.Cleared);
+            }
+
+            ApplyFastForwardState(next, tail);
+            await WriteStateAsync();
+        }
+        finally
         {
-            await DiscardFailedPartitions(AlertClearedReason.Cleared);
+            _isFastForwarding = false;
         }
-
-        ApplyFastForwardState(next, tail);
-        await WriteStateAsync();
 
         if (!IsQuarantined)
         {
@@ -97,17 +117,42 @@ public partial class Observer
 
     async Task DropJobsSkippedByFastForward()
     {
-        var jobs = await _jobsManager.GetUnfinishedJobs();
-        var skipped = jobs
-            .Where(job => job is { Request: IObserverJobRequest request } &&
-                          request is not ReplayObserverRequest &&
-                          request.ObserverKey == _observerKey)
+        var skipped = await GetOutstandingJobsSkippedByFastForward();
+        var stops = await Task.WhenAll(skipped.Select(async job => (job.Id, Result: await _jobsManager.Stop(job.Id))));
+        var unstoppable = stops
+            .Where(_ => _.Result.TryGetError(out var error) && error == StopJobError.CouldNotPersistStop)
+            .Select(_ => _.Id)
             .ToArray();
+        if (unstoppable.Length != 0)
+        {
+            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': catch-up job(s) {string.Join(", ", unstoppable)} could not be stopped, so their holds are kept.");
+        }
 
-        await Task.WhenAll(skipped.Select(job => _jobsManager.Stop(job.Id)));
         foreach (var job in skipped)
         {
             await _jobsManager.Delete(job.Id);
         }
+
+        // The holds may only be released once no such job owns work any more. A removing job still drains, and
+        // a successor started in the meantime is caught as well, since this matches on the request, not the id.
+        var remaining = await GetOutstandingJobsSkippedByFastForward();
+        if (remaining.Length != 0)
+        {
+            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': catch-up job(s) {string.Join(", ", remaining.Select(_ => _.Id))} are still draining, so their holds are kept. Retry once they are gone.");
+        }
+    }
+
+    async Task<JobState[]> GetOutstandingJobsSkippedByFastForward()
+    {
+        var lookup = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs.GetOutstandingJobs();
+        if (!lookup.TryGetResult(out var jobs))
+        {
+            // A failed lookup is not proof that nothing is running, so the holds stay.
+            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': the outstanding jobs could not be read, so the catch-up holds are kept.");
+        }
+
+        return [.. jobs.Where(job => job is { Request: IObserverJobRequest request } &&
+                                   request is not ReplayObserverRequest &&
+                                   request.ObserverKey == _observerKey)];
     }
 }

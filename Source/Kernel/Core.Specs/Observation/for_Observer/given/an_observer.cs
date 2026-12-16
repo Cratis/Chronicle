@@ -101,6 +101,11 @@ public class an_observer : Specification
     /// </summary>
     protected virtual bool DormantFloorIsReached => false;
 
+    /// <summary>
+    /// Gets whether the cluster is uniform at the release that persists the held-back ledger (#4583).
+    /// </summary>
+    protected virtual bool HeldBackFloorIsReached => false;
+
     protected virtual Observers CreateObserversConfig() => new() { WriteCoalescingInterval = 0 };
 
     /// <summary>
@@ -184,13 +189,18 @@ public class an_observer : Specification
         return storage;
     }
 
+    ClusterReleaseSummary ClusterSummary()
+    {
+        if (HeldBackFloorIsReached) return new ClusterReleaseSummary([(ClusterReleaseBoundary.HeldBackDeliveries, 1)], 0, 0);
+        if (DormantFloorIsReached) return new ClusterReleaseSummary([(new SemanticVersion(19, 173, 0), 1)], 0, 0);
+        return new ClusterReleaseSummary([(new SemanticVersion(19, 172, 0), 1), (new SemanticVersion(19, 173, 0), 1)], 0, 0);
+    }
+
     async Task Establish()
     {
         _observersConfig = CreateObserversConfig();
         _clusterReleases = Substitute.For<IClusterReleases>();
-        _clusterReleases.Summarize().Returns(DormantFloorIsReached
-            ? new ClusterReleaseSummary([(new SemanticVersion(19, 173, 0), 1)], 0, 0)
-            : new ClusterReleaseSummary([(new SemanticVersion(19, 172, 0), 1), (new SemanticVersion(19, 173, 0), 1)], 0, 0));
+        _clusterReleases.Summarize().Returns(ClusterSummary());
         _configurationProvider = Substitute.For<IConfigurationForObserverProvider>();
         _configurationProvider.GetFor(Arg.Any<string>()).Returns(_observersConfig);
         _subscriber = Substitute.For<IObserverSubscriber>();

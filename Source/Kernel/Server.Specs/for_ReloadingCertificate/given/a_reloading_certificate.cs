@@ -7,7 +7,6 @@ namespace Cratis.Chronicle.Server.for_ReloadingCertificate.given;
 public class a_reloading_certificate : Specification
 {
     protected string _path;
-    protected ManualTime _time;
     protected X509Certificate2 _first;
     protected X509Certificate2 _second;
     internal ReloadingCertificate _certificate;
@@ -17,15 +16,12 @@ public class a_reloading_certificate : Specification
     void Establish()
     {
         _path = Path.Combine(Path.GetTempPath(), $"chronicle-reload-{Guid.NewGuid():N}.pfx");
-        _time = new ManualTime();
         _first = TestCertificates.Create("CN=first");
         _second = TestCertificates.Create("CN=second");
         Write(_first);
         _certificate = new ReloadingCertificate(
             new Tls { Enabled = true, CertificatePath = _path, CertificatePassword = "pw" },
             _first,
-            TimeSpan.FromSeconds(30),
-            _time,
             _ => _reloads++,
             _ => _failures++);
     }

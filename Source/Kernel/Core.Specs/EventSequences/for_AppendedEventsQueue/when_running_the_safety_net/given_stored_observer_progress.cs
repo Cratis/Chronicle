@@ -34,7 +34,7 @@ public class given_stored_observer_progress : given.a_queue_with_an_unsubscribed
         DurableSubscription = new(ObserverSubscriptionKind.Projection, false, null, [])
     };
 
-    protected async Task SetStuckBehindAfter(TimeSpan threshold)
+    protected async Task SetStuckBehindAfter(TimeSpan threshold, bool repairStuckProjectionSubscriptions = false)
     {
         var routing = Substitute.For<IObservers>();
         routing.GetTable(EventStore).Returns(ObserverRoutingTable.From(new ObserverDefinitionRegistrySnapshot(1, _definitions.ToFrozenDictionary(definition => definition.Identifier))));
@@ -43,7 +43,15 @@ public class given_stored_observer_progress : given.a_queue_with_an_unsubscribed
             _taskFactory,
             _grainFactory,
             Substitute.For<IMeter<AppendedEventsQueue>>(),
-            Options.Create(new ChronicleOptions { Observers = new() { DormantSafetyNet = SafetyNetSeconds, StuckBehindAfter = threshold } }),
+            Options.Create(new ChronicleOptions
+            {
+                Observers = new()
+                {
+                    DormantSafetyNet = SafetyNetSeconds,
+                    StuckBehindAfter = threshold,
+                    RepairStuckProjectionSubscriptions = repairStuckProjectionSubscriptions
+                }
+            }),
             Logger,
             storage: _storage,
             routing: routing)

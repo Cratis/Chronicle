@@ -18,7 +18,7 @@ public class a_certificate : Specification
         var request = new CertificateRequest("CN=chronicle", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var created = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         _x509 = X509CertificateLoader.LoadPkcs12(created.Export(X509ContentType.Pkcs12, "pw"), "pw", X509KeyStorageFlags.Exportable);
-        _certificate = new ReloadingCertificate(new Tls { CertificatePath = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.pfx") }, _x509, TimeSpan.FromSeconds(30), TimeProvider.System);
+        _certificate = new ReloadingCertificate(new Tls { CertificatePath = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.pfx") }, _x509);
     }
 
     void Destroy() => _x509.Dispose();

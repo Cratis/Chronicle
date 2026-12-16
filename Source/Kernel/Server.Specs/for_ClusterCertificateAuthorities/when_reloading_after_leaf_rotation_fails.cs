@@ -23,11 +23,15 @@ public class when_reloading_after_leaf_rotation_fails : an_authority_and_certifi
         X509Certificate2Collection initialBundle = [_local, _authority];
         load(tls.CertificatePath, null).Returns(initialBundle);
         _authorities = new(tls, new ManualTime(), NullLogger<Kernel>.Instance, load);
-        _authorities.For(_local);
+        _authorities.Refresh(_local);
         load(tls.CertificatePath, null).Throws(new CryptographicException());
     }
 
-    void Because() => _bundle = _authorities.For(_unrelated);
+    void Because()
+    {
+        _authorities.Refresh(_unrelated);
+        _bundle = _authorities.For();
+    }
 
     [Fact] void should_return_only_the_previous_good_authorities() => _bundle.Cast<X509Certificate2>().ShouldContainOnly(_authority);
 }

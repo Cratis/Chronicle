@@ -9,7 +9,7 @@ public class and_the_secret_is_unchanged : given.a_kubernetes_secret_volume
 
     void Because()
     {
-        _time.Advance(TimeSpan.FromMinutes(1));
+        _certificate.Refresh();
         _result = _certificate.Current;
     }
 

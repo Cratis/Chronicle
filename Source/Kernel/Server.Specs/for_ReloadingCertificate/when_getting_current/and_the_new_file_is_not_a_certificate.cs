@@ -15,9 +15,9 @@ public class and_the_new_file_is_not_a_certificate : given.a_reloading_certifica
 
     void Because()
     {
-        _time.Advance(TimeSpan.FromMinutes(1));
+        _certificate.Refresh();
         _result = _certificate.Current;
-        _time.Advance(TimeSpan.FromMinutes(1));
+        _certificate.Refresh();
         _ = _certificate.Current;
     }
 

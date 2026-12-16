@@ -18,7 +18,7 @@ public class and_the_file_was_replaced_with_the_same_length_and_write_time : giv
 
     void Because()
     {
-        _time.Advance(TimeSpan.FromMinutes(1));
+        _certificate.Refresh();
         _result = _certificate.Current;
     }
 

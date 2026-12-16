@@ -76,7 +76,12 @@ internal static class RunOptionsParser
     {
         if (text == "all") return Enum.GetValues<FaultKind>();
         if (text == "none") return [];
-        return text.Split(',').Select(name => Enum.TryParse<FaultKind>(name, true, out var kind) && Enum.IsDefined(kind)
-            ? kind : throw new ArgumentException($"Unknown fault: {name}")).Distinct().ToArray();
+        return text.Split(',').Select(ParseFault).Distinct().ToArray();
+    }
+
+    static FaultKind ParseFault(string name)
+    {
+        if (Enum.TryParse<FaultKind>(name, true, out var kind) && Enum.IsDefined(kind)) return kind;
+        throw new ArgumentException($"Unknown fault: {name}");
     }
 }

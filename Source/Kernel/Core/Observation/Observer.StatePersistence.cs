@@ -33,8 +33,10 @@ public partial class Observer
             if (!CanContinueStateWrite()) return;
             PrepareStateWrite();
             var revision = _alertRevision;
+            var ledgerVersion = _heldBackLedgerVersion;
             if (!await PersistStateWithOwnershipRecovery(checkpoint, cause)) return;
             await CompleteStateWrite(checkpoint, revision);
+            _heldBackLedgerPersistedVersion = Math.Max(_heldBackLedgerPersistedVersion, ledgerVersion);
         }
         catch (Exception error) when (SnapshotWriteRejected(error))
         {
@@ -75,6 +77,7 @@ public partial class Observer
             QuarantineEpisodeId = _quarantineEpisodeId,
             WebhookProbe = _webhookProbe,
             DeliveryFences = DeliveryFenceSnapshot(),
+            HeldBackDeliveries = HeldBackSnapshot(),
             DurableSubscription = DurableSubscriptionToWrite(),
             PartitionClaims = shadowClaims.Claims,
             ObserverWideClaim = shadowClaims.Wide,

@@ -46,6 +46,9 @@ public static class ObserverStateConverters
                 : JsonSerializer.Serialize(
                     definition.InFlightPartitions.Select(p => p.Value.ToString()!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
                     ObserverStateJson.Options),
+            HeldBackDeliveries = definition.HeldBackDeliveries?.Any() != true
+                ? null
+                : JsonSerializer.Serialize(definition.HeldBackDeliveries.ToArray(), ObserverStateJson.Options),
             FailedPartitions = [], // The table is authoritative (#6441); the column stays, written empty, for older kernels.
             FailedPartitionCount = definition.FailedPartitionCount,
             IsReplaying = definition.IsReplaying,
@@ -80,6 +83,7 @@ public static class ObserverStateConverters
             InFlightPartitions = state.InFlightPartitions is null
                 ? new HashSet<Key>()
                 : JsonSerializer.Deserialize<string[]>(state.InFlightPartitions, ObserverStateJson.Options)!.Select(p => (Key)p).ToHashSet(),
+            HeldBackDeliveries = state.HeldBackDeliveries is null ? null : JsonSerializer.Deserialize<Observation.HeldBackPartition[]>(state.HeldBackDeliveries, ObserverStateJson.Options),
             Initialization = state.Initialization is null ? null : JsonSerializer.Deserialize<Observation.ObserverInitialization>(state.Initialization, ObserverStateJson.Options),
             AlertLifecycleId = state.AlertLifecycleId,
             AlertRevision = state.AlertRevision,

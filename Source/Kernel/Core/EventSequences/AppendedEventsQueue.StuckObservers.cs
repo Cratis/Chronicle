@@ -2,18 +2,21 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Storage.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Observation.Jobs;
 using Cratis.Chronicle.Observation.ObserverRouting;
+using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.EventSequences;
 
 /// <content>
-/// The report-only check for observers whose stored cursor has stopped advancing.
+/// The check for observers whose stored cursor has stopped advancing, with opt-in reconciliation for disconnected projections.
 /// </content>
 public partial class AppendedEventsQueue
 {
@@ -69,7 +72,7 @@ public partial class AppendedEventsQueue
             var reports = behind.Where(key => CanReportStuck(states[key.ObserverId])).ToArray();
             if (reports.Length > 0)
             {
-                await ReportStuckObservers(reports, states, now, storage.Jobs);
+                await ReportStuckObservers(reports, states, table, now, storage.Jobs);
             }
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
@@ -109,21 +112,57 @@ public partial class AppendedEventsQueue
         return comparison.Behind;
     }
 
-    async Task ReportStuckObservers(ObserverKey[] reports, Dictionary<ObserverId, ObserverState> states, DateTimeOffset now, IJobStorage storage)
+    async Task ReportStuckObservers(
+        ObserverKey[] reports,
+        Dictionary<ObserverId, ObserverState> states,
+        ObserverRoutingTable table,
+        DateTimeOffset now,
+        IJobStorage storage)
     {
         var jobs = await ReadOutstandingObserverJobs(storage);
+        List<ObserverId>? missingProjections = _observers.RepairStuckProjectionSubscriptions ? [] : null;
         foreach (var key in reports.Take(MaxStuckObserverReports))
         {
-            ReportStuckObserver(key, states[key.ObserverId], now, jobs);
+            var liveSubscribed = ReportStuckObserver(key, states[key.ObserverId], now, jobs);
+            if (missingProjections is not null && !liveSubscribed &&
+                table.TryGetRoute(key.ObserverId, out var route) && route.Type == ObserverType.Projection)
+            {
+                missingProjections.Add(key.ObserverId);
+            }
         }
 
         if (reports.Length > MaxStuckObserverReports)
         {
             Observe(() => _logger.StuckObserverReportsSuppressed(_eventSequenceKey, reports.Length - MaxStuckObserverReports));
         }
+
+        if (missingProjections is { Count: > 0 })
+        {
+            var eventStore = _eventSequenceKey.EventStore;
+            var @namespace = _eventSequenceKey.Namespace;
+            var cooldown = _observers.StuckBehindAfter;
+
+            // The manager reconciles disconnected observers; it does not rebuild a queue entry for an observer
+            // that still reports an established subscription. A projection subscribing again can read the queue's
+            // tail, so make the request off the queue turn, without its ambient context, and do not wait for it.
+            _ = DetachedExecution.Start(() => _taskFactory.Run(() => RequestProjectionSubscriptionRepair(eventStore, @namespace, cooldown, missingProjections)));
+        }
     }
 
-    void ReportStuckObserver(ObserverKey key, ObserverState state, DateTimeOffset now, ILookup<ObserverKey, string>? jobs)
+    async Task RequestProjectionSubscriptionRepair(EventStoreName eventStore, EventStoreNamespaceName @namespace, TimeSpan cooldown, List<ObserverId> observerIds)
+    {
+        Observe(() => _logger.RequestingDisconnectedProjectionRepair(eventStore, @namespace, observerIds));
+        try
+        {
+            await _grainFactory.GetGrain<IProjectionsManager>(eventStore).RepairSubscribedIn(@namespace, cooldown);
+        }
+        catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
+        {
+            Observe(() => _logger.DisconnectedProjectionRepairRequestFailed(eventStore, @namespace, exception));
+        }
+    }
+
+    bool ReportStuckObserver(ObserverKey key, ObserverState state, DateTimeOffset now, ILookup<ObserverKey, string>? jobs)
     {
         bool liveSubscribed;
         long wakes;
@@ -149,5 +188,6 @@ public partial class AppendedEventsQueue
             jobSummary));
         Observe(() => _metrics?.ObserverStuckBehind(key.ObserverId));
         _progressWatch.Reported(key.ObserverId, now);
+        return liveSubscribed;
     }
 }

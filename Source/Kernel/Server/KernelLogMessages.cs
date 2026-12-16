@@ -31,8 +31,17 @@ internal static partial class KernelLogMessages
     [LoggerMessage(LogLevel.Information, "TLS certificate reloaded from disk. Subject {Subject}, thumbprint {Thumbprint}, valid until {NotAfter}")]
     internal static partial void TlsCertificateReloaded(this ILogger<Kernel> logger, string subject, string thumbprint, DateTimeOffset notAfter);
 
-    [LoggerMessage(LogLevel.Error, "The TLS certificate file changed but could not be loaded. Keeping the current certificate")]
+    [LoggerMessage(LogLevel.Error, "The TLS certificate file could not be read, or changed but could not be loaded. Keeping the current certificate")]
     internal static partial void TlsCertificateReloadFailed(this ILogger<Kernel> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "The TLS certificate expires at {NotAfter}, in {DaysRemaining} days. Subject {Subject}. Renew it")]
+    internal static partial void TlsCertificateExpiring(this ILogger<Kernel> logger, string subject, DateTimeOffset notAfter, int daysRemaining);
+
+    [LoggerMessage(LogLevel.Error, "The TLS certificate expired at {NotAfter}. Subject {Subject}. Renew it")]
+    internal static partial void TlsCertificateExpired(this ILogger<Kernel> logger, string subject, DateTimeOffset notAfter);
+
+    [LoggerMessage(LogLevel.Error, "The TLS certificate refresh failed unexpectedly. It will be retried")]
+    internal static partial void TlsCertificateRefreshFailed(this ILogger<Kernel> logger, Exception exception);
 
     [LoggerMessage(LogLevel.Warning, "No TLS certificate configured. Generated a self-signed development certificate (Development mode only)")]
     internal static partial void DevelopmentCertificateGenerated(this ILogger<Kernel> logger);

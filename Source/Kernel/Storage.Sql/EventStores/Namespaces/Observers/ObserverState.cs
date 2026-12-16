@@ -85,6 +85,12 @@ public class ObserverState
     public string? InFlightPartitions { get; set; }
 
     /// <summary>
+    /// Gets or sets the JSON array of live deliveries held back for catching-up partitions, or null when there are none.
+    /// Null for rows written before the column existed.
+    /// </summary>
+    public string? HeldBackDeliveries { get; set; }
+
+    /// <summary>
     /// Gets or sets the source-owned alert lifecycle token.
     /// </summary>
     public Guid AlertLifecycleId { get; set; }

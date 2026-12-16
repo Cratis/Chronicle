@@ -38,6 +38,8 @@ When the pending count or age exceeds its limit, the health reason and overload 
 
 Degraded stays HTTP 200: the other silos are probably as busy, and taking this one out of rotation would only push its clients onto them. The report is for people and for the dashboards and alerts built on `cratis.chronicle.kernel.load_status`. Connected clients are told as well: the keep-alive the kernel pushes carries the status, and the .NET client logs when the kernel turns busy and when it recovers. Set `overload.enabled` to `false` to stop evaluating the limits; the metrics are still produced.
 
+Overload never withdraws an endpoint: readiness stays HTTP 200 with `Degraded`. Stopping takes precedence: once shutdown begins, readiness returns 503 whatever the load, while `/health/live` stays 200. For how to use this during a roll, see [Before replacing the next node](../rolling-deploy.md#before-replacing-the-next-node).
+
 The `Diagnostics` query service, `GetKernelBusiness`, answers an administrator with what the silo that served the request is busy with: its status and reasons, the grain types it waits on the longest with the age of the oldest queued call, its open streams, and the observer jobs it runs by event store, namespace and type.
 
 ### MongoDB health

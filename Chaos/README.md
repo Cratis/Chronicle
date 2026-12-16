@@ -106,8 +106,34 @@ dotnet run --project Chaos/ChaosRig -- cleanup
 
 Cleanup selects only the `chronicle-chaos` label. It does not touch unlabeled local stacks. A forced driver kill may also leave child processes; only terminate PIDs you can verify belong to your run.
 
+## Two-kernel topology API
+
+`TwoKernelDockerEnvironment` is separate from the existing chaos command. Construct it with a unique run ID, the checkout-matched local image and, optionally, a memory limit in bytes. Use `await using`: `Start` verifies both kernels are ready, belong to the same MongoDB-backed cluster, and can read each other's baseline markers. Disposal cleans up the run label even after partial startup; `keep` only retains a successfully started run.
+
+- Use `Connection` for clients targeting both kernels and `LedgerConnection` for the independent ledger. Only `First` and `Second` are fault targets.
+- Each `DockerClusterKernel` exposes `Stop`, `Restart` (start the same stopped container), `Pause`, `Unpause` and `WaitForReady`. Its client port stays fixed across restarts. `MemoryLimitVerified` is false without an explicit cap; when a cap is supplied, setup fails unless Docker reports that exact value for both kernels.
+- `ReadActiveMembers` returns `ClusterMembership` observations. Each kernel's `ReadLifecycle` returns `KernelContainerEvidence`: Docker's restart counter, last start timestamp, exit code and OOM flag. Docker's restart counter does not count manual starts, and exit/OOM fields describe only the latest state; sample before restarting if you need to preserve that evidence.
+
 ## Verification and findings
 
 After the hold lifts, build with the repository's approved iterate profile and run the pure `ChaosRig.Specs` executable (no containers). Then run a no-fault smoke, `--self-test-violation`, and seeds 1, 2, 3 for two minutes each, through the prescribed phase runner. Run repository Tier 1/2 gates before declaring PR readiness. None has run during the hold.
 
 On a dirty verdict, preserve the seed, checkout/image version, flags, logs and snapshots. Reproduce with a smaller fault set/window, then report a minimized product issue with concrete expected/observed behavior and acceptance criteria. Do not fix Chronicle product code in this rig change. Distinguish at-least-once side-effect redelivery from acknowledged event loss. Never post raw connection details or sensitive logs. This phase does not add CI, publish images, or file findings automatically.
+
+### Contract client and recovery scoring
+
+`ChaosRig/ShapeWorker` depends on Chronicle's wire contracts and benchmark shape, not the SDK.
+One worker process keeps its generation, connection ID and registrant across sessions. It
+rotates the two local endpoints, sends the same registration waves after session loss,
+answers reactor and reducer deliveries, and verifies unique acknowledged markers against
+the materialized projection (not an on-demand replay).
+
+`RecoveryRig` drives a fresh two-kernel case through fault/evidence and worker interfaces.
+Reconnect requires every original worker to lose and reapply its session and reports actual
+silo death separately. Memory checks both limits before starting load and requires every
+projection marker and no OOMs or restarts. Rolling restart fences A before restarting B,
+then fences B: each fence allows at most 60 one-second polls for a new acknowledged marker.
+Lifecycle counters must include historical starts/OOMs; a final healthy Docker inspect is
+not enough. Only `Recovered` passes; `Violation` means a disproven invariant and
+`Incomplete` means missing evidence, including a case deadline. The Docker-free specs
+exercise these paths; nightly hosting and live evidence collection belong to the next slice.

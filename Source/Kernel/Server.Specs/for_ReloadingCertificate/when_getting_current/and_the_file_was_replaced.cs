@@ -11,7 +11,7 @@ public class and_the_file_was_replaced : given.a_reloading_certificate
 
     void Because()
     {
-        _time.Advance(TimeSpan.FromMinutes(1));
+        _certificate.Refresh();
         _result = _certificate.Current;
     }
 

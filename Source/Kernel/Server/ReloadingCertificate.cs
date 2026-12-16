@@ -10,93 +10,62 @@ namespace Cratis.Chronicle.Server;
 /// so a renewed certificate (for instance from cert-manager, mounted from a Kubernetes Secret) is picked up without a restart.
 /// </summary>
 /// <remarks>
-/// The file is checked on a TLS handshake, at most once per check interval, rather than with a file system watcher,
+/// The file is checked by a background refresher (never on a TLS handshake) rather with a file system watcher,
 /// because watchers do not reliably see the atomic symlink swap Kubernetes uses to update mounted Secrets.
 /// A change is detected by the SHA-256 of the file content, read through any symbolic links. The write time and length
 /// of the path cannot be used: for a symbolic link they describe the link itself, and a Secret volume repoints a directory
 /// link next to the keystore link instead of touching the keystore link, so they never change.
-/// A file that cannot be read or parsed (for instance half-written) leaves the current certificate in place.
+/// A file that cannot be read or parsed (for instance half-written) is reported and leaves the current certificate in place.
 /// Replaced certificates are not disposed, because handshakes already in flight may still hold them.
 /// </remarks>
 internal sealed class ReloadingCertificate
 {
     readonly Tls _tls;
-    readonly TimeSpan _checkInterval;
-    readonly TimeProvider _timeProvider;
     readonly Action<X509Certificate2>? _reloaded;
     readonly Action<Exception>? _failed;
     readonly object _lock = new();
     volatile X509Certificate2 _current;
     string? _loadedFrom;
-    long _nextCheck;
+    bool _unreadable;
+    long _failures;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ReloadingCertificate"/> class.
     /// </summary>
     /// <param name="tls">The <see cref="Tls"/> configuration the certificate came from.</param>
     /// <param name="initial">The certificate loaded at startup from <see cref="Tls.CertificatePath"/>.</param>
-    /// <param name="checkInterval">The shortest time between two checks of the file.</param>
-    /// <param name="timeProvider">The <see cref="TimeProvider"/>.</param>
     /// <param name="reloaded">Called with the new certificate after a reload.</param>
-    /// <param name="failed">Called with the error when a changed file could not be loaded.</param>
+    /// <param name="failed">Called with the error when the file could not be read, or a changed file could not be loaded.</param>
     internal ReloadingCertificate(
         Tls tls,
         X509Certificate2 initial,
-        TimeSpan checkInterval,
-        TimeProvider timeProvider,
         Action<X509Certificate2>? reloaded = null,
         Action<Exception>? failed = null)
     {
         _tls = tls;
         _current = initial;
-        _checkInterval = checkInterval;
-        _timeProvider = timeProvider;
         _reloaded = reloaded;
         _failed = failed;
-        _loadedFrom = Read()?.Stamp;
-        _nextCheck = _timeProvider.GetTimestamp() + ToTicks(checkInterval);
+        _loadedFrom = Read(out _)?.Stamp;
     }
 
     /// <summary>
-    /// Gets the certificate to present, reloading it first if the file changed since it was last loaded.
+    /// Gets the certificate to present. This only reads the current holder and never touches the file, so it is safe on the TLS handshake path.
     /// </summary>
-    public X509Certificate2 Current
-    {
-        get
-        {
-            var now = _timeProvider.GetTimestamp();
-            if (now >= Interlocked.Read(ref _nextCheck))
-            {
-                Reload(now);
-            }
-            return _current;
-        }
-    }
-
-    long ToTicks(TimeSpan span) => (long)(span.TotalSeconds * _timeProvider.TimestampFrequency);
+    public X509Certificate2 Current => _current;
 
     /// <summary>
-    /// Reads the keystore and computes the stamp that identifies its content.
+    /// Gets the number of times the file could not be read or a changed file could not be loaded.
     /// </summary>
-    /// <returns>The stamp and the bytes it was computed from, or null when the file cannot be read.</returns>
-    (string Stamp, byte[] Content)? Read()
-    {
-        try
-        {
-            // File.ReadAllBytes opens the path, so it follows any chain of symbolic links to the file that is actually served.
-            // That matters for a Kubernetes Secret volume: the keystore is a link through ..data, and a renewal repoints
-            // ..data at a new directory without touching the keystore link. The write time and length of a FileInfo for
-            // that path describe the link itself and never change, so the content is what identifies a renewal.
-            var content = File.ReadAllBytes(_tls.CertificatePath!);
-            return (Convert.ToHexString(SHA256.HashData(content)), content);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
+    public long Failures => Interlocked.Read(ref _failures);
 
-    void Reload(long now)
+    /// <summary>
+    /// Checks the file and swaps in the certificate it holds if it changed since it was last loaded.
+    /// </summary>
+    /// <remarks>
+    /// Called from a background refresher, never from a handshake. A file that cannot be read is reported once per run of failures.
+    /// </remarks>
+    public void Refresh()
     {
         if (!Monitor.TryEnter(_lock))
         {
@@ -105,9 +74,19 @@ internal sealed class ReloadingCertificate
 
         try
         {
-            Interlocked.Exchange(ref _nextCheck, now + ToTicks(_checkInterval));
-            var read = Read();
-            if (read is null || read.Value.Stamp == _loadedFrom)
+            var read = Read(out var readError);
+            if (read is null)
+            {
+                if (!_unreadable)
+                {
+                    _unreadable = true;
+                    Report(readError!);
+                }
+                return;
+            }
+
+            _unreadable = false;
+            if (read.Value.Stamp == _loadedFrom)
             {
                 return;
             }
@@ -125,12 +104,46 @@ internal sealed class ReloadingCertificate
             {
                 // Remember the stamp so a broken file is reported once, not on every check; the next change is tried again.
                 _loadedFrom = stamp;
-                _failed?.Invoke(ex);
+                Report(ex);
             }
         }
         finally
         {
             Monitor.Exit(_lock);
         }
+    }
+
+    /// <summary>
+    /// Reads the keystore and computes the stamp that identifies its content.
+    /// </summary>
+    /// <returns>The stamp and the bytes it was computed from, or null when the file cannot be read.</returns>
+    (string Stamp, byte[] Content)? Read(out Exception? error)
+    {
+        error = null;
+        return ReadCore(ref error);
+    }
+
+    (string Stamp, byte[] Content)? ReadCore(ref Exception? error)
+    {
+        try
+        {
+            // File.ReadAllBytes opens the path, so it follows any chain of symbolic links to the file that is actually served.
+            // That matters for a Kubernetes Secret volume: the keystore is a link through ..data, and a renewal repoints
+            // ..data at a new directory without touching the keystore link. The write time and length of a FileInfo for
+            // that path describe the link itself and never change, so the content is what identifies a renewal.
+            var content = File.ReadAllBytes(_tls.CertificatePath!);
+            return (Convert.ToHexString(SHA256.HashData(content)), content);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = ex;
+            return null;
+        }
+    }
+
+    void Report(Exception exception)
+    {
+        Interlocked.Increment(ref _failures);
+        _failed?.Invoke(exception);
     }
 }
