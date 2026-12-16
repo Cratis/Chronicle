@@ -91,6 +91,11 @@ public class MongoDBConverter(
             throw new ReadModelKeyHasNoValue(readModel.Identifier);
         }
 
+        if (key is ChildHolderDocumentKey documentKey)
+        {
+            return documentKey.StoredId;
+        }
+
         // A flat composite key has no key property to look up: the id is the document of its parts, in part name order, each converted using the root property it identifies.
         if (key is FlatCompositeKey flat)
         {

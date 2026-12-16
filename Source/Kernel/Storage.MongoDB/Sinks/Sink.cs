@@ -1430,7 +1430,7 @@ public partial class Sink(
     public async Task<IReadOnlyCollection<Key>> FindKeysHoldingChild(ChildRemovedFromAll childRemoved)
     {
         await SettleGuardedBulkReads();
-        var keys = new HashSet<Key>(FindBulkKeysHoldingChild(childRemoved));
+        var (keys, cachedIdentities) = CollectCachedChildHolders(childRemoved);
 
         using var cursor = await Collection.FindAsync(
             ChildHolderFilter(childRemoved),
@@ -1438,13 +1438,48 @@ public partial class Sink(
 
         foreach (var document in await cursor.ToListAsync())
         {
-            if (document.TryGetValue("_id", out var idValue))
-            {
-                keys.Add(new Key(idValue.IsGuid ? idValue.AsGuid : idValue.ToString()!, ArrayIndexers.NoIndexers));
-            }
+            if (!document.TryGetValue("_id", out var idValue)) continue;
+            if (!cachedIdentities.Contains(SinkCacheKey.Identity(idValue))) keys.Add(KeyFromChildHolderId(idValue));
         }
 
         return keys;
+    }
+
+    /// <summary>
+    /// Collects pending child holders and their BSON identities so a persisted hit cannot repeat a cached parent.
+    /// </summary>
+    /// <param name="childRemoved">The child location and identity to match.</param>
+    /// <returns>The pending roots and their stored identities.</returns>
+    (HashSet<Key> Keys, HashSet<BsonValue> Identities) CollectCachedChildHolders(ChildRemovedFromAll childRemoved)
+    {
+        var keys = new HashSet<Key>();
+        var cachedIdentities = new HashSet<BsonValue>();
+        foreach (var cachedKey in FindBulkKeysHoldingChild(childRemoved))
+        {
+            var id = converter.ToBsonValue(cachedKey);
+            if (!cachedIdentities.Add(SinkCacheKey.Identity(id))) continue;
+            keys.Add(id is BsonDocument document ? new ChildHolderDocumentKey(cachedKey.Value, document) : cachedKey);
+        }
+
+        return (keys, cachedIdentities);
+    }
+
+    /// <summary>
+    /// Restores a child holder's key for subsequent keyed reads and writes.
+    /// </summary>
+    /// <param name="id">The holder's stored identity.</param>
+    /// <returns>The root key with no child indexers.</returns>
+    Key KeyFromChildHolderId(BsonValue id)
+    {
+        if (id is not BsonDocument document)
+        {
+            return new Key(id.IsGuid ? id.AsGuid : id.ToString()!, ArrayIndexers.NoIndexers);
+        }
+
+        var schema = readModel.GetSchemaForLatestGeneration();
+        var keyName = schema.HasKeyProperty() ? schema.GetKeyProperty().Name : schema.GetLikelyKeyPropertyName();
+        var parts = expandoObjectConverter.ToExpandoObject(document, keyName is null ? new() : schema.GetSchemaForPropertyPath(keyName));
+        return new ChildHolderDocumentKey(parts, document);
     }
 
     IEnumerable<Key> FindBulkKeysHoldingChild(ChildRemovedFromAll childRemoved)

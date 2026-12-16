@@ -43,6 +43,8 @@ public class deferred_child_events : Specification
 
     protected virtual PropertyPath ChildrenPath => "children";
 
+    protected virtual FromEveryDefinition RootEveryEvent => new(new Dictionary<PropertyPath, string>(), false);
+
     async Task Establish()
     {
         _futures = new PartitionRebuildFutures();
@@ -86,7 +88,7 @@ public class deferred_child_events : Specification
             NullLogger<ProjectionFactory>.Instance);
         var schema = await JsonSchema.FromJsonAsync("""
             {"type":"object","properties":{
-              "id":{"type":"string"},"name":{"type":"string"},
+              "id":{"type":"string"},"name":{"type":"string"},"count":{"type":"integer","format":"int64"},
               "children":{"type":"array","items":{"type":"object","properties":{
                 "id":{"type":"string"},"name":{"type":"string"},"email":{"type":"string"}
               }}},
@@ -139,7 +141,7 @@ public class deferred_child_events : Specification
 
     protected Task<IDictionary<string, object?>[]> StoredChildren(Key key) => _run.StoredChildren(key, ChildrenPath);
 
-    static ProjectionDefinition Definition(PropertyPath childrenPath)
+    ProjectionDefinition Definition(PropertyPath childrenPath)
     {
         var children = new ChildrenDefinition(
             (PropertyPath)"id",
@@ -169,7 +171,7 @@ public class deferred_child_events : Specification
             new Dictionary<EventType, JoinDefinition>(),
             new Dictionary<PropertyPath, ChildrenDefinition> { [childrenPath] = children },
             [],
-            new FromEveryDefinition(new Dictionary<PropertyPath, string>(), false),
+            RootEveryEvent,
             new Dictionary<EventType, RemovedWithDefinition>(),
             new Dictionary<EventType, RemovedWithJoinDefinition>(),
             AutoMap: AutoMap.Disabled);

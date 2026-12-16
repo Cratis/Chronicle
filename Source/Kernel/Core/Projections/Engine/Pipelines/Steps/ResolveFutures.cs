@@ -511,7 +511,8 @@ public class ResolveFutures : ICanPerformProjectionPipelineStep
             Key = key,
             Changeset = futureChangeset,
             OperationType = childProjection.GetOperationTypeFor(future.Event.Context.EventType),
-            JoinKey = childKey ?? key.Value
+            JoinKey = childKey ?? key.Value,
+            IsResolvingFuture = true
         };
 
         futureContext = WithFreshKeyMemo(futureContext, context, target, resolvedParent);
