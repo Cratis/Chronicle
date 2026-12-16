@@ -44,7 +44,7 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task CatchUp()
     {
-        if (IsRetired || _removed) return;
+        if (IsRetired || _removed || _isFastForwarding) return;
         _isPreparingCatchup = true;
         _preparingCatchUpFrom = null;
         _preparingCatchUpHandedOver = false;
@@ -316,7 +316,7 @@ public partial class Observer
             EndCatchUpConclusion();
         }
 
-        if (concluded is not bool madeProgress) return;
+        if (concluded is not bool madeProgress || _isFastForwarding) return;
 
         // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. A round that handed over may
         // not have reached everything it was prepared to read, so discarded ranges are no longer covered by it.
@@ -765,7 +765,7 @@ public partial class Observer
 
     async Task StartCatchupJob(Key partition, EventSequenceNumber nextEventSequenceNumber)
     {
-        if (IsRetired || _removed) return;
+        if (IsRetired || _removed || _isFastForwarding) return;
         if (IsWithoutClient)
         {
             DeferringPartitionCatchUpWithoutClient(logger, partition);
