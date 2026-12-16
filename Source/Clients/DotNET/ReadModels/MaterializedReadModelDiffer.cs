@@ -1,6 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -19,7 +22,10 @@ public class MaterializedReadModelDiffer(JsonSerializerOptions jsonSerializerOpt
 {
     static readonly string[] _keyPropertyNames = ["id", "_id", "Id"];
 
-    readonly Dictionary<string, string> _previous = new(StringComparer.Ordinal);
+    /// <summary>
+    /// A 128-bit digest per instance instead of its serialized text: memory per retained row is constant, whatever the row size.
+    /// </summary>
+    readonly Dictionary<string, Digest> _previous = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Diff the given window of instances against the previous window.
@@ -28,7 +34,7 @@ public class MaterializedReadModelDiffer(JsonSerializerOptions jsonSerializerOpt
     /// <returns>The changes between the previous window and this one.</returns>
     public IReadOnlyList<MaterializedReadModelChange> Diff(IEnumerable<object> window)
     {
-        var current = new Dictionary<string, (object Instance, string Json)>(StringComparer.Ordinal);
+        var current = new Dictionary<string, (object Instance, Digest Digest)>(StringComparer.Ordinal);
         foreach (var instance in window)
         {
             if (instance is null)
@@ -36,23 +42,23 @@ public class MaterializedReadModelDiffer(JsonSerializerOptions jsonSerializerOpt
                 continue;
             }
 
-            var json = JsonSerializer.Serialize(instance, jsonSerializerOptions);
+            var json = JsonSerializer.SerializeToUtf8Bytes(instance, jsonSerializerOptions);
             var key = ExtractKey(json);
             if (key is not null)
             {
-                current[key] = (instance, json);
+                current[key] = (instance, Digest.Of(json));
             }
         }
 
         var changes = new List<MaterializedReadModelChange>();
 
-        foreach (var (key, (instance, json)) in current)
+        foreach (var (key, (instance, digest)) in current)
         {
-            if (!_previous.TryGetValue(key, out var previousJson))
+            if (!_previous.TryGetValue(key, out var previousDigest))
             {
                 changes.Add(new MaterializedReadModelChange(key, instance, ReadModelChangeType.Added));
             }
-            else if (!string.Equals(previousJson, json, StringComparison.Ordinal))
+            else if (previousDigest != digest)
             {
                 changes.Add(new MaterializedReadModelChange(key, instance, ReadModelChangeType.Modified));
             }
@@ -66,28 +72,67 @@ public class MaterializedReadModelDiffer(JsonSerializerOptions jsonSerializerOpt
         _previous.Clear();
         foreach (var (key, value) in current)
         {
-            _previous[key] = value.Json;
+            _previous[key] = value.Digest;
         }
 
         return changes;
     }
 
-    static string? ExtractKey(string json)
+    static string? ExtractKey(byte[] json)
     {
-        var node = JsonNode.Parse(json);
-        if (node is not JsonObject obj)
+        // Scan only the top-level properties; the instance is never materialized as a node tree.
+        var reader = new Utf8JsonReader(json);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
         {
             return null;
         }
 
-        foreach (var name in _keyPropertyNames)
+        var found = new string?[_keyPropertyNames.Length];
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
-            if (obj.TryGetPropertyValue(name, out var value) && value is not null)
+            var index = IndexOfKeyProperty(ref reader);
+            reader.Read();
+            if (index >= 0 && found[index] is null)
             {
-                return value.ToString();
+                found[index] = reader.TokenType switch
+                {
+                    JsonTokenType.String => reader.GetString(),
+                    JsonTokenType.Number => Encoding.UTF8.GetString(reader.ValueSpan),
+                    JsonTokenType.True => "true",
+                    JsonTokenType.False => "false",
+                    JsonTokenType.Null => null,
+                    _ => JsonNode.Parse(ref reader)?.ToString()
+                };
+                continue;
+            }
+
+            reader.Skip();
+        }
+
+        return found.FirstOrDefault(_ => _ is not null);
+    }
+
+    static int IndexOfKeyProperty(ref Utf8JsonReader reader)
+    {
+        for (var i = 0; i < _keyPropertyNames.Length; i++)
+        {
+            if (reader.ValueTextEquals(_keyPropertyNames[i]))
+            {
+                return i;
             }
         }
 
-        return null;
+        return -1;
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    readonly record struct Digest(ulong First, ulong Second)
+    {
+        public static Digest Of(byte[] json)
+        {
+            Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+            SHA256.HashData(json, hash);
+            return new(BitConverter.ToUInt64(hash[..8]), BitConverter.ToUInt64(hash[8..16]));
+        }
     }
 }
