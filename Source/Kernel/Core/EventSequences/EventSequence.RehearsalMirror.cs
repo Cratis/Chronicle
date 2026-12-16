@@ -7,6 +7,8 @@ using Cratis.Chronicle.Branches;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage.EventSequences;
 
 namespace Cratis.Chronicle.EventSequences;
@@ -209,8 +211,8 @@ public partial class EventSequence
                 continue;
             }
 
-            var schema = await EventTypesStorage.GetFor(@event.Context.EventType.Id, eventTypeGeneration);
-            generations[eventTypeGeneration] = expandoObjectConverter.ToExpandoObject(content, schema.Schema);
+            var schema = await EventTypesStorage.FindStoredSchemaFor(new(@event.Context.EventType.Id, eventTypeGeneration));
+            generations[eventTypeGeneration] = expandoObjectConverter.ToExpandoObject(content, schema ?? new JsonSchema());
         }
 
         var causedBy = await IdentityStorage.GetFor(@event.Context.CausedBy);

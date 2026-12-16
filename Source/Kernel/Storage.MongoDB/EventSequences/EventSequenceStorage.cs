@@ -292,8 +292,8 @@ public partial class EventSequenceStorage(
             var generationalContent = new Dictionary<string, BsonDocument>();
             foreach (var (generation, expandoContent) in content)
             {
-                var schema = await eventTypesStorage.GetFor(eventType.Id, generation);
-                generationalContent[generation.ToString()] = SerializeContent(expandoContent, schema.Schema);
+                var schema = await ResolveSchemaForSerialization(eventType.Id, generation);
+                generationalContent[generation.ToString()] = SerializeContent(expandoContent, schema);
             }
 
             var hashesForStorage = contentHashes.ToDictionary(
@@ -953,9 +953,8 @@ public partial class EventSequenceStorage(
         var generationalContent = new Dictionary<string, BsonDocument>();
         foreach (var (generation, expandoContent) in content)
         {
-            var schema = await eventTypesStorage.GetFor(existingEvent.Type, generation);
-            var jsonObject = expandoObjectConverter.ToJsonObject(expandoContent, schema.Schema);
-            generationalContent[generation.ToString()] = EventContentBson.FromJson(JsonSerializer.Serialize(jsonObject, jsonSerializerOptions), schema.Schema);
+            var schema = await ResolveSchemaForSerialization(existingEvent.Type, generation);
+            generationalContent[generation.ToString()] = SerializeContent(expandoContent, schema);
         }
 
         var update = Builders<Event>.Update.Set(e => e.Content, generationalContent);
@@ -1159,6 +1158,19 @@ public partial class EventSequenceStorage(
         return filters.Count == 0
             ? FilterDefinition<Event>.Empty
             : Builders<Event>.Filter.And([.. filters]);
+    }
+
+    async Task<JsonSchema> ResolveSchemaForSerialization(EventTypeId eventTypeId, EventTypeGeneration generation)
+    {
+        try
+        {
+            return (await eventTypesStorage.GetFor(eventTypeId, generation)).Schema;
+        }
+        catch (MissingEventSchemaForEventType)
+        {
+            // Historical content can outlive its schema. Serialize it without another generation's metadata.
+            return new JsonSchema();
+        }
     }
 
     BsonDocument SerializeContent(ExpandoObject content, JsonSchema schema) =>

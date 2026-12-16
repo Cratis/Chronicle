@@ -76,22 +76,17 @@ public static class EventTypeConverters
     /// Convert to <see cref="EventTypeSchema"/> from <see cref="EventType"/>.
     /// </summary>
     /// <param name="schema"><see cref="EventType"/> to convert from.</param>
-    /// <param name="generation">Optional specific <see cref="EventTypeGeneration"/> to use. Defaults to the first generation.</param>
+    /// <param name="generation">The exact <see cref="EventTypeGeneration"/> to use, or null for legacy lookup.</param>
     /// <returns>Converted <see cref="EventTypeSchema"/>.</returns>
+    /// <exception cref="KeyNotFoundException">The specified generation is not stored.</exception>
     public static EventTypeSchema ToKernel(this EventType schema, EventTypeGeneration? generation = null)
     {
+        var exact = generation is not null;
         generation ??= EventTypeGeneration.First;
         var generationKey = generation.ToString();
-
-        BsonDocument schemaBson;
-        if (schema.Schemas.TryGetValue(generationKey, out var specificSchema))
-        {
-            schemaBson = specificSchema;
-        }
-        else
-        {
-            schemaBson = schema.Schemas.First().Value;
-        }
+        var schemaBson = exact || schema.Schemas.ContainsKey(generationKey)
+            ? schema.Schemas[generationKey]
+            : schema.Schemas.First().Value;
 
         var result = JsonSchema.FromJson(schemaBson.ToJson());
         result.EnsureComplianceMetadata();
@@ -114,7 +109,7 @@ public static class EventTypeConverters
     /// <param name="schema"><see cref="EventType"/> to convert from.</param>
     /// <returns>Converted <see cref="EventTypeSchema"/> carrying the latest generation.</returns>
     public static EventTypeSchema ToKernelForLatestGeneration(this EventType schema) =>
-        schema.ToKernel(schema.GetLatestGeneration());
+        schema.Schemas.Count == 0 ? schema.ToKernel() : schema.ToKernel(schema.GetLatestGeneration());
 
     /// <summary>
     /// Convert to one <see cref="EventTypeSchema"/> per generation stored for an <see cref="EventType"/>.

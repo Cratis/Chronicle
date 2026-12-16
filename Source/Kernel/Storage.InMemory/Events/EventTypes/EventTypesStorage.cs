@@ -307,11 +307,7 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
     /// Get the schema of the exact generation asked for, so compliance metadata is read from the schema an event was stored with.
     /// </summary>
     /// <param name="eventType">The <see cref="EventType"/> to get the schema for.</param>
-    /// <returns>The schema, or null if the event type is not registered.</returns>
-    /// <remarks>
-    /// A generation that was never registered falls back to the latest one but keeps the generation asked for - the persistent
-    /// storages do the same - so the result stays keyed by the event type it was requested for.
-    /// </remarks>
+    /// <returns>The exact schema, or null if the event type or generation is not registered.</returns>
     EventTypeSchema? SchemaFor(EventType eventType)
     {
         if (!_definitions.TryGetValue(eventType.Id, out var definition))
@@ -319,13 +315,7 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
             return null;
         }
 
-        if (Generation(definition, eventType.Generation) is { } generation)
-        {
-            return ToSchema(definition, generation);
-        }
-
-        var latest = LatestFor(definition);
-        return latest is null ? null : latest with { Type = latest.Type with { Generation = eventType.Generation } };
+        return Generation(definition, eventType.Generation) is { } generation ? ToSchema(definition, generation) : null;
     }
 
     EventTypeSchema? LatestFor(EventTypeId eventTypeId) =>

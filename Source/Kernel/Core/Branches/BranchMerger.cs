@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.EventTypes;
@@ -214,7 +215,7 @@ public class BranchMerger(
                 }
 
                 var released = await content.Release(@event);
-                var schema = await schemas.GetFor(context.EventType.Id, context.EventType.Generation);
+                var schema = await schemas.FindStoredSchemaFor(context.EventType);
                 events.Add(new EventToAppend(
                     context.EventSourceType,
                     context.EventSourceId,
@@ -222,7 +223,7 @@ public class BranchMerger(
                     context.EventStreamId,
                     context.EventType,
                     context.Tags,
-                    converter.ToJsonObject(released, schema.Schema),
+                    converter.ToJsonObject(released, schema ?? new JsonSchema()),
                     context.Occurred,
                     context.SubjectIsEventSourceId ? null : context.Subject)
                 {
