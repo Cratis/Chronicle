@@ -352,7 +352,9 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         lock (_subscriptionsLock)
         {
             _subscriptions.RemoveAll(subscription => subscription.ObserverKey == observerKey);
-            CloseLane(observerKey);
+
+            // A partition job may have moved the cursor past the lane's backlog before the observer left.
+            CloseLane(observerKey, ReportDiscardedOnLeave);
             _pageObservers.TryRemove(observerKey, out _);
             _releasedWhileDormant.Remove(observerKey.ObserverId);
         }
@@ -466,7 +468,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
                 }
 
                 _subscriptions.Remove(subscription);
-                CloseLane(subscription.ObserverKey, reportDiscarded: true);
+                CloseLane(subscription.ObserverKey, LaneDiscarded);
                 observerKeys.Add(subscription.ObserverKey);
                 discarded.Add((subscription.ObserverKey, matching));
             }
@@ -843,7 +845,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
                 // Resolved once, under the lock, rather than for every partition run.
                 var observer = _grainFactory.GetGrain<IObserver>(observerKey);
                 _retiredLanes.TryGetValue(observerKey, out var retired);
-                lane = new AppendedEventsQueueObserverLane(subscription, observer, DeliverVerifiedLiveEvents, LaneSettled, LaneFailed, work => _taskFactory.Run(work), retired, LaneDiscarded);
+                lane = new AppendedEventsQueueObserverLane(subscription, observer, DeliverVerifiedLiveEvents, LaneSettled, LaneFailed, work => _taskFactory.Run(work), retired);
                 _lanes[observerKey] = lane;
             }
 
@@ -1029,12 +1031,12 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// Closes an observer's lane, discarding what it has not delivered yet. Must be called holding the subscriptions lock.
     /// </summary>
     /// <param name="observerKey">The <see cref="ObserverKey"/> of the observer.</param>
-    /// <param name="reportDiscarded">Whether the observer is told about the routed deliveries the lane drops, as when it is spilled to catch-up.</param>
-    void CloseLane(ObserverKey observerKey, bool reportDiscarded = false)
+    /// <param name="discarded">Optional callback for deliveries the lane drops.</param>
+    void CloseLane(ObserverKey observerKey, Action<AppendedEventsQueueObserverLane, IReadOnlyList<AppendedEvent>>? discarded = null)
     {
         if (_lanes.Remove(observerKey, out var lane))
         {
-            lane.Close(reportDiscarded);
+            lane.Close(discarded);
             RememberRetiredLane(observerKey, lane.Completion);
         }
     }
@@ -1115,7 +1117,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
             return false;
         }
 
-        CloseLane(subscription.ObserverKey, reportDiscarded: true);
+        CloseLane(subscription.ObserverKey, LaneDiscarded);
         StartCatchupTrigger(subscription.ObserverKey);
         Observe(() => _logger.SpillingLaggingObserverToCatchup(subscription.ObserverKey));
         ReportSpill(subscription.ObserverKey, reason);
@@ -1224,7 +1226,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
 
             subscription = lane.Subscription;
             _subscriptions.RemoveAll(candidate => ReferenceEquals(candidate, subscription));
-            CloseLane(subscription.ObserverKey, reportDiscarded: true);
+            CloseLane(subscription.ObserverKey, LaneDiscarded);
             StartCatchupTrigger(subscription.ObserverKey);
         }
 
@@ -1245,33 +1247,6 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         return Task.FromResult(true);
     }
 
-    void LaneDiscarded(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events)
-    {
-        if (_isDisposed || _isResetting)
-        {
-            return;
-        }
-
-        _ = NotifyDiscardedLiveDeliveries(lane.Observer, lane.ObserverKey, events);
-    }
-
-    async Task NotifyDiscardedLiveDeliveries(IObserver observer, ObserverKey observerKey, IReadOnlyList<AppendedEvent> events)
-    {
-        try
-        {
-            var discarded = events
-                .GroupBy(_ => _.Context.EventSourceId)
-                .Select(group => new DiscardedLiveDelivery(group.Key, group.Min(_ => _.Context.SequenceNumber)!, group.Max(_ => _.Context.SequenceNumber)!))
-                .ToArray();
-            await observer.LiveDeliveriesDiscarded(discarded);
-        }
-        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
-        {
-            // The catch-up trigger still re-reads from the persisted cursor; only the guard against a concurrent cursor move is lost.
-            Observe(() => _logger.DiscardedLiveDeliveriesNotNotified(observerKey, ex));
-        }
-    }
-
     bool TrySpillSubscriptionToCatchup(AppendedEventsQueueObserverSubscription subscription)
     {
         lock (_subscriptionsLock)
@@ -1288,7 +1263,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
                 return false;
             }
 
-            CloseLane(subscription.ObserverKey, reportDiscarded: true);
+            CloseLane(subscription.ObserverKey, LaneDiscarded);
             StartCatchupTrigger(subscription.ObserverKey);
         }
 

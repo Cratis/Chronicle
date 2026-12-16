@@ -143,6 +143,25 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     });
 
     /// <summary>
+    /// Finds the first discarded event whose partition is not already covered and whose position another partition's job passed.
+    /// </summary>
+    /// <param name="partition">The partition whose deliveries were discarded.</param>
+    /// <param name="sequenceNumbers">Exact positions discarded by the live queue.</param>
+    /// <param name="next">The observer's current cursor.</param>
+    /// <returns>The earliest qualifying position, or null when the queue's loss does not need a repair.</returns>
+    internal EventSequenceNumber? FirstDiscardPassedByPartitionJob(Key partition, IReadOnlyList<EventSequenceNumber> sequenceNumbers, EventSequenceNumber next)
+    {
+        EventSequenceNumber? first = null;
+        Run(() =>
+        {
+            if (!CanSuspectDiscards(partition)) return;
+
+            first = sequenceNumbers.Where(_ => _.IsActualValue && _ < next && IsUncoveredAndPassed(partition, _.Value)).Min();
+        });
+        return first;
+    }
+
+    /// <summary>
     /// Records that a job reported handled events for a partition. Its held back events are no longer tracked.
     /// </summary>
     /// <param name="partition">The partition.</param>

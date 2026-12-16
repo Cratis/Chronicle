@@ -1083,6 +1083,7 @@ orleans Cratis.Chronicle.Observation.DiscardedLiveDelivery
   [Id(0)] Partition: Cratis.Chronicle.Concepts.Keys.Key
   [Id(1)] First: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(2)] Last: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
+  [Id(3)] CheckPartitionJobAdvanceFor: System.Collections.Generic.IReadOnlyList<Cratis.Chronicle.Concepts.Events.EventSequenceNumber>
 orleans [Alias("Cratis.Chronicle.Observation.Jobs.CatchUpObserverPartitionRequest")] Cratis.Chronicle.Observation.Jobs.CatchUpObserverPartitionRequest
   [Id(3,Level=0,Constructor=true)] FromSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(4,Level=0,Constructor=true)] EventTypes: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>
