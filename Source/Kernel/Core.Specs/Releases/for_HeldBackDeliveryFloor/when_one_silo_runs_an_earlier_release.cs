@@ -9,7 +9,7 @@ public class when_one_silo_runs_an_earlier_release : given.a_cluster
 {
     bool _result;
 
-    void Establish() => Cluster(0, 0, (ClusterReleaseBoundary.HeldBackDeliveries, 2), (new SemanticVersion(20, 0, 0), 1));
+    void Establish() => Cluster(0, 0, (ClusterReleaseBoundary.HeldBackDeliveries, 2), (new SemanticVersion(19, 253, 0), 1));
 
     void Because() => _result = HeldBackDeliveryFloor.IsReached(_releases);
 
