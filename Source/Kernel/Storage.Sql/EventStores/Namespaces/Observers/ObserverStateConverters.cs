@@ -26,6 +26,7 @@ public static class ObserverStateConverters
             OwnershipRevision = definition.OwnershipRevision?.Value,
             TypeSetControl = ObserverTypeSetControlJson.Serialize(definition.TypeSetControl),
             DeliveryFences = definition.DeliveryFences is null ? null : JsonSerializer.Serialize(definition.DeliveryFences, ObserverStateJson.Options),
+            PassedByPartitionJobs = SerializePassedRanges(definition.PassedByPartitionJobs),
             Initialization = definition.Initialization is null ? null : JsonSerializer.Serialize(definition.Initialization, ObserverStateJson.Options),
             AlertLifecycleId = definition.AlertLifecycleId,
             AlertRevision = definition.AlertRevision,
@@ -77,6 +78,7 @@ public static class ObserverStateConverters
             OwnershipRevision = state.OwnershipRevision is null ? null : new Observation.OwnershipRevision(state.OwnershipRevision.Value),
             TypeSetControl = ObserverTypeSetControlJson.Deserialize(state.TypeSetControl),
             DeliveryFences = state.DeliveryFences is null ? null : JsonSerializer.Deserialize<Observation.DeliveryFenceState[]>(state.DeliveryFences, ObserverStateJson.Options),
+            PassedByPartitionJobs = DeserializePassedRanges(state.PassedByPartitionJobs),
             InFlightPartitions = state.InFlightPartitions is null
                 ? new HashSet<Key>()
                 : JsonSerializer.Deserialize<string[]>(state.InFlightPartitions, ObserverStateJson.Options)!.Select(p => (Key)p).ToHashSet(),
@@ -94,4 +96,10 @@ public static class ObserverStateConverters
             HandledEventCount = state.HandledEventCount,
             HandledEventCountPerEventType = state.HandledEventCountPerEventType?.ToDictionary(kvp => (Concepts.Events.EventTypeId)kvp.Key, kvp => (Concepts.Events.EventCount)kvp.Value) ?? new Dictionary<Concepts.Events.EventTypeId, Concepts.Events.EventCount>()
         };
+
+    static string? SerializePassedRanges(IEnumerable<Observation.PassedPartitionJobRange>? ranges) =>
+        ranges is null ? null : JsonSerializer.Serialize(ranges, ObserverStateJson.Options);
+
+    static Observation.PassedPartitionJobRange[]? DeserializePassedRanges(string? ranges) =>
+        ranges is null ? null : JsonSerializer.Deserialize<Observation.PassedPartitionJobRange[]>(ranges, ObserverStateJson.Options);
 }

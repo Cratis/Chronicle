@@ -66,6 +66,7 @@ public partial class Observer
         }
 
         // OnEnter may return an earlier record after a job callback advanced source-owned metadata.
+        // Use the detector's own snapshot too, so a state-machine hook cannot resurrect a cleared range.
         var shadowClaims = ShadowClaimsSnapshot();
         State = State with
         {
@@ -75,6 +76,7 @@ public partial class Observer
             QuarantineEpisodeId = _quarantineEpisodeId,
             WebhookProbe = _webhookProbe,
             DeliveryFences = DeliveryFenceSnapshot(),
+            PassedByPartitionJobs = _skipDetector is null ? State.PassedByPartitionJobs : _skipDetector.Advances,
             DurableSubscription = DurableSubscriptionToWrite(),
             PartitionClaims = shadowClaims.Claims,
             ObserverWideClaim = shadowClaims.Wide,

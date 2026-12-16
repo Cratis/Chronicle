@@ -33,12 +33,11 @@ internal sealed class AppendedEventsQueueObserverLane
     readonly Func<AppendedEventsQueueObserverLane, IReadOnlyList<AppendedEvent>, Task> _deliver;
     readonly Action<int> _settled;
     readonly Action<Exception> _failed;
-    readonly Action<AppendedEventsQueueObserverLane, IReadOnlyList<AppendedEvent>>? _discarded;
     readonly Task _after;
+    Action<AppendedEventsQueueObserverLane, IReadOnlyList<AppendedEvent>>? _discarded;
     int _pendingBatches;
     int _pendingEvents;
     volatile bool _isClosed;
-    volatile bool _reportsDiscarded;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AppendedEventsQueueObserverLane"/> class.
@@ -50,7 +49,6 @@ internal sealed class AppendedEventsQueueObserverLane
     /// <param name="failed">Called when a delivery throws; the lane carries on with the next delivery.</param>
     /// <param name="run">Starts the lane's worker.</param>
     /// <param name="after">Optional work the lane waits for before its first delivery - the retired lane of the same observer, so two lanes never deliver to one observer at the same time.</param>
-    /// <param name="discarded">Called with the events of a routed delivery that the lane dropped because it was closed before delivering them.</param>
     public AppendedEventsQueueObserverLane(
         AppendedEventsQueueObserverSubscription subscription,
         IObserver observer,
@@ -58,8 +56,7 @@ internal sealed class AppendedEventsQueueObserverLane
         Action<int> settled,
         Action<Exception> failed,
         Func<Func<Task>, Task> run,
-        Task? after = null,
-        Action<AppendedEventsQueueObserverLane, IReadOnlyList<AppendedEvent>>? discarded = null)
+        Task? after = null)
     {
         _after = after ?? Task.CompletedTask;
         ObserverKey = subscription.ObserverKey;
@@ -68,7 +65,6 @@ internal sealed class AppendedEventsQueueObserverLane
         _deliver = deliver;
         _settled = settled;
         _failed = failed;
-        _discarded = discarded;
         Completion = run(Run) ?? Task.CompletedTask;
     }
 
@@ -142,10 +138,10 @@ internal sealed class AppendedEventsQueueObserverLane
     /// Stops the lane and discards everything routed to it that has not been delivered yet. A delivery already in
     /// flight runs to completion.
     /// </summary>
-    /// <param name="reportDiscarded">Whether routed deliveries dropped because of the close are reported through the discarded callback; set when the observer is spilled to catch-up and has to learn what it will not receive live.</param>
-    public void Close(bool reportDiscarded = false)
+    /// <param name="discarded">Optional callback for routed deliveries dropped because of this close.</param>
+    public void Close(Action<AppendedEventsQueueObserverLane, IReadOnlyList<AppendedEvent>>? discarded = null)
     {
-        _reportsDiscarded = reportDiscarded;
+        _discarded = discarded;
         _isClosed = true;
         _channel.Writer.TryComplete();
     }
@@ -223,10 +219,7 @@ internal sealed class AppendedEventsQueueObserverLane
                 if (_isClosed)
                 {
                     // Closed before this delivery started: it never reaches the observer, which has to be told.
-                    if (_reportsDiscarded)
-                    {
-                        _discarded?.Invoke(this, events);
-                    }
+                    _discarded?.Invoke(this, events);
                 }
                 else
                 {

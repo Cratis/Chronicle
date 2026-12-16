@@ -28,6 +28,7 @@ public sealed class ObserverStateRowComparer : IEqualityComparer<ObserverState>,
 
         return SameOwnership(x, y) &&
             SameSerializedColumns(x, y) &&
+            SameDeliveryState(x, y) &&
             SameAlert(x, y) &&
             SameProgress(x, y) &&
             SameFlags(x, y) &&
@@ -56,10 +57,13 @@ public sealed class ObserverStateRowComparer : IEqualityComparer<ObserverState>,
         x.ObserverWideClaim == y.ObserverWideClaim &&
         x.TypeSetControl == y.TypeSetControl &&
         x.Initialization == y.Initialization &&
-        x.DeliveryFences == y.DeliveryFences &&
-        x.InFlightPartitions == y.InFlightPartitions &&
         x.WebhookProbe == y.WebhookProbe &&
         x.DurableSubscription == y.DurableSubscription;
+
+    static bool SameDeliveryState(ObserverState x, ObserverState y) =>
+        x.DeliveryFences == y.DeliveryFences &&
+        x.InFlightPartitions == y.InFlightPartitions &&
+        x.PassedByPartitionJobs == y.PassedByPartitionJobs;
 
     static bool SameAlert(ObserverState x, ObserverState y) =>
         x.AlertLifecycleId == y.AlertLifecycleId &&
