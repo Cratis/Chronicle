@@ -107,7 +107,7 @@ public class GraphChangeApplication(
     async Task DeleteNode(DeleteNode delete)
     {
         definition.GetNode(delete.Node.Label);
-        if (await GetNode(delete.Node) is not { } stored || stored.IsStale(owner, replayGeneration) || stored.IsAtOrBelowWatermark(sequence))
+        if (await GetNode(delete.Node, withEdgeCount: !delete.Detach) is not { } stored || stored.IsStale(owner, replayGeneration) || stored.IsAtOrBelowWatermark(sequence))
         {
             return;
         }
@@ -179,11 +179,17 @@ public class GraphChangeApplication(
         }
     }
 
-    async Task<StoredElement?> GetNode(NodeReference node)
+    async Task<StoredElement?> GetNode(NodeReference node, bool withEdgeCount = false)
     {
-        var statement = cypher.ReadNode(node);
+        var statement = withEdgeCount ? cypher.ReadNodeWithEdgeCount(node) : cypher.ReadNode(node);
         var records = await Read(statement);
-        return records.Count == 0 ? null : new StoredElement(records[0]["properties"].As<IReadOnlyDictionary<string, object>>(), records[0]["edges"].As<long>());
+        if (records.Count == 0)
+        {
+            return null;
+        }
+
+        var properties = records[0]["properties"].As<IReadOnlyDictionary<string, object>>();
+        return withEdgeCount ? new StoredElement(properties, records[0]["edges"].As<long>()) : new StoredElement(properties);
     }
 
     async Task<StoredElement?> GetEdge(EdgeReference edge)

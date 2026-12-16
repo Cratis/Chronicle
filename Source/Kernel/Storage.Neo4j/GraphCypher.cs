@@ -80,11 +80,25 @@ public class GraphCypher(GraphDefinition definition, string? @namespace)
     }
 
     /// <summary>
-    /// Create the statement that reads a node: its properties, bookkeeping included, and the number of edges attached to it.
+    /// Create the statement that reads a node: its properties, bookkeeping included.
     /// </summary>
     /// <param name="node">The <see cref="NodeReference"/>.</param>
     /// <returns>The <see cref="CypherStatement"/>.</returns>
     public CypherStatement ReadNode(NodeReference node)
+    {
+        var parameters = NodeParameters(node, "key");
+        return new($"MATCH {NodePattern("n", node, "key")} RETURN properties(n) AS properties", parameters);
+    }
+
+    /// <summary>
+    /// Create the statement that reads a node: its properties, bookkeeping included, and the number of edges attached to it.
+    /// </summary>
+    /// <remarks>
+    /// Only a delete that must refuse a node that still has edges needs the degree; every other read uses <see cref="ReadNode"/>.
+    /// </remarks>
+    /// <param name="node">The <see cref="NodeReference"/>.</param>
+    /// <returns>The <see cref="CypherStatement"/>.</returns>
+    public CypherStatement ReadNodeWithEdgeCount(NodeReference node)
     {
         var parameters = NodeParameters(node, "key");
         return new($"MATCH {NodePattern("n", node, "key")} RETURN properties(n) AS properties, COUNT {{ (n)--() }} AS edges", parameters);
