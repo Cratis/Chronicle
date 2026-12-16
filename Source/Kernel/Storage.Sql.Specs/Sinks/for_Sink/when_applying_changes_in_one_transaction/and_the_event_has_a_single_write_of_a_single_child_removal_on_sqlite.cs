@@ -9,5 +9,5 @@ public class and_the_event_has_a_single_write_of_a_single_child_removal_on_sqlit
 
     protected override int RecordedCommands => 2;
 
-    protected override string RecordedFingerprint => "1e437468297cebec65bdea4ae04b79bcbce7ba37ceb5c1a9f3438244ec308a1e";
+    protected override string RecordedFingerprint => "cf488dc74a614df4d180bef26e70d93329d4a449851b3f911478da7a1420fcc0";
 }

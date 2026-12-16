@@ -41,7 +41,7 @@ internal static class JsonCandidateSql
     /// <returns>The query, or null for unsupported providers.</returns>
     internal static string? CreateScalarPath(DatabaseType type, string table, string column, string key, int segments, int? integralIndex) => type switch
     {
-        DatabaseType.Sqlite => SqliteScalarPath(table, column, key, segments, integralIndex),
+        DatabaseType.Sqlite => SqliteScalarPath(table, column, segments, integralIndex),
         DatabaseType.PostgreSql => PostgreSqlScalarPath(table, column, key, segments, integralIndex),
         DatabaseType.SqlServer => SqlServerScalarPath(table, column, key, segments, integralIndex),
         _ => null
@@ -54,22 +54,49 @@ internal static class JsonCandidateSql
     }
 
 #pragma warning disable MA0136 // Line endings in these SQL statements are whitespace between clauses.
-    static string SqliteScalarPath(string table, string column, string key, int segments, int? integralIndex)
+    static string SqliteScalarPath(string table, string column, int segments, int? integralIndex)
     {
-        var numeric = integralIndex is { } index ? $"(type='integer' AND atom={{{index}}}) OR type='real'" : "type IN ('integer','real','true','false')";
+        var numeric = integralIndex is { } index ? $"(j.type='integer' AND j.atom={{{index}}}) OR j.type='real'" : "j.type IN ('integer','real','true','false')";
+        var leaf = $"{{{segments + 1}}}";
+
+        // For a single segment, the parent path can only contain array indexes (object keys start with a dot).
+        var path = segments == 1
+            ? $"(j.key={leaf} OR typeof(j.key)='integer' OR j.key IS NULL) AND instr(j.path,'.')=0"
+            : SqliteParentPath(segments, leaf);
         return $$"""
-            SELECT t.* FROM {{table}} t WHERE t.{{key}} IN (
-                WITH RECURSIVE walk(row_id,node,type,atom,depth) AS (
-                    SELECT s.{{key}}, s.{{column}}, json_type(s.{{column}}),
-                        CASE WHEN json_type(s.{{column}}) IN ('array','object') THEN NULL ELSE json_extract(s.{{column}},'$') END, 0
-                    FROM {{table}} s WHERE json_valid(s.{{column}})
+            SELECT t.* FROM {{table}} t WHERE EXISTS (
+                SELECT 1 FROM json_tree(CASE WHEN json_valid(t.{{column}}) THEN t.{{column}} END) j
+                WHERE ({{numeric}} OR (j.type='text' AND (j.atom={0} OR j.atom={1})))
+                    AND {{path}})
+            """;
+    }
+
+    static string SqliteParentPath(int segments, string leaf)
+    {
+        var parentSegments = string.Join(',', Enumerable.Range(0, segments - 1).Select(depth => $"({depth},{{{depth + 2}}})"));
+        var previous = $"{{{segments}}}";
+
+        // Compare only the parent path of eligible scalar nodes. Indexes don't consume a segment.
+        // Decode quoted keys to recognize JSON escapes; a key with an embedded quote cannot match a simple segment.
+        const string quotedKey = "substr(w.rest,2,instr(substr(w.rest,3),'\"')+1)";
+        return $$"""
+            (j.key={{leaf}} OR j.key={{previous}} OR typeof(j.key)='integer') AND EXISTS (
+                WITH RECURSIVE expected(depth,name) AS (VALUES {{parentSegments}}),
+                walk(rest,depth) AS (
+                    SELECT substr(j.path,2), 0
                     UNION ALL
-                    SELECT w.row_id, e.value, e.type, e.atom, CASE WHEN w.type='array' THEN w.depth ELSE w.depth+1 END
-                    FROM walk w, json_each(CASE WHEN w.depth < {{segments}} AND w.type IN ('array','object') THEN w.node END) e
-                    WHERE w.type='array' OR e.key = {{SegmentAtDepth(segments)}})
-                SELECT row_id FROM walk
-                WHERE (depth = {{segments}} OR (depth = {{segments - 1}} AND type NOT IN ('array','object')))
-                    AND ({{numeric}} OR (type='text' AND (atom={0} OR atom={1}))))
+                    SELECT substr(rest,instr(rest,']')+1), depth FROM walk WHERE substr(rest,1,1)='['
+                    UNION ALL
+                    SELECT substr(w.rest,length(e.name)+2), w.depth+1 FROM walk w JOIN expected e ON w.depth=e.depth
+                    WHERE substr(w.rest,1,length(e.name)+1)='.'||e.name
+                        AND substr(w.rest,length(e.name)+2,1) IN ('','.','[')
+                    UNION ALL
+                    SELECT substr(w.rest,length({{quotedKey}})+2), w.depth+1 FROM walk w JOIN expected e ON w.depth=e.depth
+                    WHERE substr(w.rest,1,2)='."'
+                        AND CASE WHEN json_valid({{quotedKey}}) THEN json_extract({{quotedKey}},'$') END=e.name)
+                SELECT 1 FROM walk WHERE rest='' AND (
+                    (depth={{segments - 1}} AND (j.key={{leaf}} OR typeof(j.key)='integer'))
+                    OR (depth={{segments - 2}} AND j.key={{previous}})))
             """;
     }
 
