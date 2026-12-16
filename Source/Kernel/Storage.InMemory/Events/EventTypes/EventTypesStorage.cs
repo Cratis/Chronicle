@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Reactive.Subjects;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Schemas;
@@ -15,19 +16,13 @@ namespace Cratis.Chronicle.Storage.InMemory.Events.EventTypes;
 /// <summary>
 /// Represents an in-memory implementation of <see cref="IEventTypesStorage"/>.
 /// </summary>
+/// <param name="eventStore">The <see cref="EventStoreName"/> the storage is for.</param>
 /// <remarks>
-/// <para>
 /// What has been registered is remembered for the lifetime of the process and read back, so tooling that lists event
 /// types - the Workbench among them - sees the same registrations against in-memory storage as against a database.
 /// No compliance rules, migrations, or validations are applied.
-/// </para>
-/// <para>
-/// An event type that was never registered still resolves to an empty <see cref="JsonSchema"/> rather than failing,
-/// which causes the <c language="csharp">ExpandoObjectConverter</c> to fall back to generic unknown-type conversion - preserving all
-/// event content without schema-driven type coercion.
-/// </para>
 /// </remarks>
-public partial class EventTypesStorage : IEventTypesStorage, IDisposable
+public partial class EventTypesStorage(EventStoreName eventStore) : IEventTypesStorage, IDisposable
 {
     readonly ConcurrentDictionary<EventTypeId, EventTypeDefinition> _definitions = new();
     readonly ConcurrentDictionary<EventTypeId, EventTypeSource> _sources = new();
@@ -36,6 +31,14 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
     readonly Subject<IEnumerable<EventTypeSchema>> _changes = new();
 
     readonly Lock _publishing = new();
+
+    /// <summary>
+    /// Initializes a standalone instance of <see cref="EventTypesStorage"/>.
+    /// </summary>
+    public EventTypesStorage()
+        : this(EventStoreName.NotSet)
+    {
+    }
 
     /// <inheritdoc/>
     public Task<bool> Register(EventType type, JsonSchema schema, EventTypeOwner owner = EventTypeOwner.Client, EventTypeSource source = EventTypeSource.Code, EventTypeVisibility visibility = EventTypeVisibility.Unspecified, string origin = "")
@@ -182,7 +185,8 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
 
     /// <inheritdoc/>
     public Task<bool> HasFor(EventTypeId type, EventTypeGeneration? generation = default) =>
-        Task.FromResult(true);
+        Task.FromResult(_definitions.TryGetValue(type, out var definition) &&
+            (generation is null || Generation(definition, generation) is not null));
 
     /// <inheritdoc/>
     public Task<EventTypeSchema> GetFor(EventTypeId type, EventTypeGeneration? generation = default)
@@ -193,10 +197,7 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
             return Task.FromResult(ToSchema(definition, registered));
         }
 
-        // An unregistered event type is not an error here - an empty schema makes the converter preserve the
-        // content as-is rather than coerce it.
-        var eventType = new EventType(type, generation ?? EventTypeGeneration.First);
-        return Task.FromResult(new EventTypeSchema(eventType, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()));
+        throw new MissingEventSchemaForEventType(eventStore, type, generation ?? EventTypeGeneration.First);
     }
 
     /// <inheritdoc/>
