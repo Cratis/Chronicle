@@ -157,7 +157,8 @@ public class FederationAuthority(
             var requestKey = FederationCertificateAuthority.RequestKey(certificateRequest);
             var all = (await registry.GetIssuedCertificates()).Where(_ => _.Identity == issued.Identity && _.Serial != issued.Serial).ToList();
             var live = all.Where(_ => !_.Revoked).ToList();
-            var successors = live.Where(_ => IsReplacementOf(_, issued)).ToList();
+            var bySerial = all.ToDictionary(_ => _.Serial, StringComparer.Ordinal);
+            var successors = live.Where(_ => IsReplacementOf(_, issued, bySerial)).ToList();
             if (successors.Count > 0)
             {
                 // The presented certificate has a replacement that was not confirmed. It may still ask once more for the same key, inside the grace:
@@ -196,8 +197,36 @@ public class FederationAuthority(
         }
     }
 
-    static bool IsReplacementOf(FederationIssuedCertificateState candidate, FederationIssuedCertificateState presented) =>
-        candidate.PredecessorSerial is not null ? candidate.PredecessorSerial == presented.Serial : candidate.Serial != presented.PredecessorSerial && IsNewerThan(candidate, presented);
+    /// <summary>
+    /// A replacement descends from the presented certificate through the recorded predecessors, also through revoked certificates in between,
+    /// so a revocation that failed to be recorded cannot let an older certificate renew past a live descendant. Where a hop has no recorded
+    /// lineage, issuance order decides for that hop.
+    /// </summary>
+    /// <param name="candidate">The live certificate that may be a replacement.</param>
+    /// <param name="presented">The certificate that was presented to renew.</param>
+    /// <param name="bySerial">All other certificates of the identity by serial number.</param>
+    /// <returns>True if the candidate descends from the presented certificate.</returns>
+    static bool IsReplacementOf(FederationIssuedCertificateState candidate, FederationIssuedCertificateState presented, Dictionary<string, FederationIssuedCertificateState> bySerial)
+    {
+        var current = candidate;
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (visited.Add(current.Serial))
+        {
+            if (current.PredecessorSerial is null || !bySerial.TryGetValue(current.PredecessorSerial, out var parent))
+            {
+                return current.PredecessorSerial == presented.Serial || (current.PredecessorSerial is null && current.Serial != presented.PredecessorSerial && IsNewerThan(current, presented));
+            }
+
+            if (parent.Serial == presented.Serial)
+            {
+                return true;
+            }
+
+            current = parent;
+        }
+
+        return false;
+    }
 
     static bool IsNewerThan(FederationIssuedCertificateState candidate, FederationIssuedCertificateState other) =>
         candidate.NotBefore > other.NotBefore || (candidate.NotBefore == other.NotBefore && string.CompareOrdinal(candidate.Serial, other.Serial) > 0);
