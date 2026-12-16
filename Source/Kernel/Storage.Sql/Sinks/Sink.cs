@@ -599,11 +599,10 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         await using var scope = await OpenActiveScope();
-        var identityPath = pathSegments.Skip(1).Select(segment => segment.Value).ToArray();
-        var candidates = await CandidateDocuments(scope.DbContext, rootColumn, keyColumn, childValue, identityPath);
-        foreach (var candidate in candidates)
+        var entries = await CandidateEntries(scope.DbContext, rootColumn, childValue, tracking: false);
+        foreach (var entry in entries)
         {
-            var keyValue = ContainsChildValue(candidate.Json, pathSegments, childValue) ? candidate.Key : null;
+            var keyValue = ContainsChildValue(entry, rootColumn, pathSegments, childValue) ? entry[keyColumn.Name] : null;
             if (keyValue is not null)
             {
                 return new Option<Key>(new Key(keyValue, ArrayIndexers.NoIndexers));
@@ -628,18 +627,15 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         // exactly the predicate the removal uses while leaving every stored row untouched.
         var removal = new ChildRemoval(childRemoved.ChildrenProperty.Segments.ToArray(), childRemoved.IdentifiedByProperty, childRemoved.Key);
         await using var scope = await OpenActiveScope();
-        var candidates = await CandidateDocuments(scope.DbContext, column, keyColumn, childRemoved.Key, RemovalIdentityPath(removal));
-        return [.. candidates
-            .Where(candidate => HoldsChild(candidate.Json, removal) && candidate.Key is not null)
-            .Select(candidate => new Key(candidate.Key!, ArrayIndexers.NoIndexers))];
+        var entries = await CandidateEntries(scope.DbContext, column, childRemoved.Key, tracking: false);
+        return [.. entries
+            .Where(entry => HoldsChild(entry, column, removal) && entry[keyColumn.Name] is not null)
+            .Select(entry => new Key(entry[keyColumn.Name]!, ArrayIndexers.NoIndexers))];
     }
 
-    static bool ContainsChildValue(DynamicReadModelEntity entry, ProjectedColumn rootColumn, IPropertyPathSegment[] pathSegments, object childValue) =>
-        ContainsChildValue(entry[rootColumn.Name] as string, pathSegments, childValue);
-
-    static bool ContainsChildValue(string? jsonValue, IPropertyPathSegment[] pathSegments, object childValue)
+    static bool ContainsChildValue(DynamicReadModelEntity entry, ProjectedColumn rootColumn, IPropertyPathSegment[] pathSegments, object childValue)
     {
-        if (string.IsNullOrEmpty(jsonValue))
+        if (entry[rootColumn.Name] is not string jsonValue || string.IsNullOrEmpty(jsonValue))
         {
             return false;
         }
@@ -780,8 +776,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             return;
         }
 
-        var identityPath = rootColumn.IsJson ? segments.Skip(1).Select(segment => segment.Value).ToArray() : null;
-        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue, identityPath);
+        var entries = await CandidateEntries(scope.DbContext, rootColumn, joinValue);
         var modified = false;
         foreach (var entry in entries.Where(entry => EntryMatchesJoin(entry, rootColumn, segments, joinValue)))
         {
@@ -805,7 +800,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         }
 
         var removal = new ChildRemoval(childRemoved.ChildrenProperty.Segments.ToArray(), childRemoved.IdentifiedByProperty, childRemoved.Key);
-        var entries = await CandidateEntries(scope.DbContext, column, childRemoved.Key, RemovalIdentityPath(removal));
+        var entries = await CandidateEntries(scope.DbContext, column, childRemoved.Key);
         var modified = false;
         foreach (var entry in entries)
         {
@@ -843,11 +838,10 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         return true;
     }
 
-    static bool HoldsChild(string? jsonValue, ChildRemoval removal) =>
-        !string.IsNullOrEmpty(jsonValue) && RemoveChildrenFromPath(DeserializeJsonColumn(jsonValue), 1, removal);
-
-    static string[] RemovalIdentityPath(ChildRemoval removal) =>
-        [.. removal.Segments.Skip(1).Concat(removal.Identifier.Segments).Select(segment => segment.Value)];
+    static bool HoldsChild(DynamicReadModelEntity entry, ProjectedColumn column, ChildRemoval removal) =>
+        entry[column.Name] is string jsonValue
+        && !string.IsNullOrEmpty(jsonValue)
+        && RemoveChildrenFromPath(DeserializeJsonColumn(jsonValue), 1, removal);
 
     async Task<EntityEntry<DynamicReadModelEntity>> GetOrAttachEntity(DbContextScope<ReadModelDbContext> scope, string id, Key key)
     {
