@@ -43,7 +43,9 @@ public class FederationCertificateRegistry(
         typeof(FederationPolicySuspended).GetEventType(),
         typeof(FederationPolicyResumed).GetEventType(),
         typeof(FederationPolicyRevoked).GetEventType(),
-        typeof(FederationPolicyDirectionRevoked).GetEventType()
+        typeof(FederationPolicyDirectionRevoked).GetEventType(),
+        typeof(FederationPendingKeyStaged).GetEventType(),
+        typeof(FederationPendingKeyCleared).GetEventType()
     ];
 
     readonly SemaphoreSlim _lock = new(1, 1);

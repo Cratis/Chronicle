@@ -85,7 +85,7 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
             return null;
         }
 
-        var pkcs8 = await protection.Unprotect(Convert.FromBase64String(pending.ProtectedPrivateKey), PendingPurpose, pending.Reason, pending.StagedAt.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var pkcs8 = await protection.Unprotect(Convert.FromBase64String(pending.ProtectedPrivateKey), PendingPurpose, pending.Reason, pending.StagingId);
         var key = ECDsa.Create();
         try
         {
@@ -109,8 +109,9 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
         var pkcs8 = key.ExportPkcs8PrivateKey();
         try
         {
-            var wrapped = await protection.Protect(pkcs8, PendingPurpose, reason, stagedAt.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            await registry.Append(PendingSlot, new FederationPendingKeyStaged(reason, stagedAt, Convert.ToBase64String(wrapped)));
+            var stagingId = Guid.NewGuid().ToString("N");
+            var wrapped = await protection.Protect(pkcs8, PendingPurpose, reason, stagingId);
+            await registry.Append(PendingSlot, new FederationPendingKeyStaged(reason, stagedAt, stagingId, Convert.ToBase64String(wrapped)));
         }
         finally
         {

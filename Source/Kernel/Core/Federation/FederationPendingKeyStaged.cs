@@ -11,6 +11,7 @@ namespace Cratis.Chronicle.Federation;
 /// </summary>
 /// <param name="Reason">What the key is for, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
 /// <param name="StagedAt">When the key was generated.</param>
+/// <param name="StagingId">A random id of this staging, bound into the key wrapping. Unlike a timestamp it reads back exactly from every storage provider.</param>
 /// <param name="ProtectedPrivateKey">The private key, wrapped by the key-encryption key exactly like the key of an installed identity, base64.</param>
 [EventType]
-public record FederationPendingKeyStaged(string Reason, DateTimeOffset StagedAt, string ProtectedPrivateKey);
+public record FederationPendingKeyStaged(string Reason, DateTimeOffset StagedAt, string StagingId, string ProtectedPrivateKey);
