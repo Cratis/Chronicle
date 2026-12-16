@@ -11,16 +11,22 @@ namespace Cratis.Chronicle.Observation.Jobs.for_ReplayObserver.when_a_step_fails
 public class and_the_observer_does_not_take_the_partition_failure : given.a_replay_observer_job
 {
     Exception _error;
+    TimeoutException _timeout;
+    EventSequenceNumber _cursorBefore;
 
-    void Establish() =>
+    void Establish()
+    {
+        _timeout = new TimeoutException("Response did not arrive on time");
         _observer
             .PartitionFailedWithDeliveryFence(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), Arg.Any<FailureKind>(), Arg.Any<PartitionFailureContext>())
-            .Returns(Task.FromException(new TimeoutException("Response did not arrive on time")));
+            .Returns(Task.FromException(_timeout));
+    }
 
     async Task Because()
     {
         await _job.Start(_request);
         var steps = await _job.PrepareStepsForTesting(_request);
+        _cursorBefore = _stateStorage.State.LastHandledEventSequenceNumber;
         var timedOut = JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
             new HandleEventsForPartitionResult(41ul)
             {
@@ -31,6 +37,7 @@ public class and_the_observer_does_not_take_the_partition_failure : given.a_repl
         _error = await Catch.Exception(() => _job.RecordStepForTesting(steps[0].Id, timedOut));
     }
 
-    [Fact] void should_still_fail_the_hook_with_the_timeout() => _error.ShouldBeOfExactType<TimeoutException>();
+    [Fact] void should_still_fail_the_hook_with_the_timeout() => _error.ShouldBeSame(_timeout);
     [Fact] void should_not_record_the_progress_the_step_made() => _stateStorage.State.LastHandledEventSequenceNumber.ShouldNotEqual((EventSequenceNumber)41UL);
+    [Fact] void should_leave_the_cursor_unchanged() => _stateStorage.State.LastHandledEventSequenceNumber.ShouldEqual(_cursorBefore);
 }

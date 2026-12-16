@@ -111,7 +111,7 @@ internal static class TransientTimeouts
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// A report the observer does not take because it is too busy to answer (a <see cref="TimeoutException"/>) is logged
-    /// as one short warning without the exception, and the original exception is rethrown, so the step still fails as before.
+    /// as one fixed-wording warning without the exception text or the partition key, and the original exception is rethrown, so the step still fails as before.
     /// Cancellation and every other exception pass through untouched and unlogged.
     /// </remarks>
     internal static async Task ReportPartitionFailedWhenAttemptsAreExhausted(IObserver observer, JobStepResult result, JsonSerializerOptions jsonSerializerOptions, ILogger logger, ReplayEpoch? replayEpoch = null)
@@ -124,9 +124,25 @@ internal static class TransientTimeouts
             }
             catch (Exception ex) when (ex is not OperationCanceledException && IsTimeout(ex))
             {
-                logger.PartitionFailureNotTaken(failure.Partition, failure.FailedAt, ShortMessageFor(ex));
+                LogBestEffort(() => logger.PartitionFailureNotTaken(failure.FailedAt, ex.GetType().Name));
                 throw;
             }
+        }
+    }
+
+    /// <summary>
+    /// Writes a log entry on a best-effort basis: a logger that throws never replaces the flow the caller is in.
+    /// </summary>
+    /// <param name="log">The logging call.</param>
+    internal static void LogBestEffort(Action log)
+    {
+        try
+        {
+            log();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Best effort: nothing to do when the logger itself fails.
         }
     }
 

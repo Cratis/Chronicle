@@ -53,7 +53,7 @@ public partial class HandleEventsForPartition
         {
             if (TransientTimeouts.IsTimeout(reportError))
             {
-                logger.PartitionFailedReportTimedOut(_eventSourceId, failedAt, TransientTimeouts.ShortMessageFor(reportError));
+                TransientTimeouts.LogBestEffort(() => logger.PartitionFailedReportTimedOut(failedAt, reportError.GetType().Name));
             }
             else
             {
