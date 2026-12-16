@@ -28,18 +28,39 @@ internal sealed record CatchUpDeliveryScope(IEnumerable<Key> Partitions, bool Wa
         var partitions = new List<Key>();
         foreach (var step in result.AsT0)
         {
-            switch (step)
+            // SQL lists base states, but retains the grain interface and the concrete state for a typed read.
+            var storedType = step.GetType() == typeof(JobStepState) ? Type.GetType(step.Type.Value) : null;
+            if (step is HandleEventsForObserverState || storedType == typeof(IHandleEventsForObserver))
             {
-                case HandleEventsForObserverState:
-                    return new([], true);
-                case HandleEventsForPartitionState partition:
-                    partitions.Add(partition.Partition);
-                    break;
-                default:
-                    throw new InvalidOperationException("Catch-up could not restore the delivery scope of a prepared step.");
+                return new([], true);
             }
+
+            var key = await ReadPartition(storage, job, step, storedType);
+            if (key?.Value is null)
+            {
+                throw new InvalidOperationException("Catch-up could not restore the delivery scope of a prepared step.");
+            }
+
+            partitions.Add(key);
         }
 
         return new(partitions, false);
+    }
+
+    static async Task<Key?> ReadPartition(IJobStepStorage storage, JobId job, JobStepState step, Type? storedType)
+    {
+        if (step is HandleEventsForPartitionState partition)
+        {
+            return partition.Partition;
+        }
+
+        if (storedType != typeof(IHandleEventsForPartition))
+        {
+            return null;
+        }
+
+        var persisted = await storage.Read<HandleEventsForPartitionState>(job, step.Id.JobStepId);
+        persisted.RethrowError();
+        return persisted.IsT0 ? persisted.AsT0.Partition : null;
     }
 }
