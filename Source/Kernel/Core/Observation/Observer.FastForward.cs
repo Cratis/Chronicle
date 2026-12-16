@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Alerts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
@@ -100,10 +101,26 @@ public partial class Observer
                           request.ObserverKey == _observerKey)
             .ToArray();
 
-        await Task.WhenAll(skipped.Select(job => _jobsManager.Stop(job.Id)));
+        var stops = await Task.WhenAll(skipped.Select(async job => (job.Id, Result: await _jobsManager.Stop(job.Id))));
+        var unstoppable = stops
+            .Where(_ => _.Result.TryGetError(out var error) && error == StopJobError.CouldNotPersistStop)
+            .Select(_ => _.Id)
+            .ToArray();
+        if (unstoppable.Length != 0)
+        {
+            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': catch-up job(s) {string.Join(", ", unstoppable)} could not be stopped, so their holds are kept.");
+        }
+
         foreach (var job in skipped)
         {
             await _jobsManager.Delete(job.Id);
+        }
+
+        // The holds may only be released once the jobs are gone; a job that is still listed may still be delivering.
+        var remaining = (await _jobsManager.GetUnfinishedJobs()).Select(_ => _.Id).Intersect(skipped.Select(_ => _.Id)).ToArray();
+        if (remaining.Length != 0)
+        {
+            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': catch-up job(s) {string.Join(", ", remaining)} are still draining, so their holds are kept.");
         }
     }
 }
