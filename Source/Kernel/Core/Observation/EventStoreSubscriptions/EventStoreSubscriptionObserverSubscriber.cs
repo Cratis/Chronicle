@@ -146,7 +146,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         return new($"{ForwardKeyPrefix}{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)))}");
     }
 
-    async Task<AppendResult> AppendToInbox(ForwardingState state, AppendedEvent incoming, AppendedEvent @event, JsonObject content)
+    async Task<IdempotentAppendResult> AppendToInbox(ForwardingState state, AppendedEvent incoming, AppendedEvent @event, JsonObject content)
     {
         // Observer delivery is at least once. The key names the source event, so a delivery repeated after a lost
         // checkpoint finds the copy already in the inbox and appends nothing.
@@ -164,17 +164,13 @@ public class EventStoreSubscriptionObserverSubscriber(
             NamedTags = @event.Context.NamedTags.ToArray()
         };
 
-        var result = await state.InboxSequence.AppendForwardedFromSubscription(
+        return await state.InboxSequence.AppendForwardedFromSubscription(
             toAppend,
             ForwardKey(_key, incoming, state.ReplayEpoch),
             @event.Context.CorrelationId,
             @event.Context.Causation,
             @event.Context.CausedBy,
             ConcurrencyScope.None);
-
-        // A conflict (the same source event would now be copied differently) fails the partition: it is never
-        // acknowledged as forwarded, so a changed or redacted copy is not silently dropped.
-        return result.Result;
     }
 
     async Task<EventStoreSubscriptionDefinition?> ResolveDefinition(EventStoreName targetEventStore)
@@ -216,16 +212,41 @@ public class EventStoreSubscriptionObserverSubscriber(
             && EventStoreSubscriptionTagFilter.Matches(definition.NamedTags, incoming.Context.NamedTags);
     }
 
-    async Task<(AppendedEvent Event, AppendResult Result)> ForwardEvent(AppendedEvent incoming, ForwardingState state)
+    async Task<(AppendedEvent Event, AppendResult Result)> ForwardEvent(AppendedEvent incoming, ForwardingState state, Dictionary<EventTypeId, EventType>? pins = null)
     {
-        var @event = await state.Generation.Release(incoming, state.Pins);
+        var @event = await state.Generation.Release(incoming, pins ?? state.Pins);
         if (state.CopiedSubjects.Add(@event.Context.Subject))
         {
             await CopyEncryptionKeyIfMissingForTargetStore(@event.Context.Subject, state.TargetEventStore, state.TargetNamespace);
         }
 
         var content = await MapToTargetSchema(SerializeContent(@event.Content), @event.Context.EventType, state.TargetSchemas, state.TargetEventStore);
-        return (@event, await AppendToInbox(state, incoming, @event, content));
+        var result = await AppendToInbox(state, incoming, @event, content);
+
+        // The copy of this source event is already in the inbox but under another generation of its event type, which
+        // happens when the target registered a newer generation after a checkpoint was lost. A generation conflict says
+        // nothing about the content, so it is not acknowledged on its own: the event is released again at the generation
+        // the inbox holds and appended with the same key, which makes append-once compare content, routing and protected
+        // values at a common generation. Only that comparison can acknowledge it; a generation that cannot be produced,
+        // or any difference, fails the partition.
+        if (pins is null && result.Conflicts.Any() && result.Conflicts.All(conflict => conflict.Reason == IdempotencyConflictReason.Generation))
+        {
+            var stored = result.Conflicts.First().StoredEventType;
+            var matchingPins = new Dictionary<EventTypeId, EventType>(state.Pins) { [stored.Id] = stored };
+            return await ForwardEvent(incoming, state, matchingPins);
+        }
+
+        // On the comparison at the stored generation only a verified AlreadyAppended acknowledges. An outcome after an
+        // erasure settled without verifying an erased protected value, so it fails closed. A Committed outcome is fine: with
+        // no receipt for the key this is the first forward of this source event, written at the generation it was released at.
+        if (pins is not null && result.Result.IsSuccess && result.Outcome == AppendOutcome.AlreadyAppendedAfterErasure)
+        {
+            return (@event, AppendResult.Failed(@event.Context.CorrelationId, [new AppendError("The copy in the inbox could not be verified against an erased value")]));
+        }
+
+        // Any other conflict (the same source event would now be copied differently) fails the partition: it is never
+        // acknowledged as forwarded, so a changed or redacted copy is not silently dropped.
+        return (@event, result.Result);
     }
 
     ObserverSubscriberResult FailAppend(ForwardingState state, AppendedEvent @event, AppendResult appendResult, EventSequenceId inboxSequenceId)

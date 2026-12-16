@@ -18,19 +18,22 @@ public class QuarantinedObserver(
     ILogger<QuarantinedObserver> logger) : BaseObserverState
 {
     bool _leavingForSubscription;
+    bool _leavingToRouting;
 
     /// <inheritdoc/>
     public override ObserverRunningState RunningState => ObserverRunningState.Quarantined;
 
     /// <inheritdoc/>
     /// <remarks>
-    /// <see cref="Disconnected"/> is only allowed while <see cref="LeaveForSubscription"/> is leaving the quarantine.
-    /// Deactivation and unsubscribing also ask for <see cref="Disconnected"/>, and refusing them is what keeps
-    /// an observer quarantined until it is subscribed again or the quarantine is cleared.
+    /// Only an explicit leave admits <see cref="Routing"/> or <see cref="Disconnected"/>.
+    /// A request queued behind quarantine, such as rerouting or unsubscribing, cannot end it.
     /// </remarks>
-    protected override IImmutableList<Type> AllowedTransitions => _leavingForSubscription
-        ? [typeof(Routing), typeof(Disconnected)]
-        : [typeof(Routing)];
+    protected override IImmutableList<Type> AllowedTransitions => (_leavingForSubscription, _leavingToRouting) switch
+    {
+        (true, _) => [typeof(Routing), typeof(Disconnected)],
+        (_, true) => [typeof(Routing)],
+        _ => []
+    };
 
     /// <inheritdoc/>
     public override async Task<ObserverState> OnEnter(ObserverState state)
@@ -75,5 +78,35 @@ public class QuarantinedObserver(
         {
             _leavingForSubscription = false;
         }
+    }
+
+    /// <summary>
+    /// Leaves the quarantine by moving to <see cref="Routing"/>.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    internal async Task LeaveToRouting()
+    {
+        _leavingToRouting = true;
+        try
+        {
+            await StateMachine.TransitionTo<Routing>();
+        }
+        finally
+        {
+            _leavingToRouting = false;
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The permits of an explicit leave end with the state exit. The state machine runs the transitions queued behind
+    /// the leave before the leave call returns and reuses this instance if one of them quarantines the observer again,
+    /// so a permit that outlived the exit would admit a later queued request and undo that quarantine.
+    /// </remarks>
+    protected override Task<ObserverState> Leave(ObserverState state)
+    {
+        _leavingForSubscription = false;
+        _leavingToRouting = false;
+        return base.Leave(state);
     }
 }

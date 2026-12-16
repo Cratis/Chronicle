@@ -69,7 +69,7 @@ public partial class Observer
     {
         if (IsRetired || _removed) return;
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
-        if (!await ResolveFailedPartition(partition, lastHandledEventSequenceNumber, episodeId, deferralId)) return;
+        if (!await ResolveFailedPartition(partition, (lastHandledEventSequenceNumber, episodeId, deferralId))) return;
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.FailingPartitionRecovered(partition);
         await StartCatchupJobIfNeeded(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
@@ -573,34 +573,48 @@ public partial class Observer
         }
     }
 
-    async Task<bool> ResolveFailedPartition(Key partition, EventSequenceNumber? lastHandled = null, FailedPartitionId? episodeId = null, Guid? deferralId = null)
+    async Task<bool> ResolveFailedPartition(Key partition, (EventSequenceNumber LastHandled, FailedPartitionId? EpisodeId, Guid? DeferralId)? retryCompletion = null)
     {
+        var episodeId = retryCompletion?.EpisodeId;
+        var deferralId = retryCompletion?.DeferralId;
         await _alertMutationLock.WaitAsync();
         try
         {
             if (IsRetired || _removed || !IsCurrentRecovery(partition, episodeId, deferralId)) return false;
-            if (lastHandled is not null)
+            if (retryCompletion is null || !State.ReplayingPartitions.Contains(partition))
             {
-                HandleNewLastHandledEventForPartition(partition, lastHandled);
+                await PersistResolvedPartition(partition, retryCompletion?.LastHandled);
+                return true;
             }
-
-            if (Failures.TryGet(partition, out var failure))
-            {
-                _alertEndings[failure.Id] = AlertClearedReason.Recovered;
-                failures.State.Remove(partition);
-                ForgetRecoveryStart(partition);
-                State = State with { FailedPartitionCount = State.FailedPartitionCount - 1 };
-            }
-
-            ChangeAlertState();
-            await WriteStateAsync();
-            await WriteFailedPartitions();
-            return true;
         }
         finally
         {
             _alertMutationLock.Release();
         }
+
+        logger.RecoveryDeferredToPartitionReplay(partition);
+        await FailedPartitionNotRecovered(partition, episodeId, deferralId);
+        return false;
+    }
+
+    async Task PersistResolvedPartition(Key partition, EventSequenceNumber? lastHandled)
+    {
+        if (lastHandled is not null)
+        {
+            HandleNewLastHandledEventForPartition(partition, lastHandled);
+        }
+
+        if (Failures.TryGet(partition, out var failure))
+        {
+            _alertEndings[failure.Id] = AlertClearedReason.Recovered;
+            failures.State.Remove(partition);
+            ForgetRecoveryStart(partition);
+            State = State with { FailedPartitionCount = State.FailedPartitionCount - 1 };
+        }
+
+        ChangeAlertState();
+        await WriteStateAsync();
+        await WriteFailedPartitions();
     }
 
     async Task<Cratis.Choreography.Jobs.JobId> StartRecoverJobForFailedPartition(FailedPartition failedPartition, Action? onStartAttempted = null)
