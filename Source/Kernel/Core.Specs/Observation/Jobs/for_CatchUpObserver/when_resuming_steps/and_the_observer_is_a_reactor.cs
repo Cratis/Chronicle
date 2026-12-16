@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Monads;
 using Orleans.TestKit;
+using StorageJobStepError = Cratis.Choreography.Storage.Jobs.JobStepError;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_CatchUpObserver.when_resuming_steps;
 
@@ -45,15 +46,31 @@ public class and_the_observer_is_a_reactor : given.a_catch_up_observer_job
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task should_restore_the_scope_prepared_on_the_steps(bool walkingEveryPartition)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task should_restore_the_scope_prepared_on_the_steps(bool walkingEveryPartition, bool listsOnlyStepMetadata)
     {
         _stateStorage.State.Request = _request with { ObserverType = ObserverType.Reactor };
+        var stepId = JobStepId.New();
         JobStepState step = walkingEveryPartition
             ? new HandleEventsForObserverState()
             : new HandleEventsForPartitionState { Partition = _preparedKey };
-        PersistStep(step);
+        step.Id = new(_jobId, stepId);
+        step.Type = walkingEveryPartition ? typeof(IHandleEventsForObserver) : typeof(IHandleEventsForPartition);
+        step.Status = JobStepStatus.Running;
+        step.IsPrepared = true;
+
+        // SQL lists step metadata, but the typed read used by the actual step still has the partition.
+        PersistStep(listsOnlyStepMetadata
+            ? new JobStepState { Id = step.Id, Type = step.Type, Status = step.Status, IsPrepared = true }
+            : step);
+        if (step is HandleEventsForPartitionState partition)
+        {
+            _jobStepStorage.Read<HandleEventsForPartitionState>(_jobId, stepId)
+                .Returns(Catch<HandleEventsForPartitionState, StorageJobStepError>.Success(partition));
+        }
 
         await _job.ResumeStepsForTesting();
 
@@ -65,6 +82,30 @@ public class and_the_observer_is_a_reactor : given.a_catch_up_observer_job
             false);
     }
 
-    void PersistStep(JobStepState step) => _jobStepStorage.GetForJob(_jobId, Arg.Any<JobStepStatus[]>())
-        .Returns(Catch<IImmutableList<JobStepState>>.Success(ImmutableList.Create(step)));
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_not_register_a_partial_scope_if_a_partition_cannot_be_restored(bool knownStepType)
+    {
+        _stateStorage.State.Request = _request with { ObserverType = ObserverType.Reactor };
+        var stepId = JobStepId.New();
+        PersistStep(
+            new HandleEventsForPartitionState { Partition = _preparedKey },
+            new JobStepState
+            {
+                Id = new(_jobId, stepId),
+                Type = knownStepType ? (JobStepType)typeof(IHandleEventsForPartition) : JobStepType.NotSet,
+                Status = JobStepStatus.Running,
+                IsPrepared = true
+            });
+        _jobStepStorage.Read<HandleEventsForPartitionState>(_jobId, stepId)
+            .Returns((Catch<HandleEventsForPartitionState, StorageJobStepError>)StorageJobStepError.NotFound);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(_job.ResumeStepsForTesting);
+
+        await _observer.DidNotReceiveWithAnyArgs().RegisterCatchingUpPartitions(default!, default, default!);
+    }
+
+    void PersistStep(params JobStepState[] steps) => _jobStepStorage.GetForJob(_jobId, Arg.Any<JobStepStatus[]>())
+        .Returns(Catch<IImmutableList<JobStepState>>.Success(steps.ToImmutableList()));
 }

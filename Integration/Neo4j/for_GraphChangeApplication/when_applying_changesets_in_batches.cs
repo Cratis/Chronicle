@@ -30,12 +30,14 @@ public class when_applying_changesets_in_batches(context context) : Neo4jGiven<c
         async Task Because()
         {
             var definition = Changesets.Definition;
+            // Keep only two databases open in PerNamespace mode, rather than a pair for every scenario.
+            var batched = NewNamespace();
+            var sequential = NewNamespace();
+            await CreateSink(definition, batched).EnsureSchema();
+            await CreateSink(definition, sequential).EnsureSchema();
+
             foreach (var scenario in Changesets.Hazards().Concat(Changesets.Random()))
             {
-                var batched = NewNamespace();
-                var sequential = NewNamespace();
-                await CreateSink(definition, batched).EnsureSchema();
-                await CreateSink(definition, sequential).EnsureSchema();
                 var largest = 0;
                 for (var i = 0; i < scenario.Steps.Count; i++)
                 {
@@ -53,8 +55,12 @@ public class when_applying_changesets_in_batches(context context) : Neo4jGiven<c
                 }
 
                 Written[scenario.Name] = largest;
+                await ClearGraph(batched);
+                await ClearGraph(sequential);
             }
         }
+
+        Task ClearGraph(string @namespace) => Read($"MATCH (n){NamespaceFilter("n")} DETACH DELETE n", Parameters(@namespace), @namespace);
 
         async Task<string> Apply(GraphDefinition definition, string @namespace, Step step, bool batched)
         {
