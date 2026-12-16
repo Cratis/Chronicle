@@ -31,7 +31,7 @@ public partial class HandleEventsForPartition
 
     Task ReportPartitionDeferred(HandleEventsForPartitionState currentState, PartitionDeferral deferral) =>
         currentState.ReplayEpoch is { } replayEpoch
-            ? _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId, replayEpoch)
+            ? _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId, replayEpoch, ReplayBound(currentState))
             : _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId);
 
     static EventSequenceNumber? ReplayBound(HandleEventsForPartitionState currentState) =>
