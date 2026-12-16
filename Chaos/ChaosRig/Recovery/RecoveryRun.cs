@@ -37,21 +37,27 @@ internal static class RecoveryRun
         return summary.ExitCode;
     }
 
-    static async Task<RecoveryResult> RunCase(string name, RecoveryOptions options, CancellationToken cancellation)
+    /// <summary>Runs a case whose score is recorded before its resources are released.</summary>
+    /// <param name="caseDeadline">The maximum case duration.</param>
+    /// <param name="run">The case, which must publish its score before teardown.</param>
+    /// <param name="cancellation">Caller cancellation.</param>
+    /// <returns>The case verdict after accounting for any infrastructure failure.</returns>
+    internal static async Task<RecoveryResult> RunCase(
+        TimeSpan caseDeadline,
+        Func<Action<RecoveryResult>, CancellationToken, Task> run,
+        CancellationToken cancellation)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(options.CaseDeadline);
+        deadline.CancelAfter(caseDeadline);
         RecoveryResult? verdict = null;
         try
         {
             deadline.Token.ThrowIfCancellationRequested();
-            var runId = Guid.NewGuid().ToString("N");
-            Console.WriteLine($"Recovery case: {name}; run: {runId}; deadline: {options.CaseDeadline}");
-            await using var environment = new TwoKernelDockerEnvironment(runId, KernelImage, keep: false, options.MemoryLimitBytes);
-            await environment.Start(deadline.Token);
-            await using var clients = new ShapeWorkerCohort(environment.Connection);
-            var rig = new RecoveryRig(new DockerRecoveryTopology(environment), clients.Start, TimeProvider.System, options.CaseDeadline);
-            verdict = await Score(rig, name, deadline.Token);
+            await run(result => verdict = result, deadline.Token);
+        }
+        catch (Exception exception) when (verdict is { Status: RecoveryStatus.Violation } violation)
+        {
+            return violation with { Reason = $"{violation.Reason} Cleanup failed: {exception.Message}" };
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -63,14 +69,25 @@ internal static class RecoveryRun
         }
         catch (Exception exception)
         {
-            if (verdict is { Status: RecoveryStatus.Violation })
-            {
-                return verdict with { Reason = $"{verdict.Reason} Cleanup failed: {exception.Message}" };
-            }
             return new(RecoveryStatus.Incomplete, $"Recovery infrastructure failed: {exception.Message}", verdict?.SiloDeclaredDead);
         }
-        return verdict;
+        return verdict ?? new(RecoveryStatus.Incomplete, "The recovery case did not produce a verdict.");
     }
+
+    static Task<RecoveryResult> RunCase(string name, RecoveryOptions options, CancellationToken cancellation) =>
+        RunCase(
+            options.CaseDeadline,
+            async (recordScore, caseCancellation) =>
+            {
+                var runId = Guid.NewGuid().ToString("N");
+                Console.WriteLine($"Recovery case: {name}; run: {runId}; deadline: {options.CaseDeadline}");
+                await using var environment = new TwoKernelDockerEnvironment(runId, KernelImage, keep: false, options.MemoryLimitBytes);
+                await environment.Start(caseCancellation);
+                await using var clients = new ShapeWorkerCohort(environment.Connection);
+                var rig = new RecoveryRig(new DockerRecoveryTopology(environment), clients.Start, TimeProvider.System, options.CaseDeadline);
+                recordScore(await Score(rig, name, caseCancellation));
+            },
+            cancellation);
 
     static Task<RecoveryResult> Score(RecoveryRig rig, string name, CancellationToken cancellation) => name switch
     {

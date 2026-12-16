@@ -3,7 +3,7 @@
 
 namespace Cratis.Chronicle.Chaos;
 
-/// <summary>Checks start and OOM history against inspect snapshots without treating a healthy replacement as recovery.</summary>
+/// <summary>Checks current running state and start and OOM history without treating a healthy replacement as recovery.</summary>
 internal static class RecoveryLifecycle
 {
     /// <summary>Returns a failure verdict, or null when both kernels match the expected transitions.</summary>
@@ -11,7 +11,7 @@ internal static class RecoveryLifecycle
     /// <param name="after">The current evidence.</param>
     /// <param name="expectedFirst">Expected new starts of A.</param>
     /// <param name="expectedSecond">Expected new starts of B.</param>
-    /// <returns>A failure if the evidence contradicts or fails to prove the expected starts.</returns>
+    /// <returns>A failure if a kernel is stopped or the evidence does not prove the expected starts.</returns>
     internal static RecoveryResult? Verify(RecoverySnapshot before, RecoverySnapshot after, int expectedFirst, int expectedSecond)
     {
         var first = Check(before.First, after.First, expectedFirst);
@@ -19,6 +19,10 @@ internal static class RecoveryLifecycle
         if (first == RecoveryStatus.Violation || second == RecoveryStatus.Violation)
         {
             return new(RecoveryStatus.Violation, "An OOM kill or unexpected kernel restart was observed.");
+        }
+        if (after.First.Container is { Running: false } || after.Second.Container is { Running: false })
+        {
+            return new(RecoveryStatus.Violation, "A kernel was not running at the recovery fence.");
         }
         if (first == RecoveryStatus.Incomplete || second == RecoveryStatus.Incomplete)
         {

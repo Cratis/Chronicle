@@ -16,10 +16,13 @@ namespace Cratis.Chronicle.Chaos;
 internal sealed record KernelContainerEvidence(int RestartCount, DateTimeOffset StartedAt, int ExitCode, bool OOMKilled)
 {
     /// <summary>The narrow Docker inspect template for lifecycle evidence.</summary>
-    internal const string LifecycleFormat = "{{.RestartCount}} {{.State.StartedAt}} {{.State.ExitCode}} {{.State.OOMKilled}}";
+    internal const string LifecycleFormat = "{{.RestartCount}} {{.State.StartedAt}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.State.Running}}";
 
     /// <summary>The Docker inspect template for the effective memory limit in bytes.</summary>
     internal const string MemoryFormat = "{{.HostConfig.Memory}}";
+
+    /// <summary>Gets whether Docker reports the container is running.</summary>
+    internal required bool Running { get; init; }
 
     /// <summary>Parses Docker lifecycle evidence, returning null when evidence is incomplete or invalid.</summary>
     /// <param name="output">The output from the lifecycle inspect template.</param>
@@ -27,7 +30,7 @@ internal sealed record KernelContainerEvidence(int RestartCount, DateTimeOffset 
     internal static KernelContainerEvidence? Parse(string output)
     {
         var fields = output.Trim().Split(' ');
-        if (fields.Length != 4 ||
+        if (fields.Length != 5 ||
             !DateTimeOffset.TryParse(fields[1], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var startedAt) ||
             startedAt == DateTimeOffset.MinValue)
         {
@@ -35,13 +38,17 @@ internal sealed record KernelContainerEvidence(int RestartCount, DateTimeOffset 
         }
 
         if (!int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var restartCount) ||
-            !int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var exitCode) ||
-            !bool.TryParse(fields[3], out var oomKilled))
+            !int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var exitCode))
         {
             return null;
         }
 
-        return new(restartCount, startedAt, exitCode, oomKilled);
+        if (!bool.TryParse(fields[3], out var oomKilled) || !bool.TryParse(fields[4], out var running))
+        {
+            return null;
+        }
+
+        return new(restartCount, startedAt, exitCode, oomKilled) { Running = running };
     }
 
     /// <summary>Checks that Docker reports the requested positive memory limit in bytes.</summary>
