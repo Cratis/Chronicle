@@ -3,6 +3,8 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 
@@ -21,7 +23,7 @@ public class when_reading_the_pending_key : Specification
             .Returns(EventSequenceNumber.Unavailable);
 
         var eventStore = Substitute.For<IEventStoreStorage>();
-        var @namespace = Substitute.For<INamespaceStorage>();
+        var @namespace = Substitute.For<IEventStoreNamespaceStorage>();
         @namespace.GetEventSequence(EventSequenceId.Log).Returns(_events);
         eventStore.GetNamespace(EventStoreNamespaceName.Default).Returns(@namespace);
         var storage = Substitute.For<IStorage>();
