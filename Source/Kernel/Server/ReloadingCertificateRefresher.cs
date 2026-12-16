@@ -25,7 +25,8 @@ internal sealed class ReloadingCertificateRefresher : BackgroundService
     readonly TimeSpan _interval;
     readonly TimeProvider _timeProvider;
     readonly ILogger<Kernel> _logger;
-    DateTimeOffset _lastExpiryReport = DateTimeOffset.MinValue;
+    DateTimeOffset _lastWarningReport = DateTimeOffset.MinValue;
+    DateTimeOffset _lastExpiredReport = DateTimeOffset.MinValue;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ReloadingCertificateRefresher"/> class.
@@ -104,18 +105,23 @@ internal sealed class ReloadingCertificateRefresher : BackgroundService
         var notAfter = new DateTimeOffset(certificate.NotAfter);
         var now = _timeProvider.GetUtcNow();
         var remaining = notAfter - now;
-        if (remaining > ExpiryWarningWindow || now - _lastExpiryReport < TimeSpan.FromDays(1))
+        if (remaining > ExpiryWarningWindow)
         {
             return;
         }
 
-        _lastExpiryReport = now;
+        // Expiry is throttled apart from the warning, so a warning never delays the first error.
         if (remaining <= TimeSpan.Zero)
         {
-            _logger.TlsCertificateExpired(certificate.Subject, notAfter);
+            if (now - _lastExpiredReport >= TimeSpan.FromDays(1))
+            {
+                _lastExpiredReport = now;
+                _logger.TlsCertificateExpired(certificate.Subject, notAfter);
+            }
         }
-        else
+        else if (now - _lastWarningReport >= TimeSpan.FromDays(1))
         {
+            _lastWarningReport = now;
             _logger.TlsCertificateExpiring(certificate.Subject, notAfter, (int)Math.Ceiling(remaining.TotalDays));
         }
     }
