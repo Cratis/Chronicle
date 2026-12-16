@@ -346,19 +346,22 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
     async Task<T> Bounded<T>(string operation, Func<Task<T>> read)
     {
         var task = read();
-        try
+        using var deadline = new CancellationTokenSource();
+#pragma warning disable CA2027 // The delay is cancelled below when the read wins.
+        var winner = await Task.WhenAny(task, Task.Delay(_readBudget, deadline.Token));
+#pragma warning restore CA2027
+        if (winner == task)
         {
-            return await task.WaitAsync(_readBudget);
+            await deadline.CancelAsync();
+            return await task;
         }
-        catch (TimeoutException) when (!task.IsCompleted)
-        {
-            _ = task.ContinueWith(
-                static abandoned => _ = abandoned.Exception,
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-            throw new VaultOperationBudgetExceeded(operation, _readBudget);
-        }
+
+        _ = task.ContinueWith(
+            static abandoned => _ = abandoned.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        throw new VaultOperationBudgetExceeded(operation, _readBudget);
     }
 
     async Task<VaultKeyLocations> Resolve(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
