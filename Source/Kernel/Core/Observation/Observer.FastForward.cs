@@ -13,6 +13,8 @@ namespace Cratis.Chronicle.Observation;
 
 public partial class Observer
 {
+    bool _isFastForwarding;
+
     /// <inheritdoc/>
     /// <remarks>
     /// Skips everything between where the observer is and the tail of the event sequence without invoking its
@@ -30,23 +32,40 @@ public partial class Observer
             return new(unavailable, previous, previous);
         }
 
+        if (_liveHandOversInFlight > 0)
+        {
+            throw new InvalidOperationException($"Cannot fast forward observer '{_observerKey}': a catch-up job start is in flight, so its holds are kept. Retry once it has been listed.");
+        }
+
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
 
-        var tail = await _eventSequence.GetTailSequenceNumber();
-        if (IsAlreadyAtTail(previous, tail))
+        // From here to the committed state write, no catch-up, repair or retry may start: a call interleaving with an
+        // await below (CaughtUp is AlwaysInterleave) would otherwise start a job bounded by the old tail while the hold
+        // is released, and an event appended afterwards would be delivered both live and by that job.
+        _isFastForwarding = true;
+        EventSequenceNumber next;
+        try
         {
-            return new(FastForwardOutcome.AlreadyAtTail, previous, previous);
-        }
+            var tail = await _eventSequence.GetTailSequenceNumber();
+            if (IsAlreadyAtTail(previous, tail))
+            {
+                return new(FastForwardOutcome.AlreadyAtTail, previous, previous);
+            }
 
-        var next = tail.Next();
-        await DropJobsSkippedByFastForward();
-        if (Failures.HasFailedPartitions)
+            next = tail.Next();
+            await DropJobsSkippedByFastForward();
+            if (Failures.HasFailedPartitions)
+            {
+                await DiscardFailedPartitions(AlertClearedReason.Cleared);
+            }
+
+            ApplyFastForwardState(next, tail);
+            await WriteStateAsync();
+        }
+        finally
         {
-            await DiscardFailedPartitions(AlertClearedReason.Cleared);
+            _isFastForwarding = false;
         }
-
-        ApplyFastForwardState(next, tail);
-        await WriteStateAsync();
 
         if (!IsQuarantined)
         {
