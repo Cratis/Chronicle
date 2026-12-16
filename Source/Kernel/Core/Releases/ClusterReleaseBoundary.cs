@@ -52,7 +52,7 @@ public static class ClusterReleaseBoundary
     /// An earlier silo does not know the field and can finish a catch-up without clearing it, so it is persisted and read back only
     /// while every silo runs one release at or after this one.
     /// </remarks>
-    public static readonly SemanticVersion HeldBackDeliveries = new(20, 1, 0);
+    public static readonly SemanticVersion HeldBackDeliveries = new(19, 254, 0);
 
     /// <summary>
     /// Finds the releases in a cluster that this release cannot exchange grain calls with because of a boundary.
