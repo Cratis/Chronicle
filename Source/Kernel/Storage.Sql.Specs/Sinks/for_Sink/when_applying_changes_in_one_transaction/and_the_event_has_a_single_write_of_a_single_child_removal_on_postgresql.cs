@@ -10,5 +10,5 @@ public class and_the_event_has_a_single_write_of_a_single_child_removal_on_postg
 
     protected override int RecordedCommands => 2;
 
-    protected override string RecordedFingerprint => "963dc8be6b64a08bfc68d53f5dd5aab5e8b7f34ad41875d0afdd0efa07dd881f";
+    protected override string RecordedFingerprint => "ae38819b0cfca8bd4e079fd138435c92586c75d66c8fb70d4e64646f887bde12";
 }
