@@ -72,7 +72,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     readonly TimeProvider _timeProvider;
     readonly Lock _attemptGate = new();
     readonly Lock _tokenRefreshGate = new();
-    readonly HashSet<ChronicleServerAddress> _givenFullHandshakeTime = [];
+    readonly HashSet<ChronicleServerAddress> _ledProbe = [];
     ConnectGate _connectGate = new();
     Task _tokenRefresh = Task.CompletedTask;
     ChronicleServerAddress? _currentServerAddress;
@@ -905,22 +905,26 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         // one gets whatever remains, which for a single address is the full connect timeout - exactly what it always was.
         //
         // An even share can be too short for a server that is up but slow to answer. So after an attempt in which no
-        // server answered, a server that has not had it yet gets the whole EndpointHandshakeTimeout instead, until
-        // every server has had it once. A server that fails fast leaves the time to the next one, and one that hangs
-        // is not given it again before the others, so a slow server gets its full handshake time within a few attempts.
-        var probing = StartProbingIfNoServerAnswered(untried);
+        // server answered, the attempt is led by a server that has not led such an attempt yet, and the leader gets up
+        // to the whole EndpointHandshakeTimeout; the others share what remains. Once every server has led, the rotation
+        // starts over. With N servers, every server therefore leads within N attempts that reach no server, so a slow
+        // server cannot be starved by servers that fail fast or hang ahead of it.
+        var leaders = StartProbingIfNoServerAnswered(untried);
         ChronicleServerAddress? firstFailed = null;
         while (true)
         {
-            var address = await TakeNextCandidate(untried);
+            var leading = leaders is not null && untried.Count > 1;
+            var address = await TakeNextCandidate(untried, leading ? leaders : null);
+            if (leading)
+            {
+                RecordProbeLeader(address);
+                leaders = null;
+            }
+
             var remaining = budget - (_timeProvider.GetUtcNow() - started);
             var attemptBudget = untried.Count == 0
                 ? remaining
-                : BoundedHandshakeBudget(remaining, probing && !HasHadFullHandshakeTime(address) ? 1 : untried.Count + 1);
-            if (probing && attemptBudget >= EndpointHandshakeTimeout)
-            {
-                RecordFullHandshakeTime(address);
-            }
+                : BoundedHandshakeBudget(remaining, leading ? 1 : untried.Count + 1);
 
             try
             {
@@ -948,38 +952,37 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         }
     }
 
-    bool StartProbingIfNoServerAnswered(List<ChronicleServerAddress> candidates)
+    /// <summary>
+    /// Gets the servers that may lead this attempt when the previous attempt reached no server.
+    /// </summary>
+    /// <param name="candidates">The servers this attempt may try.</param>
+    /// <returns>The servers that have not led an attempt yet, or null when the previous attempt reached a server.</returns>
+    List<ChronicleServerAddress>? StartProbingIfNoServerAnswered(List<ChronicleServerAddress> candidates)
     {
         lock (_attemptGate)
         {
-            if (!_lastAttemptReachedNoServer)
+            if (!_lastAttemptReachedNoServer || candidates.Count == 0)
             {
-                return false;
+                return null;
             }
 
-            // Every server has had its full handshake time once: start over.
-            if (candidates.TrueForAll(_givenFullHandshakeTime.Contains))
+            var notLed = candidates.Where(address => !_ledProbe.Contains(address)).ToList();
+            if (notLed.Count == 0)
             {
-                _givenFullHandshakeTime.Clear();
+                // Every server has led once: start the rotation over.
+                _ledProbe.Clear();
+                notLed = [.. candidates];
             }
 
-            return true;
+            return notLed;
         }
     }
 
-    bool HasHadFullHandshakeTime(ChronicleServerAddress address)
+    void RecordProbeLeader(ChronicleServerAddress address)
     {
         lock (_attemptGate)
         {
-            return _givenFullHandshakeTime.Contains(address);
-        }
-    }
-
-    void RecordFullHandshakeTime(ChronicleServerAddress address)
-    {
-        lock (_attemptGate)
-        {
-            _givenFullHandshakeTime.Add(address);
+            _ledProbe.Add(address);
         }
     }
 
@@ -988,7 +991,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         lock (_attemptGate)
         {
             _lastAttemptReachedNoServer = false;
-            _givenFullHandshakeTime.Clear();
+            _ledProbe.Clear();
         }
     }
 
@@ -1138,18 +1141,19 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// Picks the next server to try, asking the load balancer among those not yet tried in this connect.
     /// </summary>
     /// <param name="untried">The servers not yet tried. The picked one is removed.</param>
+    /// <param name="onlyFrom">Optionally the servers to pick from, when any of them is still untried.</param>
     /// <returns>The server to try.</returns>
     /// <remarks>
     /// The server whose session just ended is left for last while others remain - it is the one most likely to be
     /// restarting, and a node that has just come back reports no connections, which the least-connections
     /// strategy would otherwise prefer.
     /// </remarks>
-    async Task<ChronicleServerAddress> TakeNextCandidate(List<ChronicleServerAddress> untried)
+    async Task<ChronicleServerAddress> TakeNextCandidate(List<ChronicleServerAddress> untried, List<ChronicleServerAddress>? onlyFrom = null)
     {
-        var pool = untried;
-        if (untried.Count > 1 && _lastDroppedAddress is not null)
+        var pool = onlyFrom?.Where(untried.Contains).ToList() is { Count: > 0 } restricted ? restricted : untried;
+        if (pool.Count > 1 && _lastDroppedAddress is not null)
         {
-            var others = untried.Where(address => address != _lastDroppedAddress).ToList();
+            var others = pool.Where(address => address != _lastDroppedAddress).ToList();
             if (others.Count > 0)
             {
                 pool = others;

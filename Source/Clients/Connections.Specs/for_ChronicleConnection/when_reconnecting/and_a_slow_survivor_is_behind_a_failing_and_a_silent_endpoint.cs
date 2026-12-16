@@ -9,8 +9,8 @@ namespace Cratis.Chronicle.Connections.for_ChronicleConnection.when_reconnecting
 
 /// <summary>
 /// Of three servers, one refuses at once, one never answers and one is up but slower than an even share of the
-/// connect timeout. Every server must get the whole endpoint handshake time before one gets it again, or the silent
-/// server and the refusing one take turns leading and the slow one never answers in time (#6860).
+/// connect timeout. Every server must lead an attempt with the whole endpoint handshake time before one leads again,
+/// or the silent server and the refusing one take turns leading and the slow one never answers in time (#6860).
 /// </summary>
 public class and_a_slow_survivor_is_behind_a_failing_and_a_silent_endpoint : given.a_connection_with_several_endpoints
 {
@@ -60,9 +60,16 @@ public class and_a_slow_survivor_is_behind_a_failing_and_a_silent_endpoint : giv
         await TimersReach(() => ReconnectTimers.Contains(_fullHandshakeTime));
         _time.Advance(_fullHandshakeTime);
 
-        // Third attempt: A refuses again, and C, which has not had the whole time yet, gets it and answers.
+        // Third attempt: A leads and refuses at once; C gets an even share and runs out of time, B never answers.
         await ReleaseWatchdogDelay();
-        await TimersReach(() => _slowSessions.Count == 2 && _time.TimerDueTimes.Skip(_timersAtSlowSession[1]).Contains(_fullHandshakeTime));
+        await TimersReach(() => _slowSessions.Count == 2 && _time.TimerDueTimes.Skip(_timersAtSlowSession[1]).Contains(_evenShare));
+        _time.Advance(_evenShare);
+        await TimersReach(() => _time.TimerDueTimes.Skip(_timersAtSlowSession[1]).Count(_ => _ == _evenShare) >= 2);
+        _time.Advance(_evenShare);
+
+        // Fourth attempt: C is the only server that has not led yet, leads with the whole time and answers.
+        await ReleaseWatchdogDelay();
+        await TimersReach(() => _slowSessions.Count == 3 && _time.TimerDueTimes.Skip(_timersAtSlowSession[2]).Contains(_fullHandshakeTime));
         _time.Advance(TimeSpan.FromSeconds(3));
         _slowSessions[^1].OnNext(new ConnectionKeepAlive());
         await WaitUntil(() => _isConnected);
