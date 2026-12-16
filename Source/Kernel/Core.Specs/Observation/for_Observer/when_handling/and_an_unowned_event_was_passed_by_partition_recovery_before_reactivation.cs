@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 
@@ -22,6 +23,7 @@ public class and_an_unowned_event_was_passed_by_partition_recovery_before_reacti
         _eventSequence.GetTailSequenceNumber().Returns((EventSequenceNumber)103UL);
         await Crash();
         _observer.SetSubscription(subscription);
+        await _observer.TransitionTo<Routing>();
         _jobsManager.ClearReceivedCalls();
         _cursorAfterReactivation = _stateStorage.State.NextEventSequenceNumber;
     }

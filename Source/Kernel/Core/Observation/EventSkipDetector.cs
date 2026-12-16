@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Diagnostics;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -15,9 +16,9 @@ namespace Cratis.Chronicle.Observation;
 /// <para>
 /// The detector is bookkeeping only: it never writes state, never reads storage and never changes what the observer
 /// does. It is not a grain and takes no lock, because every call is synchronous and the observer's turns run on one
-/// scheduler. All collections are bounded, and every bound only ever means fewer reports: when coverage can no longer
-/// be tracked, an unknown-coverage ceiling suppresses reports at or below it, and saturated ownership suppresses the
-/// rest. A failure inside the detector disables it for the activation.
+/// scheduler. All collections are bounded: when coverage can no longer be tracked, an unknown-coverage ceiling
+/// suppresses reports at or below it, and saturated ownership suppresses the rest. Passed ranges instead merge on
+/// overflow so that an older gap can still be detected. A failure inside the detector disables it for the activation.
 /// </para>
 /// <para>
 /// Two signals are reported:
@@ -49,7 +50,7 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     readonly Dictionary<Key, long> _jobOwned = [];
     readonly HashSet<Key> _jobReported = [];
     readonly Dictionary<Key, ulong> _reach = [];
-    readonly Queue<Advance> _advances = new();
+    PassedPartitionJobRange[]? _advances;
     ulong _pendingMinimum = ulong.MaxValue;
     long _tickets;
     ulong? _unknownCoverageCeiling;
@@ -57,6 +58,24 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     bool _jobOwnedSaturated;
     bool _jobReportedSaturated;
     bool _faulted;
+
+    /// <summary>
+    /// Gets the current passed ranges for the observer to persist. The snapshot is replaced, never mutated.
+    /// </summary>
+    internal IEnumerable<PassedPartitionJobRange>? Advances => _advances;
+
+    /// <summary>
+    /// Restores the ranges passed by partition jobs before this activation.
+    /// </summary>
+    /// <param name="advances">The persisted ranges, absent on legacy state.</param>
+    internal void SeedAdvances(IEnumerable<PassedPartitionJobRange>? advances) => Run(() =>
+    {
+        _advances = null;
+        foreach (var range in advances ?? [])
+        {
+            RecordAdvance(range);
+        }
+    });
 
     /// <summary>
     /// Records partitions already owned by a job when the observer starts counting, such as in-flight recoveries.
@@ -226,24 +245,46 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
             return;
         }
 
-        _advances.Enqueue(new(partition, before.Value, after.Value));
-        while (_advances.Count > MaxAdvances)
-        {
-            _advances.Dequeue();
-        }
+        RecordAdvance(new(partition, before, after));
     });
 
     /// <summary>
     /// Records that an observer-wide catch-up round or replay reached a position.
     /// </summary>
     /// <param name="through">The furthest position reported.</param>
-    internal void RoundConcluded(EventSequenceNumber through) => Run(() =>
+    internal void RoundConcluded(EventSequenceNumber through)
     {
-        if (ExtendsObserverWideReach(through))
+        RemoveAdvancesThrough(through);
+        Run(() =>
         {
-            _observerWideThrough = through.Value;
+            if (ExtendsObserverWideReach(through))
+            {
+                _observerWideThrough = through.Value;
+            }
+        });
+    }
+
+    /// <summary>
+    /// Removes passed ranges that end at or before a position reached by the live lane or a catch-up round.
+    /// </summary>
+    /// <param name="through">The first event in a live delivery or the reach of a catch-up round.</param>
+    /// <returns>Whether any range was removed.</returns>
+    internal bool RemoveAdvancesThrough(EventSequenceNumber through)
+    {
+        if (!through.IsActualValue || _advances is not { } advances)
+        {
+            return false;
         }
-    });
+
+        if (!Array.Exists(advances, range => range.To <= through))
+        {
+            return false;
+        }
+
+        var remaining = advances.Where(range => range.To > through).ToArray();
+        _advances = remaining.Length > 0 ? remaining : null;
+        return true;
+    }
 
     /// <summary>
     /// Records that catch-up preparation ended, whether by a round handing over or by any path that lowers it. Events held
@@ -287,19 +328,22 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     /// <summary>
     /// Forgets everything the detector knows.
     /// </summary>
-    internal void Reset() => Run(() =>
+    internal void Reset()
     {
-        _pending.Clear();
-        _jobOwned.Clear();
-        _jobReported.Clear();
-        _reach.Clear();
-        _advances.Clear();
-        _pendingMinimum = ulong.MaxValue;
-        _unknownCoverageCeiling = null;
-        _observerWideThrough = null;
-        _jobOwnedSaturated = false;
-        _jobReportedSaturated = false;
-    });
+        _advances = null;
+        Run(() =>
+        {
+            _pending.Clear();
+            _jobOwned.Clear();
+            _jobReported.Clear();
+            _reach.Clear();
+            _pendingMinimum = ulong.MaxValue;
+            _unknownCoverageCeiling = null;
+            _observerWideThrough = null;
+            _jobOwnedSaturated = false;
+            _jobReportedSaturated = false;
+        });
+    }
 
     static bool IsForwardMove(EventSequenceNumber before, EventSequenceNumber after) =>
         before.IsActualValue && after.IsActualValue && after.Value > before.Value;
@@ -335,7 +379,7 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     }
 
     bool CanSuspectDiscards(Key partition) =>
-        !IsSaturated() && _advances.Count > 0 && !IsOwned(partition);
+        !IsSaturated() && _advances is not null && !IsOwned(partition);
 
     bool IsSaturated() => _jobOwnedSaturated || _jobReportedSaturated;
 
@@ -360,7 +404,26 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     bool IsObserverWideCovered(ulong sequenceNumber) => _observerWideThrough is { } through && sequenceNumber <= through;
 
     bool WasPassedByAnotherPartition(Key partition, ulong sequenceNumber) =>
-        _advances.Any(_ => _.Partition != partition && _.Before <= sequenceNumber && sequenceNumber < _.After);
+        _advances?.Any(range => (range.Partition is null || range.Partition != partition) && range.From.Value <= sequenceNumber && sequenceNumber < range.To.Value) == true;
+
+    void RecordAdvance(PassedPartitionJobRange advance)
+    {
+        if (_advances is null)
+        {
+            _advances = [advance];
+        }
+        else if (_advances.Length < MaxAdvances)
+        {
+            _advances = [.. _advances, advance];
+        }
+        else
+        {
+            // The union's bounds may include covered events, but cannot lose a range still queued for another partition.
+            var from = Math.Min(advance.From.Value, _advances.Min(range => range.From.Value));
+            var to = Math.Max(advance.To.Value, _advances.Max(range => range.To.Value));
+            _advances = [new(null, from, to)];
+        }
+    }
 
     void Track(Key partition, ulong sequenceNumber, SuspectedSkipReason reason)
     {
@@ -455,8 +518,6 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
             _pending.Remove(partition);
         }
     }
-
-    readonly record struct Advance(Key Partition, ulong Before, ulong After);
 
     readonly record struct HeldEvent(ulong SequenceNumber, SuspectedSkipReason Reason, bool OwnedByPreparation);
 
