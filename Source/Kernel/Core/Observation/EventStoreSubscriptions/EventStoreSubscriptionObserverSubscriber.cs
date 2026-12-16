@@ -247,6 +247,8 @@ public class EventStoreSubscriptionObserverSubscriber(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            logger.BatchForwardingFellBackToSingleAppends(ex, _key);
+
             // A call the receiving silo cannot take (a mixed-version cluster during a rolling upgrade) must never stall
             // forwarding: the serial path uses the same keys, so it settles whatever the failed batch may have written.
             return false;
