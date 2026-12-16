@@ -291,6 +291,7 @@ public partial class Observer(
 
         if (_observerExists)
         {
+            await RestoreClaimedCatchUp();
             await DetectCursorAheadOfTail();
             ActivationCheckpoint("check cursor against tail", cancellationToken);
             await RestoreFromDurableSubscription();
@@ -864,6 +865,7 @@ public partial class Observer(
         }
 
         if (state is QuarantinedObserver) await ReconcileWebhookProbe();
+        if (state is Observing) await DrainCatchUpPartitionReplays();
         if (SettlesOwedRecovery(state))
         {
             // Settled: the observer is driven forward again, or routing legitimately disconnected an empty

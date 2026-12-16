@@ -12,11 +12,52 @@ namespace Cratis.Chronicle.Federation.given;
 public class FakeEnrolledIdentities : IFederationEnrolledIdentities
 {
     FederationEnrolledIdentity? _identity;
+    ECParameters? _pendingKey;
 
     /// <summary>
     /// Gets the reasons the identity was installed, in order.
     /// </summary>
     public List<string> Reasons { get; } = [];
+
+    /// <summary>
+    /// Gets the reason and time of the pending key, when there is one.
+    /// </summary>
+    public (string Reason, DateTimeOffset StagedAt)? Pending { get; private set; }
+
+    /// <summary>
+    /// Gets the number of keys that were staged.
+    /// </summary>
+    public int Staged { get; private set; }
+
+    /// <inheritdoc/>
+    public Task<ECDsa?> GetPendingKey(string reason, DateTimeOffset notBefore)
+    {
+        if (Pending is not { } pending || pending.Reason != reason || pending.StagedAt < notBefore)
+        {
+            Pending = null;
+            _pendingKey = null;
+            return Task.FromResult<ECDsa?>(null);
+        }
+
+        return Task.FromResult<ECDsa?>(ECDsa.Create(_pendingKey!.Value));
+    }
+
+    /// <inheritdoc/>
+    public Task StagePendingKey(ECDsa key, string reason, DateTimeOffset stagedAt)
+    {
+        _pendingKey = key.ExportParameters(true);
+        Pending = (reason, stagedAt);
+        Staged++;
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public Task ClearPendingKey()
+    {
+        Pending = null;
+        _pendingKey = null;
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc/>
     public Task<FederationEnrolledIdentity?> Get() => Task.FromResult(_identity);
@@ -35,6 +76,8 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
             endpoint,
             FederationCertificateAuthority.Fingerprint(authority));
         Reasons.Add(reason);
+        Pending = null;
+        _pendingKey = null;
         return Task.CompletedTask;
     }
 }

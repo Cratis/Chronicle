@@ -16,7 +16,7 @@ public class when_the_operation_is_not_supported : Specification
     async Task Because()
     {
         var application = new GraphChangeApplication(GraphDefinitions.Organization, new(GraphDefinitions.Organization, null), _transaction, "owner", 1, 0, null);
-        _error = await Catch.Exception(() => application.Apply(new UnknownOperation()));
+        _error = await Catch.Exception(() => application.Apply([new UnknownOperation()]));
     }
 
     [Fact] void should_refuse_the_operation() => _error.ShouldBeOfExactType<NotSupportedException>();

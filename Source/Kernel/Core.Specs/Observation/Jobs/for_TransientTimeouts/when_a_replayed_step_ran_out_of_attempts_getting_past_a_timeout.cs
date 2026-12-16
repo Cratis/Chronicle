@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Observation;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_TransientTimeouts;
 
@@ -16,7 +17,7 @@ public class when_a_replayed_step_ran_out_of_attempts_getting_past_a_timeout : g
         _epoch = new ReplayEpoch(Guid.NewGuid());
     }
 
-    async Task Because() => await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(_observer, _timedOut, _options, _epoch);
+    async Task Because() => await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(_observer, _timedOut, _options, NullLogger.Instance, _epoch);
 
     [Fact] void should_report_the_partition_failed_with_the_replay_epoch() =>
         _observer.Received(1).PartitionFailedWithDeliveryFence(

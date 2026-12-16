@@ -21,6 +21,6 @@ public class when_starting : given.a_catch_up_observer_job
     async Task Because() => await _job.Start(_request);
 
     [Fact] void should_not_have_prepared_any_steps_yet() => _job.PreparedSteps.ShouldBeNull();
-    [Fact] async Task should_not_have_registered_any_partitions_as_catching_up_yet() => await _observer.DidNotReceive().RegisterCatchingUpPartitions(Arg.Any<IEnumerable<Key>>());
+    [Fact] async Task should_not_have_registered_any_partitions_as_catching_up_yet() => await _observer.DidNotReceive().RegisterCatchingUpPartitions(_jobId, null, Arg.Any<IEnumerable<Key>>(), Arg.Any<bool>(), Arg.Any<bool>());
     [Fact] void should_leave_the_steps_to_come_up_on_a_later_turn() => _silo.TimerRegistry.NumberOfActiveTimers.ShouldEqual(1);
 }

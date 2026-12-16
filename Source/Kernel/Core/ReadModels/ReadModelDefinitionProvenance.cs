@@ -64,9 +64,9 @@ internal static class ReadModelDefinitionProvenance
     }
 
     /// <summary>
-    /// Validates retained and submitted destinations using the namespace snapshot taken after preservation.
+    /// Validates retained and submitted destinations using the supplied namespace snapshot.
     /// </summary>
-    /// <param name="store">The event store storage.</param>
+    /// <param name="store">The event store storage, or null when the retained and submitted definitions are known to match.</param>
     /// <param name="provenance">The database provenance coordinator.</param>
     /// <param name="eventStore">The event store.</param>
     /// <param name="definitions">The submitted definitions.</param>
@@ -74,7 +74,7 @@ internal static class ReadModelDefinitionProvenance
     /// <param name="sinkConfigurations">The sink resolver, if available to identify equivalent destinations.</param>
     /// <returns>The validation task.</returns>
     internal static async Task EnsureDestinations(
-        IEventStoreStorage store,
+        IEventStoreStorage? store,
         IReadModelSinkProvenance provenance,
         EventStoreName eventStore,
         IEnumerable<ReadModelDefinition> definitions,
@@ -88,7 +88,7 @@ internal static class ReadModelDefinitionProvenance
         var validated = new HashSet<(EventStoreNamespaceName, Destination)>();
         foreach (var definition in definitions)
         {
-            var retained = await store.ReadModels.FindOrDefault(definition.Identifier);
+            var retained = store is null ? null : await store.ReadModels.FindOrDefault(definition.Identifier);
             var retainedDestination = retained is null ? null : GetDestination(retained, sinkConfigurations);
             var submittedDestination = GetDestination(definition, sinkConfigurations);
             foreach (var @namespace in names)

@@ -14,7 +14,7 @@ public class and_routing_found_nothing_left_after_a_catch_up_walk : given.an_obs
     async Task Establish()
     {
         await _observer.RegisterCatchingUpPartitions([(Key)"known-when-prepared"]);
-        _observer.ResumeLiveDeliveryAfterWalk();
+        await _observer.CaughtUp(EventSequenceNumber.Unavailable, EventSequenceNumber.Unavailable);
         _pageSubscriber.OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>())
             .Returns(ObserverSubscriberResult.Ok(10UL));
     }

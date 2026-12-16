@@ -24,6 +24,11 @@ internal sealed class FederationCertificateHistory
     public FederationIdentityInstalled? Identity { get; private set; }
 
     /// <summary>
+    /// Gets the key pair staged for an enrollment or renewal that has not been answered yet, or null when there is none.
+    /// </summary>
+    public FederationPendingKeyStaged? PendingKey { get; private set; }
+
+    /// <summary>
     /// Gets the enrollments, oldest first by creation.
     /// </summary>
     public IReadOnlyList<FederationEnrollmentState> Enrollments => [.. _enrollments.Values.OrderBy(_ => _.CreatedAt).ThenBy(_ => _.Id, StringComparer.Ordinal)];
@@ -93,7 +98,7 @@ internal sealed class FederationCertificateHistory
 
             case FederationCertificateIssued issued:
                 var serial = Normalize(id);
-                _certificates[serial] = new(serial, issued.EnrollmentId, issued.Subject, issued.Instance, issued.Identity, issued.NotBefore, issued.NotAfter, issued.Reason, false);
+                _certificates[serial] = new(serial, issued.EnrollmentId, issued.Subject, issued.Instance, issued.Identity, issued.NotBefore, issued.NotAfter, issued.Reason, false, issued.RequestKey);
                 if (issued.Reason == FederationIssuanceReasons.Enrollment && _enrollments.TryGetValue(issued.EnrollmentId, out var redeemed))
                 {
                     _enrollments[issued.EnrollmentId] = redeemed with { Redeemed = true };
@@ -107,6 +112,15 @@ internal sealed class FederationCertificateHistory
 
             case FederationIdentityInstalled installed:
                 Identity = installed;
+                PendingKey = null;
+                break;
+
+            case FederationPendingKeyStaged staged:
+                PendingKey = staged;
+                break;
+
+            case FederationPendingKeyCleared:
+                PendingKey = null;
                 break;
 
             case FederationPolicySet set:

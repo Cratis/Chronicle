@@ -30,7 +30,12 @@ public record FederationIssuance(
     public static FederationIssuance Rejected { get; } = new(FederationIssuanceOutcome.Rejected, string.Empty, string.Empty, string.Empty, string.Empty, default, string.Empty);
 
     /// <summary>
-    /// Gets the result of a request whose certificate request could not be honored.
+    /// Gets the result of a request that got no answer from the authority.
+    /// </summary>
+    public static FederationIssuance Unanswered { get; } = new(FederationIssuanceOutcome.Unanswered, string.Empty, string.Empty, string.Empty, string.Empty, default, string.Empty);
+
+    /// <summary>
+    /// Gets the issuance that says the request was understood but could not be honored.
     /// </summary>
     public static FederationIssuance InvalidRequest { get; } = new(FederationIssuanceOutcome.InvalidRequest, string.Empty, string.Empty, string.Empty, string.Empty, default, string.Empty);
 }

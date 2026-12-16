@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
+using Cratis.Chronicle.Concepts.Observation;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_CatchUpObserver.when_preparing_steps;
 
@@ -15,9 +16,10 @@ public class and_there_are_failed_partitions : given.a_catch_up_observer_job
 
     void Establish()
     {
+        _request = _request with { ObserverType = ObserverType.Reactor };
         _keyIndex.GetKeys(Arg.Any<EventSequenceNumber>()).Returns(CreateKeys(_key1, _key2, _key3));
         _observer.GetFailedPartitionKeys().Returns(Task.FromResult<IEnumerable<Key>>([_key2]));
-        _observer.When(o => o.RegisterCatchingUpPartitions(Arg.Any<IEnumerable<Key>>()))
+        _observer.When(o => o.RegisterCatchingUpPartitions(_jobId, null, Arg.Any<IEnumerable<Key>>(), false, true))
             .Do(call => _capturedKeys = call.Arg<IEnumerable<Key>>().ToList());
     }
 

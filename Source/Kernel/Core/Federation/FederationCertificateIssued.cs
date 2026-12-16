@@ -16,6 +16,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="NotAfter">When the certificate expires.</param>
 /// <param name="Reason">Why it was issued, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
 /// <param name="ActedBy">The identity that caused the issuance: the enrollment for a redemption, the presented identity for a renewal.</param>
+/// <param name="RequestKey">The SHA-256 of the public key in the certificate request, as base64. It ties a retry to the request the certificate was issued for.</param>
 [EventType]
 public record FederationCertificateIssued(
     string EnrollmentId,
@@ -25,4 +26,5 @@ public record FederationCertificateIssued(
     DateTimeOffset NotBefore,
     DateTimeOffset NotAfter,
     string Reason,
-    string ActedBy);
+    string ActedBy,
+    string? RequestKey = null);

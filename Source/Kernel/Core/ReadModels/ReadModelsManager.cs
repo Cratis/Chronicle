@@ -81,9 +81,7 @@ public class ReadModelsManager(
         var eventStore = (EventStoreName)this.GetPrimaryKeyString();
         var (_, namespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
 
-        // Registration clears completion on namespace changes and removes definitions before applying them.
-        // It restores them only after SetDefinition, eviction and replays, so an overlapping check can see the old completion or miss it, never partial work.
-        return IsBatchCompleted(batch, namespaces);
+        return await CheckCompletedBatch(batch, eventStore, namespaces);
     }
 
     /// <inheritdoc/>
@@ -259,8 +257,7 @@ public class ReadModelsManager(
         var eventStore = (EventStoreName)this.GetPrimaryKeyString();
         var (_, namespaces) = await ReadModelDefinitionProvenance.ReadNamespaceSnapshot(storage, eventStore, ServiceProvider);
 
-        // Persisted manager state alone cannot prove that SetDefinition and pipeline eviction completed.
-        if (IsBatchCompleted(definitions, namespaces)) return [];
+        if (await CheckCompletedBatch(definitions, eventStore, namespaces)) return [];
 
         await provenance.Preserve(eventStore);
 
@@ -284,8 +281,15 @@ public class ReadModelsManager(
         return definitions.Where(definition => !IsCompleted(definition)).ToArray();
     }
 
-    bool IsBatchCompleted(ReadModelDefinition[] definitions, NamespaceState[] namespaces) =>
-        _completedNamespaces.SetEquals(namespaces) && definitions.All(IsCompleted);
+    async Task<bool> CheckCompletedBatch(ReadModelDefinition[] definitions, EventStoreName eventStore, NamespaceState[] namespaces)
+    {
+        // Only activation-local completion proves that SetDefinition, eviction and replays finished.
+        if (!_completedNamespaces.SetEquals(namespaces) || !definitions.All(IsCompleted)) return false;
+
+        // Retained and submitted routes are identical, so one check per destination covers both without inventorying storage.
+        await ReadModelDefinitionProvenance.EnsureDestinations(null, provenance, eventStore, definitions, namespaces, _sinkConfigurations);
+        return true;
+    }
 
     bool IsCompleted(ReadModelDefinition definition) =>
         _completed.TryGetValue(definition.Identifier, out var completed) && ReadModelDefinitions.AreEqual(completed, definition);

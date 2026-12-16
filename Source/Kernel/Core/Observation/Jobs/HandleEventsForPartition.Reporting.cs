@@ -29,9 +29,12 @@ public partial class HandleEventsForPartition
             string.Empty));
     }
 
+    static EventSequenceNumber? ReplayBound(HandleEventsForPartitionState currentState) =>
+        currentState.EndEventSequenceNumber == EventSequenceNumber.Max ? null : currentState.EndEventSequenceNumber;
+
     Task ReportPartitionDeferred(HandleEventsForPartitionState currentState, PartitionDeferral deferral) =>
         currentState.ReplayEpoch is { } replayEpoch
-            ? _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId, replayEpoch)
+            ? _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId, replayEpoch, ReplayBound(currentState))
             : _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId);
 
     Task ReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, BatchFailure failure) =>
@@ -39,7 +42,7 @@ public partial class HandleEventsForPartition
 
     Task ReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, IEnumerable<string> messages, BatchFailure failure) =>
         currentState.ReplayEpoch is { } replayEpoch
-            ? _observer.PartitionFailed(_eventSourceId, failedAt, messages, failure.StackTrace, failure.Kind, currentState.EpisodeId, currentState.DeferralId, new PartitionFailureContext(failure.Policy, null, replayEpoch))
+            ? _observer.PartitionFailed(_eventSourceId, failedAt, messages, failure.StackTrace, failure.Kind, currentState.EpisodeId, currentState.DeferralId, new PartitionFailureContext(failure.Policy, null, replayEpoch, ReplayBound(currentState)))
             : _observer.PartitionFailed(_eventSourceId, failedAt, messages, failure.StackTrace, failure.Kind, currentState.EpisodeId, currentState.DeferralId, failure.Policy);
 
     async Task<bool> TryReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, Exception error)
@@ -51,7 +54,15 @@ public partial class HandleEventsForPartition
         }
         catch (Exception reportError)
         {
-            logger.FailedReportingPartitionFailed(reportError, _eventSourceId, failedAt);
+            if (TransientTimeouts.IsTimeout(reportError))
+            {
+                TransientTimeouts.LogBestEffort(() => logger.PartitionFailedReportTimedOut(failedAt, reportError.GetType().Name));
+            }
+            else
+            {
+                logger.FailedReportingPartitionFailed(reportError, _eventSourceId, failedAt);
+            }
+
             return false;
         }
     }
