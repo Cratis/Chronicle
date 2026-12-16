@@ -5,7 +5,7 @@ import { type FailedPartitionListItem } from 'Features/Observation';
 import { FailedPartitionStatus } from './FailedPartitionStatus';
 
 export const getFailedPartitionStatus = (
-    failedPartition: Pick<FailedPartitionListItem, 'isResolved' | 'isQuarantined'>,
+    failedPartition: Pick<FailedPartitionListItem, 'isResolved'> & Partial<Pick<FailedPartitionListItem, 'isQuarantined'>>,
 ): FailedPartitionStatus => {
     if (failedPartition.isResolved) return FailedPartitionStatus.Resolved;
     if (failedPartition.isQuarantined === true) return FailedPartitionStatus.Quarantined;

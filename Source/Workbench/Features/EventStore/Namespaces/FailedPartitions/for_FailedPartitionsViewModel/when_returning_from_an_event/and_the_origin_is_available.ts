@@ -7,8 +7,9 @@ import { FailedPartitionDetail as FailedPartition, GetFailedPartitionDetail, Ret
 import { FailedPartitionsViewModel } from '../../FailedPartitionsViewModel';
 
 const scope = { eventStore: 'store', namespace: 'namespace' };
-const origin = JsonSerializer.deserialize(FailedPartition, JSON.stringify({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', observerId: 'observer-a', partition: 'partition-a', attempts: [], isResolved: false }));
-const other = JsonSerializer.deserialize(FailedPartition, JSON.stringify({ id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', observerId: 'observer-b', partition: 'partition-b', attempts: [], isResolved: false }));
+const origin = JsonSerializer.deserialize(FailedPartition, JSON.stringify({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', observerId: 'observer-a', partition: 'partition-a', attempts: [], isResolved: false, found: true }));
+const other = JsonSerializer.deserialize(FailedPartition, JSON.stringify({ id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', observerId: 'observer-b', partition: 'partition-b', attempts: [], isResolved: false, found: true }));
+const missing = { ...origin, found: false };
 
 // Use a separately parsed, differently cased URL identity, not object identity.
 const originId = Guid.parse(origin.id.toString()).toString().toUpperCase();
@@ -19,13 +20,19 @@ describe('when returning to an available originating failure', () => {
     let query: sinon.SinonStubbedInstance<GetFailedPartitionDetail>;
     beforeEach(async () => {
         query = sinon.createStubInstance(GetFailedPartitionDetail);
-        query.perform.resolves({ isSuccess: true, data: [other, origin] } as never);
+        query.perform.onFirstCall().resolves({ isSuccess: true, data: origin } as never);
+        query.perform.onSecondCall().resolves({ isSuccess: true, data: other } as never);
         vm = new FailedPartitionsViewModel(scope, query);
         await vm.handleQueryParams({ failedPartitionId: originId });
     });
     it('should exercise a transport-deserialized Guid identity', () => origin.id.should.be.instanceOf(Guid));
     it('should restore the exact row by Guid value', () => vm.selectedFailedPartition!.should.equal(origin));
-    it('should use the same scope', () => query.perform.firstCall.args[0]!.should.deep.equal(scope));
+    it('should request the original partition by its ID in the same scope', () => {
+        const request = query.perform.firstCall.args[0]!;
+        request.eventStore.should.equal(scope.eventStore);
+        request.namespace.should.equal(scope.namespace);
+        request.id.toString().should.equal(origin.id.toString());
+    });
     it('should deduplicate repeated URL notifications', async () => {
         await vm.handleQueryParams({ failedPartitionId: originId });
         query.perform.calledOnce.should.be.true;
@@ -88,7 +95,7 @@ describe('when no origin was provided', () => {
 });
 
 for (const [result, state] of [
-    [{ isSuccess: true, data: null }, 'missing'],
+    [{ isSuccess: true, data: missing }, 'missing'],
     [{ isSuccess: false, isAuthorized: false }, 'denied'],
     [{ isSuccess: false, isAuthorized: true, isValid: false }, 'failed']
 ] as const) {

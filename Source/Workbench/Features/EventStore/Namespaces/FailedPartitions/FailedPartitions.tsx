@@ -10,7 +10,6 @@ import { withViewModel } from '@cratis/arc.react.mvvm';
 import { ActionMenubar, Button, Tooltip } from '@cratis/components/Common';
 import { Column, DataTableCore } from '@cratis/components/DataTables';
 import { Tag } from '@cratis/components/Display';
-import { InputText } from 'primereact/inputtext';
 import { Page } from 'Components/Common/Page';
 import { GetFailedPartitionSummaries, type FailedPartitionListItem } from 'Features/Observation';
 import { type EventStoreAndNamespaceParams } from 'Shared';
@@ -42,7 +41,7 @@ export const FailedPartitions = withViewModel(FailedPartitionsViewModel, ({ view
     const [refresh, setRefresh] = useState(0);
     const [search, setSearch] = useState('');
     const cursors = paging.scope === scope ? paging.cursors : [];
-    const after = cursors.at(-1);
+    const after = cursors[cursors.length - 1];
     const request = JSON.stringify([scope, after?.toString(), refresh]);
     const result = usePolling(async () => {
         const response = await new GetFailedPartitionSummaries().perform({ eventStore, namespace, observerId, after, limit: 100 });
@@ -85,13 +84,13 @@ export const FailedPartitions = withViewModel(FailedPartitionsViewModel, ({ view
                 <ActionMenubar model={[{
                     label: labels.actions.retry,
                     icon: <FaArrowsRotate />,
-                    disabled: !selection,
+                    disabled: !selection || detailState === 'missing',
                     command: async () => {
                         await viewModel.retry();
                         setRefresh(value => value + 1);
                     }
                 }]} />
-                <InputText value={search} aria-label={labels.paging.search} placeholder={labels.paging.search} onChange={event => setSearch(event.target.value)} />
+                <input type='search' className='rounded border border-surface-400 px-2 py-1' value={search} aria-label={labels.paging.search} placeholder={labels.paging.search} onChange={event => setSearch(event.target.value)} />
                 <Button label={labels.paging.previous} disabled={!cursors.length} onClick={() => changePage(cursors.slice(0, -1))} />
                 <Button label={labels.paging.next} disabled={!page?.next} onClick={() => page?.next && changePage([...cursors, page.next])} />
                 <Button label={labels.paging.restart} onClick={() => { changePage([]); setRefresh(value => value + 1); }} />

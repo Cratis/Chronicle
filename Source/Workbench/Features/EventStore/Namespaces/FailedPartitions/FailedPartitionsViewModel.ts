@@ -5,6 +5,7 @@ import { inject, injectable } from 'tsyringe';
 import { GetFailedPartitionDetail, type FailedPartitionDetail, type FailedPartitionListItem, RetryPartition as TryRecoverFailedPartition } from 'Features/Observation';
 import { runInAction } from 'mobx';
 import { Guid } from '@cratis/fundamentals';
+import { type QueryResult } from '@cratis/arc/queries';
 import { type EventStoreAndNamespaceParams } from 'Shared';
 
 export type FailedPartitionSelection = Pick<FailedPartitionListItem, 'id' | 'observerId' | 'partition'>;
@@ -73,21 +74,28 @@ export class FailedPartitionsViewModel {
         try {
             const result = await this._failures.perform({ eventStore, namespace, id });
             runInAction(() => {
-                if (generation !== this._generation) return;
-                if (!result.isSuccess) {
-                    this[state] = result.isAuthorized === false ? 'denied' : 'failed';
-                } else if (result.data?.id?.toString() !== id.toString()) {
-                    this[state] = 'missing';
-                } else {
-                    this.selectedFailedPartition = selection ?? result.data;
-                    this.details = result.data;
-                    this[state] = 'ready';
-                }
+                if (generation === this._generation) this.applyDetailResult(result, state, selection);
             });
         } catch {
             runInAction(() => {
                 if (generation === this._generation) this[state] = 'failed';
             });
+        }
+    }
+
+    private applyDetailResult(
+        result: QueryResult<FailedPartitionDetail>,
+        state: 'detailState' | 'restorationState',
+        selection?: FailedPartitionSelection
+    ) {
+        if (!result.isSuccess) {
+            this[state] = result.isAuthorized === false ? 'denied' : 'failed';
+        } else if (!result.data?.found) {
+            this[state] = 'missing';
+        } else {
+            this.selectedFailedPartition = selection ?? result.data;
+            this.details = result.data;
+            this[state] = 'ready';
         }
     }
 
