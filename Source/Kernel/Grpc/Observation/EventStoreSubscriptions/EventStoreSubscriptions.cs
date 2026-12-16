@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
@@ -165,6 +166,47 @@ internal sealed class EventStoreSubscriptions(
             GenerationDelivery = (Contracts.Observation.EventGenerationDelivery)definition.GenerationDelivery,
             NamedTags = definition.NamedTags.Select(tag => new Contracts.Events.NamedTag { Name = tag.Name.Value, Value = tag.Value }).ToList()
         });
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Uses the same readiness check as <see cref="Add"/>, so it reports what <see cref="Add"/> would have waited for, and needs the
+    /// same access as <see cref="Add"/>: the check occupies the target store's subscriptions manager while it waits. The whole call
+    /// waits at most the configured subscription ready timeout, however many subscriptions it names, so a caller cannot hold
+    /// it longer than one <see cref="Add"/> can. A subscription not reached before the wait runs out is reported as not ready without being checked, so no grain call is made once the budget is spent.
+    /// </remarks>
+    public async Task<EventStoreSubscriptionsReadiness> WaitUntilReady(WaitForEventStoreSubscriptions request, CallContext context = default)
+    {
+        EnsureNotReserved(request.TargetEventStore);
+        await SystemStoreGuard.Ensure(context, new(request.TargetEventStore), StoreAccess.Append | StoreAccess.Manage, namespaceAddressed: false);
+
+        var cap = TimeSpan.FromSeconds(options.Value.Observers.SubscriptionReadyTimeout);
+        var requested = TimeSpan.FromMilliseconds(Math.Max(0, request.TimeoutMilliseconds));
+        var wait = Stopwatch.StartNew();
+        var timeout = requested < cap ? requested : cap;
+        var subscriptionsManager = grainFactory.GetGrain<IEventStoreSubscriptionsManager>(request.TargetEventStore);
+        var readiness = new EventStoreSubscriptionsReadiness();
+
+        foreach (var subscriptionId in request.SubscriptionIds.Distinct(StringComparer.Ordinal))
+        {
+            var remaining = timeout - wait.Elapsed;
+            if (remaining <= TimeSpan.Zero)
+            {
+                readiness.NotReady.Add(subscriptionId);
+                continue;
+            }
+
+            try
+            {
+                await subscriptionsManager.WaitUntilSubscribed(new EventStoreSubscriptionId(subscriptionId), remaining);
+            }
+            catch (TimeoutException)
+            {
+                readiness.NotReady.Add(subscriptionId);
+            }
+        }
+
+        return readiness;
     }
 
     static SemaphoreSlim GateFor(string eventStore, string subscription) =>

@@ -34,4 +34,17 @@ public interface IEventStoreSubscriptions
     /// <returns><see cref="IEnumerable{T}"/> of <see cref="EventStoreSubscriptionDefinition"/>.</returns>
     [Operation]
     Task<IEnumerable<EventStoreSubscriptionDefinition>> GetSubscriptions(GetEventStoreSubscriptionsRequest request);
+
+    /// <summary>
+    /// Wait until event store subscriptions listen to their event types.
+    /// </summary>
+    /// <param name="request">The <see cref="WaitForEventStoreSubscriptions"/> request.</param>
+    /// <param name="context">gRPC call context.</param>
+    /// <returns>The <see cref="EventStoreSubscriptionsReadiness"/> naming the subscriptions that were not ready in time.</returns>
+    /// <remarks>
+    /// <see cref="Add"/> does not fail when a subscription in compatibility delivery is not ready in time. A client that publishes
+    /// right after adding one can call this to learn whether the subscription is listening yet.
+    /// </remarks>
+    [Operation]
+    Task<EventStoreSubscriptionsReadiness> WaitUntilReady(WaitForEventStoreSubscriptions request, CallContext context = default);
 }
