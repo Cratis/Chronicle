@@ -652,23 +652,16 @@ public partial class Observer
             return false;
         }
 
-        if (State.ReplayingPartitions.Contains(partition))
+        if (State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition))
         {
             logger.PartitionReplayingCannotHandleNewEvents(partition);
             return false;
         }
 
-        if (State.CatchingUpPartitions.Contains(partition))
+        if (IsHeldByCatchUp(partition))
         {
-            logger.PartitionCatchingUpCannotHandleNewEvents(partition);
-            return false;
-        }
-
-        // The walk reads every partition to the end of the log, including one whose first event arrives after it registered
-        // its partitions; delivering that event live as well would hand it to the subscriber twice.
-        if (_walkingEveryPartition)
-        {
-            logger.CatchUpWalkCoversNewEvents(partition);
+            if (_walkingEveryPartition) logger.CatchUpWalkCoversNewEvents(partition);
+            else logger.PartitionCatchingUpCannotHandleNewEvents(partition);
             return false;
         }
 

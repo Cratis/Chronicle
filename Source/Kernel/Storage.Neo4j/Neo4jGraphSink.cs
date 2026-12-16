@@ -103,10 +103,7 @@ public partial class Neo4jGraphSink(
             var replay = _replayGenerations.TryGetValue(changeset.Owner, out var generation) ? generation : (long?)null;
             var current = replay ?? await ReadGeneration(transaction, owner);
             var application = new GraphChangeApplication(definition, _cypher, transaction, owner, sequence, current, replay);
-            foreach (var operation in changeset.Operations)
-            {
-                await application.Apply(operation);
-            }
+            await application.Apply(changeset.Operations);
         });
 
         return [];

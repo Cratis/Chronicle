@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
@@ -34,6 +35,9 @@ public partial class Observer
     /// </summary>
     EventSequenceNumber? _preparingCatchUpFrom;
     bool _preparingCatchUpHandedOver;
+    JobId _registeredCatchUpJob = JobId.NotSet;
+    int _catchUpRegistrationVersion;
+    bool _catchUpWalkConcluded;
 
     bool IsBackingOffCatchUp => _catchUpBackoffUntil != default && DateTimeOffset.UtcNow < _catchUpBackoffUntil;
 
@@ -45,11 +49,10 @@ public partial class Observer
         _preparingCatchUpFrom = null;
         _preparingCatchUpHandedOver = false;
         InvalidateLagGauge();
-        _walkingEveryPartition = false;
         using var scope = logger.BeginObserverScope(State.Identifier, _observerKey);
 
-        if (await AdoptedPendingCatchUpJob()) return;
-        if (IsRetired || _removed) return;
+        if (await AdoptedPendingCatchUpJob() || IsRetired || _removed) return;
+        if (_walkingEveryPartition) ResetRegisteredCatchUp();
 
         if (State.RunningState == ObserverRunningState.Replaying)
         {
@@ -89,29 +92,42 @@ public partial class Observer
     }
 
     /// <inheritdoc/>
-    public async Task RegisterCatchingUpPartitions(IEnumerable<Key> partitions)
+    public Task RegisterCatchingUpPartitions(IEnumerable<Key> partitions) =>
+        RegisterCatchingUpPartitions(JobId.NotSet, null, partitions, _subscription.CatchesUpInOneSweep, preparingSteps: true);
+
+    /// <inheritdoc/>
+    public async Task<bool> RegisterCatchingUpPartitions(JobId jobId, ulong? ownershipEpoch, IEnumerable<Key> partitions, bool walkingEveryPartition = false, bool preparingSteps = false)
     {
-        if (IsRetired || _removed) return;
+        if (!CanRegisterCatchUp(jobId, ownershipEpoch)) return false;
         using var scope = logger.BeginObserverScope(State.Identifier, _observerKey);
         logger.RegisteringCatchingUpPartitions();
-        foreach (var partition in partitions)
+        var added = partitions.Where(partition => !State.CatchingUpPartitions.Contains(partition)).ToArray();
+        State.CatchingUpPartitions.UnionWith(added);
+        var registrationVersion = ++_catchUpRegistrationVersion;
+        _partitionHoldsVersion++;
+        _walkingEveryPartition = walkingEveryPartition;
+        _catchUpWalkConcluded = false;
+        _registeredCatchUpJob = jobId;
+        if (ownershipEpoch is ulong epoch)
         {
-            State.CatchingUpPartitions.Add(partition);
+            AttachObserverWideJob(epoch, jobId);
         }
 
         InvalidateLagGauge();
         await WriteStateAsync();
+        if (!CanRegisterCatchUp(jobId, ownershipEpoch))
+        {
+            await UndoRefusedCatchUpRegistration(registrationVersion, added);
+            return false;
+        }
 
         _isPreparingCatchup = false;
-        _walkingEveryPartition = _subscription.CatchesUpInOneSweep;
-
-        // Reached when a brand-new job's steps prepared. Only a job that has partitions to catch up is forward
-        // progress; one with none is the zero-work lap and must not reset the consecutive-stranding count the
-        // watchdog uses to decide when to give up.
-        if (State.CatchingUpPartitions.Count > 0)
+        if (preparingSteps && (walkingEveryPartition || State.CatchingUpPartitions.Count > 0))
         {
             _catchupRecoveryAttempts = 0;
         }
+
+        return true;
     }
 
     /// <inheritdoc/>
@@ -125,7 +141,7 @@ public partial class Observer
     /// <inheritdoc/>
     /// <remarks>
     /// Catch-up is over however it got here, so the preparing flag comes down with it. Lowering it only in
-    /// <see cref="RegisterCatchingUpPartitions"/> covers just the path where a brand-new job prepared steps.
+    /// <see cref="RegisterCatchingUpPartitions(IEnumerable{Key})"/> covers just the path where a brand-new job prepared steps.
     /// A job that was already running, one that was resumed, and one found with every step already completed
     /// and finalized rather than resumed all reach completion without preparing steps a second time, and each
     /// of them left the flag raised for the lifetime of the activation - which makes <c language="csharp">Handle</c> drop every
@@ -186,12 +202,15 @@ public partial class Observer
         Skips.Completing(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         logger.PartitionCaughtUp(partition, lastHandledEventSequenceNumber);
         ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
-        State.CatchingUpPartitions.Remove(partition);
-        _partitionHoldsVersion++;
+        ReleaseCatchUpHold(partition);
         HandleNewLastHandledEventForPartition(partition, lastHandledEventSequenceNumber);
-        CompleteHeldBackDelivery(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
-        await WriteStateAsync();
-        await StartCatchupJobIfNeeded(partition, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
+        var through = FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
+        CompleteHeldBackDelivery(partition, through);
+        if (!await DrainCatchUpPartitionReplay(partition, through.IsActualValue ? through.Next() : EventSequenceNumber.First))
+        {
+            await WriteStateAsync();
+            await StartCatchupJobIfNeeded(partition, through);
+        }
         EvaluateSuspectedSkips();
     }
 
@@ -204,6 +223,51 @@ public partial class Observer
 
         return !lastHandled.IsActualValue || lastScanned > lastHandled ? lastScanned : lastHandled;
     }
+
+    async Task UndoRefusedCatchUpRegistration(int registrationVersion, Key[] added)
+    {
+        // A newer registration owns the scope now. Partition jobs that claimed a key while the write was in
+        // flight own their own holds and must not be undone either.
+        if (registrationVersion != _catchUpRegistrationVersion) return;
+        ResetRegisteredCatchUp();
+        foreach (var partition in added)
+        {
+            if (_shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionCatchUp) ReleaseCatchUpHold(partition);
+        }
+
+        InvalidateLagGauge();
+        if (added.Length > 0 && !IsRetired && !_removed) await WriteStateAsync();
+    }
+
+    void ResetRegisteredCatchUp()
+    {
+        _registeredCatchUpJob = JobId.NotSet;
+        _walkingEveryPartition = false;
+        _catchUpWalkConcluded = false;
+    }
+
+    bool CanRegisterCatchUp(JobId jobId, ulong? ownershipEpoch)
+    {
+        if (IsCatchUpEnded() || State.RunningState == ObserverRunningState.Replaying || _concludedCatchUpJobs.Contains(jobId)) return false;
+        if (_shadowClaims.ObserverWide is { Holder: ClaimHolderKind.ObserverReplay }) return false;
+        if (jobId == JobId.NotSet) return ownershipEpoch is null && _registeredCatchUpJob == JobId.NotSet;
+
+        return MatchesCatchUpClaim(jobId, ownershipEpoch);
+    }
+
+    bool MatchesCatchUpClaim(JobId jobId, ulong? ownershipEpoch)
+    {
+        if (_shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverCatchUp } claim)
+        {
+            return ownershipEpoch is null && (_registeredCatchUpJob == JobId.NotSet || _registeredCatchUpJob == jobId);
+        }
+
+        return ownershipEpoch is ulong epoch
+            ? claim.Epoch.Value == epoch && (claim.Job is null || claim.Job == jobId)
+            : claim.Job == jobId;
+    }
+
+    bool IsHeldByCatchUp(Key partition) => State.CatchingUpPartitions.Contains(partition) || _walkingEveryPartition;
 
     async Task<ISet<Key>> PartitionHoldsReleasableAfterCatchUp()
     {
@@ -266,6 +330,7 @@ public partial class Observer
 
         Skips.RoundConcluded(FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         Skips.PreparationEnded();
+        await DrainCatchUpPartitionReplays();
         QueueUnownedHeldBackDeliveries();
         await EvaluateAndRepairMissedDeliveries();
         Skips.ClearJobReported();
@@ -296,6 +361,9 @@ public partial class Observer
         var madeProgress = CatchUpMadeProgress(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber);
         HandleNewLastHandledEvent(lastHandledEventSequenceNumber);
         State.CatchingUpPartitions.ExceptWith(releasable);
+        _partitionHoldsVersion++;
+        _registeredCatchUpJob = JobId.NotSet;
+        _catchUpWalkConcluded = true;
         if (HasScannedUpToNext(lastScannedEventSequenceNumber))
         {
             State = State with { NextEventSequenceNumber = lastScannedEventSequenceNumber.Next() };
@@ -507,6 +575,7 @@ public partial class Observer
             if (jobId != JobId.NotSet && !_concludedCatchUpJobs.Contains(jobId))
             {
                 logger.AdoptingPendingCatchUpJob(jobId);
+                if (_registeredCatchUpJob == jobId) _isPreparingCatchup = false;
                 return true;
             }
 
@@ -592,7 +661,43 @@ public partial class Observer
                 onStamped(epoch);
                 return request with { OwnershipEpoch = epoch };
             },
-            IsObsolete);
+            IsObsolete,
+            RestoreAdoptedCatchUp);
+    }
+
+    async Task RestoreClaimedCatchUp()
+    {
+        if (_shadowClaims.ObserverWide is not { Holder: ClaimHolderKind.ObserverCatchUp, Job: { } jobId }) return;
+
+        // A surviving job can still be running when only the observer reactivates. Restore its scope before
+        // subscribing to live delivery, even if routing would find no gap and never try to acquire a catch-up job.
+        var jobStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs;
+        var job = await jobStorage.GetJob(jobId);
+        if (job.TryGetError(out var error) && error == Cratis.Choreography.Storage.Jobs.JobError.NotFound) return;
+        job.RethrowError();
+        if (job.TryGetResult(out var state)) await RestoreAdoptedCatchUp(state);
+    }
+
+    async Task RestoreAdoptedCatchUp(JobState job)
+    {
+        if (_registeredCatchUpJob == job.Id)
+        {
+            _isPreparingCatchup = false;
+            return;
+        }
+
+        if (job.Status is not (JobStatus.StartingSteps or JobStatus.Running or JobStatus.Removing) ||
+            job.Request is not CatchUpObserverRequest request || !CanRegisterCatchUp(job.Id, request.OwnershipEpoch))
+        {
+            return;
+        }
+
+        var jobSteps = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).JobSteps;
+        var scope = await CatchUpDeliveryScope.Read(jobSteps, job.Id);
+        if (scope.WalkingEveryPartition || scope.Partitions.Any())
+        {
+            await RegisterCatchingUpPartitions(job.Id, request.OwnershipEpoch, scope.Partitions, scope.WalkingEveryPartition);
+        }
     }
 
     async Task StartCatchupJobIfNeeded(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, bool fromStartWhenNothingRead = false)

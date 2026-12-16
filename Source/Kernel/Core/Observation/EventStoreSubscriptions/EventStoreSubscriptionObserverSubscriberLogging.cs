@@ -34,4 +34,7 @@ internal static partial class EventStoreSubscriptionObserverSubscriberLogging
 
     [LoggerMessage(LogLevel.Information, "Did not copy a subject's encryption key from event store '{SourceEventStore}' to event store '{TargetEventStore}' in namespace '{Namespace}' while forwarding events, because that subject was erased in the target. Forwarding continues; an event carrying PII for the subject cannot be appended there until a new encryption key is authorized")]
     internal static partial void SkippedCopyingEncryptionKeyToErasedEventStore(this ILogger<EventStoreSubscriptionObserverSubscriber> logger, EventStoreName sourceEventStore, EventStoreName targetEventStore, EventStoreNamespaceName @namespace);
+
+    [LoggerMessage(LogLevel.Debug, "Batch forwarding from observer '{ObserverKey}' did not complete; forwarding the events one at a time with the same keys")]
+    internal static partial void BatchForwardingFellBackToSingleAppends(this ILogger<EventStoreSubscriptionObserverSubscriber> logger, Exception exception, ObserverKey observerKey);
 }

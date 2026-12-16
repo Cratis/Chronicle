@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text.Json.Serialization;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 
 namespace Cratis.Chronicle.Concepts.Observation;
@@ -42,6 +43,14 @@ public class FailedPartition
     /// </summary>
     [Id(2)]
     public ReplayEpoch? ReplayEpoch { get; set; }
+
+    /// <summary>
+    /// Gets or sets the last event the replay that produced the failure was bounded to, or null when it was not
+    /// bounded or the failure did not come from a replay. Recovery stops there instead of running to the end.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Id(14)]
+    public EventSequenceNumber? ReplayUpTo { get; set; }
 
     /// <summary>
     /// Unique identifier of the failed partition.

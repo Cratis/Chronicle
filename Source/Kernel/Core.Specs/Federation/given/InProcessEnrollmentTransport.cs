@@ -18,6 +18,11 @@ public class InProcessEnrollmentTransport(IFederationAuthority issuingAuthority,
     public bool PresentsAnotherAuthority { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the answer to a redemption or renewal is lost on its way back, after the authority acted on it.
+    /// </summary>
+    public bool LosesTheAnswer { get; set; }
+
+    /// <summary>
     /// Gets the number of times an authority certificate was fetched.
     /// </summary>
     public int Fetches { get; private set; }
@@ -43,13 +48,21 @@ public class InProcessEnrollmentTransport(IFederationAuthority issuingAuthority,
     public Task<FederationIssuance> Redeem(Uri endpoint, X509Certificate2 authority, FederationRedeemRequest request, CancellationToken cancellationToken)
     {
         Redemptions++;
-        return issuingAuthority.Redeem(request.EnrollmentId, request.Secret, Convert.FromBase64String(request.Csr));
+        var issuance = issuingAuthority.Redeem(request.EnrollmentId, request.Secret, Convert.FromBase64String(request.Csr));
+        return LosesTheAnswer ? Lose(issuance) : issuance;
     }
 
     /// <inheritdoc/>
     public Task<FederationIssuance> Renew(Uri endpoint, X509Certificate2 authority, X509Certificate2 clientCertificate, FederationRenewRequest request, CancellationToken cancellationToken)
     {
         Renewals++;
-        return issuingAuthority.Renew(clientCertificate.RawData, Convert.FromBase64String(request.Csr));
+        var issuance = issuingAuthority.Renew(clientCertificate.RawData, Convert.FromBase64String(request.Csr));
+        return LosesTheAnswer ? Lose(issuance) : issuance;
+    }
+
+    static async Task<FederationIssuance> Lose(Task<FederationIssuance> acted)
+    {
+        await acted;
+        return FederationIssuance.Unanswered;
     }
 }

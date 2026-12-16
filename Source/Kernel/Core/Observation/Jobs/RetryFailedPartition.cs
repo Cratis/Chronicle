@@ -126,7 +126,7 @@ public class RetryFailedPartition(
     /// <inheritdoc/>
     protected override async Task OnStepCompletedOrStopped(JobStepId jobStepId, JobStepResult result)
     {
-        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, Request.ReplayEpoch);
+        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, Request.ReplayEpoch, Request.ReplayUpTo);
         State.HandleResult(result, jsonSerializerOptions);
     }
 
@@ -141,7 +141,7 @@ public class RetryFailedPartition(
                     request.ObserverType,
                     request.Key,
                     request.FromSequenceNumber,
-                    EventSequenceNumber.Max,
+                    request.ReplayUpTo ?? EventSequenceNumber.Max,
                     EventObservationState.None,
                     request.EventTypes)
                 {
@@ -181,7 +181,8 @@ public class RetryFailedPartition(
                 eventTypes,
                 Request.Key);
 
-            return nextSequenceNumber.IsActualValue;
+            // An event past a replay bound belongs to catch-up, not to this bounded retry.
+            return nextSequenceNumber.IsActualValue && nextSequenceNumber <= (Request.ReplayUpTo ?? EventSequenceNumber.Max);
         }
         catch (Exception ex)
         {

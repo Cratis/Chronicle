@@ -56,8 +56,16 @@ public class CatchUpObserver(
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The resumed steps deliver to their partitions again, so the partitions are registered as catching up before any of
+    /// them runs. The observer may have released them while the job was not running - a reactivation routes it, and routing
+    /// releases holds it cannot attribute - and live delivery, a partition replay or a retry would otherwise be admitted
+    /// beside the resumed steps. Registering is idempotent: a partition still held stays held.
+    /// </remarks>
     protected override async Task OnBeforeResumingJobSteps()
     {
+        var jobSteps = storage.GetEventStore(JobKey.Scope).GetNamespace(JobKey.Namespace).JobSteps;
+        await RegisterScope(await CatchUpDeliveryScope.Read(jobSteps, JobId));
         await catchupServiceClient.ResumeCatchupFor(State.ObserverDetails);
         _gauge.Report(JobId, Request.ObserverKey, State.Progress);
     }
@@ -118,7 +126,7 @@ public class CatchUpObserver(
     /// <inheritdoc/>
     protected override async Task OnStepCompletedOrStopped(JobStepId jobStepId, JobStepResult result)
     {
-        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions);
+        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger);
         State.HandleResult(result, jsonSerializerOptions);
         _gauge.Update(State.Progress);
     }
@@ -159,6 +167,47 @@ public class CatchUpObserver(
     protected override async Task<IImmutableList<JobStepDetails>> PrepareSteps(CatchUpObserverRequest request)
     {
         var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
+        var walkingEveryPartition = request.ObserverType == ObserverType.Projection || (await observer.GetSubscription()).CatchesUpInOneSweep;
+        if (walkingEveryPartition)
+        {
+            await RegisterScope(new([], true), preparingSteps: true);
+            return CreateStepsFor(request, [], true);
+        }
+
+        var (keysToCatchUp, keysEnumerated, failedKeysSkipped, readerScope) = await KeysToCatchUp(observer, request);
+        var steps = CreateStepsFor(request, keysToCatchUp, false);
+        if (steps.Count == 0)
+        {
+            // The job logs its own "no job steps to start" with no observer in its scope, so say which observer it was.
+            using var observerScope = logger.BeginObserverKeyScope(request.ObserverKey);
+            logger.CatchUpPreparedNoSteps(
+                keysEnumerated,
+                failedKeysSkipped,
+                readerScope.EventTypes.Count,
+                JobKey.Scope,
+                JobKey.Namespace,
+                request.ObserverKey.EventSequenceId,
+                request.FromEventSequenceNumber,
+                request.ReaderScope is null,
+                readerScope.IsWildcard,
+                string.Join(", ", readerScope.EventTypes));
+        }
+
+        await RegisterScope(new(keysToCatchUp, false), preparingSteps: true);
+        return steps;
+    }
+
+    async Task RegisterScope(CatchUpDeliveryScope scope, bool preparingSteps = false)
+    {
+        var observer = GrainFactory.GetGrain<IObserver>(Request.ObserverKey);
+        if (!await observer.RegisterCatchingUpPartitions(JobId, Request.OwnershipEpoch, scope.Partitions, scope.WalkingEveryPartition, preparingSteps))
+        {
+            throw new InvalidOperationException("The catch-up job no longer owns the observer's delivery scope.");
+        }
+    }
+
+    async Task<(List<Key> Keys, int Enumerated, int FailedSkipped, ObserverReaderScope ReaderScope)> KeysToCatchUp(IObserver observer, CatchUpObserverRequest request)
+    {
         var failedPartitions = await observer.GetFailedPartitionKeys();
         var failedPartitionSet = failedPartitions.ToHashSet();
 
@@ -187,28 +236,7 @@ public class CatchUpObserver(
             keysToCatchUp.Add(key);
         }
 
-        // The keys are registered whichever shape the steps take: live delivery is held back per partition while
-        // that partition is catching up, and the observer clears the whole set when it routes again afterwards.
-        var steps = CreateStepsFor(request, keysToCatchUp, (await observer.GetSubscription()).CatchesUpInOneSweep);
-        if (steps.Count == 0)
-        {
-            // The job logs its own "no job steps to start" with no observer in its scope, so say which observer it was.
-            using var observerScope = logger.BeginObserverKeyScope(request.ObserverKey);
-            logger.CatchUpPreparedNoSteps(
-                keysEnumerated,
-                failedKeysSkipped,
-                readerScope.EventTypes.Count,
-                JobKey.Scope,
-                JobKey.Namespace,
-                request.ObserverKey.EventSequenceId,
-                request.FromEventSequenceNumber,
-                request.ReaderScope is null,
-                readerScope.IsWildcard,
-                string.Join(", ", readerScope.EventTypes));
-        }
-
-        await observer.RegisterCatchingUpPartitions(keysToCatchUp);
-        return steps;
+        return (keysToCatchUp, keysEnumerated, failedKeysSkipped, readerScope);
     }
 
     ImmutableList<JobStepDetails> CreateStepsFor(CatchUpObserverRequest request, IEnumerable<Key> keys, bool catchesUpInOneSweep)

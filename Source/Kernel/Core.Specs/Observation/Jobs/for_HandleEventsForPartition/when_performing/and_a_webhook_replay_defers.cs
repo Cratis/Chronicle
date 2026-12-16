@@ -30,6 +30,7 @@ public class and_a_webhook_replay_defers : given.a_performing_job_step
 
     async Task Because() => await _jobStep.InvokePerformStep(_performState);
 
-    [Fact] void should_persist_the_deferral_with_the_replay_epoch() => _observer.Received(1).PartitionDeferred("some-partition", _deferral, null, null, _epoch);
+    [Fact] void should_persist_the_deferral_with_the_replay_epoch() => _observer.Received(1).PartitionDeferred("some-partition", _deferral, null, null, _epoch, null);
+    [Fact] void should_not_use_the_overload_without_a_bound() => _observer.DidNotReceive().PartitionDeferred(Arg.Any<Key>(), Arg.Any<PartitionDeferral>(), Arg.Any<FailedPartitionId?>(), Arg.Any<Guid?>(), Arg.Any<ReplayEpoch?>());
     [Fact] void should_not_use_the_overload_without_an_epoch() => _observer.DidNotReceive().PartitionDeferred(Arg.Any<Key>(), Arg.Any<PartitionDeferral>(), Arg.Any<FailedPartitionId?>(), Arg.Any<Guid?>());
 }

@@ -199,6 +199,12 @@ public partial class Observer
             return;
         }
         if (await DeferWebhookProbeUntilDeliveryDeadline(control, failure)) return;
+        if (IsHeldByCatchUp(failure.Partition))
+        {
+            await RescheduleWebhookProbe(control, null, "catch-up-in-flight");
+            return;
+        }
+
         await ClaimWebhookProbe(control, failure);
     }
 

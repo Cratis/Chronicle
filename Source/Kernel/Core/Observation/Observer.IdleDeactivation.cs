@@ -50,6 +50,7 @@ public partial class Observer
         !IsQuarantined &&
         !State.IsReplaying &&
         State.ReplayingPartitions.Count == 0 &&
+        _pendingPartitionReplays.Count == 0 &&
         State.CatchingUpPartitions.Count == 0 &&
         _pendingCatchUpAcquisition is null &&
         !Failures.HasFailedPartitions &&

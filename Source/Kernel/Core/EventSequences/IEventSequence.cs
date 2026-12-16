@@ -20,7 +20,7 @@ namespace Cratis.Chronicle.EventSequences;
 /// </summary>
 [KeyedBy<EventSequenceKey>]
 [BelongsTo(WellKnownServices.EventSequenceQueries)]
-[Version(8)]
+[Version(9)]
 public partial interface IEventSequence : IGrainWithStringKey
 {
     /// <summary>
@@ -388,6 +388,18 @@ public partial interface IEventSequence : IGrainWithStringKey
     /// <param name="concurrencyScope">The concurrency scope, checked only for a new append.</param>
     /// <returns>The append settlement.</returns>
     Task<IdempotentAppendResult> AppendForwardedFromSubscription(EventToAppend @event, IdempotencyKey idempotencyKey, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScope concurrencyScope);
+
+    /// <summary>
+    /// Appends events forwarded by an event store subscription as one idempotent batch. The receiving sequence marks every key as a
+    /// kernel forward, so the keys settle in the same domain as <see cref="AppendForwardedFromSubscription"/> whatever the caller sent.
+    /// </summary>
+    /// <param name="events">The events to append.</param>
+    /// <param name="idempotencyKeys">The kernel-derived keys, one per event and in the same order.</param>
+    /// <param name="correlationId">The attempt's correlation identifier.</param>
+    /// <param name="causation">The causation chain.</param>
+    /// <param name="causedBy">The identity causing the append.</param>
+    /// <returns>The batch settlement.</returns>
+    Task<IdempotentAppendManyResult> AppendForwardedBatchFromSubscription(IEnumerable<EventToAppend> events, IReadOnlyList<IdempotencyKey> idempotencyKeys, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy);
 
     /// <summary>
     /// Append a batch, settling keyed events against their durable identities and always appending unkeyed events.

@@ -29,11 +29,13 @@ public interface IReadModelsManager : IGrainWithStringKey
     /// </summary>
     /// <param name="definitions">Collection of read model definitions to check.</param>
     /// <returns>
-    /// True only when every definition matches one whose registration completed in this activation and the namespace set is unchanged.
+    /// True only when every definition matches one whose registration completed in this activation, the namespace set is unchanged
+    /// and every destination is still readable.
     /// False means to call <see cref="Register"/>, not that the definitions have changed.
     /// </returns>
     /// <remarks>
-    /// This check never mutates state. A true result for the state before an in-flight <see cref="Register"/> is linearized before that registration.
+    /// This check never mutates state. It throws the same refusal as <see cref="Register"/> when a destination is no longer readable.
+    /// A true result for the state before an in-flight <see cref="Register"/> is linearized before that registration.
     /// </remarks>
     [AlwaysInterleave]
     Task<bool> IsUnchanged(IEnumerable<ReadModelDefinition> definitions);

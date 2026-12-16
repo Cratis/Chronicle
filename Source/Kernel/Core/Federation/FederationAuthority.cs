@@ -108,7 +108,8 @@ public class FederationAuthority(
         var expected = enrollment is null ? _unknownTokenHash : Convert.FromBase64String(enrollment.TokenHash);
         var secretMatches = CryptographicOperations.FixedTimeEquals(provided, expected);
 
-        if (enrollment is null || !secretMatches || enrollment.Redeemed || enrollment.Revoked || now >= enrollment.ExpiresAt)
+        // A redeemed code is not refused here: a retry of the same certificate request inside the grace is answered, and Issue decides that.
+        if (enrollment is null || !secretMatches || enrollment.Revoked || (!enrollment.Redeemed && now >= enrollment.ExpiresAt))
         {
             logger.EnrollmentRefused();
             return FederationIssuance.Rejected;
@@ -153,17 +154,48 @@ public class FederationAuthority(
                 return FederationIssuance.Rejected;
             }
 
+            var requestKey = FederationCertificateAuthority.RequestKey(certificateRequest);
+            var live = (await registry.GetIssuedCertificates()).Where(_ => _.Identity == issued.Identity && !_.Revoked && _.Serial != issued.Serial).ToList();
+            var successors = live.Where(_ => IsNewerThan(_, issued)).ToList();
+            if (successors.Count > 0)
+            {
+                // The presented certificate has a replacement that was not confirmed. It may still ask once more for the same key, inside the grace:
+                // the replacement may never have reached the peer. After the grace it is revoked, so an unconfirmed replacement can never keep an
+                // older certificate renewable.
+                if (now >= IssuedAt(successors.OrderByDescending(_ => _.NotBefore).First()) + Hosted.EnrollmentLifetime)
+                {
+                    await Revoke(issued, "renewal grace expired");
+                    logger.RenewalRefused();
+                    return FederationIssuance.Rejected;
+                }
+
+                if (requestKey is null || !successors.Exists(_ => _.RequestKey == requestKey))
+                {
+                    logger.RenewalRefused();
+                    return FederationIssuance.Rejected;
+                }
+            }
+
             var renewed = await Issue(issued.EnrollmentId, issued.Subject, issued.Instance, issued.Identity, certificateRequest, FederationIssuanceReasons.Renewal, issued.Identity);
             if (renewed.Outcome == FederationIssuanceOutcome.Issued)
             {
-                // One live certificate per instance: the one that was renewed is superseded, so a leaked older copy can neither renew again nor connect.
-                await registry.Append(issued.Serial, new FederationCertificateRevoked(issued.Identity, "renewal"));
-                logger.CertificateRevoked(issued.Serial, issued.Identity);
+                // The certificate that was renewed stays valid until the replacement is confirmed, so a replacement that never reached the peer
+                // cannot leave it without an identity. Presenting a certificate confirms the one before it: every older certificate is superseded.
+                // A retry of the same request replaces the unconfirmed certificate it answers.
+                foreach (var superseded in live.Where(_ => IsNewerThan(issued, _) || (_.RequestKey is not null && _.RequestKey == requestKey)))
+                {
+                    await Revoke(superseded, "renewal");
+                }
             }
 
             return renewed;
         }
     }
+
+    static bool IsNewerThan(FederationIssuedCertificateState candidate, FederationIssuedCertificateState other) =>
+        candidate.NotBefore > other.NotBefore || (candidate.NotBefore == other.NotBefore && string.CompareOrdinal(candidate.Serial, other.Serial) > 0);
+
+    static DateTimeOffset IssuedAt(FederationIssuedCertificateState certificate) => certificate.NotBefore + _clockSkew;
 
     static string HashSecret(string secret) => Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
 
@@ -193,6 +225,12 @@ public class FederationAuthority(
         }
 
         return certificate;
+    }
+
+    async Task Revoke(FederationIssuedCertificateState certificate, string revokedBy)
+    {
+        await registry.Append(certificate.Serial, new FederationCertificateRevoked(certificate.Identity, revokedBy));
+        logger.CertificateRevoked(certificate.Serial, certificate.Identity);
     }
 
     async Task<FederationIssuance> Issue(string enrollmentId, string subject, string instance, string identity, byte[] certificateRequest, string reason, string actedBy)
@@ -229,15 +267,33 @@ public class FederationAuthority(
         {
             // A code is single use. The claim is made after the request was found to be valid, so a bad request does not burn the code, and
             // it is the event log that decides between concurrent redemptions, not the order this grain happens to serve them in.
+            var requestKey = FederationCertificateAuthority.RequestKey(certificateRequest);
+            IReadOnlyList<FederationIssuedCertificateState> supersededByRetry = [];
             if (reason == FederationIssuanceReasons.Enrollment && !await registry.ClaimRedemption(enrollmentId, certificate.SerialNumber))
             {
-                logger.EnrollmentRefused();
-                return FederationIssuance.Rejected;
+                // The code is spent. The one request it may still answer is a retry of the request it was spent on, inside the grace: the response
+                // may never have reached the peer. It answers with a fresh certificate for the same key and replaces the unconfirmed one.
+                var earlier = (await registry.GetIssuedCertificates())
+                    .Where(_ => _.EnrollmentId == enrollmentId && _.Reason == FederationIssuanceReasons.Enrollment && !_.Revoked && requestKey is not null && _.RequestKey == requestKey)
+                    .ToList();
+                if (earlier.Count == 0 || now >= IssuedAt(earlier.OrderByDescending(_ => _.NotBefore).First()) + Hosted.EnrollmentLifetime)
+                {
+                    logger.EnrollmentRefused();
+                    return FederationIssuance.Rejected;
+                }
+
+                supersededByRetry = earlier;
             }
 
             // Recorded before it is handed out: a certificate that is not in the registry is never accepted.
-            await registry.Append(certificate.SerialNumber, new FederationCertificateIssued(enrollmentId, subject, instance, identity, new DateTimeOffset(certificate.NotBefore), new DateTimeOffset(certificate.NotAfter), reason, actedBy));
+            await registry.Append(certificate.SerialNumber, new FederationCertificateIssued(enrollmentId, subject, instance, identity, new DateTimeOffset(certificate.NotBefore), new DateTimeOffset(certificate.NotAfter), reason, actedBy, requestKey));
             logger.CertificateIssued(certificate.SerialNumber, identity, new DateTimeOffset(certificate.NotAfter), reason);
+
+            // The earlier unconfirmed certificate is revoked only once its replacement is recorded, so a failed append leaves the retry possible.
+            foreach (var superseded in supersededByRetry)
+            {
+                await Revoke(superseded, "enrollment retried");
+            }
 
             return new(
                 FederationIssuanceOutcome.Issued,

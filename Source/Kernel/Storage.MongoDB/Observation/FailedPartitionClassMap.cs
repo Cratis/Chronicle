@@ -19,6 +19,7 @@ public class FailedPartitionClassMap : IBsonClassMapFor<FailedPartition>
         classMap.MapMember(_ => _.WebhookDisposition).SetIsRequired(false).SetIgnoreIfNull(true);
         classMap.MapMember(_ => _.WebhookRecoveryId).SetIsRequired(false).SetIgnoreIfNull(true);
         classMap.MapMember(_ => _.ReplayEpoch).SetIsRequired(false).SetIgnoreIfNull(true);
+        classMap.MapMember(_ => _.ReplayUpTo).SetIsRequired(false).SetIgnoreIfNull(true);
         classMap.MapIdProperty(_ => _.Id);
         classMap.UnmapField(_ => _.LastAttempt);
         classMap.MapMember(_ => _.RecoveryCursor).SetIgnoreIfNull(true);
