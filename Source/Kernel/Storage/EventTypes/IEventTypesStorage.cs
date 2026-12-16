@@ -176,7 +176,8 @@ public interface IEventTypesStorage
     /// <param name="type"><see cref="EventTypeId"/> to get for.</param>
     /// <param name="generation">The exact <see cref="EventTypeGeneration"/> to resolve, if specified.</param>
     /// <returns><see cref="EventTypeSchema"/> for the type and requested generation.</returns>
-    /// <exception cref="MissingEventSchemaForEventType">The requested generation is not registered in storage that requires schema registration.</exception>
+    /// <exception cref="UnknownEventType">The event type is not registered at all.</exception>
+    /// <exception cref="MissingEventSchemaForEventType">The event type is registered, but the requested generation is not.</exception>
     /// <remarks>
     /// If generation is not provided, it will get what is associated with the <see cref="EventType"/>.
     /// </remarks>

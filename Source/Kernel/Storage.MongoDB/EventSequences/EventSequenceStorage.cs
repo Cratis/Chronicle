@@ -1166,7 +1166,7 @@ public partial class EventSequenceStorage(
         {
             return (await eventTypesStorage.GetFor(eventTypeId, generation)).Schema;
         }
-        catch (MissingEventSchemaForEventType)
+        catch (Exception exception) when (exception is MissingEventSchemaForEventType or UnknownEventType)
         {
             // Historical content can outlive its schema. Serialize it without another generation's metadata.
             return new JsonSchema();
