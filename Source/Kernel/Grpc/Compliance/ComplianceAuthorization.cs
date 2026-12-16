@@ -32,7 +32,8 @@ public class ComplianceAuthorization(
     IServiceScopeFactory scopes,
     ILogger<ComplianceAuthorization> logger)
 {
-    readonly Dictionary<(EventStoreName Store, EventStoreNamespaceName Namespace, ComplianceKeyOperation Operation, bool Unknown), DateTimeOffset> _lastGap = [];
+    readonly Dictionary<(EventStoreName Store, EventStoreNamespaceName Namespace, ComplianceKeyOperation Operation), DateTimeOffset> _lastGap = [];
+    readonly Dictionary<(EventStoreName Store, EventStoreNamespaceName Namespace, ComplianceKeyOperation Operation), DateTimeOffset> _lastUnknown = [];
 
     bool Enforced => options.Value.Authentication.EnforceStoreEntitlements;
 
@@ -121,13 +122,22 @@ public class ComplianceAuthorization(
 
     bool TakeGapSlot(EventStoreName store, EventStoreNamespaceName @namespace, ComplianceKeyOperation kind, bool unknown = false)
     {
-        var key = (store, @namespace, kind, unknown);
+        // Unknown-coverage warnings use their own table so an outage can never exhaust the budget for confirmed gaps.
+        var table = unknown ? _lastUnknown : _lastGap;
+        var key = (store, @namespace, kind);
         var now = DateTimeOffset.UtcNow;
-        lock (_lastGap)
+        var window = TimeSpan.FromMinutes(10);
+        lock (table)
         {
-            if (_lastGap.TryGetValue(key, out var last) && now - last < TimeSpan.FromMinutes(10)) return false;
-            if (!_lastGap.ContainsKey(key) && _lastGap.Count >= 10_000) return false;
-            _lastGap[key] = now;
+            if (table.TryGetValue(key, out var last) && now - last < window) return false;
+            if (!table.ContainsKey(key) && table.Count >= 10_000)
+            {
+                // Expired entries free their slots, so a saturated table recovers after the window.
+                foreach (var expired in table.Where(entry => now - entry.Value >= window).Select(entry => entry.Key).ToArray()) table.Remove(expired);
+                if (table.Count >= 10_000) return false;
+            }
+
+            table[key] = now;
             return true;
         }
     }
