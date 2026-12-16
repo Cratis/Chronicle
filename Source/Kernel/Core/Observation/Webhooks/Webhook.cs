@@ -127,7 +127,12 @@ public class Webhook(
     static bool IsSameDefinition(WebhookDefinition first, WebhookDefinition second) =>
         first.Signing == second.Signing && DefinitionChangeIdentity.For(WithOrderedHeaders(first)) == DefinitionChangeIdentity.For(WithOrderedHeaders(second));
 
-    // A store may hand headers back in another order than they were written in, which must not read as a different definition.
+    /// <summary>
+    /// Gets the definition with its target headers in a fixed order.
+    /// </summary>
+    /// <param name="definition">The <see cref="WebhookDefinition"/> to order.</param>
+    /// <returns>The definition with ordered headers.</returns>
+    /// <remarks>A store may hand headers back in another order than they were written in, which must not read as a different definition.</remarks>
     static WebhookDefinition WithOrderedHeaders(WebhookDefinition definition) =>
         definition with
         {
