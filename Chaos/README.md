@@ -159,4 +159,29 @@ then fences B: each fence allows at most 60 one-second polls for a new acknowled
 Lifecycle counters must include historical starts/OOMs; a final healthy Docker inspect is
 not enough. Only `Recovered` passes; `Violation` means a disproven invariant and
 `Incomplete` means missing evidence, including a case deadline. The Docker-free specs
-exercise these paths; nightly hosting and live evidence collection belong to the next slice.
+exercise these paths without starting containers.
+
+### Run recovery cases
+
+With a checkout-matched local kernel image and Docker, run:
+
+```sh
+dotnet run --project Chaos/ChaosRig -c Release -- recover --case all
+```
+
+Use `--case reconnect|memory|rolling|all` to select cases. `--output <dir>` overrides the
+unique directory under `Chaos/runs/`. Each case gets fresh containers and a small cohort
+of two worker processes using the `tenth` profile's definitions, one namespace each.
+`--memory-limit-mb` defaults to 1536 MiB per kernel. The setup and scenario have at most
+15 minutes per case (`--case-deadline <minutes>` can shorten this); expiry is `Incomplete`.
+
+The driver writes `recovery-<case>.json` with the status, reason and silo-death evidence,
+and `recovery-summary.json` with all verdicts and the exit code. Exit code `0` means every
+case recovered, `1` means a proven violation (even if another case was incomplete), and
+`2` means the run was incomplete or infrastructure failed without a proven violation.
+
+The **Chaos Recovery** workflow is dispatch-only on the default branch of
+`Cratis/Chronicle`. It caps the whole job at 60 minutes, runs the three cases serially,
+and attempts cleanup and verdict artifact upload even if a case fails. The owner can
+consider a schedule only after a trusted canary. Local checks are Docker-free: they do
+not validate the kernel image build, live recovery or cluster evidence, or hosted runtime.
