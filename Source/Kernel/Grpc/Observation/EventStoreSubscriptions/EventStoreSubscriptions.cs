@@ -173,7 +173,7 @@ internal sealed class EventStoreSubscriptions(
     /// Uses the same readiness check as <see cref="Add"/>, so it reports what <see cref="Add"/> would have waited for, and needs the
     /// same access as <see cref="Add"/>: the check occupies the target store's subscriptions manager while it waits. The whole call
     /// waits at most the configured subscription ready timeout, however many subscriptions it names, so a caller cannot hold
-    /// it longer than one <see cref="Add"/> can. A subscription named once the wait has run out is checked once, without waiting.
+    /// it longer than one <see cref="Add"/> can. A subscription not reached before the wait runs out is reported as not ready without being checked, so no grain call is made once the budget is spent.
     /// </remarks>
     public async Task<EventStoreSubscriptionsReadiness> WaitUntilReady(WaitForEventStoreSubscriptions request, CallContext context = default)
     {
@@ -190,9 +190,15 @@ internal sealed class EventStoreSubscriptions(
         foreach (var subscriptionId in request.SubscriptionIds.Distinct(StringComparer.Ordinal))
         {
             var remaining = timeout - wait.Elapsed;
+            if (remaining <= TimeSpan.Zero)
+            {
+                readiness.NotReady.Add(subscriptionId);
+                continue;
+            }
+
             try
             {
-                await subscriptionsManager.WaitUntilSubscribed(new EventStoreSubscriptionId(subscriptionId), remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+                await subscriptionsManager.WaitUntilSubscribed(new EventStoreSubscriptionId(subscriptionId), remaining);
             }
             catch (TimeoutException)
             {

@@ -75,7 +75,7 @@ The default is `Compatibility`. Existing subscriptions continue to send generati
 
 ## Waiting Until a Subscription Listens
 
-A `Compatibility` subscription is added even when it does not listen to its event types before the kernel's subscription readiness timeout; the kernel logs a warning instead of failing the registration. A caller that must know the subscription listens before it publishes can ask with `WaitUntilReady(subscriptionId, timeout)`. The kernel caps the timeout at its configured readiness timeout. The answer is `Ready`, `NotReady`, or `Unknown` when the kernel predates the check. Call it again or retry later on `NotReady`.
+A `Compatibility` subscription is added even when it does not listen to its event types before the kernel's subscription readiness timeout; the kernel logs a warning instead of failing the registration. In the .NET client, a caller that must know the subscription listens before it publishes can ask with `WaitUntilReady(subscriptionId, timeout)` on the event store's subscriptions. The kernel caps the timeout at its configured readiness timeout, and a timeout of zero answers `NotReady` without checking. The answer is `Ready`, `NotReady`, or `Unknown` when the kernel predates the check. `Unknown` does not mean the subscription is ready. Call it again or retry later on `NotReady`.
 
 ## Accessing Forwarded Events
 
