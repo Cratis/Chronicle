@@ -69,8 +69,8 @@ public class a_pinned_subscriber : a_subscriber_with_events
         return new EventGenerationRelease(_storage, new EventCompliance(_metadata, converter, new OwnGenerationSchemaCache()), migrations, _metadata, converter, new OwnGenerationSchemaCache());
     }
 
-    protected EventType ForwardedType() => (EventType)_inboxSequence.ReceivedCalls().Last(call => call.GetMethodInfo().Name == "Append").GetArguments()[4]!;
-    protected JsonObject ForwardedContent() => (JsonObject)_inboxSequence.ReceivedCalls().Last(call => call.GetMethodInfo().Name == "Append").GetArguments()[5]!;
+    protected EventType ForwardedType() => ForwardedEvents().Last().EventType;
+    protected JsonObject ForwardedContent() => ForwardedEvents().Last().Content;
 
     static JsonObject ReleaseContent(JsonObject content)
     {

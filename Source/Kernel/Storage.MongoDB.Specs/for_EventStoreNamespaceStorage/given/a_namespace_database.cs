@@ -23,6 +23,7 @@ public class a_namespace_database : Specification
     void Establish()
     {
         _mongo = Substitute.For<IMongoDatabase>();
+        _mongo.Client.Settings.Returns(new MongoClientSettings());
         var connections = Substitute.For<IMongoDBStorageConnections>();
         connections.GetDatabase(StorageConnectionKind.Namespace, Arg.Any<string>(), "store", "namespace").Returns(_mongo);
         _database = new("store", "namespace", Substitute.For<IMongoDBClientManager>(), Options.Create(new MongoDBOptions()), connections: connections);

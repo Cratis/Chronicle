@@ -139,6 +139,14 @@ internal class LegacyAzureKeyVaultEncryptionKeyStorage : IEncryptionKeyStorage
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    {
+        var locations = SecretLocations.For(eventStore, eventStoreNamespace, identifier);
+        return await _secretClient.GetPropertiesOfSecretsAsync().AnyAsync(properties => MatchesKeyState(properties.Name, locations)) ||
+            await _secretClient.GetDeletedSecretsAsync().AnyAsync(deleted => MatchesKeyState(deleted.Name, locations));
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> HasFor(
         EventStoreName eventStore,
         EventStoreNamespaceName eventStoreNamespace,
@@ -347,6 +355,15 @@ internal class LegacyAzureKeyVaultEncryptionKeyStorage : IEncryptionKeyStorage
 
         revision = 0;
         return false;
+    }
+
+    static bool MatchesKeyState(string name, SecretLocations locations)
+    {
+        // Unsafe legacy names can conceal material; a match means absence cannot be established.
+        var earlier = new SecretLocations(locations.Prefix, locations.LegacyPrefix ?? locations.UnresolvedLegacyPrefix);
+        return TryParseRevision(name, earlier, out _, out _) ||
+            name.Equals(earlier.ErasureName, StringComparison.OrdinalIgnoreCase) ||
+            name.Equals(earlier.LegacyErasureName, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Resolve eligible legacy locations without changing the naming rules.</summary>

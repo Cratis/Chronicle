@@ -12,8 +12,8 @@ public class and_a_schema_violation_occurs : given.a_subscriber_with_events
 {
     ObserverSubscriberResult _result = null!;
 
-    void Establish() => _appendResultFor = _ => AppendResult.Failed(CorrelationId.New(),
-        [new ConstraintViolation("event-type-1", 42UL, ConstraintType.Schema, "SchemaValidation", "PropertyRequired: #/FlowType", new ConstraintViolationDetails())]);
+    void Establish() => _appendResultFor = (_, _, correlationId) => new(AppendResult.Failed(correlationId,
+        [new ConstraintViolation("event-type-1", 42UL, ConstraintType.Schema, "SchemaValidation", "PropertyRequired: #/FlowType", new ConstraintViolationDetails())]));
 
     async Task Because() => _result = await Forward();
 

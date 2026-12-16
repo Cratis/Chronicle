@@ -79,6 +79,17 @@ public interface IEncryptionKeyStorage
         GetErasureFor(eventStore, eventStoreNamespace, identifier);
 
     /// <summary>
+    /// Probe for any stored key material, guard or erasure at the exact address without initializing storage.
+    /// </summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace as stored.</param>
+    /// <param name="identifier">The key identifier.</param>
+    /// <returns>True if state exists; false only if it is absent. Errors that prevent determining absence must propagate.</returns>
+    /// <exception cref="EncryptionKeyFenceUnavailable">The provider cannot establish absence without initializing state.</exception>
+    Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        throw new EncryptionKeyFenceUnavailable(identifier);
+
+    /// <summary>
     /// Record an immutable, retry-safe erasure boundary (C1, C4).
     /// </summary>
     /// <param name="eventStore">The event store.</param>

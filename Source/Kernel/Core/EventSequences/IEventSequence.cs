@@ -20,7 +20,7 @@ namespace Cratis.Chronicle.EventSequences;
 /// </summary>
 [KeyedBy<EventSequenceKey>]
 [BelongsTo(WellKnownServices.EventSequenceQueries)]
-[Version(7)]
+[Version(8)]
 public partial interface IEventSequence : IGrainWithStringKey
 {
     /// <summary>
@@ -376,6 +376,18 @@ public partial interface IEventSequence : IGrainWithStringKey
     /// <param name="concurrencyScope">The concurrency scope, checked only for a new append.</param>
     /// <returns>The append settlement.</returns>
     Task<IdempotentAppendResult> AppendWithIdempotencyKey(EventToAppend @event, IdempotencyKey idempotencyKey, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScope concurrencyScope);
+
+    /// <summary>
+    /// Appends an event forwarded by an event store subscription once for a key the kernel derived.
+    /// </summary>
+    /// <param name="event">The event to append.</param>
+    /// <param name="idempotencyKey">The key the kernel derived from the source event. It is kept apart from keys callers supply.</param>
+    /// <param name="correlationId">The attempt's correlation identifier.</param>
+    /// <param name="causation">The causation chain.</param>
+    /// <param name="causedBy">The identity causing the append.</param>
+    /// <param name="concurrencyScope">The concurrency scope, checked only for a new append.</param>
+    /// <returns>The append settlement.</returns>
+    Task<IdempotentAppendResult> AppendForwardedFromSubscription(EventToAppend @event, IdempotencyKey idempotencyKey, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScope concurrencyScope);
 
     /// <summary>
     /// Append a batch, settling keyed events against their durable identities and always appending unkeyed events.

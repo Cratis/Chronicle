@@ -22,6 +22,7 @@ public class when_a_correlation_index_build_is_in_progress : Specification
     void Establish()
     {
         _mongo = Substitute.For<IMongoDatabase>();
+        _mongo.Client.Settings.Returns(new MongoClientSettings());
         _collection = Substitute.For<IMongoCollection<Event>>();
         _mongo.GetCollection<Event>(Arg.Any<string>(), Arg.Any<MongoCollectionSettings>()).Returns(_collection);
         var indexes = Substitute.For<IMongoIndexManager<Event>>();

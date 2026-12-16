@@ -67,6 +67,14 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage(
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    {
+        var address = AddressFor(eventStore, eventStoreNamespace, identifier, SecretLocations.For(eventStore, eventStoreNamespace, identifier));
+        return await authority.HasExternalFenceFor(eventStore, eventStoreNamespace, address.AuthorityIdentifier) ||
+            await legacy.HasKeyStateFor(eventStore, eventStoreNamespace, identifier);
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> HasFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyRevision? revision = null) =>
         await TryGetFor(eventStore, eventStoreNamespace, identifier, revision) is not null;
 
@@ -241,9 +249,11 @@ internal sealed partial class FencedAzureKeyVaultEncryptionKeyStorage(
         catch (RequestFailedException exception) when (exception.Status == 404) { return null; }
     }
 
-    async Task<Address> AddressFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    async Task<Address> AddressFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        AddressFor(eventStore, eventStoreNamespace, identifier, await legacy.Resolve(eventStore, eventStoreNamespace, identifier));
+
+    Address AddressFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, SecretLocations locations)
     {
-        var locations = await legacy.Resolve(eventStore, eventStoreNamespace, identifier);
         var scope = $"{client.VaultUri}|{locations.Prefix}";
         return new(eventStore, eventStoreNamespace, identifier, locations, new(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(scope)))));
     }

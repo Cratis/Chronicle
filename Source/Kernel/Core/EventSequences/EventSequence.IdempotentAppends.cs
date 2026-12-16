@@ -25,6 +25,10 @@ public partial class EventSequence
     IEventPublicationStorage PublicationStorage => _namespaceAppendStorage is { } bound ? bound : EventSequenceStorage as IEventPublicationStorage ?? throw new EventPublicationStorageNotSupported();
 
     /// <inheritdoc/>
+    public Task<IdempotentAppendResult> AppendForwardedFromSubscription(EventToAppend @event, IdempotencyKey idempotencyKey, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScope concurrencyScope) =>
+        AppendWithIdempotencyKey(@event, idempotencyKey with { IsKernelForward = true }, correlationId, causation, causedBy, concurrencyScope);
+
+    /// <inheritdoc/>
     public async Task<IdempotentAppendResult> AppendWithIdempotencyKey(EventToAppend @event, IdempotencyKey idempotencyKey, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScope concurrencyScope)
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);

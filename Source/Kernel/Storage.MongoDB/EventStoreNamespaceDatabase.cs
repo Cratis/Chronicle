@@ -192,7 +192,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         }
     }
 
-    /// <summary>Gets the logger for optional index failures.</summary>
+    /// <summary>Gets the logger for optional index failures and event data consistency warnings.</summary>
     internal ILogger IndexLogger { get; init; } = NullLogger.Instance;
 
     /// <summary>Gets the kernel shutdown token for background index builds.</summary>
@@ -215,7 +215,12 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     public IMongoCollection<T> GetCollection<T>(string? name = null)
     {
         ThrowIfDisposed();
-        return name == null ? _database.GetCollection<T>() : _database.GetCollection<T>(name);
+        return name switch
+        {
+            WellKnownCollectionNames.EncryptionKeys or WellKnownCollectionNames.EncryptionKeyErasures => GetEventDataCollection<T>(name),
+            null => _database.GetCollection<T>(),
+            _ => _database.GetCollection<T>(name)
+        };
     }
 
     /// <inheritdoc/>
@@ -314,7 +319,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         {
             foreach (var name in names.Current.Where(IsEventCollectionCandidate))
             {
-                var collection = _database.GetCollection<BsonDocument>(name);
+                var collection = GetEventDataCollection<BsonDocument>(name);
                 using var events = await collection.FindAsync(
                     FilterDefinition<BsonDocument>.Empty,
                     new FindOptions<BsonDocument, BsonDocument> { Projection = new BsonDocument("_id", 1), Limit = 1, BatchSize = 1 }).ConfigureAwait(false);
@@ -531,7 +536,15 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         var collection = eventSequenceId.Value;
         ThrowIfDisposed();
         MongoDBCollectionClassification.Register(_database, collection, MongoDBCollectionClassification.EventSequence);
-        return _database.GetCollection<T>(collection);
+        return GetEventDataCollection<T>(collection);
+    }
+
+    IMongoCollection<T> GetEventDataCollection<T>(string name)
+    {
+        var client = _database.GetNativeClient();
+        var effective = EventDataConsistency.ResolveCollection(client.Settings);
+        IndexLogger.ReportEventDataConsistency(client, effective);
+        return _database.GetCollection<T>(name, effective);
     }
 
     bool BelongsToAnotherCasing(string databaseName) =>

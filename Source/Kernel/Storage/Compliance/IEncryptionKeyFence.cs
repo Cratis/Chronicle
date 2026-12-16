@@ -27,6 +27,15 @@ public interface IEncryptionKeyFence
     /// <returns>The current state.</returns>
     Task<EncryptionKeyFenceState> ReadFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier);
 
+    /// <summary>Check whether an external guard already exists without initializing one.</summary>
+    /// <param name="eventStore">The event store.</param>
+    /// <param name="eventStoreNamespace">The namespace.</param>
+    /// <param name="identifier">The external store's scoped identifier.</param>
+    /// <returns>True if a guard exists.</returns>
+    /// <exception cref="EncryptionKeyFenceUnavailable">Absence cannot be determined without initializing state.</exception>
+    Task<bool> HasExternalFenceFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        throw new EncryptionKeyFenceUnavailable(identifier);
+
     /// <summary>Replace exactly the observed state, advancing its version once.</summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="eventStoreNamespace">The namespace.</param>

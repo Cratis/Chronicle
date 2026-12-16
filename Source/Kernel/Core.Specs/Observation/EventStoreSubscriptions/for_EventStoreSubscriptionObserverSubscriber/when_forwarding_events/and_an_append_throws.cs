@@ -10,9 +10,9 @@ public class and_an_append_throws : given.a_subscriber_with_events
 {
     ObserverSubscriberResult _result = null!;
 
-    void Establish() => _appendResultFor = eventType => eventType.Id == (EventTypeId)"event-type-2"
+    void Establish() => _appendResultFor = (@event, _, correlationId) => @event.EventType.Id == (EventTypeId)"event-type-2"
         ? throw new InvalidOperationException("append threw")
-        : AppendResult.Success(CorrelationId.New(), 1UL);
+        : new(AppendResult.Success(correlationId, 1UL));
 
     async Task Because() => _result = await Forward();
 
