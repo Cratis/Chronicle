@@ -165,7 +165,7 @@ public class FederationAuthority(
                 // older certificate renewable.
                 // The deadline is fixed by the first replacement issued for this request, revoked retries included, so retrying cannot extend it.
                 // A replacement is identified by the serial it recorded as its predecessor. Only a certificate issued before lineage was recorded falls back to issuance order.
-                var firstReplacement = all.Where(_ => successors.Contains(_) || _.PredecessorSerial == issued.Serial || (_.PredecessorSerial is null && _.EnrollmentId == issued.EnrollmentId && _.Reason == FederationIssuanceReasons.Renewal && requestKey is not null && _.RequestKey == requestKey && _.NotBefore >= issued.NotBefore)).OrderBy(_ => _.NotBefore).First();
+                var firstReplacement = all.Where(_ => successors.Contains(_) || _.PredecessorSerial == issued.Serial || (_.PredecessorSerial is null && _.Serial != issued.PredecessorSerial && _.EnrollmentId == issued.EnrollmentId && _.Reason == FederationIssuanceReasons.Renewal && requestKey is not null && _.RequestKey == requestKey && _.NotBefore >= issued.NotBefore)).OrderBy(_ => _.NotBefore).First();
                 if (now >= IssuedAt(firstReplacement) + Hosted.EnrollmentLifetime)
                 {
                     await Revoke(issued, "renewal grace expired");
@@ -197,7 +197,7 @@ public class FederationAuthority(
     }
 
     static bool IsReplacementOf(FederationIssuedCertificateState candidate, FederationIssuedCertificateState presented) =>
-        candidate.PredecessorSerial is not null ? candidate.PredecessorSerial == presented.Serial : IsNewerThan(candidate, presented);
+        candidate.PredecessorSerial is not null ? candidate.PredecessorSerial == presented.Serial : candidate.Serial != presented.PredecessorSerial && IsNewerThan(candidate, presented);
 
     static bool IsNewerThan(FederationIssuedCertificateState candidate, FederationIssuedCertificateState other) =>
         candidate.NotBefore > other.NotBefore || (candidate.NotBefore == other.NotBefore && string.CompareOrdinal(candidate.Serial, other.Serial) > 0);
