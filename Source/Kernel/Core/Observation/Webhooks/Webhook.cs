@@ -36,22 +36,32 @@ public class Webhook(
     static readonly TimeSpan _maxReplayBackoff = TimeSpan.FromSeconds(5);
 
     readonly ObserverManager<INotifyWebhookDefinitionsChanged> _definitionObservers = new(TimeSpan.FromDays(365 * 4), logger);
+    WebhookDefinition? _unfinishedChangeBaseline;
 
     /// <inheritdoc/>
     public async Task SetDefinition(WebhookDefinition definition)
     {
         var key = WebhookKey.Parse(this.GetPrimaryKeyString());
         logger.SettingDefinition(key.WebhookId);
-        var compareResult = await webhookDefinitionComparer.Compare(key, State, definition);
+        var previousState = State;
 
-        State = definition;
-        await WriteStateAsync();
+        // The definition whose effects last ran. A change that was stored but not finished keeps it, so a retry still applies its effects.
+        var baseline = _unfinishedChangeBaseline ?? previousState;
+        var compareResult = await webhookDefinitionComparer.Compare(key, baseline, definition);
 
-        if (compareResult.Result == WebhookDefinitionCompareResult.Different)
+        await WriteDefinition(definition, previousState, baseline);
+
+        // Subscribers may have been told about an unfinished change, so moving off it must tell them again, even back to the baseline.
+        var unfinishedChangeMoved = _unfinishedChangeBaseline is not null && !IsSameDefinition(previousState, definition);
+        if (compareResult.Result == WebhookDefinitionCompareResult.Different || unfinishedChangeMoved)
         {
             logger.WebhookHasChanged(key.WebhookId);
             await _definitionObservers.Notify(notifier => notifier.OnWebhookDefinitionsChanged());
-            if (compareResult.ChangedProperties is { SigningChanged: true, AffectsDeliveredEvents: false }) return;
+            if (compareResult.Result != WebhookDefinitionCompareResult.Different || compareResult.ChangedProperties is { SigningChanged: true, AffectsDeliveredEvents: false })
+            {
+                _unfinishedChangeBaseline = null;
+                return;
+            }
 
             var namespaceNames = (await GrainFactory.GetGrain<INamespaces>(key.EventStore).GetAll()).ToList();
 
@@ -67,6 +77,8 @@ public class Webhook(
                 await AddReplayRecommendationForAllNamespaces(key, namespaceNames, definition);
             }
         }
+
+        _unfinishedChangeBaseline = null;
     }
 
     /// <inheritdoc/>
@@ -87,7 +99,11 @@ public class Webhook(
     }
 
     /// <inheritdoc/>
-    public Task Remove() => ClearStateAsync();
+    public Task Remove()
+    {
+        _unfinishedChangeBaseline = null;
+        return ClearStateAsync();
+    }
 
     /// <summary>
     /// Gets the identity a pending replay is superseded by: the definition's change identity, regardless of signing.
@@ -97,6 +113,42 @@ public class Webhook(
     /// <remarks>A signing-only update schedules no replay, so it must not supersede the one pending for the delivered definition.</remarks>
     static string ReplayIdentity(WebhookDefinition definition) =>
         DefinitionChangeIdentity.For(definition with { Signing = WebhookSigningMode.None });
+
+    static bool IsSameDefinition(WebhookDefinition first, WebhookDefinition second) =>
+        first.Signing == second.Signing && DefinitionChangeIdentity.For(first) == DefinitionChangeIdentity.For(second);
+
+    async Task WriteDefinition(WebhookDefinition definition, WebhookDefinition previousState, WebhookDefinition baseline)
+    {
+        State = definition;
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch (Exception)
+        {
+            await SettleFailedWrite(definition, previousState, baseline);
+            throw;
+        }
+    }
+
+    async Task SettleFailedWrite(WebhookDefinition definition, WebhookDefinition previousState, WebhookDefinition baseline)
+    {
+        try
+        {
+            // The write may have committed before it reported failure: only a stored definition counts as committed.
+            await ReadStateAsync();
+            if (IsSameDefinition(State, definition))
+            {
+                _unfinishedChangeBaseline = baseline;
+            }
+        }
+        catch (Exception)
+        {
+            // Keep the original write error, never serve the unpersisted candidate, and let a fresh activation reload.
+            State = previousState;
+            DeactivateOnIdle();
+        }
+    }
 
     async Task ReplayForAllNamespaces(WebhookKey key, IEnumerable<EventStoreNamespaceName> namespaces, WebhookDefinition definition, string changeId)
     {
