@@ -140,6 +140,11 @@ public static class WellKnownServices
     public const string EventSequenceQueries = "EventSequenceQueries";
 
     /// <summary>
+    /// The paged failed partition summary service, separate from the existing full-detail service.
+    /// </summary>
+    public const string FailedPartitionSummaries = "FailedPartitionSummaries";
+
+    /// <summary>
     /// The statistics service.
     /// </summary>
     public const string Statistics = "Statistics";
