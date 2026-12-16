@@ -20,6 +20,7 @@ public class and_registration_mode_is_event_types_only : given.an_event_store_wi
     async Task Because()
     {
         await _projections.Discover();
+        await _connectionLifecycle.Connected();
         await _eventStore.RegisterAll();
         _outcome = _eventStore.Registration;
     }

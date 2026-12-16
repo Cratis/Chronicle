@@ -1005,12 +1005,19 @@ public partial class EventStore : IEventStore
             await RegisterStage(pass, RegistrationStage.EventTypes, RegistrationArtifactKind.EventType, registerEventTypes);
 
             // After the event types, so an explicit reactor never subscribes to a type the kernel does not know yet.
-            // When the connection dropped meanwhile, the pass on the new connection registers its event types first.
-            if (Connection.Lifecycle.ConnectionId == connection)
+            // A dropped connection fails the pass instead, so its retry registers the event types on the current
+            // connection first. A caller that joined this pass gets that outcome, never a success without reactors.
+            if (!ClientObserverHosting.IsAvailable(Connection))
             {
-                await RegisterExplicitReactors();
+                return;
             }
 
+            if (!Connection.Lifecycle.IsConnected || Connection.Lifecycle.ConnectionId != connection)
+            {
+                throw new RegistrationConnectionChanged();
+            }
+
+            await Reactors.Register();
             return;
         }
 
