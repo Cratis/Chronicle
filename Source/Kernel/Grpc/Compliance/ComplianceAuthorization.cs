@@ -32,7 +32,7 @@ public class ComplianceAuthorization(
     IServiceScopeFactory scopes,
     ILogger<ComplianceAuthorization> logger)
 {
-    readonly Dictionary<(EventStoreName Store, EventStoreNamespaceName Namespace, ComplianceKeyOperation Operation), DateTimeOffset> _lastGap = [];
+    readonly Dictionary<(EventStoreName Store, EventStoreNamespaceName Namespace, ComplianceKeyOperation Operation, bool Unknown), DateTimeOffset> _lastGap = [];
 
     bool Enforced => options.Value.Authentication.EnforceStoreEntitlements;
 
@@ -104,16 +104,24 @@ public class ComplianceAuthorization(
     {
         foreach (var store in denied)
         {
-            if (await IsAffected(store, @namespace, identifier, kind) && TakeGapSlot(store, @namespace, kind))
+            var (affected, failure) = await IsAffected(store, @namespace, identifier, kind);
+            if (failure is not null)
+            {
+                if (TakeGapSlot(store, @namespace, kind, unknown: true))
+                {
+                    logger.ComplianceCoverageUnknown(store.Value, @namespace.Value, kind.ToString(), failure.GetType().Name);
+                }
+            }
+            else if (affected && TakeGapSlot(store, @namespace, kind))
             {
                 logger.ComplianceCoverageGap(store.Value, @namespace.Value, kind.ToString());
             }
         }
     }
 
-    bool TakeGapSlot(EventStoreName store, EventStoreNamespaceName @namespace, ComplianceKeyOperation kind)
+    bool TakeGapSlot(EventStoreName store, EventStoreNamespaceName @namespace, ComplianceKeyOperation kind, bool unknown = false)
     {
-        var key = (store, @namespace, kind);
+        var key = (store, @namespace, kind, unknown);
         var now = DateTimeOffset.UtcNow;
         lock (_lastGap)
         {
@@ -124,20 +132,21 @@ public class ComplianceAuthorization(
         }
     }
 
-    async Task<bool> IsAffected(EventStoreName store, EventStoreNamespaceName @namespace, EncryptionKeyIdentifier identifier, ComplianceKeyOperation kind)
+    async Task<(bool Affected, Exception? Failure)> IsAffected(EventStoreName store, EventStoreNamespaceName @namespace, EncryptionKeyIdentifier identifier, ComplianceKeyOperation kind)
     {
         try
         {
             await using var serviceScope = scopes.CreateAsyncScope();
             var keys = serviceScope.ServiceProvider.GetRequiredService<IEncryptionKeyStorage>();
-            return kind == ComplianceKeyOperation.Delete
+            var affected = kind == ComplianceKeyOperation.Delete
                 ? await keys.HasFor(store, @namespace, identifier)
                 : await keys.GetErasureFor(store, @namespace, identifier) is not null;
+            return (affected, null);
         }
-        catch
+        catch (Exception error)
         {
-            // Audit-only checks must never affect caller-visible coverage or status.
-            return false;
+            // Audit-only checks must never affect caller-visible coverage or status; an unreadable store is unknown, not unaffected.
+            return (false, error);
         }
     }
 
