@@ -114,7 +114,7 @@ public class when_resolving_registered_event_types(context context) : Given<cont
     [Fact] void should_know_both_generations() => (Context.HasFirst && Context.HasSecond).ShouldBeTrue();
     [Fact] void should_not_know_a_generation_that_was_never_registered() => Context.HasUnknownGeneration.ShouldBeFalse();
     [Fact] void should_not_know_a_type_that_was_never_registered() => Context.HasUnknownType.ShouldBeFalse();
-    [Fact] void should_fail_to_resolve_a_type_that_was_never_registered() => Context.UnknownTypeFailure.ShouldBeOfExactType<MissingEventSchemaForEventType>();
+    [Fact] void should_fail_to_resolve_a_type_that_was_never_registered() => Context.UnknownTypeFailure.ShouldBeOfExactType<UnknownEventType>();
     [Fact] void should_not_leak_into_another_event_store() => Context.OtherStoreHasIt.ShouldBeFalse();
     [Fact] void should_list_the_type_with_its_latest_generation() => Context.LatestForAll.Single(_ => _.Type.Id == Context.EventTypeId).Type.Generation.Value.ShouldEqual(2u);
     [Fact] void should_resolve_the_first_generation_when_asked_by_identifier_only() => Context.ByIds.Single().Type.Generation.Value.ShouldEqual(1u);
