@@ -74,6 +74,7 @@ public class an_observer : Specification
     protected IChronicleEventStoreStorage _eventStoreStorage;
     protected IEventStoreNamespaceStorage _eventStoreNamespaceStorage;
     protected IJobStorage _jobStorage;
+    protected IJobStepStorage _jobStepStorage;
     protected IInFlightEventsStorage _inFlightEventsStorage;
     protected IRecommendationStorage _recommendationStorage;
     protected IObserverHandledCountsStorage _observerHandledCountsStorage;
@@ -242,6 +243,9 @@ public class an_observer : Specification
         // By default, every job looked up individually is still running - so nothing it concluded is forgotten.
         _jobStorage = Substitute.For<IJobStorage>();
         _eventStoreNamespaceStorage.Jobs.Returns(_jobStorage);
+        _jobStepStorage = Substitute.For<IJobStepStorage>();
+        _eventStoreNamespaceStorage.JobSteps.Returns(_jobStepStorage);
+        _jobStepStorage.GetForJob(Arg.Any<JobId>(), Arg.Any<JobStepStatus[]>()).Returns(Catch<IImmutableList<JobStepState>>.Success(ImmutableList<JobStepState>.Empty));
         ConfigureDefaultJobStorage();
         _observerHandledCountsStorage.GetFor(Arg.Any<ObserverId>(), Arg.Any<Key>()).Returns(new Dictionary<EventTypeId, EventCount>());
 

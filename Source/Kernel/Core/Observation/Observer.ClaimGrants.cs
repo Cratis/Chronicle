@@ -36,6 +36,7 @@ public partial class Observer : IObserverOwnershipClaims
         {
             ReportShadowDivergences(_shadowClaims.GrantObserverWide(holder, null, resumePosition));
             epoch = _shadowClaims.ObserverWide?.Epoch;
+            if (holder == ClaimHolderKind.ObserverReplay) ResetRegisteredCatchUp();
         });
 
         var scope = new ObserverJobScope(holder, null);

@@ -28,11 +28,14 @@ public class a_subscriber_with_events : Specification
     protected EventStoreSubscriptionObserverSubscriber _subscriber = null!;
     protected IEventSequence _inboxSequence = null!;
     protected AppendedEvent[] _events = null!;
+    protected CorrelationId _sharedCorrelation = CorrelationId.New();
     protected Cratis.Chronicle.Namespaces.INamespaceCasing _namespaceCasing;
     protected string _inboxKey;
     protected virtual EventStoreName SourceEventStore => "Admin";
     protected virtual EventStoreNamespaceName SourceNamespace => EventStoreNamespaceName.Default;
     protected Func<EventToAppend, IdempotencyKey, CorrelationId, IdempotentAppendResult> _appendResultFor = (_, _, correlationId) => new(AppendResult.Success(correlationId, 1UL));
+
+    protected Func<IReadOnlyList<IdempotencyKey>, CorrelationId, IdempotentAppendManyResult> _appendManyResultFor = (keys, correlationId) => new(new AppendManyResult { CorrelationId = correlationId, SequenceNumbers = keys.Select((_, index) => (EventSequenceNumber)(uint)index).ToArray() });
 
     async Task Establish()
     {
@@ -60,6 +63,12 @@ public class a_subscriber_with_events : Specification
             Arg.Any<IEnumerable<Causation>>(),
             Arg.Any<Concepts.Identities.Identity>(),
             Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>()).Returns(call => _appendResultFor(call.Arg<EventToAppend>(), call.Arg<IdempotencyKey>(), call.Arg<CorrelationId>()));
+        _inboxSequence.AppendForwardedBatchFromSubscription(
+            Arg.Any<IEnumerable<EventToAppend>>(),
+            Arg.Any<IReadOnlyList<IdempotencyKey>>(),
+            Arg.Any<CorrelationId>(),
+            Arg.Any<IEnumerable<Causation>>(),
+            Arg.Any<Concepts.Identities.Identity>()).Returns(call => _appendManyResultFor(call.Arg<IReadOnlyList<IdempotencyKey>>(), call.Arg<CorrelationId>()));
         silo.AddProbe<IEventSequence>(identity =>
         {
             _inboxKey = identity.ToString();
@@ -81,6 +90,11 @@ public class a_subscriber_with_events : Specification
 
     protected Task<ObserverSubscriberResult> Forward(Concepts.Observation.ReplayEpoch? replayEpoch = null) =>
         _subscriber.OnNext(new Key("partition", ArrayIndexers.NoIndexers), _events, new ObserverSubscriberContext("Lobby") { ReplayEpoch = replayEpoch });
+
+    protected int BatchAppendCalls() => _inboxSequence.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IEventSequence.AppendForwardedBatchFromSubscription));
+
+    protected void ShareCorrelation() =>
+        _events = _events.Select(@event => @event with { Context = @event.Context with { CorrelationId = _sharedCorrelation } }).ToArray();
 
     protected int AppendCalls() => InboxAppendCalls().Count();
 

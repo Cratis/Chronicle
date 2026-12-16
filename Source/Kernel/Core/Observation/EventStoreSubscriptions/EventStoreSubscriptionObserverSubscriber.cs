@@ -76,22 +76,46 @@ public class EventStoreSubscriptionObserverSubscriber(
         {
             var definition = await ResolveDefinition(targetEventStore);
             state.Pins = BuildPins(definition);
+            var group = new ForwardGroup();
             foreach (var incoming in events)
             {
                 if (!IsForSubscription(definition, incoming))
                 {
                     // Never copied into the target inbox, but processed so the observer moves past it.
-                    state.LastForwarded = incoming.Context.SequenceNumber;
+                    group.Entries.Add(new(incoming, null));
                     continue;
                 }
 
-                var (@event, appendResult) = await ForwardEvent(incoming, state);
-                if (!appendResult.IsSuccess)
+                PreparedForward prepared;
+                try
                 {
-                    return FailAppend(state, @event, appendResult, inboxSequenceId);
+                    prepared = await Prepare(incoming, state);
+                }
+                catch
+                {
+                    // The events before this one still forward and are acknowledged, as when each was appended on its own.
+                    if (await FlushGroup(group, state, inboxSequenceId) is { } earlier)
+                    {
+                        return earlier;
+                    }
+
+                    throw;
                 }
 
-                state.LastForwarded = @event.Context.SequenceNumber;
+                if (!group.Shares(prepared.Event))
+                {
+                    if (await FlushGroup(group, state, inboxSequenceId) is { } failure)
+                    {
+                        return failure;
+                    }
+                }
+
+                group.Entries.Add(new(incoming, prepared));
+            }
+
+            if (await FlushGroup(group, state, inboxSequenceId) is { } lastFailure)
+            {
+                return lastFailure;
             }
 
             logger.SuccessfullyForwardedEvents(_key, targetEventStore, inboxSequenceId);
@@ -146,11 +170,8 @@ public class EventStoreSubscriptionObserverSubscriber(
         return new($"{ForwardKeyPrefix}{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)))}");
     }
 
-    async Task<IdempotentAppendResult> AppendToInbox(ForwardingState state, AppendedEvent incoming, AppendedEvent @event, JsonObject content)
-    {
-        // Observer delivery is at least once. The key names the source event, so a delivery repeated after a lost
-        // checkpoint finds the copy already in the inbox and appends nothing.
-        var toAppend = new EventToAppend(
+    static EventToAppend ToAppend(AppendedEvent @event, JsonObject content) =>
+        new(
             @event.Context.EventSourceType,
             @event.Context.EventSourceId,
             @event.Context.EventStreamType,
@@ -163,6 +184,82 @@ public class EventStoreSubscriptionObserverSubscriber(
         {
             NamedTags = @event.Context.NamedTags.ToArray()
         };
+
+    async Task<PreparedForward> Prepare(AppendedEvent incoming, ForwardingState state, Dictionary<EventTypeId, EventType>? pins = null)
+    {
+        var @event = await state.Generation.Release(incoming, pins ?? state.Pins);
+        if (state.CopiedSubjects.Add(@event.Context.Subject))
+        {
+            await CopyEncryptionKeyIfMissingForTargetStore(@event.Context.Subject, state.TargetEventStore, state.TargetNamespace);
+        }
+
+        var content = await MapToTargetSchema(SerializeContent(@event.Content), @event.Context.EventType, state.TargetSchemas, state.TargetEventStore);
+        return new(@event, content);
+    }
+
+    async Task<ObserverSubscriberResult?> FlushGroup(ForwardGroup group, ForwardingState state, EventSequenceId inboxSequenceId)
+    {
+        var entries = group.Entries.ToArray();
+        group.Entries.Clear();
+        var forwarded = entries.Where(entry => entry.Prepared is not null).ToArray();
+        if (forwarded.Length >= 2 && await TryAppendBatch(forwarded, state))
+        {
+            state.LastForwarded = entries[^1].Incoming.Context.SequenceNumber;
+            return null;
+        }
+
+        // A single event, or a batch that did not settle as a whole (a conflict, a violation or an error): forward one at a
+        // time. The keys make this safe after a partial batch, and it is what tells the observer exactly which prefix landed.
+        foreach (var entry in entries)
+        {
+            if (entry.Prepared is null)
+            {
+                state.LastForwarded = entry.Incoming.Context.SequenceNumber;
+                continue;
+            }
+
+            var (@event, appendResult) = await ForwardEvent(entry.Incoming, state, null, entry.Prepared);
+            if (!appendResult.IsSuccess)
+            {
+                return FailAppend(state, @event, appendResult, inboxSequenceId);
+            }
+
+            state.LastForwarded = @event.Context.SequenceNumber;
+        }
+
+        return null;
+    }
+
+    async Task<bool> TryAppendBatch(IReadOnlyList<ForwardEntry> forwarded, ForwardingState state)
+    {
+        // Events sharing correlation and causation append as one idempotent batch with the same per-event keys. Only a
+        // whole-batch success is taken here; anything else is settled event by event by the caller.
+        var first = forwarded[0].Prepared!.Event.Context;
+        try
+        {
+            var result = await state.InboxSequence.AppendForwardedBatchFromSubscription(
+                forwarded.Select(entry => ToAppend(entry.Prepared!.Event, entry.Prepared.Content)).ToArray(),
+                forwarded.Select(entry => ForwardKey(_key, entry.Incoming, state.ReplayEpoch)).ToArray(),
+                first.CorrelationId,
+                first.Causation,
+                first.CausedBy);
+            return result.IsSuccess && !result.Conflicts.Any();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.BatchForwardingFellBackToSingleAppends(ex, _key);
+
+            // A call the receiving silo cannot take (a mixed-version cluster during a rolling upgrade) must never stall
+            // forwarding: the serial path uses the same keys, so it settles whatever the failed batch may have written.
+            return false;
+        }
+    }
+
+    async Task<IdempotentAppendResult> AppendToInbox(ForwardingState state, AppendedEvent incoming, AppendedEvent @event, JsonObject content)
+    {
+        // Observer delivery is at least once. The key names the source event, so a delivery repeated after a lost
+        // checkpoint finds the copy already in the inbox and appends nothing.
+        var toAppend = ToAppend(@event, content);
 
         return await state.InboxSequence.AppendForwardedFromSubscription(
             toAppend,
@@ -212,15 +309,9 @@ public class EventStoreSubscriptionObserverSubscriber(
             && EventStoreSubscriptionTagFilter.Matches(definition.NamedTags, incoming.Context.NamedTags);
     }
 
-    async Task<(AppendedEvent Event, AppendResult Result)> ForwardEvent(AppendedEvent incoming, ForwardingState state, Dictionary<EventTypeId, EventType>? pins = null)
+    async Task<(AppendedEvent Event, AppendResult Result)> ForwardEvent(AppendedEvent incoming, ForwardingState state, Dictionary<EventTypeId, EventType>? pins = null, PreparedForward? prepared = null)
     {
-        var @event = await state.Generation.Release(incoming, pins ?? state.Pins);
-        if (state.CopiedSubjects.Add(@event.Context.Subject))
-        {
-            await CopyEncryptionKeyIfMissingForTargetStore(@event.Context.Subject, state.TargetEventStore, state.TargetNamespace);
-        }
-
-        var content = await MapToTargetSchema(SerializeContent(@event.Content), @event.Context.EventType, state.TargetSchemas, state.TargetEventStore);
+        var (@event, content) = prepared ?? await Prepare(incoming, state, pins);
         var result = await AppendToInbox(state, incoming, @event, content);
 
         // The copy of this source event is already in the inbox but under another generation of its event type, which
@@ -319,6 +410,24 @@ public class EventStoreSubscriptionObserverSubscriber(
         // data that outlives the crypto-shred this whole feature exists to perform. The pair of event stores and
         // the namespace are what an operator needs to know a copy happened and where to look.
         logger.CopiedEncryptionKeyToTargetEventStore(_key.EventStore, targetEventStore, targetNamespace);
+    }
+
+    sealed record PreparedForward(AppendedEvent Event, JsonObject Content);
+
+    sealed record ForwardEntry(AppendedEvent Incoming, PreparedForward? Prepared);
+
+    sealed class ForwardGroup
+    {
+        public List<ForwardEntry> Entries { get; } = [];
+
+        public bool Shares(AppendedEvent @event)
+        {
+            var first = Entries.Find(entry => entry.Prepared is not null)?.Prepared!.Event.Context;
+            return first is null
+                || (first.CorrelationId == @event.Context.CorrelationId
+                    && first.CausedBy == @event.Context.CausedBy
+                    && first.Causation.SequenceEqual(@event.Context.Causation));
+        }
     }
 
     sealed class ForwardingState(IEventSequence inboxSequence, EventStoreName targetEventStore, EventStoreNamespaceName targetNamespace, EventStoreSubscriptionTargetGeneration generation)

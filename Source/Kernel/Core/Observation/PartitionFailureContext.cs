@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 
 namespace Cratis.Chronicle.Observation;
@@ -11,9 +12,11 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="Policy">The webhook recovery policy; the default retries normally.</param>
 /// <param name="DeliveryFence">The optional original delivery identity and deadline.</param>
 /// <param name="ReplayEpoch">The replay operation that made the delivery, or null for live and catch-up deliveries.</param>
+/// <param name="ReplayUpTo">The last event the replay was bounded to, or null when it was not bounded.</param>
 [GenerateSerializer]
 [Alias("Cratis.Chronicle.Observation.PartitionFailureContext")]
 public readonly record struct PartitionFailureContext(
     [Id(0)] WebhookDeliveryFailurePolicy Policy = WebhookDeliveryFailurePolicy.Retry,
     [Id(1)] DeliveryFenceContext? DeliveryFence = null,
-    [Id(2)] ReplayEpoch? ReplayEpoch = null);
+    [Id(2)] ReplayEpoch? ReplayEpoch = null,
+    [Id(3)] EventSequenceNumber? ReplayUpTo = null);

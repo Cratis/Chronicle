@@ -41,4 +41,10 @@ public record RetryFailedPartitionRequest(
     /// </summary>
     [Id(7)]
     public ReplayEpoch? ReplayEpoch { get; init; }
+
+    /// <summary>
+    /// Gets the last event the replay that failed was bounded to, or null when it was not bounded.
+    /// </summary>
+    [Id(8)]
+    public EventSequenceNumber? ReplayUpTo { get; init; }
 }

@@ -1,6 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Storage.Observation;
+
 namespace Cratis.Chronicle.Observation;
 
 /// <content>
@@ -19,6 +22,34 @@ public partial class Observer
     TaskCompletionSource? _liveDeliveriesSettled;
 
     /// <summary>
+    /// Gets whether an outstanding catch-up reads across all partitions.
+    /// </summary>
+    internal bool IsWalkingEveryPartition => _walkingEveryPartition && !_catchUpWalkConcluded;
+
+    /// <summary>
+    /// Checks whether the registered walk is still outstanding, concluding it locally if it lost its owner.
+    /// </summary>
+    /// <returns>True while the walk still owns delivery.</returns>
+    internal async Task<bool> HasOutstandingCatchUpWalk()
+    {
+        while (IsWalkingEveryPartition)
+        {
+            var version = _catchUpRegistrationVersion;
+            var claim = _shadowClaims.ObserverWide;
+            var outstanding = await ClaimStillOwnsCatchUpWalk(claim);
+            if (version != _catchUpRegistrationVersion || claim != _shadowClaims.ObserverWide) continue;
+            if (!IsWalkingEveryPartition) return false;
+            if (outstanding) return true;
+
+            // Keep holding live events until routing has checked for a gap left by the walk.
+            _registeredCatchUpJob = JobId.NotSet;
+            _catchUpWalkConcluded = true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Lets live delivery take over from a catch-up that walked every partition, once routing has found nothing left to catch up.
     /// </summary>
     /// <remarks>
@@ -26,7 +57,28 @@ public partial class Observer
     /// past it is behind the position the walk leaves, so routing catches it up in another walk. Resuming live delivery when
     /// the walk concluded would let a later event move the position past it, and it would never be delivered.
     /// </remarks>
-    internal void ResumeLiveDeliveryAfterWalk() => _walkingEveryPartition = false;
+    internal void ResumeLiveDeliveryAfterWalk()
+    {
+        if (_catchUpWalkConcluded) _walkingEveryPartition = false;
+    }
+
+    async Task<bool> ClaimStillOwnsCatchUpWalk(ObserverWideClaim? claim)
+    {
+        if (claim is not { Holder: ClaimHolderKind.ObserverCatchUp, Job: { } jobId } ||
+            (_registeredCatchUpJob != JobId.NotSet && _registeredCatchUpJob != jobId))
+        {
+            return false;
+        }
+
+        var jobStorage = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Jobs;
+        var result = await jobStorage.GetJob(jobId);
+        if (result.TryGetError(out var error) && error == Cratis.Choreography.Storage.Jobs.JobError.NotFound) return false;
+        result.RethrowError();
+
+        var now = DateTimeOffset.UtcNow;
+        return result.TryGetResult(out var job) && !_concludedCatchUpJobs.Contains(jobId) && job.IsLive(now) &&
+            JobsManagerExtensions.IsOutstandingUnderWideClaim(job, claim, _observerKey, now, allowLegacy: true);
+    }
 
     LiveDelivery BeginLiveDelivery()
     {

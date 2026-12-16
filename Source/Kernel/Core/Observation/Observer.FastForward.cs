@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Alerts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
@@ -76,13 +77,16 @@ public partial class Observer
             return true;
         }
 
-        var hasPendingWork = State.CatchingUpPartitions.Count != 0 || Failures.HasFailedPartitions;
+        var hasPendingWork = IsWalkingEveryPartition || State.CatchingUpPartitions.Count != 0 || Failures.HasFailedPartitions;
         return previous.IsActualValue && previous > tail && !hasPendingWork;
     }
 
     void ApplyFastForwardState(EventSequenceNumber next, EventSequenceNumber tail)
     {
         State.CatchingUpPartitions.Clear();
+        _partitionHoldsVersion++;
+        _registeredCatchUpJob = JobId.NotSet;
+        _catchUpWalkConcluded = true;
         _isPreparingCatchup = false;
         State = State with
         {

@@ -31,15 +31,18 @@ public partial class HandleEventsForPartition
 
     Task ReportPartitionDeferred(HandleEventsForPartitionState currentState, PartitionDeferral deferral) =>
         currentState.ReplayEpoch is { } replayEpoch
-            ? _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId, replayEpoch)
+            ? _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId, replayEpoch, ReplayBound(currentState))
             : _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId);
+
+    static EventSequenceNumber? ReplayBound(HandleEventsForPartitionState currentState) =>
+        currentState.EndEventSequenceNumber == EventSequenceNumber.Max ? null : currentState.EndEventSequenceNumber;
 
     Task ReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, BatchFailure failure) =>
         ReportPartitionFailed(currentState, failedAt, failure.Messages, failure);
 
     Task ReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, IEnumerable<string> messages, BatchFailure failure) =>
         currentState.ReplayEpoch is { } replayEpoch
-            ? _observer.PartitionFailed(_eventSourceId, failedAt, messages, failure.StackTrace, failure.Kind, currentState.EpisodeId, currentState.DeferralId, new PartitionFailureContext(failure.Policy, null, replayEpoch))
+            ? _observer.PartitionFailed(_eventSourceId, failedAt, messages, failure.StackTrace, failure.Kind, currentState.EpisodeId, currentState.DeferralId, new PartitionFailureContext(failure.Policy, null, replayEpoch, ReplayBound(currentState)))
             : _observer.PartitionFailed(_eventSourceId, failedAt, messages, failure.StackTrace, failure.Kind, currentState.EpisodeId, currentState.DeferralId, failure.Policy);
 
     async Task<bool> TryReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, Exception error)

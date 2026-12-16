@@ -156,6 +156,10 @@ public class Routing(
         var heldCount = catchingUp.Length + replaying.Length;
         var now = DateTimeOffset.UtcNow;
         var ownedCatchUp = jobs.PartitionsHeldBy<CatchUpObserverPartitionRequest>(observerKey, now, state);
+
+        // The observer-wide catch-up holds the partitions it registered while it is outstanding, including across a
+        // reactivation that routes the observer before the job resumes its steps (#5406).
+        ownedCatchUp.UnionWith(jobs.PartitionsHeldByObserverCatchUp(observerKey, now, state));
         var ownedReplay = jobs.PartitionsHeldBy<ReplayObserverPartitionRequest>(observerKey, now, state);
         var ownerlessCatchUp = catchingUp.Where(partition => !ownedCatchUp.Contains(partition)).ToArray();
         var ownerlessReplay = replaying.Where(partition => !ownedReplay.Contains(partition)).ToArray();
@@ -221,7 +225,7 @@ public class Routing(
         // pass the events appended while it was dormant, and it must not start a catch-up job for them: it takes the queue
         // subscription by entering Observing and then reads from its cursor to the tail itself, falling back to this routing
         // (without the flag) when that is not clean.
-        if (StateMachine is Observer { IsResumingFromDormancy: true })
+        if (StateMachine is Observer observer && (observer.IsResumingFromDormancy || await observer.HasOutstandingCatchUpWalk()))
         {
             await StateMachine.TransitionTo<Observing>();
             return state;
@@ -243,7 +247,7 @@ public class Routing(
         {
             logger.Observing();
 
-            // Nothing is left to catch up, so live delivery takes over from a catch-up that walked every partition.
+            // Routing releases only a walk that concluded, not a resumed walk that still owns delivery.
             (StateMachine as Observer)?.ResumeLiveDeliveryAfterWalk();
             if (_tailEventSequenceNumber.IsActualValue)
             {

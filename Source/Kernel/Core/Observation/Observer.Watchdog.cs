@@ -313,9 +313,9 @@ public partial class Observer
             }
         }
 
-        if (State.CatchingUpPartitions.Count > 0)
+        if (IsWalkingEveryPartition || State.CatchingUpPartitions.Count > 0)
         {
-            var hasRunningCatchupJob = await HasRunningCatchupJob();
+            var hasRunningCatchupJob = await HasOwnerForCatchUpHolds();
             if (IsQuarantined || hasRunningCatchupJob)
             {
                 return false;
@@ -328,6 +328,10 @@ public partial class Observer
 
         return false;
     }
+
+    async Task<bool> HasOwnerForCatchUpHolds() => IsWalkingEveryPartition
+        ? HasCatchupOwnershipInFlight() || await HasOutstandingCatchUpWalk()
+        : await HasRunningCatchupJob();
 
     async Task<bool> HasRunningCatchupJob()
     {

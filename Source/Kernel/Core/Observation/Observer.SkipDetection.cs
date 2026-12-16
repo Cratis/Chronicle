@@ -72,12 +72,12 @@ public partial class Observer
             return SuspectedSkipReason.HeldBackWhilePreparingCatchUp;
         }
 
-        if (State.ReplayingPartitions.Contains(partition))
+        if (State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition))
         {
             return SuspectedSkipReason.HeldBackWhileReplaying;
         }
 
-        return State.CatchingUpPartitions.Contains(partition) ? SuspectedSkipReason.HeldBackWhileCatchingUp : null;
+        return IsHeldByCatchUp(partition) ? SuspectedSkipReason.HeldBackWhileCatchingUp : null;
     }
 
     bool CanHoldBackForCatchUpOrReplay(Key partition) =>

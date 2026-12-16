@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
@@ -107,12 +108,13 @@ internal static class TransientTimeouts
     /// <param name="result">The final <see cref="JobStepResult"/> of the step.</param>
     /// <param name="jsonSerializerOptions">The serializer options to read the partial result with.</param>
     /// <param name="replayEpoch">The replay operation the step belongs to, or null, so the failed partition keeps it.</param>
+    /// <param name="replayUpTo">The last event the replay was bounded to, or null when it was not bounded.</param>
     /// <returns>Awaitable task.</returns>
-    internal static async Task ReportPartitionFailedWhenAttemptsAreExhausted(IObserver observer, JobStepResult result, JsonSerializerOptions jsonSerializerOptions, ReplayEpoch? replayEpoch = null)
+    internal static async Task ReportPartitionFailedWhenAttemptsAreExhausted(IObserver observer, JobStepResult result, JsonSerializerOptions jsonSerializerOptions, ReplayEpoch? replayEpoch = null, EventSequenceNumber? replayUpTo = null)
     {
         if (TryGetTransientFailure(result, jsonSerializerOptions, out var failure))
         {
-            await observer.PartitionFailedWithDeliveryFence(failure.Partition, failure.FailedAt, failure.Messages, string.Empty, FailureKind.Timeout, context: new(DeliveryFence: failure.DeliveryFence, ReplayEpoch: replayEpoch));
+            await observer.PartitionFailedWithDeliveryFence(failure.Partition, failure.FailedAt, failure.Messages, string.Empty, FailureKind.Timeout, context: new(DeliveryFence: failure.DeliveryFence, ReplayEpoch: replayEpoch, ReplayUpTo: replayEpoch is null ? null : replayUpTo));
         }
     }
 
