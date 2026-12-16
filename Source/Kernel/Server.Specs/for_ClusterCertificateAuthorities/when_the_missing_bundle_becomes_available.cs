@@ -22,15 +22,17 @@ public class when_the_missing_bundle_becomes_available : an_authority_and_certif
         _directory = Directory.CreateTempSubdirectory("chronicle-authorities-");
         var path = Path.Combine(_directory.FullName, "bundle.pfx");
         _authorities = new(new Tls { CertificatePath = path }, _clock, NullLogger<Kernel>.Instance);
-        _authorities.For(_local);
+        _authorities.Refresh(_local);
         File.WriteAllBytes(path, new X509Certificate2Collection(_authority).Export(X509ContentType.Pkcs12)!);
     }
 
     void Because()
     {
-        _beforeBackoff = _authorities.For(_local);
+        _authorities.Refresh(_local);
+        _beforeBackoff = _authorities.For();
         _clock.Advance(TimeSpan.FromSeconds(5));
-        _afterBackoff = _authorities.For(_local);
+        _authorities.Refresh(_local);
+        _afterBackoff = _authorities.For();
     }
 
     void Destroy()

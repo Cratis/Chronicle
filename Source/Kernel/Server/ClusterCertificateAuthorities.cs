@@ -8,7 +8,8 @@ using Cratis.Chronicle.Configuration;
 namespace Cratis.Chronicle.Server;
 
 /// <summary>
-/// Caches the authorities stored alongside the local TLS certificate, retaining the last good bundle during failed reloads.
+/// Holds the authorities stored alongside the local TLS certificate, retaining the last good bundle during failed reloads.
+/// The bundle is loaded by <see cref="Refresh"/> from a background refresher; <see cref="For"/> only reads the published snapshot, so a TLS handshake never does file I/O.
 /// </summary>
 /// <param name="tls">The TLS configuration the certificates came from.</param>
 /// <param name="timeProvider">The clock for retry intervals.</param>
@@ -28,14 +29,19 @@ internal sealed class ClusterCertificateAuthorities(
         ((path, password) => X509CertificateLoader.LoadPkcs12CollectionFromFile(path, password));
 
     string? _loadedStamp;
-    X509Certificate2Collection _authorities = [];
+    volatile X509Certificate2Collection _authorities = [];
 
     /// <summary>
     /// Gets the bundle to use for validation. Chain and certificate validity are checked by the peer validator.
     /// </summary>
+    /// <returns>The last successfully loaded bundle, or an empty bundle if there has been no successful load. It must not be modified.</returns>
+    internal X509Certificate2Collection For() => _authorities;
+
+    /// <summary>
+    /// Loads the bundle if the certificate presented changed since it was last loaded, unless a recent attempt for it failed.
+    /// </summary>
     /// <param name="current">The certificate currently presented.</param>
-    /// <returns>The last successfully loaded bundle, or an empty bundle if there has been no successful load.</returns>
-    internal X509Certificate2Collection For(X509Certificate2 current)
+    internal void Refresh(X509Certificate2 current)
     {
         var stamp = current.Thumbprint;
         lock (_lock)
@@ -44,8 +50,6 @@ internal sealed class ClusterCertificateAuthorities(
             {
                 Reload(stamp);
             }
-
-            return _authorities;
         }
     }
 

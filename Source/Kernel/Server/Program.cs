@@ -243,6 +243,22 @@ var reloadingCertificate = certificate is not null && !string.IsNullOrEmpty(chro
         logger.TlsCertificateReloadFailed)
     : null;
 
+// The authorities stored with the certificate are loaded once here, so the first peer handshake after boot sees them.
+// A failed load is logged and leaves an empty bundle; it never blocks boot, and the refresher retries it.
+var clusterAuthorities = reloadingCertificate is null
+    ? null
+    : new ClusterCertificateAuthorities(chronicleOptions.Tls, TimeProvider.System, logger);
+#pragma warning disable RCS1075 // Boot must survive any failure here, even one from the logger itself.
+try
+{
+    clusterAuthorities?.Refresh(reloadingCertificate!.Current);
+}
+catch (Exception)
+{
+    // Nothing here may stop the kernel from booting; the refresher retries the load on its next tick.
+}
+#pragma warning restore RCS1075
+
 // Refreshing and expiry reporting run on a timer, never on a handshake, and only when there is a certificate file to watch.
 if (reloadingCertificate is not null)
 {
@@ -251,6 +267,7 @@ if (reloadingCertificate is not null)
         TimeSpan.FromSeconds(30),
         TimeProvider.System,
         sp.GetRequiredService<ILogger<Kernel>>(),
+        [clusterAuthorities!.Refresh],
         sp.GetRequiredKeyedService<Cratis.Metrics.IMeter<ReloadingCertificateRefresher>>(Cratis.Chronicle.Concepts.WellKnown.MeterName).ActualMeter));
 }
 
@@ -411,7 +428,7 @@ hostBuilder
        }
 
        ClusterEndpointConfiguration.Configure(_, clustering);
-       ClusterTransportSecurity.Configure(_, clustering, chronicleOptions.Tls, reloadingCertificate, logger);
+       ClusterTransportSecurity.Configure(_, clustering, reloadingCertificate, clusterAuthorities, logger);
 
        // Applies to all clustering types, and to calls a silo makes to itself as well as to a
        // sibling. Startup work that fans out across everything the server holds grows with the

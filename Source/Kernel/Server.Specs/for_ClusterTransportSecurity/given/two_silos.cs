@@ -47,12 +47,14 @@ public class two_silos : Specification
     {
         var tls = new Tls { CertificatePath = Path.Combine(Path.GetTempPath(), $"chronicle-silo-{Guid.NewGuid():N}.pfx") };
         var reloading = new ReloadingCertificate(tls, certificate);
+        var authorities = new ClusterCertificateAuthorities(tls, TimeProvider.System, NullLogger<Kernel>.Instance);
+        authorities.Refresh(certificate);
         return Host.CreateDefaultBuilder()
             .ConfigureLogging(logging => logging.ClearProviders())
             .UseOrleans(silo =>
             {
                 silo.UseLocalhostClustering(siloPort, gatewayPort, new IPEndPoint(IPAddress.Loopback, _primaryPort));
-                silo.UseTls(options => ClusterTransportSecurity.Apply(options, tls, reloading, NullLogger<Kernel>.Instance));
+                silo.UseTls(options => ClusterTransportSecurity.Apply(options, reloading, authorities));
             })
             .Build();
     }
