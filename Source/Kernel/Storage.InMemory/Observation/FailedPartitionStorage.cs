@@ -96,7 +96,42 @@ public sealed class FailedPartitionStorage : IFailedPartitionsStorage, IDisposab
     }
 
     /// <inheritdoc/>
+    public Task<FailedPartitionSummaryPage> GetSummariesFor(ObserverId? observerId, FailedPartitionId? after, int take)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+
+        // Keep only the smallest 'take' matching identifiers beyond the cursor while counting all matches.
+        var page = new PriorityQueue<FailedPartition, Guid>(Comparer<Guid>.Create((left, right) => right.CompareTo(left)));
+        var total = 0L;
+        foreach (var partition in FindSummaryMatches(observerId))
+        {
+            total++;
+            var id = partition.Id.Value;
+            if (after is not null && id.CompareTo(after.Value) <= 0) continue;
+            page.Enqueue(partition, id);
+            if (page.Count > take) page.Dequeue();
+        }
+
+        return Task.FromResult(new FailedPartitionSummaryPage(ReadSummariesInAscendingOrder(page), total));
+    }
+
+    /// <inheritdoc/>
     public void Dispose() => _allSubject.Dispose();
+
+    static FailedPartitionSummary[] ReadSummariesInAscendingOrder(PriorityQueue<FailedPartition, Guid> page)
+    {
+        var items = new FailedPartitionSummary[page.Count];
+        for (var index = items.Length - 1; index >= 0; index--)
+        {
+            var partition = page.Dequeue();
+            items[index] = new(partition.Id, partition.ObserverId, partition.Partition, partition.IsResolved, partition.IsQuarantined, partition.Attempts.Count());
+        }
+
+        return items;
+    }
+
+    IEnumerable<FailedPartition> FindSummaryMatches(ObserverId? observerId) =>
+        _partitions.Select(entry => entry.Value).Where(partition => observerId is null || partition.ObserverId == observerId);
 
     FailedPartition[] Snapshot() => _partitions.Values.ToArray();
 

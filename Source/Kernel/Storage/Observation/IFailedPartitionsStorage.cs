@@ -49,6 +49,22 @@ public interface IFailedPartitionsStorage
     Task<long> CountUnresolved();
 
     /// <summary>
+    /// Reads a bounded page of failed partition summaries in the provider's ascending identifier order.
+    /// </summary>
+    /// <param name="observerId">Optional observer to restrict the page and total to.</param>
+    /// <param name="after">Exclusive cursor; use the last identifier on the previous page, or null to start.</param>
+    /// <param name="take">The maximum number of summaries to return; must be positive.</param>
+    /// <returns>The page and the total matching the observer filter, regardless of the cursor.</returns>
+    /// <remarks>
+    /// This is a live traversal, not a snapshot. Updating a failure does not change its position. Inserts after
+    /// the cursor can appear on later pages; inserts at or before it require a fresh traversal. Concurrent writes
+    /// can change the total between pages, and the total and page can be read at different instants.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">The provider has not implemented summary reads.</exception>
+    Task<FailedPartitionSummaryPage> GetSummariesFor(ObserverId? observerId, FailedPartitionId? after, int take) =>
+        throw new NotSupportedException("The provider does not support failed partition summary reads.");
+
+    /// <summary>
     /// Get all the failed partitions for a specific <see cref="ObserverId"/>.
     /// </summary>
     /// <param name="observerId">Optional <see cref="ObserverId"/> to get for.</param>

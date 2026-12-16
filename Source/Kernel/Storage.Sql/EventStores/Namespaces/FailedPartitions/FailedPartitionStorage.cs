@@ -125,4 +125,24 @@ public class FailedPartitionStorage(
             Partitions = failedPartitions
         };
     }
+
+    /// <inheritdoc/>
+    public async Task<FailedPartitionSummaryPage> GetSummariesFor(ObserverId? observerId, FailedPartitionId? after, int take)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        await using var scope = await database.Namespace(eventStore, @namespace);
+        var context = scope.DbContext;
+
+        var matching = context.FailedPartitions.AsQueryable();
+        var page = FailedPartitionSummaryQuery.From(context, after);
+        if (observerId is not null)
+        {
+            matching = matching.WhereExact(context, row => row.ObserverId, observerId.Value);
+            page = page.WhereExact(context, row => row.ObserverId, observerId.Value);
+        }
+
+        var total = await matching.LongCountAsync();
+        var rows = await page.OrderBy(row => row.Id).Take(take).ToArrayAsync();
+        return new(rows.Select(row => row.ToSummary()).ToArray(), total);
+    }
 }

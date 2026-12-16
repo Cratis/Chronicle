@@ -103,5 +103,34 @@ public class FailedPartitionStorage(IEventStoreNamespaceDatabase database) : IFa
         };
     }
 
+    /// <inheritdoc/>
+    public async Task<FailedPartitionSummaryPage> GetSummariesFor(ObserverId? observerId, FailedPartitionId? after, int take)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        await EnsureIndexes().ConfigureAwait(false);
+
+        var filters = Builders<FailedPartition>.Filter;
+        var matching = observerId is null ? filters.Empty : filters.Eq(partition => partition.ObserverId, observerId);
+        var total = await _collection.CountDocumentsAsync(matching).ConfigureAwait(false);
+        var page = after is null ? matching : matching & filters.Gt(partition => partition.Id, after);
+
+        var rows = await _collection.Aggregate()
+            .Match(page)
+            .SortBy(partition => partition.Id)
+            .Limit(take)
+            .Project(partition => new
+            {
+                partition.Id,
+                partition.ObserverId,
+                partition.Partition,
+                IsResolved = (bool?)partition.IsResolved ?? false,
+                IsQuarantined = (bool?)partition.IsQuarantined ?? false,
+                AttemptCount = (partition.Attempts ?? Array.Empty<FailedPartitionAttempt>()).Count()
+            })
+            .ToListAsync().ConfigureAwait(false);
+
+        return new(rows.Select(row => new FailedPartitionSummary(row.Id, row.ObserverId, row.Partition, row.IsResolved, row.IsQuarantined, row.AttemptCount)).ToArray(), total);
+    }
+
     Task EnsureIndexes() => _collection.EnsureIndexesOnceAsync(_ensuredIndexes, Indexes.ToArray());
 }
