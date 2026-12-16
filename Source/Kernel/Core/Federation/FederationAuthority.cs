@@ -159,6 +159,16 @@ public class FederationAuthority(
             var live = all.Where(_ => !_.Revoked).ToList();
             if (await ResolveRenewalRetry(issued, requestKey, all, authority, now) is { } retry)
             {
+                if (retry.Outcome == FederationIssuanceOutcome.Issued)
+                {
+                    // A replayed answer still finishes the confirmation: a revocation that failed when the replacement was first issued is retried here,
+                    // so answering again never leaves an older certificate renewable.
+                    foreach (var superseded in live.Where(_ => _.Serial != retry.Serial && (_.Serial == issued.PredecessorSerial || (_.PredecessorSerial != issued.Serial && IsNewerThan(issued, _)))))
+                    {
+                        await Revoke(superseded, "renewal");
+                    }
+                }
+
                 return retry;
             }
 
