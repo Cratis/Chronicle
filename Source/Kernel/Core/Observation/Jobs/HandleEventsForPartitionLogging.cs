@@ -67,4 +67,7 @@ internal static partial class HandleEventsForPartitionLogging
 
     [LoggerMessage(LogLevel.Warning, "HandleEventsForPartition job step could not report partition {Partition} as failed at event sequence number {FailedAt}; the job runs the step again and reports it when the attempts run out")]
     internal static partial void FailedReportingPartitionFailed(this ILogger<HandleEventsForPartition> logger, Exception error, Key partition, EventSequenceNumber failedAt);
+
+    [LoggerMessage(LogLevel.Warning, "HandleEventsForPartition job step could not report partition {Partition} as failed at event sequence number {FailedAt} because the observer did not answer in time; the job runs the step again and reports it when the attempts run out: {Reason}")]
+    internal static partial void PartitionFailedReportTimedOut(this ILogger<HandleEventsForPartition> logger, Key partition, EventSequenceNumber failedAt, string reason);
 }

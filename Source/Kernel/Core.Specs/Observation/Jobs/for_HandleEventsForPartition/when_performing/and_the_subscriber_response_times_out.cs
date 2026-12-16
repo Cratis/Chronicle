@@ -5,6 +5,7 @@ using System.Text.Json;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Observation.Jobs.for_HandleEventsForPartition.when_performing;
 
@@ -25,7 +26,7 @@ public class and_the_subscriber_response_times_out : given.a_performing_job_step
     {
         var result = await _jobStep.InvokePerformStep(_performState);
         result.TryGetResult(out var stepResult).ShouldBeTrue();
-        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(_observer, stepResult, new JsonSerializerOptions());
+        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(_observer, stepResult, new JsonSerializerOptions(), NullLogger.Instance);
     }
 
     [Fact]

@@ -51,7 +51,15 @@ public partial class HandleEventsForPartition
         }
         catch (Exception reportError)
         {
-            logger.FailedReportingPartitionFailed(reportError, _eventSourceId, failedAt);
+            if (TransientTimeouts.IsTimeout(reportError))
+            {
+                logger.PartitionFailedReportTimedOut(_eventSourceId, failedAt, TransientTimeouts.ShortMessageFor(reportError));
+            }
+            else
+            {
+                logger.FailedReportingPartitionFailed(reportError, _eventSourceId, failedAt);
+            }
+
             return false;
         }
     }

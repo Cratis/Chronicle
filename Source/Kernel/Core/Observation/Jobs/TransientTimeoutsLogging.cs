@@ -22,4 +22,7 @@ internal static partial class TransientTimeoutsLogging
 
     [LoggerMessage(LogLevel.Warning, "Job step timed out and is recorded as failed without reporting the partition as failed: {Reason}")]
     internal static partial void StepTimedOut(this ILogger logger, string reason);
+
+    [LoggerMessage(LogLevel.Warning, "The observer did not take the failure of partition {Partition} at event sequence number {FailedAt} after the step ran out of attempts; the step's failure stays recorded with the job and the observer's watchdog recovers it: {Reason}")]
+    internal static partial void PartitionFailureNotTaken(this ILogger logger, Key partition, EventSequenceNumber failedAt, string reason);
 }
