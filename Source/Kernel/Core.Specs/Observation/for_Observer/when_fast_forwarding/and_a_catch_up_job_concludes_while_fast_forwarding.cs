@@ -15,7 +15,7 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_fast_forwarding;
 public class and_a_catch_up_job_concludes_while_fast_forwarding : given.an_observer_with_subscription
 {
     TaskCompletionSource<EventSequenceNumber> _tail;
-    Task<FastForwardResult> _fastForward;
+    FastForwardResult _result;
 
     void Establish()
     {
@@ -27,13 +27,14 @@ public class and_a_catch_up_job_concludes_while_fast_forwarding : given.an_obser
 
     async Task Because()
     {
-        _fastForward = _observer.FastForward();
-        await _observer.CaughtUp(JobId.New(), 10UL, 10UL);
+        var fastForward = _observer.FastForward();
+        var deadline = TimeSpan.FromSeconds(10);
+        await _observer.CaughtUp(JobId.New(), 10UL, 10UL).WaitAsync(deadline, TimeProvider.System);
         _tail.SetResult(100UL);
-        await _fastForward;
+        _result = await fastForward.WaitAsync(deadline, TimeProvider.System);
     }
 
-    [Fact] void should_fast_forward() => _fastForward.Result.Outcome.ShouldEqual(FastForwardOutcome.FastForwarded);
+    [Fact] void should_fast_forward() => _result.Outcome.ShouldEqual(FastForwardOutcome.FastForwarded);
     [Fact] async Task should_have_released_the_hold() => (await _observer.GetState()).CatchingUpPartitions.ShouldNotContain((Key)"partition");
     [Fact] void should_not_start_a_catch_up_job() => _jobsManager.ReceivedCalls().Count(_ => _.GetMethodInfo().Name == "Start").ShouldEqual(0);
 }
