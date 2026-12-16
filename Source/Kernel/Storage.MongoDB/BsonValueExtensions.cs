@@ -359,7 +359,7 @@ public static class BsonValueExtensions
         }
 
         var type = (schemaProperty.Type == JsonObjectType.None && schemaProperty.HasReference)
-                    ? schemaProperty.Reference!.Type
+                    ? (schemaProperty.Reference?.Type ?? JsonObjectType.None)
                     : schemaProperty.Type;
 
         if (type.HasFlag(JsonObjectType.Array) && value is IEnumerable enumerable)
@@ -367,7 +367,7 @@ public static class BsonValueExtensions
             var convertedArray = new BsonArray();
             foreach (var item in enumerable)
             {
-                convertedArray.Add(item.ToBsonValueBasedOnSchemaPropertyType(schemaProperty.Item!));
+                convertedArray.Add(schemaProperty.Item is null ? item.ToBsonValue() : item.ToBsonValueBasedOnSchemaPropertyType(schemaProperty.Item));
             }
             return convertedArray;
         }
