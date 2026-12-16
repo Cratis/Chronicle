@@ -335,6 +335,12 @@ public partial class EventStore : IEventStore
         };
         Reactors = reactors;
 
+        // Manual registration has no pass on reconnect, so the reactors start their own registrations again.
+        if (!autoDiscoverAndRegister)
+        {
+            reactors.RegisterAgainAfterReconnect();
+        }
+
         // A branch is for trying things out without effects: no reactor runs in it unless it opts in for the branch name.
         if (global::Cratis.Chronicle.Branches.BranchNamespaces.IsBranch(@namespace))
         {
@@ -980,6 +986,7 @@ public partial class EventStore : IEventStore
         // Another process of the application registered the artifacts at deployment time.
         if (_registrationMode == RegistrationMode.AtDeployment)
         {
+            await RegisterExplicitReactors();
             return;
         }
 
@@ -999,6 +1006,9 @@ public partial class EventStore : IEventStore
         if (_registrationMode == RegistrationMode.EventTypesOnly)
         {
             await RegisterStage(pass, RegistrationStage.EventTypes, RegistrationArtifactKind.EventType, registerEventTypes);
+
+            // After the event types, so an explicit reactor never subscribes to a type the kernel does not know yet.
+            await RegisterExplicitReactors();
             return;
         }
 
@@ -1065,6 +1075,17 @@ public partial class EventStore : IEventStore
             _logger.ClientObserversNotRegistered(skipped);
         }
     }
+
+    /// <summary>
+    /// Starts the reactors registered explicitly at runtime when this mode does not register client-hosted observers.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// These modes do not discover reactors, so only the explicit registrations exist. A disconnect leaves them pending,
+    /// and without this pass they would never receive events again on the new connection.
+    /// </remarks>
+    Task RegisterExplicitReactors() =>
+        ClientObserverHosting.IsAvailable(Connection) ? Reactors.Register() : Task.CompletedTask;
 
     Task RegisterClientHostedObservers(bool hostsClientObservers, RegistrationPass pass)
     {
