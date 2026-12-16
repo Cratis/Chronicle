@@ -100,6 +100,7 @@ public class and_reregistering_after_the_child_collection_was_removed(context co
                     break;
                 }
 
+                // Task.Delay: poll interval while waiting for the stored definition to drop the removed child, bounded by the deadline.
                 await Task.Delay(100);
             }
 
