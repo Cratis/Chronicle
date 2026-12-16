@@ -298,6 +298,9 @@ public partial class EncryptChangeset(
                propertySchema.HasSchemaMetadata();
     }
 
+    static bool IsJoinOnly(IEnumerable<Change> changes) =>
+        changes.Any() && changes.All(_ => _ is Joined);
+
     static void SetSubjectWithoutProtection(ProjectionEventContext context, string identifier)
     {
         var currentState = context.Changeset.CurrentState;
@@ -311,8 +314,12 @@ public partial class EncryptChangeset(
         currentStateAsDictionary[WellKnownProperties.Subject] = identifier;
 
         // Record the subject as a change only when it was previously absent — a whole-collection removal
-        // owns the document identity for that turn, so it must not be paired with a subject write.
-        if (subjectWasAbsent && context.Changeset.Changes.All(_ => _ is not ChildRemovedFromAll))
+        // owns the document identity for that turn, so it must not be paired with a subject write. A join-only
+        // change is keyed by the child identifier, not the owning root, so a direct root-level subject write
+        // would create or touch a root at the child key; the owning roots carry their own subject.
+        if (subjectWasAbsent &&
+            context.Changeset.Changes.All(_ => _ is not ChildRemovedFromAll) &&
+            !IsJoinOnly(context.Changeset.Changes))
         {
             context.Changeset.Add(new PropertiesChanged<ExpandoObject>(
                 currentState,
