@@ -38,7 +38,7 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="clusterMembership"><see cref="IClusterMembershipService"/> for noticing silos that leave the cluster.</param>
 /// <param name="subscriptionThrottle">Host-wide projection subscription admission.</param>
 /// <param name="logger">The logger.</param>
-/// <param name="timeProvider">The <see cref="TimeProvider"/> the registration subscribe budget is measured against. Defaults to the system clock.</param>
+/// <param name="timeProvider">The <see cref="TimeProvider"/> for the registration subscribe budget and subscription repair cooldown. Defaults to the system clock.</param>
 /// <param name="dormantObservers">The <see cref="IDormantObservers"/> that tells whether a projection's observer is dormant, and so subscribed, without waking it.</param>
 /// <param name="options">The <see cref="ChronicleOptions"/> that say how many registrations are applied at once and how long one may wait.</param>
 /// <param name="telemetry">The optional registration metrics recorder.</param>

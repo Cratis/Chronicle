@@ -22,8 +22,31 @@ public partial class ProjectionsManager
     /// </summary>
     static readonly int _projectionSubscriptionConcurrency = SubscriptionAdmission.ResolveLimit(0, Environment.ProcessorCount);
 
+    readonly Dictionary<EventStoreNamespaceName, (DateTimeOffset Started, TimeSpan Cooldown)> _subscriptionRepairAttempts = [];
+
     /// <inheritdoc/>
     public Task EnsureSubscribedIn(EventStoreNamespaceName @namespace) => SubscribeInNamespace(@namespace);
+
+    /// <inheritdoc/>
+    public Task RepairSubscribedIn(EventStoreNamespaceName @namespace, TimeSpan cooldown)
+    {
+        if (cooldown <= TimeSpan.Zero)
+        {
+            return Task.CompletedTask;
+        }
+
+        var now = _clock.GetUtcNow();
+        foreach (var (previousNamespace, attempt) in _subscriptionRepairAttempts)
+        {
+            if (now - attempt.Started >= attempt.Cooldown)
+            {
+                _subscriptionRepairAttempts.Remove(previousNamespace);
+            }
+        }
+
+        // Record admission before starting or joining the pass, so staggered requests from different shards share the cooldown.
+        return _subscriptionRepairAttempts.TryAdd(@namespace, (now, cooldown)) ? SubscribeInNamespace(@namespace) : Task.CompletedTask;
+    }
 
     /// <summary>
     /// Whether the observer has the event types of the definition a registration subscribed it with. An observer
