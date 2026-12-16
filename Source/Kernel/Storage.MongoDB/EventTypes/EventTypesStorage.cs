@@ -105,21 +105,16 @@ public partial class EventTypesStorage(
     /// <inheritdoc/>
     public async Task<EventTypeSchema> GetFor(EventTypeId type, EventTypeGeneration? generation = default)
     {
-        generation ??= EventTypeGeneration.First;
-
         var filter = GetFilterForSpecificEventType(type);
         using var result = await GetCollection().FindAsync(filter).ConfigureAwait(false);
-        var schemas = await result.ToListAsync();
+        var schema = (await result.ToListAsync()).FirstOrDefault() ?? throw new UnknownEventType(eventStore, type);
 
-        if (schemas.Count == 0)
+        if (generation is not null && !schema.Schemas.ContainsKey(generation.ToString()))
         {
-            throw new MissingEventSchemaForEventType(
-                eventStore,
-                type,
-                generation);
+            throw new MissingEventSchemaForEventType(eventStore, type, generation);
         }
 
-        return schemas[0].ToKernel(generation);
+        return schema.ToKernel(generation);
     }
 
     /// <inheritdoc/>
@@ -243,7 +238,7 @@ public partial class EventTypesStorage(
 
         return ids
             .Where(documents.ContainsKey)
-            .Select(id => documents[id].ToKernel(EventTypeGeneration.First))
+            .Select(id => documents[id].ToKernel())
             .ToList();
     }
 
@@ -262,7 +257,7 @@ public partial class EventTypesStorage(
         var documents = (await result.ToListAsync()).ToDictionary(_ => _.Id);
 
         return eventTypesList
-            .Where(et => documents.ContainsKey(et.Id))
+            .Where(et => documents.TryGetValue(et.Id, out var document) && document.Schemas.ContainsKey(et.Generation.ToString()))
             .Select(et => documents[et.Id].ToKernel(et.Generation))
             .ToList();
     }

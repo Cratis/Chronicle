@@ -51,13 +51,4 @@ public class when_the_tracker_fills : Specification
         measurements.For(MongoDBCommandTelemetry.TrackedCommands).Single().Value.ShouldEqual(0d);
         measurements.For(MongoDBCommandTelemetry.OldestCommandAge).Single().Value.ShouldEqual(0d);
     }
-
-    sealed class ManualTime : TimeProvider
-    {
-        public long Timestamp { get; set; }
-
-        public override long TimestampFrequency => 1000;
-
-        public override long GetTimestamp() => Timestamp;
-    }
 }

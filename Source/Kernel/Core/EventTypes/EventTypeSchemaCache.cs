@@ -4,6 +4,7 @@
 using System.Runtime.CompilerServices;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences.Migrations;
 using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
@@ -28,8 +29,8 @@ internal sealed class EventTypeSchemaCache(IStorage storage) : IEventTypeSchemaC
     /// <inheritdoc/>
     public string GetSchemaJsonFor(EventStoreName eventStore, EventTypeId eventTypeId, EventTypeGeneration generation)
     {
-        var eventType = storage.GetEventStore(eventStore).EventTypes.GetFor(eventTypeId, generation).GetAwaiter().GetResult();
-        return _schemaJson.GetValue(eventType.Schema, static schema => schema.ToJson());
+        var schema = storage.GetEventStore(eventStore).EventTypes.FindStoredSchemaFor(new(eventTypeId, generation)).GetAwaiter().GetResult();
+        return schema is null ? "{}" : _schemaJson.GetValue(schema, static schema => schema.ToJson());
     }
 
     /// <inheritdoc/>

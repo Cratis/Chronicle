@@ -73,6 +73,24 @@ public static class EventTypesStorageExtensions
         return stored.FirstOrDefault(_ => _.Type.Id == eventType.Id && _.Type.Generation == eventType.Generation)?.Schema;
     }
 
+    /// <summary>
+    /// Loads the exact schema for historical content, returning no schema if its type or generation is no longer registered.
+    /// </summary>
+    /// <param name="eventTypes">The event types storage.</param>
+    /// <param name="eventType">The type and generation of the stored content.</param>
+    /// <returns>The exact schema, or null if it is not registered.</returns>
+    internal static async Task<JsonSchema?> FindStoredSchemaFor(this IEventTypesStorage eventTypes, EventType eventType)
+    {
+        try
+        {
+            return (await eventTypes.GetFor(eventType.Id, eventType.Generation).ConfigureAwait(false)).Schema;
+        }
+        catch (Exception exception) when (exception is MissingEventSchemaForEventType or UnknownEventType)
+        {
+            return null;
+        }
+    }
+
     static async Task<IEnumerable<EventTypeSchema>> GetRegisteredSchemas(IEventTypesStorage eventTypes, IGrouping<EventTypeId, EventType> missing)
     {
         // An event stored under a type that is no longer registered (a retired type whose events remain in the log) has no

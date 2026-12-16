@@ -310,7 +310,7 @@ public class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpandoObjectCo
     object? ConvertBsonValueFromUnknownFormat(BsonValue value, JsonSchema schemaProperty)
     {
         var type = (schemaProperty.Type == JsonObjectType.None && schemaProperty.HasReference)
-                ? schemaProperty.Reference!.Type
+                ? (schemaProperty.Reference?.Type ?? JsonObjectType.None)
                 : schemaProperty.Type;
 
         if (type.HasFlag(JsonObjectType.Null))

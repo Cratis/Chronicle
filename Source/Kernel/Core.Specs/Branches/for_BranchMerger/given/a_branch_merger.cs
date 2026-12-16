@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Dynamic;
-using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Branches;
@@ -36,6 +35,7 @@ public class a_branch_merger : Specification
     protected IEventStoreNamespaceStorage _source;
     protected IEventSequenceStorage _sourceLog;
     protected IEventSequenceStorage _originLog;
+    protected IEventTypesStorage _eventTypes;
     protected List<AppendedEvent> _rehearsalEvents = [];
     protected List<AppendedEvent> _originEvents = [];
     protected List<IEnumerable<EventToAppend>> _appended = [];
@@ -63,9 +63,9 @@ public class a_branch_merger : Specification
         var storage = Substitute.For<IStorage>();
         var eventStore = Substitute.For<IEventStoreStorage>();
         storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStore);
-        var eventTypes = Substitute.For<IEventTypesStorage>();
-        eventTypes.GetFor(Arg.Any<EventTypeId>(), Arg.Any<EventTypeGeneration?>()).Returns(new EventTypeSchema(_orderPlaced, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()));
-        eventStore.EventTypes.Returns(eventTypes);
+        _eventTypes = Substitute.For<IEventTypesStorage>();
+        _eventTypes.GetFor(Arg.Any<EventTypeId>(), Arg.Any<EventTypeGeneration?>()).Returns(new EventTypeSchema(_orderPlaced, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()));
+        eventStore.EventTypes.Returns(_eventTypes);
         eventStore.ReadModels.GetAll().Returns([]);
 
         _source = Substitute.For<IEventStoreNamespaceStorage>();
@@ -94,8 +94,7 @@ public class a_branch_merger : Specification
 
         var schemaCache = Substitute.For<IEventTypeSchemaCache>();
         schemaCache.ReturnsForAll<ValueTask<JsonSchema>>(call => ValueTask.FromResult(call.ArgAt<JsonSchema>(3)));
-        var converter = Substitute.For<IExpandoObjectConverter>();
-        converter.ToJsonObject(Arg.Any<ExpandoObject>(), Arg.Any<JsonSchema>()).Returns(_ => new JsonObject());
+        var converter = new ExpandoObjectConverter(new TypeFormats());
 
         _remover = Substitute.For<IBranchStorageRemover>();
         _merger = new BranchMerger(

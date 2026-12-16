@@ -6,7 +6,8 @@ import { useParams } from 'react-router-dom';
 import { Page } from 'Components/Common/Page';
 import { StorageAuthorizationNotice } from 'Components/Common/StorageAuthorizationNotice';
 import { StatisticsForNamespace } from 'Features/Statistics';
-import { AllFailedPartitions, ObserveObservers } from 'Features/Observation';
+import { ObserveObservers } from 'Features/Observation';
+import { useFailedPartitionSummaries } from '../FailedPartitions/useFailedPartitionSummaries';
 import { AllRecommendations } from 'Features/Recommendations';
 import { ObserveJobs } from 'Features/Jobs';
 import { type EventStoreAndNamespaceParams } from 'Shared';
@@ -46,25 +47,26 @@ export const Dashboard = () => {
     const [statistics] = StatisticsForNamespace.use({ eventStore, namespace });
     const figures = readStatistics(statistics);
     const [observers] = ObserveObservers.use({ eventStore, namespace });
-    const [failedPartitions] = AllFailedPartitions.use({ eventStore, namespace });
+    const failedPartitions = useFailedPartitionSummaries(eventStore, namespace);
     const [recommendations] = AllRecommendations.use({ eventStore, namespace });
     const [jobs] = ObserveJobs.use({ eventStore, namespace });
     const tail = usePolling(() => readTail(eventStore, namespace), 5_000, [eventStore, namespace]);
 
-    const ready = observers.isReady && failedPartitions.isReady && recommendations.isReady && jobs.isReady;
+    const ready = observers.isReady && recommendations.isReady && jobs.isReady;
+    const partitions = ready ? failedPartitions.rows : undefined;
 
-    const health = useMemo<NamespaceHealth | undefined>(() => ready
+    const health = useMemo<NamespaceHealth | undefined>(() => partitions
         ? {
             observers: summarizeObservers(observers.data),
-            failedPartitions: countUnresolved(failedPartitions.data),
+            failedPartitions: countUnresolved(partitions),
             recommendations: recommendations.data.length,
             runningJobs: jobs.data.filter(isJobRunning).length
         }
-        : undefined, [ready, observers.data, failedPartitions.data, recommendations.data, jobs.data]);
+        : undefined, [observers.data, partitions, recommendations.data, jobs.data]);
 
-    const attention = useMemo(() => ready
-        ? collectAttention(observers.data, failedPartitions.data, recommendations.data, attentionLimit)
-        : undefined, [ready, observers.data, failedPartitions.data, recommendations.data]);
+    const attention = useMemo(() => partitions
+        ? collectAttention(observers.data, partitions, recommendations.data, attentionLimit)
+        : undefined, [observers.data, partitions, recommendations.data]);
 
     const namespaces = useMemo(() => [namespace], [namespace]);
 
@@ -97,6 +99,7 @@ export const Dashboard = () => {
                     perEventType={figures.perEventType}
                     failed={figures.failed} />
 
+                {failedPartitions.failed && <p role='status'>{strings.eventStore.namespaces.failedPartitions.paging.failed}</p>}
                 <AttentionWidget className='dashboard__wide' items={attention} namespacePath={namespacePath} />
                 <JobsWidget jobs={jobs.isReady ? jobs.data : undefined} namespacePath={namespacePath} />
             </div>

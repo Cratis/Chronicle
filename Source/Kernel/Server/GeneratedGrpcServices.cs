@@ -39,6 +39,7 @@ internal static class GeneratedGrpcServices
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Imports.IImports, global::Cratis.Chronicle.Services.Imports.Imports>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Jobs.IJobs, global::Cratis.Chronicle.Services.Jobs.Jobs>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Namespaces.INamespaces, global::Cratis.Chronicle.Services.Namespaces.Namespaces>();
+        services.AddSingleton<global::Cratis.Chronicle.Contracts.Observation.IFailedPartitionSummaries, global::Cratis.Chronicle.Services.Observation.FailedPartitionSummaries>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Observation.IObserverProgress, global::Cratis.Chronicle.Services.Observation.ObserverProgress>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Observation.Webhooks.IWebhooks, global::Cratis.Chronicle.Services.Observation.Webhooks.Webhooks>();
         services.AddSingleton<global::Cratis.Chronicle.Contracts.Occurrences.IOccurrences, global::Cratis.Chronicle.Services.Occurrences.Occurrences>();
@@ -80,6 +81,7 @@ internal static class GeneratedGrpcServices
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Imports.Imports>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Jobs.Jobs>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Namespaces.Namespaces>();
+        endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Observation.FailedPartitionSummaries>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Observation.ObserverProgress>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Observation.Webhooks.Webhooks>();
         endpoints.MapGrpcService<global::Cratis.Chronicle.Services.Occurrences.Occurrences>();

@@ -402,6 +402,7 @@ public partial class ProjectionPipelineManager(
         var replayScopedStorage = new ReplayScopedEventSequenceStorage(namespaceStorage.GetEventSequence(projection.EventSequenceId));
         var futuresTracker = new ProjectionFuturesTracker();
         var encryptChangeset = new EncryptChangeset(readModelsCompliance, objectComparer, eventStore, @namespace);
+        var decryptInitialState = new DecryptInitialState(readModelsCompliance, eventStore, @namespace);
 
         // Match the persisted grain's identity, and do not overwrite its readings with an isolated rebuild's futures.
         var futuresKey = projectionFutures is ProjectionFuturesStore
@@ -413,7 +414,7 @@ public partial class ProjectionPipelineManager(
         [
             new ResolveKey(replayScopedStorage, sink, typeFormats, loggerFactory.CreateLogger<ResolveKey>()),
             new SetInitialState(sink, loggerFactory.CreateLogger<SetInitialState>()),
-            new DecryptInitialState(readModelsCompliance, eventStore, @namespace),
+            decryptInitialState,
             new HandleEvent(replayScopedStorage, sink, loggerFactory.CreateLogger<HandleEvent>()),
             new VerifyFlatCompositeKey(),
             encryptChangeset,
@@ -421,6 +422,7 @@ public partial class ProjectionPipelineManager(
             resolveFuturesStep,
             new SaveChanges(projectionFutures, sink, changesetStorage, options.Value.ReadModels.GuardSinkWritesOnWatermark, loggerFactory.CreateLogger<SaveChanges>(), generation?.Destination)
             {
+                ChildJoinProtection = (objectComparer, decryptInitialState, encryptChangeset),
                 WatchGate = watchGates?.GateFor(new ProjectionChangesetNotifierKey(projection.Identifier.Value, eventStore, @namespace)) ?? ProjectionWatchGate.Closed,
                 AnyoneWatching = watchGates is null ? null : () => grainFactory.GetGrain<IProjectionChangesetNotifier>(new ProjectionChangesetNotifierKey(projection.Identifier.Value, eventStore, @namespace)).HasSubscribers()
             }

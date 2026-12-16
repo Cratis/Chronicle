@@ -65,6 +65,20 @@ public class Telemetry
     public bool MongoDBCommandMetrics { get; init; }
 
     /// <summary>
+    /// Gets or inits the minimum MongoDB command duration or in-flight age to log. Defaults to one second.
+    /// </summary>
+    /// <remarks>
+    /// Zero or below disables slow-command logging. This option requires <see cref="MongoDBCommandMetrics"/>.
+    /// </remarks>
+    public TimeSpan MongoDBSlowCommandThreshold { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Gets or inits the throttle window per MongoDB command and collection class and the period of the in-flight report.
+    /// Defaults to one minute. Values below one second use the default.
+    /// </summary>
+    public TimeSpan MongoDBSlowCommandLogInterval { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
     /// Gets or inits the most series each metric instrument holds. Defaults to 500, or 1000 with MongoDB command metrics enabled.
     /// </summary>
     /// <remarks>
@@ -77,6 +91,12 @@ public class Telemetry
         get => _metricSeriesLimit ?? ConfiguredDefaultMetricSeriesLimit;
         init => _metricSeriesLimit = value;
     }
+
+    /// <summary>
+    /// Gets the slow-command logging interval, or one minute when configured below one second.
+    /// </summary>
+    internal TimeSpan EffectiveMongoDBSlowCommandLogInterval =>
+        MongoDBSlowCommandLogInterval < TimeSpan.FromSeconds(1) ? TimeSpan.FromMinutes(1) : MongoDBSlowCommandLogInterval;
 
     /// <summary>
     /// Gets the series limit to apply: <see cref="MetricSeriesLimit"/>, or the default when it is below 1.

@@ -23,21 +23,8 @@ public class a_failed_partition_storage : Specification, IDisposable
 
     void Establish()
     {
-        // Keep a named in-memory database alive while each context uses its own connection.
-        // Sharing one connection between the live query's polling context and Save() races EF operations.
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = $"failed-partitions-{Guid.NewGuid():N}",
-            Mode = SqliteOpenMode.Memory,
-            Cache = SqliteCacheMode.Shared
-        }.ToString();
-        _connection = new SqliteConnection(_connectionString);
-        _connection.Open();
-
-        using (var schemaContext = CreateContext())
-        {
-            schemaContext.Database.EnsureCreated();
-        }
+        _connection = OpenDatabase();
+        _connectionString = _connection.ConnectionString;
 
         _database = Substitute.For<IDatabase>();
         _database.LiveQueryPollingInterval.Returns(TimeSpan.FromMilliseconds(10));
@@ -47,10 +34,29 @@ public class a_failed_partition_storage : Specification, IDisposable
         _storage = new FailedPartitionStorage(_eventStore, _namespace, _database);
     }
 
-    protected NamespaceDbContext CreateContext(params IInterceptor[] interceptors)
+    internal static SqliteConnection OpenDatabase()
+    {
+        // Keep a named in-memory database alive while each context uses its own connection.
+        // Sharing one connection between the live query's polling context and Save() races EF operations.
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = $"failed-partitions-{Guid.NewGuid():N}",
+            Mode = SqliteOpenMode.Memory,
+            Cache = SqliteCacheMode.Shared
+        }.ToString();
+        var connection = new SqliteConnection(connectionString);
+        connection.Open();
+        using var context = CreateContext(connectionString);
+        context.Database.EnsureCreated();
+        return connection;
+    }
+
+    protected NamespaceDbContext CreateContext(params IInterceptor[] interceptors) => CreateContext(_connectionString, interceptors);
+
+    internal static NamespaceDbContext CreateContext(string connectionString, params IInterceptor[] interceptors)
     {
         var options = new DbContextOptionsBuilder<NamespaceDbContext>()
-            .UseSqlite(_connectionString)
+            .UseSqlite(connectionString)
             .AddConceptAsSupport().WithoutServiceProviderCaching()
             .AddInterceptors(interceptors)
             .Options;

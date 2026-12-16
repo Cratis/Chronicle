@@ -101,13 +101,10 @@ public static class EventTypeConverters
     /// <param name="schema"><see cref="EventType"/> to convert from.</param>
     /// <param name="generation">The <see cref="EventTypeGeneration"/> to use.</param>
     /// <returns>Converted <see cref="EventTypeSchema"/>.</returns>
+    /// <exception cref="KeyNotFoundException">The specified generation is not stored.</exception>
     public static EventTypeSchema ToKernel(this EventType schema, EventTypeGeneration generation)
     {
-        var schemaJson = schema.Schemas.TryGetValue((uint)generation, out var json)
-            ? json
-            : schema.Schemas.First().Value;
-
-        var result = JsonSchema.FromJson(schemaJson);
+        var result = JsonSchema.FromJson(schema.Schemas[generation]);
         result.EnsureComplianceMetadata();
 
         return new EventTypeSchema(

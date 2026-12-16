@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.EventTypes;
 using Cratis.Chronicle.Json;
@@ -177,9 +178,9 @@ public class CopyEventSourceEventsStep(
         }
 
         var released = await content.Release(@event, cancellationToken);
-        var schema = await storage.GetEventStore(jobStepKey.Scope).EventTypes.GetFor(context.EventType.Id, context.EventType.Generation);
+        var schema = await storage.GetEventStore(jobStepKey.Scope).EventTypes.FindStoredSchemaFor(context.EventType);
         var targetId = currentState.TargetId;
-        var json = converter.ToJsonObject(released, schema.Schema);
+        var json = converter.ToJsonObject(released, schema ?? new JsonSchema());
 
         // A subject that was only the source's identity follows the copy to the target; an explicit subject stays.
         var subject = context.SubjectIsEventSourceId ? new Subject(targetId.Value) : context.Subject;

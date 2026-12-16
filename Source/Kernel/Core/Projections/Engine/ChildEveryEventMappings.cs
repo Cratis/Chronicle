@@ -3,6 +3,7 @@
 
 using System.Dynamic;
 using System.Reactive.Linq;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Properties;
@@ -52,14 +53,26 @@ internal static class ChildEveryEventMappings
             return;
         }
 
+        var needsParentState = definition.Properties.Values.Any(DependsOnCurrentState);
         foreach (var (child, eventType) in GetChildOnlyEventTypes(projection))
         {
             // Event contexts already carry the descendant's resolved parent hierarchy. Reuse that key and
             // its array indexers rather than introducing a new root resolver based on the child's identifier.
             // Descendant events provided outside top-down handling (a resolved future) reach these mappings too.
             var observable = projection.EventIncludingDescendantEvents.WhereEventTypeEquals(eventType);
-            if (child.GetOperationTypeFor(eventType).HasFlag(ProjectionOperationType.Join))
+            var operation = child.GetOperationTypeFor(eventType);
+            if (operation.HasFlag(ProjectionOperationType.Join))
             {
+                if (needsParentState && !operation.HasFlag(ProjectionOperationType.Remove))
+                {
+                    // This subscription is synchronous. SaveChanges resolves and evaluates the mapping
+                    // against each matched parent's state, not the join source's state.
+                    var mappings = new ChildJoinMappings(projection, child, propertyMappers);
+                    projection.Subscriptions.Add(observable.Where(context => !context.IsResolvingFuture)
+                        .Subscribe(context => context.ChildJoinMappings.Add(mappings)));
+                    observable = observable.Where(context => context.IsResolvingFuture);
+                }
+
                 // A child join can reach several roots. Keep parent mappings inside that same join boundary,
                 // never in a direct write under the join source's key.
                 observable = observable.Join(child.ChildrenPropertyPath + child.IdentifiedByProperty);
@@ -70,6 +83,23 @@ internal static class ChildEveryEventMappings
             projection.Subscriptions.Add(observable.Subscribe(context =>
                 context.Changeset.SetProperties(propertyMappers, IndexersReaching(projection.ChildrenPropertyPath, context.Key.ArrayIndexers))));
         }
+    }
+
+    /// <summary>
+    /// Identifies built-in mappings whose result depends on the existing value (or its presence).
+    /// </summary>
+    /// <param name="expression">The every-event mapping expression.</param>
+    /// <returns>Whether the mapping needs the matched parent's state.</returns>
+    static bool DependsOnCurrentState(string expression)
+    {
+        var value = expression.AsSpan().TrimStart();
+        return value.StartsWith(WellKnownExpressions.Count, StringComparison.Ordinal) ||
+               value.StartsWith(WellKnownExpressions.Increment, StringComparison.Ordinal) ||
+               value.StartsWith(WellKnownExpressions.Decrement, StringComparison.Ordinal) ||
+               value.StartsWith($"{WellKnownExpressions.Add}(", StringComparison.Ordinal) ||
+               value.StartsWith($"{WellKnownExpressions.Subtract}(", StringComparison.Ordinal) ||
+               value.StartsWith($"{WellKnownExpressions.SetOnce}(", StringComparison.Ordinal) ||
+               string.Equals(expression.TrimStart(), WellKnownExpressions.Remove, StringComparison.Ordinal);
     }
 
     /// <summary>

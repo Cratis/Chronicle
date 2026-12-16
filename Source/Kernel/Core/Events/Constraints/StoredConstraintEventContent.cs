@@ -42,7 +42,7 @@ public class StoredConstraintEventContent(EventStoreName eventStore, EventStoreN
     public async Task<ExpandoObject> Release(AppendedEvent @event, CancellationToken cancellationToken = default)
     {
         var schema = await SchemaFor(@event, cancellationToken);
-        if (!schema.HasSchemaMetadata()) return @event.Content;
+        if (schema?.HasSchemaMetadata() != true) return @event.Content;
         var identifier = @event.Context.Subject.IsSet ? @event.Context.Subject.Value : @event.Context.EventSourceId.Value;
         var json = converter.ToJsonObject(@event.Content, schema);
         var released = await metadata.Release(eventStore, @namespace, schema, identifier, json).WaitAsync(cancellationToken);
@@ -56,11 +56,12 @@ public class StoredConstraintEventContent(EventStoreName eventStore, EventStoreN
     /// <param name="cancellationToken">The read deadline.</param>
     /// <returns>The property names.</returns>
     public async Task<IReadOnlyCollection<string>> PersonalPropertiesOf(AppendedEvent @event, CancellationToken cancellationToken = default) =>
-        ConstraintPersonalData.PropertiesOf(await SchemaFor(@event, cancellationToken));
+        await SchemaFor(@event, cancellationToken) is { } schema ? ConstraintPersonalData.PropertiesOf(schema) : [];
 
-    async Task<JsonSchema> SchemaFor(AppendedEvent @event, CancellationToken cancellationToken)
+    async Task<JsonSchema?> SchemaFor(AppendedEvent @event, CancellationToken cancellationToken)
     {
-        var schema = await eventTypes.GetFor(@event.Context.EventType.Id, @event.Context.EventType.Generation).WaitAsync(cancellationToken);
-        return await schemaCache.GetProtectionSchemaFor(eventStore, @event.Context.EventType.Id, @event.Context.EventType.Generation, schema.Schema);
+        var type = @event.Context.EventType;
+        var schema = await eventTypes.FindStoredSchemaFor(type).WaitAsync(cancellationToken);
+        return schema is null ? null : await schemaCache.GetProtectionSchemaFor(eventStore, type.Id, type.Generation, schema);
     }
 }

@@ -130,6 +130,22 @@ public record ProjectionEventContext(
     public bool CreatesInstance => !IsJoin && !ChildrenAffected && !IsUpdateOnly;
 
     /// <summary>
+    /// Gets the ancestor mappings to evaluate on the roots matched by a child join.
+    /// </summary>
+    internal List<ChildJoinMappings> ChildJoinMappings { get; } = [];
+
+    /// <summary>
+    /// Gets whether a deferred child event is being replayed under the root that resolved it.
+    /// </summary>
+    internal bool IsResolvingFuture { get; init; }
+
+    /// <summary>
+    /// Gets whether the event's original changeset contains writes beyond its keyed parent work.
+    /// </summary>
+    internal bool HasMainChanges => Changeset.HasChanges &&
+        (ChildJoinMappings.Count == 0 || Changeset.Changes.Any(change => change is not Joined joined || joined.Changes.Any()));
+
+    /// <summary>
     /// Gets whether any pending future saves must be applied.
     /// </summary>
     internal bool HasPendingFutureSaves => _pendingFutureSaves.Count > 0;

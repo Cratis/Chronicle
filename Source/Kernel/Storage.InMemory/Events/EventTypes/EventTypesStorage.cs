@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Reactive.Subjects;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
 using Cratis.Chronicle.Schemas;
@@ -15,19 +16,13 @@ namespace Cratis.Chronicle.Storage.InMemory.Events.EventTypes;
 /// <summary>
 /// Represents an in-memory implementation of <see cref="IEventTypesStorage"/>.
 /// </summary>
+/// <param name="eventStore">The <see cref="EventStoreName"/> the storage is for.</param>
 /// <remarks>
-/// <para>
 /// What has been registered is remembered for the lifetime of the process and read back, so tooling that lists event
 /// types - the Workbench among them - sees the same registrations against in-memory storage as against a database.
 /// No compliance rules, migrations, or validations are applied.
-/// </para>
-/// <para>
-/// An event type that was never registered still resolves to an empty <see cref="JsonSchema"/> rather than failing,
-/// which causes the <c language="csharp">ExpandoObjectConverter</c> to fall back to generic unknown-type conversion - preserving all
-/// event content without schema-driven type coercion.
-/// </para>
 /// </remarks>
-public partial class EventTypesStorage : IEventTypesStorage, IDisposable
+public partial class EventTypesStorage(EventStoreName eventStore) : IEventTypesStorage, IDisposable
 {
     readonly ConcurrentDictionary<EventTypeId, EventTypeDefinition> _definitions = new();
     readonly ConcurrentDictionary<EventTypeId, EventTypeSource> _sources = new();
@@ -36,6 +31,14 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
     readonly Subject<IEnumerable<EventTypeSchema>> _changes = new();
 
     readonly Lock _publishing = new();
+
+    /// <summary>
+    /// Initializes a standalone instance of <see cref="EventTypesStorage"/>.
+    /// </summary>
+    public EventTypesStorage()
+        : this(EventStoreName.NotSet)
+    {
+    }
 
     /// <inheritdoc/>
     public Task<bool> Register(EventType type, JsonSchema schema, EventTypeOwner owner = EventTypeOwner.Client, EventTypeSource source = EventTypeSource.Code, EventTypeVisibility visibility = EventTypeVisibility.Unspecified, string origin = "")
@@ -182,7 +185,8 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
 
     /// <inheritdoc/>
     public Task<bool> HasFor(EventTypeId type, EventTypeGeneration? generation = default) =>
-        Task.FromResult(true);
+        Task.FromResult(_definitions.TryGetValue(type, out var definition) &&
+            (generation is null || Generation(definition, generation) is not null));
 
     /// <inheritdoc/>
     public Task<EventTypeSchema> GetFor(EventTypeId type, EventTypeGeneration? generation = default)
@@ -193,10 +197,7 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
             return Task.FromResult(ToSchema(definition, registered));
         }
 
-        // An unregistered event type is not an error here - an empty schema makes the converter preserve the
-        // content as-is rather than coerce it.
-        var eventType = new EventType(type, generation ?? EventTypeGeneration.First);
-        return Task.FromResult(new EventTypeSchema(eventType, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()));
+        throw new MissingEventSchemaForEventType(eventStore, type, generation ?? EventTypeGeneration.First);
     }
 
     /// <inheritdoc/>
@@ -307,11 +308,7 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
     /// Get the schema of the exact generation asked for, so compliance metadata is read from the schema an event was stored with.
     /// </summary>
     /// <param name="eventType">The <see cref="EventType"/> to get the schema for.</param>
-    /// <returns>The schema, or null if the event type is not registered.</returns>
-    /// <remarks>
-    /// A generation that was never registered falls back to the latest one but keeps the generation asked for - the persistent
-    /// storages do the same - so the result stays keyed by the event type it was requested for.
-    /// </remarks>
+    /// <returns>The exact schema, or null if the event type or generation is not registered.</returns>
     EventTypeSchema? SchemaFor(EventType eventType)
     {
         if (!_definitions.TryGetValue(eventType.Id, out var definition))
@@ -319,13 +316,7 @@ public partial class EventTypesStorage : IEventTypesStorage, IDisposable
             return null;
         }
 
-        if (Generation(definition, eventType.Generation) is { } generation)
-        {
-            return ToSchema(definition, generation);
-        }
-
-        var latest = LatestFor(definition);
-        return latest is null ? null : latest with { Type = latest.Type with { Generation = eventType.Generation } };
+        return Generation(definition, eventType.Generation) is { } generation ? ToSchema(definition, generation) : null;
     }
 
     EventTypeSchema? LatestFor(EventTypeId eventTypeId) =>

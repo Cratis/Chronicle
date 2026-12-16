@@ -3,27 +3,27 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
+using Cratis.Chronicle.Storage.EventTypes;
 
 namespace Cratis.Chronicle.Storage.InMemory.Events.EventTypes.for_EventTypesStorage.when_resolving;
 
 public class an_unknown_event_type : given.an_event_types_storage
 {
-    EventTypeSchema _single;
+    Exception _error;
     IEnumerable<EventTypeSchema> _byGeneration;
     IEnumerable<EventTypeSchema> _byId;
     bool _has;
 
     async Task Because()
     {
-        _single = await _storage.GetFor("never-registered", 3);
+        _error = await Catch.Exception(() => _storage.GetFor("never-registered"));
         _byGeneration = await _storage.GetFor([new EventType("never-registered", 1)]);
         _byId = await _storage.GetFor([new EventTypeId("never-registered")]);
         _has = await _storage.HasFor("never-registered");
     }
 
-    [Fact] void should_resolve_an_empty_schema_for_the_single_lookup() => _single.Schema.Properties.ShouldBeEmpty();
-    [Fact] void should_keep_the_requested_generation_for_the_single_lookup() => _single.Type.Generation.Value.ShouldEqual(3u);
+    [Fact] void should_fail_the_single_lookup() => _error.ShouldBeOfExactType<MissingEventSchemaForEventType>();
     [Fact] void should_omit_it_from_the_batch_by_generation() => _byGeneration.ShouldBeEmpty();
     [Fact] void should_omit_it_from_the_batch_by_id() => _byId.ShouldBeEmpty();
-    [Fact] void should_report_that_it_exists() => _has.ShouldBeTrue();
+    [Fact] void should_report_that_it_does_not_exist() => _has.ShouldBeFalse();
 }
