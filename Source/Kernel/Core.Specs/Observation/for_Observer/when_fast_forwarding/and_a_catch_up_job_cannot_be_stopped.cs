@@ -37,7 +37,7 @@ public class and_a_catch_up_job_cannot_be_stopped : given.an_observer_with_subsc
         _jobsManager.Stop(job.Id).Returns(Result<StopJobError>.Failed(StopJobError.CouldNotPersistStop));
     }
 
-    async Task Because() => _error = await Cratis.Specifications.Catch.Exception(() => _observer.FastForward());
+    async Task Because() => _error = await Cratis.Specifications.Catch.Exception(_observer.FastForward);
 
     [Fact] void should_try_to_stop_the_job() => _jobsManager.Received().Stop(_jobId);
     [Fact] void should_not_delete_the_job() => _jobsManager.DidNotReceive().Delete(Arg.Any<JobId>());

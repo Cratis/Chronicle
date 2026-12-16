@@ -34,7 +34,7 @@ public class and_the_outstanding_jobs_cannot_be_read : given.an_observer_with_su
         _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(Task.FromResult(Catch<IImmutableList<JobState>>.Failed(new InvalidOperationException("The job storage is unavailable"))));
     }
 
-    async Task Because() => _error = await Cratis.Specifications.Catch.Exception(() => _observer.FastForward());
+    async Task Because() => _error = await Cratis.Specifications.Catch.Exception(_observer.FastForward);
 
     [Fact] void should_refuse_rather_than_release_the_holds() => _error.ShouldNotBeNull();
     [Fact] async Task should_keep_the_partition_held() => (await _observer.GetState()).CatchingUpPartitions.ShouldContain((Key)"partition");

@@ -45,7 +45,7 @@ public class and_a_successor_catch_up_job_appears_while_stopping : given.an_obse
         _jobsManager.Stop(job.Id).Returns(Result<StopJobError>.Success());
     }
 
-    async Task Because() => _error = await Cratis.Specifications.Catch.Exception(() => _observer.FastForward());
+    async Task Because() => _error = await Cratis.Specifications.Catch.Exception(_observer.FastForward);
 
     [Fact] void should_try_to_stop_the_job() => _jobsManager.Received().Stop(_jobId);
     [Fact] void should_refuse_rather_than_release_the_holds() => _error.ShouldNotBeNull();
