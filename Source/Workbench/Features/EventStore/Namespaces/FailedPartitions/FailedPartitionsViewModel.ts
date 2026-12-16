@@ -2,33 +2,33 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 import { inject, injectable } from 'tsyringe';
-import { FailedPartitionDetails as FailedPartition, GetFailedPartitions } from 'Features/Observation';
+import { GetFailedPartitionDetail, type FailedPartitionDetail, type FailedPartitionListItem, RetryPartition as TryRecoverFailedPartition } from 'Features/Observation';
 import { runInAction } from 'mobx';
 import { Guid } from '@cratis/fundamentals';
 import { type EventStoreAndNamespaceParams } from 'Shared';
-import { RetryPartition as TryRecoverFailedPartition } from 'Features/Observation';
+
+export type FailedPartitionSelection = Pick<FailedPartitionListItem, 'id' | 'observerId' | 'partition'>;
+type LookupState = 'idle' | 'loading' | 'ready' | 'missing' | 'denied' | 'failed';
 
 @injectable()
 export class FailedPartitionsViewModel {
     private _origin?: string;
     private _restoreKey = '';
     private _generation = 0;
-    restorationState: 'idle' | 'loading' | 'ready' | 'missing' | 'denied' | 'failed' = 'idle';
+    restorationState: LookupState = 'idle';
+    detailState: LookupState = 'idle';
+    selectedFailedPartition?: FailedPartitionSelection;
+    details?: FailedPartitionDetail;
 
     constructor(
         @inject('params') private _params: EventStoreAndNamespaceParams,
-        @inject(GetFailedPartitions) private readonly _failures: GetFailedPartitions
+        @inject(GetFailedPartitionDetail) private readonly _failures: GetFailedPartitionDetail
     ) {}
-
-    selectedFailedPartition: FailedPartition | undefined;
 
     handleParams(params: EventStoreAndNamespaceParams) {
         const changed = params.eventStore !== this._params.eventStore || params.namespace !== this._params.namespace;
         this._params = { ...params };
-        if (changed) {
-            this.selectFailedPartition(undefined);
-            return this.restoreFromOrigin();
-        }
+        if (changed) return this.restoreFromOrigin();
     }
 
     handleQueryParams(query: { failedPartitionId?: string }) {
@@ -36,10 +36,9 @@ export class FailedPartitionsViewModel {
         return this.restoreFromOrigin();
     }
 
-    selectFailedPartition(item: FailedPartition | null | undefined) {
-        this._generation++;
+    selectFailedPartition(item: FailedPartitionSelection | null | undefined) {
         this.restorationState = 'idle';
-        this.selectedFailedPartition = item ?? undefined;
+        return this.loadDetail(item?.id, item ?? undefined);
     }
 
     async retryRestoration() {
@@ -52,32 +51,42 @@ export class FailedPartitionsViewModel {
         this._generation++;
     }
 
-    private async restoreFromOrigin() {
+    private restoreFromOrigin() {
         const { eventStore, namespace } = this._params;
         const origin = this._origin;
         const key = JSON.stringify([eventStore, namespace, origin]);
         if (key === this._restoreKey) return;
         this._restoreKey = key;
+        this.restorationState = origin ? 'missing' : 'idle';
+        return this.loadDetail(origin && Guid.isGuid(origin) ? Guid.parse(origin) : undefined);
+    }
+
+    private async loadDetail(id?: Guid, selection?: FailedPartitionSelection) {
+        const { eventStore, namespace } = this._params;
         const generation = ++this._generation;
-        this.selectedFailedPartition = undefined;
-        this.restorationState = 'idle';
-        if (!origin || !eventStore || !namespace) return;
-        this.restorationState = 'loading';
+        this.selectedFailedPartition = selection;
+        this.details = undefined;
+        this.detailState = 'idle';
+        if (!id || !eventStore || !namespace) return;
+        const state = selection ? 'detailState' : 'restorationState';
+        this[state] = 'loading';
         try {
-            const result = await this._failures.perform({ eventStore, namespace });
+            const result = await this._failures.perform({ eventStore, namespace, id });
             runInAction(() => {
                 if (generation !== this._generation) return;
                 if (!result.isSuccess) {
-                    this.restorationState = result.isAuthorized === false ? 'denied' : 'failed';
-                    return;
+                    this[state] = result.isAuthorized === false ? 'denied' : 'failed';
+                } else if (result.data?.id?.toString() !== id.toString()) {
+                    this[state] = 'missing';
+                } else {
+                    this.selectedFailedPartition = selection ?? result.data;
+                    this.details = result.data;
+                    this[state] = 'ready';
                 }
-                const originId = Guid.isGuid(origin) ? Guid.parse(origin) : undefined;
-                this.selectedFailedPartition = originId ? result.data.find(failure => failure.id.toString() === originId.toString()) : undefined;
-                this.restorationState = this.selectedFailedPartition ? 'ready' : 'missing';
             });
         } catch {
             runInAction(() => {
-                if (generation === this._generation) this.restorationState = 'failed';
+                if (generation === this._generation) this[state] = 'failed';
             });
         }
     }

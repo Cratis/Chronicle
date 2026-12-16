@@ -1,118 +1,129 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-import strings from 'Strings';
-import { AllFailedPartitions, AllFailedPartitionsParameters } from 'Features/Observation';
-import { type DataTableFilterMeta } from '@cratis/components/DataTables';
-import { FilterMatchMode } from '@primereact/headless/datatable';
-import { Tooltip } from '@cratis/components/Common';
+import { useState } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { Allotment } from 'allotment';
+import { FaArrowsRotate } from 'react-icons/fa6';
+import { type Guid } from '@cratis/fundamentals';
+import { withViewModel } from '@cratis/arc.react.mvvm';
+import { ActionMenubar, Button, Tooltip } from '@cratis/components/Common';
+import { Column, DataTableCore } from '@cratis/components/DataTables';
 import { Tag } from '@cratis/components/Display';
+import { InputText } from 'primereact/inputtext';
+import { Page } from 'Components/Common/Page';
+import { GetFailedPartitionSummaries, type FailedPartitionListItem } from 'Features/Observation';
+import { type EventStoreAndNamespaceParams } from 'Shared';
+import strings from 'Strings';
+import { usePolling } from '../../Dashboard/usePolling';
+import { FailedPartitionDetails } from './FailedPartitionDetails';
+import { FailedPartitionsViewModel } from './FailedPartitionsViewModel';
+import { getFailedPartitionSeverity } from './getFailedPartitionSeverity';
 import { getFailedPartitionStatus } from './getFailedPartitionStatus';
 import { getFailedPartitionStatusLabel } from './getFailedPartitionStatusLabel';
-import { getFailedPartitionSeverity } from './getFailedPartitionSeverity';
-import { useParams, useSearchParams } from 'react-router-dom';
-import { type EventStoreAndNamespaceParams } from 'Shared';
-import { FailedPartitionDetails as FailedPartition } from 'Features/Observation';
-import { withViewModel } from '@cratis/arc.react.mvvm';
-import { FailedPartitionsViewModel } from './FailedPartitionsViewModel';
-import { FailedPartitionDetails } from './FailedPartitionDetails';
-import { getFailedPartitionErrorGlimpse } from './getFailedPartitionErrorGlimpse';
-import { Column, DataPage, MenuItem } from '@cratis/components/DataPage';
-import { Page } from 'Components/Common/Page';
-import * as faIcons from 'react-icons/fa6';
 
-const defaultFilters: DataTableFilterMeta = {
-    tombstone: { value: null, matchMode: FilterMatchMode.In },
-};
+const labels = strings.eventStore.namespaces.failedPartitions;
 
-const partition = (failedPartition: FailedPartition) => {
-    return Object.values(failedPartition.partition).join('');
-};
-
-const partitionColumnBody = (failedPartition: FailedPartition) => {
-    const glimpse = getFailedPartitionErrorGlimpse(failedPartition);
-    return (
-        <Tooltip content={glimpse} position='bottom'>
-            <span>{partition(failedPartition)}</span>
-        </Tooltip>
-    );
-};
-
-const statusColumnBody = (failedPartition: FailedPartition) => {
-    const status = getFailedPartitionStatus(failedPartition);
+const statusColumnBody = (row: FailedPartitionListItem) => {
+    const status = getFailedPartitionStatus(row);
     return <Tag value={getFailedPartitionStatusLabel(status)} severity={getFailedPartitionSeverity(status)} />;
 };
 
-const attempts = (failedPartition: FailedPartition) => {
-    return failedPartition.attempts.length;
-};
-
-const lastAttempt = (failedPartition: FailedPartition) => {
-    if( failedPartition.attempts.length === 0 ) return '';
-    return failedPartition.attempts[failedPartition.attempts.length-1].occurred.toLocaleString();
-};
+const partitionColumnBody = (row: FailedPartitionListItem) => row.lastErrorGlimpse
+    ? <Tooltip content={row.lastErrorGlimpse} position='bottom'><span>{row.partition}</span></Tooltip>
+    : row.partition;
 
 export const FailedPartitions = withViewModel(FailedPartitionsViewModel, ({ viewModel }) => {
-    const params = useParams<EventStoreAndNamespaceParams>();
+    const { eventStore = '', namespace = '' } = useParams<EventStoreAndNamespaceParams>();
     const [searchParams, setSearchParams] = useSearchParams();
     const observerId = searchParams.get('observerId') ?? undefined;
+    const scope = JSON.stringify([eventStore, namespace, observerId]);
+    const [paging, setPaging] = useState<{ scope: string; cursors: Guid[] }>({ scope, cursors: [] });
+    const [refresh, setRefresh] = useState(0);
+    const [search, setSearch] = useState('');
+    const cursors = paging.scope === scope ? paging.cursors : [];
+    const after = cursors.at(-1);
+    const request = JSON.stringify([scope, after?.toString(), refresh]);
+    const result = usePolling(async () => {
+        const response = await new GetFailedPartitionSummaries().perform({ eventStore, namespace, observerId, after, limit: 100 });
+        if (!response.isSuccess) throw new Error('Failed to read failed partition summaries');
+        return { request, page: response.data };
+    }, 10_000, [request]);
+    const page = result.value?.request === request ? result.value.page : undefined;
+    const term = search.trim().toLowerCase();
+    const rows = (page?.items ?? []).filter(row => !term || row.partition.toLowerCase().includes(term));
+    const selected = viewModel.selectedFailedPartition;
+    const selection = !observerId || selected?.observerId === observerId ? selected : undefined;
+    const selectedRow = rows.find(row => row.id.toString() === selection?.id.toString());
+    const details = selection ? viewModel.details : undefined;
+    const detailState = selection && viewModel.detailState !== 'idle' && viewModel.detailState !== 'ready' ? viewModel.detailState : undefined;
+    const restoration = viewModel.restorationState;
 
-    const queryArgs: AllFailedPartitionsParameters = {
-        eventStore: params.eventStore!,
-        namespace: params.namespace!,
-        observerId
+    const changePage = (next: Guid[]) => {
+        void viewModel.selectFailedPartition(undefined);
+        setPaging({ scope, cursors: next });
     };
 
     const clearObserverFilter = () => {
+        changePage([]);
         const next = new URLSearchParams(searchParams);
         next.delete('observerId');
         setSearchParams(next);
     };
 
     return (
-        <Page title={strings.eventStore.namespaces.failedPartitions.title}>
-        {/* A filtered list that does not say it is filtered is how people conclude their partitions have disappeared. */}
-        {observerId &&
-            <div className='px-4 py-2 flex items-center gap-2'>
-                <span>{strings.eventStore.namespaces.failedPartitions.filteredByObserver.replace('{observerId}', observerId)}</span>
-                <button type='button' className='underline' onClick={clearObserverFilter}>
-                    {strings.eventStore.namespaces.failedPartitions.clearObserverFilter}
-                </button>
+        <Page title={labels.title}>
+            {observerId && <div className='px-4 py-2 flex items-center gap-2'>
+                <span>{labels.filteredByObserver.replace('{observerId}', observerId)}</span>
+                <button type='button' className='underline' onClick={clearObserverFilter}>{labels.clearObserverFilter}</button>
             </div>}
-        {viewModel.restorationState !== 'idle' && viewModel.restorationState !== 'ready' && (
-            <p role='status'>{strings.eventStore.namespaces.failedPartitions.restoration[viewModel.restorationState]}</p>
-        )}
-        {(viewModel.restorationState === 'failed' || viewModel.restorationState === 'denied') && (
-            <button type='button' onClick={() => viewModel.retryRestoration()}>{strings.eventStore.namespaces.failedPartitions.restoration.retry}</button>
-        )}
-        <DataPage
-            key={observerId ?? ''}
-            title={strings.eventStore.namespaces.failedPartitions.title}
-            query={AllFailedPartitions}
-            queryArguments={queryArgs}
-            selection={viewModel.selectedFailedPartition ?? null}
-            onSelectionChange={(e) => viewModel.selectFailedPartition(e.value as FailedPartition | null)}
-            dataKey='id'
-            detailsComponent={FailedPartitionDetails}
-            defaultFilters={defaultFilters}
-            globalFilterFields={['tombstone']}
-            emptyMessage={strings.eventStore.namespaces.failedPartitions.empty}>
-
-            <DataPage.MenuItems>
-                <MenuItem
-                    label={strings.eventStore.namespaces.failedPartitions.actions.retry}
-                    icon={faIcons.FaArrowsRotate}
-                    disableOnUnselected
-                    command={() => viewModel.retry()} />
-            </DataPage.MenuItems>
-
-            <DataPage.Columns>
-                <Column field='isQuarantined' header={strings.eventStore.namespaces.failedPartitions.columns.status} body={statusColumnBody} />
-                <Column field='partition' header={strings.eventStore.namespaces.failedPartitions.columns.partition} sortable body={partitionColumnBody} />
-                <Column field='attempts' header={strings.eventStore.namespaces.failedPartitions.columns.attempts} sortable body={attempts} />
-                <Column field='lastAttempt' header={strings.eventStore.namespaces.failedPartitions.columns.lastAttempt} sortable body={lastAttempt} />
-            </DataPage.Columns>
-        </DataPage>
+            {restoration !== 'idle' && restoration !== 'ready' && <p role='status'>{labels.restoration[restoration]}</p>}
+            {(restoration === 'failed' || restoration === 'denied') && (
+                <button type='button' onClick={() => viewModel.retryRestoration()}>{labels.restoration.retry}</button>
+            )}
+            <div className='px-4 py-2 flex flex-wrap items-center gap-2'>
+                <ActionMenubar model={[{
+                    label: labels.actions.retry,
+                    icon: <FaArrowsRotate />,
+                    disabled: !selection,
+                    command: async () => {
+                        await viewModel.retry();
+                        setRefresh(value => value + 1);
+                    }
+                }]} />
+                <InputText value={search} aria-label={labels.paging.search} placeholder={labels.paging.search} onChange={event => setSearch(event.target.value)} />
+                <Button label={labels.paging.previous} disabled={!cursors.length} onClick={() => changePage(cursors.slice(0, -1))} />
+                <Button label={labels.paging.next} disabled={!page?.next} onClick={() => page?.next && changePage([...cursors, page.next])} />
+                <Button label={labels.paging.restart} onClick={() => { changePage([]); setRefresh(value => value + 1); }} />
+                {page && <span>{labels.paging.total.replace('{count}', page.totalCount.toLocaleString())}</span>}
+                {result.failed && <p role='status'>{labels.paging.failed}</p>}
+            </div>
+            <div className='flex-1 overflow-hidden px-4 pb-4'>
+                <Allotment className='h-full' proportionalLayout={false}>
+                    <Allotment.Pane className='flex-grow'>
+                        <DataTableCore<FailedPartitionListItem>
+                            data={rows}
+                            dataKey='id'
+                            selectionMode='single'
+                            selection={selectedRow ?? null}
+                            onSelectionChange={event => viewModel.selectFailedPartition(event.value)}
+                            emptyMessage={!page ? (result.failed ? labels.paging.failed : labels.paging.loading) : term ? labels.paging.noMatches : labels.empty}
+                            scrollable scrollHeight='flex' style={{ height: '100%' }}>
+                            <Column field='isQuarantined' header={labels.columns.status} body={statusColumnBody} />
+                            <Column field='partition' header={labels.columns.partition} sortable body={partitionColumnBody} />
+                            <Column field='attemptCount' header={labels.columns.attempts} sortable />
+                            <Column field='lastAttemptAt' header={labels.columns.lastAttempt} sortable body={(row: FailedPartitionListItem) => row.lastAttemptAt?.toLocaleString() ?? ''} />
+                        </DataTableCore>
+                    </Allotment.Pane>
+                    {selection && <Allotment.Pane preferredSize='450px'>
+                        {details && <FailedPartitionDetails key={details.id.toString()} item={details} />}
+                        {detailState && <p role='status'>{labels.details.lookup[detailState]}</p>}
+                        {(detailState === 'failed' || detailState === 'denied') && (
+                            <button type='button' onClick={() => viewModel.selectFailedPartition(selection)}>{labels.restoration.retry}</button>
+                        )}
+                    </Allotment.Pane>}
+                </Allotment>
+            </div>
         </Page>
     );
 });

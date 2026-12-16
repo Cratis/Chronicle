@@ -3,7 +3,7 @@
 
 import sinon from 'sinon';
 import { Guid, JsonSerializer } from '@cratis/fundamentals';
-import { FailedPartitionDetails as FailedPartition, GetFailedPartitions, RetryPartition } from 'Features/Observation';
+import { FailedPartitionDetail as FailedPartition, GetFailedPartitionDetail, RetryPartition } from 'Features/Observation';
 import { FailedPartitionsViewModel } from '../../FailedPartitionsViewModel';
 
 const scope = { eventStore: 'store', namespace: 'namespace' };
@@ -16,9 +16,9 @@ const otherId = other.id.toString();
 
 describe('when returning to an available originating failure', () => {
     let vm: FailedPartitionsViewModel;
-    let query: sinon.SinonStubbedInstance<GetFailedPartitions>;
+    let query: sinon.SinonStubbedInstance<GetFailedPartitionDetail>;
     beforeEach(async () => {
-        query = sinon.createStubInstance(GetFailedPartitions);
+        query = sinon.createStubInstance(GetFailedPartitionDetail);
         query.perform.resolves({ isSuccess: true, data: [other, origin] } as never);
         vm = new FailedPartitionsViewModel(scope, query);
         await vm.handleQueryParams({ failedPartitionId: originId });
@@ -43,17 +43,18 @@ describe('when returning to an available originating failure', () => {
 for (const choice of [other, null]) {
     describe(`when the user ${choice ? 'selects B' : 'clears selection'} during return lookup`, () => {
         let vm: FailedPartitionsViewModel;
-        let query: sinon.SinonStubbedInstance<GetFailedPartitions>;
+        let query: sinon.SinonStubbedInstance<GetFailedPartitionDetail>;
         let command: sinon.SinonStub;
         beforeEach(async () => {
-            query = sinon.createStubInstance(GetFailedPartitions);
+            query = sinon.createStubInstance(GetFailedPartitionDetail);
             let finish!: (value: never) => void;
-            query.perform.returns(new Promise(resolve => { finish = resolve; }));
+            query.perform.onFirstCall().returns(new Promise(resolve => { finish = resolve; }));
             command = sinon.stub(RetryPartition.prototype, 'execute').resolves({} as never);
             vm = new FailedPartitionsViewModel(scope, query);
             const pending = vm.handleQueryParams({ failedPartitionId: originId });
-            vm.selectFailedPartition(choice);
-            finish({ isSuccess: true, data: [origin] } as never);
+            if (choice) query.perform.onSecondCall().resolves({ isSuccess: true, data: choice } as never);
+            await vm.selectFailedPartition(choice);
+            finish({ isSuccess: true, data: origin } as never);
             await pending;
             await vm.handleQueryParams({ failedPartitionId: originId });
             await vm.retryRestoration();
@@ -61,7 +62,7 @@ for (const choice of [other, null]) {
         });
         afterEach(() => sinon.restore());
         it('should preserve the users selection', () => (vm.selectedFailedPartition === (choice ?? undefined)).should.be.true);
-        it('should not restart a consumed restoration', () => query.perform.calledOnce.should.be.true);
+        it('should not restart a consumed restoration', () => query.perform.callCount.should.equal(choice ? 2 : 1));
         it('should preserve Retry targeting or leave it disabled', () => {
             command.callCount.should.equal(choice ? 1 : 0);
             if (choice) {
@@ -77,9 +78,9 @@ for (const choice of [other, null]) {
 }
 
 describe('when no origin was provided', () => {
-    let query: sinon.SinonStubbedInstance<GetFailedPartitions>;
+    let query: sinon.SinonStubbedInstance<GetFailedPartitionDetail>;
     beforeEach(async () => {
-        query = sinon.createStubInstance(GetFailedPartitions);
+        query = sinon.createStubInstance(GetFailedPartitionDetail);
         const vm = new FailedPartitionsViewModel(scope, query);
         await vm.handleQueryParams({});
     });
@@ -87,14 +88,14 @@ describe('when no origin was provided', () => {
 });
 
 for (const [result, state] of [
-    [{ isSuccess: true, data: [other] }, 'missing'],
+    [{ isSuccess: true, data: null }, 'missing'],
     [{ isSuccess: false, isAuthorized: false }, 'denied'],
     [{ isSuccess: false, isAuthorized: true, isValid: false }, 'failed']
 ] as const) {
     describe(`when return lookup is ${state}`, () => {
         let vm: FailedPartitionsViewModel;
         beforeEach(async () => {
-            const query = sinon.createStubInstance(GetFailedPartitions);
+            const query = sinon.createStubInstance(GetFailedPartitionDetail);
             query.perform.resolves(result as never);
             vm = new FailedPartitionsViewModel(scope, query);
             await vm.handleQueryParams({ failedPartitionId: originId });
@@ -107,14 +108,14 @@ for (const [result, state] of [
 describe('when the origin changes during return lookup', () => {
     let vm: FailedPartitionsViewModel;
     beforeEach(async () => {
-        const query = sinon.createStubInstance(GetFailedPartitions);
+        const query = sinon.createStubInstance(GetFailedPartitionDetail);
         let finish!: (value: never) => void;
         query.perform.onFirstCall().returns(new Promise(resolve => { finish = resolve; }));
-        query.perform.onSecondCall().resolves({ isSuccess: true, data: [other] } as never);
+        query.perform.onSecondCall().resolves({ isSuccess: true, data: other } as never);
         vm = new FailedPartitionsViewModel(scope, query);
         const pending = vm.handleQueryParams({ failedPartitionId: originId });
         await vm.handleQueryParams({ failedPartitionId: otherId });
-        finish({ isSuccess: true, data: [origin] } as never);
+        finish({ isSuccess: true, data: origin } as never);
         await pending;
     });
     it('should discard the older origin response', () => vm.selectedFailedPartition!.should.equal(other));
@@ -123,9 +124,9 @@ describe('when the origin changes during return lookup', () => {
 describe('when return lookup throws', () => {
     let vm: FailedPartitionsViewModel;
     beforeEach(async () => {
-        const query = sinon.createStubInstance(GetFailedPartitions);
+        const query = sinon.createStubInstance(GetFailedPartitionDetail);
         query.perform.onFirstCall().rejects(new Error('offline'));
-        query.perform.onSecondCall().resolves({ isSuccess: true, data: [origin] } as never);
+        query.perform.onSecondCall().resolves({ isSuccess: true, data: origin } as never);
         vm = new FailedPartitionsViewModel(scope, query);
         await vm.handleQueryParams({ failedPartitionId: originId });
     });

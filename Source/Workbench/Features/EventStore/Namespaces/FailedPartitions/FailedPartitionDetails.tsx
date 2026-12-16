@@ -6,14 +6,13 @@ import { Link, useParams } from 'react-router-dom';
 import { withViewModel } from '@cratis/arc.react.mvvm';
 import { EventStoreAndNamespaceParams } from 'Shared';
 import { FailedPartitionDetailsViewModel, FailedPartitionDetailsProps } from './FailedPartitionDetailsViewModel';
-import { FailedPartitionDetails as FailedPartition } from 'Features/Observation';
-import { IDetailsComponentProps } from '@cratis/components/DataPage';
+import { type FailedPartitionDetail } from 'Features/Observation';
 import { getFailedPartitionAttemptsNewestFirst } from './getFailedPartitionAttemptsNewestFirst';
 import css from './FailedPartitionDetails.module.css';
 import { getFailedPartitionStatus } from './getFailedPartitionStatus';
 import { getFailedPartitionStatusLabel } from './getFailedPartitionStatusLabel';
 
-export const FailedPartitionDetails = ({ item }: IDetailsComponentProps<FailedPartition>) => {
+export const FailedPartitionDetails = ({ item }: { item: FailedPartitionDetail }) => {
     const params = useParams<EventStoreAndNamespaceParams>();
     return <FailedPartitionDetailsView item={item} eventStore={params.eventStore!} namespace={params.namespace!} />;
 };

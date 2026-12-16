@@ -897,6 +897,16 @@
                     "retry": "Try lookup again"
                 },
                 "empty": "No failed partitions found",
+                "paging": {
+                    "loading": "Loading failed partitions…",
+                    "failed": "Failed partition summaries could not be loaded.",
+                    "previous": "Previous page",
+                    "next": "Next page",
+                    "restart": "Refresh from first page",
+                    "search": "Search this page",
+                    "noMatches": "No failed partitions match on this page.",
+                    "total": "{count} failed partitions"
+                },
                 "actions": {
                     "retry": "Retry"
                 },
@@ -921,6 +931,12 @@
                     "messages": "Messages",
                     "stackTrace": "Stack trace",
                     "noStackTrace": "No stack trace available",
+                    "lookup": {
+                        "loading": "Loading attempt history…",
+                        "missing": "This failed partition is no longer available.",
+                        "denied": "You are not authorized to read this failed partition.",
+                        "failed": "The attempt history could not be loaded."
+                    },
                     "inspection": {
                         "inspect": "Inspect event",
                         "loading": "Finding the observer's event sequence…",

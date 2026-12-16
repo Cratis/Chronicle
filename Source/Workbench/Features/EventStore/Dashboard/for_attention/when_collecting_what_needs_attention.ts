@@ -15,8 +15,8 @@ describe('when collecting what needs attention', () => {
                 { id: 'healthy', runningState: ObserverRunningState.active, nextEventSequenceNumber: 10, tailEventSequenceNumber: 9 }
             ],
             [
-                { id: 'resolved', observerId: 'reactor', partition: 'first', isResolved: true, attempts: [] },
-                { id: 'failing', observerId: 'reactor', partition: 'second', isResolved: false, attempts: [{ messages: ['Wrapper', 'Mail server unavailable'] }] }
+                { id: 'resolved', observerId: 'reactor', partition: 'first', isResolved: true, attemptCount: 0, lastErrorGlimpse: '' },
+                { id: 'failing', observerId: 'reactor', partition: 'second', isResolved: false, attemptCount: 3, lastErrorGlimpse: 'Event handler timed out' }
             ],
             [
                 { id: 'recommendation', name: 'Replay', description: 'The projection changed' }
@@ -26,7 +26,8 @@ describe('when collecting what needs attention', () => {
 
     it('should list the unresolved failed partition, quarantined observer, recommendation and lagging observer in that order', () =>
         items.map(_ => _.kind).should.deep.equal(['failedPartition', 'observer', 'recommendation', 'lagging']));
-    it('should describe the failure by its innermost message', () => items[0].detail.should.equal('second · Mail server unavailable'));
+    it('should describe the failure by its safe error glimpse', () => items[0].detail.should.equal('second · Event handler timed out'));
+    it('should use the retained attempt count', () => items[0].count!.should.equal(3));
     it('should say how far behind the lagging observer is', () => items[3].count!.should.equal(5));
     it('should not list the healthy observer', () => items.some(_ => _.subject === 'healthy').should.be.false);
 });
