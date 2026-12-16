@@ -233,6 +233,7 @@ public sealed class FederationLinkPump(
 
         var origin = batch.OriginEventStore;
         var guard = _guard ??= new ForwardedEventGuard(new EventStoreName(binding.TargetEventStore));
+        var cursorBefore = _cursor;
         var appended = 0;
         foreach (var contractEvent in events)
         {
@@ -286,8 +287,11 @@ public sealed class FederationLinkPump(
             status.RecordDialExchange();
         }
 
-        // A non-empty batch means there may be more: go again immediately. Otherwise the link has caught up.
-        return events.Length > 0 ? TimeSpan.Zero : _timing.PollInterval;
+        // A non-empty batch means there may be more: go again immediately. An empty batch that still moved the cursor
+        // strictly forward while the producer has more behind it was a window of events the link does not want: keep draining.
+        // Otherwise the link has caught up, or made no progress, and polls so it cannot spin.
+        var drained = events.Length == 0 && _cursor > cursorBefore && _cursor <= _tail;
+        return events.Length > 0 || drained ? TimeSpan.Zero : _timing.PollInterval;
     }
 
     async Task<string?> Append(FederationBindingState binding, string origin, ContractFederatedEvent contractEvent)
