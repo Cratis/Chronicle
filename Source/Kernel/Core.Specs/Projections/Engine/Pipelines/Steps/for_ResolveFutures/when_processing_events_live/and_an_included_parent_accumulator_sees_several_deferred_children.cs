@@ -18,7 +18,7 @@ public class and_an_included_parent_accumulator_sees_several_deferred_children :
         await Process(Event(_childAdded, 2, new { id = "child-2", name = "Two", email = "two@example.com" }));
         await Process(Event(_emailChanged, 3, new { id = "child-1", email = "changed@example.com" }));
         var context = await Process(Event(_rootCreated, 4, new { name = "Root" }));
-        _root = (IDictionary<string, object?>)(await _sink.FindOrDefault(context.Key))!;
+        _root = (await _sink.FindOrDefault(context.Key))!;
     }
 
     [Fact] void should_count_every_deferred_child_event_once() => ((long)(_root["count"] ?? 0L)).ShouldEqual(4L);

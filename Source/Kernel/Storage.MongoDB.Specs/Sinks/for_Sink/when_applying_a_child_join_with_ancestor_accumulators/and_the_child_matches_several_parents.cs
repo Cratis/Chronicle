@@ -19,8 +19,8 @@ using Cratis.Chronicle.Projections.Engine.Expressions.Keys;
 using Cratis.Chronicle.Projections.Engine.Pipelines.Steps;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
-using Cratis.Chronicle.Storage.MongoDB.Changes;
 using Cratis.Chronicle.Storage.EventSequences;
+using Cratis.Chronicle.Storage.MongoDB.Changes;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -100,8 +100,14 @@ public class and_the_child_matches_several_parents(MongoDBFixture fixture) : Spe
         new { noteId = 42 }.AsExpandoObject());
 
     static ReadModelDefinition CreateReadModel() => new(
-        "Alert", "alerts", "Alert", ReadModelOwner.Client, ReadModelSource.Code,
-        ReadModelObserverType.Projection, ReadModelObserverIdentifier.Unspecified, SinkDefinition.None,
+        "Alert",
+        "alerts",
+        "Alert",
+        ReadModelOwner.Client,
+        ReadModelSource.Code,
+        ReadModelObserverType.Projection,
+        ReadModelObserverIdentifier.Unspecified,
+        SinkDefinition.None,
         new Dictionary<ReadModelGeneration, JsonSchema>
         {
             [ReadModelGeneration.First] = JsonSchema.FromJson("""
@@ -111,7 +117,8 @@ public class and_the_child_matches_several_parents(MongoDBFixture fixture) : Spe
                   "notes":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"}}}}
                 }}
                 """)
-        }, []);
+        },
+        []);
 
     Task<IProjection> CreateProjection(ReadModelDefinition model, IEventSequenceStorage events)
     {
@@ -132,17 +139,29 @@ public class and_the_child_matches_several_parents(MongoDBFixture fixture) : Spe
             storage,
             NullLogger<ProjectionFactory>.Instance);
         var child = new ChildrenDefinition(
-            "id", new Dictionary<EventType, FromDefinition>(),
+            "id",
+            new Dictionary<EventType, FromDefinition>(),
             new Dictionary<EventType, JoinDefinition> { [_noteUpdated] = new("id", new Dictionary<PropertyPath, string>(), "noteId") },
-            new Dictionary<PropertyPath, ChildrenDefinition>(), new(new Dictionary<PropertyPath, string>(), false),
-            new Dictionary<EventType, RemovedWithDefinition>(), new Dictionary<EventType, RemovedWithJoinDefinition>(),
+            new Dictionary<PropertyPath, ChildrenDefinition>(),
+            new(new Dictionary<PropertyPath, string>(), false),
+            new Dictionary<EventType, RemovedWithDefinition>(),
+            new Dictionary<EventType, RemovedWithJoinDefinition>(),
             AutoMap: AutoMap.Disabled);
         var definition = new ProjectionDefinition(
-            ProjectionOwner.Client, EventSequenceId.Log, "Alerts", "Alert", true, true, new(),
-            new Dictionary<EventType, FromDefinition>(), new Dictionary<EventType, JoinDefinition>(),
-            new Dictionary<PropertyPath, ChildrenDefinition> { ["notes"] = child }, [],
+            ProjectionOwner.Client,
+            EventSequenceId.Log,
+            "Alerts",
+            "Alert",
+            true,
+            true,
+            new(),
+            new Dictionary<EventType, FromDefinition>(),
+            new Dictionary<EventType, JoinDefinition>(),
+            new Dictionary<PropertyPath, ChildrenDefinition> { ["notes"] = child },
+            [],
             new(new Dictionary<PropertyPath, string> { ["count"] = "$count" }, true),
-            new Dictionary<EventType, RemovedWithDefinition>(), new Dictionary<EventType, RemovedWithJoinDefinition>(),
+            new Dictionary<EventType, RemovedWithDefinition>(),
+            new Dictionary<EventType, RemovedWithJoinDefinition>(),
             AutoMap: AutoMap.Disabled);
         return factory.Create(_eventStore, _namespace, definition, model, []);
     }
