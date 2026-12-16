@@ -87,6 +87,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     KeepAliveEnd _keepAliveEnd;
     ChronicleServerAddress? _establishedKeepAliveAddress;
     ChronicleServerAddress? _lastDroppedAddress;
+    bool _lastAttemptReachedNoServer;
     DateTimeOffset? _lastConnectFailure;
     int _consecutiveResolutionFailures;
     KernelStatus _kernelStatus;
@@ -901,16 +902,24 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         // endpoint but the last gets a bounded handshake: at most EndpointHandshakeTimeout, and at most its even share
         // of what remains, so the bound holds even when it is as long as the connect timeout itself (#6860). The last
         // one gets whatever remains, which for a single address is the full connect timeout - exactly what it always was.
+        //
+        // An even share can be too short for a server that is up but slow to answer. So after an attempt in which no
+        // server answered, the first server of the next attempt gets the whole EndpointHandshakeTimeout instead. As
+        // the server that failed first is left for last next time, which server leads rotates, and a slow server is
+        // given its full handshake time within a few attempts.
+        var fullProbe = Volatile.Read(ref _lastAttemptReachedNoServer);
         ChronicleServerAddress? firstFailed = null;
         while (true)
         {
             var address = await TakeNextCandidate(untried);
             var remaining = budget - (_timeProvider.GetUtcNow() - started);
-            var attemptBudget = untried.Count == 0 ? remaining : BoundedHandshakeBudget(remaining, untried.Count + 1);
+            var attemptBudget = untried.Count == 0 ? remaining : BoundedHandshakeBudget(remaining, fullProbe ? 1 : untried.Count + 1);
+            fullProbe = false;
             try
             {
                 if (await TryConnectTo(address, attemptBudget, gate))
                 {
+                    Volatile.Write(ref _lastAttemptReachedNoServer, false);
                     return true;
                 }
             }
@@ -924,7 +933,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             firstFailed ??= address;
             if (untried.Count == 0 || _timeProvider.GetUtcNow() - started >= budget)
             {
-                LeaveForLastNextTime(firstFailed);
+                LeaveForLastNextTime(firstFailed, gate);
                 return false;
             }
 
@@ -942,16 +951,27 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// Leaves the server that failed first in an attempt where no server answered for last in the next attempt.
     /// </summary>
     /// <param name="address">The server that failed first.</param>
+    /// <param name="gate">The connect lock generation of the attempt.</param>
     /// <remarks>
     /// Without this, the server left for last stays the one whose session ended last. When that is the server that
     /// is still up - it reset the session - and the other server is down, every attempt led with the server that is
     /// down, and a client could wait minutes for it to come back while the survivor was reachable (#6860).
+    /// <para>
+    /// An attempt that was replaced or is stopping records nothing, so a late failure of a retired attempt cannot
+    /// override the order a newer attempt or a newer drop chose.
+    /// </para>
     /// </remarks>
-    void LeaveForLastNextTime(ChronicleServerAddress address)
+    void LeaveForLastNextTime(ChronicleServerAddress address, ConnectGate gate)
     {
         lock (_attemptGate)
         {
+            if (_stopping || !ReferenceEquals(gate, _connectGate))
+            {
+                return;
+            }
+
             _lastDroppedAddress = address;
+            _lastAttemptReachedNoServer = true;
         }
     }
 
