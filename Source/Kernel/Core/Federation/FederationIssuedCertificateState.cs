@@ -15,6 +15,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="NotAfter">When the certificate expires.</param>
 /// <param name="Reason">Why it was issued, enrollment or renewal.</param>
 /// <param name="Revoked">Whether the certificate has been revoked.</param>
+/// <param name="RequestKey">The SHA-256 of the public key in the certificate request the certificate was issued for, as base64. Null for a certificate issued before it was recorded.</param>
 public record FederationIssuedCertificateState(
     string Serial,
     string EnrollmentId,
@@ -24,4 +25,5 @@ public record FederationIssuedCertificateState(
     DateTimeOffset NotBefore,
     DateTimeOffset NotAfter,
     string Reason,
-    bool Revoked);
+    bool Revoked,
+    string? RequestKey = null);

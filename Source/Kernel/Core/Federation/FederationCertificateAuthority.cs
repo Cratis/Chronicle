@@ -192,6 +192,24 @@ public static class FederationCertificateAuthority
         return serial;
     }
 
+    /// <summary>
+    /// Get the identifier of the public key a certificate request carries: its SHA-256, as base64. It is what ties a retried request to the one a certificate was issued for.
+    /// </summary>
+    /// <param name="certificateRequest">The PKCS#10 certificate request.</param>
+    /// <returns>The identifier, or null when the request cannot be read.</returns>
+    public static string? RequestKey(byte[] certificateRequest)
+    {
+        try
+        {
+            var loaded = CertificateRequest.LoadSigningRequest(certificateRequest, HashAlgorithmName.SHA256);
+            return Convert.ToBase64String(SHA256.HashData(loaded.PublicKey.ExportSubjectPublicKeyInfo()));
+        }
+        catch (Exception ex) when (ex is CryptographicException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     static bool HasUsage(X509Certificate2 certificate, string requiredUsage)
     {
         var usage = certificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();

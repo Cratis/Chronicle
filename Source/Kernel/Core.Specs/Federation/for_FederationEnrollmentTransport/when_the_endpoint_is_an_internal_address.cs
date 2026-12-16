@@ -40,6 +40,6 @@ public class when_the_endpoint_is_an_internal_address : Specification
     }
 
     [Fact] void should_not_reach_for_the_authority() => _authority.ShouldBeNull();
-    [Fact] void should_refuse_the_redemption_the_same_way_as_any_other_failure() => _redeemed.ShouldEqual(FederationIssuance.Rejected);
+    [Fact] void should_not_get_an_answer_the_same_way_as_any_other_failure() => _redeemed.ShouldEqual(FederationIssuance.Unanswered);
     [Fact] void should_never_connect_to_the_address() => _connected.ShouldBeFalse();
 }
