@@ -132,15 +132,14 @@ public partial class EventSequence
         var outcomes = new Dictionary<long, ImportEventOutcome>();
         var attemptKey = (importId, chunkIndex, events.Count == 0 ? -1L : events.Min(_ => _.Index), events.Count);
 
-        // The calls of a slice made while this grain has been active are remembered with the sequence numbers each one
-        // appended in, so a retry reads only those. A slice this activation has not seen from the start is searched for
-        // in the whole range, as before.
+        // The calls of a slice that this activation has seen from its first call, and that all settled, are remembered
+        // with the sequence numbers each one appended in, so a retry reads only those. Any other slice, and any slice a
+        // call of which failed, is searched for in the whole range, as before.
         var attempts = mayBeCommitted && _importAttempts.TryGetValue(attemptKey, out var known) ? known : null;
-        if (!mayBeCommitted) _importAttempts[attemptKey] = [];
+        if (!mayBeCommitted && !_importAttempts.ContainsKey(attemptKey)) _importAttempts[attemptKey] = [];
         if (mayBeCommitted && committedFrom < State.SequenceNumber)
         {
             var found = await FindCommittedImportEvents(EventSequenceStorage, importId, committedFrom, events.Select(_ => _.Index).ToHashSet(), attempts);
-            if (attempts is null) _importAttempts[attemptKey] = [];
             var recovered = new List<AppendedEvent>();
             foreach (var @event in events.Where(_ => found.ContainsKey(_.Index)))
             {
@@ -162,24 +161,25 @@ public partial class EventSequence
             try
             {
                 var errors = await AppendImportRequests(remaining, requests, CorrelationId.New());
-                if (errors.Count > 0) return ImportChunkAppendResult.NotSettled([.. errors]);
+                if (errors.Count > 0) return ForgetImportAttempts(attemptKey, ImportChunkAppendResult.NotSettled([.. errors]));
             }
             catch (Exception ex)
             {
-                return ImportChunkAppendResult.NotSettled(ex.Message);
+                return ForgetImportAttempts(attemptKey, ImportChunkAppendResult.NotSettled(ex.Message));
             }
             finally
             {
                 _committingImport = false;
-                await RememberImportAttempt(attemptKey, attemptFrom);
             }
+
+            RememberImportAttempt(attemptKey, attemptFrom);
 
             for (var index = 0; index < remaining.Count; index++)
             {
                 var outcome = ToImportOutcome(remaining[index], requests[index].Result!);
                 if (outcome is null)
                 {
-                    return ImportChunkAppendResult.NotSettled(requests[index].Result!.Result.Errors.Select(_ => _.Value).ToArray());
+                    return ForgetImportAttempts(attemptKey, ImportChunkAppendResult.NotSettled(requests[index].Result!.Result.Errors.Select(_ => _.Value).ToArray()));
                 }
 
                 outcomes[remaining[index].Index] = outcome;
@@ -189,24 +189,19 @@ public partial class EventSequence
         return new(events.Select(_ => outcomes[_.Index]).ToArray(), []);
     }
 
-    async Task RememberImportAttempt((ImportId Import, int Chunk, long FirstIndex, int Count) key, EventSequenceNumber from)
+    ImportChunkAppendResult ForgetImportAttempts((ImportId Import, int Chunk, long FirstIndex, int Count) key, ImportChunkAppendResult result)
     {
-        // The sequence numbers a call appended in are contiguous, as the call holds the turn; a failed call may have
-        // stored events the grain state has not counted, so what the storage holds bounds it.
-        var to = State.SequenceNumber;
-        try
-        {
-            var tail = await EventSequenceStorage.GetTailSequenceNumber();
-            if (tail != EventSequenceNumber.Unavailable && tail.Next() > to) to = tail.Next();
-        }
-        catch (Exception)
-        {
-            // Without a bound this slice is searched for in the whole range next time.
-            _importAttempts.Remove(key);
-            return;
-        }
+        // A call that did not settle may have stored events the grain state has not counted, so its range is unknown:
+        // the next search for this slice reads the whole range.
+        _importAttempts.Remove(key);
+        return result;
+    }
 
+    void RememberImportAttempt((ImportId Import, int Chunk, long FirstIndex, int Count) key, EventSequenceNumber from)
+    {
+        // The sequence numbers a settled call appended in are contiguous, as the call holds the turn.
         if (!_importAttempts.TryGetValue(key, out var attempts)) return;
+        var to = State.SequenceNumber;
         if (to > from) attempts.Add((from, to));
         if (attempts.Count > MaxRememberedAttemptsPerSlice)
         {
@@ -215,10 +210,7 @@ public partial class EventSequence
             attempts.Add(merged);
         }
 
-        if (_importAttempts.Count > MaxRememberedSlices)
-        {
-            _importAttempts.Clear();
-        }
+        if (_importAttempts.Count > MaxRememberedSlices) _importAttempts.Clear();
     }
 
     /// <summary>
