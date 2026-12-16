@@ -52,6 +52,10 @@ public class TestableCatchUpObserver(
     /// <returns>True if the job can be resumed.</returns>
     public Task<bool> CanResumeForTesting() => CanResume();
 
+    /// <summary>Runs the pre-dispatch hook for resumed steps.</summary>
+    /// <returns>Awaitable task.</returns>
+    public Task ResumeStepsForTesting() => OnBeforeResumingJobSteps();
+
     /// <inheritdoc/>
     protected override async Task<IImmutableList<JobStepDetails>> PrepareSteps(CatchUpObserverRequest request)
     {

@@ -11,6 +11,8 @@ public partial class Observer
     async Task SettleCatchUpInObserving()
     {
         if (State.RunningState == ObserverRunningState.Replaying) return;
+        ResumeLiveDeliveryAfterWalk();
+        await DrainCatchUpPartitionReplays();
         await TransitionTo<Observing>();
         if (await _appendedEventsQueues.IsSubscribed(_observerKey)) return;
 

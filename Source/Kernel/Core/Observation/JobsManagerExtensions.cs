@@ -188,6 +188,7 @@ public static class JobsManagerExtensions
     /// <param name="isObsolete">The optional check for a request carrying an ownership epoch its claim no longer holds. A stopped job running such a request is refused when resumed, so it is passed over rather than resumed.</param>
     /// <typeparam name="TJob">The type of the job.</typeparam>
     /// <typeparam name="TRequest">The type of the observer request.</typeparam>
+    /// <param name="restoreRunningJob">Optional callback restoring the delivery scope of the running job.</param>
     /// <returns>The <see cref="JobId"/> of the running, resumed, or newly started job; or <see cref="JobId.NotSet"/> if no job could be started.</returns>
     internal static async Task<JobId> StartOrResumeObserverJobReportingDrops<TJob, TRequest>(
         this IJobsManager jobsManager,
@@ -202,7 +203,8 @@ public static class JobsManagerExtensions
         int maxJobsToDrop,
         Action<int>? onJobsDropped,
         Func<TRequest, Task<TRequest>>? stampBeforeStart = null,
-        Func<IObserverJobRequest, bool>? isObsolete = null)
+        Func<IObserverJobRequest, bool>? isObsolete = null,
+        Func<JobState, Task>? restoreRunningJob = null)
         where TJob : IJob<TRequest>
         where TRequest : class, IObserverJobRequest
     {
@@ -220,7 +222,8 @@ public static class JobsManagerExtensions
             MaxJobsToDrop = maxJobsToDrop,
             OnJobsDropped = onJobsDropped,
             StampBeforeStart = stampBeforeStart,
-            IsObsolete = isObsolete
+            IsObsolete = isObsolete,
+            RestoreRunningJob = restoreRunningJob
         };
         return await starter.Run();
     }
@@ -270,12 +273,60 @@ public static class JobsManagerExtensions
         jobs.Where(job =>
             job.Request is TRequest request &&
             request.ObserverKey == observerKey &&
-            !job.Status.HasFinished() &&
-            !JobLiveness.NeverPrepared(job) &&
-            !JobLiveness.HasConcludedAllStepsLongAgo(job, now) &&
+            StillHoldsPartitions(job, now) &&
             !IsStoppedUnderObsoleteClaim(job, request, observerState))
             .Select(job => ((TRequest)job.Request).Key)
             .ToHashSet();
+
+    /// <summary>
+    /// Finds the catching-up partitions still owned by the observer-wide catch-up that the observer's claim names.
+    /// </summary>
+    /// <param name="jobs">The jobs to inspect.</param>
+    /// <param name="observerKey">The observer that owns the work.</param>
+    /// <param name="now">The current time.</param>
+    /// <param name="observerState">The observer state holding the catching-up partitions and the persisted ownership claims.</param>
+    /// <returns>The held partition keys; empty when that catch-up is not outstanding under the claim's epoch.</returns>
+    /// <remarks>
+    /// The observer-wide catch-up registers its partitions without a partition claim, so a catching-up partition that has a
+    /// partition catch-up claim belongs to that partition catch-up instead. A job stopped before it was prepared cannot
+    /// resume and owns nothing.
+    /// </remarks>
+    internal static ISet<Key> PartitionsHeldByObserverCatchUp(this IEnumerable<JobState> jobs, ObserverKey observerKey, DateTimeOffset now, ObserverState observerState)
+    {
+        var wide = observerState.ObserverWideClaim;
+        if (wide is not { Holder: ClaimHolderKind.ObserverCatchUp } ||
+            !jobs.Any(job => IsOutstandingUnderWideClaim(job, wide, observerKey, now)))
+        {
+            return new HashSet<Key>();
+        }
+
+        var claimedByPartitionCatchUp = (observerState.PartitionClaims ?? [])
+            .Where(_ => _.Holder == ClaimHolderKind.PartitionCatchUp)
+            .Select(_ => _.Partition)
+            .ToHashSet();
+        return observerState.CatchingUpPartitions.Where(_ => !claimedByPartitionCatchUp.Contains(_)).ToHashSet();
+    }
+
+    /// <summary>
+    /// Checks whether the observer-wide claim still names an outstanding catch-up job.
+    /// </summary>
+    /// <param name="job">The stored job.</param>
+    /// <param name="wide">The observer's current catch-up claim.</param>
+    /// <param name="observerKey">The observer that owns the work.</param>
+    /// <param name="now">The time at which to evaluate job liveness.</param>
+    /// <param name="allowLegacy">Whether to accept the job named by the claim even when its request predates stamped epochs.</param>
+    /// <returns>True if the job still owns work under the claim.</returns>
+    internal static bool IsOutstandingUnderWideClaim(JobState job, ObserverWideClaim wide, ObserverKey observerKey, DateTimeOffset now, bool allowLegacy = false) =>
+        job.Id == wide.Job &&
+        job.Request is CatchUpObserverRequest request &&
+        request.ObserverKey == observerKey &&
+        (request.OwnershipEpoch == wide.Epoch.Value || (allowLegacy && request.OwnershipEpoch is null)) &&
+        StillHoldsPartitions(job, now);
+
+    static bool StillHoldsPartitions(JobState job, DateTimeOffset now) =>
+        !job.Status.HasFinished() &&
+        !JobLiveness.NeverPrepared(job) &&
+        !JobLiveness.HasConcludedAllStepsLongAgo(job, now);
 
     static bool IsStoppedUnderObsoleteClaim(JobState job, IObserverJobRequest request, ObserverState? observerState) =>
         observerState is not null && job.Status == JobStatus.Stopped && ObserverJobScope.IsObsolete(request, observerState);

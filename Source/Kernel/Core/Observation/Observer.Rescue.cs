@@ -74,7 +74,7 @@ public partial class Observer
     /// <summary>
     /// Recovers an observer left believing it is preparing catch-up when nothing is going to finish that preparation.
     /// <see cref="CatchUp"/> raises the preparing flag before it asks for a catch-up job, and only
-    /// <see cref="RegisterCatchingUpPartitions"/> - reached exclusively when a brand new job prepares its steps -
+    /// <see cref="RegisterCatchingUpPartitions(System.Collections.Generic.IEnumerable{Cratis.Chronicle.Concepts.Keys.Key})"/> - reached exclusively when a brand new job prepares its steps -
     /// lowers it again. Every other outcome of the job request leaves the flag raised for the lifetime of the
     /// activation: the request throws, no job could be started, a stopped job was resumed, or a job was already
     /// running and had prepared its steps long before. A raised flag makes <c language="csharp">Handle</c> drop every live event and

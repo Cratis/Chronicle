@@ -24,6 +24,6 @@ public class and_a_legacy_request_differs_from_the_stored_definition : given.a_c
     async Task Because() => await StartAndLetTheStepsCome();
 
     [Fact] void should_enumerate_with_the_current_definition_types() => _keyIndexes.Received(1).GetFor(_request.ObserverKey, Arg.Is<ObserverReaderScope>(_ => !_.IsWildcard && _.EventTypes.SequenceEqual(new[] { _storedType })));
-    [Fact] void should_register_the_enumerated_partition() => _observer.Received(1).RegisterCatchingUpPartitions(Arg.Is<IEnumerable<Key>>(_ => _.SequenceEqual(new[] { _key })));
+    [Fact] Task should_register_the_enumerated_partition() => _observer.Received(1).RegisterCatchingUpPartitions(_jobId, null, Arg.Is<IEnumerable<Key>>(_ => _.SequenceEqual(new[] { _key })), false, true);
     [Fact] void should_leave_legacy_step_type_resolution_unchanged() => ((HandleEventsForPartitionArguments)_job.PreparedSteps![0].Request).ReaderScope.ShouldBeNull();
 }

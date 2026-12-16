@@ -633,6 +633,12 @@ public partial class Observer
             return JobId.NotSet;
         }
 
+        if (IsHeldByCatchUp(failedPartition.Partition))
+        {
+            logger.FailedPartitionRetryDidNotStart(failedPartition.Partition, "CatchUpInFlight");
+            return JobId.NotSet;
+        }
+
         logger.TryingToRecoverFailedPartition(failedPartition.Partition);
         var request = CreateRetryFailedPartitionRequest(failedPartition, usesDeferrals);
         if (usesDeferrals)

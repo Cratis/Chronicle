@@ -64,7 +64,7 @@ public partial class Observer
     }
 
     bool PartitionHasPendingWork(Key partition) => Failures.IsFailed(partition) ||
-        State.CatchingUpPartitions.Contains(partition) || State.ReplayingPartitions.Contains(partition);
+        IsHeldByCatchUp(partition) || State.ReplayingPartitions.Contains(partition) || _pendingPartitionReplays.ContainsKey(partition);
 
     void RememberHeldBackDeliveries(Key partition, IEnumerable<AppendedEvent> events)
     {
@@ -205,9 +205,9 @@ public partial class Observer
         }
         catch (Exception exception)
         {
-            State.CatchingUpPartitions.Remove(partition);
-            _partitionHoldsVersion++;
+            ReleaseCatchUpHold(partition);
             await PartitionFailed(partition, first, [exception.Message], exception.StackTrace ?? string.Empty);
+            await DrainCatchUpPartitionReplay(partition, first);
         }
 
         _discardNoticeFirsts.Remove(partition);

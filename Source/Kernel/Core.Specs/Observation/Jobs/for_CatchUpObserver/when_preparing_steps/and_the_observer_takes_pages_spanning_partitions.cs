@@ -26,5 +26,5 @@ public class and_the_observer_takes_pages_spanning_partitions : given.a_catch_up
 
     [Fact] void should_prepare_a_single_step() => _job.PreparedSteps!.Count.ShouldEqual(1);
     [Fact] void should_prepare_a_step_that_handles_events_for_the_whole_observer() => _job.PreparedSteps!.Single().Type.ShouldEqual(typeof(IHandleEventsForObserver));
-    [Fact] void should_still_register_every_partition_as_catching_up() => _observer.Received(1).RegisterCatchingUpPartitions(Arg.Is<IEnumerable<Key>>(keys => keys.Count() == 2));
+    [Fact] Task should_hold_all_partitions_without_listing_keys() => _observer.Received(1).RegisterCatchingUpPartitions(_jobId, null, Arg.Is<IEnumerable<Key>>(keys => !keys.Any()), true, true);
 }
