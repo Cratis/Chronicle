@@ -26,8 +26,8 @@ public class and_the_child_add_fails_before_its_deferred_update : given.deferred
         await Process(Event(_emailChanged, 2, new { id = "child", email = "updated@example.com" }));
         var context = await Process(Event(_rootCreated, 3, new { name = "Root" }), save: false);
         var failingSink = Substitute.For<ISink>();
-        failingSink.ApplyChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
-            .Returns(call => _sink.ApplyChanges(call.Arg<Key>(), call.Arg<IChangeset<AppendedEvent, ExpandoObject>>(), call.Arg<EventSequenceNumber>(), call.Arg<SinkWriteMode>()));
+        failingSink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
+            .Returns(call => _sink.ApplyChangesWithResult(call.Arg<Key>(), call.Arg<IChangeset<AppendedEvent, ExpandoObject>>(), call.Arg<EventSequenceNumber>(), call.Arg<SinkWriteMode>()));
         failingSink.ApplyChangesImmediately(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
             .Returns(call =>
             {

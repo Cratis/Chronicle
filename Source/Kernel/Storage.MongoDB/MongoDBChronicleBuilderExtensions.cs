@@ -128,7 +128,15 @@ public static class MongoDBChronicleBuilderExtensions
             services.TryAddSingleton<IMongoDBTopology, MongoDBTopology>();
             services.AddSingleton<EncryptionKeyStorage>();
             services.AddSingleton<IEncryptionKeyFence>(sp => sp.GetRequiredService<EncryptionKeyStorage>());
-            services.AddSingleton<IEncryptionKeyStorage>(sp => new CacheEncryptionKeyStorage(sp.GetRequiredService<EncryptionKeyStorage>()));
+            services.AddSingleton<IEncryptionKeyStorage>(sp =>
+            {
+                var keys = sp.GetRequiredService<EncryptionKeyStorage>();
+
+                // The key cache is keyed by logical namespace and cannot distinguish a recreated data location.
+                return sp.GetRequiredService<IOptions<ChronicleOptions>>().Value.Features.SeparateRecreatedNamespaceData
+                    ? keys
+                    : new CacheEncryptionKeyStorage(keys);
+            });
             services.TryAddSingleton(sp => ObserverStateStorage.CreateFactory(sp.GetService<MetricSet>()));
             services.AddSingleton<IClusterStorage, ClusterStorage>();
             services.AddSingleton<ISingleWriterLeaseStorage, MongoDBSingleWriterLeaseStorage>();
@@ -145,6 +153,10 @@ public static class MongoDBChronicleBuilderExtensions
                 // A rehearsal keeps its jobs in its own database; a branch in suffixed collections of its origin's database.
                 var nativeClient = sp.GetRequiredService<IMongoDBClientManager>().GetClientFor(settings);
                 var jobsClient = new BranchJobsMongoClient(nativeClient);
+
+                // Resolve the database only when separation is on, so the default path creates no extra client.
+                var database = new Lazy<IDatabase>(sp.GetRequiredService<IDatabase>);
+                var separated = sp.GetRequiredService<IOptions<ChronicleOptions>>().Value.Features.SeparateRecreatedNamespaceData;
                 var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<MongoDBJobsStorage>();
                 return new MongoDBJobsStorage(
                     jobsClient,
@@ -152,12 +164,16 @@ public static class MongoDBChronicleBuilderExtensions
                     sp.GetRequiredService<ICustomSerializers>(),
                     Options.Create(new MongoDBJobsStorageOptions
                     {
-                        DatabaseNameResolver = (scope, @namespace) => jobsClient.NameFor(
-                            DatabaseNameCasing.Resolve(
-                                nativeClient,
-                                Storage.MongoDB.DatabaseNames.ForEventStoreNamespace(scope, @namespace, databaseNamePrefix, systemDatabaseName),
-                                logger),
-                            @namespace)
+                        DatabaseNameResolver = (scope, @namespace) =>
+                        {
+                            var physical = separated ? database.Value.GetEventStoreDatabase(scope).ResolveStorageName(@namespace) : null;
+                            var derived = Storage.MongoDB.DatabaseNames.ForPhysicalEventStoreNamespace(
+                                scope,
+                                Storage.MongoDB.DatabaseNames.PhysicalEventStoreNamespace(@namespace, physical),
+                                databaseNamePrefix,
+                                systemDatabaseName);
+                            return jobsClient.NameFor(DatabaseNameCasing.Resolve(nativeClient, derived, logger), @namespace);
+                        }
                     }));
             });
             services.AddSingleton<ICustomSerializers, CustomSerializers>();

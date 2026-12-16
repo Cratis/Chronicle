@@ -4,10 +4,14 @@
 using System.Collections.Concurrent;
 using Cratis.Arc.MongoDB;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Storage.MongoDB.Namespaces;
+using Cratis.Chronicle.Storage.Namespaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Cratis.Chronicle.Storage.MongoDB;
@@ -18,7 +22,8 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 public class EventStoreDatabase : IEventStoreDatabase
 {
     readonly IMongoDatabase _database;
-    readonly ConcurrentDictionary<EventStoreNamespaceName, Lazy<IEventStoreNamespaceDatabase>> _eventStoreNamespaceDatabases = new();
+    readonly ConcurrentDictionary<(EventStoreNamespaceName Logical, string? Physical), Lazy<IEventStoreNamespaceDatabase>> _eventStoreNamespaceDatabases = new();
+    readonly ConcurrentDictionary<string, Lazy<NamespaceLifecycle?>> _baseLocations = new(StringComparer.OrdinalIgnoreCase);
     readonly EventStoreName _eventStore;
     readonly IMongoDBClientManager _clientManager;
     readonly IOptions<MongoDBOptions> _mongoDBOptions;
@@ -73,6 +78,9 @@ public class EventStoreDatabase : IEventStoreDatabase
     /// <summary>Gets the kernel shutdown token for background index builds.</summary>
     internal CancellationToken ApplicationStopping { get; init; }
 
+    /// <summary>Gets whether runtime namespace opens consult stored lifetimes.</summary>
+    internal bool ResolveNamespaceLifetimes { get; init; }
+
     /// <inheritdoc/>
     public IMongoCollection<T> GetCollection<T>(string? collectionName = null)
     {
@@ -85,22 +93,57 @@ public class EventStoreDatabase : IEventStoreDatabase
     }
 
     /// <inheritdoc/>
+    public string? ResolveStorageName(EventStoreNamespaceName name)
+    {
+        if (!ResolveNamespaceLifetimes) return null;
+        return BranchScope.TryParse(name, out var scope)
+            ? NamespaceDataLocation.ResolveScope(scope, ReadBase(scope.Namespace))
+            : ReadBase(name)?.StorageName;
+    }
+
+    /// <inheritdoc/>
+    public async Task<T> AtCheckpoint<T>(NamespaceLifecycle checkpoint, Func<IEventStoreNamespaceDatabase, Task<T>> operation)
+    {
+        // Do not consult current state or evict the live handle when using an old physical location.
+        using var pinned = Open(checkpoint.Namespace, checkpoint.StorageName);
+        return await operation(pinned).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<string>?> GetNamespaceDatabaseInventory(EventStoreNamespaceName name) => _connections switch
+    {
+        MongoDBStorageConnections routed => routed.GetNamespaceDatabaseInventory(_eventStore, name),
+        null => MongoDBStorageConnections.GetDatabaseInventory(_database.Client),
+        _ => Task.FromResult<IReadOnlyList<string>?>(null)
+    };
+
+    /// <inheritdoc/>
+    public string? ComposedCandidate(EventStoreNamespaceName candidate)
+    {
+        try
+        {
+            var physical = DatabaseNames.ForPhysicalEventStoreNamespace(_eventStore, candidate, _storageOptions.Value.DatabaseNamePrefix, _storageOptions.Value.SystemDatabaseName);
+            return DatabaseNames.FitsScopeSuffix(physical) ? physical : null;
+        }
+        catch (InvalidDatabaseName)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc/>
     public IEventStoreNamespaceDatabase GetNamespaceDatabase(EventStoreNamespaceName @namespace)
     {
+        var key = (@namespace, ResolveStorageName(@namespace));
         var database = _eventStoreNamespaceDatabases.GetOrAdd(
-            @namespace,
-            static (name, owner) => new Lazy<IEventStoreNamespaceDatabase>(
-                () => new EventStoreNamespaceDatabase(owner._eventStore, name, owner._clientManager, owner._mongoDBOptions, owner._storageOptions, owner._connections)
-                {
-                    IndexLogger = owner.IndexLogger,
-                    ApplicationStopping = owner.ApplicationStopping
-                },
-                LazyThreadSafetyMode.ExecutionAndPublication),
+            key,
+            static (location, owner) => new Lazy<IEventStoreNamespaceDatabase>(
+                () => owner.Open(location.Logical, location.Physical), LazyThreadSafetyMode.ExecutionAndPublication),
             this);
         try
         {
             var value = database.Value;
-            if (!_eventStoreNamespaceDatabases.TryGetValue(@namespace, out var current) || !ReferenceEquals(database, current))
+            if (!_eventStoreNamespaceDatabases.TryGetValue(key, out var current) || !ReferenceEquals(database, current))
             {
                 (value as IDisposable)?.Dispose();
                 throw new ObjectDisposedException(nameof(EventStoreNamespaceDatabase));
@@ -110,7 +153,7 @@ public class EventStoreDatabase : IEventStoreDatabase
         }
         catch
         {
-            _eventStoreNamespaceDatabases.TryRemove(KeyValuePair.Create(@namespace, database));
+            _eventStoreNamespaceDatabases.TryRemove(KeyValuePair.Create(key, database));
             throw;
         }
     }
@@ -118,16 +161,54 @@ public class EventStoreDatabase : IEventStoreDatabase
     /// <inheritdoc/>
     public void ForgetNamespace(EventStoreNamespaceName @namespace)
     {
+        _baseLocations.TryRemove(@namespace.Value, out _);
         try
         {
-            if (_eventStoreNamespaceDatabases.TryRemove(@namespace, out var database) && database.IsValueCreated)
+            foreach (var key in _eventStoreNamespaceDatabases.Keys)
             {
-                (database.Value as IDisposable)?.Dispose();
+                if (key.Logical == @namespace || (ResolveNamespaceLifetimes && SharesLocation(key.Logical, @namespace)))
+                {
+                    if (_eventStoreNamespaceDatabases.TryRemove(key, out var database) && database.IsValueCreated)
+                    {
+                        (database.Value as IDisposable)?.Dispose();
+                    }
+                }
             }
         }
         finally
         {
             ReleaseReadModels?.Invoke(_eventStore, @namespace);
+        }
+    }
+
+    static bool SharesLocation(EventStoreNamespaceName candidate, EventStoreNamespaceName released) =>
+        string.Equals(candidate.Value, released.Value, StringComparison.OrdinalIgnoreCase) ||
+        (BranchScope.TryParse(candidate, out var scope) && string.Equals(scope.Namespace.Value, released.Value, StringComparison.OrdinalIgnoreCase));
+
+    EventStoreNamespaceDatabase Open(EventStoreNamespaceName logical, string? physical) =>
+        new(_eventStore, logical, _clientManager, _mongoDBOptions, _storageOptions, _connections, physical)
+        {
+            IndexLogger = IndexLogger,
+            ApplicationStopping = ApplicationStopping
+        };
+
+    NamespaceLifecycle? ReadBase(EventStoreNamespaceName name)
+    {
+        var result = _baseLocations.GetOrAdd(name.Value, Read);
+
+        Lazy<NamespaceLifecycle?> Read(string key) => new(
+            () => new NamespaceLifecycleStorage(GetCollection<BsonDocument>(WellKnownCollectionNames.NamespaceLifecycles)).Get(key).GetAwaiter().GetResult(),
+            LazyThreadSafetyMode.ExecutionAndPublication);
+        try
+        {
+            return result.Value;
+        }
+        finally
+        {
+            if (!result.IsValueCreated || result.Value?.Status != NamespaceLifecycleStatus.Open)
+            {
+                _baseLocations.TryRemove(KeyValuePair.Create(name.Value, result));
+            }
         }
     }
 }

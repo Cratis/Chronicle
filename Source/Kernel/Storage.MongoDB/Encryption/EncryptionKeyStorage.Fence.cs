@@ -50,6 +50,24 @@ public partial class EncryptionKeyStorage
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    {
+        if (await GetFenceFor(eventStore, eventStoreNamespace, identifier) is not null ||
+            await HasExternalFenceFor(eventStore, eventStoreNamespace, identifier, Linearizability))
+        {
+            return true;
+        }
+
+        var collection = database.GetEventStoreDatabase(eventStore).GetNamespaceDatabase(eventStoreNamespace).GetCollection<EncryptionKeyForIdentifier>(CollectionName);
+        return await Bounded(identifier, cancellationToken => collection.WithReadConcern(Linearizability).WithReadPreference(ReadPreference.Primary)
+            .Find(_ => _.Id.Identifier == identifier, new FindOptions { MaxTime = _readTimeout }).Limit(1).AnyAsync(cancellationToken));
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> HasExternalFenceFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier) =>
+        HasExternalFenceFor(eventStore, eventStoreNamespace, identifier, ReadConcern.Linearizable);
+
+    /// <inheritdoc/>
     public async Task<bool> CompareExchangeFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyFenceState observed, EncryptionKeyFenceState next)
     {
         await EncryptionKeyRequestArchive.ValidateTransition(this, eventStore, eventStoreNamespace, identifier, observed, next);
@@ -70,6 +88,10 @@ public partial class EncryptionKeyStorage
             throw new EncryptionKeyFenceUnavailable(identifier);
         }
     }
+
+    Task<bool> HasExternalFenceFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, ReadConcern readConcern) =>
+        Bounded(identifier, cancellationToken => ExternalFences(eventStore, eventStoreNamespace).WithReadConcern(readConcern).WithReadPreference(ReadPreference.Primary)
+            .Find(new BsonDocument("_id", identifier.Value), new FindOptions { MaxTime = _readTimeout }).Limit(1).AnyAsync(cancellationToken));
 
     IMongoCollection<BsonDocument> ExternalFences(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace) =>
         database.GetEventStoreDatabase(eventStore).GetNamespaceDatabase(eventStoreNamespace).GetCollection<BsonDocument>("EncryptionKeyExternalFences");

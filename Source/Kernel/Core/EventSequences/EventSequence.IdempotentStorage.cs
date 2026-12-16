@@ -11,14 +11,14 @@ namespace Cratis.Chronicle.EventSequences;
 
 public partial class EventSequence
 {
-    async Task StoreKeyedBatch(List<KeyedAppend> requests, List<EventToAppendToStorage> batch, List<ConstraintValidationContext> contexts, CorrelationId correlationId, ConcurrencyScopes scopes, IReadOnlyDictionary<EventSourceId, ConcurrencyScope>? guards = null)
+    async Task StoreKeyedBatch(List<KeyedAppend> requests, List<EventToAppendToStorage> batch, List<ConstraintValidationContext> contexts, CorrelationId correlationId, ConcurrencyScopes scopes, IReadOnlyCollection<KeyedAppend>? batchRequests = null)
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
         var retriedNonCommit = false;
         var collisions = 0;
         while (batch.Count > 0)
         {
-            var remainingScopes = RemainingScopes(requests, scopes, guards);
+            var remainingScopes = RemainingScopes(requests, scopes, batchRequests);
             var concurrencyChecked = remainingScopes.ShouldAllBeValidated;
             using var concurrencyCheck = BeginConcurrencyValidation(remainingScopes);
             Result<IEnumerable<AppendedEvent>, AppendManyStorageFailure> result;
@@ -59,7 +59,7 @@ public partial class EventSequence
                 }
                 if (await ValidateAppendManyRetry(correlationId) is { } violation)
                 {
-                    await SettleConcurrencyFailure(requests, correlationId, violation.ConcurrencyViolations, concurrencyChecked);
+                    await SettleConcurrencyFailure(requests, correlationId, violation.ConcurrencyViolations, remainingScopes);
                     return;
                 }
                 continue;
@@ -99,11 +99,11 @@ public partial class EventSequence
                 batch[index] = batch[index] with { SequenceNumber = number };
                 number = number.Next();
             }
-            remainingScopes = RemainingScopes(requests, scopes, guards);
+            remainingScopes = RemainingScopes(requests, scopes, batchRequests);
             using var remainderCheck = BeginConcurrencyValidation(remainingScopes);
             if (await ValidateAppendManyRetry(correlationId) is { } retryViolation)
             {
-                await SettleConcurrencyFailure(requests, correlationId, retryViolation.ConcurrencyViolations, remainingScopes.ShouldAllBeValidated);
+                await SettleConcurrencyFailure(requests, correlationId, retryViolation.ConcurrencyViolations, remainingScopes);
                 return;
             }
         }

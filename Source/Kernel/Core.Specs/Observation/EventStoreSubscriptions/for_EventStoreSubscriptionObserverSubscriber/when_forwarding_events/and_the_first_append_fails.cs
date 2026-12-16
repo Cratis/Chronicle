@@ -10,7 +10,7 @@ public class and_the_first_append_fails : given.a_subscriber_with_events
 {
     ObserverSubscriberResult _result = null!;
 
-    void Establish() => _appendResultFor = _ => AppendResult.Failed(CorrelationId.New(), [new AppendError("private-error-marker")]);
+    void Establish() => _appendResultFor = (_, _, correlationId) => new(AppendResult.Failed(correlationId, [new AppendError("private-error-marker")]));
 
     async Task Because() => _result = await Forward();
 

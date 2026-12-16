@@ -16,6 +16,9 @@ public partial class EventSequenceStorage
     static readonly DuplicateEventSequenceNumber _schedulesRefusedTheBatch = new(EventSequenceNumber.First);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Events and their scheduled appends share a transaction. The event data consistency settings apply to both.
+    /// </remarks>
     public async Task<Result<AppendedWithSchedules, AppendWithSchedulesFailure>> AppendManyWithSchedules(
         IEnumerable<EventToAppendToStorage> events,
         IReadOnlyList<ScheduledAppend> schedules)
@@ -97,7 +100,7 @@ public partial class EventSequenceStorage
 
         try
         {
-            session.StartTransaction();
+            session.StartTransaction(EventDataConsistency.ResolveTransaction(database.Client.Settings));
             var collection = _collection;
             var eventsToInsert = new List<Event>();
             var appendedEvents = new List<AppendedEvent>();

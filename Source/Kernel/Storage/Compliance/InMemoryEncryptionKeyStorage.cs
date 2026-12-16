@@ -72,6 +72,16 @@ public partial class InMemoryEncryptionKeyStorage : IEncryptionKeyStorage, IEncr
     }
 
     /// <inheritdoc/>
+    public Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    {
+        lock (_lock)
+        {
+            var scope = new Scope(eventStore, eventStoreNamespace, identifier);
+            return Task.FromResult(_erasures.ContainsKey(scope) || _externalFences.ContainsKey(scope) || KeysFor(scope).Any());
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> HasFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyRevision? revision = null) =>
         await TryGetFor(eventStore, eventStoreNamespace, identifier, revision) is not null;
 

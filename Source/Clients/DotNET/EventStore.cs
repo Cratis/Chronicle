@@ -438,7 +438,10 @@ public partial class EventStore : IEventStore
             serviceProvider,
             readModelReactorInvoker,
             jsonSerializerOptions,
-            loggerFactory.CreateLogger<ReadModels.ReadModelReactors>());
+            loggerFactory.CreateLogger<ReadModels.ReadModelReactors>())
+        {
+            Options = options.Value.ReadModelReactors
+        };
 
         Seeding = new EventSeeding(
             eventStoreName,

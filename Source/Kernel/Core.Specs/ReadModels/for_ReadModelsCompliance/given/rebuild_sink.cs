@@ -35,5 +35,11 @@ public class rebuild_sink
             Writes++;
             return Task.FromResult<IEnumerable<FailedPartition>>([]);
         });
+        Sink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
+            .Returns(async call => SinkWriteResult.Applied(await Sink.ApplyChanges(
+                call.Arg<Key>(),
+                call.Arg<IChangeset<AppendedEvent, ExpandoObject>>(),
+                call.Arg<EventSequenceNumber>(),
+                call.Arg<SinkWriteMode>())));
     }
 }

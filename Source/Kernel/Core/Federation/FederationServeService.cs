@@ -16,9 +16,9 @@ namespace Cratis.Chronicle.Federation;
 /// Represents an implementation of <see cref="IFederationServeService"/>.
 /// </summary>
 /// <remarks>
-/// Events are appended to the inbox through the same <see cref="IFederationInbox"/> a pull consumer uses, so delivery is at least once,
-/// duplicates are dropped per origin, and the cursor of the session is the tail of that inbox: a session on any silo, after any
-/// connection loss, resumes from the last event that really arrived. Only the target of the policy entry is ever addressed, and an event
+/// Events are appended to the inbox through the same <see cref="IFederationInbox"/> a pull consumer uses. Delivery is at least once,
+/// appends are idempotent per origin and source sequence number, and the cursor of the session is the tail of that inbox: a session on any silo,
+/// after any connection loss, resumes from the last event that really arrived. Only the target of the policy entry is ever addressed, and an event
 /// whose origin is this store is rejected so two stores that serve each other cannot loop.
 /// </remarks>
 /// <param name="caller">The <see cref="IFederationCaller"/> giving the presented client certificate.</param>
@@ -87,18 +87,10 @@ public class FederationServeService(
 
             while (!cancellationToken.IsCancellationRequested)
             {
-                target = await Admit();
-                if (target is null)
+                var (currentTarget, refusal) = await AdmitCurrentSession(session, connectionId);
+                if (currentTarget is null)
                 {
-                    endReason = "the direction was refused";
-                    yield return DeniedFrame();
-                    yield break;
-                }
-
-                if (!await session.Renew(connectionId))
-                {
-                    // Told apart from a failure so the dialer backs off for long instead of reconnecting straight away and flapping.
-                    endReason = "a newer connection superseded it";
+                    endReason = refusal;
                     yield return DeniedFrame();
                     yield break;
                 }
@@ -111,12 +103,12 @@ public class FederationServeService(
                     string.Empty,
                     string.Empty,
                     string.Empty,
-                    target.Entry.EventStore,
-                    target.Entry.Namespace,
+                    currentTarget.Entry.EventStore,
+                    currentTarget.Entry.Namespace,
                     FederationOrigin.Runtime);
 
                 var selector = new FederationEventSelector(await subscriptions.Get(binding));
-                var wanted = selector.EventTypeIds.Where(_ => Allows(target.Entry, _)).ToArray();
+                var wanted = selector.EventTypeIds.Where(_ => Allows(currentTarget.Entry, _)).ToArray();
                 if (wanted.Length == 0)
                 {
                     SetStatus(linkId, FederationBindingStates.Idle, state, null);
@@ -124,7 +116,7 @@ public class FederationServeService(
                     continue;
                 }
 
-                if (!state.Resumed || state.Target != (target.Entry.EventStore, target.Entry.Namespace))
+                if (!state.Resumed || state.Target != (currentTarget.Entry.EventStore, currentTarget.Entry.Namespace))
                 {
                     await Resume(binding, state);
                     logger.ServeStarted(subject, state.Cursor);
@@ -156,18 +148,18 @@ public class FederationServeService(
                     yield break;
                 }
 
-                // A revocation that landed while the dialer was answering takes effect before anything of the answer is appended.
-                target = await Admit();
-                if (target is null)
+                // Revocation or supersession while the dialer was answering takes effect before anything of the answer is appended.
+                (currentTarget, refusal) = await AdmitCurrentSession(session, connectionId);
+                if (currentTarget is null)
                 {
-                    endReason = "the direction was refused";
+                    endReason = refusal;
                     yield return DeniedFrame();
                     yield break;
                 }
 
                 var outcome = answer.Batch.Status switch
                 {
-                    FederatedEventBatchStatus.Ok => await Forward(subject, linkId, binding, selector, target.Entry, answer.Batch, state),
+                    FederatedEventBatchStatus.Ok => await Forward(subject, linkId, binding, selector, currentTarget.Entry, answer.Batch, state),
                     FederatedEventBatchStatus.Throttled => Outcome.Slow,
                     _ => Outcome.Failed("the dialer answered with an unknown status")
                 };
@@ -242,6 +234,18 @@ public class FederationServeService(
         }
 
         return new(admission.Subject, entry);
+    }
+
+    async Task<(InboundTarget? Target, string Refusal)> AdmitCurrentSession(IFederationSession session, string connectionId)
+    {
+        var target = await Admit();
+        if (target is null)
+        {
+            return (null, "the direction was refused");
+        }
+
+        // Supersession is a denial so the dialer backs off instead of reconnecting straight away and flapping.
+        return await session.Renew(connectionId) ? (target, string.Empty) : (null, "a newer connection superseded it");
     }
 
     async Task<ServeBatch?> Next(IAsyncEnumerator<ServeBatch> answers, CancellationToken cancellationToken)

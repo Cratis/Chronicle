@@ -119,16 +119,40 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         IOptions<MongoDBOptions> mongoDBOptions,
         IOptions<MongoDBStorageOptions>? storageOptions = null,
         IMongoDBStorageConnections? connections = null)
+        : this(eventStore, @namespace, clientManager, mongoDBOptions, storageOptions, connections, null)
+    {
+    }
+
+    /// <summary>Opens the physical location while retaining the logical namespace for routing and collection suffixes.</summary>
+    /// <param name="eventStore">The logical event store.</param>
+    /// <param name="namespace">The logical namespace or scope.</param>
+    /// <param name="clientManager">The Mongo client manager.</param>
+    /// <param name="mongoDBOptions">The configured default server.</param>
+    /// <param name="storageOptions">The database naming options.</param>
+    /// <param name="connections">The optional routed connections.</param>
+    /// <param name="physicalScope">The physical scope, or null for legacy addressing.</param>
+    internal EventStoreNamespaceDatabase(
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        IMongoDBClientManager clientManager,
+        IOptions<MongoDBOptions> mongoDBOptions,
+        IOptions<MongoDBStorageOptions>? storageOptions,
+        IMongoDBStorageConnections? connections,
+        string? physicalScope)
     {
         // A rehearsal has a database of its own; a branch keeps suffixed collections in its origin's database.
         var storageNamespace = BranchScope.EventStoreNamespaceOf(@namespace);
         _suffix = BranchScope.EventStoreSuffixOf(@namespace);
-        var databaseName = DatabaseNames.ForEventStoreNamespace(eventStore, storageNamespace, storageOptions?.Value.DatabaseNamePrefix ?? string.Empty, storageOptions?.Value.SystemDatabaseName ?? Configuration.Storage.DefaultSystemDatabaseName);
+        var databaseName = DatabaseNames.ForPhysicalEventStoreNamespace(eventStore, DatabaseNames.PhysicalEventStoreNamespace(@namespace, physicalScope), storageOptions?.Value.DatabaseNamePrefix ?? string.Empty, storageOptions?.Value.SystemDatabaseName ?? Configuration.Storage.DefaultSystemDatabaseName);
         _requestedDatabaseName = databaseName;
         if (connections is not null)
         {
             _connections = connections;
-            _handle = connections.GetDatabase(StorageConnectionKind.Namespace, databaseName, eventStore.Value, storageNamespace.Value);
+
+            // Separated scope databases use the base route whose inventory was verified at reservation.
+            _handle = physicalScope is not null && connections is MongoDBStorageConnections routed
+                ? routed.GetDatabase(StorageConnectionKind.Namespace, databaseName, eventStore.Value, BranchScope.KeysNamespaceOf(@namespace).Value, requiresDerivedName: true)
+                : connections.GetDatabase(StorageConnectionKind.Namespace, databaseName, eventStore.Value, storageNamespace.Value);
             if (_handle is ReleasableMongoDatabase releasable)
             {
                 _client = _handle.Client;
@@ -168,7 +192,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         }
     }
 
-    /// <summary>Gets the logger for optional index failures.</summary>
+    /// <summary>Gets the logger for optional index failures and event data consistency warnings.</summary>
     internal ILogger IndexLogger { get; init; } = NullLogger.Instance;
 
     /// <summary>Gets the kernel shutdown token for background index builds.</summary>
@@ -191,7 +215,12 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
     public IMongoCollection<T> GetCollection<T>(string? name = null)
     {
         ThrowIfDisposed();
-        return name == null ? _database.GetCollection<T>() : _database.GetCollection<T>(name);
+        return name switch
+        {
+            WellKnownCollectionNames.EncryptionKeys or WellKnownCollectionNames.EncryptionKeyErasures => GetEventDataCollection<T>(name),
+            null => _database.GetCollection<T>(),
+            _ => _database.GetCollection<T>(name)
+        };
     }
 
     /// <inheritdoc/>
@@ -290,7 +319,7 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         {
             foreach (var name in names.Current.Where(IsEventCollectionCandidate))
             {
-                var collection = _database.GetCollection<BsonDocument>(name);
+                var collection = GetEventDataCollection<BsonDocument>(name);
                 using var events = await collection.FindAsync(
                     FilterDefinition<BsonDocument>.Empty,
                     new FindOptions<BsonDocument, BsonDocument> { Projection = new BsonDocument("_id", 1), Limit = 1, BatchSize = 1 }).ConfigureAwait(false);
@@ -507,7 +536,15 @@ public class EventStoreNamespaceDatabase : IEventStoreNamespaceDatabase, IDispos
         var collection = eventSequenceId.Value;
         ThrowIfDisposed();
         MongoDBCollectionClassification.Register(_database, collection, MongoDBCollectionClassification.EventSequence);
-        return _database.GetCollection<T>(collection);
+        return GetEventDataCollection<T>(collection);
+    }
+
+    IMongoCollection<T> GetEventDataCollection<T>(string name)
+    {
+        var client = _database.GetNativeClient();
+        var effective = EventDataConsistency.ResolveCollection(client.Settings);
+        IndexLogger.ReportEventDataConsistency(client, effective);
+        return _database.GetCollection<T>(name, effective);
     }
 
     bool BelongsToAnotherCasing(string databaseName) =>

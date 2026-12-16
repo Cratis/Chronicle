@@ -25,7 +25,7 @@ public class and_resuming_successfully_completed_job(context context) : Given<co
             JobStepProcessor.SetNumJobStepsToComplete(1);
             StartJobResult = await JobsManager.Start<IJobWithSingleStep, JobWithSingleStepRequest>(new() { KeepAfterCompleted = true });
             await JobStepProcessor.WaitForStepsToBeCompleted();
-            JobId = StartJobResult.AsT0;
+            JobId = RequireStartedJob(StartJobResult);
             var job = await EventStore.Jobs.GetJob(JobId.Value);
             await EventStore.Jobs.WaitTillJobMeetsPredicate(JobId.Value, state => state.Status == JobStatus.CompletedSuccessfully && state.Progress.IsCompleted, TimeSpanFactory.FromSeconds(20));
             await JobsManager.Resume(JobId);

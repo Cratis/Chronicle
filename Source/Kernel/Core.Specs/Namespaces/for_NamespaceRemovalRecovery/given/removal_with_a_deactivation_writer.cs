@@ -44,7 +44,7 @@ public class removal_with_a_deactivation_writer : a_removal
             .Returns(call => eventStoreStorage.DropNamespace(call.Arg<NamespaceLifecycle>().Namespace));
         storage.GetEventStore(_eventStore).Returns(eventStoreStorage);
         eventStoreStorage.Namespaces.Returns(Substitute.For<INamespaceStorage>());
-        eventStoreStorage.NamespaceDataRemains(_name).Returns(_ => Task.FromResult(_dataExists));
+        eventStoreStorage.NamespaceDataRemains(Arg.Is<NamespaceLifecycle>(state => state.Namespace == _name)).Returns(_ => Task.FromResult(_dataExists));
         eventStoreStorage.DropNamespace(_name).Returns(_ =>
         {
             _drops++;

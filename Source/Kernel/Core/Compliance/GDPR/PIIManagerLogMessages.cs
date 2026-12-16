@@ -38,6 +38,9 @@ internal static partial class PIIManagerLogMessages
     [LoggerMessage(LogLevel.Information, "Authorized a new encryption key for the erased subject bound to '{SubjectBinding}' in namespace '{Namespace}', across all {EventStoreCount} event stores in it: {EventStores}. The erased key does not come back - the next PII value written for the subject provisions a fresh, independent one that can decrypt nothing written before the erasure")]
     internal static partial void AllowedNewEncryptionKey(this ILogger<PIIManager> logger, string subjectBinding, EventStoreNamespaceName @namespace, int eventStoreCount, string eventStores);
 
+    [LoggerMessage(LogLevel.Information, "Skipped event store '{EventStore}': namespace '{Namespace}' is not registered and no key state was found")]
+    internal static partial void NamespaceAbsent(this ILogger<PIIManager> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace);
+
     [LoggerMessage(LogLevel.Error, "Authorizing a new encryption key for the erased subject bound to '{SubjectBinding}' in namespace '{Namespace}' did NOT complete: {FailureCount} operation(s) failed across the {EventStoreCount} event stores {EventStores}. The event stores that were not reached still refuse to provision a key for the subject, so repeat the authorization once every one of them is reachable")]
     internal static partial void NewEncryptionKeyAuthorizationIncomplete(this ILogger<PIIManager> logger, string subjectBinding, EventStoreNamespaceName @namespace, int failureCount, int eventStoreCount, string eventStores);
 }

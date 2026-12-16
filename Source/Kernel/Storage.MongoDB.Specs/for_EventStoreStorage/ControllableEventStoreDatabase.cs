@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Storage.MongoDB.Observation;
+using Cratis.Chronicle.Storage.Namespaces;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -29,6 +30,8 @@ public sealed class ControllableEventStoreDatabase : IEventStoreDatabase, IDispo
     }
 
     public bool RendezvousOnGetNamespaceDatabase { get; set; }
+
+    public NamespaceLifecycle? OpenedCheckpoint { get; private set; }
 
     public EventStoreNamespaceName? ForgottenNamespace { get; private set; }
 
@@ -61,6 +64,12 @@ public sealed class ControllableEventStoreDatabase : IEventStoreDatabase, IDispo
         }
 
         return _namespaceDatabase;
+    }
+
+    public Task<T> AtCheckpoint<T>(NamespaceLifecycle checkpoint, Func<IEventStoreNamespaceDatabase, Task<T>> operation)
+    {
+        OpenedCheckpoint = checkpoint;
+        return operation(GetNamespaceDatabase(checkpoint.Namespace));
     }
 
     public void ForgetNamespace(EventStoreNamespaceName @namespace) => ForgottenNamespace = @namespace;

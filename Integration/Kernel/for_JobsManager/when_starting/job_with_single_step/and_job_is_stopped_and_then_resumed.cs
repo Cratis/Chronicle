@@ -25,7 +25,7 @@ public class and_job_is_stopped_and_then_resumed(context context) : Given<contex
             var taskCompletionSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             JobStepProcessor.SetStartTask(taskCompletionSource.Task);
             StartJobResult = await JobsManager.Start<IJobWithSingleStep, JobWithSingleStepRequest>(new() { KeepAfterCompleted = true });
-            JobId = StartJobResult.AsT0;
+            JobId = RequireStartedJob(StartJobResult);
             var job = await EventStore.Jobs.GetJob(JobId.Value);
             await JobStepProcessor.WaitForAllPreparedStepsToBeStarted();
             await JobsManager.Stop(JobId);

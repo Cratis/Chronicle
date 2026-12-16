@@ -14,30 +14,36 @@ internal static class NamespaceLifecycleDocument
     /// <summary>Encodes control state under a case-insensitive namespace identity.</summary>
     /// <param name="state">The complete state.</param>
     /// <returns>The replacement document.</returns>
-    internal static BsonDocument Encode(NamespaceLifecycle state) => new()
+    internal static BsonDocument Encode(NamespaceLifecycle state)
     {
-        { "_id", state.Namespace.Value.ToUpperInvariant() },
-        { "name", state.Namespace.Value },
-        { "incarnation", Uuid(state.Incarnation.Value) },
-        { "created", Timestamp(state.Created) },
-        { "revision", state.Revision },
-        { "previousIncarnation", state.PreviousIncarnation is { } previous ? Uuid(previous.Value) : BsonNull.Value },
-        { "notifyOnOpen", state.NotifyOnOpen },
-        { "status", (int)state.Status },
-        { "operationId", Uuid(state.OperationId) },
-        { "stage", (int)state.Stage },
-        { "stageAttempts", state.StageAttempts },
-        { "totalAttempts", state.TotalAttempts },
-        { "budgetStartAttempts", state.BudgetStartAttempts },
-        { "attemptInProgress", state.AttemptInProgress },
-        { "destructiveAttemptOutstanding", state.DestructiveAttemptOutstanding },
-        { "destructiveActionIssued", state.DestructiveActionIssued },
-        { "lastAttemptAt", Timestamp(state.LastAttemptAt) },
-        { "retryAt", Timestamp(state.RetryAt) },
-        { "deadline", Timestamp(state.Deadline) },
-        { "lastFailure", state.LastFailure },
-        { "reactionsSettleThrough", state.ReactionsSettleThrough is { } settleThrough ? new BsonInt64((long)settleThrough.Value) : BsonNull.Value }
-    };
+        var document = new BsonDocument
+        {
+            { "_id", state.Namespace.Value.ToUpperInvariant() },
+            { "name", state.Namespace.Value },
+            { "incarnation", Uuid(state.Incarnation.Value) },
+            { "created", Timestamp(state.Created) },
+            { "revision", state.Revision },
+            { "previousIncarnation", state.PreviousIncarnation is { } previous ? Uuid(previous.Value) : BsonNull.Value },
+            { "notifyOnOpen", state.NotifyOnOpen },
+            { "status", (int)state.Status },
+            { "operationId", Uuid(state.OperationId) },
+            { "stage", (int)state.Stage },
+            { "stageAttempts", state.StageAttempts },
+            { "totalAttempts", state.TotalAttempts },
+            { "budgetStartAttempts", state.BudgetStartAttempts },
+            { "attemptInProgress", state.AttemptInProgress },
+            { "destructiveAttemptOutstanding", state.DestructiveAttemptOutstanding },
+            { "destructiveActionIssued", state.DestructiveActionIssued },
+            { "lastAttemptAt", Timestamp(state.LastAttemptAt) },
+            { "retryAt", Timestamp(state.RetryAt) },
+            { "deadline", Timestamp(state.Deadline) },
+            { "lastFailure", state.LastFailure },
+            { "reactionsSettleThrough", state.ReactionsSettleThrough is { } settleThrough ? new BsonInt64((long)settleThrough.Value) : BsonNull.Value }
+        };
+        if (state.StorageName is not null) document.Add("storageName", state.StorageName);
+        if (state.DataGeneration != 0) document.Add("dataGeneration", state.DataGeneration);
+        return document;
+    }
 
     /// <summary>Decodes the original display casing and complete recovery evidence.</summary>
     /// <param name="document">The stored document.</param>
@@ -47,6 +53,8 @@ internal static class NamespaceLifecycleDocument
         new(ReadUuid(document["incarnation"])),
         ReadTimestamp(document["created"])!.Value)
     {
+        StorageName = document.GetValue("storageName", BsonNull.Value) is { IsBsonNull: false } storageName ? storageName.AsString : null,
+        DataGeneration = document.GetValue("dataGeneration", 0L).AsInt64,
         Revision = document["revision"].AsInt64,
         PreviousIncarnation = document["previousIncarnation"].IsBsonNull ? null : new(ReadUuid(document["previousIncarnation"])),
         NotifyOnOpen = document["notifyOnOpen"].AsBoolean,

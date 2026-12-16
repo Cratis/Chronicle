@@ -56,7 +56,7 @@ public partial class EventSequenceStorage : IEffectReceiptStorage
         var insertingEvents = false;
         try
         {
-            session.StartTransaction();
+            session.StartTransaction(EventDataConsistency.ResolveTransaction(database.Client.Settings));
 
             // Insert the receipt first to contend on its identity even when the event slots differ.
             await ReceiptCollection.InsertOneAsync(session, new BsonDocument { { "_id", receipt.Id }, { "occurrenceId", receipt.Lease.OccurrenceId.Value }, { "data", JsonSerializer.Serialize(receipt) } });

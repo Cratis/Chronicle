@@ -23,4 +23,7 @@ internal static partial class SaveChangesLogging
 
     [LoggerMessage(LogLevel.Debug, "Not saving for event with sequence number {SequenceNumber} - event was deferred")]
     internal static partial void NotSavingDueToDeferred(this ILogger<SaveChanges> logger, ulong sequenceNumber);
+
+    [LoggerMessage(LogLevel.Debug, "Not saving for event with sequence number {SequenceNumber} - write was superseded by the stored watermark")]
+    internal static partial void NotSavingSupersededWrite(this ILogger<SaveChanges> logger, ulong sequenceNumber);
 }

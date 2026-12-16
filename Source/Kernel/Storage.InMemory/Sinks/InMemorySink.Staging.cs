@@ -52,7 +52,7 @@ public partial class InMemorySink
             return staged;
         }
 
-        var keyedWrite = new KeyedWrite(key, keyValue, IsRejectedWatermarkWrite(keyValue, eventSequenceNumber, mode));
+        var keyedWrite = new KeyedWrite(key, keyValue, IsRejectedWatermarkWrite(keyValue, eventSequenceNumber, mode), mode);
         var state = changeset.InitialState.Clone();
         if (changes.Any(change => change is Joined or ChildRemovedFromAll))
         {
@@ -63,6 +63,10 @@ public partial class InMemorySink
             state = ApplyActualChanges(key, changes, state);
             if (key is not FlatCompositeKey) ((IDictionary<string, object?>)state)["id"] = Detached(key.Value);
             staged.Stage(keyValue, state, advancesWatermark: true);
+        }
+        else
+        {
+            staged.IsSuperseded = mode == SinkWriteMode.OnlyWhenAdvancingWatermark;
         }
 
         return staged;
@@ -111,8 +115,14 @@ public partial class InMemorySink
     {
         var directChanges = changes.Where(change => change is not Joined).ToArray();
         var childJoinOnly = changes.Any(IsChildJoin) && directChanges.Length == 0;
-        if (childJoinOnly || keyedWrite.IsRejected)
+        if (childJoinOnly)
         {
+            return state;
+        }
+
+        if (keyedWrite.IsRejected)
+        {
+            staged.IsSuperseded |= keyedWrite.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark;
             return state;
         }
 
@@ -178,7 +188,7 @@ public partial class InMemorySink
         }
     }
 
-    sealed record KeyedWrite(Key Key, object KeyValue, bool IsRejected)
+    sealed record KeyedWrite(Key Key, object KeyValue, bool IsRejected, SinkWriteMode Mode)
     {
         public bool ContinuesEarlierSegment { get; init; }
     }

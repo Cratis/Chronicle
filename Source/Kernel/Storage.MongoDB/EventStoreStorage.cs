@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Storage.Captures;
 using Cratis.Chronicle.Storage.Events.Constraints;
@@ -71,7 +72,7 @@ public class EventStoreStorage(
     IEventSequenceMutationDigestKeys? mutationDigestKeys = null,
     Func<IEventStoreNamespaceDatabase, IObserverStateStorage>? createObserverStateStorage = null) : IEventStoreStorage, IHaveNamespaceIncarnations
 {
-    readonly ConcurrentDictionary<EventStoreNamespaceName, IEventStoreNamespaceStorage> _namespaces = new();
+    readonly ConcurrentDictionary<(EventStoreNamespaceName Logical, string? Physical), IEventStoreNamespaceStorage> _namespaces = new();
     readonly Occurrences.OccurrencesStorage _occurrences = new(eventStoreDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences).Database);
 
     /// <inheritdoc/>
@@ -185,7 +186,8 @@ public class EventStoreStorage(
     /// <inheritdoc/>
     public IEventStoreNamespaceStorage GetNamespace(EventStoreNamespaceName @namespace)
     {
-        if (_namespaces.TryGetValue(@namespace, out var instance))
+        var key = (@namespace, eventStoreDatabase.ResolveStorageName(@namespace));
+        if (_namespaces.TryGetValue(key, out var instance))
         {
             return instance;
         }
@@ -205,12 +207,13 @@ public class EventStoreStorage(
             createObserverStateStorage,
             (eventSequenceId, eventSequence) => Chronicle.Storage.EventSequences.Branches.BranchEventSequences.For(@namespace, eventSequenceId, eventSequence, () => this));
 
-        return _namespaces.GetOrAdd(@namespace, created);
+        return _namespaces.GetOrAdd(key, created);
     }
 
     /// <inheritdoc/>
-    public INamespaceMarkerStorage GetNamespaceMarker(EventStoreNamespaceName @namespace) =>
-        new NamespaceMarkerStorage(eventStoreDatabase.GetNamespaceDatabase(@namespace).GetCollection<BsonDocument>(WellKnownCollectionNames.NamespaceMarker));
+    public INamespaceMarkerStorage GetNamespaceMarker(EventStoreNamespaceName @namespace) => options.Value.Features.SeparateRecreatedNamespaceData
+        ? new CurrentNamespaceMarker(this, @namespace)
+        : Marker(eventStoreDatabase.GetNamespaceDatabase(@namespace));
 
     /// <inheritdoc/>
     public Task<bool> HasOwnNamespaceData(EventStoreNamespaceName @namespace) => eventStoreDatabase.GetNamespaceDatabase(@namespace).HasOwnDatabase();
@@ -221,6 +224,16 @@ public class EventStoreStorage(
 
     /// <inheritdoc/>
     public Task<bool> NamespaceDataRemains(EventStoreNamespaceName @namespace) => HasOwnNamespaceData(@namespace);
+
+    /// <inheritdoc/>
+    public Task<bool> NamespaceDataRemains(NamespaceLifecycle removal) =>
+        eventStoreDatabase.AtCheckpoint(removal, db => db.HasOwnDatabase());
+
+    /// <inheritdoc/>
+    public Task<NamespaceDataReservation?> ReserveRecreatedNamespaceData(EventStoreNamespaceName name, long afterGeneration) =>
+        EventStore == EventStoreName.System
+            ? Task.FromResult<NamespaceDataReservation?>(null)
+            : new NamespaceDataReservations(eventStoreDatabase, NamespaceLifecycles, Namespaces).Reserve(name, afterGeneration);
 
     /// <inheritdoc/>
     public async Task DropNamespace(EventStoreNamespaceName @namespace)
@@ -237,9 +250,10 @@ public class EventStoreStorage(
             return;
         }
 
-        if (await eventStoreDatabase.GetNamespaceDatabase(removal.Namespace).Drop(StillRemoving))
+        if (await eventStoreDatabase.AtCheckpoint(removal, db => db.Drop(StillRemoving)))
         {
-            await ForgetNamespace(removal.Namespace);
+            // A delayed success must not evict the later incarnation's handles.
+            if (await StillRemoving()) await ForgetNamespace(removal.Namespace);
         }
 
         async Task<bool> StillRemoving()
@@ -261,7 +275,40 @@ public class EventStoreStorage(
         // Forget the database handle before evicting the cached storage, so that a concurrent GetNamespace cannot
         // cache storage holding a handle that is about to be disposed.
         eventStoreDatabase.ForgetNamespace(@namespace);
-        _namespaces.TryRemove(@namespace, out _);
+        foreach (var key in _namespaces.Keys)
+        {
+            if (key.Logical == @namespace || (options.Value.Features.SeparateRecreatedNamespaceData && SharesLocation(key.Logical, @namespace)))
+            {
+                _namespaces.TryRemove(key, out _);
+            }
+        }
         return Task.CompletedTask;
+    }
+
+    static bool SharesLocation(EventStoreNamespaceName candidate, EventStoreNamespaceName released) =>
+        string.Equals(candidate.Value, released.Value, StringComparison.OrdinalIgnoreCase) ||
+        (BranchScope.TryParse(candidate, out var scope) && string.Equals(scope.Namespace.Value, released.Value, StringComparison.OrdinalIgnoreCase));
+
+    static NamespaceMarkerStorage Marker(IEventStoreNamespaceDatabase db) => new(db.GetCollection<BsonDocument>(WellKnownCollectionNames.NamespaceMarker));
+
+    async Task<T> AtMarker<T>(EventStoreNamespaceName @namespace, Func<INamespaceMarkerStorage, Task<T>> operation)
+    {
+        // Resolve after the lifecycle CAS. A closing scope uses its checkpoint, not a later base incarnation.
+        var checkpoint = await NamespaceLifecycles.Get(@namespace);
+        if (checkpoint is not null && (checkpoint.StorageName is not null || checkpoint.OperationId != Guid.Empty))
+        {
+            return await eventStoreDatabase.AtCheckpoint(checkpoint, db => operation(Marker(db)));
+        }
+        return await operation(Marker(eventStoreDatabase.GetNamespaceDatabase(@namespace)));
+    }
+
+    sealed class CurrentNamespaceMarker(EventStoreStorage owner, EventStoreNamespaceName name) : INamespaceMarkerStorage
+    {
+        public Task<NamespaceMarker?> Get() => owner.AtMarker(name, marker => marker.Get());
+
+        public Task<bool> TryOpen(NamespaceIncarnationId incarnation, NamespaceIncarnationId? previous) =>
+            owner.AtMarker(name, marker => marker.TryOpen(incarnation, previous));
+
+        public Task<bool> TryClose(NamespaceIncarnationId incarnation) => owner.AtMarker(name, marker => marker.TryClose(incarnation));
     }
 }

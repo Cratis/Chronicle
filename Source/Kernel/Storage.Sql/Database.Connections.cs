@@ -156,6 +156,14 @@ public partial class Database
     static SchemaNotCurrent MissingDatabaseBinding(DatabaseIdentity identity) =>
         new(identity.LogicalName(string.Empty), identity.ToString(), ["database binding missing"]);
 
+    static void RequireDerivedPlacement(DatabaseIdentity identity, ResolvedConnection resolved)
+    {
+        if (identity.StorageName is not null && SqlConnectionStrings.OwnsPlacement(resolved))
+        {
+            throw new InvalidOperationException("Platform-owned placement cannot address a separated namespace location.");
+        }
+    }
+
     /// <summary>
     /// Resolve where a database is and how to connect to it for a purpose.
     /// </summary>
@@ -177,6 +185,7 @@ public partial class Database
         }
 
         var resolved = await _resolution.Resolve(identity, purpose);
+        RequireDerivedPlacement(identity, resolved);
         var connectionString = SqlConnectionStrings.OwnsPlacement(resolved)
             ? options.Value.Storage.ConnectionDetails
             : await ResolveConnectionString(identity, readOnly);
@@ -187,6 +196,7 @@ public partial class Database
     async Task<SqlTarget> JobsTarget(DatabaseIdentity identity, Func<DatabaseIdentity, Task<string>> knownConnectionString)
     {
         var resolved = await _resolution.Resolve(identity, ConnectionPurpose.Runtime).ConfigureAwait(false);
+        RequireDerivedPlacement(identity, resolved);
         string connectionString;
         if (SqlConnectionStrings.OwnsPlacement(resolved))
         {
@@ -196,7 +206,7 @@ public partial class Database
         {
             connectionString = UsesBindings
                 ? await knownConnectionString(identity).ConfigureAwait(false)
-                : ConnectionStringFor($"+es+{identity.EventStore}+{identity.Namespace}");
+                : ConnectionStringFor(identity.LogicalName(string.Empty));
         }
 
         var schema = _resolution.SchemaFor(resolved);

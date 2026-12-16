@@ -178,7 +178,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
         var key = $"namespace:{eventStore.Value}:{@namespace.Value}";
 #pragma warning disable CA2000
         var dbContext = await CreateContext(
-            new(DatabaseKind.Namespace, eventStore.Value, @namespace.Value),
+            await CurrentNamespaceIdentity(eventStore, @namespace),
             key,
             _namespaceOptions,
             static options => new NamespaceDbContext(options),
@@ -194,7 +194,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     {
 #pragma warning disable CA2000
         var dbContext = await CreateExistingContext(new ExistingContextRequest<NamespaceDbContext>(
-            new(DatabaseKind.Namespace, eventStore.Value, @namespace.Value),
+            await CurrentNamespaceIdentity(eventStore, @namespace),
             $"namespace-read:{eventStore.Value}:{@namespace.Value}",
             _namespaceOptions,
             static options => new NamespaceDbContext(options),
@@ -212,11 +212,13 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     /// </remarks>
     public DbContextOptions<Choreography.Storage.Sql.Jobs.JobsDbContext> GetJobsDbContextOptions(string eventStore, string @namespace)
     {
-        var identity = new DatabaseIdentity(DatabaseKind.Namespace, eventStore, @namespace);
-
         // Called synchronously by the jobs storage; resolution must not need the caller's context to finish.
-        var target = Task.Run(() => JobsTarget(identity, KnownJobsConnectionString)).GetAwaiter().GetResult();
-        return JobsOptions(identity, target, BranchScope.EventStoreSuffixOf(@namespace));
+        return Task.Run(async () =>
+        {
+            var identity = await CurrentNamespaceIdentity(eventStore, @namespace);
+            var target = await JobsTarget(identity, KnownJobsConnectionString);
+            return JobsOptions(identity, target, BranchScope.EventStoreSuffixOf(@namespace));
+        }).GetAwaiter().GetResult();
     }
 
     /// <inheritdoc/>
@@ -369,7 +371,7 @@ public partial class Database(IServiceProvider serviceProvider, IOptions<Chronic
     /// <returns>The binding operation.</returns>
     internal async Task BindNamespace(EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
-        var target = await Target(new(DatabaseKind.Namespace, eventStore.Value, @namespace.Value), ConnectionPurpose.Schema);
+        var target = await Target(await CurrentNamespaceIdentity(eventStore, @namespace), ConnectionPurpose.Schema);
         await using var context = new NamespaceDbContext(BuildOptions<NamespaceDbContext>(target));
         await EnsureDatabaseExists(context, target);
     }

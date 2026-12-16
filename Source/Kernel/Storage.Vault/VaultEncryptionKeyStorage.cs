@@ -143,6 +143,14 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasKeyStateFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    {
+        var locations = await Resolve(eventStore, eventStoreNamespace, identifier);
+        var earlier = locations.LegacyDirectory ?? locations.UnresolvedLegacyDirectory;
+        return await HasStoredKeyStateIn(locations.Directory) || (earlier is not null && await HasStoredKeyStateIn(earlier));
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> HasFor(
         EventStoreName eventStore,
         EventStoreNamespaceName eventStoreNamespace,
@@ -311,6 +319,8 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
     };
 
     static VaultClient CreateVaultClient(string address) => VaultClients.Create(address);
+
+    static bool IsRevisionLeaf(string key) => !key.EndsWith('/') && uint.TryParse(key, out _);
 
     async Task<VaultKeyLocations> Resolve(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
     {
@@ -497,15 +507,21 @@ public class VaultEncryptionKeyStorage : IEncryptionKeyStorage
         return revisions;
     }
 
-    async Task<List<EncryptionKeyRevision>> ListRevisionsIn(string directory)
+    async Task<bool> HasStoredKeyStateIn(string directory)
+    {
+        // KV v2 lists metadata even when the value is soft-deleted or the guard has no erasure payload.
+        return (await ListLeavesIn(directory)).Any(key => key == VaultKeyLocations.ErasureLeaf || IsRevisionLeaf(key));
+    }
+
+    async Task<List<EncryptionKeyRevision>> ListRevisionsIn(string directory) =>
+        (await ListLeavesIn(directory)).Where(IsRevisionLeaf).Select(key => (EncryptionKeyRevision)uint.Parse(key)).ToList();
+
+    async Task<IEnumerable<string>> ListLeavesIn(string directory)
     {
         try
         {
             var list = await _vaultClient.V1.Secrets.KeyValue.V2.ReadSecretPathsAsync(directory, mountPoint: _mountPoint);
-            return list.Data.Keys
-                .Where(key => !key.EndsWith('/') && uint.TryParse(key, out _))
-                .Select(key => (EncryptionKeyRevision)uint.Parse(key))
-                .ToList();
+            return list.Data.Keys;
         }
         catch (VaultApiException ex) when (ex.HttpStatusCode == HttpStatusCode.NotFound)
         {

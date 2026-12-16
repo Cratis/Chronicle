@@ -25,6 +25,10 @@ public partial class EventSequence
     IEventPublicationStorage PublicationStorage => _namespaceAppendStorage is { } bound ? bound : EventSequenceStorage as IEventPublicationStorage ?? throw new EventPublicationStorageNotSupported();
 
     /// <inheritdoc/>
+    public Task<IdempotentAppendResult> AppendForwardedFromSubscription(EventToAppend @event, IdempotencyKey idempotencyKey, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScope concurrencyScope) =>
+        AppendWithIdempotencyKey(@event, idempotencyKey with { IsKernelForward = true }, correlationId, causation, causedBy, concurrencyScope);
+
+    /// <inheritdoc/>
     public async Task<IdempotentAppendResult> AppendWithIdempotencyKey(EventToAppend @event, IdempotencyKey idempotencyKey, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScope concurrencyScope)
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);
@@ -111,13 +115,12 @@ public partial class EventSequence
                 validated.Add((candidates[index].Event, value, content, context));
             }
 
-            var guards = GuardOnlyScopes(requests, scopes);
-            scopes = RemainingScopes(absent, scopes, guards);
-            using var concurrencyCheck = BeginConcurrencyValidation(scopes);
-            var violations = (await ConcurrencyValidator.Validate(scopes)).ToArray();
+            var checkedScopes = RemainingScopes(requests, scopes);
+            using var concurrencyCheck = BeginConcurrencyValidation(checkedScopes);
+            var violations = (await ConcurrencyValidator.Validate(checkedScopes)).ToArray();
             if (violations.Length > 0)
             {
-                await SettleConcurrencyFailure(requests, correlationId, violations, scopes.ShouldAllBeValidated);
+                await SettleConcurrencyFailure(requests, correlationId, violations, checkedScopes);
                 return;
             }
             var identity = await IdentityStorage.GetFor(causedBy.WithoutDuplicates());
@@ -127,7 +130,7 @@ public partial class EventSequence
                 if (absent[index].Key is { } key)
                     batch[index] = batch[index] with { Identity = new EventPublication(key.Identity, absent[index].Fingerprint!.Format()) };
             }
-            await StoreKeyedBatch(absent, batch, contexts, correlationId, scopes, guards);
+            await StoreKeyedBatch(absent, batch, contexts, correlationId, scopes, requests);
         }
         catch (Exception error) when (_namespaceAppendStorage is null)
         {
@@ -202,26 +205,28 @@ public partial class EventSequence
         FinishAbsentKeys(requests, failure);
     }
 
-    async Task SettleConcurrencyFailure(List<KeyedAppend> requests, CorrelationId correlationId, IEnumerable<ConcurrencyViolation> violations, bool checkedScopes)
+    async Task SettleConcurrencyFailure(List<KeyedAppend> requests, CorrelationId correlationId, IEnumerable<ConcurrencyViolation> violations, ConcurrencyScopes checkedScopes)
     {
         var all = violations.ToArray();
+        var pendingSources = requests.Where(request => request.Result is null).Select(request => request.Event.EventSourceId).ToHashSet();
+        var guardSources = checkedScopes.Scopes.Keys.Where(source => !pendingSources.Contains(source)).ToHashSet();
         await SettleKeys(requests, correlationId);
         var absent = requests.Where(request => request.Result is null).ToArray();
         if (absent.Length == 0) return;
         var sources = absent.Select(request => request.Event.EventSourceId).ToHashSet();
-        var written = requests.Select(request => request.Event.EventSourceId).ToHashSet();
 
-        // A violation on a source the batch does not write comes from a guard-only scope (e.g. a decision read) and is kept.
-        var remaining = all.Where(violation => sources.Contains(violation.EventSourceId) || !written.Contains(violation.EventSourceId)).ToArray();
+        // Keep violations on sources that were already guarding the remainder when checked.
+        var remaining = all.Where(violation => sources.Contains(violation.EventSourceId) || guardSources.Contains(violation.EventSourceId)).ToArray();
 
         // Settlement overrides a hit's losing check, but it does not commit the absent remainder.
         var failure = remaining.Length > 0
             ? AppendResult.Failed(correlationId, remaining[0])
             : AppendResult.Failed(correlationId, [new AppendError("The batch was not appended because its concurrency check failed before the idempotency keys were settled. Nothing was written. Retry the append.")]);
+        var concurrencyChecked = checkedScopes.ShouldAllBeValidated;
         foreach (var request in absent)
         {
             request.ConcurrencyViolations = remaining;
-            request.Result = new(failure.ReportingConcurrencyCheck(checkedScopes));
+            request.Result = new(failure.ReportingConcurrencyCheck(concurrencyChecked));
         }
     }
 

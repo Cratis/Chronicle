@@ -5,6 +5,7 @@ using Cratis.Arc.Commands.ModelBound;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Security;
 using Cratis.Chronicle.Grpc;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 
 namespace Cratis.Chronicle.Identities;
@@ -29,6 +30,10 @@ public record RenameIdentity(EventStoreName EventStore, EventStoreNamespaceName 
     /// Only the display name changes - the subject, username and on-behalf-of chain are preserved. Chronicle keys
     /// PII encryption on the compliance subject, never on the display name, so no encryption key lookup moves.
     /// </remarks>
-    public Task Handle(IStorage storage) =>
-        storage.GetEventStore(EventStore).GetNamespace(Namespace).Identities.Rename(Subject, Name);
+    public async Task Handle(IStorage storage)
+    {
+        var store = storage.GetEventStore(EventStore);
+        await NamespaceNameRules.RequireImplicitName(Namespace, store);
+        await store.GetNamespace(Namespace).Identities.Rename(Subject, Name);
+    }
 }

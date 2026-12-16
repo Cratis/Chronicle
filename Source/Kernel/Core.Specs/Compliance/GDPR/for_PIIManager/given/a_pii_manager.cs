@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Compliance;
 using Orleans.TestKit;
@@ -31,6 +32,7 @@ public class a_pii_manager : Specification
     protected RecordingLogger<PIIManager> _logger;
     protected PIIManager _manager;
     protected List<TimeSpan> _delays = [];
+    protected Dictionary<EventStoreName, INamespaces> _namespaceGrains = [];
 
     /// <summary>
     /// Gets the namespace the manager is for.
@@ -65,6 +67,11 @@ public class a_pii_manager : Specification
         _silo.AddService(_cacheClient);
         _silo.AddService(_storage);
         _silo.AddService<Microsoft.Extensions.Logging.ILogger<PIIManager>>(_logger);
+
+        var namespaces = Substitute.For<INamespaces>();
+        namespaces.GetCanonical(Arg.Any<EventStoreNamespaceName>()).Returns(call => call.Arg<EventStoreNamespaceName>());
+        _silo.AddProbe<INamespaces>(identity => _namespaceGrains.FirstOrDefault(entry =>
+            identity.ToString().Contains(entry.Key.Value, StringComparison.Ordinal)).Value ?? namespaces);
 
         _manager = await _silo.CreateGrainAsync<PIIManager>(Guid.Empty, new PIIManagerKey(EventStore, ManagerNamespace));
     }

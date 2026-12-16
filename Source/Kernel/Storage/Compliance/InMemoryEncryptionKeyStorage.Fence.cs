@@ -25,6 +25,15 @@ public partial class InMemoryEncryptionKeyStorage
     }
 
     /// <inheritdoc/>
+    public Task<bool> HasExternalFenceFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(_externalFences.ContainsKey(new(eventStore, eventStoreNamespace, identifier)));
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task<bool> CompareExchangeFor(EventStoreName eventStore, EventStoreNamespaceName eventStoreNamespace, EncryptionKeyIdentifier identifier, EncryptionKeyFenceState observed, EncryptionKeyFenceState next)
     {
         await EncryptionKeyRequestArchive.ValidateTransition(this, eventStore, eventStoreNamespace, identifier, observed, next);

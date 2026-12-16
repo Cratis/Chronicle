@@ -98,6 +98,21 @@ public class WebhookReactor(IGrainFactory grainFactory, ILogger<WebhookReactor> 
     }
 
     /// <summary>
+    /// Handles the authorization of a webhook being cleared.
+    /// </summary>
+    /// <param name="event">The clearing fact.</param>
+    /// <param name="eventContext">The context of the event.</param>
+    /// <returns>Awaitable task.</returns>
+    public async Task AuthorizationCleared(AuthorizationClearedForWebhook @event, EventContext eventContext)
+    {
+        var webhookId = new WebhookId(eventContext.EventSourceId.Value);
+        logger.ClearingAuthorizationForWebhook(webhookId);
+
+        var webhooksManager = grainFactory.GetGrain<IWebhooks>(eventContext.EventStore.Value);
+        await webhooksManager.SetAuthorization(webhookId, WebhookAuthorization.None);
+    }
+
+    /// <summary>
     /// Applies an optional OAuth scope after authorization has been set.
     /// </summary>
     /// <param name="event">The scope fact.</param>

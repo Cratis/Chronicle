@@ -32,6 +32,8 @@ public sealed class KeyStoreHarness(string provider, Func<Task<string>> createDa
         var database = Substitute.For<IDatabase>();
         database.Namespace(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>())
             .Returns(_ => Task.FromResult(new DbContextScope<NamespaceDbContext>(Context(), () => { })));
+        database.ExistingNamespace(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>())
+            .Returns(_ => Task.FromResult<DbContextScope<NamespaceDbContext>?>(new(Context(), () => { })));
         Storage = new(database);
     }
 

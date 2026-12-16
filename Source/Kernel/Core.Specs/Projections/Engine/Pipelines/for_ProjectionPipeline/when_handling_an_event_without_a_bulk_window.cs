@@ -25,6 +25,7 @@ public class when_handling_an_event_without_a_bulk_window : Specification
     void Establish()
     {
         _sink = Substitute.For<ISink>();
+        _sink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>()).Returns(SinkWriteResult.Applied([]));
         var projection = Substitute.For<IProjection>();
         projection.IsEventSourceKeyed.Returns(true);
         projection.ReadModel.Returns(new ReadModelDefinition(
@@ -64,7 +65,7 @@ public class when_handling_an_event_without_a_bulk_window : Specification
         await _pipeline.EndBulk(CancellationToken.None);
     }
 
-    [Fact] void should_write_the_event_to_the_sink() => _sink.Received(1).ApplyChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>());
+    [Fact] void should_write_the_event_to_the_sink() => _sink.Received(1).ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>());
     [Fact] void should_not_begin_a_bulk_window() => _sink.DidNotReceive().BeginBulk();
     [Fact] void should_not_resume_a_bulk_window() => _sink.DidNotReceive().ResumeBulk();
     [Fact] void should_not_flush_a_bulk_window() => _sink.DidNotReceive().FlushBulk();

@@ -13,10 +13,11 @@ public class when_starting_after_discovering_reactors : given.watched_reactors
         _artifacts.ReadModelReactors.Returns([typeof(Reactor)]);
     }
 
-    void Because()
+    async Task Because()
     {
         _reactors.Start();
         Emit(ReadModelChangeType.Added);
+        await WaitForInvocations(1);
     }
 
     [Fact] void should_dispatch_to_the_discovered_reactor() => _changes.ShouldEqual([ReadModelChangeType.Added]);

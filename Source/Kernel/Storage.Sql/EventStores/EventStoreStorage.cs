@@ -147,6 +147,11 @@ public class EventStoreStorage(
         : Task.FromResult(false);
 
     /// <inheritdoc/>
+    public Task<bool> NamespaceDataRemains(NamespaceLifecycle removal) => database is Database sql
+        ? sql.NamespaceDatabaseExists(eventStore, removal)
+        : Task.FromResult(false);
+
+    /// <inheritdoc/>
     public async Task<bool> IsInitialized()
     {
         await using var scope = await database.EventStore(eventStore);
