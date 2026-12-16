@@ -1,14 +1,15 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.Sinks;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.DependencyInjection;
@@ -66,20 +67,39 @@ public class FederationInbox(
 
         var content = JsonNode.Parse(@event.Content) as JsonObject ?? [];
         var eventType = new EventType(new EventTypeId(@event.EventType.Split('+')[0]), new EventTypeGeneration(@event.Generation));
-        var result = await inbox.Append(
+        var eventToAppend = new EventToAppend(
             new EventSourceType(@event.EventSourceType),
             new EventSourceId(@event.EventSourceId),
             new EventStreamType(@event.EventStreamType),
             new EventStreamId(@event.EventStreamId),
             eventType,
-            content,
-            new CorrelationId(Guid.TryParse(@event.CorrelationId, out var correlationId) ? correlationId : Guid.NewGuid()),
-            [FederationCausation.Create(originEventStore, @event.SequenceNumber, binding.LogicalSource, _timeProvider.GetUtcNow())],
-            Identity.System,
             [.. @event.Tags.Select(_ => new Tag(_))],
-            ConcurrencyScope.None,
+            content,
             @event.Occurred,
             new Subject(@event.Subject));
+        var publicationId = PublicationIdentity.For(
+            "federation-inbox",
+            binding.LogicalSource,
+            originEventStore,
+            @event.SequenceNumber.ToString(CultureInfo.InvariantCulture));
+        var fingerprint = PublicationIdentity.Fingerprint([
+            @event.EventType,
+            @event.Generation.ToString(CultureInfo.InvariantCulture),
+            @event.EventSourceType,
+            @event.EventSourceId,
+            @event.EventStreamType,
+            @event.EventStreamId,
+            @event.Subject,
+            @event.Occurred.ToString("O", CultureInfo.InvariantCulture),
+            @event.Content,
+            .. @event.Tags]);
+        var result = await inbox.AppendPublication(
+            publicationId,
+            fingerprint,
+            eventToAppend,
+            new CorrelationId(Guid.TryParse(@event.CorrelationId, out var correlationId) ? correlationId : Guid.NewGuid()),
+            [FederationCausation.Create(originEventStore, @event.SequenceNumber, binding.LogicalSource, _timeProvider.GetUtcNow())],
+            Identity.System);
 
         if (result.IsSuccess)
         {

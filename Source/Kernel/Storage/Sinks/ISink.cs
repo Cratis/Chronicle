@@ -168,6 +168,28 @@ public interface ISink
         ApplyChanges(key, changeset, eventSequenceNumber, mode);
 
     /// <summary>
+    /// Apply changes and report whether the watermark guard prevented the write.
+    /// </summary>
+    /// <param name="key">Key of the read model to upsert.</param>
+    /// <param name="changeset">The changes to apply.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
+    /// <param name="mode">The <see cref="SinkWriteMode"/> to apply the changes with.</param>
+    /// <returns>The write result.</returns>
+    async Task<SinkWriteResult> ApplyChangesWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
+        SinkWriteResult.Applied(await ApplyChanges(key, changeset, eventSequenceNumber, mode));
+
+    /// <summary>
+    /// Apply changes immediately and report whether the watermark guard prevented the write.
+    /// </summary>
+    /// <param name="key">Key of the read model to upsert.</param>
+    /// <param name="changeset">The changes to apply.</param>
+    /// <param name="eventSequenceNumber">The sequence number of the event that caused the changes.</param>
+    /// <param name="mode">The <see cref="SinkWriteMode"/> to apply the changes with.</param>
+    /// <returns>The requested write's outcome and failures from it and drained buffered writes.</returns>
+    async Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(Key key, IChangeset<AppendedEvent, ExpandoObject> changeset, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
+        SinkWriteResult.Applied(await ApplyChangesImmediately(key, changeset, eventSequenceNumber, mode));
+
+    /// <summary>
     /// Begin bulk operation mode.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>

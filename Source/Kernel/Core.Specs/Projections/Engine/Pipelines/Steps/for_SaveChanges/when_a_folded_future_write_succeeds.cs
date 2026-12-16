@@ -12,10 +12,10 @@ public class when_a_folded_future_write_succeeds : given.a_pending_future_save
     void Establish()
     {
         _context.Changeset.HasChanges.Returns(true);
-        _writingSink.ApplyChangesImmediately(_context.Key, _context.Changeset, _context.EventSequenceNumber, SinkWriteMode.OnlyWhenAdvancingWatermark).Returns(_ =>
+        _writingSink.ApplyChangesImmediatelyWithResult(_context.Key, _context.Changeset, _context.EventSequenceNumber, SinkWriteMode.OnlyWhenAdvancingWatermark).Returns(_ =>
         {
             _operations.Add("write");
-            return Task.FromResult<IEnumerable<FailedPartition>>([]);
+            return Task.FromResult(SinkWriteResult.Applied([]));
         });
     }
 

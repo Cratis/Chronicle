@@ -82,7 +82,7 @@ public partial class Database
     /// <returns>The preparation task.</returns>
     internal async Task PrepareJobs(EventStoreName store, EventStoreNamespaceName @namespace)
     {
-        await using var context = await SchemaContext<JobsDbContext>(new DatabaseIdentity(DatabaseKind.Namespace, store.Value, @namespace.Value), static opts => new JobsDbContext(opts), VerifySchema);
+        await using var context = await SchemaContext<JobsDbContext>(await CurrentNamespaceIdentity(store, @namespace), static opts => new JobsDbContext(opts), VerifySchema);
     }
 
     /// <summary>
@@ -98,7 +98,7 @@ public partial class Database
             return;
         }
 
-        var identity = new DatabaseIdentity(DatabaseKind.Namespace, eventStore.Value, @namespace.Value);
+        var identity = await CurrentNamespaceIdentity(eventStore, @namespace);
         var target = await JobsTarget(identity, KnownJobsConnectionStringAsync);
         var suffix = BranchScope.EventStoreSuffixOf(@namespace);
         await using var context = new JobsDbContext(JobsOptions(identity, target, suffix));
@@ -113,7 +113,7 @@ public partial class Database
     /// <returns>The database name.</returns>
     internal async Task<string> PrepareReadModels(DatabaseIdentity identity, bool verify)
     {
-        var target = await Target(identity with { Kind = DatabaseKind.ReadModels }, ConnectionPurpose.Schema, verify);
+        var target = await Target(identity with { Kind = DatabaseKind.ReadModels, StorageName = null }, ConnectionPurpose.Schema, verify);
         await using var context = new DbContext(BuildOptions<DbContext>(target, verify ? SchemaMode.Verify : null));
         if (verify)
         {

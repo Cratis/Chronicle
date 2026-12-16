@@ -36,6 +36,7 @@ public class a_webhook_delivery : Events.for_EventGenerationRelease.given.a_rele
     protected Key _partition;
     protected HttpClient _httpClient;
     protected RecordingLogger<WebhookObserverSubscriber> _logger;
+    protected IEncryption _encryption = Substitute.For<IEncryption>();
 
     protected virtual WebhookTarget Target => new("https://example.com/webhook", WebhookAuthorization.None, new Dictionary<string, string>());
 
@@ -77,7 +78,7 @@ public class a_webhook_delivery : Events.for_EventGenerationRelease.given.a_rele
             GenerationDelivery = EventGenerationDelivery.Pinned
         };
         var stateStorage = Substitute.For<IStorage<WebhookDefinition>>();
-        stateStorage.State = _webhookDefinition;
+        stateStorage.State = StaleSnapshot(_webhookDefinition);
         _silo.Options.StorageFactory = _ => stateStorage;
         _webhookDefinitions = Substitute.For<IWebhookDefinitionsStorage>();
         _storage.GetEventStore("store").Webhooks.Returns(_webhookDefinitions);
@@ -91,11 +92,10 @@ public class a_webhook_delivery : Events.for_EventGenerationRelease.given.a_rele
         _silo.AddService(_storage);
         _silo.AddService<IEventGenerationRelease>(_release);
         _silo.AddService(Substitute.For<IOAuthClient>());
-        _silo.AddService(Substitute.For<IEncryption>());
+        _silo.AddService(_encryption);
         _receiver = new();
         _httpClient = new(_receiver) { BaseAddress = new("https://example.com/webhook") };
-        var factory = Substitute.For<IWebhookHttpClientFactory>();
-        factory.Create(Arg.Any<WebhookTarget>(), Arg.Any<string?>()).Returns(_httpClient);
+        var factory = CreateHttpClientFactory();
         var services = new ServiceCollection();
         var builder = Substitute.For<ISiloBuilder>();
         builder.Services.Returns(services);
@@ -104,6 +104,15 @@ public class a_webhook_delivery : Events.for_EventGenerationRelease.given.a_rele
         _jsonOptions = provider.GetRequiredService<JsonSerializerOptions>();
         _silo.AddService<IWebhookMediator>(new WebhookMediator(factory, _jsonOptions));
         _subscriber = await _silo.CreateGrainAsync<WebhookObserverSubscriber>(new ObserverSubscriberKey("webhook", "store", "namespace", "log", "person", string.Empty).ToString());
+    }
+
+    protected virtual WebhookDefinition StaleSnapshot(WebhookDefinition committed) => committed;
+
+    protected virtual IWebhookHttpClientFactory CreateHttpClientFactory()
+    {
+        var factory = Substitute.For<IWebhookHttpClientFactory>();
+        factory.Create(Arg.Any<WebhookTarget>(), Arg.Any<string?>()).Returns(_httpClient);
+        return factory;
     }
 
     protected static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Observation", "Webhooks", "for_WebhookObserverSubscriber", "Fixtures", $"{name}.json")).Trim();
@@ -124,6 +133,8 @@ public class a_webhook_delivery : Events.for_EventGenerationRelease.given.a_rele
     public sealed class PayloadReceiver : HttpMessageHandler
     {
         public List<string> Payloads { get; } = [];
+        public List<System.Net.Http.Headers.AuthenticationHeaderValue?> Authorizations { get; } = [];
+        public List<Uri?> RequestUris { get; } = [];
         public HttpStatusCode StatusCode { get; set; } = HttpStatusCode.OK;
         public string? ReasonPhrase { get; set; }
         public Exception? Failure { get; set; }
@@ -131,6 +142,8 @@ public class a_webhook_delivery : Events.for_EventGenerationRelease.given.a_rele
         public Task ResponseGate { get; set; } = Task.CompletedTask;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Authorizations.Add(request.Headers.Authorization);
+            RequestUris.Add(request.RequestUri);
             Payloads.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
             RequestReceived.TrySetResult();
             await ResponseGate.WaitAsync(cancellationToken);

@@ -4,6 +4,7 @@
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Concepts.Imports;
 using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Imports;
 using Microsoft.Extensions.Options;
@@ -27,7 +28,9 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         if (chunkIndex < 0) return ImportChunkStagingResult.Refused(chunkIndex, "The chunk index must not be negative.");
         if (firstEventIndex < 0) return ImportChunkStagingResult.Refused(chunkIndex, "The index of the first event must not be negative.");
 
-        var namespaceStorage = storage.GetEventStore(key.EventStore).GetNamespace(key.Namespace);
+        var eventStore = storage.GetEventStore(key.EventStore);
+        await NamespaceNameRules.RequireImplicitName(key.Namespace, eventStore);
+        var namespaceStorage = eventStore.GetNamespace(key.Namespace);
         var existing = await namespaceStorage.Imports.GetChunk(key.ImportId, chunkIndex);
         if (existing is not null) return AlreadyStaged(existing, firstEventIndex, events.Count);
 
@@ -44,7 +47,6 @@ public class ImportStager(IGrainFactory grainFactory, IStorage storage, IOptions
         if (bytes > limits.MaxChunkBytes)
             return ImportChunkStagingResult.Refused(chunkIndex, $"The chunk carries {bytes} bytes of content and metadata; the most a chunk may carry is {limits.MaxChunkBytes}.");
 
-        var eventStore = storage.GetEventStore(key.EventStore);
         var staged = new List<StagedImportEvent>();
         var rejections = new List<ImportRejection>();
         for (var position = 0; position < materialized.Count; position++)

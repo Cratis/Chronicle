@@ -60,11 +60,11 @@ public class a_materializing_pipeline_manager : a_projection_with_generations
         _liveSink = Substitute.For<ISink>();
         _generationSink = Substitute.For<ISink>();
         _liveSink.FindOrDefault(Arg.Any<Key>()).Returns(call => _saved.GetValueOrDefault(call.Arg<Key>().ToString()));
-        _liveSink.ApplyChanges(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
+        _liveSink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>())
             .Returns(call =>
             {
                 _saved[call.Arg<Key>().ToString()] = call.Arg<IChangeset<AppendedEvent, ExpandoObject>>().CurrentState;
-                return [];
+                return SinkWriteResult.Applied([]);
             });
         _namespaceStorage.Sinks.GetFor(_readModel).Returns(_liveSink);
         _generation = MaterializationGenerationIdentity.For(_projection.Identifier, 2U, _readModel.ContainerName);

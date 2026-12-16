@@ -10,6 +10,7 @@ public class when_ensuring_a_new_namespace : given.a_coordinator
 {
     async Task Because() => _result = await _coordinator.Ensure(false);
 
+    [Fact] void should_keep_the_first_data_at_the_namespace_name() => (_result.StorageName, _result.DataGeneration).ShouldEqual((null, 0L));
     [Fact] void should_install_the_wake_before_reserving_identity() => _order.ShouldEqual(["Wake", "WritePreparing", "OpenMarker", "Create", "WriteOpen"]);
     [Fact] void should_reserve_a_nonempty_identity() => _result.Incarnation.ShouldNotEqual(NamespaceIncarnationId.NotSet);
     [Fact] void should_open_only_after_creation_acknowledgement() => _result.Status.ShouldEqual(NamespaceLifecycleStatus.Open);

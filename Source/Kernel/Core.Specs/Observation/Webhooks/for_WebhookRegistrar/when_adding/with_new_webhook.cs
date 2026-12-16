@@ -40,6 +40,9 @@ public class with_new_webhook : given.a_webhook_registrar
 
     async Task Because() => await _registrar.Add("test-event-store", _webhooks);
 
+    [Fact] void should_append_only_the_added_event() =>
+        _eventSequence.ReceivedCalls().Count(_ => _.GetMethodInfo().Name == "Append").ShouldEqual(1);
+
     [Fact] void should_append_webhook_added_event() =>
         _eventSequence.Received(1).Append(
             Arg.Is<EventSourceId>(id => id.Value == "test-webhook"),

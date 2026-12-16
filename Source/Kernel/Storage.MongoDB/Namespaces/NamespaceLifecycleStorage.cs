@@ -18,9 +18,12 @@ public sealed class NamespaceLifecycleStorage(IMongoCollection<BsonDocument> col
         .WithReadPreference(ReadPreference.Primary);
 
     /// <inheritdoc/>
+    public bool SeparatesRecreatedData => true;
+
+    /// <inheritdoc/>
     public async Task<NamespaceLifecycle?> Get(EventStoreNamespaceName name)
     {
-        var document = await _collection.Find(Id(name)).FirstOrDefaultAsync();
+        var document = await _collection.Find(Id(name)).FirstOrDefaultAsync().ConfigureAwait(false);
         return document is null ? null : NamespaceLifecycleDocument.Decode(document);
     }
 

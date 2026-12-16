@@ -18,6 +18,8 @@ public class an_event_store_storage : Specification
     protected ControllableEventStoreDatabase _eventStoreDatabase;
     protected EventStoreStorage _storage;
 
+    protected virtual bool SeparateRecreatedNamespaceData => false;
+
     void Establish()
     {
         _eventStoreDatabase = new ControllableEventStoreDatabase();
@@ -28,7 +30,7 @@ public class an_event_store_storage : Specification
             new JsonSerializerOptions(),
             @namespace => new Chronicle.Storage.Sinks.Sinks(_eventStore, @namespace, new KnownInstancesOf<ISinkFactory>([])),
             JobsStorageForSpecs.Create(new MongoClient("mongodb://localhost:27017")),
-            Options.Create(new ChronicleOptions()),
+            Options.Create(new ChronicleOptions { Features = new() { SeparateRecreatedNamespaceData = SeparateRecreatedNamespaceData } }),
             NullLoggerFactory.Instance);
     }
 

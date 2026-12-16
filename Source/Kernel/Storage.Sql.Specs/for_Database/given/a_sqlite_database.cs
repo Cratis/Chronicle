@@ -51,9 +51,13 @@ public class a_sqlite_database : Specification
 
     protected Database CreateDatabase() => CreateDatabase(_connectionString);
 
-    protected Database CreateDatabase(string connectionString) => new(
+    protected Database CreateDatabase(string connectionString, bool separateRecreatedNamespaceData = false) => new(
         _services,
-        Options.Create(new ChronicleOptions { Storage = new() { Type = StorageType.Sqlite, ConnectionDetails = connectionString } }),
+        Options.Create(new ChronicleOptions
+        {
+            Storage = new() { Type = StorageType.Sqlite, ConnectionDetails = connectionString },
+            Features = new() { SeparateRecreatedNamespaceData = separateRecreatedNamespaceData }
+        }),
         _eventSequenceMigrator,
         Substitute.For<IUniqueConstraintMigrator>(),
         _readModelMigrator);

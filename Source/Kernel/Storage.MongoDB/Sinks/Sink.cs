@@ -375,14 +375,44 @@ public partial class Sink(
         ApplyChanges(key, changeset, eventSequenceNumber, SinkWriteMode.Always);
 
     /// <inheritdoc/>
-    public Task<IEnumerable<FailedPartition>> ApplyChanges(
+    public async Task<IEnumerable<FailedPartition>> ApplyChanges(
         Key key,
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
-        SinkWriteMode mode) => ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode));
+        SinkWriteMode mode) => (await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode)).FailedPartitions;
+
+    /// <inheritdoc/>
+    public Task<SinkWriteResult> ApplyChangesWithResult(
+        Key key,
+        IChangeset<AppendedEvent, ExpandoObject> changeset,
+        EventSequenceNumber eventSequenceNumber,
+        SinkWriteMode mode)
+    {
+        // A buffered write answers before the bulk executes, so a rejection decided by the server cannot be reported
+        // on it. When the window does not know the key's watermark yet, send the guarded write immediately instead:
+        // the server's zero-match is then reported as superseded. This costs one bulk flush for that write; once it
+        // is applied its watermark is cached and later writes for the key buffer again.
+        return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode)
+            ? ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
+            : ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode));
+    }
+
+    bool IsGuardedWithUnknownWatermark(Key key, EventSequenceNumber eventSequenceNumber, SinkWriteMode mode) =>
+        _isBulkMode &&
+        !writes.IsInBatch &&
+        mode == SinkWriteMode.OnlyWhenAdvancingWatermark &&
+        eventSequenceNumber.IsActualValue &&
+        !_bulkWatermarks.ContainsKey(SinkCacheKey.For(converter.ToBsonValue(key)));
 
     /// <inheritdoc/>
     public async Task<IEnumerable<FailedPartition>> ApplyChangesImmediately(
+        Key key,
+        IChangeset<AppendedEvent, ExpandoObject> changeset,
+        EventSequenceNumber eventSequenceNumber,
+        SinkWriteMode mode) => (await ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)).FailedPartitions;
+
+    /// <inheritdoc/>
+    public async Task<SinkWriteResult> ApplyChangesImmediatelyWithResult(
         Key key,
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
@@ -390,29 +420,29 @@ public partial class Sink(
     {
         if (!_isBulkMode)
         {
-            return await ApplyChanges(key, changeset, eventSequenceNumber, mode);
+            return await ApplyChangesWithResult(key, changeset, eventSequenceNumber, mode);
         }
 
         var drain = await DrainBulk();
         var drainedBatches = new HashSet<BulkBatch>(drain.Batches);
-        var failures = new List<FailedPartition>();
+        SinkWriteResult result;
         try
         {
-            failures.AddRange(await ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode, drainedBatches)));
+            result = await ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode, drainedBatches));
         }
         catch (MongoWriteException exception) when (exception.WriteError is not null && exception.WriteConcernError is null)
         {
             EvictBulkState(key);
             var error = exception.WriteError;
-            failures.Add(new FailedPartition(PartitionFor(key, changeset), eventSequenceNumber) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" });
+            result = SinkWriteResult.Applied([new FailedPartition(PartitionFor(key, changeset), eventSequenceNumber) { Reason = $"MongoDB write error {error.Code} ({error.Category}): {error.Message}" }]);
         }
 
         // Claim only on a returning path. Exceptional exits leave the drained outcomes
         // in the ledger for the next drain or EndBulk.
-        return TakeBulkFailures(drainedBatches).Concat(failures).ToArray();
+        return result with { FailedPartitions = TakeBulkFailures(drainedBatches).Concat(result.FailedPartitions).ToArray() };
     }
 
-    async Task<IEnumerable<FailedPartition>> ApplyChangesCore(
+    async Task<SinkWriteResult> ApplyChangesCore(
         Key key,
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
@@ -423,7 +453,7 @@ public partial class Sink(
         options = options with { Partition = PartitionFor(key, changeset) };
         if (options.Mode == SinkWriteMode.FencedGlobal)
         {
-            return await ApplyFencedGlobal(key, changeset, eventSequenceNumber);
+            return SinkWriteResult.Applied(await ApplyFencedGlobal(key, changeset, eventSequenceNumber));
         }
 
         var plan = PlanWrite(key, changeset);
@@ -433,7 +463,7 @@ public partial class Sink(
             var removalFilter = options.Mode == SinkWriteMode.GuardedUpsert
                 ? Builders<BsonDocument>.Filter.And(plan.Filter, BelowWatermark(eventSequenceNumber))
                 : plan.Filter;
-            return await ApplyRemoval(key, eventSequenceNumber, removalFilter, options);
+            return SinkWriteResult.Applied(await ApplyRemoval(key, eventSequenceNumber, removalFilter, options));
         }
 
         // Existing conditional updates never insert. GuardedUpsert also admits an absent instance;
@@ -441,18 +471,18 @@ public partial class Sink(
         var guardedPlan = GuardWithWatermark(plan, key, options.Mode, eventSequenceNumber);
         if (guardedPlan is null)
         {
-            return [];
+            return options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark ? SinkWriteResult.Superseded : SinkWriteResult.Applied([]);
         }
 
         // A dropped join flush reports every partition of its batch, not just this writer's, and the write still runs.
         // Its outcome is claimed only on a returning path: an exception leaves it in the ledger for the next drain or EndBulk.
         InvalidatePrefetchBeforeJoin(changeset);
         var joinBatch = await FlushBeforeJoin(changeset, options);
-        var failures = await WriteTranslatingFailures(key, changeset, eventSequenceNumber, guardedPlan, options);
-        return joinBatch is null ? failures : TakeBulkFailures([joinBatch]).Concat(failures).ToArray();
+        var result = await WriteTranslatingFailures(key, changeset, eventSequenceNumber, guardedPlan, options);
+        return joinBatch is null ? result : result with { FailedPartitions = TakeBulkFailures([joinBatch]).Concat(result.FailedPartitions).ToArray() };
     }
 
-    async Task<IEnumerable<FailedPartition>> WriteTranslatingFailures(
+    async Task<SinkWriteResult> WriteTranslatingFailures(
         Key key,
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
@@ -468,7 +498,7 @@ public partial class Sink(
         catch (MongoWriteException exception) when (options.Mode == SinkWriteMode.GuardedUpsert && IsDuplicateId(exception))
         {
             EvictBulkState(key);
-            return [];
+            return SinkWriteResult.Applied([]);
         }
         catch (NonIdempotentWriteCannotBeSplit error)
         {
@@ -506,7 +536,7 @@ public partial class Sink(
         if (changeset.HasJoined()) DirectWrites.BeforeWrite();
     }
 
-    async Task<IEnumerable<FailedPartition>> WriteAfterJoin(
+    async Task<SinkWriteResult> WriteAfterJoin(
         Key key,
         IChangeset<AppendedEvent, ExpandoObject> changeset,
         EventSequenceNumber eventSequenceNumber,
@@ -515,7 +545,7 @@ public partial class Sink(
     {
         if (changeset.HasJoined() && changesetConverter is IChangesetConverterWithDirectWrites orderedConverter)
         {
-            return await WriteInOrder(changeset, orderedConverter, new OrderedWrite(key, eventSequenceNumber, plan, options));
+            return SinkWriteResult.Applied(await WriteInOrder(changeset, orderedConverter, new OrderedWrite(key, eventSequenceNumber, plan, options)));
         }
 
         UpdateDefinitionAndArrayFilters converted;
@@ -537,7 +567,7 @@ public partial class Sink(
         // UpdateOne would pick an arbitrary document (Filter.Empty) and corrupt it.
         if (!converted.hasChanges || plan.ShouldSuppressRootUpdateAfterRootLevelJoin)
         {
-            return [];
+            return SinkWriteResult.Applied([]);
         }
 
         var write = ScopeToExistingArrays(new UpdateWrite(key, eventSequenceNumber, converted, plan.Filter, plan.IsUpsert));
@@ -546,8 +576,14 @@ public partial class Sink(
             await UnsetNullParents(write, options);
         }
 
-        return (await WriteUpdate(write, changeset, options)).Failures;
+        var (failures, result) = await WriteUpdate(write, changeset, options);
+        return IsSupersededWrite(options.Mode, plan, eventSequenceNumber, result) ? SinkWriteResult.Superseded : SinkWriteResult.Applied(failures);
     }
+
+    static bool IsSupersededWrite(SinkWriteMode mode, WritePlan plan, EventSequenceNumber eventSequenceNumber, UpdateResult? result) =>
+        mode == SinkWriteMode.OnlyWhenAdvancingWatermark &&
+        IsGuardedWrite(mode, plan, eventSequenceNumber) &&
+        result is { IsAcknowledged: true, MatchedCount: 0 };
 
     async Task<BulkBatch?> FlushBeforeJoin(IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
     {
@@ -778,6 +814,7 @@ public partial class Sink(
 
         if (await TryBufferUpdate(write, changeset, options) is { } failures)
         {
+            // A watermark rejection inside the buffered bulk write is still reported as applied.
             return (failures, null);
         }
 
@@ -790,7 +827,7 @@ public partial class Sink(
                 IsUpsert = write.IsUpsert,
                 ArrayFilters = write.Converted.ArrayFilters
             });
-        CacheImmediateWrite(write, changeset, options);
+        CacheImmediateWrite(write, changeset, options, result);
 
         return ([], result);
     }
@@ -843,14 +880,16 @@ public partial class Sink(
         return null;
     }
 
-    void CacheImmediateWrite(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options)
+    void CacheImmediateWrite(UpdateWrite write, IChangeset<AppendedEvent, ExpandoObject> changeset, SinkWriteOptions options, UpdateResult result)
     {
         if (!options.IsImmediate)
         {
             return;
         }
 
-        if (options.Mode == SinkWriteMode.GuardedUpsert)
+        // A guarded update that matched nothing was rejected: the candidate state was never stored, so it must not be cached.
+        var rejected = options.Mode == SinkWriteMode.OnlyWhenAdvancingWatermark && result.MatchedCount == 0;
+        if (options.Mode == SinkWriteMode.GuardedUpsert || rejected)
         {
             writes.AfterCommit(() => EvictBulkState(write.Key));
         }

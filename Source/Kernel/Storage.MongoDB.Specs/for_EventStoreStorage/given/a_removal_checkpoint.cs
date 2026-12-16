@@ -13,7 +13,7 @@ public class a_removal_checkpoint : an_event_store_storage
 {
     protected NamespaceLifecycle _removal;
 
-    static Task<IAsyncCursor<BsonDocument>> CursorFor(NamespaceLifecycle checkpoint)
+    protected static Task<IAsyncCursor<BsonDocument>> CursorFor(NamespaceLifecycle checkpoint)
     {
         var cursor = Substitute.For<IAsyncCursor<BsonDocument>>();
         cursor.Current.Returns([NamespaceLifecycleDocument.Encode(checkpoint)]);

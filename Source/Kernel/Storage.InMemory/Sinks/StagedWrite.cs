@@ -32,6 +32,11 @@ internal sealed class StagedWrite(IDictionary<object, ExpandoObject> published)
     public object? RemovedKey { get; private set; }
 
     /// <summary>
+    /// Gets or sets whether the watermark prevented the guarded write to its keyed row.
+    /// </summary>
+    internal bool IsSuperseded { get; set; }
+
+    /// <summary>
     /// Gets the keys of every row the write can see: the published rows followed by the rows only staged so far.
     /// </summary>
     /// <returns>A snapshot of the keys.</returns>
