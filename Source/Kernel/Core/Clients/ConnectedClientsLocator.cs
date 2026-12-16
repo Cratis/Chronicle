@@ -19,6 +19,7 @@ namespace Cratis.Chronicle.Clients;
 /// </remarks>
 public static class ConnectedClientsLocator
 {
+    static readonly TimeSpan _retryInterval = TimeSpan.FromMilliseconds(250);
     static readonly SingleFlight<(IGrainFactory GrainFactory, SiloAddress Preferred, ConnectionId ConnectionId), IConnectedClients?> _lookups = new();
 
     /// <summary>
@@ -34,6 +35,47 @@ public static class ConnectedClientsLocator
 
         return _lookups.Run((grainFactory, preferred, connectionId), () => Lookup(grainFactory, preferred, connectionId));
     }
+
+    /// <summary>
+    /// Finds the registry holding a connection like <see cref="Find"/>, and keeps looking for a bounded window while it finds none.
+    /// </summary>
+    /// <remarks>
+    /// A silo that took over after another one left has a registry that starts out empty; a client on it is registered again
+    /// by its next keep-alive response. A lookup that lands in between would otherwise end the client's session.
+    /// </remarks>
+    /// <param name="grainFactory">The <see cref="IGrainFactory"/> for reaching the registries.</param>
+    /// <param name="preferred">The <see cref="SiloAddress"/> of the silo asked first.</param>
+    /// <param name="connectionId">The <see cref="ConnectionId"/> to find.</param>
+    /// <param name="window">How long to keep looking.</param>
+    /// <param name="timeProvider">The <see cref="TimeProvider"/> measuring the window and pacing the lookups.</param>
+    /// <param name="cancellationToken">Ends the wait.</param>
+    /// <returns>The <see cref="IConnectedClients"/> holding the connection, or null when none did within the window.</returns>
+    public static async Task<IConnectedClients?> FindWithin(
+        IGrainFactory grainFactory,
+        SiloAddress preferred,
+        ConnectionId connectionId,
+        TimeSpan window,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken = default)
+    {
+        var started = timeProvider.GetTimestamp();
+        while (true)
+        {
+            var found = await Find(grainFactory, preferred, connectionId);
+            if (found is not null || timeProvider.GetElapsedTime(started) >= window) return found;
+            await Task.Delay(_retryInterval, timeProvider, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Gets the window a lookup keeps looking for: the span a keep-alive response may take to register a client again, which is
+    /// the same span after which the kernel stops treating a missing registration as restorable.
+    /// </summary>
+    /// <param name="staleThresholdSeconds">Seconds a client can go unseen before it is considered disconnected.</param>
+    /// <param name="keepAliveIntervalSeconds">Seconds between keep-alives.</param>
+    /// <returns>The window.</returns>
+    internal static TimeSpan SettleWindow(int staleThresholdSeconds, int keepAliveIntervalSeconds) =>
+        TimeSpan.FromSeconds(Math.Max(staleThresholdSeconds - keepAliveIntervalSeconds, keepAliveIntervalSeconds));
 
     static async Task<IConnectedClients?> Lookup(IGrainFactory grainFactory, SiloAddress preferred, ConnectionId connectionId)
     {
