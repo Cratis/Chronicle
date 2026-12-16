@@ -16,14 +16,13 @@ using Cratis.Chronicle.Storage.Observation;
 namespace Cratis.Chronicle.EventSequences;
 
 /// <content>
-/// The check for observers whose stored cursor has stopped advancing, with opt-in projection subscription repair.
+/// The check for observers whose stored cursor has stopped advancing, with opt-in reconciliation for disconnected projections.
 /// </content>
 public partial class AppendedEventsQueue
 {
     const int MaxStuckObserverReports = 20;
 
     readonly ObserverProgressWatch _progressWatch = new();
-    readonly Dictionary<EventStoreNamespaceName, DateTimeOffset> _lastProjectionRepairAttempt = [];
     DateTimeOffset? _lastProgressRead;
 
     static bool CanReportStuck(ObserverState state) =>
@@ -75,10 +74,6 @@ public partial class AppendedEventsQueue
             {
                 await ReportStuckObservers(reports, states, table, now, storage.Jobs);
             }
-            else
-            {
-                _lastProjectionRepairAttempt.Remove(_eventSequenceKey.Namespace);
-            }
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {
@@ -125,7 +120,7 @@ public partial class AppendedEventsQueue
         IJobStorage storage)
     {
         var jobs = await ReadOutstandingObserverJobs(storage);
-        List<ObserverId>? missingProjections = CanAttemptProjectionRepair(now) ? [] : null;
+        List<ObserverId>? missingProjections = _observers.RepairStuckProjectionSubscriptions ? [] : null;
         foreach (var key in reports.Take(MaxStuckObserverReports))
         {
             var liveSubscribed = ReportStuckObserver(key, states[key.ObserverId], now, jobs);
@@ -143,30 +138,27 @@ public partial class AppendedEventsQueue
 
         if (missingProjections is { Count: > 0 })
         {
-            _lastProjectionRepairAttempt[_eventSequenceKey.Namespace] = now;
             var eventStore = _eventSequenceKey.EventStore;
             var @namespace = _eventSequenceKey.Namespace;
+            var cooldown = _observers.StuckBehindAfter;
 
-            // A projection subscribing again can read the queue's tail. Run off the queue turn, without its
-            // ambient request context, and never wait here for the manager to finish.
-            _ = DetachedExecution.Start(() => _taskFactory.Run(() => RepairProjectionSubscriptions(eventStore, @namespace, missingProjections)));
+            // The manager reconciles disconnected observers; it does not rebuild a queue entry for an observer
+            // that still reports an established subscription. A projection subscribing again can read the queue's
+            // tail, so make the request off the queue turn, without its ambient context, and do not wait for it.
+            _ = DetachedExecution.Start(() => _taskFactory.Run(() => RequestProjectionSubscriptionRepair(eventStore, @namespace, cooldown, missingProjections)));
         }
     }
 
-    bool CanAttemptProjectionRepair(DateTimeOffset now) =>
-        _observers.RepairStuckProjectionSubscriptions &&
-        (!_lastProjectionRepairAttempt.TryGetValue(_eventSequenceKey.Namespace, out var last) || now - last >= _observers.StuckBehindAfter);
-
-    async Task RepairProjectionSubscriptions(EventStoreName eventStore, EventStoreNamespaceName @namespace, List<ObserverId> observerIds)
+    async Task RequestProjectionSubscriptionRepair(EventStoreName eventStore, EventStoreNamespaceName @namespace, TimeSpan cooldown, List<ObserverId> observerIds)
     {
-        Observe(() => _logger.RepairingStuckProjectionSubscriptions(eventStore, @namespace, observerIds));
+        Observe(() => _logger.RequestingDisconnectedProjectionRepair(eventStore, @namespace, observerIds));
         try
         {
-            await _grainFactory.GetGrain<IProjectionsManager>(eventStore).EnsureSubscribedIn(@namespace);
+            await _grainFactory.GetGrain<IProjectionsManager>(eventStore).RepairSubscribedIn(@namespace, cooldown);
         }
         catch (Exception exception) when (ObservationOnlyFailures.CanBeContained(exception))
         {
-            Observe(() => _logger.RepairingStuckProjectionSubscriptionsFailed(eventStore, @namespace, exception));
+            Observe(() => _logger.DisconnectedProjectionRepairRequestFailed(eventStore, @namespace, exception));
         }
     }
 

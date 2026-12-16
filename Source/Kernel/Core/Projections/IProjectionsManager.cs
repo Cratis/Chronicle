@@ -14,7 +14,7 @@ namespace Cratis.Chronicle.Projections;
 /// <summary>
 /// Defines a system that is responsible for supervises projections in the system.
 /// </summary>
-[Version(2)]
+[Version(3)]
 public interface IProjectionsManager : IGrainWithStringKey
 {
     /// <summary>
@@ -37,6 +37,16 @@ public interface IProjectionsManager : IGrainWithStringKey
     /// <returns>A task that completes after healthy subscriptions; retired observers are skipped and artifact failures are logged for retry.</returns>
     [AlwaysInterleave]
     Task EnsureSubscribedIn(EventStoreNamespaceName @namespace);
+
+    /// <summary>
+    /// Reconcile subscriptions for disconnected projections, at most once per namespace during the last admitted request's cooldown.
+    /// This does not force observers with established subscriptions to subscribe again.
+    /// </summary>
+    /// <param name="namespace">The namespace to reconcile.</param>
+    /// <param name="cooldown">The minimum time before another repair request is admitted for this namespace. Non-positive values skip repair.</param>
+    /// <returns>A task that completes after reconciliation or immediately if the request is not admitted.</returns>
+    [AlwaysInterleave]
+    Task RepairSubscribedIn(EventStoreNamespaceName @namespace, TimeSpan cooldown);
 
     /// <summary>
     /// Get all the <see cref="ProjectionDefinition">projection definitions</see> available.

@@ -103,9 +103,9 @@ internal static partial class AppendedEventsQueueLogMessages
     [LoggerMessage(LogLevel.Debug, "Could not check which observers of {EventSequence} have stopped advancing")]
     internal static partial void StuckObserverCheckFailed(this ILogger<AppendedEventsQueue> logger, EventSequenceKey eventSequence, Exception exception);
 
-    [LoggerMessage(LogLevel.Information, "Repairing subscriptions in {EventStore}/{Namespace} for stuck projection observers {ObserverIds}")]
-    internal static partial void RepairingStuckProjectionSubscriptions(this ILogger<AppendedEventsQueue> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, IReadOnlyList<ObserverId> observerIds);
+    [LoggerMessage(LogLevel.Information, "Requesting disconnected projection subscription reconciliation in {EventStore}/{Namespace}; stuck observers without a live queue subscription: {ObserverIds}")]
+    internal static partial void RequestingDisconnectedProjectionRepair(this ILogger<AppendedEventsQueue> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, IReadOnlyList<ObserverId> observerIds);
 
-    [LoggerMessage(LogLevel.Warning, "Repairing stuck projection subscriptions in {EventStore}/{Namespace} failed")]
-    internal static partial void RepairingStuckProjectionSubscriptionsFailed(this ILogger<AppendedEventsQueue> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
+    [LoggerMessage(LogLevel.Warning, "Request to reconcile disconnected projection subscriptions in {EventStore}/{Namespace} failed")]
+    internal static partial void DisconnectedProjectionRepairRequestFailed(this ILogger<AppendedEventsQueue> logger, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
 }

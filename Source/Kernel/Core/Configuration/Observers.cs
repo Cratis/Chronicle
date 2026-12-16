@@ -242,10 +242,11 @@ public class Observers
     public TimeSpan StuckBehindAfter { get; init; } = TimeSpan.FromMinutes(30);
 
     /// <summary>
-    /// Gets whether to attempt to restore subscriptions in a namespace when the queue reports a stuck projection with no live subscription.
+    /// Gets whether to request reconciliation for disconnected projections when a queue reports a stuck projection with no live subscription.
     /// </summary>
     /// <remarks>
-    /// Disabled by default. Each queue attempts repair at most once per namespace per <see cref="StuckBehindAfter"/>.
+    /// Disabled by default. The projections manager admits at most one repair request per namespace per <see cref="StuckBehindAfter"/>
+    /// across queue shards. This does not repair a missing queue entry for an observer that still reports an established subscription.
     /// </remarks>
     public bool RepairStuckProjectionSubscriptions { get; init; }
 

@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Reflection;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Projections;
@@ -32,7 +31,7 @@ public class and_repairing_stuck_projection_subscriptions : given_stored_observe
 
         Warnings.Single()["LiveSubscribed"].ShouldEqual(liveSubscribed);
         _repairs.ShouldBeEmpty();
-        await _manager.DidNotReceive().EnsureSubscribedIn(Arg.Any<EventStoreNamespaceName>());
+        await _manager.DidNotReceive().RepairSubscribedIn(Arg.Any<EventStoreNamespaceName>(), Arg.Any<TimeSpan>());
     }
 
     [Fact]
@@ -45,7 +44,7 @@ public class and_repairing_stuck_projection_subscriptions : given_stored_observe
         _definitions.Add(new(secondObserver, [_eventType], _eventSequence, ObserverType.Projection, ObserverOwner.Kernel, true));
         StoreState(secondObserver);
         await ConfigureRepair();
-        _manager.EnsureSubscribedIn(Namespace).Returns(_ =>
+        _manager.RepairSubscribedIn(Namespace, _reportAfter).Returns(_ =>
         {
             managerContext.SetResult(RequestContext.Get(requestKey));
             return pending.Task;
@@ -66,8 +65,8 @@ public class and_repairing_stuck_projection_subscriptions : given_stored_observe
         }
 
         await _repairs.Single().WaitAsync(_timeout, TimeProvider.System);
-        await _manager.Received(1).EnsureSubscribedIn(Namespace);
-        var attempt = _logs.StructuredMessages(LogLevel.Information, "RepairingStuckProjectionSubscriptions").Single();
+        await _manager.Received(1).RepairSubscribedIn(Namespace, _reportAfter);
+        var attempt = _logs.StructuredMessages(LogLevel.Information, "RequestingDisconnectedProjectionRepair").Single();
         attempt["Namespace"].ShouldEqual((EventStoreNamespaceName)Namespace);
         var observerIds = (string)attempt["ObserverIds"]!;
         observerIds.Contains(_observerKey.ObserverId.Value, StringComparison.Ordinal).ShouldBeTrue();
@@ -75,7 +74,7 @@ public class and_repairing_stuck_projection_subscriptions : given_stored_observe
     }
 
     [Fact]
-    async Task should_wait_until_the_next_stuck_period_before_retrying_repair()
+    async Task should_request_repair_again_when_the_observer_is_reported_stuck_again()
     {
         await ConfigureRepair();
         await RunUntilStuck();
@@ -86,7 +85,7 @@ public class and_repairing_stuck_projection_subscriptions : given_stored_observe
 
         await RunAfter(_reportAfter);
         await _repairs[1].WaitAsync(_timeout, TimeProvider.System);
-        await _manager.Received(2).EnsureSubscribedIn(Namespace);
+        await _manager.Received(2).RepairSubscribedIn(Namespace, _reportAfter);
     }
 
     [Fact]
@@ -94,7 +93,7 @@ public class and_repairing_stuck_projection_subscriptions : given_stored_observe
     {
         var failure = new InvalidOperationException();
         await ConfigureRepair();
-        _manager.EnsureSubscribedIn(Namespace).Returns(Task.FromException(failure));
+        _manager.RepairSubscribedIn(Namespace, _reportAfter).Returns(Task.FromException(failure));
 
         await RunUntilStuck();
         await _repairs.Single().WaitAsync(_timeout, TimeProvider.System);
@@ -104,20 +103,16 @@ public class and_repairing_stuck_projection_subscriptions : given_stored_observe
     }
 
     [Fact]
-    async Task should_forget_the_repair_attempt_when_no_observers_are_reported_stuck_in_the_namespace()
+    async Task should_not_request_repair_again_after_the_observer_advances()
     {
         await ConfigureRepair();
         await RunUntilStuck();
         await _repairs.Single().WaitAsync(_timeout, TimeProvider.System);
-        var attemptsField = typeof(AppendedEventsQueue).GetField("_lastProjectionRepairAttempt", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var attempts = (IReadOnlyDictionary<EventStoreNamespaceName, DateTimeOffset>)attemptsField.GetValue(_queue)!;
-        attempts.Keys.Single().ShouldEqual((EventStoreNamespaceName)Namespace);
 
         var id = _observerKey.ObserverId;
         _states[id] = _states[id] with { NextEventSequenceNumber = 7 };
         await RunAfter(_reportAfter);
 
-        attempts.ShouldBeEmpty();
         _repairs.Count.ShouldEqual(1);
     }
 
