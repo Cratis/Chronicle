@@ -15,6 +15,7 @@
     <PackageReference Include="MongoDB.Driver" />
     <PackageReference Include="Testcontainers" />
     <ProjectReference Include="../../Source/Clients/DotNET/DotNET.csproj" AdditionalProperties="DisableDockerBuild=true;DisableProxyGenerator=true" />
+    <ProjectReference Include="../../Source/Kernel/Contracts/Contracts.csproj" AdditionalProperties="DisableDockerBuild=true;DisableProxyGenerator=true" />
     <InternalsVisibleTo Include="ChaosRig.Specs" />
   </ItemGroup>
 </Project>

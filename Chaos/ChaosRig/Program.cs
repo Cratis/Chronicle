@@ -28,6 +28,7 @@ internal static class Program
             return args[0] switch
             {
                 "run" => await ChaosRun.Run(RunOptionsParser.Parse(args[1..]), cancellation.Token),
+                "calibrate" => await CalibrationRun.Run(CalibrationOptions.Parse(args[1..]), cancellation.Token),
                 "producer" or "consumer" => await WorkloadApplication.Run(args, cancellation.Token),
                 "cleanup" => await Clean(args[1..], cancellation.Token),
                 _ => throw new ArgumentException($"Unknown verb: {args[0]}")
