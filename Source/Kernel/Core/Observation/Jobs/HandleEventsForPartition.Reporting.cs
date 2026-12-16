@@ -29,13 +29,13 @@ public partial class HandleEventsForPartition
             string.Empty));
     }
 
+    static EventSequenceNumber? ReplayBound(HandleEventsForPartitionState currentState) =>
+        currentState.EndEventSequenceNumber == EventSequenceNumber.Max ? null : currentState.EndEventSequenceNumber;
+
     Task ReportPartitionDeferred(HandleEventsForPartitionState currentState, PartitionDeferral deferral) =>
         currentState.ReplayEpoch is { } replayEpoch
             ? _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId, replayEpoch, ReplayBound(currentState))
             : _observer.PartitionDeferred(currentState.Partition, deferral, currentState.EpisodeId, currentState.DeferralId);
-
-    static EventSequenceNumber? ReplayBound(HandleEventsForPartitionState currentState) =>
-        currentState.EndEventSequenceNumber == EventSequenceNumber.Max ? null : currentState.EndEventSequenceNumber;
 
     Task ReportPartitionFailed(HandleEventsForPartitionState currentState, EventSequenceNumber failedAt, BatchFailure failure) =>
         ReportPartitionFailed(currentState, failedAt, failure.Messages, failure);

@@ -102,12 +102,9 @@ public class EventStoreSubscriptionObserverSubscriber(
                     throw;
                 }
 
-                if (!group.Shares(prepared.Event))
+                if (!group.Shares(prepared.Event) && await FlushGroup(group, state, inboxSequenceId) is { } failure)
                 {
-                    if (await FlushGroup(group, state, inboxSequenceId) is { } failure)
-                    {
-                        return failure;
-                    }
+                    return failure;
                 }
 
                 group.Entries.Add(new(incoming, prepared));
