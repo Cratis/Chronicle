@@ -238,6 +238,14 @@ public class EventStoreSubscriptionObserverSubscriber(
             return await ForwardEvent(incoming, state, matchingPins);
         }
 
+        // On the comparison at the stored generation only a verified AlreadyAppended acknowledges. An outcome after an
+        // erasure settled without verifying an erased protected value, so it fails closed. A Committed outcome is fine: with
+        // no receipt for the key this is the first forward of this source event, written at the generation it was released at.
+        if (pins is not null && result.Result.IsSuccess && result.Outcome == AppendOutcome.AlreadyAppendedAfterErasure)
+        {
+            return (@event, AppendResult.Failed(@event.Context.CorrelationId, [new AppendError("The copy in the inbox could not be verified against an erased value")]));
+        }
+
         // Any other conflict (the same source event would now be copied differently) fails the partition: it is never
         // acknowledged as forwarded, so a changed or redacted copy is not silently dropped.
         return (@event, result.Result);
