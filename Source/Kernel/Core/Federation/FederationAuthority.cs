@@ -155,14 +155,17 @@ public class FederationAuthority(
             }
 
             var requestKey = FederationCertificateAuthority.RequestKey(certificateRequest);
-            var live = (await registry.GetIssuedCertificates()).Where(_ => _.Identity == issued.Identity && !_.Revoked && _.Serial != issued.Serial).ToList();
+            var all = (await registry.GetIssuedCertificates()).Where(_ => _.Identity == issued.Identity && _.Serial != issued.Serial).ToList();
+            var live = all.Where(_ => !_.Revoked).ToList();
             var successors = live.Where(_ => IsNewerThan(_, issued)).ToList();
             if (successors.Count > 0)
             {
                 // The presented certificate has a replacement that was not confirmed. It may still ask once more for the same key, inside the grace:
                 // the replacement may never have reached the peer. After the grace it is revoked, so an unconfirmed replacement can never keep an
                 // older certificate renewable.
-                if (now >= IssuedAt(successors.OrderByDescending(_ => _.NotBefore).First()) + Hosted.EnrollmentLifetime)
+                // The deadline is fixed by the first replacement issued for this request, revoked retries included, so retrying cannot extend it.
+                var firstReplacement = all.Where(_ => IsNewerThan(_, issued) && (_.RequestKey == requestKey || successors.Contains(_))).OrderBy(_ => _.NotBefore).First();
+                if (now >= IssuedAt(firstReplacement) + Hosted.EnrollmentLifetime)
                 {
                     await Revoke(issued, "renewal grace expired");
                     logger.RenewalRefused();
@@ -274,15 +277,17 @@ public class FederationAuthority(
                 // The code is spent. The one request it may still answer is a retry of the request it was spent on, inside the grace: the response
                 // may never have reached the peer. It answers with a fresh certificate for the same key and replaces the unconfirmed one.
                 var earlier = (await registry.GetIssuedCertificates())
-                    .Where(_ => _.EnrollmentId == enrollmentId && _.Reason == FederationIssuanceReasons.Enrollment && !_.Revoked && requestKey is not null && _.RequestKey == requestKey)
+                    .Where(_ => _.EnrollmentId == enrollmentId && _.Reason == FederationIssuanceReasons.Enrollment && requestKey is not null && _.RequestKey == requestKey)
                     .ToList();
-                if (earlier.Count == 0 || now >= IssuedAt(earlier.OrderByDescending(_ => _.NotBefore).First()) + Hosted.EnrollmentLifetime)
+
+                // The deadline is fixed by the first certificate issued for this request, revoked retries included, so retrying cannot extend it.
+                if (!earlier.Exists(_ => !_.Revoked) || now >= IssuedAt(earlier.OrderBy(_ => _.NotBefore).First()) + Hosted.EnrollmentLifetime)
                 {
                     logger.EnrollmentRefused();
                     return FederationIssuance.Rejected;
                 }
 
-                supersededByRetry = earlier;
+                supersededByRetry = earlier.Where(_ => !_.Revoked).ToList();
             }
 
             // Recorded before it is handed out: a certificate that is not in the registry is never accepted.
