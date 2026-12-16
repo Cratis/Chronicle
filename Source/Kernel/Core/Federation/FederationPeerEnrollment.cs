@@ -72,7 +72,12 @@ public sealed class FederationPeerEnrollment(
 
             if (issuance.Outcome != FederationIssuanceOutcome.Issued)
             {
-                await identities.ClearPendingKey();
+                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
+                {
+                    // Only an answer ends the attempt. No answer may be a response that was lost on its way back, which the same key can still ask for again.
+                    await identities.ClearPendingKey();
+                }
+
                 logger.EnrollmentWasRefused(parsed.EnrollmentId);
                 throw new InvalidFederationEnrollment("the authority did not accept the enrollment code. It may be unknown, expired or already used");
             }
@@ -112,7 +117,11 @@ public sealed class FederationPeerEnrollment(
 
             if (issuance.Outcome != FederationIssuanceOutcome.Issued)
             {
-                await identities.ClearPendingKey();
+                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
+                {
+                    await identities.ClearPendingKey();
+                }
+
                 logger.RenewalWasRefused(current.Identity);
                 return false;
             }

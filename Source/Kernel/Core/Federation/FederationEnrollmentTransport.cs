@@ -61,14 +61,14 @@ public class FederationEnrollmentTransport(TimeProvider timeProvider, Federation
     public async Task<FederationIssuance> Redeem(Uri endpoint, X509Certificate2 authority, FederationRedeemRequest request, CancellationToken cancellationToken)
     {
         var started = timeProvider.GetTimestamp();
-        var issuance = FederationIssuance.Rejected;
+        var issuance = FederationIssuance.Unanswered;
         try
         {
             issuance = await Post(endpoint, FederationEnrollmentRoutes.Redeem, authority, null, request, AttemptTimeout, cancellationToken);
         }
         catch (Exception ex) when (IsConnectionFailure(ex, cancellationToken))
         {
-            // Every way of not completing the redemption is the same answer.
+            // Every way of not completing the redemption is the same answer: none, so the peer keeps its key and may ask again.
         }
 
         if (issuance.Outcome != FederationIssuanceOutcome.Issued)
@@ -228,7 +228,7 @@ public class FederationEnrollmentTransport(TimeProvider timeProvider, Federation
         var addresses = await policy.Resolve(endpoint, cancellationToken);
         if (addresses is null)
         {
-            return FederationIssuance.Rejected;
+            return FederationIssuance.Unanswered;
         }
 
         using var handler = CreateHandler(
@@ -265,6 +265,6 @@ public class FederationEnrollmentTransport(TimeProvider timeProvider, Federation
             }
         }
 
-        return FederationIssuance.Rejected;
+        return FederationIssuance.Unanswered;
     }
 }
