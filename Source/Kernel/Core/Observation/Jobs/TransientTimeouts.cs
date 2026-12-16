@@ -107,14 +107,44 @@ internal static class TransientTimeouts
     /// <param name="observer">The <see cref="IObserver"/> that owns the partition.</param>
     /// <param name="result">The final <see cref="JobStepResult"/> of the step.</param>
     /// <param name="jsonSerializerOptions">The serializer options to read the partial result with.</param>
+    /// <param name="logger">The <see cref="ILogger"/> to log a report the observer does not take with.</param>
     /// <param name="replayEpoch">The replay operation the step belongs to, or null, so the failed partition keeps it.</param>
     /// <param name="replayUpTo">The last event the replay was bounded to, or null when it was not bounded.</param>
     /// <returns>Awaitable task.</returns>
-    internal static async Task ReportPartitionFailedWhenAttemptsAreExhausted(IObserver observer, JobStepResult result, JsonSerializerOptions jsonSerializerOptions, ReplayEpoch? replayEpoch = null, EventSequenceNumber? replayUpTo = null)
+    /// <remarks>
+    /// A report the observer does not take because it is too busy to answer (a <see cref="TimeoutException"/>) is logged
+    /// as one fixed-wording warning without the exception text or the partition key, and the original exception is rethrown, so the step still fails as before.
+    /// Cancellation and every other exception pass through untouched and unlogged.
+    /// </remarks>
+    internal static async Task ReportPartitionFailedWhenAttemptsAreExhausted(IObserver observer, JobStepResult result, JsonSerializerOptions jsonSerializerOptions, ILogger logger, ReplayEpoch? replayEpoch = null, EventSequenceNumber? replayUpTo = null)
     {
         if (TryGetTransientFailure(result, jsonSerializerOptions, out var failure))
         {
-            await observer.PartitionFailedWithDeliveryFence(failure.Partition, failure.FailedAt, failure.Messages, string.Empty, FailureKind.Timeout, context: new(DeliveryFence: failure.DeliveryFence, ReplayEpoch: replayEpoch, ReplayUpTo: replayEpoch is null ? null : replayUpTo));
+            try
+            {
+                await observer.PartitionFailedWithDeliveryFence(failure.Partition, failure.FailedAt, failure.Messages, string.Empty, FailureKind.Timeout, context: new(DeliveryFence: failure.DeliveryFence, ReplayEpoch: replayEpoch, ReplayUpTo: replayEpoch is null ? null : replayUpTo));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && IsTimeout(ex))
+            {
+                LogBestEffort(() => logger.PartitionFailureNotTaken(failure.FailedAt, ex.GetType().Name));
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes a log entry on a best-effort basis: a logger that throws never replaces the flow the caller is in.
+    /// </summary>
+    /// <param name="log">The logging call.</param>
+    internal static void LogBestEffort(Action log)
+    {
+        try
+        {
+            log();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Best effort: nothing to do when the logger itself fails.
         }
     }
 

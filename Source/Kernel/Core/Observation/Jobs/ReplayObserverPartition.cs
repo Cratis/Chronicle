@@ -134,7 +134,7 @@ public class ReplayObserverPartition(
     /// <inheritdoc/>
     protected override async Task OnStepCompletedOrStopped(JobStepId jobStepId, JobStepResult result)
     {
-        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, new ReplayEpoch(JobId.Value), Request.ToSequenceNumber == EventSequenceNumber.Max ? null : Request.ToSequenceNumber);
+        await TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(GrainFactory.GetGrain<IObserver>(Request.ObserverKey), result, jsonSerializerOptions, logger, new ReplayEpoch(JobId.Value), Request.ToSequenceNumber == EventSequenceNumber.Max ? null : Request.ToSequenceNumber);
         State.HandleResult(result, jsonSerializerOptions);
     }
 
