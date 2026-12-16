@@ -18,6 +18,13 @@ public class when_two_event_stores_reconcile_after_a_silo_departure : given.two_
     bool _firstInstalled;
     bool _secondInstalled;
 
+    // Firing repair on one silo alone fans its definitions out through the automatic, processor-derived subscription
+    // concurrency as well as the host admission throttle, so what it alone can reach is whichever of the two is
+    // smaller - below 8 on a machine with few processors. The combined peak asserted below still reaches 8: the
+    // automatic concurrency is never below 4, so the second silo's own fan-out always closes the remaining gap to
+    // the shared throttle's limit of 8 once it joins.
+    protected override int SingleGrainAdmissionThreshold => Math.Min(8, Cratis.Chronicle.Observation.SubscriptionAdmission.ResolveLimit(0, Environment.ProcessorCount));
+
     async Task Establish()
     {
         await _grain.Register(_firstDefinitions);
