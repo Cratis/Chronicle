@@ -68,7 +68,7 @@ public abstract class when_filtering_composite_child_candidates : Specification
         _capture.Clear();
         var found = await _sink.TryFindRootKeyByChildValue(path, value);
         var root = found.TryGetValue(out var key) ? key.Value?.ToString() : null;
-        return new Lookup(root, _capture.Rows, _capture.Commands.Any(command => command.Contains("WHERE", StringComparison.OrdinalIgnoreCase)), _capture.Commands.Any(command => command.Contains(Tenant, StringComparison.Ordinal)));
+        return new Lookup(root, _capture.ReaderRowsFor("composite_candidates"), _capture.Commands.Any(command => command.Contains("WHERE", StringComparison.OrdinalIgnoreCase)), _capture.Commands.Any(command => command.Contains(Tenant, StringComparison.Ordinal)));
     }
 
     static List<ExpandoObject> Children(object identity)
