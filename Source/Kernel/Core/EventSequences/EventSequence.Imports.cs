@@ -137,7 +137,7 @@ public partial class EventSequence
         // call of which failed, is searched for in the whole range, as before.
         var attempts = mayBeCommitted && _importAttempts.TryGetValue(attemptKey, out var known) ? known : null;
         if (!mayBeCommitted && !_importAttempts.ContainsKey(attemptKey)) _importAttempts[attemptKey] = [];
-        if (mayBeCommitted && committedFrom < State.SequenceNumber)
+        if (mayBeCommitted)
         {
             var found = await FindCommittedImportEvents(EventSequenceStorage, importId, committedFrom, events.Select(_ => _.Index).ToHashSet(), attempts);
             var recovered = new List<AppendedEvent>();
