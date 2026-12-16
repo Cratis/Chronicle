@@ -35,7 +35,7 @@ public class a_subscriber_with_events : Specification
     protected virtual EventStoreNamespaceName SourceNamespace => EventStoreNamespaceName.Default;
     protected Func<EventToAppend, IdempotencyKey, CorrelationId, IdempotentAppendResult> _appendResultFor = (_, _, correlationId) => new(AppendResult.Success(correlationId, 1UL));
 
-    protected Func<IReadOnlyList<IdempotencyKey?>, CorrelationId, IdempotentAppendManyResult> _appendManyResultFor = (keys, correlationId) => new(new AppendManyResult { CorrelationId = correlationId, SequenceNumbers = keys.Select((_, index) => (EventSequenceNumber)(uint)index).ToArray() });
+    protected Func<IReadOnlyList<IdempotencyKey>, CorrelationId, IdempotentAppendManyResult> _appendManyResultFor = (keys, correlationId) => new(new AppendManyResult { CorrelationId = correlationId, SequenceNumbers = keys.Select((_, index) => (EventSequenceNumber)(uint)index).ToArray() });
 
     async Task Establish()
     {
@@ -63,13 +63,12 @@ public class a_subscriber_with_events : Specification
             Arg.Any<IEnumerable<Causation>>(),
             Arg.Any<Concepts.Identities.Identity>(),
             Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScope>()).Returns(call => _appendResultFor(call.Arg<EventToAppend>(), call.Arg<IdempotencyKey>(), call.Arg<CorrelationId>()));
-        _inboxSequence.AppendManyWithIdempotencyKeys(
+        _inboxSequence.AppendForwardedBatchFromSubscription(
             Arg.Any<IEnumerable<EventToAppend>>(),
-            Arg.Any<IReadOnlyList<IdempotencyKey?>>(),
+            Arg.Any<IReadOnlyList<IdempotencyKey>>(),
             Arg.Any<CorrelationId>(),
             Arg.Any<IEnumerable<Causation>>(),
-            Arg.Any<Concepts.Identities.Identity>(),
-            Arg.Any<Concepts.EventSequences.Concurrency.ConcurrencyScopes>()).Returns(call => _appendManyResultFor(call.Arg<IReadOnlyList<IdempotencyKey?>>(), call.Arg<CorrelationId>()));
+            Arg.Any<Concepts.Identities.Identity>()).Returns(call => _appendManyResultFor(call.Arg<IReadOnlyList<IdempotencyKey>>(), call.Arg<CorrelationId>()));
         silo.AddProbe<IEventSequence>(identity =>
         {
             _inboxKey = identity.ToString();
@@ -92,7 +91,7 @@ public class a_subscriber_with_events : Specification
     protected Task<ObserverSubscriberResult> Forward(Concepts.Observation.ReplayEpoch? replayEpoch = null) =>
         _subscriber.OnNext(new Key("partition", ArrayIndexers.NoIndexers), _events, new ObserverSubscriberContext("Lobby") { ReplayEpoch = replayEpoch });
 
-    protected int BatchAppendCalls() => _inboxSequence.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IEventSequence.AppendManyWithIdempotencyKeys));
+    protected int BatchAppendCalls() => _inboxSequence.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IEventSequence.AppendForwardedBatchFromSubscription));
 
     protected void ShareCorrelation() =>
         _events = _events.Select(@event => @event with { Context = @event.Context with { CorrelationId = _sharedCorrelation } }).ToArray();

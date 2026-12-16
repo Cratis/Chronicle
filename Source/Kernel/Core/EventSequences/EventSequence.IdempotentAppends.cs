@@ -29,6 +29,10 @@ public partial class EventSequence
         AppendWithIdempotencyKey(@event, idempotencyKey with { IsKernelForward = true }, correlationId, causation, causedBy, concurrencyScope);
 
     /// <inheritdoc/>
+    public Task<IdempotentAppendManyResult> AppendForwardedBatchFromSubscription(IEnumerable<EventToAppend> events, IReadOnlyList<IdempotencyKey> idempotencyKeys, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy) =>
+        AppendManyWithIdempotencyKeys(events, idempotencyKeys.Select(key => (IdempotencyKey?)(key with { IsKernelForward = true })).ToList(), correlationId, causation, causedBy, new ConcurrencyScopes(new Dictionary<EventSourceId, ConcurrencyScope>()));
+
+    /// <inheritdoc/>
     public async Task<IdempotentAppendResult> AppendWithIdempotencyKey(EventToAppend @event, IdempotencyKey idempotencyKey, CorrelationId correlationId, IEnumerable<Causation> causation, Identity causedBy, ConcurrencyScope concurrencyScope)
     {
         if (!await MayAppendAsync()) throw new ReservedEventSequenceName(_eventSequenceId);

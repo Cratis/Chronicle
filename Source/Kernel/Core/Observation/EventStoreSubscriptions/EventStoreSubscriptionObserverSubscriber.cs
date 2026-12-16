@@ -235,13 +235,12 @@ public class EventStoreSubscriptionObserverSubscriber(
         // Events sharing correlation and causation append as one idempotent batch with the same per-event keys. Only a
         // whole-batch success is taken here; anything else is settled event by event by the caller.
         var first = forwarded[0].Prepared!.Event.Context;
-        var result = await state.InboxSequence.AppendManyWithIdempotencyKeys(
+        var result = await state.InboxSequence.AppendForwardedBatchFromSubscription(
             forwarded.Select(entry => ToAppend(entry.Prepared!.Event, entry.Prepared.Content)).ToArray(),
-            forwarded.Select(entry => (IdempotencyKey?)(ForwardKey(_key, entry.Incoming, state.ReplayEpoch) with { IsKernelForward = true })).ToArray(),
+            forwarded.Select(entry => ForwardKey(_key, entry.Incoming, state.ReplayEpoch)).ToArray(),
             first.CorrelationId,
             first.Causation,
-            first.CausedBy,
-            new ConcurrencyScopes(new Dictionary<EventSourceId, ConcurrencyScope>()));
+            first.CausedBy);
         return result.IsSuccess && !result.Conflicts.Any();
     }
 
