@@ -60,9 +60,10 @@ public partial class EventSequence
     /// </remarks>
     internal static readonly TimeSpan ImportValidationIdleTimeout = TimeSpan.FromMinutes(5);
 
-    readonly Dictionary<ImportId, (ConstraintBatchClaims Claims, DateTimeOffset Touched)> _importClaims = [];
     const int MaxRememberedAttemptsPerSlice = 16;
     const int MaxRememberedSlices = 256;
+
+    readonly Dictionary<ImportId, (ConstraintBatchClaims Claims, DateTimeOffset Touched)> _importClaims = [];
 
     readonly Dictionary<(ImportId Import, int Chunk, long FirstIndex, int Count), List<(EventSequenceNumber From, EventSequenceNumber To)>> _importAttempts = [];
     bool _committingImport;
@@ -189,30 +190,6 @@ public partial class EventSequence
         return new(events.Select(_ => outcomes[_.Index]).ToArray(), []);
     }
 
-    ImportChunkAppendResult ForgetImportAttempts((ImportId Import, int Chunk, long FirstIndex, int Count) key, ImportChunkAppendResult result)
-    {
-        // A call that did not settle may have stored events the grain state has not counted, so its range is unknown:
-        // the next search for this slice reads the whole range.
-        _importAttempts.Remove(key);
-        return result;
-    }
-
-    void RememberImportAttempt((ImportId Import, int Chunk, long FirstIndex, int Count) key, EventSequenceNumber from)
-    {
-        // The sequence numbers a settled call appended in are contiguous, as the call holds the turn.
-        if (!_importAttempts.TryGetValue(key, out var attempts)) return;
-        var to = State.SequenceNumber;
-        if (to > from) attempts.Add((from, to));
-        if (attempts.Count > MaxRememberedAttemptsPerSlice)
-        {
-            var merged = (attempts.Min(_ => _.From), attempts.Max(_ => _.To));
-            attempts.Clear();
-            attempts.Add(merged);
-        }
-
-        if (_importAttempts.Count > MaxRememberedSlices) _importAttempts.Clear();
-    }
-
     /// <summary>
     /// Finds the events of a slice of an import that an interrupted call already stored.
     /// </summary>
@@ -220,6 +197,7 @@ public partial class EventSequence
     /// <param name="importId">The <see cref="ImportId"/>.</param>
     /// <param name="searchFrom">The sequence number below which none of the slice's events can be.</param>
     /// <param name="indexes">The indexes in the import of the slice's events.</param>
+    /// <param name="attempts">The sequence number ranges earlier settled calls for the slice appended in, or null to search the whole range.</param>
     /// <param name="cancellationToken">Cancellation for the cursor.</param>
     /// <returns>The stored events, by their index in the import.</returns>
     internal static async Task<Dictionary<long, AppendedEvent>> FindCommittedImportEvents(
@@ -456,5 +434,29 @@ public partial class EventSequence
 
         await StoreKeyedBatch(accepted, batch, contexts, correlationId, new ConcurrencyScopes(new Dictionary<EventSourceId, ConcurrencyScope>()));
         return [];
+    }
+
+    ImportChunkAppendResult ForgetImportAttempts((ImportId Import, int Chunk, long FirstIndex, int Count) key, ImportChunkAppendResult result)
+    {
+        // A call that did not settle may have stored events the grain state has not counted, so its range is unknown:
+        // the next search for this slice reads the whole range.
+        _importAttempts.Remove(key);
+        return result;
+    }
+
+    void RememberImportAttempt((ImportId Import, int Chunk, long FirstIndex, int Count) key, EventSequenceNumber from)
+    {
+        // The sequence numbers a settled call appended in are contiguous, as the call holds the turn.
+        if (!_importAttempts.TryGetValue(key, out var attempts)) return;
+        var to = State.SequenceNumber;
+        if (to > from) attempts.Add((from, to));
+        if (attempts.Count > MaxRememberedAttemptsPerSlice)
+        {
+            var merged = (From: attempts.Min(_ => _.From)!, To: attempts.Max(_ => _.To)!);
+            attempts.Clear();
+            attempts.Add(merged);
+        }
+
+        if (_importAttempts.Count > MaxRememberedSlices) _importAttempts.Clear();
     }
 }

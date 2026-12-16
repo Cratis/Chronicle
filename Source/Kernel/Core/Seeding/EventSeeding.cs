@@ -105,6 +105,18 @@ public class EventSeeding(
         EventStreamId = SeedRouting.StreamId(entry.EventStreamId?.Value)
     };
 
+    static void AppendTo<TKey>(IDictionary<TKey, IEnumerable<SeededEventEntry>> buckets, TKey key, SeededEventEntry entry)
+    {
+        // Appends in place: a bucket loaded from storage is converted to a list once, then grows without being copied.
+        if (!buckets.TryGetValue(key, out var bucket) || bucket is not List<SeededEventEntry> list)
+        {
+            list = bucket is null ? [] : [.. bucket];
+            buckets[key] = list;
+        }
+
+        list.Add(entry);
+    }
+
     async Task<SeedingResult> SeedWithResult(IEnumerable<SeedingEntry> entries, bool authoritative, string owner)
     {
         logger.SeedingEvents(_key.EventStore.Value, _key.Namespace.Value);
@@ -424,18 +436,6 @@ public class EventSeeding(
         AppendTo(state.State.ByEventSource, entry.EventSourceId, entry);
         index.ByType[entry] = index.ByType.GetValueOrDefault(entry) + 1;
         index.BySource[entry] = index.BySource.GetValueOrDefault(entry) + 1;
-    }
-
-    static void AppendTo<TKey>(IDictionary<TKey, IEnumerable<SeededEventEntry>> buckets, TKey key, SeededEventEntry entry)
-    {
-        // Appends in place: a bucket loaded from storage is converted to a list once, then grows without being copied.
-        if (!buckets.TryGetValue(key, out var bucket) || bucket is not List<SeededEventEntry> list)
-        {
-            list = bucket is null ? [] : [.. bucket];
-            buckets[key] = list;
-        }
-
-        list.Add(entry);
     }
 
     /// <summary>
