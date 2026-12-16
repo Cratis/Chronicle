@@ -4,7 +4,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Schemas;
-using Cratis.Json;
 
 namespace Cratis.Chronicle.Json;
 
@@ -61,7 +60,8 @@ public partial class ExpandoObjectConverter
     {
         try
         {
-            return ConvertJsonValueToSchemaType(jsonNode, schemaProperty);
+            var targetType = typeFormats.GetTypeForFormat(ConverterSchemas.FormatOf(schemaProperty));
+            return SchemaScalarConverter.FromFormattedJsonValue(jsonNode.AsValue(), targetType);
         }
         catch (Exception ex) when (
             ConverterSchemas.HasProtectedValueMetadata(schemaProperty) &&
@@ -83,21 +83,5 @@ public partial class ExpandoObjectConverter
         }
 
         return dictionary;
-    }
-
-    object? ConvertJsonValueToSchemaType(JsonNode jsonNode, JsonSchema schemaProperty)
-    {
-        var targetType = typeFormats.GetTypeForFormat(ConverterSchemas.FormatOf(schemaProperty));
-        var value = jsonNode.AsValue();
-        if ((Nullable.GetUnderlyingType(targetType) ?? targetType) == typeof(decimal) &&
-            DecimalValues.TryFromLiteral(value, out var decimalValue))
-        {
-            return decimalValue;
-        }
-
-        var converted = value.ToTargetTypeValue(targetType);
-        return converted is DateTime dateTime && value.TryGetValue<string>(out var text)
-            ? DateTimeValues.FromText(dateTime, text)
-            : converted;
     }
 }

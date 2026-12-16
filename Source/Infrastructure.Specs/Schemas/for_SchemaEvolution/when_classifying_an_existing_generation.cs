@@ -10,9 +10,13 @@ public class when_classifying_an_existing_generation : Specification
     [Theory]
     [InlineData(Stored, SchemaEvolutionKind.Identical)]
     [InlineData("""{"type":"object","properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""", SchemaEvolutionKind.Additive)]
-    [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""", SchemaEvolutionKind.Breaking)]
-    [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":0}}}""", SchemaEvolutionKind.Breaking)]
+    [InlineData("""{"type":"object","properties":{"name":{"type":"string"},"age":{"type":"integer","default":0}}}""", SchemaEvolutionKind.Additive)]
+    [InlineData("""{"type":"object","properties":{"name":{"type":"string"},"age":{"type":["integer","null"]}}}""", SchemaEvolutionKind.Additive)]
+    [InlineData("""{"type":"object","properties":{"name":{"type":"string"},"age":{"type":["integer","null"],"default":42}}}""", SchemaEvolutionKind.Additive)]
+    [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""", SchemaEvolutionKind.Additive)]
+    [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":0}}}""", SchemaEvolutionKind.Additive)]
     [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":["integer","null"]}}}""", SchemaEvolutionKind.Additive)]
+    [InlineData("""{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":["integer","null"],"default":42}}}""", SchemaEvolutionKind.Additive)]
     [InlineData("""{"type":"object","properties":{"name":{"type":"string","description":"annotation"}}}""", SchemaEvolutionKind.Identical)]
     [InlineData("""{"type":"object","properties":{"name":{"type":["string","null"]}}}""", SchemaEvolutionKind.Breaking)]
     [InlineData("""{"type":"object","properties":{}}""", SchemaEvolutionKind.Subset)]
@@ -22,6 +26,13 @@ public class when_classifying_an_existing_generation : Specification
     [InlineData("""{"type":"object","additionalProperties":false,"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""", SchemaEvolutionKind.Breaking)]
     public void should_classify_the_change(string incoming, SchemaEvolutionKind expected) =>
         SchemaEvolution.Classify(JsonSchema.FromJson(Stored), JsonSchema.FromJson(incoming)).ShouldEqual(expected);
+
+    [Theory]
+    [InlineData("""{"type":"string"}""", SchemaEvolutionKind.Tolerated)]
+    [InlineData("""{"type":"integer"}""", SchemaEvolutionKind.Breaking)]
+    public void should_tolerate_required_only_when_the_marked_property_still_matches(string property, SchemaEvolutionKind expected) => SchemaEvolution.Classify(
+        JsonSchema.FromJson("""{"type":"object","properties":{"name":{"type":"string","x-addedInPlace":true}}}"""),
+        JsonSchema.FromJson($$$"""{"type":"object","required":["name"],"properties":{"name":{{{property}}}}}""")).ShouldEqual(expected);
 
     [Fact]
     void should_recognize_an_older_client() => SchemaEvolution.Classify(

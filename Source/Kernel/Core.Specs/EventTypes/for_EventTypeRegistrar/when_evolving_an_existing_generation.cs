@@ -10,19 +10,25 @@ namespace Cratis.Chronicle.EventTypes.for_EventTypeRegistrar;
 
 public class when_evolving_an_existing_generation : given.additive_evolution_enabled
 {
+    const string RequiredAddition = """{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":42}}}""";
     IReadOnlyList<EventTypeCheckResult> _check;
+    IReadOnlyList<EventTypeCheckResult> _reconnectCheck;
 
     async Task Because()
     {
-        _check = await _subject.Check("test-store", [Registration()], _storage);
-        await Register();
-        await Register();
+        _check = await _subject.Check("test-store", [Registration(RequiredAddition)], _storage);
+        await Register(RequiredAddition);
+        _reconnectCheck = await _subject.Check("test-store", [Registration(RequiredAddition)], _storage);
+        await Register(RequiredAddition);
         await Register(Original);
     }
 
     [Fact] void should_accept_the_read_only_check() => _check.Single().Accepted.ShouldBeTrue();
     [Fact] void should_report_additive() => _check.Single().Classification.ShouldEqual("Additive");
     [Fact] void should_retain_the_added_property() => _definition.Generations.Single().Schema.Properties.ContainsKey("age").ShouldBeTrue();
+    [Fact] void should_store_the_added_property_as_optional() => _definition.Generations.Single().Schema.Validate("""{"name":"Ada"}""").ShouldBeEmpty();
+    [Fact] void should_accept_the_reconnecting_new_client() => _reconnectCheck.Single().Accepted.ShouldBeTrue();
+    [Fact] void should_classify_the_reconnect_as_compatible() => _reconnectCheck.Single().Classification.ShouldEqual("Tolerated");
     [Fact] void should_write_the_schema_once() => _eventTypesStorage.Received(1).TryReplaceSchema(Arg.Any<EventTypeId>(), Arg.Any<EventTypeGeneration>(), Arg.Any<JsonSchema>(), Arg.Any<JsonSchema>());
     [Fact] void should_evict_every_silo_once() => _eventTypesCacheClient.Received(1).Invalidate(Arg.Any<EventStoreName>(), Arg.Is<EventTypeId>(_ => _.Value == "some-event"));
     [Fact] void should_audit_once() => _systemEventSequence.Received(1).Append(Arg.Any<EventSourceId>(), Arg.Is<EventTypeSchemaEvolved>(_ => _.PreviousSchema.Contains("name") && _.Schema.Contains("age")));

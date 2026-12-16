@@ -335,6 +335,7 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
     static async Task<JsonSchema> ParseSchema(string schemaJson)
     {
         var schema = await JsonSchema.FromJsonAsync(schemaJson);
+        JsonSchemaAnnotations.RemoveInPlaceAdditionMarkers(schema);
         schema.EnsureComplianceMetadata();
         return schema;
     }

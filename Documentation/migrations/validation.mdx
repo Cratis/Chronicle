@@ -75,6 +75,12 @@ Compatible refinements do not require a new generation:
 - Refining an existing default-only property declaration with type information while retaining the same default. Older clients can still submit the default-only representation during rolling upgrades; Chronicle retains the more precise declaration.
 - Adding compliance or security metadata. Existing protection declarations cannot be removed or changed, apart from their free-text `details`; their type and scope must remain intact.
 
+### Adding a property in place
+
+Client-owned event types can add properties to an existing generation when the event store allows additive evolution. The Kernel stores each added property as optional even if the incoming schema declares it required. Older payloads and older clients can omit it; append validation does not fill in missing values. Chronicle records the addition with the `x-addedInPlace` schema annotation so the newer client can register the same schema again without making the property required. The annotation does not affect payload validation.
+
+When reading an old payload, the Kernel uses a declared schema `default` for a missing property, or the property's type default if none is declared. For .NET events, use a constructor parameter default to supply a specific value, or a nullable type for a null type default. Property initializers are not exported to the schema.
+
 ### What an enum may still do
 
 Immutability is about what an already stored event *means*, so two kinds of change to an enum are accepted in place and update the registered schema rather than being rejected:
@@ -89,7 +95,7 @@ Two changes remain breaking, because both leave already stored values denoting s
 
 For those two, cut a new generation and declare a [value map](../concepts/event-type-migrations#value-map) in the migration saying what the old values became. Chronicle applies it forward when upcasting and inverted when downcasting.
 
-Outside these compatible refinements and enum changes, structural changes — adding, removing, retyping, or renaming a property — still require a new generation.
+Other structural changes, such as removing, retyping, or renaming a property, still require a new generation.
 
 ## Relaxing validation for development
 

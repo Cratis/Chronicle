@@ -10,6 +10,11 @@ namespace Cratis.Chronicle.Schemas;
 /// </summary>
 public static class JsonSchemaAnnotations
 {
+    /// <summary>
+    /// Identifies a property whose requirement was relaxed by in-place evolution.
+    /// </summary>
+    internal const string AddedInPlace = "x-addedInPlace";
+
     static readonly string[] _cleanupKeywords = ["deprecated", "contentEncoding", "examples", "$comment"];
 
     /// <summary>
@@ -35,6 +40,12 @@ public static class JsonSchemaAnnotations
         RemoveKeywords(normalized, _cleanupKeywords);
         return normalized;
     }
+
+    /// <summary>
+    /// Ignores any caller-supplied in-place addition markers. Only the registrar can establish them.
+    /// </summary>
+    /// <param name="schema">The incoming schema.</param>
+    public static void RemoveInPlaceAdditionMarkers(JsonSchema schema) => RemoveKeywords(schema.Node, [AddedInPlace]);
 
     /// <summary>
     /// Removes the selected keywords using the shared schema-declaration walker.

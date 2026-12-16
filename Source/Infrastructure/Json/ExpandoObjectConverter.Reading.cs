@@ -25,8 +25,9 @@ public partial class ExpandoObjectConverter
         var expandoObjectAsDictionary = (IDictionary<string, object?>)expandoObject;
         foreach (var property in schemaProperties)
         {
-            read.TryGetValue(property.Name, out var entry);
-            var value = entry.Value ?? property.GetDefaultValue(typeFormats);
+            var value = read.TryGetValue(property.Name, out var entry)
+                ? entry.Value ?? property.GetTypeDefaultValue(typeFormats)
+                : property.GetDefaultValue(typeFormats);
             if (value is not null)
             {
                 expandoObjectAsDictionary[property.Name] = value;

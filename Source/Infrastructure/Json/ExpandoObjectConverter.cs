@@ -95,9 +95,9 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 
         foreach (var property in schemaProperties)
         {
-            var sourceValue = FindSourceNode(document, property.Name);
-            var value = sourceValue is not null ? ConvertFromJsonNode(sourceValue, property) : null;
-            value ??= property.GetDefaultValue(typeFormats);
+            var value = TryFindSourceNode(document, property.Name, out var sourceValue)
+                ? ConvertFromJsonNode(sourceValue, property) ?? property.GetTypeDefaultValue(typeFormats)
+                : property.GetDefaultValue(typeFormats);
             if (value is not null)
             {
                 expandoObjectAsDictionary[property.Name] = value;
@@ -147,23 +147,23 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         return null;
     }
 
-    static JsonNode? FindSourceNode(JsonObject document, string name)
+    static bool TryFindSourceNode(JsonObject document, string name, out JsonNode? sourceValue)
     {
-        var sourceValue = document[name];
-        if (sourceValue is not null)
+        if (document.TryGetPropertyValue(name, out sourceValue) && sourceValue is not null)
         {
-            return sourceValue;
+            return true;
         }
 
         foreach (var candidate in document)
         {
             if (candidate.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
             {
-                return candidate.Value;
+                sourceValue = candidate.Value;
+                return true;
             }
         }
 
-        return null;
+        return false;
     }
 
     JsonNode? ConvertToJsonNodeOrDefault(object? sourceValue, JsonSchemaProperty property)
@@ -174,7 +174,7 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
             return node;
         }
 
-        var defaultValue = property.GetDefaultValue(typeFormats);
+        var defaultValue = property.GetTypeDefaultValue(typeFormats);
         return defaultValue is not null ? ConvertToJsonNode(defaultValue, property) : null;
     }
 }

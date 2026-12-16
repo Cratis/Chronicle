@@ -97,8 +97,7 @@ public sealed partial class EventTypeRegistrar
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var classification = SchemaEvolution.Classify(expected, schemas.Incoming.Schema);
-            if (classification is SchemaEvolutionKind.Subset ||
-                JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(expected.ToJson(), schemas.Incoming.Schema.ToJson()))
+            if (classification is SchemaEvolutionKind.Subset or SchemaEvolutionKind.Identical)
             {
                 return;
             }
@@ -109,6 +108,16 @@ public sealed partial class EventTypeRegistrar
             }
 
             var replacement = expected.MorePrecise(schemas.Incoming.Schema);
+            if (classification == SchemaEvolutionKind.Additive)
+            {
+                replacement = SchemaEvolution.KeepAdditionsOptional(expected, replacement);
+            }
+
+            if (JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(expected.ToJson(), replacement.ToJson()))
+            {
+                return;
+            }
+
             if (await storage.TryReplaceSchema(id, schemas.Incoming.Generation, expected, replacement))
             {
                 await onEvolution(new(id, schemas.Incoming.Generation, expected.ToJson(), replacement.ToJson(), classification.ToString()));
