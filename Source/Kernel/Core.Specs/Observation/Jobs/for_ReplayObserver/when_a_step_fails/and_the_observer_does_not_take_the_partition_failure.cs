@@ -31,6 +31,6 @@ public class and_the_observer_does_not_take_the_partition_failure : given.a_repl
         _error = await Catch.Exception(() => _job.RecordStepForTesting(steps[0].Id, timedOut));
     }
 
-    [Fact] void should_not_throw() => _error.ShouldBeNull();
-    [Fact] void should_record_the_progress_the_step_made() => _stateStorage.State.LastHandledEventSequenceNumber.ShouldEqual((EventSequenceNumber)41UL);
+    [Fact] void should_still_fail_the_hook_with_the_timeout() => _error.ShouldBeOfExactType<TimeoutException>();
+    [Fact] void should_not_record_the_progress_the_step_made() => _stateStorage.State.LastHandledEventSequenceNumber.ShouldNotEqual((EventSequenceNumber)41UL);
 }

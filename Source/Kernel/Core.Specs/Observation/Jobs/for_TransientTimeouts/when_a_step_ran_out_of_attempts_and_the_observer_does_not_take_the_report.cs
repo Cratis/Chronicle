@@ -25,7 +25,7 @@ public class when_a_step_ran_out_of_attempts_and_the_observer_does_not_take_the_
 
     async Task Because() => _error = await Catch.Exception(() => TransientTimeouts.ReportPartitionFailedWhenAttemptsAreExhausted(_observer, _timedOut, _options, _logger));
 
-    [Fact] void should_not_throw() => _error.ShouldBeNull();
+    [Fact] void should_rethrow_the_original_timeout() => _error.ShouldBeOfExactType<TimeoutException>();
 
     [Fact] void should_report_once() =>
         _observer.Received(1).PartitionFailedWithDeliveryFence(Arg.Any<Key>(), Arg.Any<EventSequenceNumber>(), Arg.Any<IEnumerable<string>>(), Arg.Any<string>(), Arg.Any<FailureKind>(), Arg.Any<PartitionFailureContext>());

@@ -110,8 +110,9 @@ internal static class TransientTimeouts
     /// <param name="replayEpoch">The replay operation the step belongs to, or null, so the failed partition keeps it.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
-    /// A report the observer does not take, for example because it is too busy to answer, is logged once as a short
-    /// warning and does not fail the job, so the step is still recorded and the job can complete.
+    /// A report the observer does not take because it is too busy to answer (a <see cref="TimeoutException"/>) is logged
+    /// as one short warning without the exception, and the original exception is rethrown, so the step still fails as before.
+    /// Cancellation and every other exception pass through untouched and unlogged.
     /// </remarks>
     internal static async Task ReportPartitionFailedWhenAttemptsAreExhausted(IObserver observer, JobStepResult result, JsonSerializerOptions jsonSerializerOptions, ILogger logger, ReplayEpoch? replayEpoch = null)
     {
@@ -121,9 +122,10 @@ internal static class TransientTimeouts
             {
                 await observer.PartitionFailedWithDeliveryFence(failure.Partition, failure.FailedAt, failure.Messages, string.Empty, FailureKind.Timeout, context: new(DeliveryFence: failure.DeliveryFence, ReplayEpoch: replayEpoch));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException && IsTimeout(ex))
             {
                 logger.PartitionFailureNotTaken(failure.Partition, failure.FailedAt, ShortMessageFor(ex));
+                throw;
             }
         }
     }
