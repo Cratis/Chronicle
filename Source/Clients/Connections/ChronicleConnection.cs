@@ -72,6 +72,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     readonly TimeProvider _timeProvider;
     readonly Lock _attemptGate = new();
     readonly Lock _tokenRefreshGate = new();
+    readonly HashSet<ChronicleServerAddress> _givenFullHandshakeTime = [];
     ConnectGate _connectGate = new();
     Task _tokenRefresh = Task.CompletedTask;
     ChronicleServerAddress? _currentServerAddress;
@@ -904,22 +905,28 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         // one gets whatever remains, which for a single address is the full connect timeout - exactly what it always was.
         //
         // An even share can be too short for a server that is up but slow to answer. So after an attempt in which no
-        // server answered, the first server of the next attempt gets the whole EndpointHandshakeTimeout instead. As
-        // the server that failed first is left for last next time, which server leads rotates, and a slow server is
-        // given its full handshake time within a few attempts.
-        var fullProbe = Volatile.Read(ref _lastAttemptReachedNoServer);
+        // server answered, a server that has not had it yet gets the whole EndpointHandshakeTimeout instead, until
+        // every server has had it once. A server that fails fast leaves the time to the next one, and one that hangs
+        // is not given it again before the others, so a slow server gets its full handshake time within a few attempts.
+        var probing = StartProbingIfNoServerAnswered(untried);
         ChronicleServerAddress? firstFailed = null;
         while (true)
         {
             var address = await TakeNextCandidate(untried);
             var remaining = budget - (_timeProvider.GetUtcNow() - started);
-            var attemptBudget = untried.Count == 0 ? remaining : BoundedHandshakeBudget(remaining, fullProbe ? 1 : untried.Count + 1);
-            fullProbe = false;
+            var attemptBudget = untried.Count == 0
+                ? remaining
+                : BoundedHandshakeBudget(remaining, probing && !HasHadFullHandshakeTime(address) ? 1 : untried.Count + 1);
+            if (probing && attemptBudget >= EndpointHandshakeTimeout)
+            {
+                RecordFullHandshakeTime(address);
+            }
+
             try
             {
                 if (await TryConnectTo(address, attemptBudget, gate))
                 {
-                    Volatile.Write(ref _lastAttemptReachedNoServer, false);
+                    ForgetFailedAttempts();
                     return true;
                 }
             }
@@ -938,6 +945,50 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
             }
 
             DisposeCurrentAttempt(gate);
+        }
+    }
+
+    bool StartProbingIfNoServerAnswered(List<ChronicleServerAddress> candidates)
+    {
+        lock (_attemptGate)
+        {
+            if (!_lastAttemptReachedNoServer)
+            {
+                return false;
+            }
+
+            // Every server has had its full handshake time once: start over.
+            if (candidates.TrueForAll(_givenFullHandshakeTime.Contains))
+            {
+                _givenFullHandshakeTime.Clear();
+            }
+
+            return true;
+        }
+    }
+
+    bool HasHadFullHandshakeTime(ChronicleServerAddress address)
+    {
+        lock (_attemptGate)
+        {
+            return _givenFullHandshakeTime.Contains(address);
+        }
+    }
+
+    void RecordFullHandshakeTime(ChronicleServerAddress address)
+    {
+        lock (_attemptGate)
+        {
+            _givenFullHandshakeTime.Add(address);
+        }
+    }
+
+    void ForgetFailedAttempts()
+    {
+        lock (_attemptGate)
+        {
+            _lastAttemptReachedNoServer = false;
+            _givenFullHandshakeTime.Clear();
         }
     }
 
