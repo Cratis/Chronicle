@@ -18,6 +18,7 @@ namespace Cratis.Chronicle.Observation;
 /// <param name="IsResolved">Whether the failure has been resolved.</param>
 /// <param name="IsQuarantined">Whether automatic retries are quarantined.</param>
 /// <param name="Attempts">The retained attempts made at getting past the failure.</param>
+/// <param name="Found">Whether the partition exists in the requested namespace. Other fields are only meaningful when this is true.</param>
 [ReadModel]
 [BelongsTo(WellKnownServices.FailedPartitionSummaries)]
 [StoreCapability("chronicle.event-store.read")]
@@ -27,7 +28,8 @@ public record FailedPartitionDetail(
     string Partition,
     bool IsResolved,
     bool IsQuarantined,
-    IEnumerable<FailedPartitionAttemptDetails> Attempts)
+    IEnumerable<FailedPartitionAttemptDetails> Attempts,
+    bool Found = false)
 {
     /// <summary>
     /// Reads one failed partition and its retained attempts by identifier.
@@ -36,8 +38,8 @@ public record FailedPartitionDetail(
     /// <param name="namespace">The namespace to read from.</param>
     /// <param name="id">The failed partition identifier from the summary.</param>
     /// <param name="storage">The storage provider.</param>
-    /// <returns>The diagnostics for that partition, or null if it was not found.</returns>
-    public static async Task<FailedPartitionDetail?> GetFailedPartitionDetail(
+    /// <returns>The diagnostics for that partition, with <see cref="Found"/> false when it does not exist.</returns>
+    public static async Task<FailedPartitionDetail> GetFailedPartitionDetail(
         EventStoreName eventStore,
         EventStoreNamespaceName @namespace,
         Guid id,
@@ -45,13 +47,14 @@ public record FailedPartitionDetail(
     {
         var partition = await storage.GetEventStore(eventStore).GetNamespace(@namespace).FailedPartitions.GetById(new FailedPartitionId(id));
         return partition is null
-            ? null
+            ? new(Guid.Empty, string.Empty, string.Empty, false, false, [])
             : new(
                 partition.Id.Value,
                 partition.ObserverId.Value,
                 partition.Partition.ToString(),
                 partition.IsResolved,
                 partition.IsQuarantined,
-                [.. partition.Attempts.Select(FailedPartitionDetailsConverters.ToReadModel)]);
+                [.. partition.Attempts.Select(FailedPartitionDetailsConverters.ToReadModel)],
+                Found: true);
     }
 }

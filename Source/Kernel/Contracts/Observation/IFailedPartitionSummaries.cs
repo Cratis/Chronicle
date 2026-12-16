@@ -26,7 +26,7 @@ public interface IFailedPartitionSummaries
     /// <param name = "callContext">The gRPC call context.</param>
     /// <returns>The query result.</returns>
     [Operation]
-    Task<QueryResult<FailedPartitionDetailResponse?>> GetFailedPartitionDetail(GetFailedPartitionDetailRequest request, CallContext callContext = default);
+    Task<QueryResult<FailedPartitionDetailResponse>> GetFailedPartitionDetail(GetFailedPartitionDetailRequest request, CallContext callContext = default);
     /// <summary>
     /// Executes the GetFailedPartitionSummaries query.
     /// </summary>
@@ -78,6 +78,12 @@ public class FailedPartitionDetailResponse
     /// </summary>
     [ProtoMember(6)]
     public IEnumerable<global::Cratis.Chronicle.Contracts.Observation.FailedPartitionAttemptDetails> Attempts { get; set; } = new List<global::Cratis.Chronicle.Contracts.Observation.FailedPartitionAttemptDetails>();
+
+    /// <summary>
+    /// Gets or sets the Found.
+    /// </summary>
+    [ProtoMember(7)]
+    public bool Found { get; set; }
 }
 
 /// <summary>

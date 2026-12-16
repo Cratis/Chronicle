@@ -86,6 +86,7 @@ message FailedPartitionDetailResponse {
    bool IsResolved = 4;
    bool IsQuarantined = 5;
    repeated FailedPartitionAttemptDetails Attempts = 6;
+   bool Found = 7;
 }
 message FailedPartitionListItem {
    .bcl.Guid Id = 1; // default value could not be applied: 00000000-0000-0000-0000-000000000000
