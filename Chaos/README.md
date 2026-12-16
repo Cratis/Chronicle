@@ -106,6 +106,14 @@ dotnet run --project Chaos/ChaosRig -- cleanup
 
 Cleanup selects only the `chronicle-chaos` label. It does not touch unlabeled local stacks. A forced driver kill may also leave child processes; only terminate PIDs you can verify belong to your run.
 
+## Two-kernel topology API
+
+`TwoKernelDockerEnvironment` is separate from the existing chaos command. Construct it with a unique run ID, the checkout-matched local image and, optionally, a memory limit in bytes. Use `await using`: `Start` verifies both kernels are ready, belong to the same MongoDB-backed cluster, and can read each other's baseline markers. Disposal cleans up the run label even after partial startup; `keep` only retains a successfully started run.
+
+- Use `Connection` for clients targeting both kernels and `LedgerConnection` for the independent ledger. Only `First` and `Second` are fault targets.
+- Each `DockerClusterKernel` exposes `Stop`, `Restart` (start the same stopped container), `Pause`, `Unpause` and `WaitForReady`. Its client port stays fixed across restarts. `MemoryLimitVerified` is false without an explicit cap; when a cap is supplied, setup fails unless Docker reports that exact value for both kernels.
+- `ReadActiveMembers` returns `ClusterMembership` observations. Each kernel's `ReadLifecycle` returns `KernelContainerEvidence`: Docker's restart counter, last start timestamp, exit code and OOM flag. Docker's restart counter does not count manual starts, and exit/OOM fields describe only the latest state; sample before restarting if you need to preserve that evidence.
+
 ## Verification and findings
 
 After the hold lifts, build with the repository's approved iterate profile and run the pure `ChaosRig.Specs` executable (no containers). Then run a no-fault smoke, `--self-test-violation`, and seeds 1, 2, 3 for two minutes each, through the prescribed phase runner. Run repository Tier 1/2 gates before declaring PR readiness. None has run during the hold.
