@@ -5,6 +5,7 @@ using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Observation.Jobs;
+using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 
@@ -15,6 +16,9 @@ namespace Cratis.Chronicle.Observation.for_Observer.when_handling;
 /// </summary>
 public class and_the_observer_reactivates_between_a_held_back_event_and_the_handover : given.an_observer_with_skip_detection
 {
+    Cratis.Chronicle.Storage.Observation.HeldBackPartition[] _persistedBeforeCrash;
+    Cratis.Chronicle.Storage.Observation.HeldBackPartition[] _seededAfterCrash;
+
     void Establish()
     {
         PersistStartedPartitionCatchUps();
@@ -25,13 +29,19 @@ public class and_the_observer_reactivates_between_a_held_back_event_and_the_hand
     {
         await _observer.RegisterCatchingUpPartitions(["A", "B"]);
         await _observer.Handle("B", [AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, 10UL)]);
+        _persistedBeforeCrash = _stateStorage.State.HeldBackDeliveries?.ToArray();
         await Crash();
+        _observer.SetSubscription(subscription);
+        await _observer.TransitionTo<Routing>();
+        _seededAfterCrash = _stateStorage.State.HeldBackDeliveries?.ToArray();
         await _observer.CaughtUp(JobId.NotSet, 12UL, 12UL);
     }
 
     [Fact] void should_start_a_catch_up_for_the_partition_that_missed_the_event() =>
         _jobsManager.Received(1).Start<ICatchUpObserverPartition, CatchUpObserverPartitionRequest>(
             Arg.Is<CatchUpObserverPartitionRequest>(_ => _.Key.Equals((Key)"B") && _.FromSequenceNumber <= (EventSequenceNumber)10UL));
+    [Fact] void should_have_persisted_before_crash() => (_persistedBeforeCrash?.Length ?? -1).ShouldEqual(1);
+    [Fact] void should_have_after_crash() => (_seededAfterCrash?.Length ?? -1).ShouldEqual(1);
     [Fact] void should_not_deliver_the_event_live() =>
         _subscriber.DidNotReceive().OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>());
 }

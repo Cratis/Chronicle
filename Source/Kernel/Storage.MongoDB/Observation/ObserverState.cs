@@ -73,6 +73,11 @@ public class ObserverState
     public IEnumerable<DeliveryFenceState>? DeliveryFences { get; set; }
 
     /// <summary>
+    /// Gets or sets the live deliveries held back for catching-up partitions, or null for none and for older documents.
+    /// </summary>
+    public IEnumerable<HeldBackPartition>? HeldBackDeliveries { get; set; }
+
+    /// <summary>
     /// Gets or sets the source-owned alert lifecycle token.
     /// </summary>
     public Guid AlertLifecycleId { get; set; }

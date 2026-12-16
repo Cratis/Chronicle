@@ -58,6 +58,7 @@ public sealed class ObserverStateRowComparer : IEqualityComparer<ObserverState>,
         x.Initialization == y.Initialization &&
         x.DeliveryFences == y.DeliveryFences &&
         x.InFlightPartitions == y.InFlightPartitions &&
+        x.HeldBackDeliveries == y.HeldBackDeliveries &&
         x.WebhookProbe == y.WebhookProbe &&
         x.DurableSubscription == y.DurableSubscription;
 

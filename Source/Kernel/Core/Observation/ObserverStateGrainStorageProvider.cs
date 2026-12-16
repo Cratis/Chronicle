@@ -68,6 +68,7 @@ public class ObserverStateGrainStorageProvider(IStorage storage, ILogger<Observe
             ReplayingPartitions = new HashSet<Key>(storedState.ReplayingPartitions),
             CatchingUpPartitions = new HashSet<Key>(storedState.CatchingUpPartitions),
             InFlightPartitions = new HashSet<Key>(storedState.InFlightPartitions),
+            HeldBackDeliveries = storedState.HeldBackDeliveries?.ToArray(),
             FailedPartitions = actualFailedPartitions,
             FailedPartitionCount = actualFailedPartitions.Length
         };

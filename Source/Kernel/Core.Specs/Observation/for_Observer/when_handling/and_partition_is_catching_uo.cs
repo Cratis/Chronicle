@@ -24,5 +24,5 @@ public class and_partition_is_catching_uo : given.an_observer_with_subscription_
     [Fact] void should_not_forward_to_subscriber() => _subscriber.DidNotReceive().OnNext(Arg.Any<Key>(), Arg.Any<IEnumerable<AppendedEvent>>(), Arg.Any<ObserverSubscriberContext>());
     [Fact] void should_not_set_next_sequence_number() => _stateStorage.State.NextEventSequenceNumber.ShouldEqual((EventSequenceNumber)53UL);
     [Fact] void should_not_set_last_handled_event_sequence_number() => _stateStorage.State.LastHandledEventSequenceNumber.ShouldEqual((EventSequenceNumber)54UL);
-    [Fact] void should_not_write_state() => _storageStats.Writes.ShouldEqual(0);
+    [Fact] void should_persist_the_held_back_range_once() => _storageStats.Writes.ShouldEqual(1);
 }

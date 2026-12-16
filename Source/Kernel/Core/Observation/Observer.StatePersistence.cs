@@ -75,6 +75,7 @@ public partial class Observer
             QuarantineEpisodeId = _quarantineEpisodeId,
             WebhookProbe = _webhookProbe,
             DeliveryFences = DeliveryFenceSnapshot(),
+            HeldBackDeliveries = HeldBackSnapshot(),
             DurableSubscription = DurableSubscriptionToWrite(),
             PartitionClaims = shadowClaims.Claims,
             ObserverWideClaim = shadowClaims.Wide,

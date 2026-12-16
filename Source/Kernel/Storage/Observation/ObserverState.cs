@@ -102,6 +102,12 @@ public record ObserverState(
     public IEnumerable<DeliveryFenceState>? DeliveryFences { get; init; }
 
     /// <summary>
+    /// Gets the live deliveries held back for a partition that was catching up and not yet handed to a catch-up of its own, or null for none and for legacy state.
+    /// </summary>
+    [Id(29)]
+    public IEnumerable<HeldBackPartition>? HeldBackDeliveries { get; init; }
+
+    /// <summary>
     /// Gets the observer's initialization state and latest refusal reasons, or null for legacy state.
     /// </summary>
     [Id(15)]

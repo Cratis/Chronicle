@@ -66,15 +66,29 @@ public partial class Observer
     bool PartitionHasPendingWork(Key partition) => Failures.IsFailed(partition) ||
         State.CatchingUpPartitions.Contains(partition) || State.ReplayingPartitions.Contains(partition);
 
-    void RememberHeldBackDeliveries(Key partition, IEnumerable<AppendedEvent> events)
+    Storage.Observation.HeldBackPartition[] HeldBackSnapshot() =>
+        _heldBackDeliveries.Select(_ => new Storage.Observation.HeldBackPartition(_.Key, _.Value.First, _.Value.Last)).ToArray();
+
+    void SeedHeldBackDeliveries()
+    {
+        foreach (var held in State.HeldBackDeliveries ?? [])
+        {
+            _heldBackDeliveries[held.Partition] = (held.First, held.Last);
+        }
+    }
+
+    bool RememberHeldBackDeliveries(Key partition, IEnumerable<AppendedEvent> events)
     {
         // Legacy replay handover has its own persisted held-back position and is intentionally unchanged.
-        if (HeldBackReasonFor(partition) is not { } reason || reason == SuspectedSkipReason.HeldBackWhileReplaying) return;
+        if (HeldBackReasonFor(partition) is not { } reason || reason == SuspectedSkipReason.HeldBackWhileReplaying) return false;
+        var before = _heldBackDeliveries.GetValueOrDefault(partition);
         foreach (var sequence in events.Where(_ => IsOfInterest(_subscription, State.SubscribesToAllEvents, _)).Select(_ => _.Context.SequenceNumber))
         {
             var range = _heldBackDeliveries.GetValueOrDefault(partition, (First: sequence, Last: sequence));
             _heldBackDeliveries[partition] = (sequence < range.First ? sequence : range.First, sequence > range.Last ? sequence : range.Last);
         }
+
+        return _heldBackDeliveries.TryGetValue(partition, out var after) && after != before;
     }
 
     void CompleteHeldBackDelivery(Key partition, EventSequenceNumber through)
