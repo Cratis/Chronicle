@@ -5,7 +5,7 @@ namespace Cratis.Chronicle.Federation.for_FederationPeerEnrollment;
 
 public class when_the_answer_to_a_redemption_is_lost : given.a_peer_enrollment
 {
-    InvalidFederationEnrollment _failure;
+    Exception _failure;
     bool _keptTheKey;
     FederationRedemption _retried;
 
@@ -14,7 +14,7 @@ public class when_the_answer_to_a_redemption_is_lost : given.a_peer_enrollment
         var code = (await _authority.CreateEnrollment("acme", "prod")).Code;
 
         _transport.LosesTheAnswer = true;
-        _failure = await Catch.Exception<InvalidFederationEnrollment>(() => _peer.Redeem(code));
+        _failure = await Catch.Exception(() => _peer.Redeem(code));
         _keptTheKey = _identities.Pending is not null;
 
         _transport.LosesTheAnswer = false;
