@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Configuration;
 using Cratis.Metrics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
@@ -41,7 +42,8 @@ internal static class MongoDBClientSettingsPreparation
     /// <returns>The subscriber, or null when metrics are disabled or the meter is absent.</returns>
     internal static MongoDBCommandTelemetry? GetTelemetry(IServiceProvider services)
     {
-        if (services.GetService<IOptions<ChronicleOptions>>()?.Value.Telemetry.MongoDBCommandMetrics != true)
+        var options = services.GetService<IOptions<ChronicleOptions>>()?.Value;
+        if (options?.Telemetry.MongoDBCommandMetrics != true)
         {
             return null;
         }
@@ -49,7 +51,12 @@ internal static class MongoDBClientSettingsPreparation
         var meter = services.GetKeyedService<IMeter<MongoDBCommandTelemetry>>(WellKnown.MeterName)?.ActualMeter;
         return meter is null
             ? null
-            : _telemetry.GetValue(meter, static meter => new(() => new(meter, TimeProvider.System))).Value;
+            : _telemetry.GetValue(meter, meter => new(() => new(
+                meter,
+                services.GetService<TimeProvider>() ?? TimeProvider.System,
+                services.GetService<ILoggerFactory>()?.CreateLogger<MongoDBCommandTelemetry>(),
+                options.Telemetry.MongoDBSlowCommandThreshold,
+                options.Telemetry.EffectiveMongoDBSlowCommandLogInterval))).Value;
     }
 
     /// <summary>

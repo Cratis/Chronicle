@@ -127,6 +127,19 @@ A command without a driver completion produces no duration or failure sample. Wa
 
 Enabling these instruments raises the default `Telemetry:MetricSeriesLimit` from 500 to 1,000. Explicit limits still apply to every instrument.
 
+#### Slow commands
+
+With `Telemetry:MongoDBCommandMetrics` enabled, a command that completes at or above the slow-command threshold can log a Warning with its command name, collection class, database, duration in milliseconds, outcome (`succeeded` or `failed`), and calling grain type. Chronicle writes at most one completion Warning per command and collection class per interval. The next Warning for that pair includes the number suppressed in the previous window.
+
+Once per interval per silo, Chronicle checks for tracked commands that have reached the threshold without completing. If any have, it logs a Warning for the oldest, with its command name, collection class, database, calling grain type, age in milliseconds, and the number of tracked commands at or above the threshold.
+
+The grain type is the interface of the call that issued the command, `none` when no call context is available, or `unknown` when the interface could not be identified or the command was not tracked. The Warnings never include command text, filter values, document content, or reply content. Neither the grain type nor the database is added to metric tags.
+
+| Configuration key | Default | Meaning |
+| --- | --- | --- |
+| `Telemetry:MongoDBSlowCommandThreshold` | `00:00:01` | Minimum duration or in-flight age for a Warning. Zero or below turns off slow-command logging without disabling the metrics. |
+| `Telemetry:MongoDBSlowCommandLogInterval` | `00:01:00` | Completion throttle window and in-flight report period. Values below one second use the default. |
+
 ### SQL startup, contention and live queries
 
 SQL storage publishes these instruments on the `Cratis.Chronicle` meter:
