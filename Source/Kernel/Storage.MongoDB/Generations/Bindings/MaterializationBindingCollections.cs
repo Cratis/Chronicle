@@ -49,6 +49,11 @@ internal static class MaterializationBindingCollections
             cache.TryRemove(KeyValuePair.Create(name, initialization));
             initialization = cache.GetOrAdd(name, _newInitialization, database);
         }
+        else if (HasSucceeded(initialization) && cache.TryGetValue(name, out var current) && !ReferenceEquals(current, initialization))
+        {
+            // The probe found collections another caller just recreated: join that caller's pending initialization.
+            initialization = current;
+        }
 
         try
         {
