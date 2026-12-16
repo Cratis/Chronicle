@@ -47,6 +47,10 @@ public class ClusterStorage(
     public Task<IReadOnlyDictionary<EventStoreName, Concepts.Projections.Generations.Enablement.GenerationFloor>> ReadGenerationFloors(CancellationToken cancellationToken) => database.ReadGenerationFloors(cancellationToken);
 
     /// <inheritdoc/>
+    public Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) =>
+        database is Database sql ? sql.VerifyRehearsalDatabaseOwnership(eventStore, @namespace, databaseName) : throw new NotSupportedException();
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<EventStoreName>> GetEventStores()
     {
         await using var scope = await database.ClusterWithStartupRetry();

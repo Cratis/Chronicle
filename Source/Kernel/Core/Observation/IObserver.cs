@@ -21,7 +21,7 @@ namespace Cratis.Chronicle.Observation;
 /// deliberately not part of this grain contract - state transitions are driven from within the observer
 /// implementation, never across a grain reference.
 /// </remarks>
-[Version(16)]
+[Version(17)]
 public interface IObserver : IGrainWithStringKey
 {
     /// <summary>
@@ -764,7 +764,7 @@ public interface IObserver : IGrainWithStringKey
     Task FailedPartitionPartiallyRecovered(Key partition, EventSequenceNumber lastHandledEventSequenceNumber, FailedPartitionId? episodeId = null, Guid? deferralId = null);
 
     /// <summary>
-    /// Check if the observer is currently preparing for a catch-up (between the <see cref="CatchUp"/> call and <see cref="RegisterCatchingUpPartitions"/> being called).
+    /// Check if the observer is currently preparing for a catch-up (between the <see cref="CatchUp"/> call and <see cref="RegisterCatchingUpPartitions(IEnumerable{Key})"/> being called).
     /// </summary>
     /// <returns>True if preparing for catch-up, false otherwise.</returns>
     [AlwaysInterleave]
@@ -842,6 +842,18 @@ public interface IObserver : IGrainWithStringKey
     /// <returns>Awaitable task.</returns>
     [AlwaysInterleave]
     Task RegisterCatchingUpPartitions(IEnumerable<Key> partitions);
+
+    /// <summary>
+    /// Register a catch-up job's delivery scope if the job still owns the observer-wide claim.
+    /// </summary>
+    /// <param name="jobId">The catch-up job.</param>
+    /// <param name="ownershipEpoch">The job's claim epoch, or null for a legacy job.</param>
+    /// <param name="partitions">Partitions the job delivers to.</param>
+    /// <param name="walkingEveryPartition">Whether a single step walks the entire observer.</param>
+    /// <param name="preparingSteps">Whether this is the first preparation of the job.</param>
+    /// <returns>True when the job may deliver to the registered scope.</returns>
+    [AlwaysInterleave]
+    Task<bool> RegisterCatchingUpPartitions(JobId jobId, ulong? ownershipEpoch, IEnumerable<Key> partitions, bool walkingEveryPartition = false, bool preparingSteps = false);
 
     /// <summary>
     /// Notify that the observer has been caught up.

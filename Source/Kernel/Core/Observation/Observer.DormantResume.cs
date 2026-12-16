@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Clients;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
@@ -84,6 +85,13 @@ public partial class Observer
             !record.Kind.IsReleasedWhenDormant(_dormantKinds) ||
             !DormantReleaseAllowed ||
             CannotReconcileSubscription())
+        {
+            return;
+        }
+
+        var isRehearsal = BranchScope.TryParse(_observerKey.Namespace, out var rehearsal) && rehearsal.IsRehearsal;
+        await using var admission = isRehearsal ? await TryAdmitObserverStart(rehearsal!) : null;
+        if (isRehearsal && admission is null)
         {
             return;
         }

@@ -466,7 +466,20 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     }
 
     /// <inheritdoc/>
-    public async Task Remove(ReadModelContainerName containerName)
+    public Task Remove(ReadModelContainerName containerName) => RemoveContainer(containerName, refuseReplayBackup: false);
+
+    /// <inheritdoc/>
+    public Task RemoveForRehearsalDiscard(ReadModelContainerName containerName) => RemoveContainer(containerName, refuseReplayBackup: true);
+
+    /// <inheritdoc/>
+    public async Task PrepareInitialRun()
+    {
+        await using var scope = await OpenScope(ActiveTableName);
+        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
+        await scope.DbContext.SaveChangesAsync();
+    }
+
+    async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
     {
         await EnsureDestinationAvailable(containerName);
 
@@ -482,6 +495,11 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             await using var transaction = await database.BeginTransactionAsync();
             var belongsToAnotherReplay = await scope.DbContext.ReplayPromotions
                 .AnyAsync(promotion => promotion.BackupTableName == physicalName && promotion.RevertContainerName != revertName);
+            if (belongsToAnotherReplay && refuseReplayBackup)
+            {
+                throw new UnverifiedReplayBackup(_tableName, physicalName);
+            }
+
             if (!belongsToAnotherReplay)
             {
                 await ExecuteDdl(scope, BuildDropSql(scope, containerName.Value));
@@ -494,14 +512,6 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             await scope.DbContext.ReplayPromotions.Where(promotion => promotion.RevertContainerName == revertName).ExecuteDeleteAsync();
             await transaction.CommitAsync();
         });
-    }
-
-    /// <inheritdoc/>
-    public async Task PrepareInitialRun()
-    {
-        await using var scope = await OpenScope(ActiveTableName);
-        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
-        await scope.DbContext.SaveChangesAsync();
     }
 
     async Task EnsureReplayEntryIsOwned()

@@ -13,6 +13,7 @@ public class and_it_reopens_while_a_close_is_being_published : given.a_subscribe
     readonly TaskCompletionSource _closeCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _reopenEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _reopenCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    bool _hasSubscribersDuringClose;
     bool _acknowledgedDuringClose;
     bool _acknowledgedBeforeWatched;
     bool _acknowledgedAfterWatched;
@@ -42,6 +43,7 @@ public class and_it_reopens_while_a_close_is_being_published : given.a_subscribe
         // Still inside the republish window, and the close has not completed yet.
         var reopening = _notifier.Subscribe(Substitute.For<IReadModelChangesetSubscriber>());
         _acknowledgedDuringClose = reopening.IsCompleted;
+        _hasSubscribersDuringClose = await _notifier.HasSubscribers();
         _closeCompleted.SetResult();
         await _reopenEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System);
         _acknowledgedBeforeWatched = reopening.IsCompleted;
@@ -51,6 +53,7 @@ public class and_it_reopens_while_a_close_is_being_published : given.a_subscribe
         _acknowledgedAfterWatched = reopening.IsCompletedSuccessfully;
     }
 
+    [Fact] void should_report_subscribers_before_the_reopen_is_published() => _hasSubscribersDuringClose.ShouldBeTrue();
     [Fact] void should_end_with_the_projection_published_as_watched() => _published[^1].ShouldBeTrue();
     [Fact] void should_publish_the_close_and_then_the_reopen() => _published.ShouldEqual([false, true]);
     [Fact] void should_not_acknowledge_the_reopen_during_the_close() => _acknowledgedDuringClose.ShouldBeFalse();

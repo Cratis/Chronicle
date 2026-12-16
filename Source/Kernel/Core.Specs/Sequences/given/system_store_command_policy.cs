@@ -11,6 +11,9 @@ public static class system_store_command_policy
     public static IReadOnlySet<string> Guarded { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "Cratis.Chronicle.Branches.DiscardBranch",
+
+        // Cleanup previews require store Manage on an application store; System has no administrator bypass.
+        "Cratis.Chronicle.Branches.DiscardRehearsal",
         "Cratis.Chronicle.Branches.MergeBranch",
         "Cratis.Chronicle.Branches.MergeRehearsal",
         "Cratis.Chronicle.Branches.RegisterRehearsal",

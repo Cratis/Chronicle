@@ -37,6 +37,10 @@ public interface INamespaceStorage
     /// <returns>An asynchronous operation that returns a collection of NamespaceState objects.</returns>
     Task<IEnumerable<NamespaceState>> GetAll();
 
+    /// <summary>Reads the stored inventory without creating or migrating storage.</summary>
+    /// <returns>The entries already stored.</returns>
+    Task<IEnumerable<NamespaceState>> GetAllWithoutProvisioning() => GetAll();
+
     /// <summary>
     /// Creates a new namespace state.
     /// </summary>

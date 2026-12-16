@@ -94,5 +94,15 @@ public class NamespaceStorage(EventStoreName eventStore, IDatabase database, INa
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<NamespaceState>> GetAllWithoutProvisioning()
+    {
+        await using var scope = await database.ExistingEventStore(eventStore)
+            ?? throw new InvalidOperationException("The existing event store inventory could not be verified without provisioning storage.");
+
+        var rows = await scope.DbContext.Namespaces.Select(ns => new { ns.Name, ns.Created }).ToListAsync();
+        return rows.Select(row => new NamespaceState(row.Name, row.Created)).ToArray();
+    }
+
+    /// <inheritdoc/>
     public ISubject<IEnumerable<NamespaceState>> ObserveAll() => LiveQuery.Observe(GetAll, database, "namespaces");
 }

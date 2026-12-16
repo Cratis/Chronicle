@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Branches;
+using Orleans.CodeGeneration;
 using Orleans.Concurrency;
 
 namespace Cratis.Chronicle.Branches;
@@ -21,6 +22,7 @@ namespace Cratis.Chronicle.Branches;
 /// A branch is never started again, so the storage of each one is removed once per activation, however many times it is asked for.
 /// </para>
 /// </remarks>
+[Version(2)]
 public interface IBranchStorageCleanup : IGrainWithStringKey
 {
     /// <summary>
@@ -37,4 +39,12 @@ public interface IBranchStorageCleanup : IGrainWithStringKey
     /// <returns>Awaitable task, completed as soon as the request is sent.</returns>
     [OneWay]
     Task StartRemoving(BranchScope scope);
+
+    /// <summary>
+    /// Preview or discard a rehearsal, removing its catalog entry only after cleanup succeeds.
+    /// </summary>
+    /// <param name="rehearsal">The rehearsal to discard.</param>
+    /// <param name="dryRun">Whether to preview without deleting anything.</param>
+    /// <returns>The storage targets.</returns>
+    Task<RehearsalDiscardTargets> DiscardRehearsal(RehearsalName rehearsal, bool dryRun);
 }

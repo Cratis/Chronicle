@@ -28,6 +28,14 @@ public interface IBranches
     [Operation]
     Task<CommandResult> DiscardBranch(DiscardBranchRequest request, CallContext callContext = default);
     /// <summary>
+    /// Executes the DiscardRehearsal command.
+    /// </summary>
+    /// <param name = "request">The DiscardRehearsal request.</param>
+    /// <param name = "callContext">The gRPC call context.</param>
+    /// <returns>The command result.</returns>
+    [Operation]
+    Task<CommandResult<DiscardRehearsalResponse>> DiscardRehearsal(DiscardRehearsalRequest request, CallContext callContext = default);
+    /// <summary>
     /// Executes the MergeBranch command.
     /// </summary>
     /// <param name = "request">The MergeBranch request.</param>
@@ -130,6 +138,62 @@ public class DiscardBranchRequest
     /// </summary>
     [ProtoMember(4)]
     public string Id { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Represents the DiscardRehearsalRequest message.
+/// </summary>
+[ProtoContract]
+public class DiscardRehearsalRequest
+{
+    /// <summary>
+    /// Gets or sets the EventStore.
+    /// </summary>
+    [ProtoMember(1)]
+    public string EventStore { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Namespace.
+    /// </summary>
+    [ProtoMember(2)]
+    public string Namespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Rehearsal.
+    /// </summary>
+    [ProtoMember(3)]
+    public string Rehearsal { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the DryRun.
+    /// </summary>
+    [ProtoMember(4)]
+    public bool DryRun { get; set; }
+}
+
+/// <summary>
+/// Represents the DiscardRehearsalResponse message.
+/// </summary>
+[ProtoContract]
+public class DiscardRehearsalResponse
+{
+    /// <summary>
+    /// Gets or sets the ScopedNamespace.
+    /// </summary>
+    [ProtoMember(1)]
+    public string ScopedNamespace { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the EventStoreDatabase.
+    /// </summary>
+    [ProtoMember(2)]
+    public string? EventStoreDatabase { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ReadModelContainers.
+    /// </summary>
+    [ProtoMember(3)]
+    public IEnumerable<string> ReadModelContainers { get; set; } = new List<string>();
 }
 
 /// <summary>

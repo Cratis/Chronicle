@@ -29,8 +29,14 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover) : Grain,
     /// <inheritdoc/>
     public async Task Remove(BranchScope scope)
     {
-        // A merged rehearsal comes back under the same namespace, so only a branch is remembered as removed.
-        if (!scope.IsRehearsal && !_removed.Add(scope.ScopedNamespace))
+        // Rehearsal storage is removed only by a merge, which calls the remover directly; reaching it here would
+        // be a destructive discard, which is not yet available (Chronicle#6826).
+        if (scope.IsRehearsal)
+        {
+            RehearsalDiscardScope.RequireDryRun(false);
+        }
+
+        if (!_removed.Add(scope.ScopedNamespace))
         {
             return;
         }
@@ -40,4 +46,28 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover) : Grain,
 
     /// <inheritdoc/>
     public Task StartRemoving(BranchScope scope) => Remove(scope);
+
+    /// <inheritdoc/>
+    public async Task<RehearsalDiscardTargets> DiscardRehearsal(RehearsalName rehearsal, bool dryRun)
+    {
+        RehearsalDiscardScope.RequireDryRun(dryRun);
+        var scope = BranchScope.ForRehearsal(_key.Namespace, rehearsal);
+        var catalog = GrainFactory.GetGrain<IBranchCatalog>(_key);
+        var entries = await catalog.PrepareDiscardRehearsal(rehearsal, dryRun);
+        var removed = false;
+        try
+        {
+            var otherScopes = entries.Select(entry => BranchScope.For(_key.Namespace, entry)).ToArray();
+            var targets = await storageRemover.DiscardRehearsal(_key.EventStore, scope, otherScopes, dryRun);
+            removed = !dryRun;
+            return targets;
+        }
+        finally
+        {
+            if (!dryRun)
+            {
+                await catalog.DiscardRehearsal(rehearsal, removed);
+            }
+        }
+    }
 }

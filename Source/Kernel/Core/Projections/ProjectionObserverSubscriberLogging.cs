@@ -27,6 +27,12 @@ internal static partial class ProjectionObserverSubscriberLogging
     [LoggerMessage(LogLevel.Warning, "Preparing a page of events for projection pipeline for key {Key} failed — the page is handled without preparation")]
     internal static partial void FailedPreparingPage(this ILogger<ProjectionObserverSubscriber> logger, Exception ex, ObserverSubscriberKey key);
 
+    [LoggerMessage(LogLevel.Trace, "Skipping notification for projection {Key} because nobody watches")]
+    internal static partial void SkippingNotificationNobodyWatches(this ILogger<ProjectionObserverSubscriber> logger, ObserverSubscriberKey key);
+
+    [LoggerMessage(LogLevel.Warning, "Could not check whether projection {Key} is watched; proceeding with notification")]
+    internal static partial void AskingWhetherWatchedFailed(this ILogger<ProjectionObserverSubscriber> logger, Exception exception, ObserverSubscriberKey key);
+
     [LoggerMessage(LogLevel.Trace, "Successfully handled all events for projection pipeline for key {Key}")]
     internal static partial void SuccessfullyHandledAllEvents(this ILogger<ProjectionObserverSubscriber> logger, ObserverSubscriberKey key);
 

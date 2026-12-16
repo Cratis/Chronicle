@@ -11,11 +11,13 @@ namespace Cratis.Chronicle.Namespaces;
 /// <param name="incarnations">The namespace admission check.</param>
 /// <param name="namespaceCasing">The namespace casing cache.</param>
 /// <param name="localSilo">The local silo's details.</param>
+/// <param name="stateAdmission">The silo's grain state admission cache.</param>
 public sealed class LocalNamespaceCaches(
     IStorage storage,
     INamespaceIncarnations incarnations,
     INamespaceCasing namespaceCasing,
-    ILocalSiloDetails localSilo) : ILocalNamespaceCaches
+    ILocalSiloDetails localSilo,
+    INamespaceStateAdmission stateAdmission) : ILocalNamespaceCaches
 {
     /// <inheritdoc/>
     /// <remarks>
@@ -29,6 +31,7 @@ public sealed class LocalNamespaceCaches(
     /// </remarks>
     public async Task<bool> Forget(SiloAddress addressed, EventStoreName eventStore, EventStoreNamespaceName @namespace)
     {
+        stateAdmission.Evict(eventStore, @namespace);
         if (!incarnations.SupportsLifecycle(eventStore) || !await incarnations.IsAdmitted(eventStore, @namespace))
         {
             await storage.GetEventStore(eventStore).ForgetNamespace(@namespace);

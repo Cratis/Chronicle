@@ -76,6 +76,10 @@ public class Storage(
     }
 
     /// <inheritdoc/>
+    public async Task VerifyRehearsalDatabaseOwnership(EventStoreName eventStore, EventStoreNamespaceName @namespace, string? databaseName) =>
+        await RehearsalDatabaseOwnership.Verify(database, options.Value, await GetEventStores(), eventStore, @namespace, databaseName);
+
+    /// <inheritdoc/>
     public async Task<bool> HasEventStore(EventStoreName eventStore)
     {
         var collection = GetCollection();
@@ -112,6 +116,18 @@ public class Storage(
             .GetAwaiter()
             .GetResult();
 
+        return _eventStores.GetOrAdd(eventStore, CreateEventStoreStorage);
+    }
+
+    /// <inheritdoc/>
+    public IEventStoreStorage GetEventStoreWithoutProvisioning(EventStoreName eventStore) =>
+        _eventStores.TryGetValue(eventStore, out var existing) ? existing : CreateEventStoreStorage(eventStore);
+
+    /// <inheritdoc/>
+    public void Clear() => _eventStores.Clear();
+
+    EventStoreStorage CreateEventStoreStorage(EventStoreName eventStore)
+    {
         EventStoreStorage? created = null;
         created = new EventStoreStorage(
             eventStore,
@@ -129,11 +145,8 @@ public class Storage(
             mutationDigestKeys,
             createObserverStateStorage);
 
-        return _eventStores.GetOrAdd(eventStore, created);
+        return created;
     }
-
-    /// <inheritdoc/>
-    public void Clear() => _eventStores.Clear();
 
     void ThrowIfEventStoreNameIsInvalid(EventStoreName eventStore)
     {

@@ -30,6 +30,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
     protected ProjectionObserverSubscriber _subscriber;
     protected IObserver _observer;
     protected IProjectionChangesetNotifier _notifier;
+    protected ProjectionWatchGates _watchGates;
     protected IExpandoObjectConverter _expandoObjectConverter;
     protected ProjectionDefinition _definition;
     protected IProjection _projectionGrain;
@@ -58,7 +59,10 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         _observer = Substitute.For<IObserver>();
         silo.AddProbe(_ => _observer);
         _notifier = Substitute.For<IProjectionChangesetNotifier>();
+        _notifier.HasSubscribers().Returns(true);
         silo.AddProbe(_ => _notifier);
+        _watchGates = new ProjectionWatchGates();
+        silo.AddService<IProjectionWatchGates>(_watchGates);
 
         var readModel = new ReadModelDefinition(
             _definition.ReadModel,
@@ -83,6 +87,7 @@ public class a_subscriber_with_a_cached_pipeline : Specification
         _expandoObjectConverter = silo.AddService(Substitute.For<IExpandoObjectConverter>());
         _factory = Substitute.For<IProjectionFactory>();
         _projection = Substitute.For<EngineProjection>();
+        _projection.ReadModel.Returns(readModel);
 
         // The subscriber skips an event the current definition does not take part in, so a substitute left at
         // its default of false would silently skip everything. Specifications about skipping override this.

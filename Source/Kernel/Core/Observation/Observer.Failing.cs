@@ -230,6 +230,7 @@ public partial class Observer
 
     async Task<(PartitionRecoveryOutcome Outcome, bool StartFailed)> TryRecoverFailedPartition(Key partition, Action? onJobStarted = null)
     {
+        await using var admission = await AdmitRehearsalObserverStart();
         ThrowIfSealed();
         await ThrowIfKeyDoesNotOwnDefinition();
         await CancelWebhookProbe();
@@ -633,6 +634,12 @@ public partial class Observer
         if (usesDeferrals && await RecoveryInFlight(failedPartition))
         {
             logger.FailedPartitionRetryDidNotStart(failedPartition.Partition, "RecoveryInFlight");
+            return JobId.NotSet;
+        }
+
+        if (IsHeldByCatchUp(failedPartition.Partition))
+        {
+            logger.FailedPartitionRetryDidNotStart(failedPartition.Partition, "CatchUpInFlight");
             return JobId.NotSet;
         }
 

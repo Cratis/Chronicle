@@ -241,6 +241,13 @@ public interface ISink
     Task Remove(ReadModelContainerName containerName);
 
     /// <summary>
+    /// Remove the rehearsal's container, reporting any condition that prevents deletion.
+    /// </summary>
+    /// <param name="containerName">The rehearsal's suffixed container name.</param>
+    /// <returns>Awaitable task.</returns>
+    Task RemoveForRehearsalDiscard(ReadModelContainerName containerName) => Remove(containerName);
+
+    /// <summary>
     /// Prepare the sink for an initial run.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>

@@ -36,6 +36,7 @@ public partial class Observer
     /// </remarks>
     public async Task<JobId> Replay()
     {
+        await using var admission = await AdmitRehearsalObserverStart();
         if (!await CanStartReplay())
         {
             return JobId.NotSet;
@@ -240,6 +241,7 @@ public partial class Observer
             NextEventSequenceNumber = lastHandledEventSequenceNumber == EventSequenceNumber.Unavailable ? EventSequenceNumber.First : lastHandledEventSequenceNumber.Next()
         };
         State.CatchingUpPartitions.Clear();
+        ResetRegisteredCatchUp();
         State.ReplayingPartitions.Clear();
         _pendingPartitionReplays.Clear();
         _partitionReplayJobs.Clear();
@@ -319,6 +321,7 @@ public partial class Observer
 
     async Task ReplayPartitionTo(Key partition, EventSequenceNumber sequenceNumber, IEnumerable<EventType> eventTypes, bool retainOtherCounts)
     {
+        await using var admission = await AdmitRehearsalObserverStart();
         ThrowIfSealed();
         await ThrowIfKeyDoesNotOwnDefinition();
         if (IsRetired || !Definition.IsReplayable)
@@ -333,7 +336,7 @@ public partial class Observer
         }
 
         var request = new PendingPartitionReplay(sequenceNumber, eventTypes.ToArray(), retainOtherCounts);
-        if (State.ReplayingPartitions.Contains(partition))
+        if (State.ReplayingPartitions.Contains(partition) || IsHeldByCatchUp(partition))
         {
             QueuePartitionReplay(partition, request);
             return;
@@ -414,6 +417,48 @@ public partial class Observer
         if (!pending.Exists(_ => _.Through == request.Through && _.RetainOtherCounts == request.RetainOtherCounts && _.EventTypes.SequenceEqual(request.EventTypes)))
         {
             pending.Add(request);
+        }
+    }
+
+    void ReleaseCatchUpHold(Key partition)
+    {
+        if (State.CatchingUpPartitions.Remove(partition)) _partitionHoldsVersion++;
+    }
+
+    async Task DrainCatchUpPartitionReplays()
+    {
+        foreach (var partition in _pendingPartitionReplays.Keys.ToArray())
+        {
+            var heldBackFrom = _heldBackDeliveries.TryGetValue(partition, out var heldBack) ? heldBack.First : State.NextEventSequenceNumber;
+            await DrainCatchUpPartitionReplay(partition, heldBackFrom);
+        }
+    }
+
+    async Task<bool> DrainCatchUpPartitionReplay(Key partition, EventSequenceNumber heldBackFrom)
+    {
+        if (IsHeldByCatchUp(partition) || IsQuarantined || State.RunningState == ObserverRunningState.Replaying ||
+            State.ReplayingPartitions.Contains(partition) || !_pendingPartitionReplays.ContainsKey(partition))
+        {
+            return false;
+        }
+
+        // Transfer the hold before any await in replay preparation can let live delivery through.
+        State.ReplayingPartitions.Add(partition);
+        _partitionHoldsVersion++;
+        try
+        {
+            return await StartPendingPartitionReplay(partition, heldBackFrom);
+        }
+        catch
+        {
+            // Failures after acquiring the claim are settled by StartPartitionReplay.
+            if (_shadowClaims.ClaimFor(partition)?.Holder != ClaimHolderKind.PartitionReplay)
+            {
+                State.ReplayingPartitions.Remove(partition);
+                _partitionHoldsVersion++;
+            }
+
+            throw;
         }
     }
 

@@ -15,6 +15,7 @@ public class a_page_subscriber : a_subscriber_with_a_cached_pipeline
     protected AppendedEvent[] _events;
     protected readonly List<EventSequenceNumber> _handled = [];
     protected bool _hasChanges = true;
+    protected bool _removeLast = true;
 
     void Establish()
     {
@@ -31,7 +32,7 @@ public class a_page_subscriber : a_subscriber_with_a_cached_pipeline
             _handled.Add(@event.Context.SequenceNumber);
             var changeset = Substitute.For<IChangeset<AppendedEvent, ExpandoObject>>();
             changeset.HasChanges.Returns(_hasChanges);
-            changeset.HasBeenRemoved().Returns(@event.Context.SequenceNumber == (EventSequenceNumber)3UL);
+            changeset.HasBeenRemoved().Returns(_removeLast && @event.Context.SequenceNumber == (EventSequenceNumber)3UL);
             var state = new ExpandoObject();
             ((IDictionary<string, object?>)state)["position"] = @event.Context.SequenceNumber.Value;
             changeset.CurrentState.Returns(state);

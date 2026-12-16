@@ -1,7 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Branches;
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
@@ -57,6 +59,32 @@ public class NamespaceRemover(
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     IEventStoreStorage SystemStore => storage.GetEventStore(EventStoreName.System);
+
+    /// <inheritdoc/>
+    public async Task RemoveRehearsal(EventStoreName eventStore, BranchScope scope)
+    {
+        var @namespace = RehearsalDiscardScope.EnsureSuffixed(scope);
+        try
+        {
+            await Remove(eventStore, @namespace);
+        }
+        catch (NamespaceIncarnationUnavailable error) when (error.IsLifecycleNotFound)
+        {
+            // Registration can provision a SQL database before the first append lists the namespace.
+            if (!await storage.GetEventStore(eventStore).HasOwnNamespaceData(@namespace))
+            {
+                return;
+            }
+
+            var listed = await grainFactory.GetGrain<INamespaces>(eventStore).EnsureCanonical(@namespace);
+            if (listed != @namespace)
+            {
+                throw new RehearsalDiscardTargetCollision(@namespace.Value);
+            }
+
+            await Remove(eventStore, @namespace);
+        }
+    }
 
     /// <inheritdoc/>
     public async Task Remove(EventStoreName eventStore, EventStoreNamespaceName @namespace, NamespaceIncarnationId? expectedIncarnation = default)
@@ -293,12 +321,19 @@ public class NamespaceRemover(
         await grainFactory.GetGrain<INamespaces>(eventStore).Forget(@namespace);
     }
 
-    Task Cleanup(EventStoreName eventStore, EventStoreNamespaceName @namespace, Action? progressed)
+    async Task Cleanup(EventStoreName eventStore, EventStoreNamespaceName @namespace, Action? progressed)
     {
         // Legacy observers cannot activate now, so remove any remaining reminders directly.
-        return NamespaceNameRules.ContainsComma(@namespace.Value)
-            ? RemoveRemindersOf(eventStore, @namespace, progressed)
-            : RemoveObservers(eventStore, @namespace, progressed);
+        if (NamespaceNameRules.ContainsComma(@namespace.Value))
+        {
+            await RemoveRemindersOf(eventStore, @namespace, progressed);
+            return;
+        }
+
+        // Removing an observer reads and deletes its jobs. A namespace removed soon after its first use may not have had
+        // its jobs tables created yet, so prepare them (idempotently, under the cluster migration lock) before cleanup.
+        await storage.GetEventStore(eventStore).GetNamespace(@namespace).PrepareJobsStorage();
+        await RemoveObservers(eventStore, @namespace, progressed);
     }
 
     async Task<bool> ObserversRemain(EventStoreName eventStore, EventStoreNamespaceName @namespace)
@@ -333,13 +368,15 @@ public class NamespaceRemover(
 
     async Task<NamespaceRemovalStageOutcome> Deactivate(EventStoreName eventStore, EventStoreNamespaceName @namespace, DateTimeOffset? deadline)
     {
-        // Only the lifecycle owner runs this checkpoint, inside its own grain call. A grain deactivating may flush its
-        // state from its deactivation callback, a write the closed marker does not fence, and may need the owner while
-        // doing so. The owner therefore never waits for it here: it requests deactivation and is woken again until the
-        // cluster-wide inventory is empty. Only then may the namespace be dropped.
+        // Deactivate is persisted before this checkpoint runs. Once each silo evicts its cached admission, a miss
+        // reads the lifecycle and refuses state access. Only then take the inventory of activations that may remain.
         var budget = GrainReleaseBudget(deadline);
         if (budget < _minimumGrainRelease) return NamespaceRemovalStageOutcome.Waiting;
-        return await grainDeactivation.TryDrain(eventStore, @namespace, budget)
+        if (!await cacheRelease.TryForgetEverywhere(eventStore, @namespace, budget)) return NamespaceRemovalStageOutcome.Waiting;
+
+        // A deactivating grain may still need the lifecycle owner. Request deactivation without waiting in its turn.
+        budget = GrainReleaseBudget(deadline);
+        return budget >= _minimumGrainRelease && await grainDeactivation.TryDrain(eventStore, @namespace, budget)
             ? NamespaceRemovalStageOutcome.Completed
             : NamespaceRemovalStageOutcome.Waiting;
     }

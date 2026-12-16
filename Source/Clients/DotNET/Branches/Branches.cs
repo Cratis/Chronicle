@@ -41,6 +41,28 @@ public class Branches(IEventStore eventStore) : IBranches
     }
 
     /// <inheritdoc/>
+    public async Task<RehearsalDiscardResult> DiscardRehearsal(RehearsalName rehearsal, bool dryRun = false, CancellationToken cancellationToken = default)
+    {
+        RehearsalName.EnsureValid(rehearsal);
+        if (!dryRun)
+        {
+            throw new NotSupportedException("Destructive rehearsal discard is not yet available (Chronicle#6826). Use dryRun: true to preview the targets.");
+        }
+
+        var services = await _servicesAccessor.GetServices(cancellationToken);
+        var result = await services.Branches.DiscardRehearsal(
+            new()
+            {
+                EventStore = eventStore.Name,
+                Namespace = eventStore.Namespace,
+                Rehearsal = rehearsal.Value,
+                DryRun = dryRun
+            },
+            CallContextFor(cancellationToken)).EnsureSuccess();
+        return new(result.ScopedNamespace, result.EventStoreDatabase, result.ReadModelContainers);
+    }
+
+    /// <inheritdoc/>
     public Task<IBranch> Start(BranchName name, BranchId id, BranchLease lease, IEnumerable<string>? tags = default, CancellationToken cancellationToken = default) =>
         Start(name, id, MainOrigin, lease, tags, cancellationToken);
 

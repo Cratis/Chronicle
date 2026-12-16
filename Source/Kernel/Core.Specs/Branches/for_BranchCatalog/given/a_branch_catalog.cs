@@ -39,6 +39,7 @@ public class a_branch_catalog : Specification
         _branchNamespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
         var eventLog = Substitute.For<IEventSequenceStorage>();
         storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
+        storage.GetEventStoreWithoutProvisioning(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
         eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(call => BranchScope.IsScoped(call.Arg<EventStoreNamespaceName>()) ? _branchNamespaceStorage : namespaceStorage);
         namespaceStorage.Branches.Returns(_storage);
         namespaceStorage.GetEventSequence(EventSequenceId.Log).Returns(eventLog);

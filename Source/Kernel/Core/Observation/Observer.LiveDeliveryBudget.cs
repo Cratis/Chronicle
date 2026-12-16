@@ -82,7 +82,7 @@ public partial class Observer
     /// <returns>True if catch-up owns the batch; false if it must be delivered live after all.</returns>
     async Task<bool> HandOverLargeLiveBatchToCatchUp(Key partition, AppendedEvent[] events)
     {
-        if (IsRetired || _removed || !_observerExists || State.CatchingUpPartitions.Contains(partition))
+        if (IsRetired || _removed || !_observerExists || IsHeldByCatchUp(partition))
         {
             return true;
         }
@@ -122,18 +122,20 @@ public partial class Observer
             // A refused start leaves no job to deliver the batch, so it is delivered live instead.
             var error = startResult?.TryGetError(out var startError) is true ? startError : default;
             LogLiveBatchHandOverRefused(logger, partition, error);
-            State.CatchingUpPartitions.Remove(partition);
+            ReleaseCatchUpHold(partition);
+            if (await DrainCatchUpPartitionReplay(partition, sequenceNumber)) return true;
             await WriteStateAsync();
             return false;
         }
         catch (Exception exception)
         {
-            State.CatchingUpPartitions.Remove(partition);
+            ReleaseCatchUpHold(partition);
             await PartitionFailed(
                 partition,
                 sequenceNumber,
                 exception.GetAllMessages(),
                 exception.StackTrace ?? string.Empty);
+            await DrainCatchUpPartitionReplay(partition, sequenceNumber);
             return true;
         }
         finally

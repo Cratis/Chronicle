@@ -10,6 +10,7 @@ using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
+using Cratis.Chronicle.Concepts.Sinks;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Projections.Engine;
@@ -48,19 +49,22 @@ namespace Cratis.Chronicle.Projections;
 /// <param name="storage"><see cref="IStorage"/> for accessing storage.</param>
 /// <param name="engineProjectionsManager">The silo-local engine <see cref="EngineProjectionsManager"/>, whose projection fingerprint reveals a definition change this subscriber was not notified about.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="watchGates">The optional silo-local fast path for projections known to be watched.</param>
 public class ProjectionObserverSubscriber(
     IProjectionFactory projectionFactory,
     IProjectionPipelineManager projectionPipelineManager,
     IExpandoObjectConverter expandoObjectConverter,
     IStorage storage,
     EngineProjectionsManager engineProjectionsManager,
-    ILogger<ProjectionObserverSubscriber> logger) : Grain, IProjectionObserverSubscriber, ICollapsingProjectionObserverSubscriber, INotifyProjectionDefinitionsChanged
+    ILogger<ProjectionObserverSubscriber> logger,
+    IProjectionWatchGates? watchGates = null) : Grain, IProjectionObserverSubscriber, ICollapsingProjectionObserverSubscriber, INotifyProjectionDefinitionsChanged
 {
     ObserverSubscriberKey _key = ObserverSubscriberKey.Unspecified;
     ObserverKey _observerKey = ObserverKey.NotSet;
     IProjectionPipeline? _pipeline;
     EngineProjection? _projection;
     IProjectionChangesetNotifier? _changesetNotifier;
+    ProjectionWatchGate _watchGate = ProjectionWatchGate.Closed;
     JsonSchema? _schema;
     Exception? _pipelineBuildFailure;
     ProjectionDefinition _definition = null!;
@@ -74,7 +78,9 @@ public class ProjectionObserverSubscriber(
         // Direct grain-to-observer notification — the previous Orleans MemoryStreams pub-sub
         // propagated subscribers to the producer's PullingAgent on a periodic refresh that
         // could lag the first publish and silently drop it under load.
-        _changesetNotifier = GrainFactory.GetGrain<IProjectionChangesetNotifier>(new ProjectionChangesetNotifierKey(_key.ObserverId, _key.EventStore, _key.Namespace));
+        var notifierKey = new ProjectionChangesetNotifierKey(_key.ObserverId, _key.EventStore, _key.Namespace);
+        _changesetNotifier = GrainFactory.GetGrain<IProjectionChangesetNotifier>(notifierKey);
+        _watchGate = watchGates?.GateFor(notifierKey) ?? ProjectionWatchGate.Closed;
 
         var projection = GrainFactory.GetGrain<IProjection>(new ProjectionKey(_key.ObserverId, _key.EventStore));
         await projection.SubscribeDefinitionsChanged(this.AsReference<INotifyProjectionDefinitionsChanged>());
@@ -111,7 +117,7 @@ public class ProjectionObserverSubscriber(
     /// <inheritdoc/>
     public async Task<ObserverSubscriberResult> OnNext(Key partition, IEnumerable<AppendedEvent> events, ObserverSubscriberContext context)
     {
-        var (result, notification) = await HandleRun(partition, events, context.Origin);
+        var (result, notification) = await HandleRun(partition, events, context.Origin, BuildNotificationIfWatched);
         ScheduleAffectedParentNotifications();
         if (result.State != ObserverSubscriberState.Ok)
         {
@@ -145,8 +151,14 @@ public class ProjectionObserverSubscriber(
         Key? lastHandledPartition = null;
         await PreparePage(page);
         var preparedPipeline = _pipeline;
+        var preparedSchema = _schema;
         try
         {
+            // An already watched page keeps its per-run payloads. For an unwatched page collect only keys and
+            // change metadata. A watcher that joins mid-page needs the final state, not a retained run state
+            // (a bulk sink can mutate that state in place).
+            var touched = await StartPageChangeTracking(page.Length);
+            Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification = ForPage;
             var offset = 0;
             while (offset < page.Length)
             {
@@ -158,7 +170,7 @@ public class ProjectionObserverSubscriber(
                 }
 
                 var run = page[start..offset];
-                var (result, notification) = await HandleRun(partition, run, context.Origin);
+                var (result, notification) = await HandleRun(partition, run, context.Origin, buildNotification);
                 if (result.State != ObserverSubscriberState.Ok)
                 {
                     var failedEvent = result.HandledAnyEvents
@@ -184,31 +196,128 @@ public class ProjectionObserverSubscriber(
             }
 
             ScheduleAffectedParentNotifications();
-            if (notifications.Count > 0)
+            try
             {
-                try
+                await PublishPageNotifications(touched, preparedPipeline, preparedSchema, notifications);
+            }
+            catch (Exception ex)
+            {
+                // The handled runs are already persisted, so the position stays at the last handled event, as a failed
+                // Notify did for a single run. A run that failed on its own keeps its own failure.
+                logger.ErrorHandling(ex, _key, lastSuccessful);
+                failure ??= new ObserverSubscriberResult(ObserverSubscriberState.Failed, lastSuccessful, ex.GetAllMessages(), ex.StackTrace ?? string.Empty)
                 {
-                    await _changesetNotifier!.NotifyMany(_key.Namespace, notifications);
-                }
-                catch (Exception ex)
-                {
-                    // The handled runs are already persisted, so the position stays at the last handled event, as a failed
-                    // Notify did for a single run. A run that failed on its own keeps its own failure.
-                    logger.ErrorHandling(ex, _key, lastSuccessful);
-                    failure ??= new ObserverSubscriberResult(ObserverSubscriberState.Failed, lastSuccessful, ex.GetAllMessages(), ex.StackTrace ?? string.Empty)
-                    {
-                        FailedPartition = lastHandledPartition,
-                        FailedAt = lastSuccessful
-                    };
-                }
+                    FailedPartition = lastHandledPartition,
+                    FailedAt = lastSuccessful
+                };
             }
 
             return failure ?? ObserverSubscriberResult.Ok(lastSuccessful);
+
+            ValueTask<ReadModelChangeNotification?> ForPage(PendingNotification? pending)
+            {
+                if (pending is not { } candidate)
+                {
+                    return ValueTask.FromResult<ReadModelChangeNotification?>(null);
+                }
+
+                if (touched is not null && ReferenceEquals(preparedPipeline, _pipeline))
+                {
+                    var wasCreatedInPage = touched.TryGetValue(candidate.Context.Key, out var previous) && previous.IsNewInstance;
+                    touched[candidate.Context.Key] = new(candidate.Partition, candidate.IsNewInstance || wasCreatedInPage, candidate.LastEvent);
+                    return ValueTask.FromResult<ReadModelChangeNotification?>(null);
+                }
+
+                // A definition refresh can replace the prepared pipeline during a run. The replacement uses the eager path.
+                touched?.Remove(candidate.Context.Key);
+                return ValueTask.FromResult<ReadModelChangeNotification?>(BuildNotification(candidate));
+            }
         }
         finally
         {
             preparedPipeline?.ClearPreparedPage();
         }
+    }
+
+    static bool IsPlainRoot(ProjectionDefinition definition) =>
+        definition.Join.Count == 0 &&
+        definition.Children.Count == 0 &&
+        definition.Nested is null or { Count: 0 } &&
+        definition.Graph?.IsEmpty != false &&
+        definition.RemovedWith.Count == 0 &&
+        definition.RemovedWithJoin.Count == 0;
+
+    async ValueTask<Dictionary<Key, PageChange>?> StartPageChangeTracking(int pageLength) =>
+        pageLength > 0 && !_watchGate.IsOpen && CanReadFinalPageState() && !await AskNotifierWhetherWatched() ? [] : null;
+
+    bool CanReadFinalPageState() =>
+        // Keep protected, cross-key (including child removals), removal, and publication projections eager:
+        // rereading their root keys does not generally reconstruct a safe, complete notification.
+        _schema?.HasSchemaMetadata() == false &&
+        _projection is { IsEventSourceKeyed: true } projection &&
+        projection.ReadModel.Sink.Type != WellKnownSinkTypes.EventSequence &&
+        _definition.Scope == ProjectionScope.Namespaced &&
+        IsPlainRoot(_definition);
+
+    async Task PublishPageNotifications(Dictionary<Key, PageChange>? touched, IProjectionPipeline? pipeline, JsonSchema? schema, List<ReadModelChangeNotification> notifications)
+    {
+        if (touched is { Count: > 0 })
+        {
+            await AddFinalPageNotifications(touched, pipeline!, schema!, notifications);
+        }
+
+        if (notifications.Count > 0)
+        {
+            await _changesetNotifier!.NotifyMany(_key.Namespace, notifications);
+        }
+    }
+
+    async Task AddFinalPageNotifications(Dictionary<Key, PageChange> touched, IProjectionPipeline pipeline, JsonSchema schema, List<ReadModelChangeNotification> notifications)
+    {
+        if (!await AskNotifierWhetherWatched())
+        {
+            logger.SkippingNotificationNobodyWatches(_key);
+            return;
+        }
+
+        foreach (var (key, state) in await pipeline.ReadCurrent(touched.Keys))
+        {
+            if (CanNotify(state))
+            {
+                var change = touched[key];
+                var changeType = change.IsNewInstance ? ReadModelChangeType.Added : ReadModelChangeType.Modified;
+                notifications.Add(CreateNotification(change.Partition.ToString(), state, ChangeContextFor(changeType, change.LastEvent), schema));
+            }
+        }
+    }
+
+    async ValueTask<bool> AskNotifierWhetherWatched()
+    {
+        try
+        {
+            return await _changesetNotifier!.HasSubscribers();
+        }
+        catch (Exception ex)
+        {
+            logger.AskingWhetherWatchedFailed(ex, _key);
+            return true;
+        }
+    }
+
+    async ValueTask<ReadModelChangeNotification?> BuildNotificationIfWatched(PendingNotification? pending)
+    {
+        if (pending is not { } candidate)
+        {
+            return null;
+        }
+
+        if (_watchGate.IsOpen || await AskNotifierWhetherWatched())
+        {
+            return BuildNotification(candidate);
+        }
+
+        logger.SkippingNotificationNobodyWatches(_key);
+        return null;
     }
 
     async Task PreparePage(AppendedEvent[] page)
@@ -340,7 +449,7 @@ public class ProjectionObserverSubscriber(
     ReadModelChangeContext ChangeContextFor(ReadModelChangeType changeType, AppendedEvent lastEvent) =>
         new(changeType, lastEvent.Context.SequenceNumber, lastEvent.Context.Occurred, lastEvent.Context.CorrelationId);
 
-    ReadModelChangeNotification? NotificationForOwnInstance(Key partition, ProjectionEventContext? context, bool isNewInstance, AppendedEvent lastEvent)
+    PendingNotification? NotificationForOwnInstance(Key partition, ProjectionEventContext? context, bool isNewInstance, AppendedEvent lastEvent)
     {
         // We don't want to send changesets if the projection is not active.
         // A run that only removes children from every parent changes no instance of its own: the parents are notified
@@ -351,8 +460,11 @@ public class ProjectionObserverSubscriber(
             return null;
         }
 
-        return CreateNotification(partition.ToString(), changeset, state, isNewInstance, lastEvent);
+        return new(partition, context!, state, isNewInstance, lastEvent);
     }
+
+    ReadModelChangeNotification BuildNotification(PendingNotification candidate) =>
+        CreateNotification(candidate.Partition.ToString(), candidate.Context.Changeset, candidate.State, candidate.IsNewInstance, candidate.LastEvent);
 
     bool ChangesOwnInstance(IChangeset<AppendedEvent, ExpandoObject>? changeset) =>
         changeset?.HasChanges == true && !ChangesetChildRemovals.OnlyRemovesChildrenFromAll(changeset);
@@ -403,7 +515,11 @@ public class ProjectionObserverSubscriber(
         _definition.IsActive &&
         ((_projection is not null && ProjectionInitialization.IsChildOnly(_projection)) || !ReadModelInitialization.IsUninitialized(state));
 
-    async Task<(ObserverSubscriberResult Result, ReadModelChangeNotification? Notification)> HandleRun(Key partition, IEnumerable<AppendedEvent> events, ObservationOrigin origin)
+    async Task<(ObserverSubscriberResult Result, ReadModelChangeNotification? Notification)> HandleRun(
+        Key partition,
+        IEnumerable<AppendedEvent> events,
+        ObservationOrigin origin,
+        Func<PendingNotification?, ValueTask<ReadModelChangeNotification?>> buildNotification)
     {
         // Retry the build on every delivery: a pipeline that failed to build (e.g. from a stale definition)
         // heals as soon as the definition is corrected, without requiring the grain to be reactivated.
@@ -484,8 +600,8 @@ public class ProjectionObserverSubscriber(
                 logger.SuccessfullyHandledEvent(sequenceNumber, _key);
             }
 
-            var notification = NotificationForOwnInstance(partition, lastContext, isNewInstance, lastSuccessfullyObservedEvent!);
-            return (ObserverSubscriberResult.Ok(lastSuccessfullyObservedEvent!.Context.SequenceNumber), notification);
+            return (ObserverSubscriberResult.Ok(lastSuccessfullyObservedEvent!.Context.SequenceNumber),
+                await buildNotification(NotificationForOwnInstance(partition, lastContext, isNewInstance, lastSuccessfullyObservedEvent!)));
         }
         catch (Exception ex)
         {
@@ -629,4 +745,8 @@ public class ProjectionObserverSubscriber(
             logger.FailedBuildingPipeline(exception, _key);
         }
     }
+
+    readonly record struct PendingNotification(Key Partition, ProjectionEventContext Context, ExpandoObject State, bool IsNewInstance, AppendedEvent LastEvent);
+
+    readonly record struct PageChange(Key Partition, bool IsNewInstance, AppendedEvent LastEvent);
 }

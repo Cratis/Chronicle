@@ -46,6 +46,11 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     internal required Func<Task> OnAlreadyRunningJob { get; init; }
 
     /// <summary>
+    /// Gets the optional callback restoring the delivery scope of the running job.
+    /// </summary>
+    internal Func<JobState, Task>? RestoreRunningJob { get; init; }
+
+    /// <summary>
     /// Gets the callback for when a job is about to be resumed.
     /// </summary>
     internal required Func<Task> OnResume { get; init; }
@@ -149,6 +154,7 @@ internal sealed class ObserverJobStarter<TJob, TRequest>
     {
         Logger.FoundRunningJob(runningJob.Id, runningJob.Type, observerKey.ObserverId, observerKey.EventStore, observerKey.Namespace, observerKey.EventSequenceId);
         await OnAlreadyRunningJob();
+        if (RestoreRunningJob is not null) await RestoreRunningJob(runningJob);
         return runningJob.Id;
     }
 

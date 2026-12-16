@@ -27,6 +27,10 @@ public class BranchCatalogStorage(IMongoCollection<BsonDocument> collection) : I
     }
 
     /// <inheritdoc/>
+    public Task Delete(BranchName name, BranchId id) =>
+        collection.DeleteOneAsync(Builders<BsonDocument>.Filter.Eq("_id", BranchCatalogDocument.Id(name, id)));
+
+    /// <inheritdoc/>
     public async Task<BranchDescriptor?> Get(BranchName name, BranchId id)
     {
         var document = await collection.Find(Builders<BsonDocument>.Filter.Eq("_id", BranchCatalogDocument.Id(name, id))).FirstOrDefaultAsync();
