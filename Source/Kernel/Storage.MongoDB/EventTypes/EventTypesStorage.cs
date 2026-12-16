@@ -108,14 +108,14 @@ public partial class EventTypesStorage(
         var filter = GetFilterForSpecificEventType(type);
         using var result = await GetCollection().FindAsync(filter).ConfigureAwait(false);
         var schema = (await result.ToListAsync()).FirstOrDefault();
-        var generationMatches = generation is null || schema?.Schemas.ContainsKey(generation.ToString()) == true;
-
-        if (schema is null || !generationMatches)
+        if (schema is null)
         {
-            throw new MissingEventSchemaForEventType(
-                eventStore,
-                type,
-                generation ?? EventTypeGeneration.First);
+            throw new UnknownEventType(eventStore, type);
+        }
+
+        if (generation is not null && !schema.Schemas.ContainsKey(generation.ToString()))
+        {
+            throw new MissingEventSchemaForEventType(eventStore, type, generation);
         }
 
         return schema.ToKernel(generation);
