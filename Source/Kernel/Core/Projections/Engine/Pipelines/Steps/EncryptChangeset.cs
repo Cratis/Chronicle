@@ -299,7 +299,7 @@ public partial class EncryptChangeset(
     }
 
     static bool IsJoinOnly(IEnumerable<Change> changes) =>
-        changes.Any() && changes.All(_ => _ is Joined or ResolvedJoin);
+        changes.Any() && changes.All(_ => _ is Joined);
 
     static void SetSubjectWithoutProtection(ProjectionEventContext context, string identifier)
     {
