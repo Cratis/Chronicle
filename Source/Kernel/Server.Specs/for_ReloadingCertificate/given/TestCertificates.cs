@@ -28,6 +28,21 @@ public static class TestCertificates
     }
 
     /// <summary>
+    /// Creates a self-signed certificate with an explicit validity period.
+    /// </summary>
+    /// <param name="subject">The subject, such as CN=first.</param>
+    /// <param name="notBefore">When the certificate becomes valid.</param>
+    /// <param name="notAfter">When the certificate expires.</param>
+    /// <returns>The certificate with its private key.</returns>
+    public static X509Certificate2 Create(string subject, DateTimeOffset notBefore, DateTimeOffset notAfter)
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var created = request.CreateSelfSigned(notBefore, notAfter);
+        return X509CertificateLoader.LoadPkcs12(created.Export(X509ContentType.Pkcs12, Password), Password, X509KeyStorageFlags.Exportable);
+    }
+
+    /// <summary>
     /// Exports a certificate the way it is stored in a keystore file.
     /// </summary>
     /// <param name="certificate">The certificate to export.</param>

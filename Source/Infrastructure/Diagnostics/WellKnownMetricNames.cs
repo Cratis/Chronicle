@@ -697,4 +697,16 @@ public static class WellKnownMetricNames
 
     /// <summary>Unit of <see cref="SerializationAppendedEventSchemas"/>.</summary>
     public const string SerializationAppendedEventSchemasUnit = "{schema}";
+
+    /// <summary>Seconds until the served TLS certificate expires; negative once expired.</summary>
+    public const string TlsCertificateExpiry = "cratis.chronicle.tls.certificate.expiry";
+
+    /// <summary>Unit of <see cref="TlsCertificateExpiry"/>.</summary>
+    public const string TlsCertificateExpiryUnit = "s";
+
+    /// <summary>Number of failed TLS certificate reloads.</summary>
+    public const string TlsCertificateReloadFailures = "cratis.chronicle.tls.certificate.reload.failures";
+
+    /// <summary>Unit of <see cref="TlsCertificateReloadFailures"/>.</summary>
+    public const string TlsCertificateReloadFailuresUnit = "{reload}";
 }
