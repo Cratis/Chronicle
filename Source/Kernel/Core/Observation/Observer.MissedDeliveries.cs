@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Releases;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -14,15 +13,15 @@ public partial class Observer
     readonly HashSet<Key> _repairingMissedDeliveries = [];
 
     /// <summary>
+    /// First sequence number per partition of a discard notice not yet repaired; repairing these never rewinds the observer-wide cursor.
+    /// </summary>
+    readonly Dictionary<Key, EventSequenceNumber> _discardNoticeFirsts = new();
+
+    /// <summary>
     /// Counts changes to the held-back ledger, and the count the last confirmed state save carried, so a clear whose save failed stays pending.
     /// </summary>
     long _heldBackLedgerVersion;
     long _heldBackLedgerPersistedVersion;
-
-    /// <summary>
-    /// First sequence number per partition of a discard notice not yet repaired; repairing these never rewinds the observer-wide cursor.
-    /// </summary>
-    readonly Dictionary<Key, EventSequenceNumber> _discardNoticeFirsts = new();
 
     /// <summary>
     /// The range the last accepted observer-wide catch-up round proved it read: every partition from From through Through.
