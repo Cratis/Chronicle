@@ -1130,7 +1130,7 @@ public partial class Observer(
                     // The quarantine belonged to a wiped world. Discard it only after all state has been reloaded,
                     // so routing cannot act on stale definitions or failures from that world.
                     DiscardQuarantineFromWipedWorld();
-                    await TransitionTo<Routing>();
+                    await LeaveQuarantineToRouting();
                 }
             }
 

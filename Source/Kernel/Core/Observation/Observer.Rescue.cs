@@ -185,7 +185,19 @@ public partial class Observer
         _isPreparingCatchup = false;
         NotePreparationEnded();
         _catchupRecoveryAttempts = 0;
-        await TransitionTo<Routing>();
+        await LeaveQuarantineToRouting();
+    }
+
+    /// <summary>
+    /// Ends the quarantine and routes the observer if it is still quarantined.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    async Task LeaveQuarantineToRouting()
+    {
+        if (await GetCurrentState() is QuarantinedObserver quarantined)
+        {
+            await quarantined.LeaveToRouting();
+        }
     }
 
     /// <summary>

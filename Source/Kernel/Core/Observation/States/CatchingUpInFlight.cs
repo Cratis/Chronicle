@@ -118,7 +118,7 @@ public class CatchingUpInFlight(
 
                     // NotAdmitted refuses before persisting or starting the new job (Cratis.Choreography 1.32.1 Job.Start).
                     // Other errors, including Unknown, may follow dispatched steps; keep their markers as with exceptions.
-                    // TODO(#4496): reconcile durable jobs before retrying ambiguous starts.
+                    // On the next entry, HeldPartitionOwnership checks durable jobs, and holds without an owner are restarted.
                     if (error == StartJobError.NotAdmitted)
                     {
                         state.CatchingUpPartitions.Remove(partition);
@@ -135,7 +135,7 @@ public class CatchingUpInFlight(
             logger.FailedToCatchUpInFlightPartitions(ex);
 
             // Start threw, so a durable job may already exist for the in-flight partition; the marker is kept deliberately.
-            // TODO(#4496): reconcile durable jobs before retrying, then roll back markers that no job owns.
+            // On the next entry, HeldPartitionOwnership checks durable jobs, and holds without an owner are restarted.
             await StateMachine.TransitionTo<QuarantinedObserver>();
             return state;
         }

@@ -52,7 +52,10 @@ public class Routing(
         typeof(Disconnected),
         typeof(Replay),
         typeof(Observing),
-        typeof(CatchingUpInFlight)
+        typeof(CatchingUpInFlight),
+
+        // A quarantine requested while routing is queued and wins over routing's own next state.
+        typeof(QuarantinedObserver)
     }.ToImmutableList();
 
     /// <inheritdoc/>
