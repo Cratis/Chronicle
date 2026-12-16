@@ -23,6 +23,8 @@ internal sealed class FederationCertificateHistory
     /// </summary>
     public FederationIdentityInstalled? Identity { get; private set; }
 
+    public FederationPendingKeyStaged? PendingKey { get; private set; }
+
     /// <summary>
     /// Gets the enrollments, oldest first by creation.
     /// </summary>
@@ -93,7 +95,7 @@ internal sealed class FederationCertificateHistory
 
             case FederationCertificateIssued issued:
                 var serial = Normalize(id);
-                _certificates[serial] = new(serial, issued.EnrollmentId, issued.Subject, issued.Instance, issued.Identity, issued.NotBefore, issued.NotAfter, issued.Reason, false);
+                _certificates[serial] = new(serial, issued.EnrollmentId, issued.Subject, issued.Instance, issued.Identity, issued.NotBefore, issued.NotAfter, issued.Reason, false, issued.RequestKey);
                 if (issued.Reason == FederationIssuanceReasons.Enrollment && _enrollments.TryGetValue(issued.EnrollmentId, out var redeemed))
                 {
                     _enrollments[issued.EnrollmentId] = redeemed with { Redeemed = true };
@@ -107,6 +109,15 @@ internal sealed class FederationCertificateHistory
 
             case FederationIdentityInstalled installed:
                 Identity = installed;
+                PendingKey = null;
+                break;
+
+            case FederationPendingKeyStaged staged:
+                PendingKey = staged;
+                break;
+
+            case FederationPendingKeyCleared:
+                PendingKey = null;
                 break;
 
             case FederationPolicySet set:

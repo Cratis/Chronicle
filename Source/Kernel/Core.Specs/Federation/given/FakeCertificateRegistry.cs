@@ -56,6 +56,9 @@ public class FakeCertificateRegistry : IFederationCertificateRegistry
     public Task<FederationIdentityInstalled?> GetInstalledIdentity() => Task.FromResult(_history.Identity);
 
     /// <inheritdoc/>
+    public Task<FederationPendingKeyStaged?> GetPendingKey() => Task.FromResult(_history.PendingKey);
+
+    /// <inheritdoc/>
     public Task Append(string eventSourceId, object @event)
     {
         Appended.Add((eventSourceId, @event));

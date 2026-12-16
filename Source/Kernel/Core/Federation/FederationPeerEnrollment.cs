@@ -28,6 +28,10 @@ public sealed class FederationPeerEnrollment(
     ILogger<FederationPeerEnrollment> logger,
     IFederationStatus? status = null) : IFederationPeerEnrollment, IDisposable
 {
+    // How long a pending key pair is reused for a retry. It is shorter than the grace the authority allows by default, and an authority that
+    // has stopped answering the retry refuses it, which clears the key.
+    static readonly TimeSpan _pendingGrace = TimeSpan.FromDays(1);
+
     readonly SemaphoreSlim _lock = new(1, 1);
 
     /// <inheritdoc/>
@@ -55,7 +59,9 @@ public sealed class FederationPeerEnrollment(
             using var authority = await transport.GetAuthority(endpoint, parsed.AuthorityFingerprint, cancellationToken)
                 ?? throw new InvalidFederationEnrollment("the authority could not be reached, or it does not present the certificate the enrollment code names");
 
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            // The key is kept until the authority has answered: a response that is lost on its way back leaves this kernel able to ask again with the
+            // same certificate request, which the authority answers for as long as the grace allows.
+            using var key = await GetOrCreateKey(FederationIssuanceReasons.Enrollment, now);
             var csr = new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest();
 
             var issuance = await transport.Redeem(
@@ -66,6 +72,7 @@ public sealed class FederationPeerEnrollment(
 
             if (issuance.Outcome != FederationIssuanceOutcome.Issued)
             {
+                await identities.ClearPendingKey();
                 logger.EnrollmentWasRefused(parsed.EnrollmentId);
                 throw new InvalidFederationEnrollment("the authority did not accept the enrollment code. It may be unknown, expired or already used");
             }
@@ -93,7 +100,7 @@ public sealed class FederationPeerEnrollment(
                 return false;
             }
 
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var key = await GetOrCreateKey(FederationIssuanceReasons.Renewal, now);
             var csr = new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest();
 
             var issuance = await transport.Renew(
@@ -105,6 +112,7 @@ public sealed class FederationPeerEnrollment(
 
             if (issuance.Outcome != FederationIssuanceOutcome.Issued)
             {
+                await identities.ClearPendingKey();
                 logger.RenewalWasRefused(current.Identity);
                 return false;
             }
@@ -121,6 +129,27 @@ public sealed class FederationPeerEnrollment(
         finally
         {
             _lock.Release();
+        }
+    }
+
+    async Task<ECDsa> GetOrCreateKey(string reason, DateTimeOffset now)
+    {
+        var pending = await identities.GetPendingKey(reason, now - _pendingGrace);
+        if (pending is not null)
+        {
+            return pending;
+        }
+
+        var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        try
+        {
+            await identities.StagePendingKey(key, reason, now);
+            return key;
+        }
+        catch
+        {
+            key.Dispose();
+            throw;
         }
     }
 

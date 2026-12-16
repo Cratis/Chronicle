@@ -18,6 +18,8 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
 {
     const string Slot = "identity";
     const string Purpose = "identity";
+    const string PendingPurpose = "pending-identity";
+    const string PendingSlot = "pending-identity";
 
     readonly SemaphoreSlim _lock = new(1, 1);
     FederationEnrolledIdentity? _cached;
@@ -64,6 +66,64 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
         finally
         {
             _lock.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<ECDsa?> GetPendingKey(string reason, DateTimeOffset notBefore)
+    {
+        var pending = await registry.GetPendingKey();
+        if (pending is null)
+        {
+            return null;
+        }
+
+        if (pending.Reason != reason || pending.StagedAt < notBefore)
+        {
+            // A key for something else, or one past its grace, is deleted rather than kept around.
+            await ClearPendingKey();
+            return null;
+        }
+
+        var pkcs8 = await protection.Unprotect(Convert.FromBase64String(pending.ProtectedPrivateKey), PendingPurpose, pending.Reason, pending.StagedAt.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var key = ECDsa.Create();
+        try
+        {
+            key.ImportPkcs8PrivateKey(pkcs8, out _);
+            return key;
+        }
+        catch
+        {
+            key.Dispose();
+            throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pkcs8);
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task StagePendingKey(ECDsa key, string reason, DateTimeOffset stagedAt)
+    {
+        var pkcs8 = key.ExportPkcs8PrivateKey();
+        try
+        {
+            var wrapped = await protection.Protect(pkcs8, PendingPurpose, reason, stagedAt.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            await registry.Append(PendingSlot, new FederationPendingKeyStaged(reason, stagedAt, Convert.ToBase64String(wrapped)));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pkcs8);
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task ClearPendingKey()
+    {
+        if (await registry.GetPendingKey() is not null)
+        {
+            await registry.Append(PendingSlot, new FederationPendingKeyCleared());
         }
     }
 

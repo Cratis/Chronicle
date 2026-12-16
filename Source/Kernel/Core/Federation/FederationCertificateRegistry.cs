@@ -86,6 +86,9 @@ public class FederationCertificateRegistry(
     public Task<FederationIdentityInstalled?> GetInstalledIdentity() => Read(_ => _.Identity);
 
     /// <inheritdoc/>
+    public Task<FederationPendingKeyStaged?> GetPendingKey() => Read(_ => _.PendingKey);
+
+    /// <inheritdoc/>
     public async Task Append(string eventSourceId, object @event)
     {
         var result = await grainFactory.GetEventLog().Append(eventSourceId, @event);
