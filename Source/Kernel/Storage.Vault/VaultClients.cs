@@ -12,6 +12,11 @@ namespace Cratis.Chronicle.Storage.Vault;
 internal static class VaultClients
 {
     /// <summary>
+    /// The longest a single call to Vault may take.
+    /// </summary>
+    internal static readonly TimeSpan ServiceTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// Creates a client for an address, authenticating with the token in <c language="csharp">VAULT_TOKEN</c>.
     /// </summary>
     /// <param name="address">The Vault address.</param>
@@ -28,7 +33,10 @@ internal static class VaultClients
         }
 
         var authMethod = new TokenAuthMethodInfo(token);
-        var settings = new VaultClientSettings(address, authMethod);
+        var settings = new VaultClientSettings(address, authMethod)
+        {
+            VaultServiceTimeout = ServiceTimeout
+        };
         return new VaultClient(settings);
     }
 }
