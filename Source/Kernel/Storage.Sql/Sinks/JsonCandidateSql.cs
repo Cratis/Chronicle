@@ -36,16 +36,22 @@ internal static class JsonCandidateSql
     /// <param name="table">The delimited table name.</param>
     /// <param name="column">The delimited JSON column name.</param>
     /// <param name="key">The delimited root key column name.</param>
-    /// <param name="segments">The number of parameterized identity path segments.</param>
+    /// <param name="path">The identity path, consisting only of simple segments.</param>
     /// <param name="integralIndex">The integral key parameter index, if narrowing integral values is safe.</param>
-    /// <returns>The query, or null for unsupported providers.</returns>
-    internal static string? CreateScalarPath(DatabaseType type, string table, string column, string key, int segments, int? integralIndex) => type switch
+    /// <returns>The query, or null for unsupported providers or paths.</returns>
+    internal static string? CreateScalarPath(DatabaseType type, string table, string column, string key, IReadOnlyList<string> path, int? integralIndex)
     {
-        DatabaseType.Sqlite => SqliteScalarPath(table, column, segments, integralIndex),
-        DatabaseType.PostgreSql => PostgreSqlScalarPath(table, column, key, segments, integralIndex),
-        DatabaseType.SqlServer => SqlServerScalarPath(table, column, key, segments, integralIndex),
-        _ => null
-    };
+        if (path.Count == 0 || !path.All(IsSimplePathSegment)) return null;
+        return type switch
+        {
+            DatabaseType.Sqlite => SqliteScalarPath(table, column, path.Count, integralIndex),
+            DatabaseType.PostgreSql => PostgreSqlScalarPath(table, column, path, integralIndex),
+            DatabaseType.SqlServer => SqlServerScalarPath(table, column, key, path.Count, integralIndex),
+            _ => null
+        };
+    }
+
+    static bool IsSimplePathSegment(string segment) => segment.Length > 0 && segment.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
 
     static string SegmentAtDepth(int segments, bool castAsText = false)
     {
@@ -100,25 +106,47 @@ internal static class JsonCandidateSql
             """;
     }
 
-    static string PostgreSqlScalarPath(string table, string column, string key, int segments, int? integralIndex)
+    static string PostgreSqlScalarPath(string table, string column, IReadOnlyList<string> path, int? integralIndex)
     {
+        var segments = path.Count;
         var numeric = integralIndex is { } index
             ? $"(jsonb_typeof(node)='number' AND (node = to_jsonb(CAST({{{index}}} AS bigint)) OR node::text !~ '^-?[0-9]+$'))"
             : "jsonb_typeof(node) IN ('number','boolean')";
+        var prefilter = PostgreSqlScalarPrefilter(path, integralIndex is not null);
         return $$"""
-            SELECT t.* FROM {{table}} t WHERE t.{{key}} IN (
-                WITH RECURSIVE walk(row_id,node,depth) AS (
-                    SELECT s.{{key}}, s.{{column}}, 0 FROM {{table}} s WHERE s.{{column}} IS NOT NULL
+            SELECT t.* FROM {{table}} t WHERE CASE WHEN jsonb_path_exists(t.{{column}}, '{{prefilter}}',
+                jsonb_build_object('v', CAST({0} AS text), 'w', CAST({1} AS text))) THEN EXISTS (
+                WITH RECURSIVE walk(node,depth) AS (
+                    SELECT t.{{column}}, 0
                     UNION ALL
-                    SELECT w.row_id, c.value, CASE WHEN jsonb_typeof(w.node)='array' THEN w.depth ELSE w.depth+1 END
+                    SELECT c.value, CASE WHEN jsonb_typeof(w.node)='array' THEN w.depth ELSE w.depth+1 END
                     FROM walk w CROSS JOIN LATERAL jsonb_array_elements(CASE
                         WHEN w.depth >= {{segments}} THEN NULL
                         WHEN jsonb_typeof(w.node)='array' THEN w.node
                         WHEN jsonb_typeof(w.node)='object' THEN jsonb_build_array(w.node -> ({{SegmentAtDepth(segments, castAsText: true)}})) END) c(value))
-                SELECT row_id FROM walk
+                SELECT 1 FROM walk
                 WHERE (depth = {{segments}} OR (depth = {{segments - 1}} AND jsonb_typeof(node) NOT IN ('array','object')))
                     AND ({{numeric}} OR node = to_jsonb(CAST({0} AS text)) OR node = to_jsonb(CAST({1} AS text))))
+                ELSE FALSE END
             """;
+    }
+
+    static string PostgreSqlScalarPrefilter(IReadOnlyList<string> path, bool integral)
+    {
+        var prefixes = new List<string> { "$" };
+        foreach (var segment in path)
+        {
+            prefixes.Add($"{prefixes[^1]}.\"{segment}\"");
+        }
+
+        // JSONPath cannot distinguish 7 from 7.0. It can also unwrap a leaf array, which the recheck rejects.
+        var leaves = integral
+            ? "@.type() == \"number\" || @ == $v || @ == $w"
+            : "@.type() == \"number\" || @.type() == \"boolean\" || @ == $v || @ == $w";
+
+        // Lax member access unwraps only one array layer. Admit rows with a nested array on any parent prefix.
+        var nested = prefixes.SkipLast(1).Select(prefix => $"exists({prefix}[*].type() ? (@ == \"array\"))");
+        return $"lax $.type() ? (exists({prefixes[^1]} ? ({leaves})) || exists({prefixes[^2]} ? ({leaves})) || {string.Join(" || ", nested)})";
     }
 
     static string SqlServerScalarPath(string table, string column, string key, int segments, int? integralIndex)

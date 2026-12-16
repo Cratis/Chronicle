@@ -47,15 +47,13 @@ public partial class Sink
         (string Value, string Unwrapped) text,
         long? integral)
     {
-        var sql = JsonCandidateSql.CreateScalarPath(databaseType, columns.Table, columns.Json, columns.Key, path.Count, integral is not null ? path.Count + 2 : null);
+        var sql = JsonCandidateSql.CreateScalarPath(databaseType, columns.Table, columns.Json, columns.Key, path, integral is not null ? path.Count + 2 : null);
         if (sql is null) return null;
         object[] parameters = integral is { } number
             ? [text.Value, text.Unwrapped, .. path, number]
             : [text.Value, text.Unwrapped, .. path];
         return (sql, parameters);
     }
-
-    static bool IsSimplePathSegment(string segment) => segment.Length > 0 && segment.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
 
     static long? IntegralCandidate(object value, string valueText, string unwrappedText)
     {
@@ -136,7 +134,7 @@ public partial class Sink
             Key: helper.DelimitIdentifier(key.Name));
         var databaseType = context.Database.GetDatabaseType();
         var text = (Value: (composite ? candidate : value).ToString() ?? string.Empty, Unwrapped: candidate.ToString() ?? string.Empty);
-        if (!composite && identityPath is { Count: > 0 } && identityPath.All(IsSimplePathSegment) &&
+        if (!composite && identityPath is { Count: > 0 } &&
             ScalarPathCandidateQuery(databaseType, columns, identityPath, text, IntegralCandidate(candidate, text.Value, text.Unwrapped)) is { } pathQuery)
         {
             return pathQuery;
