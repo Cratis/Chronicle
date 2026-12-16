@@ -83,6 +83,12 @@ internal sealed class CalibrationCohort : IDisposable
         return Task.WhenAll(Enumerable.Range(0, _stores.Length).Select(index => Register(index, cancellation)));
     }
 
+    /// <summary>Reads every reactor's current activity once, as evidence before a fault.</summary>
+    /// <param name="cancellation">The read deadline.</param>
+    /// <returns>One activity reading per reactor.</returns>
+    internal Task<CalibrationReactorActivity[]> Snapshot(CancellationToken cancellation) =>
+        Task.WhenAll(Enumerable.Range(0, _stores.Length).Select(index => ReadActivity(index, null, cancellation)));
+
     /// <summary>Waits for every reactor to be active on its application's current session.</summary>
     /// <param name="endpoint">When supplied, every reactor must be registered on this silo.</param>
     /// <param name="reportTimeout">Records the last cohort snapshot when the wait is canceled.</param>

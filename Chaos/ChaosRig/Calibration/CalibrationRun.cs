@@ -132,6 +132,7 @@ internal sealed class CalibrationRun(CalibrationOptions options, TwoKernelDocker
         var first = new IPEndPoint(topology.First.Address, DockerClusterKernel.SiloPort);
         var survivor = new IPEndPoint(topology.Second.Address, DockerClusterKernel.SiloPort);
         await _timeline.ReadLifecycle(topology, "before-stop", cancellation);
+        await CalibrationOutput.SaveDiagnostics(output, "before-stop", await cohort.Snapshot(cancellation), cancellation);
         const string survivorPhase = "survivor-registration";
         using var failover = Deadline(options.Deadline, cancellation);
         var stopped = false;
