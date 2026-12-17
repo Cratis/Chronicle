@@ -22,6 +22,7 @@ public class projections_for_explicit_registration : all_dependencies
     protected IConnectionLifecycle _lifecycle;
     protected ProjectionsService _projectionsService;
     protected IReadModels _readModels;
+    protected Func<string, Task> _ensureExternalSubscription;
     protected List<RegisterRequest> _registrations = [];
 
     void Establish()
@@ -48,6 +49,7 @@ public class projections_for_explicit_registration : all_dependencies
         _clientArtifacts.Projections.Returns([]);
         _clientArtifacts.ModelBoundProjections.Returns([]);
 
+        _ensureExternalSubscription = Substitute.For<Func<string, Task>>();
         _projections = new Projections(
             _eventStore,
             _eventTypes,
@@ -55,7 +57,10 @@ public class projections_for_explicit_registration : all_dependencies
             _namingPolicy,
             _artifactsActivator,
             _jsonSerializerOptions,
-            NullLogger<Projections>.Instance);
+            NullLogger<Projections>.Instance)
+        {
+            ExternalEventStoreSubscriptionRequired = _ensureExternalSubscription
+        };
     }
 
     [EventType]
