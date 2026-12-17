@@ -46,6 +46,7 @@ public class a_projections_manager_grain : Specification
     protected Choreography.Jobs.IJobsManager _jobsManager;
     protected Recommendations.IRecommendationsManager _recommendationsManager;
     protected IFailedPartitionsStorage _failedPartitionsStorage;
+    protected Storage.IStorage _rootStorage;
     protected Storage.IEventStoreStorage _eventStoreStorage;
     protected ProjectionsManagerState _state;
     protected IStorage<ProjectionsManagerState> _stateStorage;
@@ -60,13 +61,10 @@ public class a_projections_manager_grain : Specification
     {
         _silo = new TestKitSilo();
         _throttle = CreateThrottle();
-        _silo.AddService(_throttle);
         _logger = Substitute.For<ILogger<ProjectionsManager>>();
         _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
-        _silo.AddService(_logger);
 
         _definitionComparer = Substitute.For<IProjectionDefinitionComparer>();
-        _silo.AddService(_definitionComparer);
 
         var engineProjection = _engineProjection = Substitute.For<Engine.IProjection>();
         engineProjection.EventTypes.Returns([]);
@@ -79,78 +77,92 @@ public class a_projections_manager_grain : Specification
                 Arg.Any<ProjectionDefinition>(),
                 Arg.Any<ReadModelDefinition>())
             .Returns(engineProjection);
-        _silo.AddService(projectionFactory);
 
         _clock = new AdvancingClock();
-        _silo.AddService<TimeProvider>(_clock);
 
         _projectionsServiceClient = Substitute.For<IProjectionsServiceClient>();
         _projectionsServiceClient
             .Register(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<ProjectionDefinition>>())
             .Returns(Task.FromResult(Monads.Result<ProjectionRegistrationError>.Success()));
-        _silo.AddService(_projectionsServiceClient);
 
-        _silo.AddService(Substitute.For<ILanguageService>());
-
-        var storage = Substitute.For<Storage.IStorage>();
+        _rootStorage = Substitute.For<Storage.IStorage>();
         var eventStoreStorage = _eventStoreStorage = Substitute.For<Storage.IEventStoreStorage>();
-        storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
+        _rootStorage.GetEventStore(Arg.Any<EventStoreName>()).Returns(eventStoreStorage);
         eventStoreStorage.EventTypes.GetLatestForAllEventTypes().Returns([]);
+        eventStoreStorage.Projections.TrySetVersion(Arg.Any<ProjectionId>(), Arg.Any<string?>(), Arg.Any<string?>()).Returns(true);
         var namespaceStorage = Substitute.For<Storage.IEventStoreNamespaceStorage>();
         eventStoreStorage.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Returns(namespaceStorage);
         _failedPartitionsStorage = Substitute.For<IFailedPartitionsStorage>();
         namespaceStorage.FailedPartitions.Returns(_failedPartitionsStorage);
         _observerStates = namespaceStorage.Observers;
-        _silo.AddService(storage);
-        _provenance = CreateProvenance(storage);
-        _silo.AddService(_provenance);
-
-        var siloDetails = Substitute.For<ILocalSiloDetails>();
-        siloDetails.SiloAddress.Returns(SiloAddress.Zero);
-        _silo.AddService(siloDetails);
+        _provenance = CreateProvenance(_rootStorage);
 
         AddClusterMembership();
 
         _namespaces = Substitute.For<INamespaces>();
         _namespaces.GetAll().Returns([EventStoreNamespaceName.Default]);
-        _silo.AddProbe(_ => _namespaces);
 
         _readModelsManager = Substitute.For<IReadModelsManager>();
         _readModelsManager.GetDefinitions().Returns(_ => Task.FromResult(_readModelDefinitions));
-        _silo.AddProbe(_ => _readModelsManager);
 
         _projectionGrain = Substitute.For<IProjection>();
-        _silo.AddProbe(_ => _projectionGrain);
 
         _observerGrain = Substitute.For<Observation.IObserver>();
         _observerGrain.IsSubscribed().Returns(true);
         _observerGrain.IsSubscriptionEstablished().Returns(true);
         _observerGrain.GetState().Returns(new ObserverState());
-        _silo.AddProbe(key => _observersByKey.TryGetValue(key.ToString(), out var observer) ? observer : _observerGrain);
 
         _jobsManager = Substitute.For<Choreography.Jobs.IJobsManager>();
         _jobsManager.GetAllJobs().Returns(ImmutableList<Choreography.Storage.Jobs.JobState>.Empty);
-        _silo.AddProbe(_ => _jobsManager);
 
         _recommendationsManager = Substitute.For<Recommendations.IRecommendationsManager>();
-        _silo.AddProbe(_ => _recommendationsManager);
 
         _state = new ProjectionsManagerState();
         _stateStorage = Substitute.For<IStorage<ProjectionsManagerState>>();
         _stateStorage.State = _state;
-        _silo.Options.StorageFactory = _ => _stateStorage;
+        _grain = await ActivateManager(_silo, _stateStorage);
+    }
+
+    /// <summary>
+    /// Activates a manager against the fixture's dependencies, with separate storage state for each activation.
+    /// </summary>
+    /// <param name="silo">The activation's independent test silo.</param>
+    /// <param name="stateStorage">The loaded manager state storage.</param>
+    /// <returns>The active manager.</returns>
+    protected async Task<ProjectionsManager> ActivateManager(TestKitSilo silo, IStorage<ProjectionsManagerState> stateStorage)
+    {
+        silo.AddService(_throttle);
+        silo.AddService(_logger);
+        silo.AddService(_definitionComparer);
+        silo.AddService(_projectionFactory);
+        silo.AddService<TimeProvider>(_clock);
+        silo.AddService(_projectionsServiceClient);
+        silo.AddService(Substitute.For<ILanguageService>());
+        silo.AddService(_rootStorage);
+        silo.AddService(_provenance);
+        var siloDetails = Substitute.For<ILocalSiloDetails>();
+        siloDetails.SiloAddress.Returns(SiloAddress.Zero);
+        silo.AddService(siloDetails);
+        silo.AddProbe(_ => _namespaces);
+        silo.AddProbe(_ => _readModelsManager);
+        silo.AddProbe(_ => _projectionGrain);
+        silo.AddProbe(key => _observersByKey.TryGetValue(key.ToString(), out var observer) ? observer : _observerGrain);
+        silo.AddProbe(_ => _jobsManager);
+        silo.AddProbe(_ => _recommendationsManager);
+        silo.AddService(_clusterMembership);
+        silo.Options.StorageFactory = _ => stateStorage;
 
         if (CreateDormantObservers() is { } dormant)
         {
-            _silo.AddService(dormant);
+            silo.AddService(dormant);
         }
 
         if (CreateOptions() is { } options)
         {
-            _silo.AddService(Microsoft.Extensions.Options.Options.Create(options));
+            silo.AddService(Microsoft.Extensions.Options.Options.Create(options));
         }
 
-        _grain = await _silo.CreateGrainAsync<ProjectionsManager>(EventStore);
+        return await silo.CreateGrainAsync<ProjectionsManager>(EventStore);
     }
 
     /// <summary>
@@ -225,6 +237,5 @@ public class a_projections_manager_grain : Specification
                 .Add(_otherSilo, new ClusterMember(_otherSilo, SiloStatus.Active, "other")),
             new MembershipVersion(1));
         _clusterMembership.CurrentSnapshot.Returns(_ => _membership);
-        _silo.AddService(_clusterMembership);
     }
 }

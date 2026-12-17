@@ -1,12 +1,15 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Concepts.Projections.Definitions;
 using Cratis.Chronicle.Concepts.ReadModels;
 using Cratis.Chronicle.Storage.Projections;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Cratis.Chronicle.Storage.Sql.EventStores.Projections;
 
@@ -84,5 +87,62 @@ public class ProjectionDefinitionsStorage(EventStoreName eventStore, IDatabase d
         await using var scope = await database.EventStore(eventStore);
         var entity = definition.ToSql();
         await scope.DbContext.Projections.Upsert(entity);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version)
+    {
+        await using var scope = await database.EventStore(eventStore);
+        var context = scope.DbContext.Database;
+        return await context.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await context.BeginTransactionAsync();
+            var original = await context.SqlQueryRaw<string>(
+                context.IsSqlServer()
+                    ? "SELECT [Definitions] AS [Value] FROM [Projections] WHERE [Id] = {0}"
+                    : """SELECT CAST("Definitions" AS text) AS "Value" FROM "Projections" WHERE "Id" = {0}""",
+                id.Value).SingleOrDefaultAsync();
+            if (original is null) return false;
+
+            var generations = JsonNode.Parse(original)!.AsObject();
+            var key = ProjectionGeneration.First.ToString();
+            if (generations[key] is not { } generation) return false;
+
+            var definition = JsonNode.Parse(generation.GetValue<string>())!.AsObject();
+            var storedVersion = (definition["PinnedDefinition"] ?? definition)["Version"]?.GetValue<string>();
+            if (storedVersion == version) return true;
+            if (storedVersion != expectedVersion) return false;
+
+            generations[key] = WithVersion(definition, version);
+            var updated = await UpdateVersion(context, id.Value, original, generations.ToJsonString());
+            await transaction.CommitAsync();
+            return updated == 1;
+        });
+    }
+
+    static string WithVersion(JsonObject definition, string? version)
+    {
+        definition["Version"] = version;
+        if (definition["PinnedDefinition"] is { } pinned)
+        {
+            // Pinned definitions also carry the version in the exact-generation representation.
+            pinned["Version"] = version;
+        }
+
+        return definition.ToJsonString();
+    }
+
+    static Task<int> UpdateVersion(DatabaseFacade context, string id, string original, string updated)
+    {
+        // Match the entire version-bearing payload exactly, so a peer's version OR definition change prevents this update.
+        var sql = context switch
+        {
+            var database when database.IsSqlServer() => "UPDATE [Projections] SET [Definitions] = {0} WHERE [Id] = {1} " +
+                "AND [Definitions] COLLATE Latin1_General_100_BIN2 = {2} AND DATALENGTH([Definitions]) = DATALENGTH(CAST({2} AS nvarchar(max)))",
+            var database when database.IsNpgsql() => """UPDATE "Projections" SET "Definitions" = CAST({0} AS jsonb) WHERE "Id" = {1} """ +
+                """AND CAST("Definitions" AS text) COLLATE "C" = {2}""",
+            _ => """UPDATE "Projections" SET "Definitions" = {0} WHERE "Id" = {1} AND "Definitions" COLLATE BINARY = {2}"""
+        };
+        return context.ExecuteSqlAsync(FormattableStringFactory.Create(sql, updated, id, original));
     }
 }
