@@ -8,8 +8,9 @@ namespace Cratis.Chronicle.Storage.MongoDB.for_MongoDBClientManager.when_constru
 public class and_the_legacy_factory_does_not_create_owned_clients : Specification
 {
     Exception? _error;
+    MongoDBClientManager? _manager;
 
-    void Because() => _error = Catch.Exception(() => new MongoDBClientManager(Substitute.For<IMongoDBClientFactory>()));
+    void Because() => _error = Catch.Exception(() => _manager = new MongoDBClientManager(Substitute.For<IMongoDBClientFactory>()));
 
     [Fact] void should_refuse_the_factory_at_construction() => _error.ShouldBeOfExactType<MongoDBClientFactoryDoesNotCreateOwnedClients>();
 }
