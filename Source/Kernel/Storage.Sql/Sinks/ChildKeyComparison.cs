@@ -51,7 +51,8 @@ internal static class ChildKeyComparison
     /// <param name="value">The unwrapped lookup identity.</param>
     /// <returns>Whether the JSON documents must reach the in-memory identity comparison without scalar filtering.</returns>
     internal static bool RequiresJsonScan([NotNullWhen(false)] object? value) =>
-        value is null || StructuralKeyEquality.IsStructured(value) || value.ToString()?.StartsWith("System.", StringComparison.Ordinal) == true;
+        value is null || StructuralKeyEquality.IsStructured(value) || (value is JsonValue node && IsCompositeJsonValue(node)) ||
+        value.ToString()?.StartsWith("System.", StringComparison.Ordinal) == true;
 
     static bool IsComposite(object? value)
     {
@@ -60,8 +61,21 @@ internal static class ChildKeyComparison
         return value switch
         {
             null or string => false,
-            JsonValue node => node.GetValueKind() is JsonValueKind.Object or JsonValueKind.Array,
+            JsonValue node => IsCompositeJsonValue(node),
             _ => StructuralKeyEquality.IsStructured(value)
         };
+    }
+
+    static bool IsCompositeJsonValue(JsonValue node)
+    {
+        try
+        {
+            return node.GetValueKind() is JsonValueKind.Object or JsonValueKind.Array;
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            // A value that cannot be serialized cannot be classified; the structural comparison then rejects it rather than comparing text.
+            return true;
+        }
     }
 }

@@ -15,6 +15,9 @@ public class when_comparing_wrapped_identities_against_json_text : Specification
     bool _nestedConceptSameText;
     bool _objectJsonValue;
     bool _stringJsonValue;
+    Exception _unclassifiableError;
+    bool _unclassifiable;
+    bool _objectJsonValueScans;
 
     void Because()
     {
@@ -24,6 +27,8 @@ public class when_comparing_wrapped_identities_against_json_text : Specification
         _nestedConceptSameText = ChildIdentifier.For(new PropertyPath("id"), new wrapped_id(new string_id(Stored))).Matches(Stored, true);
         _objectJsonValue = ChildIdentifier.For(new PropertyPath("id"), JsonValue.Create(new { b = 2, a = 1 })).Matches(Stored, true);
         _stringJsonValue = JsonColumnSearch.CompareLoose(Stored, JsonValue.Create(Equivalent));
+        _unclassifiableError = Catch.Exception(() => _unclassifiable = JsonColumnSearch.CompareLoose(null, JsonValue.Create(new { n = double.NaN })));
+        _objectJsonValueScans = ChildKeyComparison.RequiresJsonScan(JsonValue.Create(new { b = "two", a = "one" }));
     }
 
     [Fact] void should_not_remove_a_sibling_through_a_nested_string_concept() => _nestedConceptRemoval.ShouldBeFalse();
@@ -31,6 +36,10 @@ public class when_comparing_wrapped_identities_against_json_text : Specification
     [Fact] void should_match_the_same_text_through_a_nested_string_concept() => _nestedConceptSameText.ShouldBeTrue();
     [Fact] void should_match_an_object_json_value_against_its_json_text() => _objectJsonValue.ShouldBeTrue();
     [Fact] void should_not_match_a_string_json_value_holding_equivalent_json_text() => _stringJsonValue.ShouldBeFalse();
+
+    [Fact] void should_not_throw_for_an_unclassifiable_json_value() => _unclassifiableError.ShouldBeNull();
+    [Fact] void should_not_match_an_unclassifiable_json_value() => _unclassifiable.ShouldBeFalse();
+    [Fact] void should_not_narrow_sql_candidates_for_an_object_json_value() => _objectJsonValueScans.ShouldBeTrue();
 
     record string_id(string Value) : ConceptAs<string>(Value);
     record wrapped_id(string_id Value) : ConceptAs<string_id>(Value);
