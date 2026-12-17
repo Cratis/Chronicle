@@ -8,7 +8,7 @@ public class and_a_round_reached_them : given.a_detector
     void Because()
     {
         _detector.Advanced(_p, 102UL, 104UL);
-        _detector.RoundConcluded(105UL);
+        _detector.RoundConcluded(100UL, 105UL);
         Discard(_q, 106UL, 102);
     }
 

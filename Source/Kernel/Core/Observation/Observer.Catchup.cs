@@ -320,7 +320,8 @@ public partial class Observer
 
         // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. A round that handed over may
         // not have reached everything it was prepared to read, so discarded ranges are no longer covered by it.
-        if (_preparingCatchUpFrom is { } roundFrom && FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber) is { IsActualValue: true } through)
+        var preparedFrom = _preparingCatchUpFrom;
+        if (preparedFrom is { } roundFrom && FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber) is { IsActualValue: true } through)
         {
             _lastCatchUpCoverage = (roundFrom, through);
         }
@@ -328,7 +329,7 @@ public partial class Observer
         _preparingCatchUpFrom = null;
         _preparingCatchUpHandedOver = true;
 
-        Skips.RoundConcluded(FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
+        Skips.RoundConcluded(preparedFrom, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         Skips.PreparationEnded();
         await DrainCatchUpPartitionReplays();
         QueueUnownedHeldBackDeliveries();

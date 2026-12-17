@@ -54,6 +54,7 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     ulong _pendingMinimum = ulong.MaxValue;
     long _tickets;
     ulong? _unknownCoverageCeiling;
+    ulong _observerWideFrom;
     ulong? _observerWideThrough;
     bool _jobOwnedSaturated;
     bool _jobReportedSaturated;
@@ -268,19 +269,19 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     });
 
     /// <summary>
-    /// Records that an observer-wide catch-up round or replay reached a position.
+    /// Records that an observer-wide catch-up round or replay read the events from one position through another.
     /// </summary>
+    /// <remarks>
+    /// Only what the round read is covered: a round that started above a passed range never read the events in it, so a
+    /// notice about them arriving after the round must still be repaired.
+    /// </remarks>
+    /// <param name="from">The position the round started reading from, or null when it read from the start.</param>
     /// <param name="through">The furthest position reported.</param>
-    internal void RoundConcluded(EventSequenceNumber through)
+    internal void RoundConcluded(EventSequenceNumber? from, EventSequenceNumber through)
     {
-        RemoveAdvancesThrough(through);
-        Run(() =>
-        {
-            if (ExtendsObserverWideReach(through))
-            {
-                _observerWideThrough = through.Value;
-            }
-        });
+        var roundFrom = from is { IsActualValue: true } start ? start.Value : 0UL;
+        RemoveAdvancesWithin(roundFrom, through);
+        Run(() => ExtendObserverWideReach(roundFrom, through));
     }
 
     /// <summary>
@@ -358,11 +359,32 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
             _reach.Clear();
             _pendingMinimum = ulong.MaxValue;
             _unknownCoverageCeiling = null;
+            _observerWideFrom = 0;
             _observerWideThrough = null;
             _jobOwnedSaturated = false;
             _jobReportedSaturated = false;
         });
     }
+
+    void RemoveAdvancesWithin(ulong from, EventSequenceNumber through)
+    {
+        if (from == 0)
+        {
+            RemoveAdvancesThrough(through);
+            return;
+        }
+
+        if (!through.IsActualValue || _advances is not { } advances || !Array.Exists(advances, range => IsWithin(range, from, through)))
+        {
+            return;
+        }
+
+        var remaining = advances.Where(range => !IsWithin(range, from, through)).ToArray();
+        _advances = remaining.Length > 0 ? remaining : null;
+    }
+
+    static bool IsWithin(PassedPartitionJobRange range, ulong from, EventSequenceNumber through) =>
+        range.From.Value >= from && range.To <= through;
 
     static bool IsForwardMove(EventSequenceNumber before, EventSequenceNumber after) =>
         before.IsActualValue && after.IsActualValue && after.Value > before.Value;
@@ -407,8 +429,24 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
         !IsObserverWideCovered(sequenceNumber) &&
         WasPassedByAnotherPartition(partition, sequenceNumber);
 
-    bool ExtendsObserverWideReach(EventSequenceNumber through) =>
-        through.IsActualValue && (_observerWideThrough is null || through.Value > _observerWideThrough);
+    void ExtendObserverWideReach(ulong from, EventSequenceNumber through)
+    {
+        if (!through.IsActualValue)
+        {
+            return;
+        }
+
+        if (_observerWideThrough is not { } reach || from > reach + 1)
+        {
+            // Nothing read yet, or a gap the rounds never read: only this round's interval is known to be covered.
+            _observerWideFrom = from;
+            _observerWideThrough = through.Value;
+            return;
+        }
+
+        _observerWideFrom = Math.Min(_observerWideFrom, from);
+        _observerWideThrough = Math.Max(reach, through.Value);
+    }
 
     bool MayHavePendingBelow(EventSequenceNumber next) =>
         !_faulted && _pending.Count > 0 && next.Value > _pendingMinimum;
@@ -420,7 +458,8 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
         (_unknownCoverageCeiling is { } ceiling && sequenceNumber <= ceiling) ||
         (_reach.TryGetValue(partition, out var reach) && sequenceNumber <= reach);
 
-    bool IsObserverWideCovered(ulong sequenceNumber) => _observerWideThrough is { } through && sequenceNumber <= through;
+    bool IsObserverWideCovered(ulong sequenceNumber) =>
+        _observerWideThrough is { } through && sequenceNumber >= _observerWideFrom && sequenceNumber <= through;
 
     bool WasPassedByAnotherPartition(Key partition, ulong sequenceNumber) =>
         _advances?.Any(range => (range.Partition is null || range.Partition != partition) && range.From.Value <= sequenceNumber && sequenceNumber < range.To.Value) == true;
