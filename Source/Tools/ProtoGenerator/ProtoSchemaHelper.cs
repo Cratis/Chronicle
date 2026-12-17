@@ -353,23 +353,6 @@ internal static partial class ProtoSchemaHelper
         return schema.Replace(messageDeclaration, comment + messageDeclaration);
     }
 
-    static IEnumerable<int> OptionalFieldInsertions(string schema, Type type)
-    {
-        var message = MessageBlockRegex.Matches(schema).FirstOrDefault(_ => _.Groups["name"].Value == type.Name)
-            ?? throw new InvalidOperationException($"Could not read the generated message for '{type.FullName}' to declare nullable scalar fields optional.");
-        var body = message.Groups["body"];
-        var fields = ScalarFieldRegex.Matches(body.Value);
-        foreach (var tag in NullableScalarTags(type))
-        {
-            var field = fields.FirstOrDefault(_ => _.Groups["tag"].Value == tag.ToString(CultureInfo.InvariantCulture))
-                ?? throw new InvalidOperationException($"No scalar field with tag {tag} was found in the generated message for '{type.FullName}', so it could not be declared optional.");
-            if (!field.Groups["optional"].Success)
-            {
-                yield return body.Index + field.Groups["type"].Index;
-            }
-        }
-    }
-
     internal static IEnumerable<int> NullableScalarTags(Type type)
     {
         if (type.ContainsGenericParameters)
@@ -389,6 +372,23 @@ internal static partial class ProtoSchemaHelper
                 yield return attribute.GetType().GetProperty("Tag")?.GetValue(attribute) is int tag
                     ? tag
                     : throw new InvalidOperationException($"'{type.FullName}.{member.Name}' carries ProtoMemberAttribute but it has no readable 'Tag' property.");
+            }
+        }
+    }
+
+    static IEnumerable<int> OptionalFieldInsertions(string schema, Type type)
+    {
+        var message = MessageBlockRegex.Matches(schema).FirstOrDefault(_ => _.Groups["name"].Value == type.Name)
+            ?? throw new InvalidOperationException($"Could not read the generated message for '{type.FullName}' to declare nullable scalar fields optional.");
+        var body = message.Groups["body"];
+        var fields = ScalarFieldRegex.Matches(body.Value);
+        foreach (var tag in NullableScalarTags(type))
+        {
+            var field = fields.FirstOrDefault(_ => _.Groups["tag"].Value == tag.ToString(CultureInfo.InvariantCulture))
+                ?? throw new InvalidOperationException($"No scalar field with tag {tag} was found in the generated message for '{type.FullName}', so it could not be declared optional.");
+            if (!field.Groups["optional"].Success)
+            {
+                yield return body.Index + field.Groups["type"].Index;
             }
         }
     }

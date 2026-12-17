@@ -19,7 +19,10 @@ namespace Cratis.Chronicle.Tools.ProtoGenerator;
 public static class ProtoSchemaGeneration
 {
     static readonly HashSet<Type> _wrappers =
-        [typeof(Task<>), typeof(IAsyncEnumerable<>), typeof(IObservable<>), typeof(IEnumerable<>), typeof(Nullable<>)];
+    [
+        typeof(Task<>), typeof(IAsyncEnumerable<>), typeof(IObservable<>), typeof(IEnumerable<>), typeof(Nullable<>),
+        typeof(IDictionary<,>), typeof(IReadOnlyDictionary<,>), typeof(KeyValuePair<,>)
+    ];
 
     /// <summary>
     /// Generates the proto schema for every package in a contracts assembly.

@@ -22,6 +22,16 @@ public class Measurements
 {
     [ProtoMember(1)]
     public IEnumerable<Measurement> Items { get; set; }
+
+    [ProtoMember(2)]
+    public IDictionary<string, MeasurementSummary> SummaryByName { get; set; }
+}
+
+[ProtoContract]
+public class MeasurementSummary
+{
+    [ProtoMember(1)]
+    public int? SampleCount { get; set; }
 }
 
 [ProtoContract]
