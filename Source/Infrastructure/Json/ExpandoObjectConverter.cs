@@ -103,7 +103,7 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 
         foreach (var property in schemaProperties)
         {
-            var found = TryFindSourceValue(document, property.Name, out var sourceValue);
+            var found = TryFindSourceNode(document, property.Name, out var sourceValue);
             var presence = GetPresence(found, sourceValue is null);
             SetReadProperty(expandoObjectAsDictionary, property, presence, ConvertFromJsonNode(sourceValue, property));
         }
@@ -152,6 +152,39 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Finds the node of a property in a JSON document. A non-null value wins over an explicit null, so an exact-case
+    /// null falls back to a case-insensitive value, as the migration chain selects it. A property whose only
+    /// occurrences are null is present with a null value.
+    /// </summary>
+    /// <param name="document">The JSON document.</param>
+    /// <param name="name">The name of the property.</param>
+    /// <param name="sourceValue">The selected node, or null when only explicit nulls are present.</param>
+    /// <returns>Whether the property is present.</returns>
+    static bool TryFindSourceNode(JsonObject document, string name, out JsonNode? sourceValue)
+    {
+        var found = document.TryGetPropertyValue(name, out sourceValue);
+        if (sourceValue is not null)
+        {
+            return true;
+        }
+
+        foreach (var candidate in document)
+        {
+            if (candidate.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                found = true;
+                if (candidate.Value is not null)
+                {
+                    sourceValue = candidate.Value;
+                    return true;
+                }
+            }
+        }
+
+        return found;
     }
 
     static bool ShouldKeepNull(JsonSchemaProperty property, bool found, bool isNull) => found && isNull && property.IsNullable();
