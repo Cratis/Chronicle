@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
-using Cratis.Chronicle.Concepts.System;
 using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Releases;
 
