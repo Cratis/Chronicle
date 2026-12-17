@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Concepts.Branches;
 using Moq;
-using Orleans.Runtime;
 
 namespace Cratis.Chronicle.Branches.for_BranchCatalog.when_sweeping;
 
