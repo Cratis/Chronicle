@@ -30,6 +30,22 @@ public interface IEventCompliance
     Task<AppendedEvent[]> Release(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas);
 
     /// <summary>
+    /// Releases protected current content. Values that cannot be released fail the operation unless they were erased.
+    /// </summary>
+    /// <param name="event">The event to release.</param>
+    /// <param name="schema">The content schema.</param>
+    /// <returns>The event with released current content.</returns>
+    Task<AppendedEvent> ReleaseStrict(AppendedEvent @event, JsonSchema schema);
+
+    /// <summary>
+    /// Releases protected current content and history without substituting empty values for release failures.
+    /// </summary>
+    /// <param name="events">The events to release.</param>
+    /// <param name="eventTypeSchemas">The schemas keyed by event type.</param>
+    /// <returns>The released events. Erased values are released as empty.</returns>
+    Task<AppendedEvent[]> ReleaseStrict(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas);
+
+    /// <summary>
     /// Releases protected history using each payload's generation schema, leaving current content unchanged.
     /// Missing schemas leave their history payloads unchanged.
     /// </summary>
@@ -37,6 +53,14 @@ public interface IEventCompliance
     /// <param name="eventTypeSchemas">The schemas for its stored history generations.</param>
     /// <returns>The event with released history and unchanged current content and metadata.</returns>
     Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas);
+
+    /// <summary>
+    /// Releases protected history without substituting empty values for release failures.
+    /// </summary>
+    /// <param name="event">The event with already released current content.</param>
+    /// <param name="eventTypeSchemas">The schemas for its stored history generations.</param>
+    /// <returns>The event with released history and unchanged current content and metadata.</returns>
+    Task<AppendedEvent> ReleaseHistoryStrict(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas);
 
     /// <summary>
     /// Releases current event content and reports confirmed erased paths in that content only.

@@ -19,7 +19,7 @@ public class with_no_downward_migration_to_the_target_generation : given.a_subsc
         _storage.GetEventStore("Admin").EventTypes.GetDefinition("event-type-1").Returns(new EventTypeDefinition("event-type-1", EventTypeOwner.Client, false, [new(1, schema.Schema)], []));
         _storage.GetEventStore("Admin").EventTypes.GetFor("event-type-1", 1).Returns(schema);
         _events = [_events[0] with { Context = _events[0].Context with { EventType = new("event-type-1", 2) } }];
-        _generationRelease.Release(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>()).Returns(Task.FromException<AppendedEvent[]>(new PinnedEventTypeGenerationUnavailable(new("event-type-1", 1))));
+        _generationRelease.ReleaseStrict(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>()).Returns(Task.FromException<AppendedEvent[]>(new PinnedEventTypeGenerationUnavailable(new("event-type-1", 1))));
     }
 
     async Task Because() => _result = await Forward();

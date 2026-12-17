@@ -32,41 +32,12 @@ public class EventGenerationRelease(
     IEventTypeSchemaCache schemaCache) : IEventGenerationRelease
 {
     /// <inheritdoc/>
-    public async Task<AppendedEvent[]> Release(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events)
-    {
-        var pinsById = pins.Distinct().ToDictionary(_ => _.Id);
-        var definitions = new Dictionary<EventTypeId, EventTypeDefinition>();
-        var eventTypes = storage.GetEventStore(eventStore).EventTypes;
-        var protectedMigrations = new ProtectedEventTypeMigrations(eventTypes, migrations, metadataManager, converter);
-        var releasedEvents = new List<AppendedEvent>();
-        foreach (var @event in events)
-        {
-            if (@event.Context.EventType.Id == GlobalEventTypes.Redaction || !pinsById.TryGetValue(@event.Context.EventType.Id, out var pin))
-            {
-                releasedEvents.AddRange(await eventCompliance.Release([@event], schemas));
-                continue;
-            }
+    public Task<AppendedEvent[]> Release(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
+        Release(eventStore, new(pins, schemas), events, strict: false);
 
-            if (!definitions.TryGetValue(pin.Id, out var definition))
-            {
-                definition = await eventTypes.GetDefinition(pin.Id);
-                definitions[pin.Id] = definition;
-            }
-
-            if (!definition.Generations.Any(_ => _.Generation == pin.Generation) || !schemas.TryGetValue(pin, out var schema))
-            {
-                throw new PinnedEventTypeGenerationUnavailable(pin);
-            }
-
-            using var releaseScope = ReleaseKeys.BeginScope();
-            await eventTypes.EnsureSchemasFor(schemas, [@event]);
-            var released = await ReleasePinned(@event, eventStore, pin, definition, schema.Schema, protectedMigrations);
-            released = await eventCompliance.ReleaseHistory(released, schemas);
-            releasedEvents.Add(await ReleaseKeys.Complete(() => released));
-        }
-
-        return releasedEvents.ToArray();
-    }
+    /// <inheritdoc/>
+    public Task<AppendedEvent[]> ReleaseStrict(EventStoreName eventStore, IEnumerable<EventType> pins, IDictionary<EventType, EventTypeSchema> schemas, IEnumerable<AppendedEvent> events) =>
+        Release(eventStore, new(pins, schemas), events, strict: true);
 
     static (string Content, EventHash Hash) GetRevisionContent(AppendedEvent @event, EventType revisionType)
     {
@@ -89,12 +60,67 @@ public class EventGenerationRelease(
         return (content, @event.GenerationalHashes.GetValueOrDefault((int)revisionType.Generation.Value, EventHash.NotSet));
     }
 
-    async Task<AppendedEvent> ReleasePinned(AppendedEvent @event, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, JsonSchema schema, ProtectedEventTypeMigrations protectedMigrations)
+    async Task<AppendedEvent[]> Release(EventStoreName eventStore, DeliverySchemas delivery, IEnumerable<AppendedEvent> events, bool strict)
+    {
+        using var batchScope = strict ? ReleaseKeys.BeginScope() : null;
+        var pinsById = delivery.Pins.Distinct().ToDictionary(_ => _.Id);
+        var schemas = delivery.Schemas;
+        var definitions = new Dictionary<EventTypeId, EventTypeDefinition>();
+        var eventTypes = storage.GetEventStore(eventStore).EventTypes;
+        var protectedMigrations = new ProtectedEventTypeMigrations(eventTypes, migrations, metadataManager, converter);
+        var releasedEvents = new List<AppendedEvent>();
+        foreach (var @event in events)
+        {
+            if (@event.Context.EventType.Id == GlobalEventTypes.Redaction || !pinsById.TryGetValue(@event.Context.EventType.Id, out var pin))
+            {
+                releasedEvents.AddRange(await ReleaseUnpinned(@event));
+                continue;
+            }
+
+            if (!definitions.TryGetValue(pin.Id, out var definition))
+            {
+                definition = await eventTypes.GetDefinition(pin.Id);
+                definitions[pin.Id] = definition;
+            }
+
+            if (!definition.Generations.Any(_ => _.Generation == pin.Generation) || !schemas.TryGetValue(pin, out var schema))
+            {
+                throw new PinnedEventTypeGenerationUnavailable(pin);
+            }
+
+            releasedEvents.Add(await ReleasePinnedWithHistory(@event, pin, definition, schema.Schema));
+        }
+
+        return strict ? await ReleaseKeys.Complete(releasedEvents.ToArray) : releasedEvents.ToArray();
+
+        async Task<AppendedEvent[]> ReleaseUnpinned(AppendedEvent @event)
+        {
+            if (!strict)
+            {
+                return await eventCompliance.Release([@event], schemas);
+            }
+
+            await eventTypes.EnsureSchemasFor(schemas, [@event]);
+            return await eventCompliance.ReleaseStrict([@event], schemas);
+        }
+
+        async Task<AppendedEvent> ReleasePinnedWithHistory(AppendedEvent @event, EventType pin, EventTypeDefinition definition, JsonSchema schema)
+        {
+            using var releaseScope = ReleaseKeys.BeginScope();
+            await eventTypes.EnsureSchemasFor(schemas, [@event]);
+            var released = await ReleasePinned(@event, eventStore, pin, definition, schema, protectedMigrations, strict);
+            released = strict ? await eventCompliance.ReleaseHistoryStrict(released, schemas) : await eventCompliance.ReleaseHistory(released, schemas);
+            return await ReleaseKeys.Complete(() => released);
+        }
+    }
+
+    async Task<AppendedEvent> ReleasePinned(AppendedEvent @event, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, JsonSchema schema, ProtectedEventTypeMigrations protectedMigrations, bool strict)
     {
         var deliverySource = GetRevisionDeliverySource(@event, definition, pin);
         if (deliverySource.Context.EventType.Generation == pin.Generation)
         {
-            return await eventCompliance.Release(deliverySource with { Context = deliverySource.Context with { EventType = pin } }, schema);
+            var selected = deliverySource with { Context = deliverySource.Context with { EventType = pin } };
+            return await ReleaseContent(selected);
         }
 
         if (!@event.IsRevised && @event.GenerationalContent.TryGetValue((int)pin.Generation.Value, out var storedContent))
@@ -103,10 +129,14 @@ public class EventGenerationRelease(
             var content = converter.ToExpandoObject(JsonNode.Parse(storedContent)!.AsObject(), effective);
             var hash = @event.GenerationalHashes.GetValueOrDefault((int)pin.Generation.Value, EventHash.NotSet);
             var selected = @event with { Content = content, Context = @event.Context with { EventType = pin, Hash = hash } };
-            return await eventCompliance.Release(selected, schema);
+            return await ReleaseContent(selected);
         }
 
         return await ReleaseMigrated(@event, deliverySource, eventStore, pin, definition, protectedMigrations);
+
+        Task<AppendedEvent> ReleaseContent(AppendedEvent selected) => strict
+            ? eventCompliance.ReleaseStrict(selected, schema)
+            : eventCompliance.Release(selected, schema);
     }
 
     async Task<AppendedEvent> ReleaseMigrated(AppendedEvent @event, AppendedEvent deliverySource, EventStoreName eventStore, EventType pin, EventTypeDefinition definition, ProtectedEventTypeMigrations protectedMigrations)
@@ -159,4 +189,6 @@ public class EventGenerationRelease(
             Context = @event.Context with { EventType = revisionType, Hash = hash }
         };
     }
+
+    readonly record struct DeliverySchemas(IEnumerable<EventType> Pins, IDictionary<EventType, EventTypeSchema> Schemas);
 }
