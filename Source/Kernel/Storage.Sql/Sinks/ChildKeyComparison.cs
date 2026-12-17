@@ -14,10 +14,14 @@ internal static class ChildKeyComparison
     /// <summary>
     /// Checks whether either identity must be compared by its materialized value rather than its string form.
     /// </summary>
+    /// <remarks>
+    /// Only an actual composite on at least one side makes the comparison structural; that composite may then match its
+    /// JSON text form on the other side. Two strings are opaque identifiers and keep ordinal comparison, even when both hold JSON.
+    /// </remarks>
     /// <param name="stored">The stored identity.</param>
     /// <param name="lookup">The lookup identity.</param>
     /// <returns>Whether structural equality is required.</returns>
-    internal static bool RequiresStructuralComparison(object? stored, object? lookup) => StructuralKeyEquality.IsStructured(stored) || StructuralKeyEquality.IsStructured(lookup);
+    internal static bool RequiresStructuralComparison(object? stored, object? lookup) => IsComposite(stored) || IsComposite(lookup);
 
     /// <summary>
     /// Compares structural identities without allowing scalar conversion to equate an object with its type name.
@@ -46,4 +50,10 @@ internal static class ChildKeyComparison
     /// <returns>Whether the JSON documents must reach the in-memory identity comparison without scalar filtering.</returns>
     internal static bool RequiresJsonScan([NotNullWhen(false)] object? value) =>
         value is null || StructuralKeyEquality.IsStructured(value) || value.ToString()?.StartsWith("System.", StringComparison.Ordinal) == true;
+
+    static bool IsComposite(object? value)
+    {
+        var unwrapped = JsonColumnDocuments.UnwrapConceptValue(value);
+        return unwrapped is not string && StructuralKeyEquality.IsStructured(unwrapped);
+    }
 }
