@@ -86,7 +86,6 @@ public partial class Observer
         _continuationLifetime.Invalidate();
         _disposed = true;
         CancelLiveHandoff();
-        _liveHandoffRecoveryTimer?.Dispose();
         _webhookProbeCancellation?.Dispose();
         _metrics?.Dispose();
         _coalescedWriteTimer?.Dispose();

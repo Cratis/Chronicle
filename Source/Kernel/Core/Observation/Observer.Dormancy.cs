@@ -77,7 +77,6 @@ public partial class Observer
         !_isPreparingCatchup &&
         !_walkingEveryPartition &&
         !HasLiveHandoff &&
-        _liveHandoffRecoveryWrite is null &&
         !_recoverSubscriptionAfterQuarantine &&
         !_retryRecoveryAfterQuarantine &&
         _pageFloor is null &&

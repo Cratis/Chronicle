@@ -19,8 +19,6 @@ public partial class Observer
     LiveHandoff? _liveHandoffOwed;
     LiveHandoff? _handingOffToLive;
     IGrainTimer? _liveHandoffTimer;
-    IGrainTimer? _liveHandoffRecoveryTimer;
-    Task? _liveHandoffRecoveryWrite;
 
     /// <summary>
     /// Gets whether catch-up is handing over the observer's cursor to live delivery.
@@ -51,7 +49,7 @@ public partial class Observer
         IsResumableState && HasLiveSubscriptionForHandoff() && HasNoConflictingRecovery(concludingHandovers) && HasNoLiveDelivery();
 
     bool HasLiveSubscriptionForHandoff() =>
-        _liveHandoffRecoveryWrite is null && !_disposed && IsObserverLive() && KeyOwnsDefinition && !IsQuarantined &&
+        !_disposed && IsObserverLive() && KeyOwnsDefinition && !IsQuarantined &&
         !_subscriptionSetupFailed && _subscription.IsSubscribed;
 
     /// <summary>
@@ -131,14 +129,12 @@ public partial class Observer
 
     async Task BackfillBeforeLiveDelivery()
     {
-        if (_liveHandoffRecoveryWrite is null && await TryClaimOwedLiveHandoff()) return;
-
-        // The queue spills an unsuccessful delivery rather than acknowledging this batch across a gap.
-        throw new InvalidOperationException("Live delivery could not take over from catch-up.");
+        if (_liveHandoffOwed is { } owed && !await HandOffToLive(owed, hasLiveAdmission: true))
+        {
+            // The queue spills an unsuccessful delivery rather than acknowledging this batch across a gap.
+            throw new InvalidOperationException("Live delivery could not take over from catch-up.");
+        }
     }
-
-    async Task<bool> TryClaimOwedLiveHandoff() =>
-        _liveHandoffOwed is not { } owed || await HandOffToLive(owed, hasLiveAdmission: true);
 
     async Task<bool> HandOffToLive(LiveHandoff handoff, bool hasLiveAdmission)
     {
@@ -172,51 +168,8 @@ public partial class Observer
         }
 
         // Partition recovery alone does not own the later runs in this gap.
-        if (!settled && _liveHandoffRecoveryWrite is null) await RouteAfterLiveHandoff();
+        if (!settled) await RouteAfterLiveHandoff();
         return settled;
-    }
-
-    Task AwaitLiveHandoffPersistence(Task persistence, LiveHandoff? handoff) =>
-        handoff is null ? persistence : AwaitPersistenceWithinHandoffDeadline(persistence, handoff);
-
-    async Task AwaitPersistenceWithinHandoffDeadline(Task persistence, LiveHandoff handoff)
-    {
-        try
-        {
-            await persistence.WaitAsync(handoff.Deadline);
-        }
-        catch (OperationCanceledException) when (handoff.Deadline.IsCancellationRequested)
-        {
-            // The marker does not move the cursor, and settlement only publishes an acknowledged prefix.
-            // Persistence keeps its existing locks. Defer routing until that task settles, rather than
-            // racing it with a second snapshot or holding the handoff turn beyond its deadline.
-            _liveHandoffRecoveryWrite = persistence;
-            _liveHandoffRecoveryTimer = this.RegisterGrainTimer(
-                cancellation => RecoverAfterLiveHandoffWrite(handoff, cancellation),
-                new GrainTimerCreationOptions { DueTime = TimeSpan.Zero, Period = TimeSpan.FromSeconds(1), KeepAlive = true });
-            throw;
-        }
-    }
-
-    async Task RecoverAfterLiveHandoffWrite(LiveHandoff handoff, CancellationToken cancellationToken)
-    {
-        if (cancellationToken.IsCancellationRequested || _liveHandoffRecoveryWrite is not { IsCompleted: true } write) return;
-        try
-        {
-            await write;
-        }
-        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
-        {
-            logger.LiveHandoffFailed(ex);
-        }
-        finally
-        {
-            _liveHandoffRecoveryTimer?.Dispose();
-            _liveHandoffRecoveryTimer = null;
-            _liveHandoffRecoveryWrite = null;
-        }
-
-        if (HasWritableSnapshot && MatchesLiveHandoffOwner(handoff)) await RouteAfterLiveHandoff();
     }
 
     async Task RouteAfterLiveHandoff()
@@ -308,7 +261,7 @@ public partial class Observer
         if (State.NextEventSequenceNumber <= tail)
         {
             State = State with { NextEventSequenceNumber = tail.Next(), TailEventSequenceNumber = TailAfter(tail) };
-            await AwaitLiveHandoffPersistence(WriteStateAsync(), handoff);
+            await WriteStateAsync();
         }
 
         return IsCurrentLiveHandoff(handoff);

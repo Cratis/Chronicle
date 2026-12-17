@@ -61,9 +61,6 @@ public partial class Observer
 
     async Task Watchdog()
     {
-        // The handoff's recovery timer owns routing until its pending persistence has settled.
-        if (_liveHandoffRecoveryWrite is not null) return;
-
         using var scope = logger.BeginObserverScope(_observerId, _observerKey);
         KeepWhileOwed();
         await SettleStaleRecord();

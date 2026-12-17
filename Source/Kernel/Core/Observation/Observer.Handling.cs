@@ -370,7 +370,7 @@ public partial class Observer
             NoteHeldBackEvents(partition, events);
 
             // The ledger is memory-only otherwise: a reactivation before the handover would leave these events without an owner (#4583).
-            if (remembered && HeldBackPersistenceAllowed) await AwaitLiveHandoffPersistence(WriteStateAsync(), handoff);
+            if (remembered && HeldBackPersistenceAllowed) await WriteStateAsync();
             return;
         }
 
@@ -453,7 +453,7 @@ public partial class Observer
             var inFlightPartitions = new HashSet<Key>(State.InFlightPartitions) { partition };
             State = State with { InFlightPartitions = inFlightPartitions };
             RecordedHandlingState();
-            await AwaitLiveHandoffPersistence(WriteStateAsync(ObserverStateWriteCause.InFlightMarker), handoff);
+            await WriteStateAsync(ObserverStateWriteCause.InFlightMarker);
             if (!_observerExists || (handoff is not null && !IsCurrentLiveHandoff(handoff))) return;
 
             using (new WriteSuspension(this))
@@ -525,7 +525,7 @@ public partial class Observer
                     if (result.State == ObserverSubscriberState.Deferred)
                     {
                         if (handoff is not null) HoldLaterLiveRuns(handoff);
-                        await AwaitLiveHandoffPersistence(PartitionDeferred(partition, result.Deferral!), handoff);
+                        await PartitionDeferred(partition, result.Deferral!);
                         if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
                         stateChanged = true;
                     }
@@ -574,11 +574,6 @@ public partial class Observer
                         RecordedHandlingState();
                     }
                 }
-                catch (OperationCanceledException) when (handoff is not null && _liveHandoffRecoveryWrite is not null)
-                {
-                    // The deferral is still being persisted; settle no other outcome for this delivery.
-                    return;
-                }
                 catch (Exception ex)
                 {
                     if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
@@ -602,16 +597,6 @@ public partial class Observer
                 State = State with { InFlightPartitions = remainingInFlight };
                 RecordedHandlingState();
 
-                await AwaitLiveHandoffPersistence(PersistHandlingOutcome(), handoff);
-            }
-            catch (Exception ex)
-            {
-                activity?.RecordFailure(ex);
-                logger.ObserverFailedForUnknownReasonsAfterHandlingEvents(ex);
-            }
-
-            async Task PersistHandlingOutcome()
-            {
                 await RecordHandlingOutcome();
 
                 if (stateChanged)
@@ -623,6 +608,11 @@ public partial class Observer
                 {
                     await CoalesceLiveHandledCounts(partition, handledCountsPerEventType);
                 }
+            }
+            catch (Exception ex)
+            {
+                activity?.RecordFailure(ex);
+                logger.ObserverFailedForUnknownReasonsAfterHandlingEvents(ex);
             }
 
             Task RecordHandlingOutcome()
