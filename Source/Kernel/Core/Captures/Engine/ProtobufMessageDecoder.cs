@@ -296,11 +296,12 @@ public static class ProtobufMessageDecoder
         using var input = new CodedInputStream(data.ToArray());
 
         // A present wrapper holding its default value has an empty body on the wire; it stands for that default, not for null.
-        JsonNode? result = DefaultScalar(field);
+        // A descriptor from the service can carry a wrapper's name without its value field; that stays null, as it always did.
+        JsonNode? result = field is null ? null : DefaultScalar(field);
         uint tag;
         while ((tag = input.ReadTag()) != 0)
         {
-            if (WireFormat.GetTagFieldNumber(tag) == 1)
+            if (field is not null && WireFormat.GetTagFieldNumber(tag) == 1)
             {
                 result = ReadScalar(field, input);
             }
