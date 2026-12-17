@@ -5,6 +5,7 @@ using System.Text.Json;
 using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts;
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Reducers;
 using Cratis.Chronicle.Schemas;
@@ -37,7 +38,8 @@ public class all_dependencies : Specification
         _eventStore.Namespace.Returns((EventStoreNamespaceName)"test-namespace");
 
         _namingPolicy = new DefaultNamingPolicy();
-        _projections = Substitute.For<IProjections, IKnowPassiveProjections>();
+        _projections = Substitute.For<IProjections, IKnowPassiveProjections, IKnowProjectionEventSequences>();
+        ((IKnowProjectionEventSequences)_projections).GetEventSequenceIdForModel(Arg.Any<Type>()).Returns(EventSequenceId.Log);
         _reducers = Substitute.For<IReducers>();
         _eventTypes = Substitute.For<IEventTypes>();
         _additionalReadModels = [];

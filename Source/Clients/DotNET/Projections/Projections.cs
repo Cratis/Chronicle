@@ -42,7 +42,7 @@ public class Projections(
     INamingPolicy namingPolicy,
     IClientArtifactsActivator artifactsActivator,
     JsonSerializerOptions jsonSerializerOptions,
-    ILogger<Projections> logger) : IProjections, IKnowPassiveProjections, IKnowReadModelContainerNames
+    ILogger<Projections> logger) : IProjections, IKnowPassiveProjections, IKnowProjectionEventSequences, IKnowReadModelContainerNames
 {
     /// <summary>
     /// How long registration waits for the kernel to apply what it accepted before it carries on.
@@ -70,6 +70,11 @@ public class Projections(
 
     /// <summary>Raised after definitions are registered successfully.</summary>
     internal event Action? Registered;
+
+    /// <summary>
+    /// Gets or sets the callback that ensures a subscription to the source event store of a runtime-registered inbox projection.
+    /// </summary>
+    internal Func<string, Task>? ExternalEventStoreSubscriptionRequired { get; set; }
 
     /// <summary>
     /// Gets the fallback monitor used by native registries on custom stores.
@@ -286,6 +291,18 @@ public class Projections(
     bool IKnowPassiveProjections.IsPassive(Type readModelType) =>
         _handlersByModelType.TryGetValue(readModelType, out var handler) &&
         Definitions.Any(definition => definition.Identifier == handler.Id.Value && !definition.IsActive);
+
+    /// <inheritdoc/>
+    EventSequenceId IKnowProjectionEventSequences.GetEventSequenceIdForModel(Type readModelType)
+    {
+        if (_handlersByModelType.TryGetValue(readModelType, out var handler) &&
+            Definitions.FirstOrDefault(candidate => candidate.Identifier == handler.Id.Value) is { } definition)
+        {
+            return definition.EventSequenceId;
+        }
+
+        return EventSequenceId.Log;
+    }
 
     /// <inheritdoc/>
     string? IKnowReadModelContainerNames.GetContainerNameOverride(Type readModelType) =>
@@ -630,11 +647,19 @@ public class Projections(
                 ConnectionId = CurrentConnectionId,
                 FullSet = false
             });
+
+            await EnsureInboxSubscription(registration.Definition.EventSequenceId);
             Registered?.Invoke();
         }
 
         return registration.Handler;
     }
+
+    Task EnsureInboxSubscription(string sequenceId) =>
+        ExternalEventStoreSubscriptionRequired is { } ensureSubscription &&
+        sequenceId.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal)
+            ? ensureSubscription(sequenceId[EventSequenceId.InboxPrefix.Length..])
+            : Task.CompletedTask;
 
     IEnumerable<(Type Owner, ProjectionId Id, bool IsFluent)> ExplicitOwners(
         IDictionary<Type, ExplicitProjectionRegistration> registrations,
