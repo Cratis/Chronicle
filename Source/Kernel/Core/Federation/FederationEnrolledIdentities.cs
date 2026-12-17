@@ -26,6 +26,7 @@ public sealed partial class FederationEnrolledIdentities(
     const string Purpose = "identity";
     const string PendingPurpose = "pending-identity";
     const string PendingSlot = "pending-identity";
+    const string PendingKeyUnavailable = "the pending key is not available for this attempt; retry later";
 
     readonly SemaphoreSlim _lock = new(1, 1);
     FederationEnrolledIdentity? _cached;
@@ -76,7 +77,7 @@ public sealed partial class FederationEnrolledIdentities(
     }
 
     /// <inheritdoc/>
-    public async Task<(ECDsa Key, string? StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial)
+    public async Task<(ECDsa Key, string StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial)
     {
         var pending = await registry.GetPendingKey();
         if (pending is null || pending.IdentitySerial != identitySerial)
@@ -84,17 +85,17 @@ public sealed partial class FederationEnrolledIdentities(
             return null;
         }
 
-        if (pending.Reason != reason || pending.StagedAt < notBefore)
+        if (pending.StagedAt < notBefore)
         {
             await ClearPendingKey(pending.StagingId);
             return null;
         }
 
-        return await UnwrapPendingKey(pending);
+        return await ReadPendingKey(pending, reason);
     }
 
     /// <inheritdoc/>
-    public async Task<(ECDsa Key, string? StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial)
+    public async Task<(ECDsa Key, string StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial)
     {
         var stagingId = Guid.NewGuid().ToString("N");
         using (var candidate = ECDsa.Create(ECCurve.NamedCurves.nistP256))
@@ -113,8 +114,8 @@ public sealed partial class FederationEnrolledIdentities(
 
         // Always use the fold's winner. A caller which lost the race must not clear a valid staging for a different operation.
         var winner = await registry.GetPendingKey();
-        return winner is not null && winner.Reason == reason && winner.IdentitySerial == identitySerial && winner.StagedAt >= notBefore
-            ? await UnwrapPendingKey(winner)
+        return winner is not null && winner.IdentitySerial == identitySerial && winner.StagedAt >= notBefore
+            ? await ReadPendingKey(winner, reason)
             : null;
     }
 
@@ -148,11 +149,20 @@ public sealed partial class FederationEnrolledIdentities(
         }
     }
 
-    [LoggerMessage(LogLevel.Warning, "The federation pending key could not be unwrapped on this silo; using a fresh key for this attempt only")]
+    [LoggerMessage(LogLevel.Warning, "Deferring the federation attempt because the pending key could not be unwrapped on this silo")]
     static partial void PendingKeyUnwrapFailed(ILogger logger);
 
-    async Task<(ECDsa Key, string? StagingId)> UnwrapPendingKey(FederationPendingKeyStaged pending)
+    [LoggerMessage(LogLevel.Warning, "Deferring the federation attempt because the pending key is for a different operation")]
+    static partial void PendingKeyForDifferentOperation(ILogger logger);
+
+    async Task<(ECDsa Key, string StagingId)> ReadPendingKey(FederationPendingKeyStaged pending, string reason)
     {
+        if (pending.Reason != reason)
+        {
+            PendingKeyForDifferentOperation(logger ?? NullLogger<FederationEnrolledIdentities>.Instance);
+            throw new InvalidFederationEnrollment(PendingKeyUnavailable);
+        }
+
         try
         {
             var pkcs8 = await protection.Unprotect(
@@ -179,7 +189,7 @@ public sealed partial class FederationEnrolledIdentities(
         catch (Exception ex) when (ex is CryptographicException or FormatException or FederationKeyEncryptionKeyUnavailable)
         {
             PendingKeyUnwrapFailed(logger ?? NullLogger<FederationEnrolledIdentities>.Instance);
-            return (ECDsa.Create(ECCurve.NamedCurves.nistP256), null);
+            throw new InvalidFederationEnrollment(PendingKeyUnavailable);
         }
     }
 }

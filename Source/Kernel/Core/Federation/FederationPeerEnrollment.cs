@@ -58,15 +58,14 @@ public sealed class FederationPeerEnrollment(
                 return new(current.Identity, current.Serial, current.NotAfter, current.Endpoint, true);
             }
 
-            var endpoint = new Uri(parsed.Endpoint);
-            using var authority = await transport.GetAuthority(endpoint, parsed.AuthorityFingerprint, cancellationToken)
-                ?? throw new InvalidFederationEnrollment("the authority could not be reached, or it does not present the certificate the enrollment code names");
-
             // The key is kept until the authority has answered: a response that is lost on its way back leaves this kernel able to ask again with the
             // same certificate request, which the authority answers for as long as the grace allows.
             var pending = await GetOrCreateKey(FederationIssuanceReasons.Enrollment, now, current?.Serial)
                 ?? throw new InvalidFederationEnrollment("the pending enrollment changed; retry with the current identity");
             using var key = pending.Key;
+            var endpoint = new Uri(parsed.Endpoint);
+            using var authority = await transport.GetAuthority(endpoint, parsed.AuthorityFingerprint, cancellationToken)
+                ?? throw new InvalidFederationEnrollment("the authority could not be reached, or it does not present the certificate the enrollment code names");
             var csr = new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest();
 
             var issuance = await transport.Redeem(
@@ -77,10 +76,10 @@ public sealed class FederationPeerEnrollment(
 
             if (issuance.Outcome != FederationIssuanceOutcome.Issued)
             {
-                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered && pending.StagingId is { } stagingId)
+                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
                 {
                     // Only an answer ends the attempt. No answer may be a response that was lost on its way back, which the same key can still ask for again.
-                    await identities.ClearPendingKey(stagingId);
+                    await identities.ClearPendingKey(pending.StagingId);
                 }
 
                 logger.EnrollmentWasRefused(parsed.EnrollmentId);
@@ -111,7 +110,17 @@ public sealed class FederationPeerEnrollment(
                 return false;
             }
 
-            if (await GetOrCreateKey(FederationIssuanceReasons.Renewal, now, current.Serial) is not { } pending)
+            (ECDsa Key, string StagingId)? pendingKey;
+            try
+            {
+                pendingKey = await GetOrCreateKey(FederationIssuanceReasons.Renewal, now, current.Serial);
+            }
+            catch (InvalidFederationEnrollment)
+            {
+                return false;
+            }
+
+            if (pendingKey is not { } pending)
             {
                 return false;
             }
@@ -128,9 +137,9 @@ public sealed class FederationPeerEnrollment(
 
             if (issuance.Outcome != FederationIssuanceOutcome.Issued)
             {
-                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered && pending.StagingId is { } stagingId)
+                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
                 {
-                    await identities.ClearPendingKey(stagingId);
+                    await identities.ClearPendingKey(pending.StagingId);
                 }
 
                 logger.RenewalWasRefused(current.Identity);
@@ -156,11 +165,11 @@ public sealed class FederationPeerEnrollment(
         }
     }
 
-    async Task<(ECDsa Key, string? StagingId)?> GetOrCreateKey(string reason, DateTimeOffset now, string? identitySerial) =>
+    async Task<(ECDsa Key, string StagingId)?> GetOrCreateKey(string reason, DateTimeOffset now, string? identitySerial) =>
         await identities.GetPendingKey(reason, now - _pendingGrace, identitySerial)
         ?? await identities.StagePendingKey(reason, now, now - _pendingGrace, identitySerial);
 
-    async Task<FederationEnrolledIdentity?> Install(ECDsa key, string? stagingId, FederationIssuance issuance, string authorityFingerprint, string endpoint, string reason, DateTimeOffset now, string? expectedIdentity)
+    async Task<FederationEnrolledIdentity?> Install(ECDsa key, string stagingId, FederationIssuance issuance, string authorityFingerprint, string endpoint, string reason, DateTimeOffset now, string? expectedIdentity)
     {
         using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Certificate));
         using var authority = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Authority));
@@ -197,12 +206,7 @@ public sealed class FederationPeerEnrollment(
             throw new InvalidFederationEnrollment("the issued certificate does not match the serial the authority reported");
         }
 
-        // An attempt-only key did not claim the slot. Installing it as a legacy event would clear the shared key.
-        if (stagingId is not null)
-        {
-            await identities.Install(key, certificate, authority, endpoint, reason, stagingId);
-        }
-
+        await identities.Install(key, certificate, authority, endpoint, reason, stagingId);
         var installed = await identities.Get();
         return installed?.Serial == issuance.Serial ? installed : null;
     }

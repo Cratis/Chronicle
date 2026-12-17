@@ -2,47 +2,46 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Security.Cryptography;
+using Cratis.Chronicle.Storage.Compliance;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Federation.for_FederationEnrolledIdentities;
 
 public class when_the_pending_key_cannot_be_unwrapped : given.a_federation_authority
 {
-    readonly given.CapturingLogger<FederationEnrolledIdentities> _logger = new();
-    readonly given.FakeCertificateRegistry _peerRegistry = new();
-    FederationPendingKeyStaged _staged;
-    Exception _refusal;
-    int _issuedCertificates;
-    FederationPendingKeyStaged? _pending;
-    FederationIdentityInstalled? _installed;
-
-    async Task Because()
+    [Fact]
+    async Task should_refuse_without_contacting_the_authority_and_allow_a_readable_silo_to_retry()
     {
-        _staged = new("enrollment", _time.GetUtcNow(), "shared-staging", "c2ltdWxhdGVkLXdyYXBwZWQta2V5");
-        await _peerRegistry.Append("pending-identity", _staged);
-        var protection = Substitute.For<IFederationKeyProtection>();
-        protection.Unprotect(Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
-            .Returns(Task.FromException<byte[]>(new CryptographicException($"Cannot unwrap {_staged.ProtectedPrivateKey}")));
-        using var identities = new FederationEnrolledIdentities(_peerRegistry, protection, _logger);
+        var peerRegistry = new given.FakeCertificateRegistry();
+        using var kekFiles = new given.KeyEncryptionKeyFile();
+        var protection = given.KeyEncryptionKeyFile.Protection(kekFiles.Create(), custody: Substitute.For<IEncryptionKeyStorage>());
+        using var readable = new FederationEnrolledIdentities(peerRegistry, protection);
+        var now = _time.GetUtcNow();
+        (await readable.StagePendingKey("enrollment", now, now, null))!.Value.Key.Dispose();
+        var staged = (await peerRegistry.GetPendingKey())!;
+        var unreadable = Substitute.For<IFederationKeyProtection>();
+        unreadable.Unprotect(Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
+            .Returns(Task.FromException<byte[]>(new CryptographicException($"Cannot unwrap {staged.ProtectedPrivateKey}")));
+        var logger = new given.CapturingLogger<FederationEnrolledIdentities>();
+        using var identities = new FederationEnrolledIdentities(peerRegistry, unreadable, logger);
         var transport = new given.InProcessEnrollmentTransport(_authority, _keys.Authority);
         using var peer = new FederationPeerEnrollment(identities, transport, _time, NullLogger<FederationPeerEnrollment>.Instance);
         var code = (await _authority.CreateEnrollment("acme", "prod")).Code;
 
-        _refusal = await Catch.Exception(() => peer.Redeem(code));
+        var refusal = await Catch.Exception(() => peer.Redeem(code));
 
-        _issuedCertificates = (await _registry.GetIssuedCertificates()).Count;
-        _pending = await _peerRegistry.GetPendingKey();
-        _installed = await _peerRegistry.GetInstalledIdentity();
-    }
+        refusal.ShouldBeOfExactType<InvalidFederationEnrollment>();
+        transport.Fetches.ShouldEqual(0);
+        transport.Redemptions.ShouldEqual(0);
+        (await peerRegistry.GetPendingKey()).ShouldEqual(staged);
+        peerRegistry.Appended.Count.ShouldEqual(1);
+        logger.Entries.Count.ShouldEqual(1);
+        logger.Contains(staged.ProtectedPrivateKey).ShouldBeFalse();
 
-    [Fact] void should_attempt_enrollment_with_a_usable_key() => _issuedCertificates.ShouldEqual(1);
-    [Fact] void should_leave_the_shared_slot_untouched() => _pending.ShouldEqual(_staged);
-    [Fact] void should_not_stage_the_attempt_key() => _peerRegistry.Appended.Count.ShouldEqual(1);
-    [Fact] void should_not_install_using_an_unstaged_key() => _installed.ShouldBeNull();
-    [Fact] void should_not_report_a_successful_install() => _refusal.ShouldBeOfExactType<InvalidFederationEnrollment>();
-    [Fact] void should_log_the_unwrap_failure_without_key_material()
-    {
-        _logger.Entries.Count.ShouldEqual(1);
-        _logger.Contains(_staged.ProtectedPrivateKey).ShouldBeFalse();
+        using var retry = new FederationPeerEnrollment(readable, transport, _time, NullLogger<FederationPeerEnrollment>.Instance);
+        var redeemed = await retry.Redeem(code);
+
+        transport.Redemptions.ShouldEqual(1);
+        (await peerRegistry.GetInstalledIdentity())!.Serial.ShouldEqual(redeemed.Serial);
     }
 }

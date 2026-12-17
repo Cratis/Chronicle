@@ -12,6 +12,7 @@ using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
+using Cratis.Chronicle.EventSequences.Concurrency;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Microsoft.Extensions.Logging;
@@ -35,6 +36,7 @@ public class a_federation_registry : Specification
     protected string _otherPin;
     protected Func<EventType, JsonObject, AppendResult?>? _pendingAppend;
     protected Func<object, AppendResult?>? _objectAppend;
+    protected Func<Task>? _beforeScopedIdentityAppend;
     IEventSequenceStorage _events;
     IEventSerializer _serializer;
     IGrainFactory _grainFactory;
@@ -88,14 +90,29 @@ public class a_federation_registry : Specification
             Arg.Any<ConcurrencyScope>(),
             Arg.Any<DateTimeOffset?>(),
             Arg.Any<Subject?>())
-            .Returns(call =>
+            .Returns(async call =>
             {
                 var type = call.Arg<EventType>();
                 var content = call.Arg<JsonObject>();
+                var source = call.Arg<EventSourceId>();
+                if (type.Id.Value == nameof(FederationIdentityInstalled))
+                {
+                    if (_beforeScopedIdentityAppend is not null)
+                    {
+                        await _beforeScopedIdentityAppend();
+                    }
+
+                    var scope = call.Arg<ConcurrencyScope>();
+                    var tail = Matching(scope.EventTypes).LastOrDefault(_ => !scope.EventSourceId || _.Context.EventSourceId == source);
+                    return scope.ShouldBeValidated && tail is not null && (scope.ExpectsNoMatchingEvent || tail.Context.SequenceNumber > scope.SequenceNumber)
+                        ? AppendResult.Failed(CorrelationId.New(), new ConcurrencyViolation(source, scope.SequenceNumber, tail.Context.SequenceNumber))
+                        : Store(source, content.Deserialize<FederationIdentityInstalled>()!);
+                }
+
                 var clrType = type.Id.Value == nameof(FederationPendingKeyStaged)
                     ? typeof(FederationPendingKeyStaged)
                     : typeof(FederationPendingKeyCleared);
-                return Task.FromResult(_pendingAppend?.Invoke(type, content) ?? Store(call.Arg<EventSourceId>(), content.Deserialize(clrType)!));
+                return _pendingAppend?.Invoke(type, content) ?? Store(source, content.Deserialize(clrType)!);
             });
 
         _events.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>>(), Arg.Any<EventSourceId>(), Arg.Any<EventSourceType>(), Arg.Any<EventStreamId>(), Arg.Any<EventStreamType>())

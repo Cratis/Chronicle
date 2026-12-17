@@ -37,6 +37,13 @@ public partial class FederationCertificateRegistry(
 {
     const string RedemptionConstraintName = "FederationEnrollmentRedeemedOnce";
 
+    static readonly EventType[] _identityEventTypes =
+    [
+        typeof(FederationIdentityInstalled).GetEventType(),
+        typeof(FederationPendingKeyStaged).GetEventType(),
+        typeof(FederationPendingKeyCleared).GetEventType()
+    ];
+
     static readonly EventType[] _eventTypes =
     [
         typeof(FederationAuthorityCreated).GetEventType(),
@@ -45,9 +52,7 @@ public partial class FederationCertificateRegistry(
         typeof(FederationEnrollmentRedeemed).GetEventType(),
         typeof(FederationCertificateIssued).GetEventType(),
         typeof(FederationCertificateRevoked).GetEventType(),
-        typeof(FederationIdentityInstalled).GetEventType(),
-        typeof(FederationPendingKeyStaged).GetEventType(),
-        typeof(FederationPendingKeyCleared).GetEventType(),
+        .. _identityEventTypes,
         typeof(FederationPolicySet).GetEventType(),
         typeof(FederationPolicySuspended).GetEventType(),
         typeof(FederationPolicyResumed).GetEventType(),
@@ -57,6 +62,7 @@ public partial class FederationCertificateRegistry(
 
     readonly SemaphoreSlim _lock = new(1, 1);
     readonly FederationCertificateHistory _history = new();
+    EventSequenceNumber _identityTail = EventSequenceNumber.BeforeFirst;
     FederationPendingKeyStaged? _localPending;
     string? _locallyClearedStaging;
     EventSequenceNumber _next = EventSequenceNumber.First;
@@ -158,23 +164,29 @@ public partial class FederationCertificateRegistry(
         try
         {
             await CatchUp();
-            if (installed.StagingId is { } stagingId)
-            {
-                // Only the current owner can install. The caller reads back the committed identity to check for success.
-                if (PendingKey?.StagingId != stagingId)
-                {
-                    return;
-                }
 
-                // A local-only staging has no durable event to match during replay.
-                if (_history.PendingKey?.StagingId != stagingId)
-                {
-                    installed = installed with { StagingId = null };
-                }
+            // Only the current owner can install. The caller reads back the committed identity to check for success.
+            if (installed.StagingId is not null && PendingKey?.StagingId != installed.StagingId)
+            {
+                return;
             }
 
-            // During a rolling upgrade an old log owner drops StagingId, so that install folds as legacy and clears pending.
-            result = await grainFactory.GetEventLog().Append(eventSourceId, installed);
+            if (installed.StagingId is not null && _history.PendingKey?.StagingId != installed.StagingId)
+            {
+                // A silo-only staging needs a legacy install. Fence it against intervening writes in either slot.
+                var scope = new ConcurrencyScope(_identityTail, EventSourceId: false, null, null, null, _identityEventTypes);
+                result = await AppendSerializedEvent(eventSourceId, installed with { StagingId = null }, typeof(FederationIdentityInstalled).GetEventType(), scope);
+                if (result.HasConcurrencyViolations)
+                {
+                    await CatchUp();
+                    return;
+                }
+            }
+            else
+            {
+                // During a rolling upgrade an old log owner drops StagingId, so that install folds as legacy and clears pending.
+                result = await grainFactory.GetEventLog().Append(eventSourceId, installed);
+            }
         }
         catch (Exception)
         {
@@ -215,19 +227,7 @@ public partial class FederationCertificateRegistry(
         AppendResult result;
         try
         {
-            var content = serializer.Serialize(@event);
-            result = await grainFactory.GetEventLog().Append(
-                EventSourceType.Default,
-                eventSourceId,
-                EventStreamType.All,
-                EventStreamId.Default,
-                eventType,
-                content,
-                CorrelationId.New(),
-                [],
-                Identity.System,
-                [],
-                ConcurrencyScope.None);
+            result = await AppendSerializedEvent(eventSourceId, @event, eventType, ConcurrencyScope.None);
         }
         catch (UnknownEventType ex) when (ex.Message == unknownType)
         {
@@ -256,6 +256,20 @@ public partial class FederationCertificateRegistry(
         // Append errors and constraint details can contain event content. Do not forward them for these events.
         throw new FederationEventAppendFailed(eventSourceId, @event.GetType());
     }
+
+    Task<AppendResult> AppendSerializedEvent(string eventSourceId, object @event, EventType eventType, ConcurrencyScope scope) =>
+        grainFactory.GetEventLog().Append(
+            EventSourceType.Default,
+            eventSourceId,
+            EventStreamType.All,
+            EventStreamId.Default,
+            eventType,
+            serializer.Serialize(@event),
+            CorrelationId.New(),
+            [],
+            Identity.System,
+            [],
+            scope);
 
     async Task ApplyLocally(object @event)
     {
@@ -326,6 +340,11 @@ public partial class FederationCertificateRegistry(
             {
                 var content = serializer.Deserialize(@event);
                 _history.Apply(@event.Context.EventSourceId.Value, content);
+                if (_identityEventTypes.Contains(@event.Context.EventType))
+                {
+                    _identityTail = @event.Context.SequenceNumber;
+                }
+
                 ReconcileLocalPending(content);
             }
         }
