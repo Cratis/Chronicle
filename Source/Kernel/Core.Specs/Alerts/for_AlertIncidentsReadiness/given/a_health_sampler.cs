@@ -24,7 +24,8 @@ public class a_health_sampler : Specification
         _factory = Substitute.For<IGrainFactory>();
         _observer = Substitute.For<IObserver>();
         _factory.GetGrain<IObserver>(AlertIncidentsReactor.ObserverKey.ToString()).Returns(_observer);
-        _observer.GetState().Returns(new ObserverState() with { RunningState = ObserverRunningState.Active, NextEventSequenceNumber = 11UL });
+        var state = new ObserverState() with { RunningState = ObserverRunningState.Active, NextEventSequenceNumber = 11UL };
+        _observer.GetInformation().Returns(new ObserverInformationSnapshot(ObserverDefinition.Empty, state, true, null));
         var ns = _storage.GetEventStore(EventStoreName.System).GetNamespace(EventStoreNamespaceName.Default);
         ns.GetEventSequence(EventSequenceId.System).GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>>()).Returns(10UL);
         ns.FailedPartitions.GetFor(AlertIncidentsReactor.ObserverKey.ObserverId).Returns(new FailedPartitions());

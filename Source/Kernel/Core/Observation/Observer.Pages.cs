@@ -19,6 +19,7 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task HandlePage(IReadOnlyList<ObserverPartitionBatch> batches)
     {
+        await BackfillBeforeLiveDelivery();
         var merged = MergeByPartition(batches);
         if (merged.Count <= 1 || !_subscription.DeliversPartitionPages)
         {
