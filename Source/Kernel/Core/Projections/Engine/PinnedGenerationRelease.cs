@@ -22,6 +22,12 @@ internal static class PinnedGenerationRelease
         var released = events.ToArray();
         if (projection.GenerationDelivery != EventGenerationDelivery.Pinned)
         {
+            // An ordinary projection reads the stored generation; its release fills what that generation's schema defaults.
+            for (var index = 0; index < released.Length; index++)
+            {
+                released[index] = await projection.ReleaseEvent(released[index].Context.EventType, released[index]);
+            }
+
             return released;
         }
 

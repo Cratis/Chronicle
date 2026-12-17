@@ -18,20 +18,31 @@ namespace Cratis.Chronicle.Events;
 /// <param name="complianceManager">The <see cref="IJsonSchemaMetadataManager"/> to use for releasing compliance.</param>
 /// <param name="expandoObjectConverter">The <see cref="IExpandoObjectConverter"/> for converting event content.</param>
 /// <param name="schemaCache">The effective protection schema cache.</param>
+/// <param name="contentDefaults">The <see cref="IEventContentDefaults"/> that fills absent properties from the defaults their generation records.</param>
+/// <remarks>
+/// This is the release boundary every reader of stored events goes through, so it is also where absent properties are
+/// filled from the defaults the generation schema records - after protected values are released, so a filled value is
+/// never handed to decryption.
+/// </remarks>
 public class EventCompliance(
     IJsonSchemaMetadataManager complianceManager,
     IExpandoObjectConverter expandoObjectConverter,
-    IEventTypeSchemaCache schemaCache) : IEventCompliance
+    IEventTypeSchemaCache schemaCache,
+    IEventContentDefaults? contentDefaults = null) : IEventCompliance
 {
+    readonly IEventContentDefaults _contentDefaults = contentDefaults ?? new EventContentDefaults(new TypeFormats());
+
     /// <inheritdoc/>
     public Task<AppendedEvent> Release(AppendedEvent @event, JsonSchema schema)
     {
         // Not async: a warm lookup completes synchronously and must not add a task on the delivery path.
         var lookup = schemaCache.GetProtectionSchemaFor(@event.Context.EventStore, @event.Context.EventType.Id, @event.Context.EventType.Generation, schema);
 #pragma warning disable MA0042 // Result is only read after IsCompletedSuccessfully, so it never blocks
-        return lookup.IsCompletedSuccessfully
-            ? ReleaseWithEffective(@event, lookup.Result)
-            : ReleaseAfterLookup(@event, lookup);
+        return Filled(
+            lookup.IsCompletedSuccessfully
+                ? ReleaseWithEffective(@event, lookup.Result)
+                : ReleaseAfterLookup(@event, lookup),
+            schema);
 #pragma warning restore MA0042
     }
 
@@ -41,9 +52,11 @@ public class EventCompliance(
         // Not async: a warm lookup completes synchronously and must not add a task on the delivery path.
         var lookup = schemaCache.GetProtectionSchemaFor(@event.Context.EventStore, @event.Context.EventType.Id, @event.Context.EventType.Generation, schema);
 #pragma warning disable MA0042 // Result is only read after IsCompletedSuccessfully, so it never blocks
-        return lookup.IsCompletedSuccessfully
-            ? ReleaseReportingErasureResolved(@event, lookup.Result)
-            : ReleaseReportingErasureAfterLookup(@event, lookup);
+        return Filled(
+            lookup.IsCompletedSuccessfully
+                ? ReleaseReportingErasureResolved(@event, lookup.Result)
+                : ReleaseReportingErasureAfterLookup(@event, lookup),
+            schema);
 #pragma warning restore MA0042
     }
 
@@ -58,7 +71,24 @@ public class EventCompliance(
         IDictionary<EventType, EventTypeSchema> eventTypeSchemas) => ReleaseBatch(events, eventTypeSchemas, reportErasure: false);
 
     /// <inheritdoc/>
-    public async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas)
+    public async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
+        _contentDefaults.FillGenerations(await ReleaseHistoryContents(@event, eventTypeSchemas), eventTypeSchemas);
+
+    static bool TryReadObject(string content, out JsonObject? json)
+    {
+        try
+        {
+            json = JsonNode.Parse(content) as JsonObject;
+            return json is not null;
+        }
+        catch (JsonException)
+        {
+            json = null;
+            return false;
+        }
+    }
+
+    async Task<AppendedEvent> ReleaseHistoryContents(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         if (@event.Context.EventType.Id == GlobalEventTypes.Redaction || @event.Context.Subject is null || (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any()))
@@ -88,20 +118,6 @@ public class EventCompliance(
         });
     }
 
-    static bool TryReadObject(string content, out JsonObject? json)
-    {
-        try
-        {
-            json = JsonNode.Parse(content) as JsonObject;
-            return json is not null;
-        }
-        catch (JsonException)
-        {
-            json = null;
-            return false;
-        }
-    }
-
     async Task<AppendedEvent[]> ReleaseBatch(IEnumerable<AppendedEvent> events, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, bool reportErasure)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
@@ -116,6 +132,11 @@ public class EventCompliance(
                 {
                     released = reportErasure ? await ReleaseReportingErasureResolved(@event, effective) : await ReleaseResolved(@event, effective);
                 }
+            }
+
+            if (schema is not null)
+            {
+                released = _contentDefaults.Fill(released, schema.Schema);
             }
 
             releasedEvents.Add(await ReleaseHistory(released, eventTypeSchemas));
@@ -138,6 +159,23 @@ public class EventCompliance(
         }
 
         return await complianceManager.Release(@event.Context.EventStore, @event.Context.Namespace, effective, @event.Context.Subject.Value, json!);
+    }
+
+    async Task<AppendedEvent> FillAfterRelease(Task<AppendedEvent> released, JsonSchema schema) =>
+        _contentDefaults.Fill(await released, schema);
+
+    Task<AppendedEvent> Filled(Task<AppendedEvent> released, JsonSchema schema)
+    {
+        // Not async: an event with nothing to fill keeps the very task it was released with.
+        if (!released.IsCompletedSuccessfully)
+        {
+            return FillAfterRelease(released, schema);
+        }
+
+#pragma warning disable MA0042, CA1849 // Result is only read after IsCompletedSuccessfully, so it never blocks
+        var filled = _contentDefaults.Fill(released.Result, schema);
+        return ReferenceEquals(filled, released.Result) ? released : Task.FromResult(filled);
+#pragma warning restore MA0042, CA1849
     }
 
     async Task<AppendedEvent> ReleaseReportingErasureAfterLookup(AppendedEvent @event, ValueTask<JsonSchema> lookup) =>

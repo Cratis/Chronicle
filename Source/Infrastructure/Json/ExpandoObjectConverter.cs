@@ -69,7 +69,7 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         foreach (var property in schemaProperties)
         {
             var found = TryFindSourceValue(expandoObjectAsDictionary, property.Name, out var sourceValue);
-            var node = ConvertToJsonNodeOrDefault(sourceValue, property);
+            var node = ConvertToJsonNodeOrDefault(sourceValue, property, found);
             if (node is not null || ShouldKeepNull(property, found, sourceValue is null))
             {
                 jsonObject[property.Name] = node;
@@ -174,12 +174,19 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
             return;
         }
 
+        // A missing property that declares a default stays missing: the kernel fills it when an event is released
+        // to a reader, so neither an append nor a storage read writes or invents a value for it.
+        if (presence == PropertyPresence.Missing && property.DeclaresDefault())
+        {
+            return;
+        }
+
         // Protection operates on values that were actually supplied. Never introduce a plaintext
-        // fallback after that pass, even if the registered schema carries a non-null default.
+        // fallback after that pass.
         var value = converted;
         if (value is null && !property.HasSchemaMetadata())
         {
-            value = presence == PropertyPresence.Missing ? property.GetDefaultValue(typeFormats) : property.GetTypeDefaultValue(typeFormats);
+            value = property.GetTypeDefaultValue(typeFormats);
         }
 
         if (value is not null)
@@ -188,10 +195,10 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         }
     }
 
-    JsonNode? ConvertToJsonNodeOrDefault(object? sourceValue, JsonSchemaProperty property)
+    JsonNode? ConvertToJsonNodeOrDefault(object? sourceValue, JsonSchemaProperty property, bool found)
     {
         var node = ConvertToJsonNode(sourceValue, property);
-        if (node is not null || property.HasSchemaMetadata())
+        if (node is not null || property.HasSchemaMetadata() || (!found && property.DeclaresDefault()))
         {
             return node;
         }

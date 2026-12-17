@@ -238,6 +238,23 @@ public static class JsonSchemaExtensions
     }
 
     /// <summary>
+    /// Get whether a <see cref="JsonSchemaProperty"/> declares a default value in its schema.
+    /// </summary>
+    /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> to check.</param>
+    /// <returns>True if it declares a default, false if not.</returns>
+    public static bool DeclaresDefault(this JsonSchemaProperty schemaProperty) => schemaProperty.TryGetDeclaredDefault(out _);
+
+    /// <summary>
+    /// Get the default value a <see cref="JsonSchemaProperty"/> declares in its schema.
+    /// </summary>
+    /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> to read.</param>
+    /// <param name="declared">The declared default, which may be a JSON null.</param>
+    /// <returns>True if it declares a default, false if not.</returns>
+    public static bool TryGetDeclaredDefault(this JsonSchemaProperty schemaProperty, out JsonNode? declared) =>
+        schemaProperty.Node.TryGetPropertyValue("default", out declared) ||
+        schemaProperty.ActualSchema.Node.TryGetPropertyValue("default", out declared);
+
+    /// <summary>
     /// Get the default value for a <see cref="JsonSchemaProperty"/>.
     /// </summary>
     /// <param name="schemaProperty"><see cref="JsonSchemaProperty"/> to get default value for.</param>
@@ -252,8 +269,7 @@ public static class JsonSchemaExtensions
     /// </remarks>
     public static object? GetDefaultValue(this JsonSchemaProperty schemaProperty, ITypeFormats typeFormats)
     {
-        if (!schemaProperty.Node.TryGetPropertyValue("default", out var declared) &&
-            !schemaProperty.ActualSchema.Node.TryGetPropertyValue("default", out declared))
+        if (!schemaProperty.TryGetDeclaredDefault(out var declared))
         {
             return schemaProperty.GetTypeDefaultValue(typeFormats);
         }

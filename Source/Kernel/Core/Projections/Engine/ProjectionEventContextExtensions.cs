@@ -91,6 +91,7 @@ public static class ProjectionEventContextExtensions
     /// <param name="joinEventSchema">Optional schema for the stored join event.</param>
     /// <param name="releasePinnedEvent">Optional pinned-generation release boundary, replacing compatibility release.</param>
     /// <param name="forProjection">Optional preparation of the released join event for the projection.</param>
+    /// <param name="contentDefaults">Optional fill of absent properties of a stored join event that is not released through a pin.</param>
     /// <returns>A new observable for the ResolveJoin operation.</returns>
     public static IObservable<ProjectionEventContext> ResolveJoin(
         this IObservable<ProjectionEventContext> observable,
@@ -101,7 +102,8 @@ public static class ProjectionEventContextExtensions
         IEventCompliance? eventCompliance = null,
         JsonSchema? joinEventSchema = null,
         Func<AppendedEvent, Task<AppendedEvent>>? releasePinnedEvent = null,
-        Func<AppendedEvent, AppendedEvent>? forProjection = null)
+        Func<AppendedEvent, AppendedEvent>? forProjection = null,
+        IEventContentDefaults? contentDefaults = null)
     {
         // Note: TryGetLastEventBefore is awaited synchronously here because this runs inside the
         // synchronous Rx Subject pipeline. HandleEvent.Perform commits the changeset immediately
@@ -133,7 +135,7 @@ public static class ProjectionEventContextExtensions
                         maybeLastEvent =>
                         {
                             if (!maybeLastEvent.HasValue) return;
-                            var releasedEvent = ReleaseJoinEvent((AppendedEvent)maybeLastEvent, eventCompliance, joinEventSchema, releasePinnedEvent);
+                            var releasedEvent = ReleaseJoinEvent((AppendedEvent)maybeLastEvent, eventCompliance, joinEventSchema, releasePinnedEvent, contentDefaults);
                             var lastEvent = forProjection?.Invoke(releasedEvent) ?? releasedEvent;
 
                             var changeset = context.Changeset.ResolvedJoin(
@@ -296,13 +298,20 @@ public static class ProjectionEventContextExtensions
         AppendedEvent lastEvent,
         IEventCompliance? eventCompliance,
         JsonSchema? joinEventSchema,
-        Func<AppendedEvent, Task<AppendedEvent>>? releasePinnedEvent)
+        Func<AppendedEvent, Task<AppendedEvent>>? releasePinnedEvent,
+        IEventContentDefaults? contentDefaults)
     {
         if (releasePinnedEvent is not null)
         {
 #pragma warning disable CA2007
             return Task.Run(() => releasePinnedEvent(lastEvent)).GetAwaiter().GetResult();
 #pragma warning restore CA2007
+        }
+
+        // Filled before compliance: an event without a subject is not released, and the fill never touches a protected value.
+        if (contentDefaults is not null && joinEventSchema is not null)
+        {
+            lastEvent = contentDefaults.Fill(lastEvent, joinEventSchema);
         }
 
         if (eventCompliance is null || joinEventSchema is null)

@@ -54,7 +54,7 @@ public partial class ExpandoObjectConverter
         }
         else
         {
-            WriteProperty(writer, name, ConvertToJsonNodeOrDefault(sourceValue, property), ShouldKeepNull(property, found, sourceValue is null));
+            WriteProperty(writer, name, ConvertToJsonNodeOrDefault(sourceValue, property, found), ShouldKeepNull(property, found, sourceValue is null));
         }
     }
 

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
 using System.Reactive.Linq;
@@ -53,6 +54,7 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// <param name="eventCompliance">Optional <see cref="IEventCompliance"/> for releasing stored join events before projecting them.</param>
 /// <param name="eventGenerationRelease">The pinned-generation release boundary for stored key and join events.</param>
 /// <param name="graphProjectionFactory">Optional <see cref="IGraphProjectionFactory"/> for projections that target a graph.</param>
+/// <param name="contentDefaults">Optional <see cref="IEventContentDefaults"/> filling absent properties of events the projection reads from storage itself.</param>
 [Singleton]
 public class ProjectionFactory(
     IReadModelPropertyExpressionResolvers propertyMapperExpressionResolvers,
@@ -64,7 +66,8 @@ public class ProjectionFactory(
     ILogger<ProjectionFactory> logger,
     IEventCompliance? eventCompliance = null,
     IEventGenerationRelease? eventGenerationRelease = null,
-    IGraphProjectionFactory? graphProjectionFactory = null) : IProjectionFactory
+    IGraphProjectionFactory? graphProjectionFactory = null,
+    IEventContentDefaults? contentDefaults = null) : IProjectionFactory
 {
     /// <summary>
     /// The versioned algorithm for complete, registration-metadata-independent definition content.
@@ -92,6 +95,7 @@ public class ProjectionFactory(
     static readonly TypeFormats _templateTypeFormats = new();
 
     readonly ProjectionPlanCache _plans = new();
+    readonly IEventContentDefaults _contentDefaults = contentDefaults ?? new EventContentDefaults(new TypeFormats());
 
     /// <summary>
     /// Gets the number of plans held, one per compiled projection however many namespaces run it.
@@ -706,6 +710,19 @@ public class ProjectionFactory(
         async Task<AppendedEvent> ReleaseStoredEvent(EventType pin, AppendedEvent storedEvent) =>
             (await eventGenerationRelease!.Release(eventStore, [pin], pinnedSchemas, [storedEvent])).Single();
 
+        // An ordinary projection reads the stored generation as is, so its release is the default fill alone.
+        var storedSchemas = new ConcurrentDictionary<EventType, EventTypeSchema>();
+        Task<AppendedEvent> FillStoredEvent(EventType eventType, AppendedEvent storedEvent) =>
+            storedSchemas.TryGetValue(storedEvent.Context.EventType, out var schema)
+                ? Task.FromResult(_contentDefaults.Fill(storedEvent, schema.Schema))
+                : FillStoredEventAfterLookup(storedEvent);
+
+        async Task<AppendedEvent> FillStoredEventAfterLookup(AppendedEvent storedEvent)
+        {
+            await storage.GetEventStore(eventStore).EventTypes.EnsureSchemasFor(storedSchemas, [storedEvent]);
+            return storedSchemas.TryGetValue(storedEvent.Context.EventType, out var schema) ? _contentDefaults.Fill(storedEvent, schema.Schema) : storedEvent;
+        }
+
         // Phase 1: Create the projection structure with all parent-child relationships
         var (projection, childProjections, actualIdentifiedByProperty) = await CreateProjectionStructure(
             context,
@@ -713,7 +730,7 @@ public class ProjectionFactory(
             target,
             path,
             target.Definition.GenerationDelivery,
-            target.Definition.GenerationDelivery == EventGenerationDelivery.Pinned ? ReleaseStoredEvent : null);
+            target.Definition.GenerationDelivery == EventGenerationDelivery.Pinned ? ReleaseStoredEvent : FillStoredEvent);
 
         // Phase 2: Resolve events for all projections now that parent relationships are established
         ResolveEventsRecursively(projection, childProjections, target.Definition, actualIdentifiedByProperty, isChild);
@@ -1142,7 +1159,7 @@ public class ProjectionFactory(
         var mergedJoinProperties = GetMergedJoinProperties(joinDefinition, level.Schema, joinEventSchema, autoMap.AutoMap, autoMap.NoAutoMapProperties);
         var joinPropertyMappers = mergedJoinProperties.Select(kvp => ResolvePropertyMapper(level.Projection, level.AccessorPath + kvp.Key, kvp.Value, joinEventType, joinEventSchema)).ToArray();
         Func<AppendedEvent, Task<AppendedEvent>>? releaseEvent = level.Projection.GenerationDelivery == EventGenerationDelivery.Pinned ? storedEvent => level.Projection.ReleaseEvent(joinEventType, storedEvent) : null;
-        var resolvedJoin = fromObservable.ResolveJoin(context.EventSequenceStorage, joinEventType, level.AccessorPath + joinDefinition.On, logger, eventCompliance, joinEventSchema, releaseEvent, level.Projection.DateTimes.ForProjection);
+        var resolvedJoin = fromObservable.ResolveJoin(context.EventSequenceStorage, joinEventType, level.AccessorPath + joinDefinition.On, logger, eventCompliance, joinEventSchema, releaseEvent, level.Projection.DateTimes.ForProjection, _contentDefaults);
         ProjectJoined(level, resolvedJoin, joinPropertyMappers);
     }
 

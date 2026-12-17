@@ -4,6 +4,7 @@
 using System.Dynamic;
 using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Json;
 using Cratis.Chronicle.Properties;
 using Cratis.Chronicle.Schemas;
@@ -26,11 +27,12 @@ public class when_projecting_old_and_new_payloads_of_an_evolved_generation : Spe
     void Because()
     {
         var converter = new ExpandoObjectConverter(_typeFormats);
+        var defaults = new EventContentDefaults(_typeFormats);
         var addQuantity = PropertyMappers.AddWithEventValueProvider(_typeFormats, "total", _schema.Properties["quantity"], EventValueProviders.EventContent("quantity"));
         foreach (var payload in new[] { "{}", """{"quantity":3}""" })
         {
-            var content = converter.ToExpandoObject(JsonNode.Parse(payload)!.AsObject(), _schema);
-            addQuantity(new AppendedEvent(EventContext.Empty, content), _result, ArrayIndexers.NoIndexers);
+            var stored = new AppendedEvent(EventContext.Empty, converter.ToExpandoObject(JsonNode.Parse(payload)!.AsObject(), _schema));
+            addQuantity(defaults.Fill(stored, _schema), _result, ArrayIndexers.NoIndexers);
         }
     }
 
