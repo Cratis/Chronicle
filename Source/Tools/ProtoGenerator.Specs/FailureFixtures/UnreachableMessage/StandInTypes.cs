@@ -20,7 +20,6 @@ public interface IMeasurements
 [ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
 public class Envelope
 {
-    // The model follows this implicit field. It is deliberately not a declared ProtoMember.
     public Measurement Sample { get; set; }
 }
 
