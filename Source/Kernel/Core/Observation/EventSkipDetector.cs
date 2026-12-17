@@ -275,11 +275,17 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
     /// Only what the round read is covered: a round that started above a passed range never read the events in it, so a
     /// notice about them arriving after the round must still be repaired.
     /// </remarks>
-    /// <param name="from">The position the round started reading from, or null when it read from the start.</param>
+    /// <param name="from">The position the round started reading from, or null when it is not known.</param>
     /// <param name="through">The furthest position reported.</param>
     internal void RoundConcluded(EventSequenceNumber? from, EventSequenceNumber through)
     {
-        var roundFrom = from is { IsActualValue: true } start ? start.Value : 0UL;
+        // Without its start, what the round read is unknown: retiring or covering anything could hide a passed event.
+        if (from is not { IsActualValue: true } start)
+        {
+            return;
+        }
+
+        var roundFrom = start.Value;
         RemoveAdvancesWithin(roundFrom, through);
         Run(() => ExtendObserverWideReach(roundFrom, through));
     }

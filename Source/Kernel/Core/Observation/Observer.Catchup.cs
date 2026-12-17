@@ -34,6 +34,11 @@ public partial class Observer
     /// Where the observer-wide catch-up being prepared reads from; null until the request is stamped.
     /// </summary>
     EventSequenceNumber? _preparingCatchUpFrom;
+
+    /// <summary>
+    /// Where an adopted observer-wide catch-up job reads from, taken from its request.
+    /// </summary>
+    (JobId Job, EventSequenceNumber From)? _adoptedCatchUpFrom;
     bool _preparingCatchUpHandedOver;
     JobId _registeredCatchUpJob = JobId.NotSet;
     int _catchUpRegistrationVersion;
@@ -321,6 +326,8 @@ public partial class Observer
         // Only an accepted handover counts: a stale report changes nothing the newer catch-up owns. A round that handed over may
         // not have reached everything it was prepared to read, so discarded ranges are no longer covered by it.
         var preparedFrom = _preparingCatchUpFrom;
+        var concludedFrom = _adoptedCatchUpFrom is { } adopted && adopted.Job == jobId ? adopted.From : preparedFrom;
+        _adoptedCatchUpFrom = null;
         if (preparedFrom is { } roundFrom && FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber) is { IsActualValue: true } through)
         {
             _lastCatchUpCoverage = (roundFrom, through);
@@ -329,7 +336,7 @@ public partial class Observer
         _preparingCatchUpFrom = null;
         _preparingCatchUpHandedOver = true;
 
-        Skips.RoundConcluded(preparedFrom, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
+        Skips.RoundConcluded(concludedFrom, FurthestOf(lastHandledEventSequenceNumber, lastScannedEventSequenceNumber));
         Skips.PreparationEnded();
         await DrainCatchUpPartitionReplays();
         QueueUnownedHeldBackDeliveries();
@@ -692,6 +699,9 @@ public partial class Observer
         {
             return;
         }
+
+        // When it reports back, only what it read from here on may be treated as covered.
+        _adoptedCatchUpFrom = (job.Id, request.FromEventSequenceNumber);
 
         var jobSteps = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).JobSteps;
         var scope = await CatchUpDeliveryScope.Read(jobSteps, job.Id);
