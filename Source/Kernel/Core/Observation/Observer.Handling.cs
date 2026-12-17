@@ -90,44 +90,8 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task Handle(Key partition, IEnumerable<AppendedEvent> events)
     {
-        using var scope = logger.BeginObserverScope(_observerId, _observerKey);
-        if (!events.Any())
-        {
-            return;
-        }
-
-        if (!ShouldHandleEvent(partition))
-        {
-            var remembered = RememberHeldBackDeliveries(partition, events);
-            NoteHeldBackEvents(partition, events);
-
-            // The ledger is memory-only otherwise: a reactivation before the handover would leave these events without an owner (#4583).
-            if (remembered && HeldBackPersistenceAllowed) await WriteStateAsync();
-            return;
-        }
-
-        NoteHandledAfterWake();
-        using var span = activitySource.Handle();
-        span?.Activity?.Tag(_observerKey);
-        span?.Activity?.Tag(Definition.Type);
-        if (span?.Activity is { IsAllDataRequested: true } activity && events.TryGetNonEnumeratedCount(out var eventCount))
-        {
-            activity.TagEventCount(eventCount);
-        }
-
-        try
-        {
-            await HandleEventsForPartition(partition, events, span?.Activity);
-        }
-        catch (Exception ex)
-        {
-            span?.Activity?.RecordFailure(ex);
-            throw;
-        }
-        finally
-        {
-            await EvaluateAndRepairMissedDeliveries();
-        }
+        await BackfillBeforeLiveDelivery();
+        await HandleLiveRun(partition, events, handoff: null);
     }
 
     /// <summary>
@@ -392,9 +356,57 @@ public partial class Observer
         RecordedHandlingState();
     }
 
-    async Task HandleEventsForPartition(Key partition, IEnumerable<AppendedEvent> events, Activity? activity)
+    async Task HandleLiveRun(Key partition, IEnumerable<AppendedEvent> events, LiveHandoff? handoff)
+    {
+        using var scope = logger.BeginObserverScope(_observerId, _observerKey);
+        if (!events.Any())
+        {
+            return;
+        }
+
+        if (!ShouldHandleEvent(partition))
+        {
+            var remembered = RememberHeldBackDeliveries(partition, events);
+            NoteHeldBackEvents(partition, events);
+
+            // The ledger is memory-only otherwise: a reactivation before the handover would leave these events without an owner (#4583).
+            if (remembered && HeldBackPersistenceAllowed) await WriteStateAsync();
+            return;
+        }
+
+        NoteHandledAfterWake();
+        using var span = activitySource.Handle();
+        span?.Activity?.Tag(_observerKey);
+        span?.Activity?.Tag(Definition.Type);
+        if (span?.Activity is { IsAllDataRequested: true } activity && events.TryGetNonEnumeratedCount(out var eventCount))
+        {
+            activity.TagEventCount(eventCount);
+        }
+
+        try
+        {
+            await HandleEventsForPartition(partition, events, span?.Activity, handoff);
+        }
+        catch (Exception ex)
+        {
+            span?.Activity?.RecordFailure(ex);
+            throw;
+        }
+        finally
+        {
+            if (handoff is null) await EvaluateAndRepairMissedDeliveries();
+        }
+    }
+
+    async Task HandleEventsForPartition(Key partition, IEnumerable<AppendedEvent> events, Activity? activity, LiveHandoff? handoff)
     {
         var preparationContext = ContextForRunPreparation();
+        if (handoff is not null)
+        {
+            // The handoff already applied the queue's type and filter selection, including matching redactions.
+            preparationContext = preparationContext with { SubscribesToAllEvents = true, Filters = null };
+        }
+
         var prepared = ObserverRunPreparation.Prepare(events, preparationContext);
         var observedTailEventSequenceNumber = prepared.ObservedTail;
 
@@ -417,9 +429,11 @@ public partial class Observer
         var tailEventSequenceNumber = preparationContext.NextEventSequenceNumber;
 
         var eventsToHandle = prepared.EventsToHandle;
-        if (await RepairDiscardedDeliveries(partition, events, tailEventSequenceNumber)) return;
-        var configuration = await configurationProvider.GetFor(_observerKeyText);
-        if (ExceedsLiveBudget(configuration, eventsToHandle.Length) && await HandOverLargeLiveBatchToCatchUp(partition, eventsToHandle))
+        if (handoff is null && await RepairDiscardedDeliveries(partition, events, tailEventSequenceNumber)) return;
+        var configuration = await configurationProvider.GetFor(_observerKeyText).WaitAsync(handoff?.Deadline ?? CancellationToken.None);
+        if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
+        if (ExceedsLiveBudget(configuration, eventsToHandle.Length) &&
+            (handoff is not null || await HandOverLargeLiveBatchToCatchUp(partition, eventsToHandle)))
         {
             return;
         }
@@ -427,7 +441,7 @@ public partial class Observer
         var numEventsSuccessfullyHandled = EventCount.Zero;
         var stateChanged = false;
         IReadOnlyDictionary<EventTypeId, EventCount> handledCountsPerEventType = ImmutableDictionary<EventTypeId, EventCount>.Empty;
-        if (await CanDispatchDelivery(partition, eventsToHandle))
+        if (await CanDispatchDelivery(partition, eventsToHandle) && (handoff is null || IsCurrentLiveHandoff(handoff)))
         {
             // Only a delivery that reaches the subscriber can race a catch-up; a hand-over holds its partition instead.
             using var delivery = BeginLiveDelivery();
@@ -440,7 +454,7 @@ public partial class Observer
             State = State with { InFlightPartitions = inFlightPartitions };
             RecordedHandlingState();
             await WriteStateAsync(ObserverStateWriteCause.InFlightMarker);
-            if (!_observerExists) return;
+            if (!_observerExists || (handoff is not null && !IsCurrentLiveHandoff(handoff))) return;
 
             using (new WriteSuspension(this))
             {
@@ -448,10 +462,13 @@ public partial class Observer
                 {
                     var firstEvent = eventsToHandle[0];
                     tailEventSequenceNumber = firstEvent.Context.SequenceNumber;
-                    var decryptedEvents = await DecryptEvents(eventsToHandle);
+                    var deadline = handoff?.Deadline ?? CancellationToken.None;
+                    var decryptedEvents = await DecryptEvents(eventsToHandle).WaitAsync(deadline);
+                    if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
 
                     var subscriberTimeout = GetLiveSubscriberTimeout(configuration.GetSubscriberTimeout());
-                    var hold = await GetClientDeliveryHold();
+                    var hold = await GetClientDeliveryHold().WaitAsync(deadline);
+                    if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
 
                     ObserverSubscriberResult result;
                     while (true)
@@ -482,7 +499,9 @@ public partial class Observer
                         var subscriber = (GrainFactory.GetGrain(_subscription.SubscriberType, key) as IObserverSubscriber)!;
                         var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }.WithDeadlines(subscriberTimeout, hold, _clock);
                         deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, context);
-                        result = await subscriber.OnNextWithin(subscriberTimeout, partition, decryptedEvents, context, SubscriberCallMeasurement, CancellationToken.None);
+                        result = await subscriber.OnNextWithin(subscriberTimeout, partition, decryptedEvents, context, SubscriberCallMeasurement, deadline);
+                        if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
+                        deadline.ThrowIfCancellationRequested();
 
                         // A disconnected result from one client instance only removes that instance —
                         // the batch is retried against the remaining instances. Only when the last
@@ -506,6 +525,7 @@ public partial class Observer
                     if (result.State == ObserverSubscriberState.Deferred)
                     {
                         await PartitionDeferred(partition, result.Deferral!);
+                        if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
                         stateChanged = true;
                     }
                     else if (result.State == ObserverSubscriberState.Failed)
@@ -522,6 +542,7 @@ public partial class Observer
                     else if (result.State == ObserverSubscriberState.Disconnected)
                     {
                         // The batch is not advanced, so whatever subscription takes over catches up from the same position.
+                        if (handoff is not null) return;
                         await PromoteSupersededRegistrationOrUnsubscribe();
                         stateChanged = true;
                     }
@@ -554,6 +575,7 @@ public partial class Observer
                 }
                 catch (Exception ex)
                 {
+                    if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
                     failed = true;
                     failureKind = ex.ToFailureKind();
                     failureException = ex;
