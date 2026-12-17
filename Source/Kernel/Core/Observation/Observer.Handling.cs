@@ -454,7 +454,10 @@ public partial class Observer
             State = State with { InFlightPartitions = inFlightPartitions };
             RecordedHandlingState();
             await WriteStateAsync(ObserverStateWriteCause.InFlightMarker);
-            if (!_observerExists || (handoff is not null && !IsCurrentLiveHandoff(handoff))) return;
+
+            // The handoff deadline bounds only the gap read. From here on, ownership and the ordinary live
+            // subscriber timeout bound delivery, as they do for any live delivery.
+            if (!_observerExists || (handoff is not null && !OwnsLiveHandoff(handoff))) return;
 
             using (new WriteSuspension(this))
             {
@@ -462,13 +465,12 @@ public partial class Observer
                 {
                     var firstEvent = eventsToHandle[0];
                     tailEventSequenceNumber = firstEvent.Context.SequenceNumber;
-                    var deadline = handoff?.Deadline ?? CancellationToken.None;
-                    var decryptedEvents = await DecryptEvents(eventsToHandle).WaitAsync(deadline);
-                    if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
+                    var decryptedEvents = await DecryptEvents(eventsToHandle);
+                    if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
 
                     var subscriberTimeout = GetLiveSubscriberTimeout(configuration.GetSubscriberTimeout());
-                    var hold = await GetClientDeliveryHold().WaitAsync(deadline);
-                    if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
+                    var hold = await GetClientDeliveryHold();
+                    if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
 
                     ObserverSubscriberResult result;
                     while (true)
@@ -499,9 +501,8 @@ public partial class Observer
                         var subscriber = (GrainFactory.GetGrain(_subscription.SubscriberType, key) as IObserverSubscriber)!;
                         var context = new ObserverSubscriberContext(target.ConnectedClient ?? _subscription.Arguments) { Origin = ObservationOrigin.Live }.WithDeadlines(subscriberTimeout, hold, _clock);
                         deliveryFence = AbandonedDeliveryDrain.Capture(_subscription, partition, target, context);
-                        result = await subscriber.OnNextWithin(subscriberTimeout, partition, decryptedEvents, context, SubscriberCallMeasurement, deadline);
+                        result = await subscriber.OnNextWithin(subscriberTimeout, partition, decryptedEvents, context, SubscriberCallMeasurement, CancellationToken.None);
                         if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
-                        deadline.ThrowIfCancellationRequested();
 
                         // A disconnected result from one client instance only removes that instance —
                         // the batch is retried against the remaining instances. Only when the last
@@ -526,7 +527,7 @@ public partial class Observer
                     {
                         if (handoff is not null) HoldLaterLiveRuns(handoff);
                         await PartitionDeferred(partition, result.Deferral!);
-                        if (handoff is not null && !IsCurrentLiveHandoff(handoff)) return;
+                        if (handoff is not null && !OwnsLiveHandoff(handoff)) return;
                         stateChanged = true;
                     }
                     else if (result.State == ObserverSubscriberState.Failed)

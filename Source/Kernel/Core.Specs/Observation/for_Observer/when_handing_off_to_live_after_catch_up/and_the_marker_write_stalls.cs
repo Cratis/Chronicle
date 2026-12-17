@@ -49,6 +49,6 @@ public class and_the_marker_write_stalls : given.an_observer_concluding_catch_up
     [Fact] void should_wait_for_the_handoff_before_the_timeout() => _returnedBeforeTimeout.ShouldBeFalse();
     [Fact] void should_return_the_current_cursor_when_get_state_times_out() => _nextWhileBlocked.Value.ShouldEqual(11UL);
     [Fact] void should_not_finish_the_handoff_while_the_marker_is_pending() => _handoffCompletedWhileBlocked.ShouldBeFalse();
-    [Fact] void should_abandon_at_the_gap_after_the_write_finishes() => _nextAfterRelease.Value.ShouldEqual(11UL);
-    [Fact] void should_not_deliver_after_the_handoff_expires() => _delivered.ShouldBeEmpty();
+    [Fact] void should_deliver_once_the_write_finishes() => _delivered.ShouldEqual(_log);
+    [Fact] void should_advance_past_the_delivered_gap() => _nextAfterRelease.Value.ShouldEqual(12UL);
 }
