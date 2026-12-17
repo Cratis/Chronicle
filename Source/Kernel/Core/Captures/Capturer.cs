@@ -194,7 +194,7 @@ public class Capturer(
             {
                 if (!replaying)
                 {
-                    var pending = CapturePendingCycle.Create(baseline, cycle, capture.Declaration, snapshot);
+                    var pending = cycle.Create(baseline, capture.Declaration, snapshot);
                     await Captures.SaveObservation(pending);
                 }
 
@@ -212,7 +212,7 @@ public class Capturer(
         }
     }
 
-    async Task<(Guid Cycle, Dictionary<string, JsonObject> Target, bool Replaying, bool HasPending)> ResolveCycle(
+    async Task<(CapturePendingCycle Cycle, Dictionary<string, JsonObject> Target, bool Replaying, bool HasPending)> ResolveCycle(
         ICaptureSourceReader reader,
         CaptureDefinition definition,
         CaptureObservation baseline,
@@ -222,12 +222,12 @@ public class Capturer(
         var pending = await Captures.GetObservation(pendingId);
         if (CapturePendingCycle.TryRead(pending, baseline, declaration) is { } replay)
         {
-            logger.ReplayingPendingCaptureCycle(_captureId, replay.Cycle);
+            logger.ReplayingPendingCaptureCycle(_captureId, replay.Cycle.Id);
             return (replay.Cycle, replay.Target, true, true);
         }
 
         var items = await reader.Read(_eventStoreName, definition.Source);
-        return (Guid.NewGuid(), KeyItems(items, definition.KeyProperty), false, pending.Items.Count > 0);
+        return (new CapturePendingCycle(Guid.NewGuid(), []), KeyItems(items, definition.KeyProperty), false, pending.Items.Count > 0);
     }
 
     async Task CommitCycle(CaptureObservation baseline, List<CaptureObservedItem> snapshot, bool clearPending)
@@ -261,7 +261,7 @@ public class Capturer(
         return keyed;
     }
 
-    async Task<List<(EventToAppend Event, IdempotencyKey Key)>> BuildEvents(CaptureDefinition definition, Capture capture, IEnumerable<CaptureChange> changes, Guid cycle)
+    async Task<List<(EventToAppend Event, IdempotencyKey Key)>> BuildEvents(CaptureDefinition definition, Capture capture, IEnumerable<CaptureChange> changes, CapturePendingCycle cycle)
     {
         var events = new List<(EventToAppend Event, IdempotencyKey Key)>();
         var tags = CaptureTags.For(capture.Name).ToArray();
@@ -270,7 +270,7 @@ public class Capturer(
         {
             foreach (var (append, index) in definition.Appends.Select((append, index) => (append, index)).Where(clause => whenClauseEvaluator.Matches(clause.append.When, change)))
             {
-                var eventType = await ResolveEventType(append.EventType);
+                var eventType = await ResolveEventType(append.EventType, cycle.EventTypes);
                 if (eventType is null)
                 {
                     continue;
@@ -284,17 +284,22 @@ public class Capturer(
                     eventType,
                     tags,
                     contentMapper.Map(append, change)),
-                    CapturePendingCycle.KeyFor(_captureId, cycle, index, change.Key)));
+                    CapturePendingCycle.KeyFor(_captureId, cycle.Id, index, change.Key)));
             }
         }
 
         return events;
     }
 
-    async Task<EventType?> ResolveEventType(string name)
+    async Task<EventType?> ResolveEventType(string name, Dictionary<EventTypeId, EventType>? resolvedEventTypes)
     {
-        var eventTypes = storage.GetEventStore(_eventStoreName).EventTypes;
         var eventTypeId = new EventTypeId(name);
+        if (resolvedEventTypes?.TryGetValue(eventTypeId, out var resolved) == true)
+        {
+            return resolved;
+        }
+
+        var eventTypes = storage.GetEventStore(_eventStoreName).EventTypes;
         if (!await eventTypes.HasFor(eventTypeId))
         {
             logger.UnknownEventType(_captureId, name);
@@ -302,6 +307,7 @@ public class Capturer(
         }
 
         var schema = await eventTypes.GetFor(eventTypeId);
+        resolvedEventTypes?.Add(eventTypeId, schema.Type);
         return schema.Type;
     }
 
