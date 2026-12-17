@@ -18,7 +18,7 @@ The kernel opens its listeners before silo startup finishes. A listening port do
 
 To size the container memory limit, see [Size the kernel for a container](container-resources.md).
 
-The kernel waits up to 10 seconds for a graceful shutdown, so size the platform's termination grace period accordingly. Observer progress that is not saved before the process stops is not lost: those events are delivered again after the restart (at-least-once).
+The kernel waits up to 13 seconds by default for a graceful shutdown (an 8-second observer drain plus a 5-second reserve), so size the platform's termination grace period accordingly. Observer progress that is not saved before the process stops is not lost: those events are delivered again after the restart (at-least-once).
 
 ### Applications that connect to the kernel
 
