@@ -26,7 +26,7 @@ internal static class ChildIdentifierFilter
     internal static bool IsComposite(object? value) => value is IDictionary<string, object?>;
 
     /// <summary>
-    /// Builds an equality predicate over one child identifier field.
+    /// Builds an equality predicate over a child identifier's stored field and, when applicable, its legacy field.
     /// </summary>
     /// <param name="field">The MongoDB field.</param>
     /// <param name="value">The raw identifier.</param>
@@ -35,22 +35,32 @@ internal static class ChildIdentifierFilter
     /// <returns>The identifier predicate.</returns>
     internal static FilterDefinition<BsonDocument> Matching(string field, object value, IMongoDBConverter converter, PropertyPath identifierPath)
     {
-        if (IsComposite(value) && converter.ToStoredChildIdentifier(value, identifierPath) is BsonDocument stored)
+        var filter = Builders<BsonDocument>.Filter;
+        if (IsComposite(value))
         {
-            var legacy = converter.IsReferencedChildPath(identifierPath) ? converter.ToBsonValue(ToExpando(value)) as BsonDocument : null;
-            return Builders<BsonDocument>.Filter.In(field, Candidates(stored, value, legacy));
+            if (converter.ToStoredChildIdentifier(value, identifierPath) is not BsonDocument stored)
+            {
+                return filter.Eq(field, value.ToBsonValue());
+            }
+
+            var referenced = converter.IsReferencedChildPath(identifierPath);
+            var legacy = referenced ? converter.ToBsonValue(ToExpando(value)) as BsonDocument : null;
+            var rawField = referenced ? RawField(field, identifierPath) : field;
+            var values = Candidates(stored, value, legacy).ToArray();
+            var match = filter.In(field, values);
+            return rawField == field ? match : filter.Or(match, filter.In(rawField, values));
         }
 
         var raw = value.ToBsonValue();
-        if (!IsComposite(value) && converter.IsReferencedChildPath(identifierPath))
+        if (converter.IsReferencedChildPath(identifierPath))
         {
             var storedScalar = converter.ToStoredChildIdentifier(value, identifierPath);
             var match = MatchingScalar(field, storedScalar, raw);
             var rawField = RawField(field, identifierPath);
-            return rawField == field ? match : Builders<BsonDocument>.Filter.Or(match, MatchingScalar(rawField, storedScalar, raw));
+            return rawField == field ? match : filter.Or(match, MatchingScalar(rawField, storedScalar, raw));
         }
 
-        return Builders<BsonDocument>.Filter.Eq(field, raw);
+        return filter.Eq(field, raw);
     }
 
     /// <summary>
@@ -126,10 +136,10 @@ internal static class ChildIdentifierFilter
     /// <param name="legacy">The identifier as a referenced collection stored it before it was typed, when it is one.</param>
     /// <returns>The candidate identifiers.</returns>
     /// <remarks>
-    /// Size of the resulting $in: at most 120 orderings of the stored shape, plus - for a referenced collection only - at
-    /// most 120 of the legacy shape (renamed, untyped), plus the raw form. A five-part key therefore gives about
-    /// 2 x 120 + 1 values; an inline collection keeps 120 + 1. Beyond the ordering cap only the canonical and supplied
-    /// orders are used.
+    /// Size of each resulting $in: at most 120 orderings of the stored shape, plus - for a referenced collection only - at
+    /// most 120 of the legacy shape (renamed, untyped), plus the raw form. A five-part key therefore gives up to
+    /// 2 x 120 + 1 values per field, on up to two fields when the referenced identifier was renamed. An inline collection
+    /// keeps up to 120 + 1 values on one field. Beyond the ordering cap only the canonical and supplied orders are used.
     /// </remarks>
     static IEnumerable<BsonDocument> Candidates(BsonDocument stored, object rawValue, BsonDocument? legacy)
     {

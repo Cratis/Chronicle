@@ -321,7 +321,7 @@ public class MongoDBConverter(
     {
         var condition = ToArrayFilterCondition(identifier, identifierPath);
         var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = condition };
-        if (ChildIdentifierFilter.IsComposite(identifier) || !IsReferencedChildPath(identifierPath))
+        if (!IsReferencedChildPath(identifierPath))
         {
             return filterDocument;
         }
