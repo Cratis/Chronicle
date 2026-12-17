@@ -618,7 +618,7 @@ public partial class Observer
             logger,
 
             // Created after the lookup, and moved on before the start to where a job that concluded meanwhile reached.
-            () => new(_observerKey, Definition.Type, State.NextEventSequenceNumber, subscription.EventTypes) { ReaderScope = ReaderScope },
+            () => new(_observerKey, Definition.Type, State.NextEventSequenceNumber, subscription.EventTypes) { ReaderScope = subscription.IsSubscribed ? ObserverReaderScope.For(State.SubscribesToAllEvents, subscription.EventTypes) : ReaderScope },
             requestPredicate: null,
             () =>
             {
