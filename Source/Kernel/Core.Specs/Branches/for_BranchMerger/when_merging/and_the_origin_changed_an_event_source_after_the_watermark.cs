@@ -22,5 +22,6 @@ public class and_the_origin_changed_an_event_source_after_the_watermark : given.
     [Fact] void should_reject_the_merge() => _error.ShouldBeOfExactType<BranchMergeConflicts>();
     [Fact] void should_name_the_conflicting_event_source() => ((BranchMergeConflicts)_error).Conflicts.ShouldContainOnly(new BranchMergeConflict(EventSequenceId.Log, "order-1"));
     [Fact] void should_merge_nothing() => _originSequence.DidNotReceiveWithAnyArgs().AppendManyWithIdempotencyKeys(default!, default!, default!, default!, default!, default!);
-    [Fact] void should_keep_the_rehearsal() => _catalog.DidNotReceiveWithAnyArgs().RecordMerge(default!, default);
+    [Fact] void should_keep_the_rehearsal() => _catalog.DidNotReceiveWithAnyArgs().RecordMerge(default!, default, default);
+    [Fact] void should_release_the_write_fence() => _catalog.Received(1).ReleaseMerge(_scope, _fence.Token);
 }

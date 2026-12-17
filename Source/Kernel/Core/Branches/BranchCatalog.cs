@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.EventSequences;
@@ -49,6 +50,8 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     static readonly TimeSpan _sweepPeriod = TimeSpan.FromMinutes(1);
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     readonly Dictionary<Guid, string> _rehearsalObserverStarts = [];
+    readonly Dictionary<EventStoreNamespaceName, Guid> _mergeFences = [];
+    readonly Dictionary<EventStoreNamespaceName, HashSet<EventSequenceId>> _confirmedSequences = [];
     BranchCatalogKey _key = default!;
     IBranchCatalogStorage? _catalogStorage;
     Dictionary<(BranchName Name, BranchId Id), BranchDescriptor>? _open;
@@ -154,6 +157,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
                 await Append(entry.Name, entry.Id, new RehearsalDiscarded(rehearsal));
                 await Catalog.Delete(entry.Name, entry.Id);
                 _open?.Remove((entry.Name, entry.Id));
+                _confirmedSequences.Remove(BranchScope.ForRehearsal(_key.Namespace, rehearsal).ScopedNamespace);
             }
         }
         finally
@@ -223,18 +227,10 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     }
 
     /// <inheritdoc/>
-    public async Task<BranchDescriptor> EnsureWritable(BranchScope scope)
-    {
-        if (scope.IsRehearsal)
-        {
-            EnsureNotDiscarding(scope.Rehearsal);
+    public Task<BranchDescriptor> EnsureWritable(BranchScope scope) => ConfirmWritable(scope, null);
 
-            return await FindRehearsal(scope.Rehearsal!) ?? await RegisterRehearsal(scope.Rehearsal!, allowMerge: false);
-        }
-
-        var branch = (await Catalog.GetOpen()).FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
-        return await Record(BranchLifecycle.RenewOnActivity(branch, _clock.GetUtcNow()));
-    }
+    /// <inheritdoc/>
+    public Task<BranchDescriptor> EnsureWritable(BranchScope scope, EventSequenceId sequenceId) => ConfirmWritable(scope, sequenceId);
 
     /// <inheritdoc/>
     public async Task<BranchDescriptor?> Find(BranchScope scope)
@@ -254,6 +250,40 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
         _open ??= (await Catalog.GetOpen()).ToDictionary(branch => (branch.Name, branch.Id));
         return BranchForkPoint.For(_key.Namespace, _open.Values, origin).All;
     }
+
+    /// <inheritdoc/>
+    public Task<BranchMergeFence> BeginMerge(BranchScope scope)
+    {
+        var scopedNamespace = scope.ScopedNamespace;
+        var token = Guid.NewGuid();
+        if (!_mergeFences.TryAdd(scopedNamespace, token))
+        {
+            throw new BranchIsMerging(scope);
+        }
+
+        DelayDeactivation(Timeout.InfiniteTimeSpan);
+        return Task.FromResult(new BranchMergeFence(token, _confirmedSequences.TryGetValue(scopedNamespace, out var sequences) ? [.. sequences] : []));
+    }
+
+    /// <inheritdoc/>
+    public Task ReleaseMerge(BranchScope scope, Guid fence)
+    {
+        var scopedNamespace = scope.ScopedNamespace;
+        if (HoldsMergeFence(scopedNamespace, fence))
+        {
+            _mergeFences.Remove(scopedNamespace);
+            if (_mergeFences.Count == 0)
+            {
+                DelayDeactivation(TimeSpan.Zero);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public Task<BranchDescriptor> RecordMerge(BranchScope scope, int mergedEvents, Guid fence) =>
+        HoldsMergeFence(scope.ScopedNamespace, fence) ? RecordMerge(scope, mergedEvents) : throw new BranchMergeFenceLost(scope);
 
     /// <inheritdoc/>
     public async Task<BranchDescriptor> RecordMerge(BranchScope scope, int mergedEvents)
@@ -318,6 +348,44 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     public Task ReceiveReminder(string reminderName, TickStatus status) =>
         reminderName == SweepReminderName ? Sweep() : Task.CompletedTask;
 
+    bool HoldsMergeFence(EventStoreNamespaceName scopedNamespace, Guid fence) =>
+        _mergeFences.TryGetValue(scopedNamespace, out var current) && current == fence;
+
+    async Task<BranchDescriptor> ConfirmWritable(BranchScope scope, EventSequenceId? sequenceId)
+    {
+        var scopedNamespace = scope.ScopedNamespace;
+        if (_mergeFences.ContainsKey(scopedNamespace))
+        {
+            throw new BranchIsMerging(scope);
+        }
+
+        var branch = await WritableBranch(scope);
+        if (sequenceId is not null)
+        {
+            if (!_confirmedSequences.TryGetValue(scopedNamespace, out var sequences))
+            {
+                _confirmedSequences[scopedNamespace] = sequences = [];
+            }
+
+            sequences.Add(sequenceId);
+        }
+
+        return branch;
+    }
+
+    async Task<BranchDescriptor> WritableBranch(BranchScope scope)
+    {
+        if (scope.IsRehearsal)
+        {
+            EnsureNotDiscarding(scope.Rehearsal);
+
+            return await FindRehearsal(scope.Rehearsal!) ?? await RegisterRehearsal(scope.Rehearsal!, allowMerge: false);
+        }
+
+        var branch = (await Catalog.GetOpen()).FirstOrDefault(scope.Describes) ?? throw new BranchNotFoundForScope(scope);
+        return await Record(BranchLifecycle.RenewOnActivity(branch, _clock.GetUtcNow()));
+    }
+
     object EventFor(BranchDescriptor branch, BranchStatus entered) => entered switch
     {
         BranchStatus.Merged => new BranchMerged(branch.Name, branch.Id, branch.Kind, _mergedEvents),
@@ -357,6 +425,10 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
 
         await Save(transition.Branch);
         logger.BranchStatusChanged(transition.Branch.Name, transition.Branch.Id, transition.Branch.Status);
+        if (!transition.Branch.Status.IsOpen())
+        {
+            _confirmedSequences.Remove(BranchScope.For(_key.Namespace, transition.Branch).ScopedNamespace);
+        }
 
         // A discarded or purged branch can never be used again; what it stored is unreachable and only takes space.
         // The cleanup is only started here, never awaited: it deactivates the branch's grains, which may be waiting for this turn.
