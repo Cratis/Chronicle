@@ -283,6 +283,7 @@ public partial class EventSequence
             error == AppendError.AppendOutcomeUnknown ||
             error == AppendError.ConstraintIndexUnavailable ||
             error == AppendError.BatchNotCommittedAfterRetry ||
+            error == AppendError.EventSourceIsBeingMerged ||
             (key is not null && error == IdempotencyRefusals.Unsettled(key)));
 
     static ImportEventOutcome? ToImportOutcome(ImportEventToAppend @event, IdempotentAppendResult result)
