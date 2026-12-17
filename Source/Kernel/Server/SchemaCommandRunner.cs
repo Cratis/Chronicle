@@ -63,10 +63,7 @@ internal static class SchemaCommandRunner
             else
             {
                 var provisioner = provider.GetRequiredService<ISchemaProvisioner>();
-                var report = action == SchemaAction.VerifyAndExit
-                    ? await provisioner.Verify(command.Scope)
-                    : await provisioner.Migrate(command.Scope, cancellation.Token);
-                exit = report.IsCurrent ? 0 : 2;
+                exit = await RunSqlAction(provisioner, command, action, cancellation.Token);
             }
         }
         catch (OperationCanceledException) when (cancellation.Token.IsCancellationRequested)
@@ -92,6 +89,22 @@ internal static class SchemaCommandRunner
     /// <returns>The process exit code.</returns>
     internal static int ExitCode(Exception exception, SchemaAction action) =>
         SchemaExitCode.For(exception, action == SchemaAction.VerifyAndExit);
+
+    /// <summary>
+    /// Dispatches a SQL schema action and maps a schema that is not current to exit two.
+    /// </summary>
+    /// <param name="provisioner">The schema provisioner.</param>
+    /// <param name="command">The parsed command and scopes.</param>
+    /// <param name="action">The configured action.</param>
+    /// <param name="cancellationToken">Cancellation of the schema command.</param>
+    /// <returns>The process exit code.</returns>
+    internal static async Task<int> RunSqlAction(ISchemaProvisioner provisioner, SchemaCommand command, SchemaAction action, CancellationToken cancellationToken = default)
+    {
+        var report = action == SchemaAction.VerifyAndExit
+            ? await provisioner.Verify(command.Scope, cancellationToken)
+            : await provisioner.Migrate(command.Scope, cancellationToken);
+        return report.IsCurrent ? 0 : 2;
+    }
 
     /// <summary>
     /// Dispatches a MongoDB schema action and maps an incomplete index report to exit two.
