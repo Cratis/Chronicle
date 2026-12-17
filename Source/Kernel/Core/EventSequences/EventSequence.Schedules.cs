@@ -120,10 +120,12 @@ public partial class EventSequence
         {
             logger.ScheduledAppendsCouldNotBeArmed(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, error);
         }
+#pragma warning disable RCS1075 // Nothing awaits the arming, so a failing logger must not fault it.
         catch (Exception)
         {
-            // Nothing awaits the arming, so a failing logger must not fault it. The schedules are durable and recovery re-arms them.
+            // The schedules are durable and recovery re-arms them.
         }
+#pragma warning restore RCS1075
     }
 
     async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendWithSchedulesToStorage(List<EventToAppendToStorage> events, ScheduledAppendBatch schedules)
