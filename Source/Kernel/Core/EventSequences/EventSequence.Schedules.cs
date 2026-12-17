@@ -84,18 +84,20 @@ public partial class EventSequence
     /// <summary>
     /// Wakes the scheduled appends of the namespace so its reminder and timer cover the schedules that were just committed. They are
     /// durable already; a failure here is retried briefly, then logged rather than failing an append that committed. It never throws,
-    /// because nothing awaits it.
+    /// because nothing awaits it. The grain is resolved before the first await, so a retry still reaches it after this activation
+    /// has been deactivated.
     /// </summary>
     /// <returns>An awaitable task.</returns>
     async Task ArmScheduledAppends()
     {
         try
         {
+            var scheduledAppends = ScheduledAppendsKey.Resolve(GrainFactory, _eventSequenceKey.EventStore, _eventSequenceKey.Namespace);
             foreach (var delay in _scheduledWakeRetryDelays)
             {
                 try
                 {
-                    await Wake();
+                    await scheduledAppends.Wake();
                     return;
                 }
                 catch (Exception)
@@ -104,14 +106,24 @@ public partial class EventSequence
                 }
             }
 
-            await Wake();
+            await scheduledAppends.Wake();
         }
         catch (Exception error)
         {
+            LogScheduledAppendsCouldNotBeArmed(error);
+        }
+    }
+
+    void LogScheduledAppendsCouldNotBeArmed(Exception error)
+    {
+        try
+        {
             logger.ScheduledAppendsCouldNotBeArmed(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, error);
         }
-
-        Task Wake() => ScheduledAppendsKey.Resolve(GrainFactory, _eventSequenceKey.EventStore, _eventSequenceKey.Namespace).Wake();
+        catch (Exception)
+        {
+            // Nothing awaits the arming, so a failing logger must not fault it. The schedules are durable and recovery re-arms them.
+        }
     }
 
     async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendWithSchedulesToStorage(List<EventToAppendToStorage> events, ScheduledAppendBatch schedules)

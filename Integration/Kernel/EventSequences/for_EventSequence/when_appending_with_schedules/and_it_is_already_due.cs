@@ -26,7 +26,10 @@ public class and_it_is_already_due(context context) : Given<context>(context)
             AppendTook = watch.Elapsed;
             Succeeded = result.IsSuccess;
             Delivered = await WaitForEvents(2, TimeSpan.FromSeconds(60));
-            Schedule = (await EventStore.EventLog.GetScheduledAppend(_key))!;
+            Schedule = (await ReadinessWait.Until(
+                () => EventStore.EventLog.GetScheduledAppend(_key),
+                schedule => schedule?.State == ScheduledAppendState.Delivered,
+                TimeSpan.FromSeconds(30)))!;
         }
     }
 
