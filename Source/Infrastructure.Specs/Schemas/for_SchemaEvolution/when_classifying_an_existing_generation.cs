@@ -60,6 +60,19 @@ public class when_classifying_an_existing_generation : Specification
         JsonSchema.FromJson("""{"type":"object","properties":{"name":{"$ref":"#/$defs/name"}},"$defs":{"name":{"type":"string"}}}"""),
         JsonSchema.FromJson("""{"type":"object","properties":{"name":{"$ref":"#/$defs/name"},"age":{"type":"integer"}},"$defs":{"name":{"type":"integer"}}}""")).ShouldEqual(SchemaEvolutionKind.Breaking);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void should_reject_a_required_boolean_property_in_an_existing_definition(bool declaration) => SchemaEvolution.Classify(
+        JsonSchema.FromJson("""{"type":"object","properties":{"item":{"$ref":"#/$defs/item"}},"$defs":{"item":{"type":"object","properties":{"name":{"type":"string"}}}}}"""),
+        JsonSchema.FromJson($$$"""
+            {"type":"object","properties":{"item":{"$ref":"#/$defs/item"}},
+             "$defs":{"item":{"type":"object","required":["extra"],"properties":{
+               "name":{"type":"string"},"extra":{{{(declaration ? "true" : "false")}}}
+             } } }
+            }
+            """)).ShouldEqual(SchemaEvolutionKind.Breaking);
+
     [Fact]
     void should_check_nested_properties() => SchemaEvolution.Classify(
         JsonSchema.FromJson("""{"type":"object","properties":{"address":{"type":"object","properties":{"city":{"type":"string"}}}}}"""),

@@ -404,6 +404,19 @@ public partial class JsonSchemaGenerator : IJsonSchemaGenerator
         return elementType is null ? null : Nullable.GetUnderlyingType(elementType) ?? elementType;
     }
 
+    static void MarkEventPropertiesRequiringJsonPresence(JsonTypeInfo typeInfo, JsonObject schema, bool isReadModel)
+    {
+        if (isReadModel || schema["properties"] is not JsonObject properties) return;
+
+        foreach (var property in typeInfo.Properties)
+        {
+            if (property.IsRequired && properties[property.Name] is JsonObject declaration)
+            {
+                declaration["$comment"] = JsonSchemaAnnotations.JsonRequiredComment;
+            }
+        }
+    }
+
     JsonNode TransformReadModelNode(JsonSchemaExporterContext context, JsonNode schema)
     {
         RestoreConceptDictionaryValueSchema(context.TypeInfo.Type, context.PropertyInfo?.AttributeProvider, schema);
@@ -471,6 +484,7 @@ public partial class JsonSchemaGenerator : IJsonSchemaGenerator
             if (restorePropertiesWithDefaultValues)
             {
                 PreserveConstructorParameterDefaults(context.TypeInfo, schemaObj, recordCompensation, preserveUnformattedNullability);
+                MarkEventPropertiesRequiringJsonPresence(context.TypeInfo, schemaObj, isReadModel: preserveUnformattedNullability);
             }
 
             AddObjectTitle(context, schemaObj, formatType);

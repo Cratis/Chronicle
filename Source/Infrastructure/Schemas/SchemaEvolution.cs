@@ -214,18 +214,30 @@ public static class SchemaEvolution
             return 0;
         }
 
-        if (IsRequired(incoming, property.Key))
+        var required = IsRequired(incoming, property.Key);
+        if (!CanPruneAddition(property.Value, required, subset))
         {
-            if (subset && !CanOmitLegacyRequiredProperty(property.Value))
-            {
-                return null;
-            }
+            return null;
+        }
 
+        if (required)
+        {
             RemoveRequiredPropertyEntry(incoming, property.Key);
         }
 
         incoming["properties"]!.AsObject().Remove(property.Key);
         return 1;
+    }
+
+    static bool CanPruneAddition(JsonNode? property, bool required, bool subset)
+    {
+        if (subset)
+        {
+            return !required || CanOmitLegacyRequiredProperty(property);
+        }
+
+        // A boolean schema cannot carry the marker needed for idempotent re-registration.
+        return property is JsonObject declaration ? !JsonSchemaAnnotations.RequiresJsonPresence(declaration) : !required;
     }
 
     static void RemoveRequiredProperty(JsonObject stored, JsonObject incoming, string name)

@@ -34,6 +34,13 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         _jsonSerializerOptions = jsonSerializerOptions;
     }
 
+    enum PropertyPresence
+    {
+        Missing = 0,
+        Null = 1,
+        Value = 2
+    }
+
     JsonSerializerOptions SerializerOptions => _jsonSerializerOptions ?? Globals.JsonSerializerOptions;
 
     /// <inheritdoc/>
@@ -61,8 +68,9 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 
         foreach (var property in schemaProperties)
         {
-            var node = ConvertToJsonNodeOrDefault(FindSourceValue(expandoObjectAsDictionary, property.Name), property);
-            if (node is not null)
+            var found = TryFindSourceValue(expandoObjectAsDictionary, property.Name, out var sourceValue);
+            var node = ConvertToJsonNodeOrDefault(sourceValue, property);
+            if (node is not null || ShouldKeepNull(property, found, sourceValue is null))
             {
                 jsonObject[property.Name] = node;
             }
@@ -95,13 +103,9 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 
         foreach (var property in schemaProperties)
         {
-            var value = TryFindSourceNode(document, property.Name, out var sourceValue)
-                ? ConvertFromJsonNode(sourceValue, property) ?? property.GetTypeDefaultValue(typeFormats)
-                : property.GetDefaultValue(typeFormats);
-            if (value is not null)
-            {
-                expandoObjectAsDictionary[property.Name] = value;
-            }
+            var found = TryFindSourceValue(document, property.Name, out var sourceValue);
+            var presence = GetPresence(found, sourceValue is null);
+            SetReadProperty(expandoObjectAsDictionary, property, presence, ConvertFromJsonNode(sourceValue, property));
         }
 
         return expandoObject;
@@ -124,37 +128,21 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
 
     /// <summary>
     /// Finds the value of a property, preferring an exact-case match and falling back to a case-insensitive match.
-    /// The source expando may carry both casings of the same name (e.g. both <c language="csharp">Id</c> and <c language="csharp">id</c>).
+    /// The source may carry both casings of the same name (e.g. both <c language="csharp">Id</c> and <c language="csharp">id</c>).
     /// </summary>
+    /// <typeparam name="T">The type of the source value.</typeparam>
     /// <param name="source">The source as a dictionary.</param>
     /// <param name="name">The name of the property.</param>
-    /// <returns>The value, or null when there is none.</returns>
-    static object? FindSourceValue(IDictionary<string, object?> source, string name)
+    /// <param name="sourceValue">The value, including an explicit null.</param>
+    /// <returns>Whether the property is present.</returns>
+    static bool TryFindSourceValue<T>(IDictionary<string, T> source, string name, out T? sourceValue)
     {
-        if (source.TryGetValue(name, out var sourceValue))
-        {
-            return sourceValue;
-        }
-
-        foreach (var candidate in source)
-        {
-            if (candidate.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
-            {
-                return candidate.Value;
-            }
-        }
-
-        return null;
-    }
-
-    static bool TryFindSourceNode(JsonObject document, string name, out JsonNode? sourceValue)
-    {
-        if (document.TryGetPropertyValue(name, out sourceValue) && sourceValue is not null)
+        if (source.TryGetValue(name, out sourceValue))
         {
             return true;
         }
 
-        foreach (var candidate in document)
+        foreach (var candidate in source)
         {
             if (candidate.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
             {
@@ -166,10 +154,44 @@ public partial class ExpandoObjectConverter(ITypeFormats typeFormats) : IExpando
         return false;
     }
 
+    static bool ShouldKeepNull(JsonSchemaProperty property, bool found, bool isNull) => found && isNull && property.IsNullable();
+
+    static PropertyPresence GetPresence(bool found, bool isNull)
+    {
+        if (!found)
+        {
+            return PropertyPresence.Missing;
+        }
+
+        return isNull ? PropertyPresence.Null : PropertyPresence.Value;
+    }
+
+    void SetReadProperty(IDictionary<string, object?> target, JsonSchemaProperty property, PropertyPresence presence, object? converted)
+    {
+        if (presence == PropertyPresence.Null && property.IsNullable())
+        {
+            target[property.Name] = null;
+            return;
+        }
+
+        // Protection operates on values that were actually supplied. Never introduce a plaintext
+        // fallback after that pass, even if the registered schema carries a non-null default.
+        var value = converted;
+        if (value is null && !property.HasSchemaMetadata())
+        {
+            value = presence == PropertyPresence.Missing ? property.GetDefaultValue(typeFormats) : property.GetTypeDefaultValue(typeFormats);
+        }
+
+        if (value is not null)
+        {
+            target[property.Name] = value;
+        }
+    }
+
     JsonNode? ConvertToJsonNodeOrDefault(object? sourceValue, JsonSchemaProperty property)
     {
         var node = ConvertToJsonNode(sourceValue, property);
-        if (node is not null)
+        if (node is not null || property.HasSchemaMetadata())
         {
             return node;
         }

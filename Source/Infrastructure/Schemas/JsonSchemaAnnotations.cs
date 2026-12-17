@@ -11,6 +11,11 @@ namespace Cratis.Chronicle.Schemas;
 public static class JsonSchemaAnnotations
 {
     /// <summary>
+    /// The registration-only schema comment for properties a client deserializer needs to see in the payload.
+    /// </summary>
+    public const string JsonRequiredComment = "chronicle:json-required";
+
+    /// <summary>
     /// Identifies a property whose requirement was relaxed by in-place evolution.
     /// </summary>
     internal const string AddedInPlace = "x-addedInPlace";
@@ -46,6 +51,27 @@ public static class JsonSchemaAnnotations
     /// </summary>
     /// <param name="schema">The incoming schema.</param>
     public static void RemoveInPlaceAdditionMarkers(JsonSchema schema) => RemoveKeywords(schema.Node, [AddedInPlace]);
+
+    /// <summary>
+    /// Removes deserializer requirements after validation so they do not change the stored schema representation.
+    /// </summary>
+    /// <param name="schema">The validated incoming schema.</param>
+    public static void RemoveJsonRequiredComments(JsonSchema schema) =>
+        DefaultOnlyPropertyRefinement.Normalize(schema.Node, declaration =>
+        {
+            if (RequiresJsonPresence(declaration))
+            {
+                declaration.Remove("$comment");
+            }
+        });
+
+    /// <summary>
+    /// Checks whether the incoming declaration requires presence in JSON, even with a default value.
+    /// </summary>
+    /// <param name="declaration">The incoming property declaration.</param>
+    /// <returns>Whether the client requires presence in the payload.</returns>
+    internal static bool RequiresJsonPresence(JsonObject declaration) =>
+        declaration["$comment"] is JsonValue comment && comment.TryGetValue<string>(out var value) && value == JsonRequiredComment;
 
     /// <summary>
     /// Removes the selected keywords using the shared schema-declaration walker.

@@ -115,6 +115,11 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
             });
         }
 
+        foreach (var generation in eventTypesToRegister.SelectMany(registration => registration.Definition.Generations))
+        {
+            JsonSchemaAnnotations.RemoveJsonRequiredComments(generation.Schema);
+        }
+
         // Evict the event type cache on every silo whenever a registration actually changed the stored
         // representation - a new generation, or a different owner, source, or tombstone. Idempotent
         // re-registrations report no change, so client reconnects do not trigger cluster-wide eviction.

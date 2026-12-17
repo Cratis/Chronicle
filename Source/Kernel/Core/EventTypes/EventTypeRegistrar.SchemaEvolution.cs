@@ -113,6 +113,7 @@ public sealed partial class EventTypeRegistrar
                 replacement = SchemaEvolution.KeepAdditionsOptional(expected, replacement);
             }
 
+            JsonSchemaAnnotations.RemoveJsonRequiredComments(replacement);
             if (JsonSchemaCompatibilityExtensions.EqualsIgnoringAnnotations(expected.ToJson(), replacement.ToJson()))
             {
                 return;

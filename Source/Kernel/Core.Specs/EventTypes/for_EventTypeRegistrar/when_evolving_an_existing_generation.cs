@@ -10,7 +10,7 @@ namespace Cratis.Chronicle.EventTypes.for_EventTypeRegistrar;
 
 public class when_evolving_an_existing_generation : given.additive_evolution_enabled
 {
-    const string RequiredAddition = """{"type":"object","required":["age"],"properties":{"name":{"type":"string"},"age":{"type":"integer","default":42}}}""";
+    const string RequiredAddition = """{"type":"object","required":["age"],"properties":{"name":{"type":"string","$comment":"chronicle:json-required"},"age":{"type":"integer","default":42}}}""";
     IReadOnlyList<EventTypeCheckResult> _check;
     IReadOnlyList<EventTypeCheckResult> _reconnectCheck;
 
@@ -26,6 +26,8 @@ public class when_evolving_an_existing_generation : given.additive_evolution_ena
     [Fact] void should_accept_the_read_only_check() => _check.Single().Accepted.ShouldBeTrue();
     [Fact] void should_report_additive() => _check.Single().Classification.ShouldEqual("Additive");
     [Fact] void should_retain_the_added_property() => _definition.Generations.Single().Schema.Properties.ContainsKey("age").ShouldBeTrue();
+    [Fact] void should_preserve_the_existing_property_schema() =>
+        _definition.Generations.Single().Schema.Properties["name"].ToJson().ShouldEqual(JsonSchema.FromJson(Original).Properties["name"].ToJson());
     [Fact] void should_store_the_added_property_as_optional() => _definition.Generations.Single().Schema.Validate("""{"name":"Ada"}""").ShouldBeEmpty();
     [Fact] void should_accept_the_reconnecting_new_client() => _reconnectCheck.Single().Accepted.ShouldBeTrue();
     [Fact] void should_classify_the_reconnect_as_compatible() => _reconnectCheck.Single().Classification.ShouldEqual("Tolerated");
