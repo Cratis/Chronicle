@@ -39,6 +39,11 @@ public class a_scheduled_appends_grain : Specification
     protected Clock _clock;
     protected JsonSchema _schema = JsonSchema.FromJson("""{"type":"object","properties":{"endsAt":{"type":"string"}},"required":["endsAt"]}""");
 
+    /// <summary>
+    /// Gets the namespace storage provided to the grain.
+    /// </summary>
+    protected virtual IScheduledAppendsStorage SchedulesStorage => _schedules;
+
     protected EventToAppend Event(string endsAt = "2026-12-15T10:00:00Z") => new(
         "Unspecified",
         "vessel-1",
@@ -72,7 +77,7 @@ public class a_scheduled_appends_grain : Specification
         _eventTypes.GetFor(_eventType.Id, _eventType.Generation).Returns(_ => new EventTypeSchema(_eventType, EventTypeOwner.Client, EventTypeSource.Code, _schema));
 
         var namespaceStorage = Substitute.For<IEventStoreNamespaceStorage>();
-        namespaceStorage.ScheduledAppends.Returns(_schedules);
+        namespaceStorage.ScheduledAppends.Returns(SchedulesStorage);
         var eventStore = Substitute.For<IEventStoreStorage>();
         eventStore.EventTypes.Returns(_eventTypes);
         eventStore.GetNamespace(new("namespace")).Returns(namespaceStorage);
