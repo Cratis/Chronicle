@@ -442,9 +442,9 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
             return;
         }
 
-        if (_observerWideThrough is not { } reach || from > reach + 1)
+        if (_observerWideThrough is not { } reach || from > reach + 1 || through.Value + 1 < _observerWideFrom)
         {
-            // Nothing read yet, or a gap the rounds never read: only this round's interval is known to be covered.
+            // Nothing read yet, or a gap on either side that no round read: only this round's interval is known to be covered.
             _observerWideFrom = from;
             _observerWideThrough = through.Value;
             return;
