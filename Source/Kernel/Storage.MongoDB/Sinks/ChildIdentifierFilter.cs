@@ -26,32 +26,54 @@ internal static class ChildIdentifierFilter
     internal static bool IsComposite(object? value) => value is IDictionary<string, object?>;
 
     /// <summary>
-    /// Builds an equality predicate over one child identifier field.
+    /// Builds an identifier predicate relative to a child element, preferring its stored field over its legacy field.
     /// </summary>
     /// <param name="field">The MongoDB field.</param>
     /// <param name="value">The raw identifier.</param>
     /// <param name="converter">The converter for the read model.</param>
     /// <param name="identifierPath">The schema path of the identifier.</param>
     /// <returns>The identifier predicate.</returns>
-    internal static FilterDefinition<BsonDocument> Matching(string field, object value, IMongoDBConverter converter, PropertyPath identifierPath)
+    internal static FilterDefinition<BsonDocument> Matching(string field, object value, IMongoDBConverter converter, PropertyPath identifierPath) =>
+        Matching(field, value, converter, identifierPath, true);
+
+    /// <summary>
+    /// Builds a root document predicate, checking the legacy alias and the absence of the stored field on the same child.
+    /// </summary>
+    /// <param name="field">The dotted MongoDB path from the document root.</param>
+    /// <param name="value">The raw identifier.</param>
+    /// <param name="converter">The converter for the read model.</param>
+    /// <param name="identifierPath">The schema path of the identifier.</param>
+    /// <returns>The root document predicate.</returns>
+    internal static FilterDefinition<BsonDocument> MatchingInRoot(string field, object value, IMongoDBConverter converter, PropertyPath identifierPath)
     {
-        if (IsComposite(value) && converter.ToStoredChildIdentifier(value, identifierPath) is BsonDocument stored)
+        if (RawField(field, identifierPath) != field && converter.IsReferencedChildPath(identifierPath))
         {
-            var legacy = converter.IsReferencedChildPath(identifierPath) ? converter.ToBsonValue(ToExpando(value)) as BsonDocument : null;
-            return Builders<BsonDocument>.Filter.In(field, Candidates(stored, value, legacy));
+            var arrayDepth = Array.FindLastIndex(identifierPath.Segments.ToArray(), segment => segment is ArrayProperty) + 1;
+            var segments = field.Split('.');
+            if (arrayDepth > 0 && arrayDepth < segments.Length)
+            {
+                var arrayField = string.Join('.', segments[..arrayDepth]);
+                var elementField = string.Join('.', segments[arrayDepth..]);
+                return Builders<BsonDocument>.Filter.ElemMatch(arrayField, Matching(elementField, value, converter, identifierPath));
+            }
+
+            // The child cannot be located from the path, so the absence of the stored field cannot be checked on the same child.
+            // Match either field, as before the guard: missing a legacy child is worse than the theoretical child holding both.
+            return Matching(field, value, converter, identifierPath, false);
         }
 
-        var raw = value.ToBsonValue();
-        if (!IsComposite(value) && converter.IsReferencedChildPath(identifierPath))
-        {
-            var storedScalar = converter.ToStoredChildIdentifier(value, identifierPath);
-            var match = MatchingScalar(field, storedScalar, raw);
-            var rawField = RawField(field, identifierPath);
-            return rawField == field ? match : Builders<BsonDocument>.Filter.Or(match, MatchingScalar(rawField, storedScalar, raw));
-        }
-
-        return Builders<BsonDocument>.Filter.Eq(field, raw);
+        return Matching(field, value, converter, identifierPath);
     }
+
+    /// <summary>
+    /// Builds a predicate with a legacy alternative only when the stored field is absent.
+    /// </summary>
+    /// <param name="fields">The stored and legacy fields, which are the same when there is no alias.</param>
+    /// <param name="condition">The identifier condition.</param>
+    /// <param name="rawValue">The incoming identifier, for additional raw composite orderings on the legacy field.</param>
+    /// <returns>The element predicate.</returns>
+    internal static BsonDocument OnFields((string Stored, string Raw) fields, BsonValue condition, object? rawValue = null) =>
+        OnFields(fields, condition, rawValue, true);
 
     /// <summary>
     /// Gets the field an identifier was stored in when a whole list was written without renaming its members.
@@ -114,9 +136,60 @@ internal static class ChildIdentifierFilter
         return converted;
     }
 
-    static FilterDefinition<BsonDocument> MatchingScalar(string field, BsonValue storedScalar, BsonValue raw) => storedScalar.Equals(raw)
-        ? Builders<BsonDocument>.Filter.Eq(field, raw)
-        : Builders<BsonDocument>.Filter.In(field, [storedScalar, raw]);
+    static FilterDefinition<BsonDocument> Matching(string field, object value, IMongoDBConverter converter, PropertyPath identifierPath, bool storedMustBeAbsent)
+    {
+        if (IsComposite(value))
+        {
+            return MatchingComposite(field, value, converter, identifierPath, storedMustBeAbsent);
+        }
+
+        if (!converter.IsReferencedChildPath(identifierPath))
+        {
+            return Builders<BsonDocument>.Filter.Eq(field, value.ToBsonValue());
+        }
+
+        return OnFields((field, RawField(field, identifierPath)), ScalarCondition(converter.ToStoredChildIdentifier(value, identifierPath), value), null, storedMustBeAbsent);
+    }
+
+    static BsonDocument OnFields((string Stored, string Raw) fields, BsonValue condition, object? rawValue, bool storedMustBeAbsent)
+    {
+        var stored = new BsonDocument(fields.Stored, condition);
+        if (fields.Stored == fields.Raw)
+        {
+            return stored;
+        }
+
+        var legacyCondition = rawValue is not null && IsComposite(rawValue) ? WithRawOrderings(condition, rawValue.ToBsonValue()) : condition;
+        var legacy = storedMustBeAbsent
+            ? new BsonDocument { [fields.Stored] = new BsonDocument("$exists", false), [fields.Raw] = legacyCondition }
+            : new BsonDocument(fields.Raw, legacyCondition);
+        return new BsonDocument("$or", new BsonArray { stored, legacy });
+    }
+
+    static FilterDefinition<BsonDocument> MatchingComposite(string field, object value, IMongoDBConverter converter, PropertyPath identifierPath, bool storedMustBeAbsent)
+    {
+        if (converter.ToStoredChildIdentifier(value, identifierPath) is not BsonDocument stored)
+        {
+            return Builders<BsonDocument>.Filter.Eq(field, value.ToBsonValue());
+        }
+
+        var referenced = converter.IsReferencedChildPath(identifierPath);
+        var legacy = referenced ? converter.ToBsonValue(ToExpando(value)) as BsonDocument : null;
+        var rawField = referenced ? RawField(field, identifierPath) : field;
+        return OnFields((field, rawField), Condition(stored, value, legacy), value, storedMustBeAbsent);
+    }
+
+    static BsonValue WithRawOrderings(BsonValue condition, BsonValue raw)
+    {
+        if (raw is not BsonDocument document)
+        {
+            return condition;
+        }
+
+        return condition is BsonDocument predicate && predicate.TryGetValue("$in", out var candidates)
+            ? new BsonDocument("$in", new BsonArray(candidates.AsBsonArray.Concat(CompositeKeyPermutations.ForChildIdentifier(document)).Distinct()))
+            : condition;
+    }
 
     /// <summary>
     /// Gets the identifiers a child may be stored as.
@@ -126,19 +199,18 @@ internal static class ChildIdentifierFilter
     /// <param name="legacy">The identifier as a referenced collection stored it before it was typed, when it is one.</param>
     /// <returns>The candidate identifiers.</returns>
     /// <remarks>
-    /// Size of the resulting $in: at most 120 orderings of the stored shape, plus - for a referenced collection only - at
-    /// most 120 of the legacy shape (renamed, untyped), plus the raw form. A five-part key therefore gives about
-    /// 2 x 120 + 1 values; an inline collection keeps 120 + 1. Beyond the ordering cap only the canonical and supplied
-    /// orders are used.
+    /// Up to 120 stored orderings, up to 120 renamed legacy orderings for referenced collections, plus the raw form.
+    /// The separate legacy field also permutes the raw form for up to 360 values on that field. Beyond each ordering cap
+    /// only the canonical and supplied orders are used.
     /// </remarks>
     static IEnumerable<BsonDocument> Candidates(BsonDocument stored, object rawValue, BsonDocument? legacy)
     {
         IEnumerable<BsonDocument> orderings = CompositeKeyPermutations.ForChildIdentifier(stored);
         if (legacy is not null)
         {
-            orderings = orderings.Concat(CompositeKeyPermutations.ForChildIdentifier(legacy)).Distinct();
+            orderings = orderings.Concat(CompositeKeyPermutations.ForChildIdentifier(legacy));
         }
 
-        return rawValue.ToBsonValue() is BsonDocument raw ? orderings.Append(raw).Distinct() : orderings;
+        return (rawValue.ToBsonValue() is BsonDocument raw ? orderings.Append(raw) : orderings).Distinct();
     }
 }

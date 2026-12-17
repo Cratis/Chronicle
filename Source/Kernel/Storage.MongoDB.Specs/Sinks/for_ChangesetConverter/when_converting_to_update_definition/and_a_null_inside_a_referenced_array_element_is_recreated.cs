@@ -48,13 +48,13 @@ public class and_a_null_inside_a_referenced_array_element_is_recreated : Specifi
 
     [Fact]
     void should_restrict_the_identifier_match_to_the_null_parent() => _result.NullArrayParents.Single().ArrayFilters.Single().Document.ShouldEqual(BsonDocument.Parse("""
-        { "$or": [ { "items._id": "first" }, { "items.id": "first" } ], "items.info": { "$type": "null" } }
+        { "$or": [ { "items._id": "first" }, { "items._id": { "$exists": false }, "items.id": "first" } ], "items.info": { "$type": "null" } }
         """));
 
     [Fact]
     void should_repair_the_elements_matching_either_identifier() => new NullParentRepair(_result.NullArrayParents.Single().Path, _result.NullArrayParents.Single().ArrayFilters).ToNullFilter()
         .Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry))
         .ShouldEqual(BsonDocument.Parse("""
-            { "items": { "$elemMatch": { "$or": [ { "_id": "first" }, { "id": "first" } ], "info": { "$type": "null" } } } }
+            { "items": { "$elemMatch": { "$or": [ { "_id": "first" }, { "_id": { "$exists": false }, "id": "first" } ], "info": { "$type": "null" } } } }
             """));
 }
