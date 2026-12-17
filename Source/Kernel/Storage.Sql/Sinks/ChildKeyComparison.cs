@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Cratis.Chronicle.Dynamic;
 
 namespace Cratis.Chronicle.Storage.Sql.Sinks;
@@ -53,7 +55,13 @@ internal static class ChildKeyComparison
 
     static bool IsComposite(object? value)
     {
-        var unwrapped = JsonColumnDocuments.UnwrapConceptValue(value);
-        return unwrapped is not string && StructuralKeyEquality.IsStructured(unwrapped);
+        // Nested concepts can wrap a string at any depth; unwrap fully so the string stays an opaque identifier.
+        while (value?.IsConcept() == true) value = value.GetConceptValue();
+        return value switch
+        {
+            null or string => false,
+            JsonValue node => node.GetValueKind() is JsonValueKind.Object or JsonValueKind.Array,
+            _ => StructuralKeyEquality.IsStructured(value)
+        };
     }
 }
