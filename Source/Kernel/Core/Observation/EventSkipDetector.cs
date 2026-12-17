@@ -372,6 +372,12 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
         });
     }
 
+    static bool IsWithin(PassedPartitionJobRange range, ulong from, EventSequenceNumber through) =>
+        range.From.Value >= from && range.To <= through;
+
+    static bool IsForwardMove(EventSequenceNumber before, EventSequenceNumber after) =>
+        before.IsActualValue && after.IsActualValue && after.Value > before.Value;
+
     void RemoveAdvancesWithin(ulong from, EventSequenceNumber through)
     {
         if (from == 0)
@@ -388,12 +394,6 @@ internal sealed class EventSkipDetector(Func<Key, bool> isOwnedByObserver, Actio
         var remaining = advances.Where(range => !IsWithin(range, from, through)).ToArray();
         _advances = remaining.Length > 0 ? remaining : null;
     }
-
-    static bool IsWithin(PassedPartitionJobRange range, ulong from, EventSequenceNumber through) =>
-        range.From.Value >= from && range.To <= through;
-
-    static bool IsForwardMove(EventSequenceNumber before, EventSequenceNumber after) =>
-        before.IsActualValue && after.IsActualValue && after.Value > before.Value;
 
     void Run(Action action)
     {
