@@ -29,7 +29,7 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the receiver you want Chronicle to use. Lea
 
 ## Event source ids and log levels
 
-Before exporting traces, decide whether your backend should receive original event source ids. Chronicle uses `Raw` by default; choose `Hashed` for keyed correlation or `Omitted` to leave the id out. Apply the choice separately in the kernel and each client.
+Before exporting traces, decide whether your backend should receive original event source ids. The kernel uses `Hashed` by default and .NET clients use `Raw`; choose `Raw` to keep the original id, `Hashed` for keyed correlation or `Omitted` to leave the id out. Apply the choice separately in the kernel and each client.
 
 The kernel removes Orleans grain-instance id tags before span export, and Chronicle append metrics do not use event source ids as dimensions. Logs can still contain raw ids and exception details. Follow [event source ids in telemetry](/chronicle/hosting/configuration/telemetry-identifiers/) to configure the policy and plan key rotation; protect log access and retention separately.
 
@@ -81,7 +81,7 @@ OTEL_EXPORTER_OTLP_HEADERS=x-api-key=your-api-key
 
 ## Instrument names and migration
 
-Kernel metrics default to `Telemetry:MetricNames=Legacy`, preserving their existing names, units, descriptions, and dimension keys. The tables below describe these default series. Set `Telemetry:MetricNames=Convention` to opt into `cratis.chronicle.*` names, explicit UCUM units, and shared attribute keys. For example, `cratis.chronicle.observer.successful_observations` has unit `{observation}`. A Prometheus exporter using default translation is expected to expose it as `cratis_chronicle_observer_successful_observations_total`; descriptions remain HELP metadata, not part of the name. Chronicle consumes `Cratis.Metrics.Roslyn` 7.34.0, which includes the instrument-name fix released in 7.20.0. Translation depends on the backend: check the name exposed by your backend before writing a query, because OTLP serialization alone does not verify Prometheus exposition or HELP text.
+Kernel metrics default to `Telemetry:MetricNames=Legacy`, preserving their existing names, units, descriptions, and dimension keys. The tables below describe these default series. Set `Telemetry:MetricNames=Convention` to opt into `cratis.chronicle.*` names, explicit UCUM units, and shared attribute keys. For example, `cratis.chronicle.observer.successful_observations` has unit `{observation}`. A Prometheus exporter using default translation is expected to expose it as `cratis_chronicle_observer_successful_observations_total`; descriptions remain HELP metadata, not part of the name. Chronicle consumes `Cratis.Metrics.Roslyn` 7.38.0, which includes the instrument-name fix released in 7.20.0. Translation depends on the backend: check the name exposed by your backend before writing a query, because OTLP serialization alone does not verify Prometheus exposition or HELP text.
 
 Use `Telemetry:MetricNames=Both` only as a temporary migration mode. It creates both instrument sets at producer construction and records each measurement to each set with its own dimensions. The single modes publish only their selected set. No listener bridge translates measurements. Both increases telemetry volume and series count; never sum legacy and convention series.
 
