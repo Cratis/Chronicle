@@ -47,7 +47,7 @@ public partial class EventStoreSubscriptionsManager
             await Reconcile(id);
             return true;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException and not EventStoreSubscriptionRetryNotScheduled)
         {
             // A trigger is only a hint. The reminder retries without failing the caller or reactor partition.
             logger.SubscriptionReconcileFailed(ex, id);
@@ -63,10 +63,19 @@ public partial class EventStoreSubscriptionsManager
             _refreshPending.Remove(id);
             _formerSourcesPending.Remove(id);
         }
-        catch (Exception)
+        catch (Exception reconcileFailure)
         {
             _refreshPending.Add(id);
-            await ScheduleSubscriptionReminder(id, _subscriptionReminderPeriod);
+            try
+            {
+                await ScheduleSubscriptionReminder(id, _subscriptionReminderPeriod);
+            }
+            catch (Exception scheduleFailure)
+            {
+                // Without a scheduled retry the failure must reach the caller, so the reactor or client retries instead.
+                throw new EventStoreSubscriptionRetryNotScheduled(id, reconcileFailure, scheduleFailure);
+            }
+
             throw;
         }
     }
