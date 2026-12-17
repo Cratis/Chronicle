@@ -177,6 +177,19 @@ internal sealed partial class ChronicleServerStartupTask(
     /// </remarks>
     static bool IsRequiredObserver(ObserverId identifier) => identifier != PatternCapture.ObserverIdentifier;
 
+    static async Task<bool> HasPendingScheduledAppends(IEventStoreNamespaceStorage namespaceStorage, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            return await namespaceStorage.ScheduledAppends.GetNextDue().WaitAsync(token) is not null;
+        }
+        catch (ScheduledAppendsStorageNotSupported)
+        {
+            return false;
+        }
+    }
+
     async Task Execute(CancellationToken cancellationToken)
     {
         var started = _timeProvider.GetTimestamp();
@@ -319,19 +332,6 @@ internal sealed partial class ChronicleServerStartupTask(
         await grainFactory.GetEventSequences(eventStore, namespaceName).Rehydrate().WaitAsync(token);
         await RehydrateReducerAndReactorObservers(eventStore, namespaceName).WaitAsync(token);
         await BootstrapObserverAlerts(eventStore, namespaceName).WaitAsync(token);
-    }
-
-    static async Task<bool> HasPendingScheduledAppends(IEventStoreNamespaceStorage namespaceStorage, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        try
-        {
-            return await namespaceStorage.ScheduledAppends.GetNextDue().WaitAsync(token) is not null;
-        }
-        catch (ScheduledAppendsStorageNotSupported)
-        {
-            return false;
-        }
     }
 
     async Task PruneOrphanedRecommendations(EventStoreName eventStore, EventStoreNamespaceName namespaceName, CancellationToken token)

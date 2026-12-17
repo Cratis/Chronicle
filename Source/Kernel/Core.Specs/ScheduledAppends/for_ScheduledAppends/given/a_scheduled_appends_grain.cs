@@ -39,6 +39,9 @@ public class a_scheduled_appends_grain : Specification
     protected Clock _clock;
     protected JsonSchema _schema = JsonSchema.FromJson("""{"type":"object","properties":{"endsAt":{"type":"string"}},"required":["endsAt"]}""");
 
+    /// <summary>
+    /// Gets the namespace storage provided to the grain.
+    /// </summary>
     protected virtual IScheduledAppendsStorage SchedulesStorage => _schedules;
 
     protected EventToAppend Event(string endsAt = "2026-12-15T10:00:00Z") => new(

@@ -8,20 +8,25 @@ namespace Cratis.Chronicle.ScheduledAppends.for_ScheduledAppends.when_waking;
 
 public class and_delivery_storage_fails : given.a_scheduled_appends_grain
 {
-    readonly IScheduledAppendsStorage _storage = Substitute.For<IScheduledAppendsStorage>();
     readonly InvalidOperationException _deliveryFailure = new();
     Exception? _failure;
+    bool _storageUnavailable;
 
     /// <inheritdoc/>
-    protected override IScheduledAppendsStorage SchedulesStorage => _storage;
+    protected override IScheduledAppendsStorage SchedulesStorage { get; } = Substitute.For<IScheduledAppendsStorage>();
 
     async Task Establish()
     {
         // This first schedule is written directly, as it would be when committed with an append.
         await _schedules.Schedule(new(EventSequenceId, Key, 1, "vessel-1", _eventType.Id, _now, "{}", "fingerprint", ScheduledAppendState.Pending, _now));
-        _storage.GetDue(Arg.Any<DateTimeOffset>(), Arg.Any<int>()).Returns(_ => Task.FromException<IEnumerable<ScheduledAppend>>(_deliveryFailure));
-        // The outage also prevents a reminder from being installed by the final queue check.
-        _storage.GetNextDue().Returns(_ => Task.FromException<DateTimeOffset?>(new InvalidOperationException()));
+        SchedulesStorage.GetDue(Arg.Any<DateTimeOffset>(), Arg.Any<int>()).Returns(_ =>
+        {
+            _storageUnavailable = true;
+            return Task.FromException<IEnumerable<ScheduledAppend>>(_deliveryFailure);
+        });
+        SchedulesStorage.GetNextDue().Returns(_ => _storageUnavailable
+            ? Task.FromException<DateTimeOffset?>(new InvalidOperationException())
+            : _schedules.GetNextDue());
     }
 
     async Task Because() => _failure = await Catch.Exception(_grain.Wake);
