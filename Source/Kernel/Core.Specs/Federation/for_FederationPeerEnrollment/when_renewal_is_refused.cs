@@ -27,4 +27,5 @@ public class when_renewal_is_refused : given.a_peer_enrollment
     [Fact] void should_have_nothing_to_renew_when_not_enrolled() => _notEnrolledRenewed.ShouldBeFalse();
     [Fact] void should_not_report_a_renewal() => _renewed.ShouldBeFalse();
     [Fact] void should_keep_the_certificate_it_has() => _serialAfter.ShouldEqual(_serialBefore);
+    [Fact] void should_discard_the_pending_key() => _identities.Pending.ShouldBeNull();
 }

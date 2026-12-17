@@ -196,6 +196,23 @@ public class BranchMerger(
         return new(conflicts, expectations);
     }
 
+    static void AdvanceExpectedTails(
+        Dictionary<EventSourceId, EventSequenceNumber> expected,
+        IEnumerable<AppendedEvent> batch,
+        IEnumerable<EventSequenceNumber> sequenceNumbers)
+    {
+        // Keyed replays return their original sequence numbers, so never move the expected tail backward.
+        foreach (var (@event, sequenceNumber) in batch.Zip(sequenceNumbers))
+        {
+            var source = @event.Context.EventSourceId;
+            var tail = expected[source];
+            if (tail.IsBeforeFirst || sequenceNumber > tail)
+            {
+                expected[source] = sequenceNumber;
+            }
+        }
+    }
+
     async Task<int> MergeEvents(
         EventStoreName eventStore,
         FencedBranch branch,
@@ -277,9 +294,9 @@ public class BranchMerger(
             foreach (var @event in batch)
             {
                 var context = @event.Context;
-                if (expected.Remove(context.EventSourceId, out var expectedTail))
+                if (!scopes.ContainsKey(context.EventSourceId))
                 {
-                    scopes[context.EventSourceId] = new ConcurrencyScope(expectedTail, true, null, null, null, null);
+                    scopes[context.EventSourceId] = new ConcurrencyScope(expected[context.EventSourceId], true, null, null, null, null);
                 }
 
                 var released = await content.Release(@event);
@@ -310,6 +327,8 @@ public class BranchMerger(
             {
                 throw new BranchMergeAppendFailed(scope, plan.EventSequenceId, result);
             }
+
+            AdvanceExpectedTails(expected, batch, result.Result.SequenceNumbers);
         }
     }
 

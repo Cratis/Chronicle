@@ -95,8 +95,24 @@ public class ScheduledAppends(
     /// <inheritdoc/>
     public async Task Wake()
     {
-        await _delivery.Deliver();
-        await Arm();
+        await EnsureReminder();
+        var delivery = _delivery.Deliver();
+        try
+        {
+            await delivery;
+        }
+        finally
+        {
+            try
+            {
+                // After a failure, let the durable reminder retry rather than immediately firing an overdue timer.
+                await Arm(delivery.IsCompletedSuccessfully);
+            }
+            catch (Exception) when (!delivery.IsCompletedSuccessfully)
+            {
+                // A second storage failure while rearming must not hide the delivery failure.
+            }
+        }
     }
 
     /// <inheritdoc/>
@@ -111,7 +127,7 @@ public class ScheduledAppends(
         await Wake();
     }
 
-    async Task Arm()
+    async Task Arm(bool armTimer = true)
     {
         var next = await _delivery.GetNextDue();
         if (next is null)
@@ -129,7 +145,7 @@ public class ScheduledAppends(
         }
 
         DisposeTimer();
-        if (delay <= _timerHorizon)
+        if (armTimer && delay <= _timerHorizon)
         {
             _timer = this.RegisterGrainTimer(
                 async _ =>

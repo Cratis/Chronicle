@@ -229,7 +229,9 @@ The kernel generates a key pair locally, so the private key never leaves it. It 
 
 For automated deployments, put the code in a file and set `Federation:Enrollment:CodePath`. A kernel that is not yet enrolled redeems it at startup. Do not put the code inline in configuration. The code is spent once redeemed, so after a successful redemption the kernel deletes the file when its process can. If it cannot, it logs a warning without the file path content and you remove the file yourself.
 
-A redemption that fails after the authority recorded it, for example because the response was lost, has used the code up: a code can be redeemed once and never again. Create a new enrollment and hand out its code.
+If the response is lost after the authority records the redemption, the kernel can retry with the same pending key while that redemption can still be retried. The pending key is cluster-wide once every silo is upgraded; during a rolling upgrade an old silo may still stage a key per attempt. If the log owner does not recognize the pending-key events, the staging is kept only on the silo making the attempt.
+
+Clearing a pending key stops it being reused; it does not delete the wrapped key from the system event log. Like the installed identity key, the wrapped pending key remains in the log.
 
 Redeeming a code makes the kernel connect to the endpoint in the code, so the kernel treats the endpoint as untrusted input. It must be `https`. It may not resolve to a loopback, link-local (including the `169.254.169.254` cloud metadata address), unspecified, multicast or unique-local address, and it is connected to at the address that was checked, so a name cannot resolve somewhere else a moment later. There are no redirects and no proxy. Every way the authority can be unreachable, wrong or refusing produces the same answer after the same time, so the kernel does not tell what an address can reach. Settings under `Federation:Enrollment`:
 

@@ -10,6 +10,7 @@ using Cratis.Chronicle.Events.Constraints;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Events.Constraints;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Federation.for_FederationCertificateRegistry;
 
@@ -58,7 +59,7 @@ public class when_claiming_the_redemption_of_an_enrollment : Specification
         var grainFactory = Substitute.For<IGrainFactory>();
         grainFactory.GetGrain<IEventSequence>(Arg.Any<string>()).Returns(_eventLog);
 
-        _registry = new(storage, grainFactory, Substitute.For<IEventSerializer>());
+        _registry = new(storage, grainFactory, Substitute.For<IEventSerializer>(), NullLogger<FederationCertificateRegistry>.Instance);
     }
 
     async Task Because()
