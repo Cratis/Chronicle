@@ -49,7 +49,7 @@ public class a_wrapper_whose_descriptor_has_no_value_field : Specification
             }
         };
         var descriptor = FileDescriptor.BuildFromByteStrings([wrappers.ToByteString(), probe.ToByteString()])[^1].MessageTypes[0];
-        _result = ProtobufMessageDecoder.Decode(descriptor, [0x0A, 0x02, 0x08, 0x01]);
+        _result = ProtobufMessageDecoder.Decode(descriptor, new byte[] { 0x0A, 0x02, 0x08, 0x01 });
     }
 
     [Fact] void should_read_it_as_null() => _result["flag"].ShouldBeNull();
