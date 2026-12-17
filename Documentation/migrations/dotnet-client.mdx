@@ -125,8 +125,8 @@ The kernel applies those definitions on append without invoking your C# migrator
 When generation validation is enabled, the kernel rejects an event type above generation 1 if its migration chain is incomplete. `MissingEventTypeMigrators` means no migrators were supplied. A chain that has no transition from generation 1 produces `MissingFirstGenerationForEventType`; a later gap produces `MissingMigrationForEventTypeGeneration`.
 
 ```text
-Cratis.Chronicle.Events.Migrations.MissingEventTypeMigrators:
-  Event type 'AuthorRegistered' is at generation 3 but no migrators are registered for it.
+Cratis.Chronicle.EventTypes.MissingEventTypeMigrators:
+  Event type 'AuthorRegistered' is at generation 3 but has no migrators defined. Every event type at generation 2 or higher must have a complete migration chain starting from generation 1.
 ```
 
 Before deploying, check that every adjacent generation pair has one `EventTypeMigration<TUpgrade, TPrevious>` subclass and that the old record types remain discoverable. If registration fails, use the reported event type and generation to find the missing transition rather than adding a direct jump to the current generation.

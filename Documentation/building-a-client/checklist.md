@@ -40,7 +40,8 @@ left. Each item links to the page that explains the *why*.
       `/connect/token` — the username and password in the connection string map to `client_id`
       and `client_secret`, not to HTTP Basic auth.
 - [ ] Fall back to the `chronicle-dev-client` / `chronicle-dev-secret` development defaults when
-      the connection string carries no credentials at all.
+      the connection string carries no credentials at all (except with `disableTls=true`, where there is
+      no token endpoint to call and the connection authenticates with nothing).
 - [ ] Attach `authorization: Bearer {token}` to every outgoing call, across every streaming shape
       your gRPC library exposes.
 - [ ] Cache the token, refresh it proactively ahead of expiry, and retry exactly once on an
