@@ -16,7 +16,7 @@ public partial class Sink
             return;
         }
 
-        var legacyName = ReadModelIndexKeys.Name(declared);
+        var legacyName = ReadModelIndexKeys.LegacyName(declared);
         var legacyKey = ReadModelIndexKeys.For(declared);
         if (!existingIndexes.Exists(index =>
             index.GetValue("name", BsonNull.Value) == legacyName && HasMatchingKeyAndOptions(index, legacyKey)))

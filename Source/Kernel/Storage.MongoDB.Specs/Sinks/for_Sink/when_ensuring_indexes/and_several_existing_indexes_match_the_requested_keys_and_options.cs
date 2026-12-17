@@ -26,7 +26,7 @@ public class and_several_existing_indexes_match_the_requested_keys_and_options :
         _database.Received(1).ListCollectionsAsync(Arg.Any<ListCollectionsOptions>(), Arg.Any<CancellationToken>());
     [Fact] void should_not_recreate_existing_indexes() =>
         _indexManager.DidNotReceive().CreateOneAsync(
-            Arg.Is<CreateIndexModel<BsonDocument>>(model => model.Options.Name != "chronicle_idx___initialized"),
+            Arg.Is<CreateIndexModel<BsonDocument>>(model => model.Options.Name != ReadModelIndexKeys.Name(new IndexDefinition(WellKnownProperties.ReadModelInstanceInitialized))),
             Arg.Any<CreateOneIndexOptions>(),
             Arg.Any<CancellationToken>());
 }

@@ -19,7 +19,7 @@ public class when_lowering_ordered_paths : Specification
     }
 
     [Fact] void should_keep_order_and_direction() => ReadModelIndexKeys.For(_compound).ShouldEqual(new BsonDocument { ["name"] = 1, ["details.total"] = -1 });
-    [Fact] void should_keep_legacy_names() => ReadModelIndexKeys.Name(new("details.total")).ShouldEqual("chronicle_idx_details_total");
+    [Fact] void should_keep_legacy_names() => ReadModelIndexKeys.LegacyName(new("details.total")).ShouldEqual("chronicle_idx_details_total");
     [Fact] void should_name_single_descending_keys() => ReadModelIndexKeys.Name(new("name") { Properties = [new("name", true)] }).StartsWith("chronicle_idx_v2_", StringComparison.Ordinal).ShouldBeTrue();
     [Fact] void should_not_collide_with_a_legacy_suffix_path() => (ReadModelIndexKeys.Name(new("name") { Properties = [new("name", true)] }) == ReadModelIndexKeys.Name(new("name_desc"))).ShouldBeFalse();
     [Fact] void should_not_collapse_reversed_compound_keys() => ReadModelIndexKeys.For(_compound).Equals(ReadModelIndexKeys.For(new("details.total") { Properties = [new("details.total", true), new("name")] })).ShouldBeFalse();

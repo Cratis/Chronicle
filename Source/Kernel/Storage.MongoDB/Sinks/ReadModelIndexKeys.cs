@@ -46,13 +46,31 @@ internal static class ReadModelIndexKeys
     /// </summary>
     /// <param name="index">The index definition.</param>
     /// <returns>The index name.</returns>
+    /// <remarks>
+    /// Single-field ascending indexes are named from a hash of the full stored key, so distinct stored paths never share a name.
+    /// The "chronicle_ix_" prefix cannot be produced by <see cref="LegacyName"/>, which always starts with "chronicle_idx_".
+    /// </remarks>
     internal static string Name(IndexDefinition index)
+    {
+        if (!index.IsComposite && !index.Properties[0].Descending)
+        {
+            return "chronicle_ix_" + Hash(index);
+        }
+        return LegacyName(index);
+    }
+
+    /// <summary>
+    /// Gets the name earlier versions gave the index, which flattened dots for single-field ascending keys.
+    /// </summary>
+    /// <param name="index">The index definition.</param>
+    /// <returns>The earlier index name.</returns>
+    internal static string LegacyName(IndexDefinition index)
     {
         if (!index.IsComposite && !index.Properties[0].Descending)
         {
             return "chronicle_idx_" + index.Properties[0].Path.Path.Replace('.', '_');
         }
-        return "chronicle_idx_v2_" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(index.Signature)))[..16];
+        return "chronicle_idx_v2_" + Hash(index);
     }
 
     /// <summary>
@@ -83,6 +101,8 @@ internal static class ReadModelIndexKeys
         }
         return true;
     }
+
+    static string Hash(IndexDefinition index) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(index.Signature)))[..16];
 
     static IEnumerable<string> ArrayPaths(string path, JsonSchema schema)
     {

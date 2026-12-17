@@ -26,7 +26,7 @@ public class and_a_real_collection_has_a_user_index_on_the_untranslated_path(Mon
         _indexes = await IndexNamesFor(CollectionName);
     }
 
-    [Fact] void should_create_the_translated_index() => _indexes.ShouldContain("chronicle_idx_items__id");
+    [Fact] void should_create_the_translated_index() => _indexes.ShouldContain(ReadModelIndexKeys.Name(ReadModelIndexKeys.Stored(new IndexDefinition(ChildPath))));
     [Fact] void should_preserve_the_index_that_only_matches_the_legacy_key() => _indexes.ShouldContain("items.id_1");
     [Fact] void should_preserve_the_index_that_only_matches_the_legacy_name() => _indexes.ShouldContain("chronicle_idx_items_id");
 }

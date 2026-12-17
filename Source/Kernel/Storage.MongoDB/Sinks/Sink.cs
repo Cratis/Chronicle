@@ -1519,10 +1519,11 @@ public partial class Sink(
                 ReadModelIndexKeys.Validate(declared, readModel.GetSchemaForLatestGeneration());
                 var stored = ReadModelIndexKeys.Stored(declared);
                 var indexName = ReadModelIndexKeys.Name(stored);
+                var acceptedNames = new[] { indexName, ReadModelIndexKeys.LegacyName(stored) };
                 var keys = ReadModelIndexKeys.For(stored);
 
                 var candidates = existingIndexes.FindAll(index => HasMatchingKeyAndOptions(index, keys));
-                if (!await IsIndexPresent(candidates, indexName, collation))
+                if (!await IsIndexPresent(candidates, acceptedNames, collation))
                 {
                     var indexModel = new CreateIndexModel<BsonDocument>(
                         keys,
@@ -1544,9 +1545,9 @@ public partial class Sink(
         authorizationDiagnostics.Clear(collection.CollectionNamespace.DatabaseNamespace.DatabaseName, collection.CollectionNamespace.CollectionName);
     }
 
-    static async Task<bool> IsIndexPresent(List<BsonDocument> candidates, string indexName, Lazy<Task<BsonValue>> collation)
+    static async Task<bool> IsIndexPresent(List<BsonDocument> candidates, string[] acceptedNames, Lazy<Task<BsonValue>> collation)
     {
-        if (candidates.Exists(index => index.GetValue("name", BsonNull.Value) == indexName))
+        if (candidates.Exists(index => acceptedNames.Contains(index.GetValue("name", BsonNull.Value).ToString())))
         {
             return true;
         }

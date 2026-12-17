@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.ReadModels;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -23,7 +24,7 @@ public class and_an_equivalent_index_has_a_custom_name_and_explicit_defaults : g
 
     [Fact] void should_not_create_the_index() =>
         _indexManager.DidNotReceive().CreateOneAsync(
-            Arg.Is<CreateIndexModel<BsonDocument>>(model => model.Options.Name != "chronicle_idx___initialized"),
+            Arg.Is<CreateIndexModel<BsonDocument>>(model => model.Options.Name != ReadModelIndexKeys.Name(new IndexDefinition(WellKnownProperties.ReadModelInstanceInitialized))),
             Arg.Any<CreateOneIndexOptions>(),
             Arg.Any<CancellationToken>());
 }
