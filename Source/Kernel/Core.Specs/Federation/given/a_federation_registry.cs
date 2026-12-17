@@ -2,15 +2,19 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
+using Cratis.Chronicle.Concepts.EventSequences.Concurrency;
 using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -29,6 +33,7 @@ public class a_federation_registry : Specification
     protected Dictionary<ulong, object> _contents;
     protected string _pin;
     protected string _otherPin;
+    protected Func<EventType, JsonObject, AppendResult?>? _pendingAppend;
     IEventSequenceStorage _events;
     IEventSerializer _serializer;
     IGrainFactory _grainFactory;
@@ -50,6 +55,7 @@ public class a_federation_registry : Specification
         _grainFactory.GetGrain<IEventSequence>(Arg.Any<string>()).Returns(_eventLog);
         _serializer = Substitute.For<IEventSerializer>();
         _serializer.Deserialize(Arg.Any<AppendedEvent>()).Returns(call => _contents[call.Arg<AppendedEvent>().Context.SequenceNumber.Value]);
+        _serializer.Serialize(Arg.Any<object>()).Returns(call => (JsonObject)JsonSerializer.SerializeToNode(call.Arg<object>())!);
 
         _eventLog.Append(
             Arg.Any<EventSourceId>(),
@@ -63,6 +69,30 @@ public class a_federation_registry : Specification
             Arg.Any<EventStreamId?>())
             .Returns(call => Task.FromResult(Store(call.Arg<EventSourceId>(), call.Arg<object>())));
 
+        _eventLog.Append(
+            Arg.Any<EventSourceType>(),
+            Arg.Any<EventSourceId>(),
+            Arg.Any<EventStreamType>(),
+            Arg.Any<EventStreamId>(),
+            Arg.Any<EventType>(),
+            Arg.Any<JsonObject>(),
+            Arg.Any<CorrelationId>(),
+            Arg.Any<IEnumerable<Causation>>(),
+            Arg.Any<Identity>(),
+            Arg.Any<IEnumerable<Tag>>(),
+            Arg.Any<ConcurrencyScope>(),
+            Arg.Any<DateTimeOffset?>(),
+            Arg.Any<Subject?>())
+            .Returns(call =>
+            {
+                var type = call.Arg<EventType>();
+                var content = call.Arg<JsonObject>();
+                var clrType = type.Id.Value == nameof(FederationPendingKeyStaged)
+                    ? typeof(FederationPendingKeyStaged)
+                    : typeof(FederationPendingKeyCleared);
+                return Task.FromResult(_pendingAppend?.Invoke(type, content) ?? Store(call.Arg<EventSourceId>(), content.Deserialize(clrType)!));
+            });
+
         _events.GetTailSequenceNumber(Arg.Any<IEnumerable<EventType>>(), Arg.Any<EventSourceId>(), Arg.Any<EventSourceType>(), Arg.Any<EventStreamId>(), Arg.Any<EventStreamType>())
             .Returns(call => Task.FromResult(Matching(call.ArgAt<IEnumerable<EventType>>(0)).LastOrDefault()?.Context.SequenceNumber ?? EventSequenceNumber.Unavailable));
         _events.GetRange(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IEnumerable<Tag>>(), Arg.Any<CancellationToken>())
@@ -75,6 +105,9 @@ public class a_federation_registry : Specification
     protected static string Pin(byte seed) => new CertificatePin(SHA256.HashData([seed])).ToString();
 
     protected FederationRegistry CreateRegistry() => new(_storage, _grainFactory, _serializer, Options.Create(_options), NullLogger<FederationRegistry>.Instance);
+
+    protected FederationCertificateRegistry CreateCertificateRegistry(ILogger<FederationCertificateRegistry>? logger = null) =>
+        new(_storage, _grainFactory, _serializer, logger ?? NullLogger<FederationCertificateRegistry>.Instance);
 
     protected FederationBindingState Binding(string id = "orders", string endpoint = "https://peer.example.com:35100") =>
         new(id, "orders-service", endpoint, _pin, "client-cert", "orders", "Default", "local-orders", "Default", FederationOrigin.Runtime);

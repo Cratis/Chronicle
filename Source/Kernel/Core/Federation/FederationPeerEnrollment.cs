@@ -64,7 +64,9 @@ public sealed class FederationPeerEnrollment(
 
             // The key is kept until the authority has answered: a response that is lost on its way back leaves this kernel able to ask again with the
             // same certificate request, which the authority answers for as long as the grace allows.
-            using var key = await GetOrCreateKey(FederationIssuanceReasons.Enrollment, now);
+            var pending = await GetOrCreateKey(FederationIssuanceReasons.Enrollment, now, current?.Serial)
+                ?? throw new InvalidFederationEnrollment("the pending enrollment changed; retry with the current identity");
+            using var key = pending.Key;
             var csr = new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest();
 
             var issuance = await transport.Redeem(
@@ -78,14 +80,14 @@ public sealed class FederationPeerEnrollment(
                 if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
                 {
                     // Only an answer ends the attempt. No answer may be a response that was lost on its way back, which the same key can still ask for again.
-                    await identities.ClearPendingKey();
+                    await identities.ClearPendingKey(pending.StagingId);
                 }
 
                 logger.EnrollmentWasRefused(parsed.EnrollmentId);
                 throw new InvalidFederationEnrollment("the authority did not accept the enrollment code. It may be unknown, expired or already used");
             }
 
-            var installed = await Install(key, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment, now, null);
+            var installed = await Install(key, pending.StagingId, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment, now, null);
             logger.Enrolled(installed.Identity, installed.Serial, installed.NotAfter);
             return new(installed.Identity, installed.Serial, installed.NotAfter, installed.Endpoint, false);
         }
@@ -108,7 +110,12 @@ public sealed class FederationPeerEnrollment(
                 return false;
             }
 
-            using var key = await GetOrCreateKey(FederationIssuanceReasons.Renewal, now);
+            if (await GetOrCreateKey(FederationIssuanceReasons.Renewal, now, current.Serial) is not { } pending)
+            {
+                return false;
+            }
+
+            using var key = pending.Key;
             var csr = new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest();
 
             var issuance = await transport.Renew(
@@ -122,7 +129,7 @@ public sealed class FederationPeerEnrollment(
             {
                 if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
                 {
-                    await identities.ClearPendingKey();
+                    await identities.ClearPendingKey(pending.StagingId);
                 }
 
                 logger.RenewalWasRefused(current.Identity);
@@ -132,7 +139,7 @@ public sealed class FederationPeerEnrollment(
             var endpoint = Uri.TryCreate(issuance.Endpoint, UriKind.Absolute, out var moved) && moved.Scheme == Uri.UriSchemeHttps
                 ? moved.ToString()
                 : current.Endpoint;
-            var installed = await Install(key, issuance, current.AuthorityFingerprint, endpoint, FederationIssuanceReasons.Renewal, now, current.Identity);
+            var installed = await Install(key, pending.StagingId, issuance, current.AuthorityFingerprint, endpoint, FederationIssuanceReasons.Renewal, now, current.Identity);
 
             logger.Renewed(installed.Identity, installed.Serial, installed.NotAfter);
             status?.RecordDialRenewed();
@@ -144,28 +151,11 @@ public sealed class FederationPeerEnrollment(
         }
     }
 
-    async Task<ECDsa> GetOrCreateKey(string reason, DateTimeOffset now)
-    {
-        var pending = await identities.GetPendingKey(reason, now - _pendingGrace);
-        if (pending is not null)
-        {
-            return pending;
-        }
+    async Task<(ECDsa Key, string StagingId)?> GetOrCreateKey(string reason, DateTimeOffset now, string? identitySerial) =>
+        await identities.GetPendingKey(reason, now - _pendingGrace, identitySerial)
+        ?? await identities.StagePendingKey(reason, now, now - _pendingGrace, identitySerial);
 
-        var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        try
-        {
-            await identities.StagePendingKey(key, reason, now);
-            return key;
-        }
-        catch
-        {
-            key.Dispose();
-            throw;
-        }
-    }
-
-    async Task<FederationEnrolledIdentity> Install(ECDsa key, FederationIssuance issuance, string authorityFingerprint, string endpoint, string reason, DateTimeOffset now, string? expectedIdentity)
+    async Task<FederationEnrolledIdentity> Install(ECDsa key, string stagingId, FederationIssuance issuance, string authorityFingerprint, string endpoint, string reason, DateTimeOffset now, string? expectedIdentity)
     {
         using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Certificate));
         using var authority = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Authority));
@@ -197,7 +187,15 @@ public sealed class FederationPeerEnrollment(
             throw new InvalidFederationEnrollment("the renewed certificate carries a different identity");
         }
 
-        await identities.Install(key, certificate, authority, endpoint, reason);
-        return (await identities.Get())!;
+        if (issuance.Serial != certificate.SerialNumber)
+        {
+            throw new InvalidFederationEnrollment("the issued certificate does not match the serial the authority reported");
+        }
+
+        await identities.Install(key, certificate, authority, endpoint, reason, stagingId);
+        var installed = await identities.Get();
+        return installed?.Serial == issuance.Serial
+            ? installed
+            : throw new InvalidFederationEnrollment("the pending key is no longer current; the certificate was not installed");
     }
 }
