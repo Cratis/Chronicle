@@ -316,10 +316,19 @@ internal sealed partial class ChronicleServerStartupTask(
             return;
         }
 
-        if (await HasPendingScheduledAppends(namespaceStorage, token))
+        try
         {
-            token.ThrowIfCancellationRequested();
-            await ScheduledAppendsKey.Resolve(grainFactory, eventStore, namespaceName).Wake().WaitAsync(token);
+            if (await HasPendingScheduledAppends(namespaceStorage, token))
+            {
+                token.ThrowIfCancellationRequested();
+                await ScheduledAppendsKey.Resolve(grainFactory, eventStore, namespaceName).Wake().WaitAsync(token);
+            }
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            // A failing delivery must not hold back the rest of the namespace. Wake installs its reminder before it
+            // delivers, so the reminder retries the delivery.
+            logger.FailedWakingScheduledAppends(exception, eventStore, namespaceName);
         }
 
         await reactors.DiscoverAndRegister(eventStore, namespaceName, token).WaitAsync(token);
