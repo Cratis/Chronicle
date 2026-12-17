@@ -20,7 +20,7 @@ public class a_first_level_child_future : a_resolve_futures_step
 
     void Establish()
     {
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         child.Parent.Returns(_projection);
         child.Path.Returns(new ProjectionPath("children"));
         child.ChildrenPropertyPath.Returns(new PropertyPath("children"));

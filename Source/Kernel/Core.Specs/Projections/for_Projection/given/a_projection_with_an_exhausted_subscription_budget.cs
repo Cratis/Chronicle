@@ -39,7 +39,7 @@ public class a_projection_with_an_exhausted_subscription_budget : a_projection_g
             }
         };
         _startedReplays = DefinitionChangeReplayStub.SubscribedWith(_observer, [new("previous-event", EventTypeGeneration.First)]);
-        var projection = Substitute.For<EngineProjection>();
+        var projection = Engine.ProjectionSubstitutes.ReleasingEventsAsStored(Substitute.For<EngineProjection>());
         projection.EventTypes.Returns([currentEvent]);
 
         _readModelDefinition = for_ProjectionsManager.given.a_projections_manager_grain.CreateReadModelDefinition(_definition.ReadModel) with

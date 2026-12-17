@@ -102,7 +102,7 @@ public class and_event_has_nested_compliant_enum_values : Specification
     [Fact] void should_release_the_zero_enum() => Profile["zeroStatus"].ShouldEqual(0);
     [Fact] void should_release_the_deeply_nested_nonzero_enum() => Nested["nonzeroStatus"].ShouldEqual(1);
     [Fact] void should_release_the_nullable_valued_enum() => Profile["nullableValuedStatus"].ShouldEqual(1);
-    [Fact] void should_keep_the_nullable_null_value_absent() => Profile.ContainsKey("nullableStatus").ShouldBeFalse();
+    [Fact] void should_keep_the_nullable_null_value_null() => (Profile.TryGetValue("nullableStatus", out var status) && status is null).ShouldBeTrue();
     [Fact] void should_keep_the_event_readable_after_crypto_shredding() =>
         ((IDictionary<string, object?>)((IDictionary<string, object?>)_shredded.Content)["profile"]!)["zeroStatus"].ShouldEqual(0);
 

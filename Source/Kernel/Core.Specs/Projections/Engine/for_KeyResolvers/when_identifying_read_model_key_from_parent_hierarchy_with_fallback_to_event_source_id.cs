@@ -79,14 +79,14 @@ public class when_identifying_read_model_key_from_parent_hierarchy_with_fallback
                 name = "Test Child"
             }.AsExpandoObject());
 
-        _rootProjection = Substitute.For<IProjection>();
+        _rootProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _rootProjection.EventTypes.Returns([_rootEventType]);
         _rootProjection.OwnEventTypes.Returns([_rootEventType]);
         _rootProjection.IdentifiedByProperty.Returns((PropertyPath)"id");
         _rootProjection.Path.Returns((ProjectionPath)"root");
         _rootProjection.ChildrenPropertyPath.Returns(PropertyPath.NotSet);
 
-        _childProjection = Substitute.For<IProjection>();
+        _childProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _childProjection.HasParent.Returns(true);
         _childProjection.Parent.Returns(_rootProjection);
         _childProjection.ChildrenPropertyPath.Returns((PropertyPath)"children");

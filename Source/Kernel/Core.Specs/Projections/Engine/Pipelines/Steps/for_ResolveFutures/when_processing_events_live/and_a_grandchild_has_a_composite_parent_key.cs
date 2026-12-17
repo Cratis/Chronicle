@@ -23,11 +23,11 @@ public class and_a_grandchild_has_a_composite_parent_key : given.a_resolve_futur
 
     void Establish()
     {
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         child.Parent.Returns(_projection);
         child.ChildrenPropertyPath.Returns(_parentPath);
         child.IdentifiedByProperty.Returns(new PropertyPath("id"));
-        var grandchild = Substitute.For<IProjection>();
+        var grandchild = Substitute.For<IProjection>().ReleasingEventsAsStored();
         grandchild.Parent.Returns(child);
         grandchild.Path.Returns(new ProjectionPath("children.grandchildren"));
         grandchild.ChildrenPropertyPath.Returns(_childPath);

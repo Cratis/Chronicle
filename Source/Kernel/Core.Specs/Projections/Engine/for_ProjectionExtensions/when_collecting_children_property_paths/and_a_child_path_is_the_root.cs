@@ -18,15 +18,15 @@ public class and_a_child_path_is_the_root : Specification
 
     void Establish()
     {
-        var collectionChild = Substitute.For<IProjection>();
+        var collectionChild = Substitute.For<IProjection>().ReleasingEventsAsStored();
         collectionChild.ChildrenPropertyPath.Returns(new PropertyPath("Members"));
         collectionChild.ChildProjections.Returns([]);
 
-        var rootChild = Substitute.For<IProjection>();
+        var rootChild = Substitute.For<IProjection>().ReleasingEventsAsStored();
         rootChild.ChildrenPropertyPath.Returns(PropertyPath.Root);
         rootChild.ChildProjections.Returns([]);
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.ChildrenPropertyPath.Returns(PropertyPath.Root);
         _projection.ChildProjections.Returns([collectionChild, rootChild]);
     }

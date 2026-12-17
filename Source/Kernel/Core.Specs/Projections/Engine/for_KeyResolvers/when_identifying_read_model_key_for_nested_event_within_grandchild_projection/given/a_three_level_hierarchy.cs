@@ -55,7 +55,7 @@ public class a_three_level_hierarchy : Specification
         SliceAddedEvent = CreateEvent(2, SliceAddedEventType, SliceKey, new { featureId = FeatureKey, sliceId = SliceKey }.AsExpandoObject());
         NestedCommandEvent = CreateEvent(3, NestedCommandEventType, SliceKey, new { sliceId = SliceKey }.AsExpandoObject());
 
-        RootProjection = Substitute.For<IProjection>();
+        RootProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         RootProjection.HasParent.Returns(false);
         RootProjection.Parent.Returns((IProjection)null);
         RootProjection.ChildrenPropertyPath.Returns(PropertyPath.NotSet);
@@ -66,7 +66,7 @@ public class a_three_level_hierarchy : Specification
         RootProjection.GetKeyResolverFor(RootEventType).Returns((_, __, ___) =>
             Task.FromResult(KeyResolverResult.Resolved(new Key(RootKey, ArrayIndexers.NoIndexers))));
 
-        FeatureProjection = Substitute.For<IProjection>();
+        FeatureProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         FeatureProjection.HasParent.Returns(true);
         FeatureProjection.Parent.Returns(RootProjection);
         FeatureProjection.ChildrenPropertyPath.Returns((PropertyPath)"features");
@@ -75,7 +75,7 @@ public class a_three_level_hierarchy : Specification
         FeatureProjection.OwnEventTypes.Returns([FeatureAddedEventType]);
         FeatureProjection.EventTypes.Returns([FeatureAddedEventType, SliceAddedEventType, NestedCommandEventType]);
 
-        SliceProjection = Substitute.For<IProjection>();
+        SliceProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         SliceProjection.HasParent.Returns(true);
         SliceProjection.Parent.Returns(FeatureProjection);
         SliceProjection.ChildrenPropertyPath.Returns((PropertyPath)"slices");

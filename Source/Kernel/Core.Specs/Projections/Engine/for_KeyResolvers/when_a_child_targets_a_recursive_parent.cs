@@ -16,7 +16,7 @@ public class when_a_child_targets_a_recursive_parent : given.a_parent_key_histor
     void Establish()
     {
         var schema = JsonSchema.FromJson("""{"title":"Feature","type":"object","properties":{"id":{"type":"string"}}}""");
-        var recursive = Substitute.For<IProjection>();
+        var recursive = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _parent.HasParent.Returns(true);
         _parent.TargetReadModelSchema.Returns(schema);
         _parent.ChildrenPropertyPath.Returns((PropertyPath)"features");

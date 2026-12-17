@@ -38,7 +38,7 @@ public class a_projections_manager : Specification
     {
         _projectionFactory = Substitute.For<IProjectionFactory>();
         _projectionFactory.Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<ProjectionDefinition>(), Arg.Any<ReadModelDefinition>())
-            .Returns(callInfo => Substitute.For<IProjection>());
+            .Returns(callInfo => Substitute.For<IProjection>().ReleasingEventsAsStored());
 
         _storage = Substitute.For<IStorage>();
         _grainFactory = Substitute.For<IGrainFactory>();

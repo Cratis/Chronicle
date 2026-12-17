@@ -9,7 +9,7 @@ public class when_two_recursive_children_own_the_same_event : given.two_projecti
 
     void Establish()
     {
-        var sibling = Substitute.For<IProjection>();
+        var sibling = Substitute.For<IProjection>().ReleasingEventsAsStored();
         sibling.TargetReadModelSchema.Returns(_childSchema);
         sibling.OwnEventTypes.Returns([_childEvent]);
         _parent.ChildProjections.Returns([_child, sibling]);

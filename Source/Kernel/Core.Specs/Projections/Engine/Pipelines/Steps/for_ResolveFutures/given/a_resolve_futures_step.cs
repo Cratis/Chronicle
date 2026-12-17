@@ -42,7 +42,7 @@ public class a_resolve_futures_step : Specification
         _sink = Substitute.For<ISink>();
         _step = new ResolveFutures(_tracker, new ProjectionFuturesStore(_projectionFutures), _typeFormats, _objectComparer, _futureProtection, _logger, _eventSequenceStorage, _sink);
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("test-projection"));
         _projection.TargetReadModelSchema.Returns(new JsonSchema());
         _projection.ChildProjections.Returns([]);

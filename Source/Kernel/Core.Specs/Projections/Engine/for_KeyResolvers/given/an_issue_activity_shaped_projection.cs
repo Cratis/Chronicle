@@ -56,7 +56,7 @@ public class an_issue_activity_shaped_projection : Specification
         _logger = new();
         _resolvers = new KeyResolvers(_logger);
 
-        _root = Substitute.For<IProjection>();
+        _root = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _root.Path.Returns(new ProjectionPath("Activity"));
         _root.HasParent.Returns(false);
         _root.EventTypes.Returns([_registered]);
@@ -65,7 +65,7 @@ public class an_issue_activity_shaped_projection : Specification
         _root.ChildrenPropertyPath.Returns(PropertyPath.NotSet);
         _root.GetKeyResolverFor(_registered).Returns(_resolvers.FromEventSourceId);
 
-        _steps = Substitute.For<IProjection>();
+        _steps = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _steps.Path.Returns(new ProjectionPath("Activity.Steps"));
         _steps.HasParent.Returns(true);
         _steps.Parent.Returns(_root);

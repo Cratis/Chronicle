@@ -25,7 +25,7 @@ public class when_a_subscriber_still_holds_the_previous_definition : given.a_pip
         _projection.GetKeyResolverFor(_removedChildEvent).Returns(_ => throw new MissingKeyResolverForEventType(_removedChildEvent));
 
         var identifier = _projection.Identifier;
-        _previous = Substitute.For<IProjection>();
+        _previous = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _previous.Identifier.Returns(identifier);
         _previous.EventSequenceId.Returns(EventSequenceId.Log);
         _previous.DefinitionFingerprint.Returns("previous");

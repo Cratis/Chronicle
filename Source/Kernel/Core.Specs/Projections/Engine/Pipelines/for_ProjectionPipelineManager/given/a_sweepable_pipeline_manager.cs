@@ -22,7 +22,7 @@ public class a_sweepable_pipeline_manager : a_materializing_pipeline_manager
     {
         var mappings = new GraphEventMappings();
         mappings.Nodes.Add(new GraphNodeMapping("Person", "id", e => e.Context.EventSourceId.Value, [], [], false, false));
-        _graphProjection = Substitute.For<IProjection>();
+        _graphProjection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _graphProjection.Identifier.Returns(_projection.Identifier);
         _graphProjection.EventSequenceId.Returns(_projection.EventSequenceId);
         _graphProjection.ReadModel.Returns(_readModel);

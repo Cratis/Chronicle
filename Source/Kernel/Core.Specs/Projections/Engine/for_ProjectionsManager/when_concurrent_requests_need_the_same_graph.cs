@@ -17,7 +17,7 @@ public class when_concurrent_requests_need_the_same_graph : given.a_manager_with
     async Task Because()
     {
         var requests = Enumerable.Range(0, 32).Select(_ => _manager.GetCurrent(_eventStore, _namespace, _firstDefinition.Identifier)).ToArray();
-        var graph = Substitute.For<IProjection>();
+        var graph = Substitute.For<IProjection>().ReleasingEventsAsStored();
         graph.DefinitionFingerprint.Returns(ProjectionFactory.DefinitionFingerprintFor(_firstDefinition));
         _compilation.SetResult(graph);
         _results = (await Task.WhenAll(requests)).Select(result => result!).ToArray();

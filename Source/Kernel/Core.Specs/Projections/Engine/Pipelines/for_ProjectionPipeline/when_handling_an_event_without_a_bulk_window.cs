@@ -26,7 +26,7 @@ public class when_handling_an_event_without_a_bulk_window : Specification
     {
         _sink = Substitute.For<ISink>();
         _sink.ApplyChangesWithResult(Arg.Any<Key>(), Arg.Any<IChangeset<AppendedEvent, ExpandoObject>>(), Arg.Any<EventSequenceNumber>(), Arg.Any<SinkWriteMode>()).Returns(SinkWriteResult.Applied([]));
-        var projection = Substitute.For<IProjection>();
+        var projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         projection.IsEventSourceKeyed.Returns(true);
         projection.ReadModel.Returns(new ReadModelDefinition(
             "test-read-model",

@@ -11,7 +11,7 @@ public class a_projection : Specification
 
     void Establish()
     {
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.HasParent.Returns(false);
         _projection.SubscribesToAllEvents.Returns(false);
         _projection.ChildProjections.Returns([Substitute.For<IProjection>()]);

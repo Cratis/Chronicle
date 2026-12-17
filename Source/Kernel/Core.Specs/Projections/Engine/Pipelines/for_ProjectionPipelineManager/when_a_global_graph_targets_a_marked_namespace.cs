@@ -22,7 +22,7 @@ public class when_a_global_graph_targets_a_marked_namespace : given.a_materializ
 
     void Establish()
     {
-        _graph = Substitute.For<IProjection>();
+        _graph = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _readModel = _readModel with { Sink = new(SinkConfigurationId.None, WellKnownSinkTypes.Neo4j) };
         _graph.ReadModel.Returns(_readModel);
         _graph.Scope.Returns(ProjectionScope.Global);

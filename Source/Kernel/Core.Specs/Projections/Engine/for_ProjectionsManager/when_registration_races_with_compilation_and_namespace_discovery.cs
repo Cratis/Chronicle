@@ -14,7 +14,7 @@ public class when_registration_races_with_compilation_and_namespace_discovery : 
 
     void Establish()
     {
-        _initial = Substitute.For<IProjection>();
+        _initial = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _initial.DefinitionFingerprint.Returns(ProjectionFactory.DefinitionFingerprintFor(_firstDefinition));
         _projectionFactory.Create(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Is<ProjectionDefinition>(definition => definition == _firstDefinition), Arg.Any<ReadModelDefinition>()).Returns(_initialCompilation.Task);
     }

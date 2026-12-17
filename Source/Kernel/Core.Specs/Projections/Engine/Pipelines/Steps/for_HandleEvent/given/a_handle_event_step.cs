@@ -50,7 +50,7 @@ public class a_handle_event_step : Specification
             ProjectionOperationType.None,
             NeedsInitialState: false);
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("test-projection"));
         _projection.Path.Returns(new ProjectionPath("TestProjection"));
         _projection.ChildProjections.Returns([]);

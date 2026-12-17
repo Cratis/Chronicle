@@ -35,7 +35,7 @@ public class a_resolve_futures_step_over_a_real_grain : a_resolve_futures_step
         _projectionFutures.ResolveFuture(Arg.Any<ProjectionFutureId>()).Returns(call => _grain.ResolveFuture(call.Arg<ProjectionFutureId>()));
         _tracker.HasPending = true;
 
-        _child = Substitute.For<IProjection>();
+        _child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _child.Parent.Returns(_projection);
         _child.Path.Returns(new ProjectionPath("children"));
         _child.ChildrenPropertyPath.Returns(new PropertyPath("children"));

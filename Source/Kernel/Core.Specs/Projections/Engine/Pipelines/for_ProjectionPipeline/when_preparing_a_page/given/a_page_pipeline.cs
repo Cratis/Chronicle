@@ -106,7 +106,7 @@ public class a_page_pipeline : Specification
     void ConfigureProjection()
     {
         var resolvers = new KeyResolvers(NullLogger<KeyResolvers>.Instance);
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.Identifier.Returns(new ProjectionId("root-projection"));
         _projection.Path.Returns(new ProjectionPath("root"));
         _projection.OwnEventTypes.Returns([_parentType]);
@@ -114,7 +114,7 @@ public class a_page_pipeline : Specification
         _projection.HasKeyResolverFor(Arg.Any<EventType>()).Returns(true);
         var parentKey = resolvers.FromEventValueProvider(@event => ((IDictionary<string, object?>)@event.Content)["parent"]!);
         _projection.GetKeyResolverFor(_parentType).Returns(parentKey);
-        var child = Substitute.For<IProjection>();
+        var child = Substitute.For<IProjection>().ReleasingEventsAsStored();
         child.Identifier.Returns(new ProjectionId("child-projection"));
         child.Path.Returns(new ProjectionPath("children"));
         child.HasParent.Returns(true);

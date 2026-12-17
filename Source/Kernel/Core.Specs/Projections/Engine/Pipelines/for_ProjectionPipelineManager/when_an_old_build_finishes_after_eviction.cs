@@ -20,7 +20,7 @@ public class when_an_old_build_finishes_after_eviction : given.a_pipeline_manage
         var identifier = _projection.Identifier;
         var eventSequenceId = _projection.EventSequenceId;
         var readModel = _projection.ReadModel;
-        _fresh = Substitute.For<IProjection>();
+        _fresh = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _fresh.Identifier.Returns(identifier);
         _fresh.EventSequenceId.Returns(eventSequenceId);
         _fresh.ReadModel.Returns(readModel);

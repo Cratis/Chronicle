@@ -33,7 +33,7 @@ public class all_dependencies : Specification
         _complianceManager = Substitute.For<IJsonSchemaMetadataManager>();
         _expandoObjectConverter = Substitute.For<IExpandoObjectConverter>();
         _objectComparer = Substitute.For<IObjectComparer>();
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
 
         _schema = new JsonSchema();
         _projection.TargetReadModelSchema.Returns(_schema);

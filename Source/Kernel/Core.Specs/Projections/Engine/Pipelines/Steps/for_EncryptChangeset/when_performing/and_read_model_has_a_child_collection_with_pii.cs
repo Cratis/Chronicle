@@ -60,7 +60,7 @@ public class and_read_model_has_a_child_collection_with_pii : Specification
         var objectComparer = new ObjectComparer();
         _step = new EncryptChangeset(compliance, objectComparer, "test-store", "test-namespace");
 
-        _projection = Substitute.For<IProjection>();
+        _projection = Substitute.For<IProjection>().ReleasingEventsAsStored();
         _projection.TargetReadModelSchema.Returns(schema);
 
         var @event = new AppendedEvent(
