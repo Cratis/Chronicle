@@ -14,7 +14,7 @@ public class of_a_rehearsal_used_again : given.a_branch_catalog
     {
         await _catalog.RegisterRehearsal("Staging", true);
         var merged = await _catalog.RecordMerge(_scope, 2);
-        await _storage.ClearStorageRemovalPending(merged.Name, merged.Id);
+        await _storage.ClearStorageRemovalPending(merged.Name, merged.Id, merged.LastChanged);
         _appended.Clear();
     }
 

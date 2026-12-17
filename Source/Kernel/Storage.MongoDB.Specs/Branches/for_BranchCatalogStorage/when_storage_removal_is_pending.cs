@@ -24,7 +24,7 @@ public class when_storage_removal_is_pending(MongoDBFixture fixture) : given.a_c
     {
         _beforeClear = await _storage.Get(_merged.Name, _merged.Id);
         _pending = await _storage.GetStorageRemovalPending();
-        await _storage.ClearStorageRemovalPending(_merged.Name, _merged.Id);
+        await _storage.ClearStorageRemovalPending(_merged.Name, _merged.Id, _beforeClear!.LastChanged);
         _afterClear = await _storage.Get(_merged.Name, _merged.Id);
     }
 

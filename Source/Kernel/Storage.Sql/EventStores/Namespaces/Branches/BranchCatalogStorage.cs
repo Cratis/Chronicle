@@ -94,7 +94,7 @@ public class BranchCatalogStorage(EventStoreName eventStore, EventStoreNamespace
     }
 
     /// <inheritdoc/>
-    public async Task ClearStorageRemovalPending(BranchName name, BranchId id)
+    public async Task ClearStorageRemovalPending(BranchName name, BranchId id, DateTimeOffset lastChanged)
     {
         var nameKey = NameKey(name);
         await using var scope = await database.Namespace(eventStore, @namespace);
@@ -102,6 +102,7 @@ public class BranchCatalogStorage(EventStoreName eventStore, EventStoreNamespace
             .WhereExact(scope.DbContext, branch => branch.NameKey, nameKey)
             .WhereExact(scope.DbContext, branch => branch.BranchId, id.Value)
             .Where(branch => branch.StorageRemovalPending)
+            .Where(branch => branch.LastChanged == lastChanged)
             .ExecuteUpdateAsync(setters => setters.SetProperty(branch => branch.StorageRemovalPending, false));
     }
 
