@@ -119,15 +119,8 @@ public partial class FederationCertificateRegistry(
 
         if (@event is FederationIdentityInstalled installed)
         {
-            // A key staged only on this silo has no durable staging event to match during replay.
-            // Commit its install in legacy form, just as an old silo would.
-            if (installed.StagingId is { } stagingId && await Read(history =>
-                history.PendingKey?.StagingId != stagingId && _localPending?.StagingId == stagingId))
-            {
-                installed = installed with { StagingId = null };
-            }
-
-            @event = installed;
+            await AppendIdentity(eventSourceId, installed);
+            return;
         }
 
         var result = await grainFactory.GetEventLog().Append(eventSourceId, @event);
@@ -158,6 +151,47 @@ public partial class FederationCertificateRegistry(
     [LoggerMessage(LogLevel.Warning, "The federation pending-key update could not be appended; applying it only on this silo")]
     static partial void PendingKeyKeptOnThisSilo(ILogger logger);
 
+    async Task AppendIdentity(string eventSourceId, FederationIdentityInstalled installed)
+    {
+        await _lock.WaitAsync();
+        AppendResult result;
+        try
+        {
+            await CatchUp();
+            if (installed.StagingId is { } stagingId)
+            {
+                // Only the current owner can install. The caller reads back the committed identity to check for success.
+                if (PendingKey?.StagingId != stagingId)
+                {
+                    return;
+                }
+
+                // A local-only staging has no durable event to match during replay.
+                if (_history.PendingKey?.StagingId != stagingId)
+                {
+                    installed = installed with { StagingId = null };
+                }
+            }
+
+            // During a rolling upgrade an old log owner drops StagingId, so that install folds as legacy and clears pending.
+            result = await grainFactory.GetEventLog().Append(eventSourceId, installed);
+        }
+        catch (Exception)
+        {
+            // Do not keep the original exception, which may quote the wrapped key or certificate.
+            throw new FederationEventAppendFailed(eventSourceId, typeof(FederationIdentityInstalled));
+        }
+        finally
+        {
+            _lock.Release();
+        }
+
+        if (!result.IsSuccess)
+        {
+            throw new FederationEventAppendFailed(eventSourceId, typeof(FederationIdentityInstalled));
+        }
+    }
+
     async Task<bool> AppendPendingEvent(string eventSourceId, object @event)
     {
         // When the log owner starts accepting the new types, reconcile a previous local clear before committing a replacement.
@@ -178,10 +212,10 @@ public partial class FederationCertificateRegistry(
         var eventType = @event.GetType().GetEventType();
         var unknownType = new UnknownEventType(EventStoreName.System, eventType.Id).Message;
         var missingSchema = new MissingEventSchemaForEventType(EventStoreName.System, eventType.Id, eventType.Generation).Message;
-        var content = serializer.Serialize(@event);
         AppendResult result;
         try
         {
+            var content = serializer.Serialize(@event);
             result = await grainFactory.GetEventLog().Append(
                 EventSourceType.Default,
                 eventSourceId,
@@ -202,6 +236,10 @@ public partial class FederationCertificateRegistry(
         catch (MissingEventSchemaForEventType ex) when (ex.Message == missingSchema)
         {
             return false;
+        }
+        catch (Exception)
+        {
+            throw new FederationEventAppendFailed(eventSourceId, @event.GetType());
         }
 
         if (result.IsSuccess)

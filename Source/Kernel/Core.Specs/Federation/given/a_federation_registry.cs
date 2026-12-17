@@ -34,6 +34,7 @@ public class a_federation_registry : Specification
     protected string _pin;
     protected string _otherPin;
     protected Func<EventType, JsonObject, AppendResult?>? _pendingAppend;
+    protected Func<object, AppendResult?>? _objectAppend;
     IEventSequenceStorage _events;
     IEventSerializer _serializer;
     IGrainFactory _grainFactory;
@@ -67,7 +68,11 @@ public class a_federation_registry : Specification
             Arg.Any<EventSourceType?>(),
             Arg.Any<EventStreamType?>(),
             Arg.Any<EventStreamId?>())
-            .Returns(call => Task.FromResult(Store(call.Arg<EventSourceId>(), call.Arg<object>())));
+            .Returns(call =>
+            {
+                var content = call.Arg<object>();
+                return Task.FromResult(_objectAppend?.Invoke(content) ?? Store(call.Arg<EventSourceId>(), content));
+            });
 
         _eventLog.Append(
             Arg.Any<EventSourceType>(),

@@ -2,35 +2,47 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Federation.for_FederationEnrolledIdentities;
 
-public class when_the_pending_key_cannot_be_unwrapped : Specification
+public class when_the_pending_key_cannot_be_unwrapped : given.a_federation_authority
 {
-    given.FakeCertificateRegistry _registry;
-    (ECDsa Key, string StagingId)? _pending;
-    FederationPendingKeyStaged? _winner;
+    readonly given.CapturingLogger<FederationEnrolledIdentities> _logger = new();
+    readonly given.FakeCertificateRegistry _peerRegistry = new();
+    FederationPendingKeyStaged _staged;
+    Exception _refusal;
+    int _issuedCertificates;
+    FederationPendingKeyStaged? _pending;
+    FederationIdentityInstalled? _installed;
 
     async Task Because()
     {
-        _registry = new();
-        var now = DateTimeOffset.UtcNow;
+        _staged = new("enrollment", _time.GetUtcNow(), "shared-staging", "c2ltdWxhdGVkLXdyYXBwZWQta2V5");
+        await _peerRegistry.Append("pending-identity", _staged);
         var protection = Substitute.For<IFederationKeyProtection>();
-        await _registry.Append("pending-identity", new FederationPendingKeyStaged("enrollment", now, "old-staging", "AAAA"));
         protection.Unprotect(Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
-            .Returns(async Task<byte[]> (_) =>
-            {
-                await _registry.Append("pending-identity", new FederationPendingKeyCleared("old-staging"));
-                await _registry.Append("pending-identity", new FederationPendingKeyStaged("enrollment", now, "new-staging", "AAAA"));
-                throw new CryptographicException();
-            });
-        using var identities = new FederationEnrolledIdentities(_registry, protection);
+            .Returns(Task.FromException<byte[]>(new CryptographicException($"Cannot unwrap {_staged.ProtectedPrivateKey}")));
+        using var identities = new FederationEnrolledIdentities(_peerRegistry, protection, _logger);
+        var transport = new given.InProcessEnrollmentTransport(_authority, _keys.Authority);
+        using var peer = new FederationPeerEnrollment(identities, transport, _time, NullLogger<FederationPeerEnrollment>.Instance);
+        var code = (await _authority.CreateEnrollment("acme", "prod")).Code;
 
-        _pending = await identities.GetPendingKey("enrollment", now.AddMinutes(-1), null);
-        _winner = await _registry.GetPendingKey();
+        _refusal = await Catch.Exception(() => peer.Redeem(code));
+
+        _issuedCertificates = (await _registry.GetIssuedCertificates()).Count;
+        _pending = await _peerRegistry.GetPendingKey();
+        _installed = await _peerRegistry.GetInstalledIdentity();
     }
 
-    [Fact] void should_treat_the_unreadable_key_as_no_pending_key() => _pending.ShouldBeNull();
-    [Fact] void should_keep_the_new_staging() => _winner!.StagingId.ShouldEqual("new-staging");
-    [Fact] void should_only_clear_the_unreadable_staging() => _registry.Appended[^1].Event.ShouldEqual(new FederationPendingKeyCleared("old-staging"));
+    [Fact] void should_attempt_enrollment_with_a_usable_key() => _issuedCertificates.ShouldEqual(1);
+    [Fact] void should_leave_the_shared_slot_untouched() => _pending.ShouldEqual(_staged);
+    [Fact] void should_not_stage_the_attempt_key() => _peerRegistry.Appended.Count.ShouldEqual(1);
+    [Fact] void should_not_install_using_an_unstaged_key() => _installed.ShouldBeNull();
+    [Fact] void should_not_report_a_successful_install() => _refusal.ShouldBeOfExactType<InvalidFederationEnrollment>();
+    [Fact] void should_log_the_unwrap_failure_without_key_material()
+    {
+        _logger.Entries.Count.ShouldEqual(1);
+        _logger.Contains(_staged.ProtectedPrivateKey).ShouldBeFalse();
+    }
 }

@@ -24,8 +24,8 @@ public interface IFederationEnrolledIdentities
     /// <param name="reason">What the key is for, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
     /// <param name="notBefore">Keys staged before this are outdated and are no longer reused.</param>
     /// <param name="identitySerial">The installed identity revision the attempt is for, or null before enrollment.</param>
-    /// <returns>The key and its staging id, or null when none can be reused. The caller owns the key.</returns>
-    Task<(ECDsa Key, string StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial);
+    /// <returns>The pending key, an attempt-only key with no staging id if unwrapping failed, or null if no key is available. The caller owns the key.</returns>
+    Task<(ECDsa Key, string? StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial);
 
     /// <summary>
     /// Stage a fresh key pair and return the winning staging, which may have been committed by another silo.
@@ -34,8 +34,8 @@ public interface IFederationEnrolledIdentities
     /// <param name="stagedAt">When the key was generated.</param>
     /// <param name="notBefore">The earliest staging time the caller will accept.</param>
     /// <param name="identitySerial">The installed identity revision the attempt is for, or null before enrollment.</param>
-    /// <returns>The key and its staging id, or null when there is no usable winner. The caller owns the key.</returns>
-    Task<(ECDsa Key, string StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial);
+    /// <returns>The winning key, an attempt-only key with no staging id if unwrapping failed, or null if there is no winner. The caller owns the key.</returns>
+    Task<(ECDsa Key, string? StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial);
 
     /// <summary>
     /// Stop reusing the pending key pair if its staging id still matches.

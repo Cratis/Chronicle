@@ -23,14 +23,31 @@ public class when_appending_a_pending_key_fails : given.a_federation_registry
         (await registry.GetPendingKey()).ShouldBeNull();
     }
 
-    [Fact]
-    async Task should_propagate_a_transport_failure()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    async Task should_report_an_append_exception_without_its_message_or_inner_exception(bool installing)
     {
-        _pendingAppend = (_, _) => throw new TimeoutException();
+        const string wrappedKey = "simulated-wrapped-value";
+        var staged = new FederationPendingKeyStaged("enrollment", DateTimeOffset.UtcNow, "staging", wrappedKey);
+        var installed = new FederationIdentityInstalled("subject", "serial", default, default, "endpoint", "fingerprint", "authority", "certificate", wrappedKey, "enrollment", staged.StagingId);
+        var originalFailure = new InvalidOperationException($"Cannot append {wrappedKey}");
+        _pendingAppend = (_, _) => throw originalFailure;
+        _objectAppend = _ => throw originalFailure;
+        if (installing)
+        {
+            Seed("pending-identity", staged);
+        }
+
         using var registry = CreateCertificateRegistry();
 
-        var failure = await Catch.Exception(() => registry.Append("pending-identity", new FederationPendingKeyCleared("staging")));
+        var failure = await Catch.Exception(() => installing
+            ? registry.Append("identity", installed)
+            : registry.Append("pending-identity", staged));
 
-        failure.ShouldBeOfExactType<TimeoutException>();
+        failure.ShouldBeOfExactType<FederationEventAppendFailed>();
+        failure.Message.Contains(wrappedKey, StringComparison.Ordinal).ShouldBeFalse();
+        failure.InnerException.ShouldBeNull();
+        (await registry.GetPendingKey()).ShouldEqual(installing ? staged : null);
     }
 }

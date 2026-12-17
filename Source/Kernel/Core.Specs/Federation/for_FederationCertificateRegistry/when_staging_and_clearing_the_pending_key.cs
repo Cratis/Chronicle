@@ -37,7 +37,7 @@ public class when_staging_and_clearing_the_pending_key : given.a_federation_regi
             _secondPublicKey = reused.Key.ExportSubjectPublicKeyInfoPem();
         }
 
-        await second.ClearPendingKey(reused.StagingId);
+        await second.ClearPendingKey(reused.StagingId!);
         _afterClearing = await firstRegistry.GetPendingKey();
     }
 

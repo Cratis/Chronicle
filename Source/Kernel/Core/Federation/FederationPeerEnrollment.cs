@@ -77,17 +77,18 @@ public sealed class FederationPeerEnrollment(
 
             if (issuance.Outcome != FederationIssuanceOutcome.Issued)
             {
-                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
+                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered && pending.StagingId is { } stagingId)
                 {
                     // Only an answer ends the attempt. No answer may be a response that was lost on its way back, which the same key can still ask for again.
-                    await identities.ClearPendingKey(pending.StagingId);
+                    await identities.ClearPendingKey(stagingId);
                 }
 
                 logger.EnrollmentWasRefused(parsed.EnrollmentId);
                 throw new InvalidFederationEnrollment("the authority did not accept the enrollment code. It may be unknown, expired or already used");
             }
 
-            var installed = await Install(key, pending.StagingId, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment, now, null);
+            var installed = await Install(key, pending.StagingId, issuance, parsed.AuthorityFingerprint, parsed.Endpoint, FederationIssuanceReasons.Enrollment, now, null)
+                ?? throw new InvalidFederationEnrollment("the pending key is no longer current; the certificate was not installed");
             logger.Enrolled(installed.Identity, installed.Serial, installed.NotAfter);
             return new(installed.Identity, installed.Serial, installed.NotAfter, installed.Endpoint, false);
         }
@@ -127,9 +128,9 @@ public sealed class FederationPeerEnrollment(
 
             if (issuance.Outcome != FederationIssuanceOutcome.Issued)
             {
-                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered)
+                if (issuance.Outcome != FederationIssuanceOutcome.Unanswered && pending.StagingId is { } stagingId)
                 {
-                    await identities.ClearPendingKey(pending.StagingId);
+                    await identities.ClearPendingKey(stagingId);
                 }
 
                 logger.RenewalWasRefused(current.Identity);
@@ -140,6 +141,10 @@ public sealed class FederationPeerEnrollment(
                 ? moved.ToString()
                 : current.Endpoint;
             var installed = await Install(key, pending.StagingId, issuance, current.AuthorityFingerprint, endpoint, FederationIssuanceReasons.Renewal, now, current.Identity);
+            if (installed is null)
+            {
+                return false;
+            }
 
             logger.Renewed(installed.Identity, installed.Serial, installed.NotAfter);
             status?.RecordDialRenewed();
@@ -151,11 +156,11 @@ public sealed class FederationPeerEnrollment(
         }
     }
 
-    async Task<(ECDsa Key, string StagingId)?> GetOrCreateKey(string reason, DateTimeOffset now, string? identitySerial) =>
+    async Task<(ECDsa Key, string? StagingId)?> GetOrCreateKey(string reason, DateTimeOffset now, string? identitySerial) =>
         await identities.GetPendingKey(reason, now - _pendingGrace, identitySerial)
         ?? await identities.StagePendingKey(reason, now, now - _pendingGrace, identitySerial);
 
-    async Task<FederationEnrolledIdentity> Install(ECDsa key, string stagingId, FederationIssuance issuance, string authorityFingerprint, string endpoint, string reason, DateTimeOffset now, string? expectedIdentity)
+    async Task<FederationEnrolledIdentity?> Install(ECDsa key, string? stagingId, FederationIssuance issuance, string authorityFingerprint, string endpoint, string reason, DateTimeOffset now, string? expectedIdentity)
     {
         using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Certificate));
         using var authority = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuance.Authority));
@@ -192,10 +197,13 @@ public sealed class FederationPeerEnrollment(
             throw new InvalidFederationEnrollment("the issued certificate does not match the serial the authority reported");
         }
 
-        await identities.Install(key, certificate, authority, endpoint, reason, stagingId);
+        // An attempt-only key did not claim the slot. Installing it as a legacy event would clear the shared key.
+        if (stagingId is not null)
+        {
+            await identities.Install(key, certificate, authority, endpoint, reason, stagingId);
+        }
+
         var installed = await identities.Get();
-        return installed?.Serial == issuance.Serial
-            ? installed
-            : throw new InvalidFederationEnrollment("the pending key is no longer current; the certificate was not installed");
+        return installed?.Serial == issuance.Serial ? installed : null;
     }
 }

@@ -31,7 +31,7 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
     public int Staged { get; private set; }
 
     /// <inheritdoc/>
-    public async Task<(ECDsa Key, string StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial)
+    public async Task<(ECDsa Key, string? StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial)
     {
         if (Pending is not { } pending || _identity?.Serial != identitySerial)
         {
@@ -48,7 +48,7 @@ public class FakeEnrolledIdentities : IFederationEnrolledIdentities
     }
 
     /// <inheritdoc/>
-    public async Task<(ECDsa Key, string StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial)
+    public async Task<(ECDsa Key, string? StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         _pendingKey = key.ExportParameters(true);

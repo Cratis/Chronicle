@@ -4,6 +4,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Cratis.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Federation;
 
@@ -13,8 +15,12 @@ namespace Cratis.Chronicle.Federation;
 /// </summary>
 /// <param name="registry">The <see cref="IFederationCertificateRegistry"/> holding the recorded identity.</param>
 /// <param name="protection">The <see cref="IFederationKeyProtection"/> that wraps the private key.</param>
+/// <param name="logger">The logger.</param>
 [Singleton]
-public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry registry, IFederationKeyProtection protection) : IFederationEnrolledIdentities, IDisposable
+public sealed partial class FederationEnrolledIdentities(
+    IFederationCertificateRegistry registry,
+    IFederationKeyProtection protection,
+    ILogger<FederationEnrolledIdentities>? logger = null) : IFederationEnrolledIdentities, IDisposable
 {
     const string Slot = "identity";
     const string Purpose = "identity";
@@ -70,7 +76,7 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
     }
 
     /// <inheritdoc/>
-    public async Task<(ECDsa Key, string StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial)
+    public async Task<(ECDsa Key, string? StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial)
     {
         var pending = await registry.GetPendingKey();
         if (pending is null || pending.IdentitySerial != identitySerial)
@@ -88,7 +94,7 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
     }
 
     /// <inheritdoc/>
-    public async Task<(ECDsa Key, string StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial)
+    public async Task<(ECDsa Key, string? StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial)
     {
         var stagingId = Guid.NewGuid().ToString("N");
         using (var candidate = ECDsa.Create(ECCurve.NamedCurves.nistP256))
@@ -142,7 +148,10 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
         }
     }
 
-    async Task<(ECDsa Key, string StagingId)?> UnwrapPendingKey(FederationPendingKeyStaged pending)
+    [LoggerMessage(LogLevel.Warning, "The federation pending key could not be unwrapped on this silo; using a fresh key for this attempt only")]
+    static partial void PendingKeyUnwrapFailed(ILogger logger);
+
+    async Task<(ECDsa Key, string? StagingId)> UnwrapPendingKey(FederationPendingKeyStaged pending)
     {
         try
         {
@@ -167,10 +176,10 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
                 CryptographicOperations.ZeroMemory(pkcs8);
             }
         }
-        catch (Exception ex) when (ex is CryptographicException or FormatException)
+        catch (Exception ex) when (ex is CryptographicException or FormatException or FederationKeyEncryptionKeyUnavailable)
         {
-            await ClearPendingKey(pending.StagingId);
-            return null;
+            PendingKeyUnwrapFailed(logger ?? NullLogger<FederationEnrolledIdentities>.Instance);
+            return (ECDsa.Create(ECCurve.NamedCurves.nistP256), null);
         }
     }
 }
