@@ -10,6 +10,9 @@
     <ItemGroup>
         <ProjectReference Include="../ProtoGenerator/ProtoGenerator.csproj" />
         <ProjectReference Include="../../Kernel/Contracts/Contracts.csproj" />
+        <!-- The generator scans all exported types, so keep the service fixtures out of the specs assembly. -->
+        <Compile Remove="ReachabilityFixtures/**/*.cs" />
+        <ProjectReference Include="ReachabilityFixtures/ReachabilityFixtures.csproj" />
     </ItemGroup>
 
     <ItemGroup>
