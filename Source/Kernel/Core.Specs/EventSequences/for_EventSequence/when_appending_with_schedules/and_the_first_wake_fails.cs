@@ -16,7 +16,11 @@ public class and_the_first_wake_fails : given.an_event_sequence_with_schedules
         _scheduler.Wake().Returns(Task.FromException(new InvalidOperationException()), Task.CompletedTask);
     }
 
-    async Task Because() => _result = await AppendWithSchedules(Schedule("trial:vessel-1"));
+    async Task Because()
+    {
+        _result = await AppendWithSchedules(Schedule("trial:vessel-1"));
+        await _eventSequence.ScheduledAppendsArming;
+    }
 
     [Fact] void should_return_success_and_retry_the_wake()
     {
