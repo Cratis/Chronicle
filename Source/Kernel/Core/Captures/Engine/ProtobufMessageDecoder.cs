@@ -158,6 +158,20 @@ public static class ProtobufMessageDecoder
         _ => null
     };
 
+    static JsonValue? DefaultScalar(FieldDescriptor field) => field.FieldType switch
+    {
+        FieldType.Double => JsonValue.Create(0d),
+        FieldType.Float => JsonValue.Create(0f),
+        FieldType.Int64 => JsonValue.Create(0L),
+        FieldType.UInt64 => JsonValue.Create(0UL),
+        FieldType.Int32 => JsonValue.Create(0),
+        FieldType.UInt32 => JsonValue.Create(0U),
+        FieldType.Bool => JsonValue.Create(false),
+        FieldType.String => JsonValue.Create(string.Empty),
+        FieldType.Bytes => JsonValue.Create(string.Empty),
+        _ => null
+    };
+
     static JsonValue? EnumValue(FieldDescriptor field, int number) =>
         field.EnumType.FindValueByNumber(number) is { } value ? JsonValue.Create(value.Name) : JsonValue.Create(number);
 
@@ -280,7 +294,9 @@ public static class ProtobufMessageDecoder
     {
         var field = descriptor.FindFieldByNumber(1);
         using var input = new CodedInputStream(data.ToArray());
-        JsonNode? result = null;
+
+        // A present wrapper holding its default value has an empty body on the wire; it stands for that default, not for null.
+        JsonNode? result = DefaultScalar(field);
         uint tag;
         while ((tag = input.ReadTag()) != 0)
         {
