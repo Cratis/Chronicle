@@ -25,6 +25,23 @@ public class Measurements
 
     [ProtoMember(2)]
     public IDictionary<string, MeasurementSummary> SummaryByName { get; set; }
+
+    [ProtoMember(3)]
+    public IDictionary<MeasurementKey, MeasurementTotals> TotalsByKey { get; set; }
+}
+
+[ProtoContract]
+public class MeasurementKey
+{
+    [ProtoMember(1)]
+    public string Name { get; set; }
+}
+
+[ProtoContract]
+public class MeasurementTotals
+{
+    [ProtoMember(1)]
+    public ulong? SampleTotal { get; set; }
 }
 
 [ProtoContract]

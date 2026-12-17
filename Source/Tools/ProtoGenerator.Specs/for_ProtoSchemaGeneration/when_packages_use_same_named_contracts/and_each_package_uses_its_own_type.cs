@@ -11,11 +11,13 @@ public class and_each_package_uses_its_own_type : Specification
 
     void Because() => _schemas = ProtoSchemaGeneration.Generate(typeof(IMeasurements).Assembly);
 
-    [Fact]
-    void should_emit_presence_for_a_nullable_scalar_in_a_map_value()
+    [Theory]
+    [InlineData("MeasurementSummary", "int32 SampleCount = 1;")]
+    [InlineData("MeasurementTotals", "uint64 SampleTotal = 1;")]
+    void should_emit_presence_for_a_nullable_scalar_in_a_map_value(string valueType, string field)
     {
-        _schemas["optionalscalarssecond"].ShouldContain("optional int32 SampleCount = 1;");
-        _schemas["optionalscalarsfirst"].ShouldNotContain("message MeasurementSummary");
+        _schemas["optionalscalarssecond"].ShouldContain($"optional {field}");
+        _schemas["optionalscalarsfirst"].ShouldNotContain($"message {valueType}");
     }
 
     [Theory]

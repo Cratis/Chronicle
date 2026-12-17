@@ -20,8 +20,7 @@ public static class ProtoSchemaGeneration
 {
     static readonly HashSet<Type> _wrappers =
     [
-        typeof(Task<>), typeof(IAsyncEnumerable<>), typeof(IObservable<>), typeof(IEnumerable<>), typeof(Nullable<>),
-        typeof(IDictionary<,>), typeof(IReadOnlyDictionary<,>), typeof(KeyValuePair<,>)
+        typeof(Task<>), typeof(IAsyncEnumerable<>), typeof(IObservable<>), typeof(IEnumerable<>), typeof(Nullable<>), typeof(KeyValuePair<,>)
     ];
 
     /// <summary>
@@ -234,6 +233,9 @@ public static class ProtoSchemaGeneration
             .Where(_ => _.GetType().Name == "ProtoIncludeAttribute")
             .Select(_ => _.GetType().GetProperty("KnownType")?.GetValue(_) as Type
                 ?? throw new InvalidOperationException($"Could not resolve a ProtoInclude subtype of '{type.FullName}'."));
+
+        // Follow dictionary interfaces through IEnumerable<KeyValuePair<,>> so the entry itself is reachable
+        // when protobuf-net emits it as a message instead of using native map syntax.
         var collections = type.GetInterfaces().Where(_ => _.IsConstructedGenericType && _.GetGenericTypeDefinition() == typeof(IEnumerable<>));
         var dependencies = memberTypes.Concat(subtypes).Concat(collections);
         return type.BaseType is { } baseType ? dependencies.Append(baseType) : dependencies;
