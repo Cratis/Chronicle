@@ -8,6 +8,7 @@ using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Observation;
+using Cratis.Chronicle.Releases;
 using Cratis.Metrics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -39,6 +40,8 @@ public class a_blocked_observer_and_a_free_observer : all_dependencies
 
     protected virtual int QueueBoundedEvents => new Configuration.Events().QueueBoundedEvents;
 
+    protected virtual IClusterReleases? ClusterReleases => null;
+
     protected int FreeObserverEventCount => _freeObserverHandled.Sum(handled => handled.Events.Count());
 
     async Task Establish()
@@ -57,6 +60,11 @@ public class a_blocked_observer_and_a_free_observer : all_dependencies
                 Interlocked.Decrement(ref _blockedObserverDeliveries);
             });
         _blockedObserver.CatchUp().Returns(_ =>
+        {
+            Changed();
+            return Task.CompletedTask;
+        });
+        _blockedObserver.LiveDeliveriesDiscarded(Arg.Any<IReadOnlyList<DiscardedLiveDelivery>>()).Returns(_ =>
         {
             Changed();
             return Task.CompletedTask;
@@ -83,7 +91,8 @@ public class a_blocked_observer_and_a_free_observer : all_dependencies
             {
                 Events = new Configuration.Events { QueueBoundedCapacity = QueueBoundedCapacity, QueueBoundedEvents = QueueBoundedEvents }
             }),
-            Substitute.For<ILogger<AppendedEventsQueue>>());
+            Substitute.For<ILogger<AppendedEventsQueue>>(),
+            clusterReleases: ClusterReleases);
 
         await _queue.Subscribe(_blockedObserverKey, [_eventType]);
         await _queue.Subscribe(_freeObserverKey, [_eventType]);

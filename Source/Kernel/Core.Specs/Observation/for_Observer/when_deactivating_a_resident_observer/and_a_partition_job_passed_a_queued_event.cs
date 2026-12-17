@@ -47,7 +47,7 @@ public class and_a_partition_job_passed_a_queued_event : given.an_observer_with_
             });
         var grainFactory = Substitute.For<IGrainFactory>();
         grainFactory.GetGrain<IObserver>(_observerKey).Returns(observerReference);
-        _queue = new(tasks, grainFactory, Substitute.For<IMeter<AppendedEventsQueue>>(), Options.Create(new Configuration.ChronicleOptions()), NullLogger<AppendedEventsQueue>.Instance);
+        _queue = new(tasks, grainFactory, Substitute.For<IMeter<AppendedEventsQueue>>(), Options.Create(new Configuration.ChronicleOptions()), NullLogger<AppendedEventsQueue>.Instance, clusterReleases: _clusterReleases);
         _appendedEventsQueues.Unsubscribe(Arg.Any<AppendedEventsQueueSubscription>())
             .Returns(call => _queue.Unsubscribe(call.Arg<AppendedEventsQueueSubscription>().ObserverKey));
         await _queue.Subscribe(_observerKey, [event_type]);

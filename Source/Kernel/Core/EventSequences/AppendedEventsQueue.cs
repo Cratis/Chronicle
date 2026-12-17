@@ -12,6 +12,7 @@ using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Diagnostics.OpenTelemetry.Tracing;
 using Cratis.Chronicle.Observation;
+using Cratis.Chronicle.Releases;
 using Cratis.Chronicle.Storage;
 using Cratis.Metrics;
 using Cratis.Tasks;
@@ -61,6 +62,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     readonly IShutdownDrainBudget? _stopBudget;
     readonly IStorage? _storage;
     readonly ILiveDeliveryAdmission? _liveDeliveryAdmission;
+    readonly IClusterReleases? _clusterReleases;
     readonly int _queueCount;
     readonly Observers _observers;
     readonly Channel<IReadOnlyList<AppendedEvent>> _channel;
@@ -102,6 +104,7 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
     /// <param name="dormantObserverGauge">The <see cref="IDormantObserverGauge"/> the queue reports its dormant observers to; optional for standalone specification queues.</param>
     /// <param name="routing">The silo-local routing table the queue compares its own matching with; without it nothing is compared.</param>
     /// <param name="liveDeliveryAdmission">The <see cref="ILiveDeliveryAdmission"/> that bounds concurrent live deliveries; without it live deliveries are unbounded.</param>
+    /// <param name="clusterReleases">The <see cref="IClusterReleases"/> that tells whether every silo reads ordinary-leave discard notices; without it they are not sent.</param>
     public AppendedEventsQueue(
         ITaskFactory taskFactory,
         IGrainFactory grainFactory,
@@ -113,8 +116,10 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         IWakeAdmission? wakeAdmission = null,
         IDormantObserverGauge? dormantObserverGauge = null,
         Observation.ObserverRouting.IObservers? routing = null,
-        ILiveDeliveryAdmission? liveDeliveryAdmission = null)
+        ILiveDeliveryAdmission? liveDeliveryAdmission = null,
+        IClusterReleases? clusterReleases = null)
     {
+        _clusterReleases = clusterReleases;
         _routing = routing;
         _dormantObserverGauge = dormantObserverGauge;
         _wakeAdmission = wakeAdmission;
@@ -353,8 +358,9 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         {
             _subscriptions.RemoveAll(subscription => subscription.ObserverKey == observerKey);
 
-            // A partition job may have moved the cursor past the lane's backlog before the observer left.
-            CloseLane(observerKey, ReportDiscardedOnLeave);
+            // A partition job may have moved the cursor past the lane's backlog before the observer left. A silo below the
+            // held-back delivery floor would take the notice for a spill and may replay an event already recovered.
+            CloseLane(observerKey, HeldBackDeliveryFloor.IsReached(_clusterReleases) ? ReportDiscardedOnLeave : null);
             _pageObservers.TryRemove(observerKey, out _);
             _releasedWhileDormant.Remove(observerKey.ObserverId);
         }
