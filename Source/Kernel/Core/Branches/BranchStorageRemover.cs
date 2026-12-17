@@ -33,25 +33,18 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
         var errors = new List<Exception>();
         try
         {
-            await namespaceRemover.Remove(eventStore, scope.ScopedNamespace);
-        }
-        catch (Exception exception)
-        {
-            logger.FailedRemovingEvents(exception, scope.ScopedNamespace.Value);
-            errors.Add(exception);
-        }
-
-        try
-        {
             var eventStoreStorage = storage.GetEventStore(eventStore);
             var @namespace = eventStoreStorage.GetNamespace(scope.Namespace);
+            var catalog = @namespace.Branches;
+            var pending = (await catalog.GetStorageRemovalPending()).Where(scope.Describes).ToArray();
+
+            await RemoveEvents(eventStore, scope, errors);
             await RemoveReadModels(eventStoreStorage, @namespace, scope, errors);
             if (errors.Count == 0)
             {
-                var catalog = @namespace.Branches;
-                foreach (var entry in (await catalog.GetStorageRemovalPending()).Where(scope.Describes))
+                foreach (var entry in pending)
                 {
-                    await catalog.ClearStorageRemovalPending(entry.Name, entry.Id);
+                    await catalog.ClearStorageRemovalPending(entry.Name, entry.Id, entry.LastChanged);
                 }
             }
         }
@@ -202,6 +195,19 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
     }
 
     static bool SameName(string? left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    async Task RemoveEvents(EventStoreName eventStore, BranchScope scope, List<Exception> errors)
+    {
+        try
+        {
+            await namespaceRemover.Remove(eventStore, scope.ScopedNamespace);
+        }
+        catch (Exception exception)
+        {
+            logger.FailedRemovingEvents(exception, scope.ScopedNamespace.Value);
+            errors.Add(exception);
+        }
+    }
 
     async Task RemoveReadModels(IEventStoreStorage eventStoreStorage, IEventStoreNamespaceStorage @namespace, BranchScope scope, List<Exception> errors)
     {
