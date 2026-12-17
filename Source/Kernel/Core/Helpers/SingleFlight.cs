@@ -41,7 +41,17 @@ internal sealed class SingleFlight<TKey, TResult>
     {
         var completion = new TaskCompletionSource<TResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var current = _inFlight.GetOrAdd(key, completion.Task);
-        return ReferenceEquals(current, completion.Task) ? Lead(key, completion, lookup) : current;
+        if (!ReferenceEquals(current, completion.Task)) return current;
+
+        var leader = Lead(key, completion, lookup);
+
+        // A caller can stop waiting before the lookup faults. Observe the leader's fault without changing what its awaiters see.
+        _ = leader.ContinueWith(
+            static task => _ = task.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return leader;
     }
 
     async Task<TResult> Lead(TKey key, TaskCompletionSource<TResult> completion, Func<Task<TResult>> lookup)

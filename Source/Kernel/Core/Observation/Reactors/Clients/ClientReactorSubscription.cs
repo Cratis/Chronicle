@@ -287,6 +287,13 @@ public sealed class ClientReactorSubscription(
     Task<IConnectedClients?> FindConnectionOwner() =>
         ConnectedClientsLocator.Find(grainFactory, localSiloDetails.SiloAddress, observerKey.ConnectionId);
 
+    /// <summary>
+    /// Finds the registry holding the connection, waiting while a registry re-created empty after a silo left learns the client again from its next keep-alive response.
+    /// </summary>
+    /// <returns>The registry, or null when none held the connection within the window.</returns>
+    Task<IConnectedClients?> FindConnectionOwnerSettling() =>
+        ConnectedClientsLocator.FindWithin(grainFactory, localSiloDetails.SiloAddress, observerKey.ConnectionId, ConnectedClientsLocator.SettleWindow(options.Value.ConnectedClients.StaleThresholdSeconds, options.Value.ConnectedClients.KeepAliveIntervalSeconds), TimeProvider.System);
+
     async Task RecordObserver()
     {
         try
@@ -310,7 +317,7 @@ public sealed class ClientReactorSubscription(
     async Task SubscribeToObserver(ReactorKey key, ReactorDefinition definition)
     {
         _observer = grainFactory.GetGrain<IObserver>(key);
-        var owner = await FindConnectionOwner() ?? throw new ClientIsNotConnected(observerKey.ConnectionId);
+        var owner = await FindConnectionOwnerSettling() ?? throw new ClientIsNotConnected(observerKey.ConnectionId);
         var connectedClient = await owner.GetConnectedClient(observerKey.ConnectionId);
         var eventTypes = definition.EventTypes.Select(e => e.EventType).ToArray();
         if (definition.StartAtTail)

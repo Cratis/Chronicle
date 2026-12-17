@@ -16,12 +16,14 @@ public abstract class a_catalog_with_rehearsals_and_branches(MongoDBFixture fixt
     protected BranchDescriptor _firstSimulation = default!;
     protected BranchDescriptor _discardedSimulation = default!;
     protected BranchDescriptor _otherBranch = default!;
+    protected IMongoCollection<BsonDocument> _collection = default!;
     IMongoDatabase _database = default!;
 
     async Task Establish()
     {
         _database = new MongoClient(fixture.ConnectionString).GetDatabase(MongoDBSpecDatabaseNames.New());
-        _storage = new(_database.GetCollection<BsonDocument>(WellKnownCollectionNames.Branches));
+        _collection = _database.GetCollection<BsonDocument>(WellKnownCollectionNames.Branches);
+        _storage = new(_collection);
         var lease = new BranchLease(TimeSpan.FromHours(1), TimeSpan.FromHours(1));
         _staging = BranchDescriptor.ForRehearsal("Staging", true, _now);
         _firstSimulation = BranchDescriptor.ForBranch("Simulation", "run-1", BranchOrigin.Main, 10UL, ["what-if", "q3"], lease, _now);

@@ -190,12 +190,37 @@ public class ScheduledAppendsDelivery(
                 return;
             }
 
+            if (result.Result.Errors.Contains(AppendError.EventSourceIsBeingMerged))
+            {
+                await PostponeForMerge(schedule, result.Result.RetryAfter);
+                return;
+            }
+
             await Refuse(schedule, Describe(result));
         }
         catch (Exception exception)
         {
             logger.DeliveryFailed(exception, schedule.EventSequenceId, schedule.Key, schedule.Revision);
             await Refuse(schedule, exception.Message);
+        }
+    }
+
+    async Task PostponeForMerge(ScheduledAppend schedule, TimeSpan? retryAfter)
+    {
+        var now = clock.GetUtcNow();
+        var backoff = TimeSpan.FromSeconds(settings.BackoffDelay);
+        var next = now + (retryAfter is { } delay && delay > backoff ? delay : backoff);
+        try
+        {
+            if (await schedules.Postpone(schedule.EventSequenceId, schedule.Key, schedule.Revision, AppendError.EventSourceIsBeingMerged.Value, next, now))
+            {
+                logger.DeliveryPostponedForMerge(schedule.EventSequenceId, schedule.Key, schedule.Revision, next);
+            }
+        }
+        catch (Exception exception)
+        {
+            // If postponing failed, leave the claim to expire rather than counting a refused attempt.
+            logger.DeliveryFailed(exception, schedule.EventSequenceId, schedule.Key, schedule.Revision);
         }
     }
 

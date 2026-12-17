@@ -24,9 +24,8 @@ namespace Cratis.Chronicle.Branches;
 /// <summary>
 /// Represents an implementation of <see cref="IBranchMerger"/>.
 /// </summary>
-/// <param name="grainFactory">The <see cref="IGrainFactory"/> for the branch catalog and the event sequences merged into.</param>
+/// <param name="grainFactory">The <see cref="IGrainFactory"/> for the branch catalog, storage cleanup and the event sequences merged into.</param>
 /// <param name="storage">The <see cref="IStorage"/> holding the events of the rehearsal or branch.</param>
-/// <param name="storageRemover">The <see cref="IBranchStorageRemover"/> deleting what the rehearsal or branch stored.</param>
 /// <param name="metadataManager">The <see cref="IJsonSchemaMetadataManager"/> releasing personal data before it is appended again.</param>
 /// <param name="converter">The <see cref="IExpandoObjectConverter"/>.</param>
 /// <param name="schemaCache">The <see cref="IEventTypeSchemaCache"/>.</param>
@@ -53,7 +52,6 @@ namespace Cratis.Chronicle.Branches;
 public class BranchMerger(
     IGrainFactory grainFactory,
     IStorage storage,
-    IBranchStorageRemover storageRemover,
     IJsonSchemaMetadataManager metadataManager,
     IExpandoObjectConverter converter,
     IEventTypeSchemaCache schemaCache,
@@ -66,13 +64,15 @@ public class BranchMerger(
     internal const int BatchSize = 500;
 
     const int MaxDrainRounds = 3;
+    const int MaxBatchAttempts = 3;
 
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <inheritdoc/>
     public async Task<int> Merge(EventStoreName eventStore, BranchScope scope, IEnumerable<EventSequenceNumber> selection)
     {
-        var catalog = grainFactory.GetGrain<IBranchCatalog>(new BranchCatalogKey(eventStore, scope.Namespace));
+        var key = new BranchCatalogKey(eventStore, scope.Namespace);
+        var catalog = grainFactory.GetGrain<IBranchCatalog>(key);
         var fence = await catalog.BeginMerge(scope);
         try
         {
@@ -81,7 +81,15 @@ public class BranchMerger(
 
             var merged = await MergeEvents(eventStore, new(scope, branch, fence), selection);
             await catalog.RecordMerge(scope, merged, fence.Token);
-            await storageRemover.Remove(eventStore, scope);
+            try
+            {
+                await grainFactory.GetGrain<IBranchStorageCleanup>(key).Remove(scope);
+            }
+            catch (BranchStorageRemovalFailed exception)
+            {
+                logger.MergedButStorageRemovalFailed(exception, scope.ScopedNamespace.Value);
+            }
+
             return merged;
         }
         finally
@@ -196,6 +204,73 @@ public class BranchMerger(
         return new(conflicts, expectations);
     }
 
+    static void AdvanceExpectedTails(
+        Dictionary<EventSourceId, EventSequenceNumber> expected,
+        IEnumerable<AppendedEvent> batch,
+        IEnumerable<EventSequenceNumber> sequenceNumbers)
+    {
+        // Keyed replays return their original sequence numbers, so never move the expected tail backward.
+        foreach (var (@event, sequenceNumber) in batch.Zip(sequenceNumbers))
+        {
+            var source = @event.Context.EventSourceId;
+            var tail = expected[source];
+            if (tail.IsBeforeFirst || sequenceNumber > tail)
+            {
+                expected[source] = sequenceNumber;
+            }
+        }
+    }
+
+    static ConcurrencyScope Expect(EventSequenceNumber tail) => new(tail, true, null, null, null, null);
+
+    static async Task<IdempotentAppendManyResult> AppendBatch(
+        BranchScope scope,
+        Guid token,
+        SequenceMerge plan,
+        IReadOnlyCollection<EventToAppend> events,
+        IReadOnlyList<IdempotencyKey?> keys,
+        ConcurrencyScopes scopes)
+    {
+        var correlationId = CorrelationId.New();
+        for (var attempt = 1; ; attempt++)
+        {
+            var result = await plan.OriginSequence.AppendMergeBatch(token, events, keys, correlationId, [], Identity.System, scopes);
+            if (result.IsSuccess) return result;
+
+            if (result.Result.Errors.Contains(AppendError.MergeFenceLost))
+            {
+                throw new BranchMergeOriginFenceLost(scope, plan.EventSequenceId);
+            }
+
+            if (attempt == MaxBatchAttempts || !CanRetry(result))
+            {
+                throw new BranchMergeAppendFailed(scope, plan.EventSequenceId, result);
+            }
+        }
+    }
+
+    static bool CanRetry(IdempotentAppendManyResult result) =>
+        !result.Conflicts.Any() && !result.Result.HasConstraintViolations && !result.Result.HasConcurrencyViolations &&
+        result.Result.HasErrors && result.Result.Errors.All(error =>
+            error == AppendError.AppendOutcomeUnknown || error == AppendError.ConstraintIndexUnavailable || error == AppendError.SequenceNumberCollisionsPersisted);
+
+    static async Task FenceOrigins(FencedBranch branch, IReadOnlyCollection<SequenceMerge> plans, List<SequenceMerge> acquired)
+    {
+        foreach (var plan in plans)
+        {
+            var sources = plan.Events.Select(@event => @event.Context.EventSourceId).Distinct().ToArray();
+
+            // A call that times out may still have acquired the fence. Release by token in that case too.
+            acquired.Add(plan);
+            var held = await plan.OriginSequence.FenceForMerge(branch.Fence.Token, sources);
+            if (held.Count > 0)
+            {
+                acquired.RemoveAt(acquired.Count - 1);
+                throw new BranchMergeOriginBusy(branch.Scope, plan.EventSequenceId, held);
+            }
+        }
+    }
+
     async Task<int> MergeEvents(
         EventStoreName eventStore,
         FencedBranch branch,
@@ -217,23 +292,55 @@ public class BranchMerger(
 
             if (events.Count > 0)
             {
-                plans.Add(new(sequenceId, events, await CheckOrigin(scope, branch.Descriptor, sequenceId, target.GetEventSequence(sequenceId), events)));
+                plans.Add(new(sequenceId, grainFactory.GetEventSequence(sequenceId, eventStore, scope.OriginNamespace), events));
             }
         }
 
-        var conflicts = plans.SelectMany(plan => plan.Origin.Conflicts.Select(eventSourceId => new BranchMergeConflict(plan.EventSequenceId, eventSourceId))).ToArray();
-        if (conflicts.Length > 0)
+        var token = branch.Fence.Token;
+        var acquired = new List<SequenceMerge>();
+        try
         {
-            throw new BranchMergeConflicts(scope, conflicts);
-        }
+            await FenceOrigins(branch, plans, acquired);
 
-        var content = new StoredConstraintEventContent(eventStore, scope.ScopedNamespace, eventStoreStorage.EventTypes, metadataManager, converter, schemaCache);
-        foreach (var plan in plans)
+            var checkedPlans = new List<(SequenceMerge Plan, OriginCheck Check)>();
+            foreach (var plan in plans)
+            {
+                checkedPlans.Add((plan, await CheckOrigin(scope, branch.Descriptor, plan.EventSequenceId, target.GetEventSequence(plan.EventSequenceId), plan.Events)));
+            }
+
+            var conflicts = checkedPlans.SelectMany(entry => entry.Check.Conflicts.Select(eventSourceId => new BranchMergeConflict(entry.Plan.EventSequenceId, eventSourceId))).ToArray();
+            if (conflicts.Length > 0)
+            {
+                throw new BranchMergeConflicts(scope, conflicts);
+            }
+
+            var content = new StoredConstraintEventContent(eventStore, scope.ScopedNamespace, eventStoreStorage.EventTypes, metadataManager, converter, schemaCache);
+            foreach (var (plan, check) in checkedPlans)
+            {
+                await Append(eventStore, scope, token, plan, check.Expectations, content);
+            }
+
+            return plans.Sum(plan => plan.Events.Count);
+        }
+        finally
         {
-            await Append(eventStore, scope, plan, content);
+            await ReleaseOriginFences(branch, acquired);
         }
+    }
 
-        return plans.Sum(plan => plan.Events.Count);
+    async Task ReleaseOriginFences(FencedBranch branch, IReadOnlyCollection<SequenceMerge> acquired)
+    {
+        foreach (var plan in acquired)
+        {
+            try
+            {
+                await plan.OriginSequence.ReleaseMergeFence(branch.Fence.Token);
+            }
+            catch (Exception exception)
+            {
+                logger.FailedReleasingOriginMergeFence(exception, branch.Scope.ScopedNamespace.Value, plan.EventSequenceId.Value);
+            }
+        }
     }
 
     async Task<IReadOnlyCollection<EventSequenceId>> DrainSource(
@@ -264,22 +371,24 @@ public class BranchMerger(
         throw new BranchMergeDrainDidNotStabilize(scope);
     }
 
-    async Task Append(EventStoreName eventStore, BranchScope scope, SequenceMerge plan, StoredConstraintEventContent content)
+    async Task Append(EventStoreName eventStore, BranchScope scope, Guid token, SequenceMerge plan, IReadOnlyDictionary<EventSourceId, EventSequenceNumber> expectations, StoredConstraintEventContent content)
     {
-        var sequence = grainFactory.GetEventSequence(plan.EventSequenceId, eventStore, scope.OriginNamespace);
         var schemas = storage.GetEventStore(eventStore).EventTypes;
-        var expected = new Dictionary<EventSourceId, EventSequenceNumber>(plan.Origin.Expectations);
+        var expected = new Dictionary<EventSourceId, EventSequenceNumber>(expectations);
+        var firstBatch = true;
         foreach (var batch in plan.Events.Chunk(BatchSize))
         {
             var events = new List<EventToAppend>();
             var keys = new List<IdempotencyKey?>();
-            var scopes = new Dictionary<EventSourceId, ConcurrencyScope>();
+
+            // Check even sources in later batches before writing anything to this sequence.
+            var scopes = firstBatch ? expected.ToDictionary(entry => entry.Key, entry => Expect(entry.Value)) : [];
             foreach (var @event in batch)
             {
                 var context = @event.Context;
-                if (expected.Remove(context.EventSourceId, out var expectedTail))
+                if (!scopes.ContainsKey(context.EventSourceId))
                 {
-                    scopes[context.EventSourceId] = new ConcurrencyScope(expectedTail, true, null, null, null, null);
+                    scopes[context.EventSourceId] = Expect(expected[context.EventSourceId]);
                 }
 
                 var released = await content.Release(@event);
@@ -305,17 +414,15 @@ public class BranchMerger(
                 keys.Add(new IdempotencyKey($"merge:{scope.ScopedNamespace}:{plan.EventSequenceId}:{context.SequenceNumber.Value}"));
             }
 
-            var result = await sequence.AppendManyWithIdempotencyKeys(events, keys, CorrelationId.New(), [], Identity.System, new ConcurrencyScopes(scopes));
-            if (!result.IsSuccess)
-            {
-                throw new BranchMergeAppendFailed(scope, plan.EventSequenceId, result);
-            }
+            var result = await AppendBatch(scope, token, plan, events, keys, new ConcurrencyScopes(scopes));
+            AdvanceExpectedTails(expected, batch, result.Result.SequenceNumbers);
+            firstBatch = false;
         }
     }
 
     sealed record FencedBranch(BranchScope Scope, BranchDescriptor Descriptor, BranchMergeFence Fence);
 
-    sealed record SequenceMerge(EventSequenceId EventSequenceId, IReadOnlyCollection<AppendedEvent> Events, OriginCheck Origin);
+    sealed record SequenceMerge(EventSequenceId EventSequenceId, IEventSequence OriginSequence, IReadOnlyCollection<AppendedEvent> Events);
 
     sealed record OriginCheck(IReadOnlyCollection<EventSourceId> Conflicts, IReadOnlyDictionary<EventSourceId, EventSequenceNumber> Expectations);
 }

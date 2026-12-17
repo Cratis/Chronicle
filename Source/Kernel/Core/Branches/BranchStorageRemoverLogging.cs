@@ -15,4 +15,10 @@ internal static partial class BranchStorageRemoverLogging
 
     [LoggerMessage(LogLevel.Warning, "Could not remove read model '{Container}' of ended '{Scope}'; it is left unreachable")]
     internal static partial void FailedRemovingReadModel(this ILogger<BranchStorageRemover> logger, Exception exception, string container, string scope);
+
+    [LoggerMessage(LogLevel.Warning, "Could not finish removing storage of ended '{Scope}'")]
+    internal static partial void FailedFinishingStorageRemoval(this ILogger<BranchStorageRemover> logger, Exception exception, string scope);
+
+    [LoggerMessage(LogLevel.Warning, "Could not remove storage of ended '{Scope}'; the removal will be retried")]
+    internal static partial void FailedRemovingStorage(this ILogger<BranchStorageCleanup> logger, Exception exception, string scope);
 }

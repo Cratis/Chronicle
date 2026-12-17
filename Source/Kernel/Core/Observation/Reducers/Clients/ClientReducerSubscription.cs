@@ -306,6 +306,13 @@ public sealed class ClientReducerSubscription(
     Task<IConnectedClients?> FindConnectionOwner() =>
         ConnectedClientsLocator.Find(grainFactory, localSiloDetails.SiloAddress, observerKey.ConnectionId);
 
+    /// <summary>
+    /// Finds the registry holding the connection, waiting while a registry re-created empty after a silo left learns the client again from its next keep-alive response.
+    /// </summary>
+    /// <returns>The registry, or null when none held the connection within the window.</returns>
+    Task<IConnectedClients?> FindConnectionOwnerSettling() =>
+        ConnectedClientsLocator.FindWithin(grainFactory, localSiloDetails.SiloAddress, observerKey.ConnectionId, ConnectedClientsLocator.SettleWindow(options.Value.ConnectedClients.StaleThresholdSeconds, options.Value.ConnectedClients.KeepAliveIntervalSeconds), TimeProvider.System);
+
     /// <summary>Lets the connection registry tell this observer when the connection is dropped, instead of leaving it to the watchdog.</summary>
     /// <remarks>Best effort: a failure (for example during a rolling upgrade) leaves takeover to the watchdog and never fails the subscription.</remarks>
     async Task RecordObserver()
@@ -331,7 +338,7 @@ public sealed class ClientReducerSubscription(
     async Task SubscribeToObserver(ReducerKey key, ReducerDefinition definition)
     {
         _observer = grainFactory.GetGrain<IObserver>(new ObserverKey(key.ReducerId, key.EventStore, key.Namespace, key.EventSequenceId));
-        var owner = await FindConnectionOwner() ?? throw new ClientIsNotConnected(observerKey.ConnectionId);
+        var owner = await FindConnectionOwnerSettling() ?? throw new ClientIsNotConnected(observerKey.ConnectionId);
         var connectedClient = await owner.GetConnectedClient(observerKey.ConnectionId);
 
         try

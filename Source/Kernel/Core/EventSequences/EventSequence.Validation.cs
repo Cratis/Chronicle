@@ -94,6 +94,8 @@ public partial class EventSequence
         {
             if (await TryReconcilePublication(publication, eventType, correlationId) is { } reconciled) return reconciled;
 
+            if (IsFencedByMerge(eventSourceId)) return AppendResult.Failed(correlationId, [AppendError.EventSourceIsBeingMerged]);
+
             await RefreshConstraintsIfChanged();
             if (await RefusedByPendingConstraintIndex([eventType.Id]))
             {

@@ -43,5 +43,23 @@ public class BranchCatalogStorage : IBranchCatalogStorage
     /// <inheritdoc/>
     public Task<IEnumerable<BranchDescriptor>> GetAll() => Task.FromResult<IEnumerable<BranchDescriptor>>([.. _branches.Values]);
 
+    /// <inheritdoc/>
+    public Task<IEnumerable<BranchDescriptor>> GetStorageRemovalPending() =>
+        Task.FromResult<IEnumerable<BranchDescriptor>>([.. _branches.Values.Where(branch => branch.StorageRemovalPending)]);
+
+    /// <inheritdoc/>
+    public Task ClearStorageRemovalPending(BranchName name, BranchId id)
+    {
+        var key = KeyFor(name, id);
+        while (_branches.TryGetValue(key, out var branch) && branch.StorageRemovalPending)
+        {
+            if (_branches.TryUpdate(key, branch with { StorageRemovalPending = false }, branch))
+            {
+                break;
+            }
+        }
+        return Task.CompletedTask;
+    }
+
     static (string Name, string Id) KeyFor(BranchName name, BranchId id) => (name.Value.ToUpperInvariant(), id.Value);
 }

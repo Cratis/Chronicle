@@ -42,7 +42,7 @@ public class Projections(
     INamingPolicy namingPolicy,
     IClientArtifactsActivator artifactsActivator,
     JsonSerializerOptions jsonSerializerOptions,
-    ILogger<Projections> logger) : IProjections, IKnowPassiveProjections, IKnowReadModelContainerNames
+    ILogger<Projections> logger) : IProjections, IKnowPassiveProjections, IKnowProjectionEventSequences, IKnowReadModelContainerNames
 {
     /// <summary>
     /// How long registration waits for the kernel to apply what it accepted before it carries on.
@@ -70,6 +70,11 @@ public class Projections(
 
     /// <summary>Raised after definitions are registered successfully.</summary>
     internal event Action? Registered;
+
+    /// <summary>
+    /// Gets or sets the callback that ensures a subscription to the source event store of a runtime-registered inbox projection.
+    /// </summary>
+    internal Func<string, Task>? ExternalEventStoreSubscriptionRequired { get; set; }
 
     /// <summary>
     /// Gets the fallback monitor used by native registries on custom stores.
@@ -286,6 +291,18 @@ public class Projections(
     bool IKnowPassiveProjections.IsPassive(Type readModelType) =>
         _handlersByModelType.TryGetValue(readModelType, out var handler) &&
         Definitions.Any(definition => definition.Identifier == handler.Id.Value && !definition.IsActive);
+
+    /// <inheritdoc/>
+    EventSequenceId IKnowProjectionEventSequences.GetEventSequenceIdForModel(Type readModelType)
+    {
+        if (_handlersByModelType.TryGetValue(readModelType, out var handler) &&
+            Definitions.FirstOrDefault(candidate => candidate.Identifier == handler.Id.Value) is { } definition)
+        {
+            return definition.EventSequenceId;
+        }
+
+        return EventSequenceId.Log;
+    }
 
     /// <inheritdoc/>
     string? IKnowReadModelContainerNames.GetContainerNameOverride(Type readModelType) =>
@@ -630,11 +647,19 @@ public class Projections(
                 ConnectionId = CurrentConnectionId,
                 FullSet = false
             });
+
+            await EnsureInboxSubscription(registration.Definition.EventSequenceId);
             Registered?.Invoke();
         }
 
         return registration.Handler;
     }
+
+    Task EnsureInboxSubscription(string sequenceId) =>
+        ExternalEventStoreSubscriptionRequired is { } ensureSubscription &&
+        sequenceId.StartsWith(EventSequenceId.InboxPrefix, StringComparison.Ordinal)
+            ? ensureSubscription(sequenceId[EventSequenceId.InboxPrefix.Length..])
+            : Task.CompletedTask;
 
     IEnumerable<(Type Owner, ProjectionId Id, bool IsFluent)> ExplicitOwners(
         IDictionary<Type, ExplicitProjectionRegistration> registrations,
@@ -811,6 +836,7 @@ public class Projections(
         var failures = new Dictionary<Type, Exception>();
         var variantDeclarations = new Dictionary<Type, FluentVariantDeclaration>();
         var declaredContainerNames = new Dictionary<Type, string>();
+        var context = new ExplicitProjectionContext(namingPolicy, eventTypes, jsonSerializerOptions, eventStore.Name?.Value, GenerationDelivery);
         foreach (var (projectionType, readModelType) in fluentArtifacts)
         {
             var creatorType = typeof(ProjectionDefinitionCreator<>).MakeGenericType(readModelType);
@@ -819,13 +845,10 @@ public class Projections(
                 null,
                 [
                     projectionType,
-                    namingPolicy,
-                    eventTypes,
+                    context,
                     artifactsActivator,
-                    jsonSerializerOptions,
                     variantDeclarations,
-                    declaredContainerNames,
-                    GenerationDelivery
+                    declaredContainerNames
                 ]) as Catch<ProjectionDefinition>)!;
             if (createProjectionDefinitionResult.TryGetException(out var exception))
             {
@@ -876,13 +899,10 @@ public class Projections(
     {
         public static Catch<ProjectionDefinition> CreateAndDefine(
             Type type,
-            INamingPolicy namingPolicy,
-            IEventTypes eventTypes,
+            ExplicitProjectionContext context,
             IClientArtifactsActivator artifactsActivator,
-            JsonSerializerOptions jsonSerializerOptions,
             IDictionary<Type, FluentVariantDeclaration> variantDeclarations,
-            IDictionary<Type, string> declaredContainerNames,
-            Observation.EventGenerationDelivery generationDelivery)
+            IDictionary<Type, string> declaredContainerNames)
         {
             try
             {
@@ -892,7 +912,11 @@ public class Projections(
                     return exception;
                 }
 
-                var builder = new ProjectionBuilderFor<TReadModel>(type.GetProjectionId(), type, namingPolicy, eventTypes, jsonSerializerOptions) { GenerationDelivery = generationDelivery };
+                var builder = new ProjectionBuilderFor<TReadModel>(type.GetProjectionId(), type, context.NamingPolicy, context.EventTypes, context.JsonSerializerOptions)
+                {
+                    CurrentEventStore = context.EventStoreName,
+                    GenerationDelivery = context.GenerationDelivery
+                };
                 activateArtifactResult.AsT0.Define(builder);
                 var definition = builder.Build();
 

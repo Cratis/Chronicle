@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Cratis.Concepts;
 
 namespace Cratis.Chronicle.Dynamic;
 
@@ -13,34 +15,56 @@ public static class KeyValueEquality
     /// <summary>
     /// Compares a stored key with a lookup key without requiring either key to implement <see cref="IConvertible"/>.
     /// </summary>
+    /// <remarks>
+    /// Strings are opaque identifiers; only a composite on either side enables JSON-aware structural comparison.
+    /// </remarks>
     /// <param name="storedKey">The stored key.</param>
     /// <param name="key">The key to look up.</param>
     /// <returns>Whether the keys represent the same value.</returns>
     public static bool AreEqual(object? storedKey, object? key)
     {
-        if (StructuralKeyEquality.IsStructured(storedKey) || StructuralKeyEquality.IsStructured(key))
+        if (!TryPrepareKey(storedKey, out var stored) || !TryPrepareKey(key, out var lookup)) return false;
+
+        if (StructuralKeyEquality.IsComposite(stored) || StructuralKeyEquality.IsComposite(lookup))
         {
-            return StructuralKeyEquality.AreEqual(storedKey, key);
+            return StructuralKeyEquality.AreEqual(stored, lookup);
         }
 
-        if (Equals(storedKey, key)) return true;
-        if (storedKey is null || key is null) return false;
+        if (Equals(stored, lookup)) return true;
+        if (stored is null || lookup is null) return false;
 
-        if (storedKey.GetType() != key.GetType() && ScalarKeyEquality.AreEquivalent(storedKey, key)) return true;
-        if (IsScalar(storedKey) && IsScalar(key)) return false;
-        return HaveSameJsonValue(storedKey, key);
+        if (stored.GetType() != lookup.GetType() && ScalarKeyEquality.AreEquivalent(stored, lookup)) return true;
+        if (IsScalar(stored) && IsScalar(lookup)) return false;
+        return HaveSameJsonValue(stored, lookup);
+    }
+
+    static bool TryPrepareKey(object? value, out object? prepared)
+    {
+        while (value?.IsConcept() == true) value = value.GetConceptValue();
+        prepared = value;
+        if (value is not JsonValue node) return true;
+
+        try
+        {
+            prepared = JsonSerializer.SerializeToElement(node);
+            return true;
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     static bool HaveSameJsonValue(object storedKey, object key)
     {
         try
         {
-            // SQL can materialize a composite key as JSON text; other stores use an object.
+            // The structural branch handles composite keys and their JSON text forms. This fallback compares JSON scalars by value.
             var storedValue = AsJsonValue(storedKey);
             var lookupValue = AsJsonValue(key);
             return JsonElement.DeepEquals(storedValue, lookupValue);
         }
-        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
         {
             // A key without a serializable representation only matches through value equality above.
             return false;
@@ -49,12 +73,9 @@ public static class KeyValueEquality
 
     static bool IsScalar(object value) => value switch
     {
-        string text => !text.StartsWith('{'),
-        Guid or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan or decimal or Enum => true,
+        string or Guid or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan or decimal or Enum => true,
         _ => value.GetType().IsPrimitive
     };
 
-    static JsonElement AsJsonValue(object value) => value is string text && text.StartsWith('{')
-        ? JsonSerializer.Deserialize<JsonElement>(text)
-        : JsonSerializer.SerializeToElement(value);
+    static JsonElement AsJsonValue(object value) => JsonSerializer.SerializeToElement(value);
 }

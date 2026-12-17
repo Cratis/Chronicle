@@ -47,6 +47,12 @@ public record BranchDescriptor(
     public EventSequenceNumber MainForkPoint { get; init; } = EventSequenceNumber.Unavailable;
 
     /// <summary>
+    /// Gets a value indicating whether this is an ended branch whose storage still has to be removed.
+    /// </summary>
+    [Id(14)]
+    public bool StorageRemovalPending { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether this is a rehearsal.
     /// </summary>
     public bool IsRehearsal => Kind == BranchKind.Rehearsal;
@@ -148,7 +154,8 @@ public record BranchDescriptor(
         LeaseExpires == other.LeaseExpires &&
         LastChanged == other.LastChanged &&
         AllowMerge == other.AllowMerge &&
-        MainForkPoint == other.MainForkPoint;
+        MainForkPoint == other.MainForkPoint &&
+        StorageRemovalPending == other.StorageRemovalPending;
 
     /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(Name, Id, Kind, Origin, ForkPoint, Status, Suffix, LeaseExpires);

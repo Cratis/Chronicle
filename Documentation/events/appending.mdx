@@ -28,6 +28,8 @@ An infrastructure error is different: it can happen after storage accepted the e
 
 If the result contains `SequenceNumberCollisionsPersisted`, Chronicle stopped after ten sequence-number collisions. Nothing from the failed append was written, so you can retry it. If the error persists, check whether another process, such as an import, is writing to the same sequence.
 
+If the result contains `EventSourceIsBeingMerged`, nothing was written. A merge into this event source is in progress. The refusal is retryable; wait for `RetryAfter` before trying again.
+
 ## When the outcome is unknown
 
 `AppendOutcomeUnknown` means the event or batch may or may not be stored. Chronicle could not confirm the attempted slots by reading them back, or lost the response while awaiting an append grain call because a kernel silo became unavailable or the call timed out. **Do not retry blindly:** doing so can store the events twice.

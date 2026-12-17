@@ -23,8 +23,8 @@ namespace Cratis.Chronicle.Branches;
 /// a failed append leaves the catalog as it was, and a retry records the transition again.
 /// </para>
 /// <para>
-/// While there is a branch with a lease, a reminder sweeps the catalog every minute, so a branch nobody looks at still
-/// warns, expires and is purged on time. Registering a rehearsal or starting a branch prepares its storage - the event store
+/// While a branch has a lease or an ended entry is pending storage removal, a reminder sweeps the catalog every minute,
+/// so a branch nobody looks at still warns, expires and is purged on time and failed removals are retried. Registering a rehearsal or starting a branch prepares its storage - the event store
 /// database a rehearsal has of its own, or the suffixed tables a branch keeps in its origin's - and discarding or purging a
 /// branch deletes what it stored: its suffixed collections and tables in its origin's event store database and its read models.
 /// </para>
@@ -57,6 +57,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     internal static readonly TimeSpan MergeFenceLifetime = TimeSpan.FromMinutes(30);
 
     static readonly TimeSpan _sweepPeriod = TimeSpan.FromMinutes(1);
+    static readonly TimeSpan _removalRetryGrace = 5 * _sweepPeriod;
     readonly TimeProvider _clock = clock ?? TimeProvider.System;
     readonly Dictionary<Guid, string> _rehearsalObserverStarts = [];
     readonly Dictionary<EventStoreNamespaceName, (Guid Token, DateTimeOffset Deadline)> _mergeFences = [];
@@ -81,6 +82,12 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
     {
         RehearsalName.EnsureValid(rehearsal);
         EnsureNotDiscarding();
+        var suffix = BranchSuffix.For(rehearsal);
+        if ((await Catalog.GetStorageRemovalPending()).Any(entry => entry.IsRehearsal && entry.Suffix == suffix))
+        {
+            throw new RehearsalInUse(rehearsal, "storage from its previous merge is still being removed");
+        }
+
         var id = BranchId.ForRehearsal(rehearsal);
         var existing = await FindRehearsal(rehearsal);
         if (existing is not null && existing.AllowMerge == allowMerge)
@@ -353,7 +360,14 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             }
         }
 
-        if (leased == 0 && await this.GetReminder(SweepReminderName) is { } reminder)
+        var pending = (await Catalog.GetStorageRemovalPending()).ToArray();
+        foreach (var branch in pending.Where(branch => now - branch.LastChanged >= _removalRetryGrace))
+        {
+            logger.RetryingStorageRemoval(branch.Name, branch.Id);
+            await GrainFactory.GetGrain<IBranchStorageCleanup>(_key).StartRemoving(BranchScope.For(_key.Namespace, branch));
+        }
+
+        if (leased == 0 && pending.Length == 0 && await this.GetReminder(SweepReminderName) is { } reminder)
         {
             await this.UnregisterReminder(reminder);
         }
@@ -470,21 +484,30 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             await Append(transition.Branch.Name, transition.Branch.Id, EventFor(transition.Branch, entered));
         }
 
-        await Save(transition.Branch);
-        logger.BranchStatusChanged(transition.Branch.Name, transition.Branch.Id, transition.Branch.Status);
-        if (!transition.Branch.Status.IsOpen())
+        var branch = transition.Branch;
+        var startRemoving = transition.Entered.Any(status => status is BranchStatus.Discarded or BranchStatus.Purged);
+        if (startRemoving || transition.Entered.Contains(BranchStatus.Merged))
         {
-            _confirmedSequences.Remove(BranchScope.For(_key.Namespace, transition.Branch).ScopedNamespace);
+            branch = branch with { StorageRemovalPending = true };
+
+            // A pending removal must be recoverable as soon as it is saved.
+            await EnsureSweeping();
         }
 
-        // A discarded or purged branch can never be used again; what it stored is unreachable and only takes space.
+        await Save(branch);
+        logger.BranchStatusChanged(branch.Name, branch.Id, branch.Status);
+        if (!branch.Status.IsOpen())
+        {
+            _confirmedSequences.Remove(BranchScope.For(_key.Namespace, branch).ScopedNamespace);
+        }
+
         // The cleanup is only started here, never awaited: it deactivates the branch's grains, which may be waiting for this turn.
-        if (transition.Entered.Any(_ => _ is BranchStatus.Discarded or BranchStatus.Purged))
+        if (startRemoving)
         {
-            await GrainFactory.GetGrain<IBranchStorageCleanup>(_key).StartRemoving(BranchScope.For(_key.Namespace, transition.Branch));
+            await GrainFactory.GetGrain<IBranchStorageCleanup>(_key).StartRemoving(BranchScope.For(_key.Namespace, branch));
         }
 
-        return transition.Branch;
+        return branch;
     }
 
     async Task Save(BranchDescriptor branch)

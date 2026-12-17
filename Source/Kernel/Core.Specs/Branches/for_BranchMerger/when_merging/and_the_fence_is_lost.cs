@@ -18,5 +18,5 @@ public class and_the_fence_is_lost : given.a_branch_merger
     async Task Because() => _error = await Catch.Exception(() => _merger.Merge(EventStore, _scope, []));
 
     [Fact] void should_report_the_lost_fence() => _error.ShouldBeOfExactType<BranchMergeFenceLost>();
-    [Fact] void should_keep_the_source_storage() => _remover.DidNotReceive().Remove(EventStore, _scope);
+    [Fact] Task should_keep_the_source_storage() => _storageCleanup.DidNotReceive().Remove(_scope);
 }

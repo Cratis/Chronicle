@@ -14,6 +14,15 @@ namespace Cratis.Chronicle.EventSequences;
 
 public partial class EventSequence
 {
+    static readonly TimeSpan[] _scheduledWakeRetryDelays = [TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200)];
+
+    Task _scheduledAppendsArming = Task.CompletedTask;
+
+    /// <summary>
+    /// Gets the most recent arming of the scheduled appends, which runs detached from the append that started it.
+    /// </summary>
+    internal Task ScheduledAppendsArming => _scheduledAppendsArming;
+
     /// <inheritdoc/>
     public async Task<AppendManyResult> AppendManyWithSchedules(
         IEnumerable<EventToAppend> events,
@@ -63,7 +72,10 @@ public partial class EventSequence
         var result = await AppendManyValidated(eventList, correlationId, causation, causedBy, concurrencyScopes, null, new ScheduledAppendBatch(prepared));
         if (result.IsSuccess)
         {
-            await ArmScheduledAppends();
+            // Not awaited: waking the scheduled appends can deliver a schedule that is already due, and delivery appends to this
+            // event sequence. Awaiting it inside this turn would make the sequence wait on itself until the call times out (#6925).
+            // The arming starts on this activation's scheduler, catches and logs its own failures, and the schedules are durable.
+            _scheduledAppendsArming = ArmScheduledAppends();
         }
 
         return result;
@@ -71,19 +83,49 @@ public partial class EventSequence
 
     /// <summary>
     /// Wakes the scheduled appends of the namespace so its reminder and timer cover the schedules that were just committed. They are
-    /// durable already; a failure here only delays the first delivery to the next reminder, so it is logged rather than failing an append that committed.
+    /// durable already; a failure here is retried briefly, then logged rather than failing an append that committed. It never throws,
+    /// because nothing awaits it. The grain is resolved before the first await, so a retry still reaches it after this activation
+    /// has been deactivated.
     /// </summary>
     /// <returns>An awaitable task.</returns>
     async Task ArmScheduledAppends()
     {
         try
         {
-            await ScheduledAppendsKey.Resolve(GrainFactory, _eventSequenceKey.EventStore, _eventSequenceKey.Namespace).Wake();
+            var scheduledAppends = ScheduledAppendsKey.Resolve(GrainFactory, _eventSequenceKey.EventStore, _eventSequenceKey.Namespace);
+            foreach (var delay in _scheduledWakeRetryDelays)
+            {
+                try
+                {
+                    await scheduledAppends.Wake();
+                    return;
+                }
+                catch (Exception)
+                {
+                    await Task.Delay(delay, _timeProvider);
+                }
+            }
+
+            await scheduledAppends.Wake();
         }
         catch (Exception error)
         {
+            LogScheduledAppendsCouldNotBeArmed(error);
+        }
+    }
+
+    void LogScheduledAppendsCouldNotBeArmed(Exception error)
+    {
+        try
+        {
             logger.ScheduledAppendsCouldNotBeArmed(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, error);
         }
+#pragma warning disable RCS1075 // Nothing awaits the arming, so a failing logger must not fault it.
+        catch (Exception)
+        {
+            // The schedules are durable and recovery re-arms them.
+        }
+#pragma warning restore RCS1075
     }
 
     async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendWithSchedulesToStorage(List<EventToAppendToStorage> events, ScheduledAppendBatch schedules)

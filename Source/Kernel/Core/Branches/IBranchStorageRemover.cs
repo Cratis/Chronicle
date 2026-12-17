@@ -19,9 +19,7 @@ public interface IBranchStorageRemover
     /// <param name="eventStore">The <see cref="EventStoreName"/> the rehearsal or branch belongs to.</param>
     /// <param name="scope">The <see cref="BranchScope"/> of the rehearsal or branch.</param>
     /// <returns>Awaitable task.</returns>
-    /// <remarks>
-    /// What is left of an ended rehearsal or branch is unreachable and only takes space, so a failure is logged rather than thrown.
-    /// </remarks>
+    /// <exception cref="BranchStorageRemovalFailed">One or more parts could not be removed. Thrown after trying every part.</exception>
     Task Remove(EventStoreName eventStore, BranchScope scope);
 
     /// <summary>

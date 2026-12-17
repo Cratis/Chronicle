@@ -110,16 +110,16 @@ internal sealed class FederationCertificateHistory
                 _certificates[certificate.Serial] = certificate with { Revoked = true };
                 break;
 
-            case FederationIdentityInstalled installed:
+            case FederationIdentityInstalled installed when installed.StagingId is null || installed.StagingId == PendingKey?.StagingId:
                 Identity = installed;
                 PendingKey = null;
                 break;
 
-            case FederationPendingKeyStaged staged:
+            case FederationPendingKeyStaged staged when PendingKey is null && staged.IdentitySerial == Identity?.Serial:
                 PendingKey = staged;
                 break;
 
-            case FederationPendingKeyCleared:
+            case FederationPendingKeyCleared cleared when cleared.StagingId == PendingKey?.StagingId:
                 PendingKey = null;
                 break;
 
