@@ -56,7 +56,9 @@ public class Webhook(
         _unfinishedChangeBaseline = baseline;
 
         // Subscribers may have been told about a definition other than the one being set (an unfinished change), so tell them again.
-        var subscribersBehind = !IsSameDefinition(_lastNotifiedDefinition ?? previousState, definition);
+        // A new webhook has no stored definition: its default state is not a definition anyone was told about.
+        var toldDefinition = _lastNotifiedDefinition ?? (compareResult.Result == WebhookDefinitionCompareResult.New ? null : previousState);
+        var subscribersBehind = toldDefinition is not null && !IsSameDefinition(toldDefinition, definition);
         if (compareResult.Result == WebhookDefinitionCompareResult.Different || subscribersBehind)
         {
             logger.WebhookHasChanged(key.WebhookId);
@@ -127,8 +129,22 @@ public class Webhook(
     static TimeSpan ReplayBackoff(int attempt) =>
         TimeSpan.FromMilliseconds(Math.Min(_maxReplayBackoff.TotalMilliseconds, _initialReplayBackoff.TotalMilliseconds * Math.Pow(2, attempt)));
 
-    static bool IsSameDefinition(WebhookDefinition first, WebhookDefinition second) =>
-        first.Signing == second.Signing && DefinitionChangeIdentity.For(WithOrderedHeaders(first)) == DefinitionChangeIdentity.For(WithOrderedHeaders(second));
+    /// <summary>
+    /// Checks whether two definitions are the same, regardless of header order.
+    /// </summary>
+    /// <param name="first">The first <see cref="WebhookDefinition"/>.</param>
+    /// <param name="second">The second <see cref="WebhookDefinition"/>.</param>
+    /// <returns>True if they are the same; false otherwise.</returns>
+    /// <remarks>The default state of a webhook that was never stored has no target, and is never the same as a definition.</remarks>
+    static bool IsSameDefinition(WebhookDefinition first, WebhookDefinition second)
+    {
+        if (first.Target is null || second.Target is null)
+        {
+            return false;
+        }
+
+        return first.Signing == second.Signing && DefinitionChangeIdentity.For(WithOrderedHeaders(first)) == DefinitionChangeIdentity.For(WithOrderedHeaders(second));
+    }
 
     /// <summary>
     /// Gets the definition with its target headers in a fixed order.
