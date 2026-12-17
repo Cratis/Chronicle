@@ -97,7 +97,7 @@ public class EventCompliance(
         {
             return await release();
         }
-        catch (Exception exception) when (exception is not (PinnedEventTypeGenerationUnavailable or EventTypeGenerationNotRegisteredForObserver))
+        catch (Exception exception) when (exception is not (PinnedEventTypeGenerationUnavailable or EventTypeGenerationNotRegisteredForObserver or TimeoutException or OperationCanceledException))
         {
             // Failed partitions and delivery logs must not retain release messages or inner exceptions containing PII.
             var types = new List<string>();
