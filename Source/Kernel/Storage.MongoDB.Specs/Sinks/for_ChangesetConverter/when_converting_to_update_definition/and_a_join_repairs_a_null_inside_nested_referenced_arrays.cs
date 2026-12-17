@@ -67,6 +67,6 @@ public class and_a_join_repairs_a_null_inside_nested_referenced_arrays : Specifi
 
     [Fact]
     void should_filter_the_repair_to_the_identified_null_child_and_keep_the_legacy_identifier_match() => _repairFilter.ShouldEqual(BsonDocument.Parse("""
-        { "joinKey": "common", "items": { "$elemMatch": { "$or": [ { "_id": "first" }, { "id": "first" } ], "children": { "$elemMatch": { "$or": [ { "_id": "child-1" }, { "id": "child-1" } ], "info": { "$type": "null" } } } } } }
+        { "joinKey": "common", "items": { "$elemMatch": { "$or": [ { "_id": "first" }, { "_id": { "$exists": false }, "id": "first" } ], "children": { "$elemMatch": { "$or": [ { "_id": "child-1" }, { "_id": { "$exists": false }, "id": "child-1" } ], "info": { "$type": "null" } } } } } }
         """));
 }

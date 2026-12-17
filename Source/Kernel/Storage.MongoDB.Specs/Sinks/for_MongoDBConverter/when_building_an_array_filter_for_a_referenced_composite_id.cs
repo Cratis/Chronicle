@@ -22,20 +22,21 @@ public class when_building_an_array_filter_for_a_referenced_composite_id : a_ref
 
     void Because()
     {
-        var id = new Dictionary<string, object?> { ["scope"] = "a", ["number"] = "42" };
+        var id = new Dictionary<string, object?> { ["tenant"] = "t", ["id"] = "a" };
         var indexers = new ArrayIndexers([new ArrayIndexer(Items, Identifier, id)]);
         _filter = _converter.ToMongoDBProperty("[items].name", indexers).ArrayFilters.Single().Document;
     }
 
     [Fact]
-    void should_match_the_same_identifiers_under_the_stored_and_legacy_fields()
+    void should_match_reordered_legacy_identifiers_only_when_the_stored_field_is_missing()
     {
         var alternatives = _filter["$or"].AsBsonArray;
-        var stored = alternatives.Single(filter => filter.AsBsonDocument.Contains("items._id"))["items._id"];
-        var legacy = alternatives.Single(filter => filter.AsBsonDocument.Contains("items.id"))["items.id"];
+        var stored = alternatives.Single(filter => !filter.AsBsonDocument.Contains("items.id"));
+        var legacy = alternatives.Single(filter => filter.AsBsonDocument.Contains("items.id"));
 
         alternatives.Count.ShouldEqual(2);
-        legacy.ShouldEqual(stored);
-        legacy["$in"].AsBsonArray.ShouldContain(new BsonDocument { ["scope"] = "a", ["number"] = "42" });
+        legacy["items._id"].ShouldEqual(new BsonDocument("$exists", false));
+        legacy["items.id"]["$in"].AsBsonArray.ShouldContain(new BsonDocument { ["id"] = "a", ["tenant"] = "t" });
+        stored["items._id"]["$in"].AsBsonArray.ShouldContain(new BsonDocument { ["_id"] = "a", ["tenant"] = "t" });
     }
 }

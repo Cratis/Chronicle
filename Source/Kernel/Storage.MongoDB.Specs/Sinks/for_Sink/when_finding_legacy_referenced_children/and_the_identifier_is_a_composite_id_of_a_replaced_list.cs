@@ -19,13 +19,16 @@ public class and_the_identifier_is_a_composite_id_of_a_replaced_list(MongoDBFixt
     const string Target = "target";
     const string Updated = "updated";
 
-    readonly BsonDocument _sibling = Child("43", "sibling");
+    readonly BsonDocument _sibling = Child("sibling").Add("_id", new BsonDocument { ["_id"] = "other", ["tenant"] = "t" });
     readonly Key _root = new(Parent, ArrayIndexers.NoIndexers);
     MongoSinkHarness _harness;
     Sink _sink;
     IMongoCollection<BsonDocument> _parents;
     BsonArray _afterUpdate;
     BsonArray _afterRemoval;
+    object? _foundRoot;
+    object? _foundScopedRoot;
+    bool _foundAfterRemoval;
 
     async Task Establish()
     {
@@ -35,7 +38,7 @@ public class and_the_identifier_is_a_composite_id_of_a_replaced_list(MongoDBFixt
         await _parents.InsertOneAsync(new BsonDocument
         {
             ["_id"] = Parent,
-            ["items"] = new BsonArray { Child("42", Target), _sibling }
+            ["items"] = new BsonArray { Child(Target), _sibling }
         });
     }
 
@@ -43,8 +46,13 @@ public class and_the_identifier_is_a_composite_id_of_a_replaced_list(MongoDBFixt
     {
         var id = new ExpandoObject();
         var parts = (IDictionary<string, object?>)id;
-        parts["number"] = "42";
-        parts["scope"] = "a";
+        parts["tenant"] = "t";
+        parts["id"] = "a";
+        var path = new PropertyPath("[items].id");
+        var found = await _sink.TryFindRootKeyByChildValue(path, id);
+        _foundRoot = found.TryGetValue(out var foundKey) ? foundKey.Value : null;
+        var scoped = await _sink.TryFindRootKeyByChildValueInRoot(path, id, _root);
+        _foundScopedRoot = scoped.TryGetValue(out var scopedKey) ? scopedKey.Value : null;
         var indexers = new ArrayIndexers([new ArrayIndexer(Items, Identifier, id)]);
         var key = new Key(Parent, indexers);
 
@@ -52,10 +60,14 @@ public class and_the_identifier_is_a_composite_id_of_a_replaced_list(MongoDBFixt
         _afterUpdate = await ReadItems();
         await Apply(key, new ChildRemoved(new ExpandoObject(), Items, Identifier, id), 2);
         _afterRemoval = await ReadItems();
+        _foundAfterRemoval = (await _sink.TryFindRootKeyByChildValue(path, id)).TryGetValue(out _);
     }
 
-    [Fact] void should_update_only_the_matching_child() => _afterUpdate.ShouldEqual(new BsonArray { Child("42", Updated), _sibling });
+    [Fact] void should_find_the_root_by_the_legacy_child() => _foundRoot.ShouldEqual(Parent);
+    [Fact] void should_find_the_legacy_child_when_scoped_to_its_root() => _foundScopedRoot.ShouldEqual(Parent);
+    [Fact] void should_update_only_the_matching_child() => _afterUpdate.ShouldEqual(new BsonArray { Child(Updated), _sibling });
     [Fact] void should_remove_only_the_matching_child() => _afterRemoval.ShouldEqual(new BsonArray { _sibling });
+    [Fact] void should_not_find_the_root_by_the_siblings_raw_alias() => _foundAfterRemoval.ShouldBeFalse();
 
     void Destroy()
     {
@@ -63,9 +75,9 @@ public class and_the_identifier_is_a_composite_id_of_a_replaced_list(MongoDBFixt
         _harness?.Dispose();
     }
 
-    static BsonDocument Child(string number, string name) => new()
+    static BsonDocument Child(string name) => new()
     {
-        ["id"] = new BsonDocument { ["scope"] = "a", ["number"] = number },
+        ["id"] = new BsonDocument { ["id"] = "a", ["tenant"] = "t" },
         ["name"] = name
     };
 

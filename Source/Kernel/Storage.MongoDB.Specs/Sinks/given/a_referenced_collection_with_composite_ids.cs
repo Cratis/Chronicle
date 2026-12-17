@@ -20,7 +20,7 @@ public abstract class a_referenced_collection_with_composite_ids : Specification
           "type": "object",
           "definitions": {
             "Item": { "type": "object", "properties": {
-              "id": { "type": "object", "properties": { "scope": { "type": "string" }, "number": { "type": "integer" } } },
+              "id": { "type": "object", "properties": { "id": { "type": "string" }, "tenant": { "type": "string" } } },
               "name": { "type": "string" }
             } },
             "Items": { "type": "array", "items": { "$ref": "#/definitions/Item" } }
