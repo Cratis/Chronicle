@@ -22,6 +22,8 @@ public abstract class a_move_from_an_inbox : given.a_live_observer_with_guarded_
 
     protected virtual EventSequenceId PreviousSequence => "inbox-orders";
 
+    protected virtual EventSequenceNumber LogTail => 100UL;
+
     protected virtual ObserverType ObserverTypeToSubscribe => ObserverType.Reactor;
 
     async Task Establish()
@@ -29,7 +31,7 @@ public abstract class a_move_from_an_inbox : given.a_live_observer_with_guarded_
         _storedDefinition = _storedDefinition with { EventSequenceId = PreviousSequence };
         _definitionStorage.State = _storedDefinition;
         await _guarded.ClaimOwnership(_observerId, PreviousSequence);
-        (await _other.Save(new() { Identifier = _observerId, LastHandledEventSequenceNumber = 42 }, PreviousSequence, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
+        (await _other.Save(new() { Identifier = _observerId, LastHandledEventSequenceNumber = 42, NextEventSequenceNumber = 43 }, PreviousSequence, ObserverStateRevision.Absent)).Outcome.ShouldEqual(ObserverStateSaveOutcome.Saved);
         var otherNamespace = Substitute.For<Storage.IEventStoreNamespaceStorage>();
         otherNamespace.Observers.Returns(_other);
         var emptyNamespace = Substitute.For<Storage.IEventStoreNamespaceStorage>();
@@ -41,7 +43,7 @@ public abstract class a_move_from_an_inbox : given.a_live_observer_with_guarded_
             new NamespaceState("other", DateTimeOffset.UnixEpoch),
             new NamespaceState("empty", DateTimeOffset.UnixEpoch)
         ]);
-        _eventSequence.GetTailSequenceNumber().Returns((EventSequenceNumber)100UL);
+        _eventSequence.GetTailSequenceNumber().Returns(LogTail);
     }
 
     async Task Because() => await _observer.SubscribeToAllEvents<NullObserverSubscriber>(ObserverTypeToSubscribe, SiloAddress.Zero);

@@ -1,8 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
-using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Storage.Observation;
 
@@ -18,49 +18,49 @@ public partial class Observer
     EventSequenceId OwnInbox => $"{EventSequenceId.InboxPrefix}{_observerKey.EventStore}";
 
     /// <summary>
-    /// Gets whether a reactor of this key leaves the inbox of its own event store for the event log when moving from the given sequence.
+    /// Gets the state positioned after the given tail of the event log.
     /// </summary>
-    /// <param name="type">The type of observer being registered.</param>
-    /// <param name="previous">The event sequence the observer moves from.</param>
-    /// <returns>True if it is a reactor leaving its own inbox for the event log.</returns>
+    /// <param name="state">The inherited state.</param>
+    /// <param name="tail">The tail of the event log, not an actual value when the log is empty.</param>
+    /// <returns>The state with the inbox position replaced.</returns>
     /// <remarks>
-    /// The inbox of a reactor's own store never received the events of the log, so history is not replayed from it.
-    /// Reducers and projections rebuild from the log, and other inboxes hold real events.
+    /// The inherited position is in inbox numbering. It also seeds in-flight catch-up, so the last handled event is set too.
     /// </remarks>
-    bool LeavesOwnInbox(ObserverType type, EventSequenceId previous) =>
-        type == ObserverType.Reactor && _observerKey.EventSequenceId.IsEventLog && previous == OwnInbox;
+    static ObserverState AtLogTail(ObserverState state, EventSequenceNumber tail) => tail.IsActualValue
+        ? state with { NextEventSequenceNumber = tail.Next(), TailEventSequenceNumber = tail, LastHandledEventSequenceNumber = tail }
+        : state with { NextEventSequenceNumber = EventSequenceNumber.First, TailEventSequenceNumber = EventSequenceNumber.Unavailable, LastHandledEventSequenceNumber = EventSequenceNumber.Unavailable };
 
     /// <summary>
-    /// Positions the reactor in every other namespace at the event-log tail, before the definition moves.
+    /// Persists the event-log tail for every namespace whose state is still owned by the inbox of the own event store.
     /// </summary>
     /// <param name="previous">The event sequence the observer moves from.</param>
-    /// <returns>Awaitable task.</returns>
+    /// <returns>True if any namespace was positioned.</returns>
     /// <exception cref="InvalidOperationException">The state of a namespace kept changing while positioning it.</exception>
-    async Task PositionOtherNamespacesAtLogTail(EventSequenceId previous)
+    /// <remarks>
+    /// This runs before the definition moves and before ownership is claimed. The state keeps the inbox as owner until
+    /// the claim, so a crash anywhere leaves the namespace recognisable and the next registration positions it again.
+    /// </remarks>
+    async Task<bool> PositionNamespacesAtLogTail(EventSequenceId previous)
     {
+        var positioned = false;
         var eventStore = storage.GetEventStore(_observerKey.EventStore);
         foreach (var @namespace in await eventStore.Namespaces.GetAll())
         {
-            if (@namespace.Name == _observerKey.Namespace) continue;
-
             var observers = eventStore.GetNamespace(@namespace.Name).Observers;
             for (var attempt = 1; ; attempt++)
             {
                 var versioned = await observers.GetVersioned(_observerId);
                 if (versioned.Revision == ObserverStateRevision.Absent) break;
-                if (versioned.State.Owner is not null && versioned.State.Owner != previous) break;
+                if (!(versioned.State.Owner == OwnInbox || (versioned.State.Owner is null && previous == OwnInbox))) break;
 
                 var tail = await GrainFactory
                     .GetGrain<IEventSequence>(new EventSequenceKey(EventSequenceId.Log, _observerKey.EventStore, @namespace.Name))
                     .GetTailSequenceNumber();
-                if (!tail.IsActualValue) break;
 
-                var result = await observers.Save(
-                    versioned.State with { NextEventSequenceNumber = tail.Next(), TailEventSequenceNumber = tail },
-                    previous,
-                    versioned.Revision);
+                var result = await observers.Save(AtLogTail(versioned.State, tail), OwnInbox, versioned.Revision);
                 if (result.Outcome == ObserverStateSaveOutcome.Saved)
                 {
+                    positioned = true;
                     logger.PositionedReactorAtLogTail(_observerId, @namespace.Name, tail);
                     break;
                 }
@@ -73,26 +73,7 @@ public partial class Observer
                 }
             }
         }
-    }
 
-    /// <summary>
-    /// Positions this namespace at the event-log tail when its state is still owned by the inbox of its own event store.
-    /// </summary>
-    /// <param name="type">The type of observer being registered.</param>
-    /// <param name="previous">The event sequence the definition moved from.</param>
-    /// <param name="storageWasReset">Whether no state existed in storage.</param>
-    /// <returns>Awaitable task.</returns>
-    async Task PositionAtLogTailWhenLeavingOwnInbox(ObserverType type, EventSequenceId previous, bool storageWasReset)
-    {
-        if (storageWasReset || type != ObserverType.Reactor || !_observerKey.EventSequenceId.IsEventLog) return;
-        if (State.Owner != OwnInbox && !(State.Owner is null && previous == OwnInbox)) return;
-
-        await PositionAtTail();
-
-        // Stops a later subscription on this activation from positioning again.
-        State = State with { Owner = _observerKey.EventSequenceId };
-        await EnsureAlertState();
-        await WriteStateAsync();
-        logger.PositionedReactorAtLogTail(_observerId, _observerKey.Namespace, State.TailEventSequenceNumber);
+        return positioned;
     }
 }

@@ -28,35 +28,34 @@ public partial class Observer
     /// Claims the definition for the event sequence of this key.
     /// </summary>
     /// <param name="type">The type of observer being registered.</param>
-    /// <param name="storageWasReset">Whether no state existed in storage.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// Only a registration - a subscription - may do this. Registering an observer on another event sequence is how
     /// it legitimately moves, and the subscription persists the definition on the new sequence.
     /// </remarks>
-    async Task ClaimDefinitionForKey(ObserverType type, bool storageWasReset)
+    async Task ClaimDefinitionForKey(ObserverType type)
     {
         var ownershipChanged = !KeyOwnsDefinition;
         var previous = Definition.EventSequenceId;
-        observerDefinition.State = observerDefinition.State with { EventSequenceId = _observerKey.EventSequenceId };
-        if (ownershipChanged)
-        {
-            // Other namespaces are positioned first: claiming them below erases the marker that they left the own inbox.
-            if (LeavesOwnInbox(type, previous))
-            {
-                await PositionOtherNamespacesAtLogTail(previous);
-            }
 
+        // Tail positions are persisted first, while the inbox still owns the states: claiming erases the marker.
+        var leavesOwnInbox = type == ObserverType.Reactor
+            && _observerKey.EventSequenceId.IsEventLog
+            && (previous == OwnInbox || State.Owner == OwnInbox);
+        var positioned = leavesOwnInbox && await PositionNamespacesAtLogTail(previous);
+        if (positioned) await ReloadObserverState();
+
+        observerDefinition.State = observerDefinition.State with { EventSequenceId = _observerKey.EventSequenceId };
+        if (ownershipChanged || positioned)
+        {
             // Failed-partition cleanup checks the stored definition, not this activation's claimed copy.
-            await observerDefinition.WriteStateAsync();
+            if (ownershipChanged) await observerDefinition.WriteStateAsync();
             var eventStore = storage.GetEventStore(_observerKey.EventStore);
             foreach (var @namespace in await eventStore.Namespaces.GetAll())
             {
                 await eventStore.GetNamespace(@namespace.Name).Observers.ClaimOwnership(_observerId, _observerKey.EventSequenceId);
             }
         }
-
-        await PositionAtLogTailWhenLeavingOwnInbox(type, previous, storageWasReset);
     }
 
     /// <summary>
