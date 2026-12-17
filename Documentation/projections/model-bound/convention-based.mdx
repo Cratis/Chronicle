@@ -36,6 +36,10 @@ By default, convention-based mappings use the event source id as the read model 
 
 The custom key changes which instance receives the event; it does not change how property names match.
 
+## Updating Only Existing Instances
+
+In the .NET client, `[FromEvent<TEvent>(updateOnly: true)]` makes an event update an existing, initialized read model instance only. If none exists for the key, Chronicle discards the event permanently instead of creating the instance or waiting for it. Kernels that predate this flag ignore it and may create an instance.
+
 ## Relationship To Declarative AutoMap
 
 Convention-based model-bound mapping and declarative AutoMap describe the same mapping behavior through different APIs.
