@@ -10,14 +10,14 @@ namespace Cratis.Chronicle.Json.for_ExpandoObjectConverter.when_a_schema_propert
 
 public class and_it_declares_a_default : Specification
 {
-    // The default of an absent property is filled where an event is released to a reader, never by conversion, so
-    // neither an append nor a storage read writes or invents it.
     [Theory]
     [InlineData("""{"type":"integer","default":42}""")]
     [InlineData("""{"type":["integer","null"],"default":42}""")]
     [InlineData("""{"type":"string","default":"draft"}""")]
     public void should_leave_it_absent(string property)
     {
+        // The default of an absent property is filled where an event is released to a reader, never by conversion, so
+        // neither an append nor a storage read writes or invents it.
         var schema = JsonSchema.FromJson($$$"""{"type":"object","properties":{"value":{{{property}}}}}""");
         var converter = new ExpandoObjectConverter(new TypeFormats());
         var fromObject = (IDictionary<string, object?>)converter.ToExpandoObject(new JsonObject(), schema);
