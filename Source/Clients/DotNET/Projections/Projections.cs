@@ -811,6 +811,7 @@ public class Projections(
         var failures = new Dictionary<Type, Exception>();
         var variantDeclarations = new Dictionary<Type, FluentVariantDeclaration>();
         var declaredContainerNames = new Dictionary<Type, string>();
+        var context = new ExplicitProjectionContext(namingPolicy, eventTypes, jsonSerializerOptions, eventStore.Name?.Value, GenerationDelivery);
         foreach (var (projectionType, readModelType) in fluentArtifacts)
         {
             var creatorType = typeof(ProjectionDefinitionCreator<>).MakeGenericType(readModelType);
@@ -819,13 +820,10 @@ public class Projections(
                 null,
                 [
                     projectionType,
-                    namingPolicy,
-                    eventTypes,
+                    context,
                     artifactsActivator,
-                    jsonSerializerOptions,
                     variantDeclarations,
-                    declaredContainerNames,
-                    GenerationDelivery
+                    declaredContainerNames
                 ]) as Catch<ProjectionDefinition>)!;
             if (createProjectionDefinitionResult.TryGetException(out var exception))
             {
@@ -876,13 +874,10 @@ public class Projections(
     {
         public static Catch<ProjectionDefinition> CreateAndDefine(
             Type type,
-            INamingPolicy namingPolicy,
-            IEventTypes eventTypes,
+            ExplicitProjectionContext context,
             IClientArtifactsActivator artifactsActivator,
-            JsonSerializerOptions jsonSerializerOptions,
             IDictionary<Type, FluentVariantDeclaration> variantDeclarations,
-            IDictionary<Type, string> declaredContainerNames,
-            Observation.EventGenerationDelivery generationDelivery)
+            IDictionary<Type, string> declaredContainerNames)
         {
             try
             {
@@ -892,7 +887,11 @@ public class Projections(
                     return exception;
                 }
 
-                var builder = new ProjectionBuilderFor<TReadModel>(type.GetProjectionId(), type, namingPolicy, eventTypes, jsonSerializerOptions) { GenerationDelivery = generationDelivery };
+                var builder = new ProjectionBuilderFor<TReadModel>(type.GetProjectionId(), type, context.NamingPolicy, context.EventTypes, context.JsonSerializerOptions)
+                {
+                    CurrentEventStore = context.EventStoreName,
+                    GenerationDelivery = context.GenerationDelivery
+                };
                 activateArtifactResult.AsT0.Define(builder);
                 var definition = builder.Build();
 

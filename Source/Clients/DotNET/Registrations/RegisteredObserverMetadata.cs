@@ -72,7 +72,7 @@ internal static class RegisteredObserverMetadata
                 throw new EventStoreCannotBeCombinedWithExplicitEventSequence(type, store, explicitSequence);
             }
 
-            return new($"{EventSequenceId.InboxPrefix}{store}");
+            return store == currentStore?.Value ? EventSequenceId.Log : new EventSequenceId($"{EventSequenceId.InboxPrefix}{store}");
         }
 
         return sequence ?? observerSequence ?? ObserverEventTypes.InferSequence(type, eventTypes, currentStore, getHandledEventTypes());
