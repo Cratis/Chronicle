@@ -17,6 +17,7 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventSequences.Branches;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Branches;
 
@@ -29,6 +30,7 @@ namespace Cratis.Chronicle.Branches;
 /// <param name="metadataManager">The <see cref="IJsonSchemaMetadataManager"/> releasing personal data before it is appended again.</param>
 /// <param name="converter">The <see cref="IExpandoObjectConverter"/>.</param>
 /// <param name="schemaCache">The <see cref="IEventTypeSchemaCache"/>.</param>
+/// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <param name="clock">Optional <see cref="TimeProvider"/>; defaults to <see cref="TimeProvider.System"/>.</param>
 /// <remarks>
 /// <para>
@@ -43,9 +45,9 @@ namespace Cratis.Chronicle.Branches;
 /// check and the append is rejected too.
 /// </para>
 /// <para>
-/// The source is fenced against writes and its outstanding appends are drained before reading its events. Once merged,
-/// what it stored is deleted while the fence is still held: its event sequences and observers, and its read models next
-/// to the namespace's.
+/// The source is fenced against writes and its outstanding appends are drained before reading its events. Recording
+/// the merge renews the fence for 30 minutes so cleanup can delete the source's events, observers, and read models.
+/// A rehearsal can accept new writes during cleanup if cleanup outlasts that window or the catalog activation.
 /// </para>
 /// </remarks>
 public class BranchMerger(
@@ -55,6 +57,7 @@ public class BranchMerger(
     IJsonSchemaMetadataManager metadataManager,
     IExpandoObjectConverter converter,
     IEventTypeSchemaCache schemaCache,
+    ILogger<BranchMerger> logger,
     TimeProvider? clock = null) : IBranchMerger
 {
     /// <summary>
@@ -83,7 +86,14 @@ public class BranchMerger(
         }
         finally
         {
-            await catalog.ReleaseMerge(scope, fence.Token);
+            try
+            {
+                await catalog.ReleaseMerge(scope, fence.Token);
+            }
+            catch (Exception exception)
+            {
+                logger.FailedReleasingMergeFence(exception, scope.ScopedNamespace.Value);
+            }
         }
     }
 

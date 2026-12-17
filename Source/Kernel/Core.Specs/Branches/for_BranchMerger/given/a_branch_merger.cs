@@ -17,6 +17,7 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.Branches.for_BranchMerger.given;
@@ -107,6 +108,7 @@ public class a_branch_merger : Specification
             Substitute.For<IJsonSchemaMetadataManager>(),
             converter,
             schemaCache,
+            NullLogger<BranchMerger>.Instance,
             new FixedClock());
     }
 
