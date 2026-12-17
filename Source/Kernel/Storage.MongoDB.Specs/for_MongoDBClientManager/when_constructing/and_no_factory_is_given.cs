@@ -6,9 +6,8 @@ namespace Cratis.Chronicle.Storage.MongoDB.for_MongoDBClientManager.when_constru
 public class and_no_factory_is_given : Specification
 {
     Exception? _error;
-    MongoDBClientManager? _manager;
 
-    void Because() => _error = Catch.Exception(() => _manager = new MongoDBClientManager(null!));
+    void Because() => _error = Catch.Exception(() => GC.KeepAlive(new MongoDBClientManager(null!)));
 
     [Fact] void should_refuse_the_missing_factory() => _error.ShouldBeOfExactType<ArgumentNullException>();
 }
