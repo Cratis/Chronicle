@@ -7,7 +7,7 @@ public class and_the_wake_never_completes : given.an_event_sequence_with_schedul
 {
     void Establish() => _scheduler.Wake().Returns(new TaskCompletionSource().Task);
 
-    async Task Because() => _result = await AppendWithSchedules(Schedule("trial:vessel-1")).WaitAsync(TimeSpan.FromSeconds(10));
+    async Task Because() => _result = await AppendWithSchedules(Schedule("trial:vessel-1")).WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
 
     [Fact] void should_be_successful() => _result.IsSuccess.ShouldBeTrue();
     [Fact] void should_append_the_event() => _durableStorage.Events.Count.ShouldEqual(1);
