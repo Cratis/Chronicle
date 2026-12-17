@@ -124,9 +124,6 @@ internal sealed class DockerClusterKernel(string runId, string name, int hostPor
         ];
     }
 
-    async Task<IPAddress> ReadAddress(CancellationToken cancellation) =>
-        IPAddress.Parse((await Inspect("{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cancellation)).Trim());
-
     /// <summary>
     /// Reads extra kernel settings for an experiment from CHRONICLE_CHAOS_KERNEL_ENV, as Name=Value pairs separated
     /// by semicolons, so one setting can be changed for a run without editing the rig.
@@ -135,6 +132,9 @@ internal sealed class DockerClusterKernel(string runId, string name, int hostPor
         (System.Environment.GetEnvironmentVariable("CHRONICLE_CHAOS_KERNEL_ENV") ?? string.Empty)
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .SelectMany(setting => new[] { "--env", setting });
+
+    async Task<IPAddress> ReadAddress(CancellationToken cancellation) =>
+        IPAddress.Parse((await Inspect("{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cancellation)).Trim());
 
     Task<string> Inspect(string format, CancellationToken cancellation) =>
         NativeCommand.Run("docker", ["inspect", "--format", format, Id], cancellation);
