@@ -78,7 +78,7 @@ Merging appends the events of a rehearsal or branch to its origin: production, o
 
 From the production namespace, call `Branches.DiscardRehearsal` with `dryRun: true` to preview the rehearsal's event store database, namespace (including observer state), and suffixed containers for current read model definitions. The preview neither changes storage nor writes a history event.
 
-Destructive discard is not yet available ([Chronicle#6826](https://github.com/Cratis/Chronicle/issues/6826)). Chronicle refuses `dryRun: false`, including when `dryRun` is omitted. The rehearsal and its data remain registered and unchanged.
+Discarding a rehearsal is a preview only. Chronicle does not delete a rehearsal's event store, read models or catalog entry, and refuses `dryRun: false`, including when `dryRun` is omitted. The rehearsal and its data remain registered and unchanged.
 
 The preview refuses open branches, running observers, registered name collisions, names that could be truncated, and database placements whose exclusive ownership cannot be verified. It does not discover containers from renamed or retired read models or prove ownership of matching containers they left behind. Personal-data keys are shared with production and are not discard targets.
 
@@ -102,7 +102,7 @@ Production keeps every database, collection and table name it has; nothing about
 - On MongoDB, a collection name longer than the namespace limit (255 bytes, with the database name) is refused.
 
 :::caution[Rehearsals from 19.239.0]
-Chronicle 19.239.0 kept a rehearsal's event store data in suffixed collections and tables of the namespace's event store database. Later versions look for it in the rehearsal's own database, so a rehearsal used with 19.239.0 finds no events or observer state after upgrading while its read models remain, and what it stored stays behind in the namespace's database. Merge such rehearsals before upgrading. Discard on later versions can remove the discoverable read models, but it does not remove legacy event store data from the production namespace's database. Branches are not affected.
+Chronicle 19.239.0 kept a rehearsal's event store data in suffixed collections and tables of the namespace's event store database. Later versions look for it in the rehearsal's own database, so a rehearsal used with 19.239.0 finds no events or observer state after upgrading while its read models remain, and what it stored stays behind in the namespace's database. Merge such rehearsals before upgrading. Branches are not affected.
 :::
 
 ## Reading and writing read models

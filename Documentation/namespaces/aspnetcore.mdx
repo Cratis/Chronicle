@@ -17,7 +17,7 @@ The default resolver reads `x-cratis-tenant-id`. Configure the header name throu
 
 <ChronicleClientTabs snippet="namespaces/aspnetcore/http-header-resolver" />
 
-When the header is present, its value becomes the namespace. If the header or HTTP context is missing, the resolver returns the default namespace.
+When the header is present, its value becomes the namespace. If the header or HTTP context is missing, or the header is empty, the resolver returns the default namespace. A header that is sent more than once or as a comma-separated list is accepted only when every entry names the same namespace; different namespaces throw `AmbiguousNamespaceHttpHeader`.
 
 :::caution[The caller chooses the namespace]
 The header resolver accepts the supplied value without checking tenant access. A caller who controls the header can select another tenant's namespace for the endpoint's operations. Use a trusted gateway that replaces caller-supplied tenant headers with an authorized tenant, or derive the namespace from the authenticated user. Reject requests without a tenant when access to the default namespace is not allowed.

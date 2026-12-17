@@ -18,6 +18,7 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="ActedBy">The identity that caused the issuance: the enrollment for a redemption, the presented identity for a renewal.</param>
 /// <param name="RequestKey">The SHA-256 of the public key in the certificate request, as base64. It ties a retry to the request the certificate was issued for.</param>
 /// <param name="PredecessorSerial">For a renewal, the serial number of the certificate that was presented to renew. Null for an enrollment and for a certificate issued before lineage was recorded.</param>
+/// <param name="Certificate">The public certificate, DER encoded and base64. Null for a certificate issued before it was recorded.</param>
 [EventType]
 public record FederationCertificateIssued(
     string EnrollmentId,
@@ -29,4 +30,5 @@ public record FederationCertificateIssued(
     string Reason,
     string ActedBy,
     string? RequestKey = null,
-    string? PredecessorSerial = null);
+    string? PredecessorSerial = null,
+    string? Certificate = null);

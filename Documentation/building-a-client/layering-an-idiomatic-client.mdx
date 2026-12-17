@@ -36,8 +36,8 @@ flowchart TB
   It has to live somewhere the generator never touches.
 - **The two layers version independently.** The contracts package tracks the kernel's release
   number; the idiomatic client tracks its own API stability. Chronicle.Kotlin, for example, is
-  presently at `2.1.1` while the `io.cratis:chronicle-contracts` package it depends on tracks the
-  kernel's `16.x` version — two numbers, two meanings, on purpose.
+  presently at `7.19.0` while the `io.cratis:chronicle-contracts` package it depends on tracks the
+  kernel's `19.x` version — two numbers, two meanings, on purpose.
 - **The value contract, not the whole API, is what has to agree across languages.** Only what
   crosses the wire — how a `Guid`, a date, a duration, a concept, a derived type is serialized —
   has to be identical everywhere. Everything above that (dependency injection, task scheduling,
@@ -86,7 +86,7 @@ provides Spring auto-configuration, `ChronicleProperties`, and per-request names
 ASP.NET Core package.
 
 A fourth, optional layer is worth knowing about too: an **in-process testing module**
-(`io.cratis:chronicle-testing` in Kotlin, `Cratis.Chronicle.Testing`/`Cratis.Chronicle.XUnit` in
+(`io.cratis:chronicle-testing` in Kotlin, `Cratis.Chronicle.Testing`/`Cratis.Chronicle.XUnit.Integration` in
 .NET) that depends on the idiomatic client and lets application code exercise slices without a
 live kernel. It's the same "build it once the layer beneath is stable" story as the convenience
 package, just aimed at test authors instead of host authors.

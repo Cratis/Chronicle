@@ -14,7 +14,7 @@ Choose helpers for your client rather than assuming the same APIs or kernel beha
 | Kotlin | `io.cratis:chronicle-testing` provides `EventScenario` for appends and `ReadModelScenario` for reducers, not projection or reactor scenarios. See the [Kotlin testing guide](/chronicle/clients/kotlin/guides/testing/). |
 | Java | `EventScenario` from `io.cratis.chronicle.testing` covers appends; the read-model examples call reducers directly. |
 | TypeScript | `@cratis/chronicle/testing` exports `EventScenario` for appends, `ReadModelScenario` for reducers and supported projections, and `ReactorScenario` for reactor side effects. |
-| Elixir | `Chronicle.Testing` starts a real `Chronicle.Client` against an in-memory kernel with `start_supervised_client/1` or `use Chronicle.Testing.Case`. `Chronicle.Testing.Assertions` provides helpers such as `assert_appended/3`. Use `Chronicle.Testing.Integration` for a live kernel. |
+| Elixir | `Cratis.Chronicle.Testing` starts a real `Cratis.Chronicle.Client` against an in-memory kernel with `start_supervised_client/1` or `use Cratis.Chronicle.Testing.Case`. `Cratis.Chronicle.Testing.Assertions` provides helpers such as `assert_appended/3`. Use `Cratis.Chronicle.Testing.Integration` for a live kernel. |
 
 Examples use client tabs; unsupported tabs identify limits of that client's helper. The package and fixture setup below is for .NET.
 :::

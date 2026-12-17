@@ -40,7 +40,7 @@ Use `ChronicleConnectionStringBuilder` when your application supplies the host, 
 
 ## Logging a connection string
 
-A connection string can contain a client secret, an API key, or a certificate password, so never write it to a log or an error message as it stands. Use `ChronicleConnectionString.Redacted` instead: it replaces the user name and every credential value with `REDACTED` while preserving the scheme, host, port, and non-sensitive options you need to diagnose a connection problem:
+A connection string can contain a client secret, an API key, or a certificate password, so never write it to a log or an error message as it stands. Use `ChronicleConnectionString.Redacted` instead: it keeps only the scheme, hosts and ports needed to diagnose a connection problem and replaces the user name and password with `REDACTED`. It copies no query option. A string that carries any option, or whose structure it cannot attribute with confidence, is rendered as just `REDACTED`:
 
 <ChronicleClientTabs snippet="connection-strings/dotnet-client/redacting-for-logs" />
 

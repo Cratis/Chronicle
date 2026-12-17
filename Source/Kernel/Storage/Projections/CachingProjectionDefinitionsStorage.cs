@@ -37,4 +37,7 @@ public sealed class CachingProjectionDefinitionsStorage(IProjectionDefinitionsSt
 
     /// <inheritdoc/>
     public Task Save(ProjectionDefinition definition) => inner.Save(definition);
+
+    /// <inheritdoc/>
+    public Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version) => inner.TrySetVersion(id, expectedVersion, version);
 }

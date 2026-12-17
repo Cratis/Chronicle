@@ -41,7 +41,7 @@ What makes this a genuine trap rather than ordinary async carelessness is that t
 
 - `ShouldBeSuccessful()`
 - `ShouldHaveValidationErrors()`
-- `ShouldHaveConstraintViolation()` / `ShouldNotHaveConstraintViolation()`
+- `ShouldHaveConstraintViolation(...)` / `ShouldNotHaveConstraintViolations()`
 - `ShouldHaveConcurrencyViolations()`
 
 Discarding "the result" of those is exactly how they are meant to be used. Nothing at the call site signals that the event-sequence assertions behave differently, so the two shapes sit side by side in the same file and only one of them works.

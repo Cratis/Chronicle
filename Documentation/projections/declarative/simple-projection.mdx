@@ -20,6 +20,10 @@ You can add `From<ConcreteEvent>()` for an exception to the shared mapping. When
 
 Without a concrete registration, the first matching base or interface registration supplies the keys, while later inherited mappings win on conflicting properties. The subscription still covers only assignable event types. To handle unrelated event types too, use [FromAll](./from-all).
 
+## Updating only existing read models in the .NET client
+
+By default, a root `From<TEvent>()` creates the read model instance when none exists. Call `UpdateOnly()` on that builder when the event should only change an instance that already exists, such as a rename that must not create a row. If there is no initialized instance for the key, Chronicle discards the event permanently; it does not wait for the instance or create it later. Kernels that predate this flag ignore it and may create an instance.
+
 ## Read model definition
 
 Define the shape you want to query as a record or class. Here, the user read model exposes the same three properties as the creation event:

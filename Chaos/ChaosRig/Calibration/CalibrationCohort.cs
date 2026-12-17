@@ -6,6 +6,7 @@ using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Contracts.Observation;
 using Cratis.Chronicle.EventSequences;
 using Grpc.Core;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Chaos;
 
@@ -15,10 +16,12 @@ namespace Cratis.Chronicle.Chaos;
 internal sealed class CalibrationCohort : IDisposable
 {
     readonly List<ChronicleClient> _clients = [];
+    readonly List<ILoggerFactory> _logs = [];
     readonly IEventStore?[] _stores;
     readonly ChaosReactor _reactor;
     readonly string _connection;
     readonly string _storeName;
+    readonly string? _logDirectory;
     readonly Lock _markerLock = new();
     (string Id, TaskCompletionSource[] Deliveries)? _marker;
 
@@ -27,8 +30,10 @@ internal sealed class CalibrationCohort : IDisposable
     /// <param name="connection">The two-kernel connection string.</param>
     /// <param name="storeName">The shared, run-specific store.</param>
     /// <param name="sideLedger">The Chaos reactor delivery ledger.</param>
-    internal CalibrationCohort(int size, string connection, string storeName, SideLedger sideLedger)
+    /// <param name="logDirectory">Where each client writes its connection log, or none to log nothing.</param>
+    internal CalibrationCohort(int size, string connection, string storeName, SideLedger sideLedger, string? logDirectory = null)
     {
+        _logDirectory = logDirectory;
         _stores = new IEventStore?[size];
         _connection = connection;
         _storeName = storeName;
@@ -39,16 +44,18 @@ internal sealed class CalibrationCohort : IDisposable
     public void Dispose()
     {
         foreach (var client in _clients) client.Dispose();
+        foreach (var log in _logs) log.Dispose();
     }
 
     /// <summary>Creates a producer client with keep-alive and no automatic observer registrations.</summary>
     /// <param name="connection">The two-kernel connection string.</param>
     /// <returns>The caller-owned client.</returns>
-    internal static ChronicleClient CreateClient(string connection)
+    /// <param name="loggerFactory">Optional logger factory for the client's own logs.</param>
+    internal static ChronicleClient CreateClient(string connection, ILoggerFactory? loggerFactory = null)
     {
         var options = ChronicleOptions.FromConnectionString(connection);
         options.RegistrationMode = RegistrationMode.EventTypesOnly;
-        return new(options, new DefaultClientArtifactsProvider(new ChaosDiscovery("producer")));
+        return new(options, new DefaultClientArtifactsProvider(new ChaosDiscovery("producer")), loggerFactory: loggerFactory);
     }
 
     /// <summary>Opens a store and ensures the workload event type is registered.</summary>
@@ -79,7 +86,18 @@ internal sealed class CalibrationCohort : IDisposable
     /// <returns>The registration task.</returns>
     internal Task Register(CancellationToken cancellation)
     {
-        for (var index = 0; index < _stores.Length; index++) _clients.Add(CreateClient(_connection));
+        for (var index = 0; index < _stores.Length; index++)
+        {
+            ILoggerFactory? log = null;
+            if (_logDirectory is not null)
+            {
+                log = CalibrationClientLog.CreateFactory(Path.Combine(_logDirectory, $"{index}.log"));
+                _logs.Add(log);
+            }
+
+            _clients.Add(CreateClient(_connection, log));
+        }
+
         return Task.WhenAll(Enumerable.Range(0, _stores.Length).Select(index => Register(index, cancellation)));
     }
 

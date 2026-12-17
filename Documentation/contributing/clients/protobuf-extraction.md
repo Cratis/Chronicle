@@ -21,6 +21,7 @@ A .NET console application that generates `.proto` files from the Chronicle C# g
 3. Uses `protobuf-net.Grpc.Reflection` to generate proto files
 4. Groups services by namespace to handle multiple packages
 5. Outputs separate `.proto` files for each service namespace
+6. Writes the canonical descriptor set `chronicle.desc` next to them
 
 ### Usage
 

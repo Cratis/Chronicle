@@ -14,6 +14,8 @@ namespace Cratis.Chronicle.EventSequences;
 
 public partial class EventSequence
 {
+    static readonly TimeSpan[] _scheduledWakeRetryDelays = [TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(200)];
+
     /// <inheritdoc/>
     public async Task<AppendManyResult> AppendManyWithSchedules(
         IEnumerable<EventToAppend> events,
@@ -71,19 +73,34 @@ public partial class EventSequence
 
     /// <summary>
     /// Wakes the scheduled appends of the namespace so its reminder and timer cover the schedules that were just committed. They are
-    /// durable already; a failure here only delays the first delivery to the next reminder, so it is logged rather than failing an append that committed.
+    /// durable already; a failure here is retried briefly, then logged rather than failing an append that committed.
     /// </summary>
     /// <returns>An awaitable task.</returns>
     async Task ArmScheduledAppends()
     {
         try
         {
-            await ScheduledAppendsKey.Resolve(GrainFactory, _eventSequenceKey.EventStore, _eventSequenceKey.Namespace).Wake();
+            foreach (var delay in _scheduledWakeRetryDelays)
+            {
+                try
+                {
+                    await Wake();
+                    return;
+                }
+                catch (Exception)
+                {
+                    await Task.Delay(delay, _timeProvider);
+                }
+            }
+
+            await Wake();
         }
         catch (Exception error)
         {
             logger.ScheduledAppendsCouldNotBeArmed(_eventSequenceKey.EventStore, _eventSequenceKey.Namespace, error);
         }
+
+        Task Wake() => ScheduledAppendsKey.Resolve(GrainFactory, _eventSequenceKey.EventStore, _eventSequenceKey.Namespace).Wake();
     }
 
     async Task<Result<IEnumerable<AppendedEvent>, DuplicateEventSequenceNumber>> AppendWithSchedulesToStorage(List<EventToAppendToStorage> events, ScheduledAppendBatch schedules)

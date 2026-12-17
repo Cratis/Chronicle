@@ -218,6 +218,16 @@ public class CatchUpObserver(
         var readerScope = request.ReaderScope ?? ObserverReaderScope.For(
             false,
             (await eventStoreStorage.Observers.Get(request.ObserverKey.ObserverId)).EventTypes);
+
+        // Legacy requests (no scope) keep enumerating with the stored definition. The steps filter by the request's event types, so a carried scope narrower than them would leave out the keys of the other types.
+        var missingTypes = request.ReaderScope is null || readerScope.IsWildcard ? [] : request.EventTypes.Where(_ => !readerScope.EventTypes.Contains(_)).Distinct().ToArray();
+        if (missingTypes.Length > 0)
+        {
+            using var observerScope = logger.BeginObserverKeyScope(request.ObserverKey);
+            logger.CatchUpScopeNarrowerThanRequest(string.Join(", ", readerScope.EventTypes), string.Join(", ", missingTypes));
+            readerScope = ObserverReaderScope.Explicit([.. readerScope.EventTypes, .. missingTypes]);
+        }
+
         var index = await observerKeyIndexes.GetFor(request.ObserverKey, readerScope);
         var keys = index.GetKeys(request.FromEventSequenceNumber);
 

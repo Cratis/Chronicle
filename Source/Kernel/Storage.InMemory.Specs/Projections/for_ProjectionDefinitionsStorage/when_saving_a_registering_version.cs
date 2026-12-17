@@ -11,15 +11,10 @@ namespace Cratis.Chronicle.Storage.InMemory.Projections.for_ProjectionDefinition
 
 public class when_saving_a_registering_version : Specification
 {
-    ProjectionDefinition _restored;
+    readonly ProjectionDefinition _definition = new(ProjectionOwner.Server, EventSequenceId.Log, "projection", "model", true, true, new(), new Dictionary<EventType, FromDefinition>(), new Dictionary<EventType, JoinDefinition>(), new Dictionary<PropertyPath, ChildrenDefinition>(), [], new(new Dictionary<PropertyPath, string>(), false), new Dictionary<EventType, RemovedWithDefinition>(), new Dictionary<EventType, RemovedWithJoinDefinition>()) { Version = "2.1.0" };
+    readonly ProjectionDefinitionsStorage _storage = new();
 
-    async Task Because()
-    {
-        var definition = new ProjectionDefinition(ProjectionOwner.Server, EventSequenceId.Log, "projection", "model", true, true, new(), new Dictionary<EventType, FromDefinition>(), new Dictionary<EventType, JoinDefinition>(), new Dictionary<PropertyPath, ChildrenDefinition>(), [], new(new Dictionary<PropertyPath, string>(), false), new Dictionary<EventType, RemovedWithDefinition>(), new Dictionary<EventType, RemovedWithJoinDefinition>()) { Version = "2.1.0" };
-        var storage = new ProjectionDefinitionsStorage();
-        await storage.Save(definition);
-        _restored = await storage.Get(definition.Identifier);
-    }
+    async Task Establish() => await _storage.Save(_definition);
 
-    [Fact] void should_preserve_the_version() => _restored.Version.ShouldEqual("2.1.0");
+    [Fact] async Task should_preserve_the_version() => (await _storage.Get(_definition.Identifier)).Version.ShouldEqual("2.1.0");
 }

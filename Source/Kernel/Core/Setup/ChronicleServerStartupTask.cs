@@ -18,9 +18,11 @@ using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Kernel;
 using Cratis.Chronicle.Recommendations;
 using Cratis.Chronicle.Releases;
+using Cratis.Chronicle.ScheduledAppends;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Setup.Authentication;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.ScheduledAppends;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -175,6 +177,19 @@ internal sealed partial class ChronicleServerStartupTask(
     /// </remarks>
     static bool IsRequiredObserver(ObserverId identifier) => identifier != PatternCapture.ObserverIdentifier;
 
+    static async Task<bool> HasPendingScheduledAppends(IEventStoreNamespaceStorage namespaceStorage, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            return await namespaceStorage.ScheduledAppends.GetNextDue().WaitAsync(token) is not null;
+        }
+        catch (ScheduledAppendsStorageNotSupported)
+        {
+            return false;
+        }
+    }
+
     async Task Execute(CancellationToken cancellationToken)
     {
         var started = _timeProvider.GetTimestamp();
@@ -299,6 +314,21 @@ internal sealed partial class ChronicleServerStartupTask(
         {
             // There are no persisted jobs, application observers or event sequences to rehydrate.
             return;
+        }
+
+        try
+        {
+            if (await HasPendingScheduledAppends(namespaceStorage, token))
+            {
+                token.ThrowIfCancellationRequested();
+                await ScheduledAppendsKey.Resolve(grainFactory, eventStore, namespaceName).Wake().WaitAsync(token);
+            }
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            // A failing delivery must not hold back the rest of the namespace. Wake installs its reminder before it
+            // delivers, so the reminder retries the delivery.
+            logger.FailedWakingScheduledAppends(exception, eventStore, namespaceName);
         }
 
         await reactors.DiscoverAndRegister(eventStore, namespaceName, token).WaitAsync(token);

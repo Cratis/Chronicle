@@ -177,6 +177,7 @@ public partial class Observer
             {
                 _catchUpHandoversSettled = null;
                 settled.SetResult();
+                ArmLiveHandoff();
             }
         }
     }
@@ -305,6 +306,8 @@ public partial class Observer
         // interleaving with this call already sees it.
         // Until the job's position is applied, a catch-up that excludes it would start over what it already handled.
         RememberConcludedCatchUpJob(jobId);
+        var epoch = _catchUpOwnershipEpoch;
+        var subscription = _subscription;
         BeginCatchUpConclusion();
         bool? concluded;
         try
@@ -337,7 +340,12 @@ public partial class Observer
         await WriteStateAsync();
 
         _isPreparingCatchup = false;
-        await ContinueAfterCatchUpLap(await NoteCatchUpLap(madeProgress));
+        var settleInObserving = await NoteCatchUpLap(madeProgress);
+
+        // Only a lap that reports a fully scanned position can hand over the cursor. An incomplete or
+        // legacy conclusion still goes through the existing recovery path.
+        if (madeProgress && lastScannedEventSequenceNumber.IsActualValue && await TryOweLiveHandoff(epoch, subscription)) return;
+        await ContinueAfterCatchUpLap(settleInObserving);
     }
 
     /// <summary>
@@ -618,7 +626,7 @@ public partial class Observer
             logger,
 
             // Created after the lookup, and moved on before the start to where a job that concluded meanwhile reached.
-            () => new(_observerKey, Definition.Type, State.NextEventSequenceNumber, subscription.EventTypes) { ReaderScope = ReaderScope },
+            () => new(_observerKey, Definition.Type, State.NextEventSequenceNumber, subscription.EventTypes) { ReaderScope = subscription.IsSubscribed ? ObserverReaderScope.For(State.SubscribesToAllEvents, subscription.EventTypes) : ReaderScope },
             requestPredicate: null,
             () =>
             {

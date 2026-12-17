@@ -19,6 +19,9 @@ internal static class StructuralKeyEquality
     /// <summary>
     /// Checks whether an identity requires structural comparison rather than scalar conversion.
     /// </summary>
+    /// <remarks>
+    /// JSON text remains structured for conservative SQL candidate narrowing; use <see cref="IsComposite"/> to gate equality.
+    /// </remarks>
     /// <param name="value">The identity, possibly wrapped in a concept.</param>
     /// <returns>Whether the identity has a structured materialization.</returns>
     internal static bool IsStructured(object? value)
@@ -31,6 +34,22 @@ internal static class StructuralKeyEquality
             JsonElement element => element.ValueKind is JsonValueKind.Object or JsonValueKind.Array,
             JsonValue => false,
             _ => !StructuralKeyNormalizer.IsScalar(value)
+        };
+    }
+
+    /// <summary>
+    /// Checks whether an identity is a composite rather than a scalar or opaque string.
+    /// </summary>
+    /// <param name="value">The identity, possibly wrapped in a concept.</param>
+    /// <returns>Whether the identity requires structural equality.</returns>
+    internal static bool IsComposite(object? value)
+    {
+        while (value?.IsConcept() == true) value = value.GetConceptValue();
+        return value switch
+        {
+            null or string => false,
+            JsonValue node => IsCompositeJsonValue(node),
+            _ => IsStructured(value)
         };
     }
 
@@ -53,6 +72,19 @@ internal static class StructuralKeyEquality
         {
             // Malformed JSON, cycles and unsupported materializations cannot identify a child safely.
             return false;
+        }
+    }
+
+    static bool IsCompositeJsonValue(JsonValue node)
+    {
+        try
+        {
+            return node.GetValueKind() is JsonValueKind.Object or JsonValueKind.Array;
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            // Let structural comparison reject unclassifiable values instead of comparing their text.
+            return true;
         }
     }
 

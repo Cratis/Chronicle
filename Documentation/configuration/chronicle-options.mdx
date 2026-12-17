@@ -307,6 +307,15 @@ The JWT claim type used by `ClaimsBasedNamespaceResolver` when namespace resolut
 | Type | `string` |
 | Default | `"tenant_id"` |
 
+### Audiences
+
+The audiences this client receives under from each external event store, keyed by that store's name. An automatic subscription to a named store forwards only events addressed to one of its audiences; a store that is not named keeps an unfiltered subscription. Blank audience values are ignored and the rest are trimmed and de-duplicated. See [Filtering subscriptions by tags](../subscriptions/filtering-by-tags.mdx#automatic-subscriptions).
+
+| | |
+|---|---|
+| Type | `IDictionary<string, string[]>` |
+| Default | empty |
+
 ### RegistrationRetry
 
 How registering the client's artifacts is retried when the Kernel does not accept them.
@@ -364,6 +373,19 @@ How the .NET client runs reducers.
 
 ```json
 { "Cratis": { "Chronicle": { "Reducers": { "MaxConcurrentPartitions": 4 } } } }
+```
+
+### ReadModelReactors
+
+How the .NET client runs [read model reactors](../read-models/reacting-to-changes.mdx).
+
+| Nested property | Type | Default | Description |
+|---|---|---|---|
+| `MaxConcurrency` | `int` | processor count | Maximum number of concurrent handler invocations per event store. Invocations for the same model key within a reactor and read model type always run one at a time in arrival order. Must be at least `1` |
+| `MaxPendingInvocations` | `int` | `1000` | Maximum number of queued, not-yet-started handler invocations per event store. When the queue is full the producer blocks until there is room rather than dropping work. Must be at least `1` |
+
+```json
+{ "Cratis": { "Chronicle": { "ReadModelReactors": { "MaxConcurrency": 4 } } } }
 ```
 
 ### ArtifactIdentityDrift

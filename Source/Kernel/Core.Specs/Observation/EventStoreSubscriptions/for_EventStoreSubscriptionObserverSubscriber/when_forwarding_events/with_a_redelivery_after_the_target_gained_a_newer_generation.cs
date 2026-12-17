@@ -11,7 +11,7 @@ public class with_a_redelivery_after_the_target_gained_a_newer_generation : give
 {
     void Establish()
     {
-        _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility, EventTypes = [] };
+        _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility };
         RegisterGenerations("Lobby", 1, 2);
 
         // The inbox holds the copy under generation 1: appended before the target registered generation 2.

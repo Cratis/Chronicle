@@ -36,7 +36,7 @@ This throws `MissingFirstGenerationForEventType`.
 ### Invalid chain — gap
 
 ```text
-Gen 1                         Gen 3        ✗  no 1→2 or 2→3 migrators
+Gen 1  ──(1→2 migrator)──▶  Gen 2          Gen 3        ✗  no 2→3 migrator
 ```
 
 This throws `MissingMigrationForEventTypeGeneration`.
@@ -62,7 +62,7 @@ When a new generation adds a property that did not exist in older events, declar
 Once a generation's schema is registered with the Kernel, changes must remain compatible with the stored schema. Incompatible structural changes require a new generation. If you make such a change without bumping the generation, Chronicle throws:
 
 ```text
-Cratis.Chronicle.Services.Events.EventTypeSchemaChanged:
+Cratis.Chronicle.EventTypes.EventTypeSchemaChanged:
   Event type 'AuthorRegistered' at generation 2 has a schema that differs from the already registered schema.
   Schema changes are not allowed without creating a new generation.
 ```

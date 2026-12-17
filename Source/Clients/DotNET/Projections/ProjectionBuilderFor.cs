@@ -63,6 +63,11 @@ public class ProjectionBuilderFor<TReadModel> : ProjectionBuilder<TReadModel, IP
     internal string? ContainerNameOverride => _containerName;
 
     /// <summary>
+    /// Gets the name of the projection's own event store when known.
+    /// </summary>
+    internal string? CurrentEventStore { get; init; }
+
+    /// <summary>
     /// Gets what this projection declared about being one variant of a mutually exclusive group, or default when
     /// it is an ordinary single-read-model projection.
     /// </summary>
@@ -169,7 +174,9 @@ public class ProjectionBuilderFor<TReadModel> : ProjectionBuilder<TReadModel, IP
                 throw new MultipleEventStoresDefined(_projectionType, distinctStores);
             }
 
-            eventSequenceId = new EventSequenceId($"{EventSequenceId.InboxPrefix}{distinctStores[0]}");
+            eventSequenceId = distinctStores[0] == CurrentEventStore
+                ? EventSequenceId.Log
+                : new EventSequenceId($"{EventSequenceId.InboxPrefix}{distinctStores[0]}");
         }
 
         if (_variantIdentity is not null)

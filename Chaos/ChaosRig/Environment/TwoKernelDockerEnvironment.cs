@@ -103,6 +103,15 @@ internal sealed class TwoKernelDockerEnvironment : IAsyncDisposable
         _started = true;
     }
 
+    /// <summary>Writes both kernels' container output to the run directory, best effort.</summary>
+    /// <param name="directory">The run output directory.</param>
+    /// <param name="cancellation">The capture deadline.</param>
+    /// <returns>The capture task.</returns>
+    internal Task CaptureKernelLogs(string directory, CancellationToken cancellation) =>
+        Task.WhenAll(
+            DockerEnvironment.CaptureLogsFor("kernel-a", () => First.CaptureLogs(directory, cancellation)),
+            DockerEnvironment.CaptureLogsFor("kernel-b", () => Second.CaptureLogs(directory, cancellation)));
+
     /// <summary>Reads active silo observations without interpreting them as a scenario verdict.</summary>
     /// <param name="cancellation">The observation deadline.</param>
     /// <returns>The current active silo observations.</returns>

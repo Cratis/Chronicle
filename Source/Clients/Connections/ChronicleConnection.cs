@@ -72,6 +72,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     readonly TimeProvider _timeProvider;
     readonly Lock _attemptGate = new();
     readonly Lock _tokenRefreshGate = new();
+    readonly HashSet<ChronicleServerAddress> _ledProbe = [];
     ConnectGate _connectGate = new();
     Task _tokenRefresh = Task.CompletedTask;
     ChronicleServerAddress? _currentServerAddress;
@@ -87,6 +88,7 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     KeepAliveEnd _keepAliveEnd;
     ChronicleServerAddress? _establishedKeepAliveAddress;
     ChronicleServerAddress? _lastDroppedAddress;
+    bool _lastAttemptReachedNoServer;
     DateTimeOffset? _lastConnectFailure;
     int _consecutiveResolutionFailures;
     KernelStatus _kernelStatus;
@@ -337,7 +339,8 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
 
     /// <summary>
     /// Gets the longest a connect attempt waits for one server to complete its handshake while another server is
-    /// still untried. The last untried server gets whatever remains of the connect timeout.
+    /// still untried. Each such server also gets no more than its even share of what remains of the connect timeout,
+    /// so every server is tried within one attempt. The last untried server gets whatever remains.
     /// </summary>
     internal TimeSpan EndpointHandshakeTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
@@ -897,17 +900,37 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
         var started = _timeProvider.GetUtcNow();
 
         // A single endpoint that never answers must not take the whole budget while another one is up, so each
-        // endpoint but the last gets a bounded handshake. The last one gets whatever remains, which for a single
-        // address is the full connect timeout - exactly what it always was.
+        // endpoint but the last gets a bounded handshake: at most EndpointHandshakeTimeout, and at most its even share
+        // of what remains, so the bound holds even when it is as long as the connect timeout itself (#6860). The last
+        // one gets whatever remains, which for a single address is the full connect timeout - exactly what it always was.
+        //
+        // An even share can be too short for a server that is up but slow to answer. So after an attempt in which no
+        // server answered, the attempt is led by a server that has not led such an attempt yet, and the leader gets up
+        // to the whole EndpointHandshakeTimeout; the others share what remains. Once every server has led, the rotation
+        // starts over. With N servers, every server therefore leads within N attempts that reach no server, so a slow
+        // server cannot be starved by servers that fail fast or hang ahead of it.
+        var leaders = StartProbingIfNoServerAnswered(untried);
+        ChronicleServerAddress? firstFailed = null;
         while (true)
         {
-            var address = await TakeNextCandidate(untried);
+            var leading = leaders is not null && untried.Count > 1;
+            var address = await TakeNextCandidate(untried, leading ? leaders : null);
+            if (leading)
+            {
+                RecordProbeLeader(address, gate);
+                leaders = null;
+            }
+
             var remaining = budget - (_timeProvider.GetUtcNow() - started);
-            var attemptBudget = untried.Count == 0 ? remaining : TimeSpan.FromTicks(Math.Min(EndpointHandshakeTimeout.Ticks, remaining.Ticks));
+            var attemptBudget = untried.Count == 0
+                ? remaining
+                : BoundedHandshakeBudget(remaining, leading ? 1 : untried.Count + 1);
+
             try
             {
                 if (await TryConnectTo(address, attemptBudget, gate))
                 {
+                    ForgetFailedAttempts();
                     return true;
                 }
             }
@@ -918,12 +941,98 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
                 throw AttemptEnded();
             }
 
+            firstFailed ??= address;
             if (untried.Count == 0 || _timeProvider.GetUtcNow() - started >= budget)
             {
+                LeaveForLastNextTime(firstFailed, gate);
                 return false;
             }
 
             DisposeCurrentAttempt(gate);
+        }
+    }
+
+    /// <summary>
+    /// Gets the servers that may lead this attempt when the previous attempt reached no server.
+    /// </summary>
+    /// <param name="candidates">The servers this attempt may try.</param>
+    /// <returns>The servers that have not led an attempt yet, or null when the previous attempt reached a server.</returns>
+    List<ChronicleServerAddress>? StartProbingIfNoServerAnswered(List<ChronicleServerAddress> candidates)
+    {
+        lock (_attemptGate)
+        {
+            if (!_lastAttemptReachedNoServer || candidates.Count == 0)
+            {
+                return null;
+            }
+
+            var notLed = candidates.Where(address => !_ledProbe.Contains(address)).ToList();
+            if (notLed.Count == 0)
+            {
+                // Every server has led once: start the rotation over.
+                _ledProbe.Clear();
+                notLed = [.. candidates];
+            }
+
+            return notLed;
+        }
+    }
+
+    void RecordProbeLeader(ChronicleServerAddress address, ConnectGate gate)
+    {
+        lock (_attemptGate)
+        {
+            // A replaced or stopping attempt records nothing, so a selection that returns after a newer attempt
+            // connected cannot take a server's turn to lead.
+            if (_stopping || !ReferenceEquals(gate, _connectGate))
+            {
+                return;
+            }
+
+            _ledProbe.Add(address);
+        }
+    }
+
+    void ForgetFailedAttempts()
+    {
+        lock (_attemptGate)
+        {
+            _lastAttemptReachedNoServer = false;
+            _ledProbe.Clear();
+        }
+    }
+
+    TimeSpan BoundedHandshakeBudget(TimeSpan remaining, int candidatesLeft)
+    {
+        var share = remaining.Ticks > 0 ? remaining.Ticks / candidatesLeft : 0;
+        return TimeSpan.FromTicks(Math.Min(EndpointHandshakeTimeout.Ticks, share));
+    }
+
+    /// <summary>
+    /// Leaves the server that failed first in an attempt where no server answered for last in the next attempt.
+    /// </summary>
+    /// <param name="address">The server that failed first.</param>
+    /// <param name="gate">The connect lock generation of the attempt.</param>
+    /// <remarks>
+    /// Without this, the server left for last stays the one whose session ended last. When that is the server that
+    /// is still up - it reset the session - and the other server is down, every attempt led with the server that is
+    /// down, and a client could wait minutes for it to come back while the survivor was reachable (#6860).
+    /// <para>
+    /// An attempt that was replaced or is stopping records nothing, so a late failure of a retired attempt cannot
+    /// override the order a newer attempt or a newer drop chose.
+    /// </para>
+    /// </remarks>
+    void LeaveForLastNextTime(ChronicleServerAddress address, ConnectGate gate)
+    {
+        lock (_attemptGate)
+        {
+            if (_stopping || !ReferenceEquals(gate, _connectGate))
+            {
+                return;
+            }
+
+            _lastDroppedAddress = address;
+            _lastAttemptReachedNoServer = true;
         }
     }
 
@@ -1039,18 +1148,19 @@ public sealed class ChronicleConnection : IChronicleConnection, IChronicleServic
     /// Picks the next server to try, asking the load balancer among those not yet tried in this connect.
     /// </summary>
     /// <param name="untried">The servers not yet tried. The picked one is removed.</param>
+    /// <param name="onlyFrom">Optionally the servers to pick from, when any of them is still untried.</param>
     /// <returns>The server to try.</returns>
     /// <remarks>
     /// The server whose session just ended is left for last while others remain - it is the one most likely to be
     /// restarting, and a node that has just come back reports no connections, which the least-connections
     /// strategy would otherwise prefer.
     /// </remarks>
-    async Task<ChronicleServerAddress> TakeNextCandidate(List<ChronicleServerAddress> untried)
+    async Task<ChronicleServerAddress> TakeNextCandidate(List<ChronicleServerAddress> untried, List<ChronicleServerAddress>? onlyFrom = null)
     {
-        var pool = untried;
-        if (untried.Count > 1 && _lastDroppedAddress is not null)
+        var pool = onlyFrom?.Where(untried.Contains).ToList() is { Count: > 0 } restricted ? restricted : untried;
+        if (pool.Count > 1 && _lastDroppedAddress is not null)
         {
-            var others = untried.Where(address => address != _lastDroppedAddress).ToList();
+            var others = pool.Where(address => address != _lastDroppedAddress).ToList();
             if (others.Count > 0)
             {
                 pool = others;

@@ -67,4 +67,7 @@ public class HeldListingStorage(SharedProjectionDefinitionsStorage shared) : IPr
 
     /// <inheritdoc/>
     public Task Save(ProjectionDefinition definition) => shared.Save(definition);
+
+    /// <inheritdoc/>
+    public Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version) => shared.TrySetVersion(id, expectedVersion, version);
 }

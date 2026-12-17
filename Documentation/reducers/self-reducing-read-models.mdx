@@ -154,7 +154,7 @@ filter events. There is no stream-ID subscription filter. Inbox forwarding prese
 source/stream routes for both classic and self reducers, but upgrading does not restore tags dropped
 by an earlier release.
 
-`Watch` supports reducers; `GetWatcherFor` remains projection-only. Failed folds do not notify
+`Watch` supports reducers; `GetWatcherFor` supports projections and active reducers with event types. Failed folds do not notify
 watchers, even if part of the batch succeeded. Successful folds notify them, including removal when
 the result is null, but a notification does not prove that persistence succeeded.
 

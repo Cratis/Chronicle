@@ -12,10 +12,12 @@ internal static partial class ProtectedValueReleaseLogging
 
     /// <summary>Warns that a value was released empty without logging the fence failure's message.</summary>
     /// <param name="exceptionType">The non-personal exception type name.</param>
-    internal static void FenceUnavailable(string exceptionType) => FenceUnavailable(_logger, exceptionType);
+    /// <param name="cause">The fixed cause category: timeout, cancelled, unavailable or unknown.</param>
+    /// <param name="causeType">The non-personal type name of the underlying failure.</param>
+    internal static void FenceUnavailable(string exceptionType, string cause, string causeType) => FenceUnavailable(_logger, exceptionType, cause, causeType);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A protected value was released empty because its erasure fence could not be validated: {ExceptionType}")]
-    static partial void FenceUnavailable(ILogger<ProtectedValueRelease> logger, string exceptionType);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A protected value was released empty because its erasure fence could not be validated: {ExceptionType}, cause {Cause} ({CauseType})")]
+    static partial void FenceUnavailable(ILogger<ProtectedValueRelease> logger, string exceptionType, string cause, string causeType);
 
     /// <summary>Keeps the existing Trace sink without threading a logger through every release caller.</summary>
     sealed class TraceWarningLogger : ILogger<ProtectedValueRelease>
