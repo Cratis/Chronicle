@@ -366,6 +366,19 @@ How the .NET client runs reducers.
 { "Cratis": { "Chronicle": { "Reducers": { "MaxConcurrentPartitions": 4 } } } }
 ```
 
+### ReadModelReactors
+
+How the .NET client runs [read model reactors](../read-models/reacting-to-changes.mdx).
+
+| Nested property | Type | Default | Description |
+|---|---|---|---|
+| `MaxConcurrency` | `int` | processor count | Maximum number of concurrent handler invocations per event store. Invocations for the same model key within a reactor and read model type always run one at a time in arrival order. Must be at least `1` |
+| `MaxPendingInvocations` | `int` | `1000` | Maximum number of queued, not-yet-started handler invocations per event store. When the queue is full the producer blocks until there is room rather than dropping work. Must be at least `1` |
+
+```json
+{ "Cratis": { "Chronicle": { "ReadModelReactors": { "MaxConcurrency": 4 } } } }
+```
+
 ### ArtifactIdentityDrift
 
 Controls the .NET client's check for likely artifact renames or moves before each foreground registration run. Background retries retain its findings without repeating snapshots or drift logs.
