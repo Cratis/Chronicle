@@ -4,6 +4,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Cratis.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.Chronicle.Federation;
 
@@ -13,13 +15,18 @@ namespace Cratis.Chronicle.Federation;
 /// </summary>
 /// <param name="registry">The <see cref="IFederationCertificateRegistry"/> holding the recorded identity.</param>
 /// <param name="protection">The <see cref="IFederationKeyProtection"/> that wraps the private key.</param>
+/// <param name="logger">The logger.</param>
 [Singleton]
-public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry registry, IFederationKeyProtection protection) : IFederationEnrolledIdentities, IDisposable
+public sealed partial class FederationEnrolledIdentities(
+    IFederationCertificateRegistry registry,
+    IFederationKeyProtection protection,
+    ILogger<FederationEnrolledIdentities>? logger = null) : IFederationEnrolledIdentities, IDisposable
 {
     const string Slot = "identity";
     const string Purpose = "identity";
     const string PendingPurpose = "pending-identity";
     const string PendingSlot = "pending-identity";
+    const string PendingKeyUnavailable = "the pending key is not available for this attempt; retry later";
 
     readonly SemaphoreSlim _lock = new(1, 1);
     FederationEnrolledIdentity? _cached;
@@ -70,77 +77,53 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
     }
 
     /// <inheritdoc/>
-    public async Task<ECDsa?> GetPendingKey(string reason, DateTimeOffset notBefore)
+    public async Task<(ECDsa Key, string StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial)
     {
         var pending = await registry.GetPendingKey();
-        if (pending is null)
+        if (pending is null || pending.IdentitySerial != identitySerial)
         {
             return null;
         }
 
-        if (pending.Reason != reason || pending.StagedAt < notBefore)
+        if (pending.StagedAt < notBefore)
         {
-            // A key for something else, or one past its grace, is deleted rather than kept around.
-            await ClearPendingKey();
+            await ClearPendingKey(pending.StagingId);
             return null;
         }
 
-        byte[] pkcs8;
-        try
-        {
-            pkcs8 = await protection.Unprotect(Convert.FromBase64String(pending.ProtectedPrivateKey), PendingPurpose, pending.Reason, pending.StagingId);
-        }
-        catch (CryptographicException)
-        {
-            // A key that cannot be unwrapped is as good as none: it is dropped and the caller generates a new one.
-            await ClearPendingKey();
-            return null;
-        }
-
-        var key = ECDsa.Create();
-        try
-        {
-            key.ImportPkcs8PrivateKey(pkcs8, out _);
-            return key;
-        }
-        catch
-        {
-            key.Dispose();
-            throw;
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(pkcs8);
-        }
+        return await ReadPendingKey(pending, reason);
     }
 
     /// <inheritdoc/>
-    public async Task StagePendingKey(ECDsa key, string reason, DateTimeOffset stagedAt)
+    public async Task<(ECDsa Key, string StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial)
     {
-        var pkcs8 = key.ExportPkcs8PrivateKey();
-        try
+        var stagingId = Guid.NewGuid().ToString("N");
+        using (var candidate = ECDsa.Create(ECCurve.NamedCurves.nistP256))
         {
-            var stagingId = Guid.NewGuid().ToString("N");
-            var wrapped = await protection.Protect(pkcs8, PendingPurpose, reason, stagingId);
-            await registry.Append(PendingSlot, new FederationPendingKeyStaged(reason, stagedAt, stagingId, Convert.ToBase64String(wrapped)));
+            var pkcs8 = candidate.ExportPkcs8PrivateKey();
+            try
+            {
+                var wrapped = await protection.Protect(pkcs8, $"{PendingPurpose}:{reason}", stagingId, identitySerial ?? string.Empty);
+                await registry.Append(PendingSlot, new FederationPendingKeyStaged(reason, stagedAt, stagingId, Convert.ToBase64String(wrapped), identitySerial));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(pkcs8);
+            }
         }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(pkcs8);
-        }
+
+        // Always use the fold's winner. A caller which lost the race must not clear a valid staging for a different operation.
+        var winner = await registry.GetPendingKey();
+        return winner is not null && winner.IdentitySerial == identitySerial && winner.StagedAt >= notBefore
+            ? await ReadPendingKey(winner, reason)
+            : null;
     }
 
     /// <inheritdoc/>
-    public async Task ClearPendingKey()
-    {
-        if (await registry.GetPendingKey() is not null)
-        {
-            await registry.Append(PendingSlot, new FederationPendingKeyCleared());
-        }
-    }
+    public Task ClearPendingKey(string stagingId) => registry.Append(PendingSlot, new FederationPendingKeyCleared(stagingId));
 
     /// <inheritdoc/>
-    public async Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason)
+    public async Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason, string? stagingId = null)
     {
         var pkcs8 = key.ExportPkcs8PrivateKey();
         try
@@ -157,11 +140,56 @@ public sealed class FederationEnrolledIdentities(IFederationCertificateRegistry 
                 Convert.ToBase64String(authority.RawData),
                 Convert.ToBase64String(certificate.RawData),
                 Convert.ToBase64String(wrapped),
-                reason));
+                reason,
+                stagingId));
         }
         finally
         {
             CryptographicOperations.ZeroMemory(pkcs8);
+        }
+    }
+
+    [LoggerMessage(LogLevel.Warning, "Deferring the federation attempt because the pending key could not be unwrapped on this silo")]
+    static partial void PendingKeyUnwrapFailed(ILogger logger);
+
+    [LoggerMessage(LogLevel.Warning, "Deferring the federation attempt because the pending key is for a different operation")]
+    static partial void PendingKeyForDifferentOperation(ILogger logger);
+
+    async Task<(ECDsa Key, string StagingId)> ReadPendingKey(FederationPendingKeyStaged pending, string reason)
+    {
+        if (pending.Reason != reason)
+        {
+            PendingKeyForDifferentOperation(logger ?? NullLogger<FederationEnrolledIdentities>.Instance);
+            throw new InvalidFederationEnrollment(PendingKeyUnavailable);
+        }
+
+        try
+        {
+            var pkcs8 = await protection.Unprotect(
+                Convert.FromBase64String(pending.ProtectedPrivateKey), $"{PendingPurpose}:{pending.Reason}", pending.StagingId, pending.IdentitySerial ?? string.Empty);
+            try
+            {
+                var key = ECDsa.Create();
+                try
+                {
+                    key.ImportPkcs8PrivateKey(pkcs8, out _);
+                    return (key, pending.StagingId);
+                }
+                catch
+                {
+                    key.Dispose();
+                    throw;
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(pkcs8);
+            }
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or FederationKeyEncryptionKeyUnavailable)
+        {
+            PendingKeyUnwrapFailed(logger ?? NullLogger<FederationEnrolledIdentities>.Instance);
+            throw new InvalidFederationEnrollment(PendingKeyUnavailable);
         }
     }
 }

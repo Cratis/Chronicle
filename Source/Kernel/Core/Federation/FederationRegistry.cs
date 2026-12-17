@@ -340,7 +340,7 @@ public class FederationRegistry(
         var result = await grainFactory.GetEventLog().Append(id, @event);
         if (!result.IsSuccess)
         {
-            throw new FederationEventAppendFailed(id, string.Join("; ", result.Errors));
+            throw new FederationEventAppendFailed(id, @event.GetType());
         }
     }
 
