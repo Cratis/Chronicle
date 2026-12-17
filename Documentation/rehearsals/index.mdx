@@ -71,7 +71,7 @@ Merging appends the events of a rehearsal or branch to its origin: production, o
 - The copies a rehearsal keeps of production's events are never merged: production has them already.
 - Each merged event records the rehearsal or branch and the sequence number it came from. A merge that fails part way can be repeated: events already merged are not appended again.
 - A rehearsal can only be merged when it was registered to allow it. A branch can be merged while it is active, expiring, or expired within its grace period.
-- Merging ends the rehearsal or branch and deletes what it stored: its events, its observers and its read models. A merged rehearsal comes back fresh and empty the next time it is used. Discarding a branch, or its grace period running out, deletes what it stored the same way. A merge or discard returns once that is deleted, even while the branch's observers are still catching up; a branch whose grace period ran out is deleted in the background.
+- Merging ends the rehearsal or branch and deletes what it stored: its events, its observers and its read models. A merged rehearsal comes back fresh and empty the next time it is used. Discarding a branch, or its grace period running out, deletes what it stored the same way. A merge or discard waits for the deletion attempt, even while the branch's observers are still catching up; a branch whose grace period ran out is deleted in the background. If deletion fails, the merge or discard still ends the branch, and Chronicle keeps retrying the deletion in the background.
 
 ## Discarding a rehearsal
 

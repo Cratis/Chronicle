@@ -22,6 +22,10 @@ public interface IBranchMerger
     /// of every event sequence.
     /// </param>
     /// <returns>How many events were merged.</returns>
+    /// <remarks>
+    /// Once the events are merged and the Merged status is recorded, the merge returns even if deleting its storage fails;
+    /// the catalog will retry the deletion.
+    /// </remarks>
     /// <exception cref="BranchNotFoundForScope">Nothing open matches the scope.</exception>
     /// <exception cref="RehearsalMergeNotAllowed">The rehearsal was not registered to allow merging.</exception>
     /// <exception cref="BranchIsNotOpen">The branch has ended.</exception>

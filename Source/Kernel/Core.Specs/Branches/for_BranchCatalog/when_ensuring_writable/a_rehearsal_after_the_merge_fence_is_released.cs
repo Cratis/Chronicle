@@ -15,7 +15,10 @@ public class a_rehearsal_after_the_merge_fence_is_released : given.a_branch_cata
     {
         await _catalog.RegisterRehearsal("Staging", true);
         var fence = await _catalog.BeginMerge(_scope);
-        await _catalog.RecordMerge(_scope, 2, fence.Token);
+        var merged = await _catalog.RecordMerge(_scope, 2, fence.Token);
+
+        // The merge's storage removal succeeded, which clears the pending removal.
+        await _storage.ClearStorageRemovalPending(merged.Name, merged.Id);
         await _catalog.ReleaseMerge(_scope, fence.Token);
     }
 
