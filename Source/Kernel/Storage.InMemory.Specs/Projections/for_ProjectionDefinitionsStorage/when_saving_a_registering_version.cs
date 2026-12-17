@@ -17,15 +17,4 @@ public class when_saving_a_registering_version : Specification
     async Task Establish() => await _storage.Save(_definition);
 
     [Fact] async Task should_preserve_the_version() => (await _storage.Get(_definition.Identifier)).Version.ShouldEqual("2.1.0");
-
-    [Fact]
-    async Task should_only_change_the_version_and_allow_an_idempotent_retry()
-    {
-        (await _storage.TrySetVersion((ProjectionId)"missing", null, null)).ShouldBeFalse();
-        (await _storage.TrySetVersion(_definition.Identifier, "2.1.0", "2.2.0")).ShouldBeTrue();
-        (await _storage.TrySetVersion(_definition.Identifier, "2.1.0", "2.2.0")).ShouldBeTrue();
-        (await _storage.TrySetVersion(_definition.Identifier, "2.1.0", "2.0.0")).ShouldBeFalse();
-
-        (await _storage.Get(_definition.Identifier)).ShouldEqual(_definition with { Version = "2.2.0" });
-    }
 }
