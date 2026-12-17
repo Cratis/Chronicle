@@ -58,14 +58,16 @@ public sealed class FederationPeerEnrollment(
                 return new(current.Identity, current.Serial, current.NotAfter, current.Endpoint, true);
             }
 
+            // The authority is found and verified before any key is staged, so an unreachable or wrongly pinned authority leaves no pending key behind.
+            var endpoint = new Uri(parsed.Endpoint);
+            using var authority = await transport.GetAuthority(endpoint, parsed.AuthorityFingerprint, cancellationToken)
+                ?? throw new InvalidFederationEnrollment("the authority could not be reached, or it does not present the certificate the enrollment code names");
+
             // The key is kept until the authority has answered: a response that is lost on its way back leaves this kernel able to ask again with the
             // same certificate request, which the authority answers for as long as the grace allows.
             var pending = await GetOrCreateKey(FederationIssuanceReasons.Enrollment, now, current?.Serial)
                 ?? throw new InvalidFederationEnrollment("the pending enrollment changed; retry with the current identity");
             using var key = pending.Key;
-            var endpoint = new Uri(parsed.Endpoint);
-            using var authority = await transport.GetAuthority(endpoint, parsed.AuthorityFingerprint, cancellationToken)
-                ?? throw new InvalidFederationEnrollment("the authority could not be reached, or it does not present the certificate the enrollment code names");
             var csr = new CertificateRequest("CN=chronicle-federation-peer", key, HashAlgorithmName.SHA256).CreateSigningRequest();
 
             var issuance = await transport.Redeem(
