@@ -61,7 +61,7 @@ Classic reducers cannot have filters or constructor dependencies other than `ILo
 
 ## Why did my conflict not reach the HTTP response?
 
-The ASP.NET Core middleware commits the unit of work after the action returns. By then the response is written. Commit yourself with `IUnitOfWorkCompletionFeature.CommitAsync()` before you respond. See [In an ASP.NET Core endpoint](./scenarios.mdx#in-an-aspnet-core-endpoint).
+By default the ASP.NET Core middleware commits the unit of work after the action returns. By then the response is written, so a failed commit is only logged. Commit yourself with `IUnitOfWorkCompletionFeature.CommitAsync()` before you respond, or opt in to failure reporting: set `ChronicleAspNetCoreOptions.UnitOfWork.ReportFailuresBeforeResponseStarts` for MVC, or call `WithUnitOfWork()` on a minimal API endpoint, to get 409 problem details for a conflict. See [In an ASP.NET Core endpoint](./scenarios.mdx#in-an-aspnet-core-endpoint) and [Report a failed commit before the response starts](../events/transactions.mdx#report-a-failed-commit-before-the-response-starts).
 
 ## Why did my guard not apply when I used the unit of work?
 

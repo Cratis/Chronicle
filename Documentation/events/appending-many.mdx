@@ -21,7 +21,7 @@ In the .NET client, each `EventForEventSourceId` can supply its own `Causation`,
 
 <ChronicleClientTabs snippet="events/appending-many/once" />
 
-`AppendManyResult.Outcomes` has one `AppendOutcome` per event, in the order you gave them. `IdempotencyConflicts` and `HasIdempotencyConflicts` report refused keys. Because a batch is atomic, check them before assuming the batch was written. `WasAlreadyAppended` is `true` when every event was already in the sequence.
+`AppendManyResult.Outcomes` has one `AppendOutcome` per event, in the order you gave them. `IdempotencyConflicts` and `HasIdempotencyConflicts` report refused keys. Because a batch is atomic, check them before assuming the batch was written. `AllAlreadyAppended` is `true` when every event was already in the sequence.
 
 ### Keys on individual events
 
