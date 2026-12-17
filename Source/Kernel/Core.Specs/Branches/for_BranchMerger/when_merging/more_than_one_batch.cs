@@ -20,13 +20,16 @@ public class more_than_one_batch : given.a_branch_merger
         _rehearsalEvents.Add(EventFor("order-2", BranchMerger.BatchSize + 1, Watermark(9)));
 
         var nextOriginSequence = FirstOriginAppend;
-        _originSequence.Configure().AppendManyWithIdempotencyKeys(default!, default!, default!, default!, default!, default!)
+        _originSequence.Configure().AppendMergeBatch(default, default!, default!, default!, default!, default!, default!)
             .ReturnsForAnyArgs(call => new IdempotentAppendManyResult(AppendManyResult.Success(
-                call.ArgAt<CorrelationId>(2),
-                call.ArgAt<IEnumerable<EventToAppend>>(0).Select(_ => new EventSequenceNumber(nextOriginSequence++)))));
+                call.ArgAt<CorrelationId>(3),
+                call.ArgAt<IEnumerable<EventToAppend>>(1).Select(_ => new EventSequenceNumber(nextOriginSequence++)))));
     }
 
     Task Because() => _merger.Merge(EventStore, _scope, []);
+
+    [Fact] void should_guard_the_source_from_the_later_batch_before_writing() =>
+        _appendedScopes[0].Scopes[(EventSourceId)"order-2"].SequenceNumber.ShouldEqual(new EventSequenceNumber(9));
 
     [Fact] void should_guard_the_recurring_source_from_the_last_event_appended_for_it() =>
         _appendedScopes[1].Scopes[(EventSourceId)"order-1"].SequenceNumber.ShouldEqual(new EventSequenceNumber(FirstOriginAppend + BranchMerger.BatchSize - 1));

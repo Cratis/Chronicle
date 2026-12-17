@@ -90,6 +90,18 @@ public interface IScheduledAppendsStorage
     Task<bool> RecordRefusal(string eventSequenceId, string key, long revision, string error, DateTimeOffset? nextAttempt, DateTimeOffset now);
 
     /// <summary>
+    /// Returns a claimed schedule to pending without recording a delivery attempt.
+    /// </summary>
+    /// <param name="eventSequenceId">The event sequence.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="revision">The revision that was postponed.</param>
+    /// <param name="reason">The reason for postponing.</param>
+    /// <param name="nextAttempt">When to try again.</param>
+    /// <param name="now">The current instant.</param>
+    /// <returns>True when postponed, false when the revision is no longer the one claimed.</returns>
+    Task<bool> Postpone(string eventSequenceId, string key, long revision, string reason, DateTimeOffset nextAttempt, DateTimeOffset now);
+
+    /// <summary>
     /// Removes the schedules that ended before an instant: delivered, cancelled and failed ones.
     /// </summary>
     /// <param name="endedBefore">The instant.</param>

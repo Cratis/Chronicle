@@ -163,6 +163,12 @@ public partial class EventSequence
         Dictionary<EventSourceName, EventSourceDefinition?>? definitionsByName = null;
         foreach (var (eventToAppend, index) in events.Select((@event, index) => (@event, index)))
         {
+            if (IsFencedByMerge(eventToAppend.EventSourceId))
+            {
+                validated.Add((eventToAppend, AppendResult.Failed(correlationId, [AppendError.EventSourceIsBeingMerged])));
+                continue;
+            }
+
             var resolvedEventSourceType = await ResolveBatchEventSource(eventToAppend);
             if (resolvedEventSourceType.TryGetError(out var eventSourceError))
             {

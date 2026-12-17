@@ -41,6 +41,8 @@ public sealed class ControllableEventStoreDatabase : IEventStoreDatabase, IDispo
 
     public bool WaitForFirstCaller() => _firstCallerArrived.Wait(_timeout);
 
+    public void ReleaseCallers() => _callersReleased.Set();
+
     public IMongoCollection<T> GetCollection<T>(string? collectionName = null)
     {
         lock (_collectionsLock)

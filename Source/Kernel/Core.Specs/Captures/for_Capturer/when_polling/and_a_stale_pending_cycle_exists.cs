@@ -11,9 +11,8 @@ public class and_a_stale_pending_cycle_exists : given.a_capturer
     {
         SeedBaseline("active");
         var oldBaseline = CaptureObservation.Empty(_capture.Id);
-        _observations[PendingId] = CapturePendingCycle.Create(
+        _observations[PendingId] = new CapturePendingCycle(Guid.NewGuid(), []).Create(
             oldBaseline,
-            Guid.NewGuid(),
             _capture.Declaration,
             [new CaptureObservedItem(ItemKey, Item("inactive").ToJsonString())]);
         _sourceItems.Add(Item("active"));

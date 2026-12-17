@@ -15,4 +15,7 @@ internal static partial class BranchMergerLogging
 
     [LoggerMessage(LogLevel.Warning, "Could not release the merge fence for '{Scope}'; the fence will expire on its own")]
     internal static partial void FailedReleasingMergeFence(this ILogger<BranchMerger> logger, Exception exception, string scope);
+
+    [LoggerMessage(LogLevel.Warning, "Could not release the origin merge fence for '{Scope}' in '{EventSequenceId}'; the fence will expire on its own")]
+    internal static partial void FailedReleasingOriginMergeFence(this ILogger<BranchMerger> logger, Exception exception, string scope, string eventSequenceId);
 }
