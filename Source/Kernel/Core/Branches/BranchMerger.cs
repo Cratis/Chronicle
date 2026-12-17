@@ -24,9 +24,8 @@ namespace Cratis.Chronicle.Branches;
 /// <summary>
 /// Represents an implementation of <see cref="IBranchMerger"/>.
 /// </summary>
-/// <param name="grainFactory">The <see cref="IGrainFactory"/> for the branch catalog and the event sequences merged into.</param>
+/// <param name="grainFactory">The <see cref="IGrainFactory"/> for the branch catalog, storage cleanup and the event sequences merged into.</param>
 /// <param name="storage">The <see cref="IStorage"/> holding the events of the rehearsal or branch.</param>
-/// <param name="storageRemover">The <see cref="IBranchStorageRemover"/> deleting what the rehearsal or branch stored.</param>
 /// <param name="metadataManager">The <see cref="IJsonSchemaMetadataManager"/> releasing personal data before it is appended again.</param>
 /// <param name="converter">The <see cref="IExpandoObjectConverter"/>.</param>
 /// <param name="schemaCache">The <see cref="IEventTypeSchemaCache"/>.</param>
@@ -53,7 +52,6 @@ namespace Cratis.Chronicle.Branches;
 public class BranchMerger(
     IGrainFactory grainFactory,
     IStorage storage,
-    IBranchStorageRemover storageRemover,
     IJsonSchemaMetadataManager metadataManager,
     IExpandoObjectConverter converter,
     IEventTypeSchemaCache schemaCache,
@@ -72,7 +70,8 @@ public class BranchMerger(
     /// <inheritdoc/>
     public async Task<int> Merge(EventStoreName eventStore, BranchScope scope, IEnumerable<EventSequenceNumber> selection)
     {
-        var catalog = grainFactory.GetGrain<IBranchCatalog>(new BranchCatalogKey(eventStore, scope.Namespace));
+        var key = new BranchCatalogKey(eventStore, scope.Namespace);
+        var catalog = grainFactory.GetGrain<IBranchCatalog>(key);
         var fence = await catalog.BeginMerge(scope);
         try
         {
@@ -83,7 +82,7 @@ public class BranchMerger(
             await catalog.RecordMerge(scope, merged, fence.Token);
             try
             {
-                await storageRemover.Remove(eventStore, scope);
+                await grainFactory.GetGrain<IBranchStorageCleanup>(key).Remove(scope);
             }
             catch (BranchStorageRemovalFailed exception)
             {

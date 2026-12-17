@@ -34,7 +34,7 @@ public class a_branch_merger : Specification
     protected IGrainFactory _grainFactory;
     protected IBranchCatalog _catalog;
     protected IEventSequence _originSequence;
-    protected IBranchStorageRemover _remover;
+    protected IBranchStorageCleanup _storageCleanup;
     protected IEventStoreNamespaceStorage _source;
     protected IEventSequenceStorage _sourceLog;
     protected IEventSequenceStorage _originLog;
@@ -52,6 +52,8 @@ public class a_branch_merger : Specification
         _catalog.Find(Arg.Any<BranchScope>()).Returns(_ => _rehearsal);
         _catalog.BeginMerge(_scope).Returns(_fence);
         _grainFactory.GetGrain<IBranchCatalog>(Arg.Any<string>(), Arg.Any<string>()).Returns(_catalog);
+        _storageCleanup = Substitute.For<IBranchStorageCleanup>();
+        _grainFactory.GetGrain<IBranchStorageCleanup>(new BranchCatalogKey(EventStore, _scope.Namespace)).Returns(_storageCleanup);
 
         _originSequence = Substitute.For<IEventSequence>();
         _originSequence.AppendManyWithIdempotencyKeys(
@@ -100,11 +102,9 @@ public class a_branch_merger : Specification
         schemaCache.ReturnsForAll<ValueTask<JsonSchema>>(call => ValueTask.FromResult(call.ArgAt<JsonSchema>(3)));
         var converter = new ExpandoObjectConverter(new TypeFormats());
 
-        _remover = Substitute.For<IBranchStorageRemover>();
         _merger = new BranchMerger(
             _grainFactory,
             storage,
-            _remover,
             Substitute.For<IJsonSchemaMetadataManager>(),
             converter,
             schemaCache,

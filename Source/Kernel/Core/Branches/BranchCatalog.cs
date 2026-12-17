@@ -489,6 +489,9 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
         if (startRemoving || transition.Entered.Contains(BranchStatus.Merged))
         {
             branch = branch with { StorageRemovalPending = true };
+
+            // A pending removal must be recoverable as soon as it is saved.
+            await EnsureSweeping();
         }
 
         await Save(branch);
@@ -496,11 +499,6 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
         if (!branch.Status.IsOpen())
         {
             _confirmedSequences.Remove(BranchScope.For(_key.Namespace, branch).ScopedNamespace);
-        }
-
-        if (branch.StorageRemovalPending)
-        {
-            await EnsureSweeping();
         }
 
         // The cleanup is only started here, never awaited: it deactivates the branch's grains, which may be waiting for this turn.
