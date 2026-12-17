@@ -47,6 +47,11 @@ public class MongoDBClientManager : IMongoDBClientManager
     {
         // Chronicle is the only sharing layer and opens every client, permanent or leased, as an owned client; there is no
         // fallback to the cached Create. A factory that cannot do that is refused here rather than on its first use.
+        if (ownedFactory is null)
+        {
+            ArgumentNullException.ThrowIfNull(clientFactory);
+        }
+
         _ownedFactory = ownedFactory
             ?? clientFactory as IMongoDBOwnedClientFactory
             ?? throw new MongoDBClientFactoryDoesNotCreateOwnedClients(clientFactory.GetType());

@@ -15,7 +15,7 @@ public class and_an_owned_factory_is_supplied_separately : Specification
 
     void Establish()
     {
-        _factory = Substitute.For<IMongoDBClientFactory>();
+        _factory = Substitute.For<IMongoDBClientFactory, IMongoDBOwnedClientFactory>();
         _ownedFactory = Substitute.For<IMongoDBOwnedClientFactory>();
         _owned = Substitute.For<IMongoClient>();
         _ownedFactory.CreateOwned(Arg.Any<MongoClientSettings>()).Returns(_owned);
@@ -25,4 +25,5 @@ public class and_an_owned_factory_is_supplied_separately : Specification
 
     [Fact] void should_open_the_permanent_client_with_the_owned_factory() => _client.ShouldEqual(_owned);
     [Fact] void should_not_use_the_legacy_factory() => _factory.DidNotReceive().Create(Arg.Any<MongoClientSettings>());
+    [Fact] void should_prefer_the_separate_owned_factory() => ((IMongoDBOwnedClientFactory)_factory).DidNotReceive().CreateOwned(Arg.Any<MongoClientSettings>());
 }
