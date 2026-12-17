@@ -63,7 +63,7 @@ message FailedPartition {
    string Partition = 3;
    repeated FailedPartitionAttempt Attempts = 4;
    bool IsResolved = 5;
-   bool IsQuarantined = 6;
+   optional bool IsQuarantined = 6;
 }
 message FailedPartitionAttempt {
    SerializableDateTimeOffset Occurred = 1;

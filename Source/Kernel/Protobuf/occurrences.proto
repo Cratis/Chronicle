@@ -105,8 +105,8 @@ message EffectReceiptDetails {
    int64 Epoch = 3;
    EffectOutcome Outcome = 4;
    string EventSequenceId = 5;
-   uint64 FirstSequenceNumber = 6;
-   uint64 LastSequenceNumber = 7;
+   optional uint64 FirstSequenceNumber = 6;
+   optional uint64 LastSequenceNumber = 7;
    repeated string Reasons = 8;
    string Response = 9;
    SerializableDateTimeOffset RecordedAt = 10;
@@ -117,8 +117,8 @@ message EffectReceiptRecordResponse {
    int64 Epoch = 3;
    EffectOutcome Outcome = 4;
    string EventSequenceId = 5;
-   uint64 FirstSequenceNumber = 6;
-   uint64 LastSequenceNumber = 7;
+   optional uint64 FirstSequenceNumber = 6;
+   optional uint64 LastSequenceNumber = 7;
    repeated string Reasons = 8;
    string Response = 9;
    SerializableDateTimeOffset RecordedAt = 10;
@@ -154,7 +154,7 @@ message ObserveOccurrencesRequest {
    string Trigger = 3;
    bool ApplicationScope = 4;
    bool WakeOnly = 5;
-   int32 Limit = 6;
+   optional int32 Limit = 6;
 }
 message OccurrenceClaimDetails {
    string Id = 1;

@@ -36,7 +36,7 @@ message EventContext {
    string Subject = 14;
    repeated NamedTag NamedTags = 15;
    string EventSource = 16;
-   uint64 CompensationFor = 17;
+   optional uint64 CompensationFor = 17;
    string Rehearsal = 18;
    string BranchName = 19;
    string BranchId = 20;
