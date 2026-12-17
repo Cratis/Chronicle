@@ -28,11 +28,11 @@ public partial class Observer
         }
         else
         {
-            ReportShadowDivergences(_shadowClaims.Compare(State.ReplayingPartitions, State.CatchingUpPartitions, IsObserverReplaying()));
+            ReportShadowDivergences(_shadowClaims.Compare(State.ReplayingPartitions, ShadowCatchingUpPartitions(), IsObserverReplaying()));
         }
 
         // Compare already reported stale claims. Reconciliation on activation must not count them a second time.
-        _shadowClaims.Reconcile(State.ReplayingPartitions, State.CatchingUpPartitions, IsObserverReplaying(), ShadowResumePosition());
+        _shadowClaims.Reconcile(State.ReplayingPartitions, ShadowCatchingUpPartitions(), IsObserverReplaying(), ShadowResumePosition());
     }
 
     void ShadowRestoreFailed(Exception exception)
@@ -49,12 +49,12 @@ public partial class Observer
         var snapshot = (Claims: State.PartitionClaims, Wide: State.ObserverWideClaim, Revision: State.OwnershipRevision);
         try
         {
-            if (!_shadowClaims.IsAligned(State.ReplayingPartitions, State.CatchingUpPartitions, IsObserverReplaying()))
+            if (!_shadowClaims.IsAligned(State.ReplayingPartitions, ShadowCatchingUpPartitions(), IsObserverReplaying()))
             {
                 // Reconcile reports stale releases, but silently seeds missing claims. Report those before they are repaired.
-                ReportShadowDivergences(_shadowClaims.Compare(State.ReplayingPartitions, State.CatchingUpPartitions, IsObserverReplaying())
+                ReportShadowDivergences(_shadowClaims.Compare(State.ReplayingPartitions, ShadowCatchingUpPartitions(), IsObserverReplaying())
                     .Where(_ => _.Divergence == ShadowClaimDivergence.DerivedSetWithoutClaim).ToArray());
-                ReportShadowDivergences(_shadowClaims.Reconcile(State.ReplayingPartitions, State.CatchingUpPartitions, IsObserverReplaying(), ShadowResumePosition()));
+                ReportShadowDivergences(_shadowClaims.Reconcile(State.ReplayingPartitions, ShadowCatchingUpPartitions(), IsObserverReplaying(), ShadowResumePosition()));
             }
 
             snapshot = _shadowClaims.Snapshot();
@@ -66,6 +66,21 @@ public partial class Observer
 
         return snapshot;
     }
+
+    /// <summary>
+    /// Gets the partitions whose catch-up hold the claim ledger is compared against.
+    /// </summary>
+    /// <returns>The held partitions, without failed ones.</returns>
+    /// <remarks>
+    /// A failed partition keeps its catch-up hold, but its catch-up no longer runs and the failed-partition recovery
+    /// retries it under no claim. Counting it would report a claim released on failure as missing, and seed it again.
+    /// </remarks>
+    ISet<Key> ShadowCatchingUpPartitions() =>
+        State.CatchingUpPartitions.Any(Failures.IsFailed)
+            ? State.CatchingUpPartitions.Where(partition => !Failures.IsFailed(partition)).ToHashSet()
+            : State.CatchingUpPartitions;
+
+    void ShadowHandOverFailedPartition(Key partition) => ShadowHandOverPartition(partition, ClaimHolderKind.PartitionCatchUp);
 
     bool IsObserverReplaying() => State.IsReplaying || State.RunningState == ObserverRunningState.Replaying;
 
