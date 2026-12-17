@@ -17,8 +17,6 @@ public class a_webhook_grain_with_replay_on_definition_change : Specification
     protected INamespaces _namespacesGrain;
     protected WebhookDefinition _definition;
     protected IOptions<ChronicleOptions> _options;
-    protected IStorage<WebhookDefinition> _stateStorage;
-    protected WebhookDefinition _previousDefinition;
 
     async Task Establish()
     {
@@ -45,10 +43,9 @@ public class a_webhook_grain_with_replay_on_definition_change : Specification
 
         // WebhookDefinition has no parameterless constructor, so the test silo cannot materialize an
         // initial state on its own. Seed the storage with the definition the grain starts out with.
-        _stateStorage = Substitute.For<IStorage<WebhookDefinition>>();
-        _previousDefinition = CreateDefinition("https://example.com/previous");
-        _stateStorage.State = _previousDefinition;
-        _silo.Options.StorageFactory = _ => _stateStorage;
+        var storage = Substitute.For<IStorage<WebhookDefinition>>();
+        storage.State = CreateDefinition("https://example.com/previous");
+        _silo.Options.StorageFactory = _ => storage;
 
         _grain = await _silo.CreateGrainAsync<Webhook>(new WebhookKey("test-webhook", "test-event-store").ToString());
     }
