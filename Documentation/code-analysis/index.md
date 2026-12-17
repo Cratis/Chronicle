@@ -13,7 +13,7 @@ Rule IDs are not a continuous sequence. The table includes the retired CHR0047 r
 
 | Rule ID | Title | Severity | Description |
 |---------|-------|----------|-------------|
-| [CHR0001](CHR0001) | Event type must have [EventType] or [EventTypeGenerationFor<T>] attribute | Error | Appended event types need `[EventType]`, `[EventTypeGenerationFor<T>]`, or explicit registration |
+| [CHR0001](CHR0001) | Event type must have `[EventType]` or `[EventTypeGenerationFor<T>]` attribute | Error | Appended event types need `[EventType]`, `[EventTypeGenerationFor<T>]`, or explicit registration |
 | [CHR0002](CHR0002) | Declarative projection event type must have [EventType] attribute | Error | Declarative projection generic arguments must reference attributed or explicitly registered event types |
 | [CHR0003](CHR0003) | Model bound projection attribute must reference event type with [EventType] attribute | Error | Model-bound projection attributes must reference attributed or explicitly registered event types |
 | [CHR0004](CHR0004) | Reactor method has a parameter that cannot be resolved | Warning | Reactor method dependencies must be resolvable from event context, read models, or services |
