@@ -15,6 +15,7 @@ using Cratis.Chronicle.Observation.Webhooks;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
+using Cratis.Chronicle.Storage.Observation;
 using Cratis.Chronicle.Storage.Sinks;
 using Cratis.Metrics;
 using Cratis.Monads;
@@ -1183,9 +1184,13 @@ public partial class HandleEventsForObserver(
 
     async Task<AppendedEvent[]> DecryptEvents(IEnumerable<AppendedEvent> events)
     {
+        var strict = _subscription.SubscriberType.GetSubscriptionKind() == ObserverSubscriptionKind.EventStoreSubscription;
         if (_subscription.GenerationDelivery == EventGenerationDelivery.Pinned)
         {
-            return await (eventGenerationRelease ?? throw new EventGenerationDeliveryNotSupported()).Release(_generationEventStore, _generationPins, _eventTypeSchemas, events);
+            var release = eventGenerationRelease ?? throw new EventGenerationDeliveryNotSupported();
+            return strict
+                ? await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(_generationEventStore, _generationPins, _eventTypeSchemas, events))
+                : await release.Release(_generationEventStore, _generationPins, _eventTypeSchemas, events);
         }
 
         // The schemas read up front are those of the generations the observer subscribes to, while the events carry the
@@ -1196,7 +1201,9 @@ public partial class HandleEventsForObserver(
             await _eventTypes.EnsureSchemasFor(_eventTypeSchemas, eventsToDecrypt);
         }
 
-        return await eventCompliance.Release(eventsToDecrypt, _eventTypeSchemas);
+        return strict
+            ? await EventCompliance.ReleaseForForwarding(() => eventCompliance.ReleaseStrict(eventsToDecrypt, _eventTypeSchemas))
+            : await eventCompliance.Release(eventsToDecrypt, _eventTypeSchemas);
     }
 
     /// <summary>

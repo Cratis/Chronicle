@@ -33,7 +33,7 @@ public class with_only_a_non_default_target_generation : given.a_subscriber_with
         var stored = _events.ToArray();
         _storage.GetEventStore("Admin").GetNamespace(EventStoreNamespaceName.Default).GetEventSequence("outbox")
             .GetEventAt(Arg.Any<EventSequenceNumber>()).Returns(call => stored.Single(@event => @event.Context.SequenceNumber == call.Arg<EventSequenceNumber>()));
-        _generationRelease.Release(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>())
+        _generationRelease.ReleaseStrict(Arg.Any<EventStoreName>(), Arg.Any<IEnumerable<EventType>>(), Arg.Any<IDictionary<EventType, EventTypeSchema>>(), Arg.Any<IEnumerable<AppendedEvent>>())
             .Returns(call => call.ArgAt<IEnumerable<AppendedEvent>>(3).Select(@event => @event with { Context = @event.Context with { EventType = type }, Content = ReleasedContent() }).ToArray());
     }
 

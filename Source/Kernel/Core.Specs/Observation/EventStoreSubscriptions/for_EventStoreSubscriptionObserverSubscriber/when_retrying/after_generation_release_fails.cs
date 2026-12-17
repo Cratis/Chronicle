@@ -11,7 +11,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 public class after_generation_release_fails : given.a_pinned_subscriber
 {
     ObserverSubscriberResult _first;
-    void Establish() => _metadata.Release(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>()).Returns(Task.FromException<JsonObject>(new IOException("Release unavailable")), Task.FromResult(new JsonObject { ["message"] = "released" }));
+    void Establish() => _metadata.ReleaseStrict(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), Arg.Any<JsonSchema>(), Arg.Any<string>(), Arg.Any<JsonObject>()).Returns(Task.FromException<JsonObject>(new IOException("Release unavailable")), Task.FromResult(new JsonObject { ["message"] = "released" }));
     async Task Because()
     {
         _first = await Forward();
