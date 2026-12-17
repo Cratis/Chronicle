@@ -66,8 +66,8 @@ public key promptly. Expired overlap keys disappear from query results at read t
 retired keys are not listed. Treat `Cratis-Key-Id` as an advisory hint, not an
 authorization or verification decision.
 
-This unreleased rotation API replaces its earlier nullable overlap input; prerelease
-clients must regenerate their contracts to use the explicit overlap selector.
+This rotation API replaces its earlier nullable overlap input; clients built against a
+prerelease must regenerate their contracts to use the explicit overlap selector.
 
 CLI retrieval and rotation commands will arrive in a separate CLI follow-up; use the
 kernel API for now. HMAC secret hand-off remains deferred and HMAC signing stays off.
