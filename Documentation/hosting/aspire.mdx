@@ -128,7 +128,7 @@ Pass the Chronicle resource as a connection string reference to your application
 
 `WithReference(chronicle)` supplies `ConnectionStrings__<resource name>` to the application, exposed by .NET configuration as `ConnectionStrings:<resource name>`. In the application, call `builder.AddCratisChronicle()` and configure your event store as usual. Both the generic-host and ASP.NET Core entry points read `ConnectionStrings:chronicle` by default, so Aspire's assigned host and port replace the localhost endpoint.
 
-If you give the Chronicle resource another name, pass that same name in the application's call: `builder.AddCratisChronicle(configureOptions: null, configSection: null, configure: null, connectionStringName: "events")` reads `ConnectionStrings:events`. Supply the preceding arguments explicitly in this overload; use `null` for defaults. This name selects the connection string, not the event store.
+If you give the Chronicle resource another name, pass that same name in the application's call: `builder.AddCratisChronicle(configureOptions: null, configSection: null, configure: null, connectionStringName: "events")` reads `ConnectionStrings:events`. Supply the preceding arguments explicitly in this overload; use `null` for defaults. To name only the connection string, call `builder.AddCratisChronicleUsingConnectionString("events")`, which takes the name first and leaves the other arguments optional. This name selects the connection string, not the event store.
 
 Connection strings take precedence in this order, highest first:
 
