@@ -11,7 +11,7 @@ public class with_a_redelivery_settled_after_an_erasure : given.a_pinned_subscri
 {
     void Establish()
     {
-        _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility, EventTypes = [] };
+        _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility };
         RegisterGenerations("Lobby", 1, 2);
 
         // The inbox holds the copy under generation 1, and the comparison settles it after an erasure without verifying it.

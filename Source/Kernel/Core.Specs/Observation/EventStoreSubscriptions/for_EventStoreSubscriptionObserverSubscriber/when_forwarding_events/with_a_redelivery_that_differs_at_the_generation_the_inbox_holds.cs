@@ -11,7 +11,7 @@ public class with_a_redelivery_that_differs_at_the_generation_the_inbox_holds : 
 {
     void Establish()
     {
-        _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility, EventTypes = [] };
+        _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility };
         RegisterGenerations("Lobby", 1, 2);
 
         // The generation differs, and so does the content: the comparison at the common generation reports a content conflict.

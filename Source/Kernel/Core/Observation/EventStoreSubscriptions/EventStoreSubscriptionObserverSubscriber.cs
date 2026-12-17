@@ -75,11 +75,11 @@ public class EventStoreSubscriptionObserverSubscriber(
         try
         {
             var definition = await ResolveDefinition(targetEventStore);
-            state.Pins = BuildPins(definition);
+            (var subscribedTypes, state.Pins) = BuildDeliveryPolicy(definition);
             var group = new ForwardGroup();
             foreach (var incoming in events)
             {
-                if (!IsForSubscription(definition, incoming))
+                if (!IsForSubscription(definition, subscribedTypes, incoming))
                 {
                     // Never copied into the target inbox, but processed so the observer moves past it.
                     group.Entries.Add(new(incoming, null));
@@ -134,10 +134,9 @@ public class EventStoreSubscriptionObserverSubscriber(
         }
     }
 
-    static Dictionary<EventTypeId, EventType> BuildPins(EventStoreSubscriptionDefinition? definition) =>
-        definition?.GenerationDelivery == EventGenerationDelivery.Pinned
-            ? definition.EventTypes.Distinct().ToDictionary(_ => _.Id)
-            : [];
+    static (HashSet<EventTypeId> SubscribedTypes, Dictionary<EventTypeId, EventType> Pins) BuildDeliveryPolicy(EventStoreSubscriptionDefinition? definition) =>
+        (definition?.EventTypes.Select(type => type.Id).ToHashSet() ?? [],
+         definition?.GenerationDelivery == EventGenerationDelivery.Pinned ? definition.EventTypes.Distinct().ToDictionary(type => type.Id) : []);
 
     static string DescribeFailureKind(AppendResult appendResult) => appendResult switch
     {
@@ -291,18 +290,21 @@ public class EventStoreSubscriptionObserverSubscriber(
         }
     }
 
-    bool IsForSubscription(EventStoreSubscriptionDefinition? definition, AppendedEvent incoming)
+    bool IsForSubscription(EventStoreSubscriptionDefinition? definition, HashSet<EventTypeId> subscribedTypes, AppendedEvent incoming)
     {
         // Not for this subscription: no committed definition (fail closed - a removed subscription whose observer could not
         // be revoked must not keep forwarding unfiltered), a malformed source namespace (defense in depth behind the
-        // manager revoking the observer) or a tag filter mismatch.
+        // manager revoking the observer), or a type or tag mismatch.
         if (definition is null)
         {
             logger.NoDefinitionForObserver(_key);
             return false;
         }
 
+        // Membership is by type: a different generation of a member type is released at the target pin.
+        var type = incoming.Context.EventType.Id;
         return SubscriptionObservation.Observes(_key.Namespace)
+            && (type == GlobalEventTypes.Redaction || subscribedTypes.Contains(type))
             && EventStoreSubscriptionTagFilter.Matches(definition.NamedTags, incoming.Context.NamedTags);
     }
 
