@@ -14,8 +14,7 @@ namespace Cratis.Chronicle.Storage.MongoDB;
 /// <summary>
 /// Represents an implementation of <see cref="IMongoDBClientManager"/>.
 /// </summary>
-/// <param name="clientFactory">The factory, which must also support <see cref="IMongoDBOwnedClientFactory"/>.</param>
-public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoDBClientManager
+public class MongoDBClientManager : IMongoDBClientManager
 {
     static readonly string[] _authenticationModes = ["none", "scram", "oidc", "x509", "other"];
 
@@ -24,8 +23,16 @@ public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoD
     readonly Dictionary<IMongoClient, Entry> _byClient = new(ReferenceEqualityComparer.Instance);
     readonly MongoDBAuthenticationFailureListeners _listeners = new();
     readonly MongoDBCommandTelemetry? _telemetry;
-    readonly IMongoDBOwnedClientFactory? _ownedFactory = clientFactory as IMongoDBOwnedClientFactory;
-    readonly ILogger<MongoDBClientManager> _logger = NullLogger<MongoDBClientManager>.Instance;
+    readonly IMongoDBOwnedClientFactory _ownedFactory;
+    readonly ILogger<MongoDBClientManager> _logger;
+
+    /// <summary>Initializes a manager whose factory opens every client.</summary>
+    /// <param name="clientFactory">The factory, which must also implement <see cref="IMongoDBOwnedClientFactory"/>.</param>
+    /// <exception cref="MongoDBClientFactoryDoesNotCreateOwnedClients">The factory does not implement <see cref="IMongoDBOwnedClientFactory"/>.</exception>
+    public MongoDBClientManager(IMongoDBClientFactory clientFactory)
+        : this(clientFactory, null)
+    {
+    }
 
     /// <summary>Initializes a manager with an owned client factory, optional command telemetry and logging.</summary>
     /// <param name="clientFactory">The fallback factory when it supports owned clients.</param>
@@ -37,11 +44,14 @@ public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoD
         IMongoDBOwnedClientFactory? ownedFactory,
         MongoDBCommandTelemetry? telemetry = null,
         ILogger<MongoDBClientManager>? logger = null)
-        : this(clientFactory)
     {
-        _ownedFactory = ownedFactory ?? _ownedFactory;
+        // Chronicle is the only sharing layer and opens every client, permanent or leased, as an owned client; there is no
+        // fallback to the cached Create. A factory that cannot do that is refused here rather than on its first use.
+        _ownedFactory = ownedFactory
+            ?? clientFactory as IMongoDBOwnedClientFactory
+            ?? throw new MongoDBClientFactoryDoesNotCreateOwnedClients(clientFactory.GetType());
         _telemetry = telemetry;
-        _logger = logger ?? _logger;
+        _logger = logger ?? NullLogger<MongoDBClientManager>.Instance;
         telemetry?.ObserveRetainedClients(ObserveRetainedClients);
     }
 
@@ -213,8 +223,7 @@ public class MongoDBClientManager(IMongoDBClientFactory clientFactory) : IMongoD
         var prepared = MongoDBClientSettingsPreparation.Prepare(configured, MongoDBClientSettingsPreparation.KernelStorage, _telemetry);
 
         // Chronicle is the only sharing layer, including for permanent clients.
-        var factory = _ownedFactory ?? throw new InvalidOperationException("Acquiring a MongoDB client requires an owned client factory.");
-        return factory.CreateOwned(prepared);
+        return _ownedFactory.CreateOwned(prepared);
     }
 
     bool ReleaseReference(Entry entry)
