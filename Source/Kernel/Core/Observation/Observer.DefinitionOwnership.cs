@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation;
@@ -26,16 +27,26 @@ public partial class Observer
     /// <summary>
     /// Claims the definition for the event sequence of this key.
     /// </summary>
+    /// <param name="type">The type of observer being registered.</param>
+    /// <param name="storageWasReset">Whether no state existed in storage.</param>
+    /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// Only a registration - a subscription - may do this. Registering an observer on another event sequence is how
     /// it legitimately moves, and the subscription persists the definition on the new sequence.
     /// </remarks>
-    async Task ClaimDefinitionForKey()
+    async Task ClaimDefinitionForKey(ObserverType type, bool storageWasReset)
     {
         var ownershipChanged = !KeyOwnsDefinition;
+        var previous = Definition.EventSequenceId;
         observerDefinition.State = observerDefinition.State with { EventSequenceId = _observerKey.EventSequenceId };
         if (ownershipChanged)
         {
+            // Other namespaces are positioned first: claiming them below erases the marker that they left the own inbox.
+            if (LeavesOwnInbox(type, previous))
+            {
+                await PositionOtherNamespacesAtLogTail(previous);
+            }
+
             // Failed-partition cleanup checks the stored definition, not this activation's claimed copy.
             await observerDefinition.WriteStateAsync();
             var eventStore = storage.GetEventStore(_observerKey.EventStore);
@@ -44,6 +55,8 @@ public partial class Observer
                 await eventStore.GetNamespace(@namespace.Name).Observers.ClaimOwnership(_observerId, _observerKey.EventSequenceId);
             }
         }
+
+        await PositionAtLogTailWhenLeavingOwnInbox(type, previous, storageWasReset);
     }
 
     /// <summary>

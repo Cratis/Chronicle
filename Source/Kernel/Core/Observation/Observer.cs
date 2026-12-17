@@ -566,7 +566,7 @@ public partial class Observer(
         await _definitionReads.Read(observerDefinition.ReadStateAsync);
         await _failureReads.Read(failures.ReadStateAsync);
         if (!reactivateRetired && State.AlertDisposition == AlertDisposition.Retired) return;
-        await ClaimDefinitionForKey();
+        await ClaimDefinitionForKey(type, storageWasReset);
 
         // The failures were re-read from storage; publish them so the gauges never keep counts from before the read.
         PublishFailedPartitionsGauge();
@@ -1159,7 +1159,7 @@ public partial class Observer(
             if (IsRetiredAndNotReactivating(reactivateRetired)) return;
 
             // Only an accepted subscription may move the definition; persist ownership before any cleanup writes.
-            await ClaimDefinitionForKey();
+            await ClaimDefinitionForKey(type, storageWasReset);
 
             // The failures may have been re-read from storage; publish them so the gauges never keep counts from before.
             PublishFailedPartitionsGauge();

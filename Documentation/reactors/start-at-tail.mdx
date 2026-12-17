@@ -44,3 +44,5 @@ Before refactoring, preserve the existing id explicitly if the reactor must keep
 ## Server and client versions
 
 Both the Chronicle server and the client must support `StartAtTail`. A server that predates it ignores the request, and the reactor catches up from the beginning. Upgrade the server first, then the clients, before relying on the attribute to suppress side effects against existing history.
+
+`StartAtTail` does not move a reactor that switches from its own store's inbox to the local event log, because its saved state already exists; the server positions such a reactor at the event-log tail during the move.
