@@ -20,11 +20,13 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 public class a_manager_reading_durable_records : Specification
 {
     protected const string SubscriptionName = "subscription";
+    protected const string ReminderName = $"event-store-subscription-subscribe:{SubscriptionName}";
     protected static readonly string[] Namespaces = ["Default", "Tenant1", "Tenant2"];
     protected static readonly EventType EventType = new("5db7cfa2-0fcb-4791-b174-83ff2806d654", EventTypeGeneration.First);
 
     protected EventStoreSubscriptionsManager _manager;
     protected TestKitSilo _silo;
+    protected readonly RecordingLogger _logger = new();
     protected IObserverDefinitionsStorage _definitions;
     protected IDurableSubscriptionRecords _records;
     protected readonly Dictionary<string, IObserver> _observers = [];
@@ -47,6 +49,7 @@ public class a_manager_reading_durable_records : Specification
         _definitions = _silo.AddObserverDefinitions(storage);
         _history = new CommittedSubscriptionEvents(storage.GetEventStore("Target"), "Target");
         _silo.AddService(_history.Serializer);
+        _silo.AddService<Microsoft.Extensions.Logging.ILogger<EventStoreSubscriptionsManager>>(_logger);
         _definitions.Get(Arg.Any<ObserverId>()).Returns(ObserverDefinition.Empty with { EventTypes = [EventType] });
         _silo.AddService(Substitute.For<ILocalSiloDetails>());
 
@@ -92,5 +95,5 @@ public class a_manager_reading_durable_records : Specification
     protected bool WasSubscribed(string @namespace) =>
         ObserverOf(@namespace).ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IObserver.Subscribe));
 
-    protected Task Tick() => _manager.ReceiveReminder($"event-store-subscription-subscribe:{SubscriptionName}", default);
+    protected Task Tick() => _manager.ReceiveReminder(ReminderName, default);
 }

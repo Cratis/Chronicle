@@ -40,6 +40,21 @@ public partial class EventStoreSubscriptionsManager
         }
     }
 
+    async Task<bool> TryReconcile(EventStoreSubscriptionId id)
+    {
+        try
+        {
+            await Reconcile(id);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // A trigger is only a hint. The reminder retries without failing the caller or reactor partition.
+            logger.SubscriptionReconcileFailed(ex, id);
+            return false;
+        }
+    }
+
     async Task Reconcile(EventStoreSubscriptionId id, bool healthCheck = false)
     {
         try
@@ -48,7 +63,7 @@ public partial class EventStoreSubscriptionsManager
             _refreshPending.Remove(id);
             _formerSourcesPending.Remove(id);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception)
         {
             _refreshPending.Add(id);
             await ScheduleSubscriptionReminder(id, _subscriptionReminderPeriod);

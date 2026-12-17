@@ -11,12 +11,12 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 public partial class EventStoreSubscriptionsManager
 {
     /// <inheritdoc/>
-    public Task Reserve(EventStoreSubscriptionDefinition definition, Guid reservation) => Reconcile(definition.Identifier);
+    public Task Reserve(EventStoreSubscriptionDefinition definition, Guid reservation) => TryReconcile(definition.Identifier);
 
     /// <inheritdoc/>
     public async Task<bool> ReleaseReservation(EventStoreSubscriptionId subscriptionId, Guid reservation)
     {
-        await Reconcile(subscriptionId);
+        await TryReconcile(subscriptionId);
         return false;
     }
 }

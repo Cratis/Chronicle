@@ -10,11 +10,7 @@ using Orleans.TestKit;
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionsManager.when_waiting_until_subscribed;
 
 /// <summary>
-/// Proves the fix for the race condition where the gRPC <c language="csharp">Add</c> handler calls
-/// <c language="csharp">WaitUntilSubscribed</c> before the <c language="csharp">EventStoreSubscriptionsReactor</c> has processed
-/// the <c language="csharp">EventStoreSubscriptionAdded</c> event and written the definition into grain state.
-/// The old code threw <see cref="InvalidOperationException"/> immediately; the fix polls until
-/// the definition appears.
+/// A legacy caller can reach its wait before the committed registration is published, even though the reactor cannot run during the wait.
 /// </summary>
 public class and_subscription_definition_arrives_while_waiting : Specification
 {
@@ -53,26 +49,23 @@ public class and_subscription_definition_arrives_while_waiting : Specification
             new EventStoreName(SourceEventStore),
             [new EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", EventTypeGeneration.First)]);
         observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, [.. _definition.EventTypes]));
+
+        // The legacy caller triggers Add before appending.
+        await _manager.Add(_definition);
     }
 
     async Task Because()
     {
-        // Start waiting BEFORE the definition exists in state - this is the race condition: the gRPC Add
-        // handler calls WaitUntilSubscribed immediately after appending EventStoreSubscriptionAdded, but the
-        // reactor that calls manager.Add() is asynchronous. The call runs synchronously until its first poll
-        // finds nothing and yields, so by the time it hands control back here it has already looked and not
-        // found the definition - which is the ordering this proves, without waiting on the clock for it.
-        var waitTask = _manager.WaitUntilSubscribed(
-            new EventStoreSubscriptionId(SourceEventStore),
-            TimeSpan.FromSeconds(30));
-
-        // Commit the registration and trigger reconciliation.
+        // The in-memory probes let the first poll finish before this call yields to the spec.
+        var waitTask = _manager.WaitUntilSubscribed(_definition.Identifier, TimeSpan.FromSeconds(2));
         _history.Commit(_definition);
-        await _manager.Add(_definition);
 
-        // WaitUntilSubscribed should now find the definition and return successfully.
+        // No reactor Add: its turn would be queued behind this wait on a real silo.
         _error = await Catch.Exception(() => waitTask);
     }
 
-    [Fact] void should_not_throw() => _error.ShouldBeNull();
+    [Fact] void should_complete_without_a_reactor_turn() => _error.ShouldBeNull();
+
+    [Fact] async Task should_publish_the_committed_definition() =>
+        EventStoreSubscriptionCoverage.Matches(await _history.Store.Get(_definition.Identifier), _definition).ShouldBeTrue();
 }

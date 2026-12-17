@@ -78,6 +78,27 @@ public class against_the_live_observer
         outcome.ShouldEqual(EventStoreSubscriptionReadiness.Outcome.Superseded);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_treat_unreadable_history_as_not_ready(bool canRetry)
+    {
+        var (observer, history, readiness, installation) = SetUp();
+        var registration = new EventStoreSubscriptionAdded(_definition.SourceEventStore, _definition.EventTypes)
+        {
+            GenerationDelivery = _definition.GenerationDelivery
+        };
+        var sequence = history.Commit(_definition.Identifier, registration);
+        await history.Store.Save(_definition);
+        observer.GetSubscription().Returns(installation);
+        observer.IsSubscriptionEstablished().Returns(true);
+        history.Serializer.Deserialize(Arg.Any<AppendedEvent>()).Returns(_ => throw new InvalidOperationException(), _ => registration);
+
+        var outcome = await readiness.Wait(_definition.Identifier, canRetry ? TimeSpan.FromSeconds(2) : TimeSpan.Zero, sequence, _definition);
+
+        outcome.ShouldEqual(canRetry ? EventStoreSubscriptionReadiness.Outcome.Ready : EventStoreSubscriptionReadiness.Outcome.TimedOut);
+    }
+
     (IObserver Observer, CommittedSubscriptionEvents History, EventStoreSubscriptionReadiness Readiness, ObserverSubscription Installation) SetUp()
     {
         var target = Substitute.For<IEventStoreStorage>();

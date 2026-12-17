@@ -1,13 +1,13 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Moq;
+
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionsManager.when_receiving_subscription_reminder;
 
 public class after_setup_failed_during_installation : given.a_manager_reading_durable_records
 {
-    Exception _installFailure;
-
-    async Task Because()
+    async Task Establish()
     {
         await CreateManager();
         var definition = Definition();
@@ -26,13 +26,20 @@ public class after_setup_failed_during_installation : given.a_manager_reading_du
             Arguments = "Target"
         });
 
-        _installFailure = await Catch.Exception(() => _manager.Add(definition));
+        await _manager.Add(definition);
         observer.ClearReceivedCalls();
-        await Tick();
     }
 
-    [Fact] void should_surface_the_installation_failure() => _installFailure.ShouldBeOfExactType<EventStoreSubscriptionRefreshFailed>();
-    [Fact] void should_preserve_the_cause() => _installFailure.InnerException.ShouldBeOfExactType<InvalidOperationException>();
+    Task Because() => Tick();
+
+    [Fact] void should_log_the_installation_failure_without_failing_the_trigger() =>
+        _logger.Failures.Single().Exception.ShouldBeOfExactType<EventStoreSubscriptionRefreshFailed>();
+
+    [Fact] void should_preserve_the_logged_cause() => _logger.Failures.Single().Exception!.InnerException.ShouldBeOfExactType<InvalidOperationException>();
+
+    [Fact] void should_schedule_a_retry() => _silo.ReminderRegistry.Mock.Verify(
+        _ => _.RegisterOrUpdateReminder(It.IsAny<GrainId>(), ReminderName, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15)),
+        Times.Once);
 
     [Fact] void should_retry_the_committed_policy_even_when_the_observer_has_a_durable_record() => WasSubscribed("Tenant1").ShouldBeTrue();
 

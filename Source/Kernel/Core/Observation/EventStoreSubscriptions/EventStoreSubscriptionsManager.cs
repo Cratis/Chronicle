@@ -68,47 +68,37 @@ public partial class EventStoreSubscriptionsManager(
     }
 
     /// <inheritdoc/>
-    public Task Add(EventStoreSubscriptionDefinition definition) => Reconcile(definition.Identifier);
+    public Task Add(EventStoreSubscriptionDefinition definition) => TryReconcile(definition.Identifier);
 
     /// <inheritdoc/>
-    public Task Remove(EventStoreSubscriptionId subscriptionId) => Reconcile(subscriptionId);
+    public Task Remove(EventStoreSubscriptionId subscriptionId) => TryReconcile(subscriptionId);
 
     /// <inheritdoc/>
     public async Task WaitUntilSubscribed(EventStoreSubscriptionId subscriptionId, TimeSpan timeout)
     {
-        var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-        var namespacesToWaitFor = namespaces.ToList();
-
+        var namespaces = (await Observers.TargetNamespaces()).ToArray();
         var deadline = DateTime.UtcNow + timeout;
 
-        // Legacy grain callers still poll here. New gRPC callers poll outside this grain.
-        // Publication may lag the committed registration, so wait for the published definition first.
-        EventStoreSubscriptionDefinition? definition;
+        // Legacy callers hold this turn, so the reactor cannot publish the definition for them.
+        EventStoreSubscriptionDefinition? definition = null;
         do
         {
-            definition = await TargetStorage.EventStoreSubscriptions.Get(subscriptionId);
+            if (await TryReconcile(subscriptionId))
+            {
+                definition = await TargetStorage.EventStoreSubscriptions.Get(subscriptionId);
+                if (definition is not null && await IsLegacyRegistrationReady(definition, namespaces))
+                {
+                    logger.SubscriptionReadyForUse(subscriptionId);
+                    return;
+                }
+            }
         }
-        while (definition is null && await WaitToRetry(deadline));
+        while (await WaitToRetry(deadline));
 
         if (definition is null)
         {
             logger.SubscriptionDefinitionNotFoundWithinTimeout(subscriptionId, timeout);
             throw new TimeoutException($"Subscription '{subscriptionId}' was not registered within {timeout.TotalMilliseconds}ms");
-        }
-
-        namespacesToWaitFor = (await CanonicalNamespaces(definition, namespacesToWaitFor)).ToList();
-        bool isReady;
-        do
-        {
-            var results = await Task.WhenAll(namespacesToWaitFor.Select(ns => CheckSubscriptionForNamespace(definition, ns)));
-            isReady = results.All(r => r);
-        }
-        while (!isReady && await WaitToRetry(deadline));
-
-        if (isReady)
-        {
-            logger.SubscriptionReadyForUse(subscriptionId);
-            return;
         }
 
         logger.SubscriptionNotReadyWithinTimeout(subscriptionId, timeout);
@@ -326,6 +316,28 @@ public partial class EventStoreSubscriptionsManager(
         return definition.GenerationDelivery == EventGenerationDelivery.Pinned
             ? eventTypes.ToHashSet().SetEquals(definition.EventTypes)
             : eventTypes.Select(eventType => eventType.Id).ToHashSet().SetEquals(definition.EventTypes.Select(eventType => eventType.Id));
+    }
+
+    async Task<bool> IsLegacyRegistrationReady(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
+    {
+        var canonical = await CanonicalNamespaces(definition, namespaces);
+        var results = await Task.WhenAll(canonical.Select(ns => CheckSubscriptionForNamespace(definition, ns)));
+        if (!results.All(ready => ready))
+        {
+            return false;
+        }
+
+        try
+        {
+            // Commits and redactions need not wait for the manager's turn.
+            var latest = await History.Read(definition.Identifier);
+            return EventStoreSubscriptionCoverage.Matches(latest.Definition, definition);
+        }
+        catch (Exception ex)
+        {
+            logger.SubscriptionReconcileFailed(ex, definition.Identifier);
+            return false;
+        }
     }
 
     async Task<bool> CheckSubscriptionForNamespace(EventStoreSubscriptionDefinition definition, EventStoreNamespaceName namespaceName)

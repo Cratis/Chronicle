@@ -53,7 +53,7 @@ public class a_subscription_whose_observer_cannot_be_stopped : Specification
 
     async Task Because() => _error = await Catch.Exception(() => _manager.Remove(new EventStoreSubscriptionId(SourceEventStore)));
 
-    [Fact] void should_surface_the_failure() => _error.ShouldBeOfExactType<InvalidOperationException>();
+    [Fact] void should_not_fail_the_trigger_after_the_removal_commits() => _error.ShouldBeNull();
     [Fact] async Task should_still_remove_the_definition() =>
         (await _history.Store.Get(SourceEventStore)).ShouldBeNull();
 }

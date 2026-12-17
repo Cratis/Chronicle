@@ -16,7 +16,8 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// <param name="observers">The subscription observers in the source stores.</param>
 internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventStore, EventStoreSubscriptionHistory history, EventStoreSubscriptionObservers observers)
 {
-    static readonly TimeSpan _pollInterval = TimeSpan.FromMilliseconds(10);
+    static readonly TimeSpan _initialPollInterval = TimeSpan.FromMilliseconds(10);
+    static readonly TimeSpan _maximumPollInterval = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
     /// The result of waiting for a committed registration.
@@ -44,6 +45,7 @@ internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventSt
     internal async Task<Outcome> Wait(EventStoreSubscriptionId id, TimeSpan timeout, EventSequenceNumber? sequence = null, EventStoreSubscriptionDefinition? requested = null)
     {
         var elapsed = Stopwatch.StartNew();
+        var pollInterval = _initialPollInterval;
         do
         {
             var before = await ReadRegistration(id, sequence, requested);
@@ -78,7 +80,8 @@ internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventSt
                 return Outcome.TimedOut;
             }
 
-            await Task.Delay(remaining < _pollInterval ? remaining : _pollInterval);
+            await Task.Delay(remaining < pollInterval ? remaining : pollInterval);
+            pollInterval = pollInterval * 2 < _maximumPollInterval ? pollInterval * 2 : _maximumPollInterval;
         }
         while (elapsed.Elapsed < timeout);
 
@@ -103,7 +106,17 @@ internal sealed class EventStoreSubscriptionReadiness(IEventStoreStorage eventSt
             }
         }
 
-        var committed = await history.Read(id, Observe);
+        EventStoreSubscriptionHistory.Committed committed;
+        try
+        {
+            committed = await history.Read(id, Observe);
+        }
+        catch (Exception)
+        {
+            // A failed read does not establish readiness or prove that this registration was displaced.
+            return (EventSequenceNumber.BeforeFirst, null, false);
+        }
+
         if (sequence is not null && (!committed.Tail.IsActualValue || committed.Tail < sequence))
         {
             return (committed.Tail, null, false);
