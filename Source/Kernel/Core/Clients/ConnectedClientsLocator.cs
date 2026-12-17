@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts.Clients;
 using Cratis.Chronicle.Helpers;
+using Orleans.Runtime.Messaging;
 
 namespace Cratis.Chronicle.Clients;
 
@@ -42,6 +43,7 @@ public static class ConnectedClientsLocator
     /// <remarks>
     /// A silo that took over after another one left has a registry that starts out empty; a client on it is registered again
     /// by its next keep-alive response. A lookup that lands in between would otherwise end the client's session.
+    /// A transient silo failure counts as a miss. Expiration and cancellation end only this caller's wait, not a shared lookup.
     /// </remarks>
     /// <param name="grainFactory">The <see cref="IGrainFactory"/> for reaching the registries.</param>
     /// <param name="preferred">The <see cref="SiloAddress"/> of the silo asked first.</param>
@@ -61,9 +63,19 @@ public static class ConnectedClientsLocator
         var started = timeProvider.GetTimestamp();
         while (true)
         {
-            var found = await Find(grainFactory, preferred, connectionId);
-            if (found is not null || timeProvider.GetElapsedTime(started) >= window) return found;
-            await Task.Delay(_retryInterval, timeProvider, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var remaining = window - timeProvider.GetElapsedTime(started);
+            if (remaining <= TimeSpan.Zero) return null;
+
+            var lookup = Find(grainFactory, preferred, connectionId);
+            remaining = window - timeProvider.GetElapsedTime(started);
+            var found = await WaitForLookup(lookup, remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, timeProvider, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            remaining = window - timeProvider.GetElapsedTime(started);
+            if (remaining <= TimeSpan.Zero) return null;
+            if (found is not null) return found;
+
+            await Task.Delay(remaining < _retryInterval ? remaining : _retryInterval, timeProvider, cancellationToken);
         }
     }
 
@@ -76,6 +88,18 @@ public static class ConnectedClientsLocator
     /// <returns>The window.</returns>
     internal static TimeSpan SettleWindow(int staleThresholdSeconds, int keepAliveIntervalSeconds) =>
         TimeSpan.FromSeconds(Math.Max(staleThresholdSeconds - keepAliveIntervalSeconds, keepAliveIntervalSeconds));
+
+    static async Task<IConnectedClients?> WaitForLookup(Task<IConnectedClients?> lookup, TimeSpan remaining, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await lookup.WaitAsync(remaining, timeProvider, cancellationToken);
+        }
+        catch (Exception exception) when (exception is OrleansMessageRejectionException or SiloUnavailableException or ConnectionFailedException or TimeoutException)
+        {
+            return null;
+        }
+    }
 
     static async Task<IConnectedClients?> Lookup(IGrainFactory grainFactory, SiloAddress preferred, ConnectionId connectionId)
     {

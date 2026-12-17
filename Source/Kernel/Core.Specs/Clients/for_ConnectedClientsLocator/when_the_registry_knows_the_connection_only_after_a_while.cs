@@ -7,9 +7,15 @@ public class when_the_registry_knows_the_connection_only_after_a_while : given.t
 {
     IConnectedClients? _result;
 
-    void Establish() => _firstClients.IsConnected(_connection).Returns(false, false, true);
+    void Establish() => _secondClients.IsConnected(_connection).Returns(false, true);
 
-    async Task Because() => _result = await ConnectedClientsLocator.FindWithin(_grainFactory, _first, _connection, TimeSpan.FromSeconds(10), TimeProvider.System);
+    async Task Because()
+    {
+        var timeProvider = new given.ManualTimeProvider();
+        var lookup = ConnectedClientsLocator.FindWithin(_grainFactory, _first, _connection, TimeSpan.FromSeconds(1), timeProvider);
+        timeProvider.Advance(TimeSpan.FromMilliseconds(250));
+        _result = await lookup.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System);
+    }
 
-    [Fact] void should_find_the_registry_once_it_knows_the_connection() => _result.ShouldEqual(_firstClients);
+    [Fact] void should_find_the_registry_once_it_knows_the_connection() => _result.ShouldEqual(_secondClients);
 }
