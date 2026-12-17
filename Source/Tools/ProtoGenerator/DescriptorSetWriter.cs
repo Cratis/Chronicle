@@ -63,6 +63,42 @@ public static class DescriptorSetWriter
         }
 
         set.Process();
-        return (set, set.GetErrors());
+        var errors = set.GetErrors();
+        if (!Array.Exists(errors, _ => _.IsError))
+        {
+            foreach (var message in set.Files.SelectMany(_ => _.MessageTypes))
+            {
+                StripSyntheticOneofs(message);
+            }
+        }
+
+        return (set, errors);
+    }
+
+    static void StripSyntheticOneofs(DescriptorProto message)
+    {
+        // Proto3 optional adds presence without changing the wire format. Do not let released peers
+        // see the synthetic oneof as a change in which fields clear each other during the handshake.
+        var optionalFields = message.Fields.Where(_ => _.Proto3Optional).ToArray();
+        var syntheticIndexes = optionalFields.Where(_ => _.ShouldSerializeOneofIndex()).Select(_ => _.OneofIndex).Distinct().OrderDescending().ToArray();
+        foreach (var field in optionalFields)
+        {
+            field.ResetOneofIndex();
+            field.ResetProto3Optional();
+        }
+
+        foreach (var index in syntheticIndexes)
+        {
+            message.OneofDecls.RemoveAt(index);
+            foreach (var field in message.Fields.Where(_ => _.ShouldSerializeOneofIndex() && _.OneofIndex > index))
+            {
+                field.OneofIndex--;
+            }
+        }
+
+        foreach (var nested in message.NestedTypes)
+        {
+            StripSyntheticOneofs(nested);
+        }
     }
 }

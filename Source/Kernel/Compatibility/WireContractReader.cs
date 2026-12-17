@@ -100,7 +100,8 @@ public static class WireContractReader
 
     static WireField ReadField(FieldDescriptorProto field, DescriptorProto declaringMessage)
     {
-        var oneOf = field.ShouldSerializeOneofIndex() && field.OneofIndex >= 0 && field.OneofIndex < declaringMessage.OneofDecls.Count
+        // An optional field's synthetic oneof only conveys presence; it does not clear other fields.
+        var oneOf = !field.Proto3Optional && field.ShouldSerializeOneofIndex() && field.OneofIndex >= 0 && field.OneofIndex < declaringMessage.OneofDecls.Count
             ? declaringMessage.OneofDecls[field.OneofIndex].Name
             : null;
 

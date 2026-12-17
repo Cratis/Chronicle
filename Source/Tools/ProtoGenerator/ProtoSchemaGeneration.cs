@@ -4,6 +4,7 @@
 using System.Reflection;
 using ProtoBuf.Grpc.Configuration;
 using ProtoBuf.Grpc.Reflection;
+using ProtoBuf.Meta;
 
 namespace Cratis.Chronicle.Tools.ProtoGenerator;
 
@@ -17,6 +18,9 @@ namespace Cratis.Chronicle.Tools.ProtoGenerator;
 /// </remarks>
 public static class ProtoSchemaGeneration
 {
+    static readonly HashSet<Type> _wrappers =
+        [typeof(Task<>), typeof(IAsyncEnumerable<>), typeof(IObservable<>), typeof(IEnumerable<>), typeof(Nullable<>)];
+
     /// <summary>
     /// Generates the proto schema for every package in a contracts assembly.
     /// </summary>
@@ -25,6 +29,7 @@ public static class ProtoSchemaGeneration
     /// <exception cref="InvalidOperationException">
     /// Thrown when a package cannot be generated, or when a type that declares retired field numbers gets no
     /// reservation in any package - a reservation that quietly does not happen frees the number for reuse again.
+    /// Also thrown when a nullable scalar field cannot be declared optional.
     /// </exception>
     public static IReadOnlyDictionary<string, string> Generate(Assembly assembly)
     {
@@ -37,22 +42,17 @@ public static class ProtoSchemaGeneration
         // Cratis/Chronicle#3712.
         var typesWithReservations = ProtoSchemaHelper.WithReservedFields(contractTypes);
         var reservationsApplied = new HashSet<Type>();
-        var generator = new SchemaGenerator();
+        var typesWithNullableScalars = ProtoSchemaHelper.WithNullableScalars(contractTypes);
+        var nullableScalarsApplied = new HashSet<Type>();
         var schemas = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var group in services.GroupBy(_ => _.Namespace))
         {
             var packageName = group.Key ?? "default";
-            string schema;
-
-            try
-            {
-                schema = generator.GetSchema([.. group]);
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException($"Failed to generate the proto schema for package '{packageName}'.", ex);
-            }
+            var packageServices = group.ToArray();
+            var schema = GeneratePackage(packageName, packageServices, out var model);
+            var reachable = ReachableTypes(packageServices);
+            VerifyPackageMessages(packageName, schema, model, reachable);
 
             // In proto3 an rpc whose name matches its input message type is a scoping ambiguity.
             schema = ProtoSchemaHelper.FixRpcMethodNameConflicts(schema);
@@ -66,6 +66,11 @@ public static class ProtoSchemaGeneration
             schema = ProtoSchemaHelper.DeclareReservedFields(schema, reservationsForPackage);
             reservationsApplied.UnionWith(reservationsForPackage);
 
+            var nullableScalarsForPackage = typesWithNullableScalars.Where(_ => reachable.Contains(_) && ProtoSchemaHelper.DeclaresMessage(schema, _.Name)).ToArray();
+            ThrowOnConflictingTags(packageName, nullableScalarsForPackage);
+            schema = ProtoSchemaHelper.MarkNullableScalarsOptional(schema, nullableScalarsForPackage);
+            nullableScalarsApplied.UnionWith(nullableScalarsForPackage);
+
             schemas[FileNameFor(packageName)] = schema;
         }
 
@@ -74,6 +79,13 @@ public static class ProtoSchemaGeneration
         {
             throw new InvalidOperationException(
                 $"No generated package declares a message for {string.Join(", ", reservationsLost.Select(_ => $"'{_.FullName}'"))}, so their retired field numbers were not reserved.");
+        }
+
+        var nullableScalarsLost = typesWithNullableScalars.Except(nullableScalarsApplied).ToArray();
+        if (nullableScalarsLost.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"No generated package declares a message for {string.Join(", ", nullableScalarsLost.Select(_ => $"'{_.FullName}'"))}, so their nullable scalar fields were not declared optional.");
         }
 
         return schemas;
@@ -128,6 +140,101 @@ public static class ProtoSchemaGeneration
     /// </remarks>
     static bool IsService(Type type) =>
         Array.Exists(type.GetCustomAttributes(inherit: false), _ => string.Equals(_.GetType().Name, nameof(ServiceAttribute), StringComparison.Ordinal));
+
+    static string GeneratePackage(string packageName, Type[] services, out RuntimeTypeModel model)
+    {
+        // A fresh protobuf-net model records the CLR types discovered while generating this package only.
+        model = RuntimeTypeModel.Create();
+        var generator = new SchemaGenerator
+        {
+            BinderConfiguration = BinderConfiguration.Create([ProtoBufMarshallerFactory.Create(model)])
+        };
+
+        try
+        {
+            return generator.GetSchema(services);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"Failed to generate the proto schema for package '{packageName}'.", ex);
+        }
+    }
+
+    static void VerifyPackageMessages(string packageName, string schema, RuntimeTypeModel model, HashSet<Type> reachable)
+    {
+        var modeledTypes = model.GetTypes().Cast<MetaType>().ToArray();
+        foreach (var metaType in modeledTypes.Where(_ => !reachable.Contains(_.Type)))
+        {
+            if (ProtoSchemaHelper.DeclaresMessage(schema, metaType.GetSchemaTypeName()))
+            {
+                throw new InvalidOperationException(
+                    $"The generated package '{packageName}' declares a message for '{metaType.Type.FullName}', but the contract type is not reachable from its services.");
+            }
+        }
+    }
+
+    static void ThrowOnConflictingTags(string packageName, IEnumerable<Type> candidates)
+    {
+        foreach (var sameName in candidates.GroupBy(_ => _.Name, StringComparer.Ordinal))
+        {
+            var first = ProtoSchemaHelper.NullableScalarTags(sameName.First()).ToHashSet();
+            if (sameName.Skip(1).Any(_ => !first.SetEquals(ProtoSchemaHelper.NullableScalarTags(_))))
+            {
+                var names = string.Join(", ", sameName.Select(_ => $"'{_.FullName}'"));
+                throw new InvalidOperationException(
+                    $"Generated package '{packageName}' has an ambiguous message '{sameName.Key}': reachable contract types {names} have conflicting nullable scalar tags.");
+            }
+        }
+    }
+
+    static HashSet<Type> ReachableTypes(IEnumerable<Type> services)
+    {
+        var methods = services.SelectMany(_ => _.GetInterfaces().Append(_)).SelectMany(_ => _.GetMethods());
+        var pending = new Stack<Type>(methods.SelectMany(_ => _.GetParameters().Select(parameter => parameter.ParameterType).Append(_.ReturnType)));
+        var reachable = new HashSet<Type>();
+        while (pending.TryPop(out var type))
+        {
+            if (reachable.Add(type))
+            {
+                foreach (var dependency in TypeDependencies(type))
+                {
+                    pending.Push(dependency);
+                }
+            }
+        }
+
+        return reachable;
+    }
+
+    static IEnumerable<Type> TypeDependencies(Type type)
+    {
+        if (type.IsArray)
+        {
+            return [type.GetElementType()!];
+        }
+
+        if (type.IsConstructedGenericType && _wrappers.Contains(type.GetGenericTypeDefinition()))
+        {
+            return type.GetGenericArguments();
+        }
+
+        var members = type.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+        var memberTypes = members
+            .Where(_ => _.CustomAttributes.Any(attribute => attribute.AttributeType.Name == "ProtoMemberAttribute"))
+            .Select(_ => _ switch
+            {
+                PropertyInfo property => property.PropertyType,
+                FieldInfo field => field.FieldType,
+                _ => throw new InvalidOperationException($"Unsupported proto member '{type.FullName}.{_.Name}'.")
+            });
+        var subtypes = type.GetCustomAttributes(inherit: false)
+            .Where(_ => _.GetType().Name == "ProtoIncludeAttribute")
+            .Select(_ => _.GetType().GetProperty("KnownType")?.GetValue(_) as Type
+                ?? throw new InvalidOperationException($"Could not resolve a ProtoInclude subtype of '{type.FullName}'."));
+        var collections = type.GetInterfaces().Where(_ => _.IsConstructedGenericType && _.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+        var dependencies = memberTypes.Concat(subtypes).Concat(collections);
+        return type.BaseType is { } baseType ? dependencies.Append(baseType) : dependencies;
+    }
 
     static string FileNameFor(string packageName)
     {

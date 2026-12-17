@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -26,11 +28,20 @@ internal static partial class ProtoSchemaHelper
     /// </summary>
     internal const string FieldNumbersPropertyName = "FieldNumbers";
 
+    static readonly HashSet<Type> _scalarTypes =
+        [typeof(bool), typeof(int), typeof(uint), typeof(long), typeof(ulong), typeof(float), typeof(double)];
+
     [GeneratedRegex(@"^package\s+(?<name>[\w.]+)\s*;", RegexOptions.Multiline | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex PackageDeclarationRegex { get; }
 
     [GeneratedRegex(@"^message\s+(?<name>\w+)\s*\{", RegexOptions.Multiline | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex MessageDeclarationRegex { get; }
+
+    [GeneratedRegex(@"^message\s+(?<name>\w+)\s*\{(?<body>[^{}]*)\}", RegexOptions.Multiline | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex MessageBlockRegex { get; }
+
+    [GeneratedRegex(@"^[ \t]+(?<optional>optional[ \t]+)?(?<type>[\w.]+)[ \t]+\w+[ \t]*=[ \t]*(?<tag>[0-9]+)[ \t]*;", RegexOptions.Multiline | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ScalarFieldRegex { get; }
 
     [GeneratedRegex(@"rpc\s+(?<method>\w+)\s*\(\s*(?<input>\w+)\s*\)", RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex RpcDeclarationRegex { get; }
@@ -296,6 +307,39 @@ internal static partial class ProtoSchemaHelper
     }
 
     /// <summary>
+    /// Selects contract types with nullable scalar or enum members that need explicit presence in proto3.
+    /// </summary>
+    /// <param name="types">The contract types to look through.</param>
+    /// <returns>Those with at least one nullable scalar or enum proto member.</returns>
+    public static IReadOnlyList<Type> WithNullableScalars(IEnumerable<Type> types) =>
+        [.. types.Where(_ => NullableScalarTags(_).Any())];
+
+    /// <summary>
+    /// Marks nullable scalar and enum fields as proto3 <c language="protobuf">optional</c> in their generated messages.
+    /// </summary>
+    /// <param name="schema">The generated schema.</param>
+    /// <param name="types">The contract types the schema was generated from.</param>
+    /// <returns>The schema with explicit presence for nullable scalar fields.</returns>
+    /// <exception cref="InvalidOperationException">A declared message is missing a nullable scalar field.</exception>
+    public static string MarkNullableScalarsOptional(string schema, IEnumerable<Type> types)
+    {
+        var insertions = types
+            .Where(_ => DeclaresMessage(schema, _.Name))
+            .SelectMany(_ => OptionalFieldInsertions(schema, _))
+            .Distinct()
+            .OrderDescending();
+
+        StringBuilder? result = null;
+        foreach (var index in insertions)
+        {
+            result ??= new StringBuilder(schema);
+            result.Insert(index, "optional ");
+        }
+
+        return result?.ToString() ?? schema;
+    }
+
+    /// <summary>
     /// Adds an ISO 8601 format comment above each <c language="csharp">message SerializableDateTimeOffset</c> block
     /// in the proto schema so that consumers know the expected wire format.
     /// </summary>
@@ -307,6 +351,58 @@ internal static partial class ProtoSchemaHelper
         const string comment = "// Represents a DateTimeOffset value as an ISO 8601 string (e.g., \"2024-01-15T12:30:00.0000000+02:00\").\n";
 
         return schema.Replace(messageDeclaration, comment + messageDeclaration);
+    }
+
+    static IEnumerable<int> OptionalFieldInsertions(string schema, Type type)
+    {
+        var message = MessageBlockRegex.Matches(schema).FirstOrDefault(_ => _.Groups["name"].Value == type.Name)
+            ?? throw new InvalidOperationException($"Could not read the generated message for '{type.FullName}' to declare nullable scalar fields optional.");
+        var body = message.Groups["body"];
+        var fields = ScalarFieldRegex.Matches(body.Value);
+        foreach (var tag in NullableScalarTags(type))
+        {
+            var field = fields.FirstOrDefault(_ => _.Groups["tag"].Value == tag.ToString(CultureInfo.InvariantCulture))
+                ?? throw new InvalidOperationException($"No scalar field with tag {tag} was found in the generated message for '{type.FullName}', so it could not be declared optional.");
+            if (!field.Groups["optional"].Success)
+            {
+                yield return body.Index + field.Groups["type"].Index;
+            }
+        }
+    }
+
+    internal static IEnumerable<int> NullableScalarTags(Type type)
+    {
+        if (type.ContainsGenericParameters)
+        {
+            yield break;
+        }
+
+        var members = type.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+        foreach (var member in members.Where(HasNullableScalarType))
+        {
+            // Released contracts can load a different protobuf-net assembly; match the attribute by name.
+            var attribute = Array.Find(
+                member.GetCustomAttributes(inherit: false),
+                _ => string.Equals(_.GetType().Name, "ProtoMemberAttribute", StringComparison.Ordinal));
+            if (attribute is not null)
+            {
+                yield return attribute.GetType().GetProperty("Tag")?.GetValue(attribute) is int tag
+                    ? tag
+                    : throw new InvalidOperationException($"'{type.FullName}.{member.Name}' carries ProtoMemberAttribute but it has no readable 'Tag' property.");
+            }
+        }
+    }
+
+    static bool HasNullableScalarType(MemberInfo member)
+    {
+        var memberType = member switch
+        {
+            PropertyInfo property => property.PropertyType,
+            FieldInfo field => field.FieldType,
+            _ => null
+        };
+        var underlying = memberType is null ? null : Nullable.GetUnderlyingType(memberType);
+        return underlying is not null && (underlying.IsEnum || _scalarTypes.Contains(underlying));
     }
 
     private static string PrefixValuesInBody(string body, List<string> valuesToPrefix, string prefix)
