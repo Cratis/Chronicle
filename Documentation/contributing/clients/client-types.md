@@ -5,7 +5,7 @@ description: The kinds of Chronicle clients, where they live in the repository, 
 
 Chronicle provides several types of clients, each designed for specific scenarios and use cases.
 All client implementations are found in `./Source/Clients` at the root of the Chronicle repository.
-Client types include standard clients, test clients, and REST APIs.
+Client types include standard clients, test clients, and the Workbench.
 
 ## Project Dependencies
 
@@ -14,17 +14,14 @@ The various client projects have the following dependency hierarchy:
 ```mermaid
 %%{ init: { "flowchart": { "curve": "basis" } } }%%
 flowchart TD
-    XUnit.Integration --> XUnit
-    XUnit.Integration --> ClientIntegration
+    XUnit.Integration --> AspNetCore
     ClientIntegration --> AspNetCore
     AspNetCore --> DotNET
-    Orleans --> DotNET
-    XUnit --> DotNET
+    Testing --> DotNET
     DotNET --> Connections
     DotNET --> Infrastructure
     DotNET --> Contracts
-    Api --> Connections
-    Api --> Contracts
+    Workbench --> Contracts
 ```
 
 ## Common Building Blocks
@@ -60,20 +57,16 @@ in-process kernel or an out-of-process Chronicle container.
 The ASP.NET Core client enables seamless integration with Chronicle in ASP.NET Core applications.
 It provides extension methods for `WebApplicationBuilder` to simplify configuration and setup.
 
-## XUnit
+## Testing
 
-For unit-level testing, the XUnit project provides helpers that allow you to write tests without depending on infrastructure.
+For unit-level testing, the `Testing` project (the `Cratis.Chronicle.Testing` package) provides an in-process kernel with in-memory storage that allows you to write tests without depending on infrastructure.
 
 ## XUnit.Integration
 
 The `XUnit.Integration` project focuses on full-stack testing with all infrastructure in place.
 It provides test setup for both in-process and out-of-process scenarios.
 
-## Orleans
+## Workbench
 
-The `Orleans` project enables deeper integration with Microsoft Orleans, allowing you to leverage Orleans features alongside Chronicle.
-For example, it provides an `AggregateRoot` implementation as a Grain, turning aggregates into actors.
-
-## API
-
-The `API` project contains all REST endpoints used by the Workbench. For more information, see the [API documentation](./api.md).
+The `Workbench` project hosts the Workbench web UI. In the Kernel the Workbench's REST endpoints are the Kernel's own Arc artifacts;
+the Workbench can also be embedded into a client application. For more information, see the [API documentation](./api.md).

@@ -34,6 +34,11 @@ public class and_reregistering_after_the_child_collection_was_removed(context co
             services.AddSingleton(new ConversationProjection());
         }
 
+        public string StoredDefinitionDescription =>
+            $"Read definition {StoredDefinition.Identifier} (event sequence {StoredDefinition.EventSequenceId}, read model {StoredDefinition.ReadModel}) still containing children [{string.Join(", ", StoredDefinition.Children.Keys)}]";
+
+        public bool HasChild(string name) => StoredDefinition.Children.Keys.Any(key => key.Equals(name, StringComparison.OrdinalIgnoreCase));
+
         void Establish()
         {
             EventsToAppend.Add(new ConversationStarted("The conversation"));
@@ -81,16 +86,37 @@ public class and_reregistering_after_the_child_collection_was_removed(context co
             ResultAfterReregistration = await GetReadModel(EventSourceId);
 
             var servicesAccessor = (IChronicleServicesAccessor)EventStore.Connection;
-            var definitions = await servicesAccessor.Services.Projections.GetAllDefinitions(new() { EventStore = EventStore.Name });
             var projectionId = EventStore.Projections.GetProjectionIdForModel<Conversation>();
-            StoredDefinition = definitions.Single(definition => definition.Identifier == projectionId.Value);
+
+            // None of the waits above proves which definition revision the read returns, so read until the removed
+            // child is gone, bounded. A definition that never converges stays visible in the failing assertion.
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+            while (true)
+            {
+                var definitions = await servicesAccessor.Services.Projections.GetAllDefinitions(new() { EventStore = EventStore.Name });
+                StoredDefinition = definitions.Single(definition => definition.Identifier == projectionId.Value);
+                if (!HasChild("reactions") || DateTimeOffset.UtcNow >= deadline)
+                {
+                    break;
+                }
+
+                // Task.Delay: poll interval while waiting for the stored definition to drop the removed child, bounded by the deadline.
+                await Task.Delay(100);
+            }
+
             Recommendations = await servicesAccessor.Services.Recommendations.GetRecommendations(new() { EventStore = EventStore.Name, Namespace = EventStore.Namespace }).EnsureSuccess();
         }
     }
 
     [Fact] void should_keep_projecting_after_reregistration() => Context.ResultAfterReregistration.ShouldNotBeNull();
     [Fact] void should_project_the_comment_added_after_reregistration() => Context.ResultAfterReregistration.Comments.Select(comment => comment.Text).ShouldContain(Context.SecondComment.Text);
-    [Fact] void should_store_the_definition_without_the_removed_child() => Context.StoredDefinition.Children.Keys.Any(key => key.Equals("reactions", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+    [Fact] void should_store_the_definition_without_the_removed_child()
+    {
+        if (Context.HasChild("reactions"))
+        {
+            Assert.Fail($"The stored definition still contains the removed child after waiting 10 s. {Context.StoredDefinitionDescription}");
+        }
+    }
     [Fact] void should_keep_the_remaining_child_in_the_stored_definition() => Context.StoredDefinition.Children.Keys.Any(key => key.Equals("comments", StringComparison.OrdinalIgnoreCase)).ShouldBeTrue();
     [Fact] void should_preserve_the_existing_comment_without_duplicates() => Context.ResultAfterReregistration.Comments.Count().ShouldEqual(2);
     [Fact] void should_not_require_manual_replay_for_the_changed_definition() => Context.Recommendations.ShouldBeEmpty();

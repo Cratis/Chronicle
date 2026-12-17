@@ -53,10 +53,22 @@ internal sealed class ProtectedValueRelease(
         }
         catch (EncryptionKeyFenceUnavailable error)
         {
-            ProtectedValueReleaseLogging.FenceUnavailable(error.GetType().Name);
+            var (cause, causeType) = Classify(error.InnerException);
+            ProtectedValueReleaseLogging.FenceUnavailable(error.GetType().Name, cause, causeType);
             return null;
         }
     }
+
+    /// <summary>Reports only a category and a type name, because a storage exception message can carry connection details or identifiers.</summary>
+    /// <param name="inner">The underlying failure, if any.</param>
+    /// <returns>The cause category and the non-personal type name.</returns>
+    static (string Cause, string CauseType) Classify(Exception? inner) => inner switch
+    {
+        null => ("unknown", "none"),
+        TimeoutException => ("timeout", inner.GetType().Name),
+        OperationCanceledException => ("cancelled", inner.GetType().Name),
+        _ => ("unavailable", inner.GetType().Name)
+    };
 
     async Task<JsonNode?> ReleaseRecorded(EncryptionKeyRevision revision)
     {

@@ -32,7 +32,7 @@ Choose one marker per value. Combining them is invalid; .NET reports [CHR0053](/
 
 ## Trust model
 
-Chronicle trusts every authenticated application with every event store on the same kernel, except the System store, which is reserved. Namespaces separate data, but Chronicle does not check whether a caller may use a given namespace or event store. Your application is responsible for that today.
+By default, Chronicle trusts every authenticated application with every event store on the same kernel, except the System store, which is reserved. Namespaces separate data, but until you enforce store entitlements (see below), Chronicle only audits whether a caller may use a given namespace or event store and allows the call. Your application is responsible for that until you enable enforcement.
 
 This matters for:
 
@@ -42,7 +42,7 @@ This matters for:
 
 It does not matter when every application that can authenticate to the kernel belongs to the same trust boundary.
 
-On such a kernel, any authenticated application can:
+On a kernel that does not enforce store entitlements, any authenticated application can:
 
 - Append events to any non-System event store.
 - Read events from any non-System event store, including releasing protected and encrypted values through compliance.
@@ -54,9 +54,8 @@ On such a kernel, any authenticated application can:
 
 - **Run a separate kernel per trust boundary.** Applications that must not see each other's data should not share a kernel.
 - **Isolate the network.** Use network rules and mutual TLS so that only trusted applications can reach the kernel. See [Production hosting](../hosting/production.md#security-considerations) and [TLS](../hosting/configuration/tls.md). The kernel certificate needs both server and client authentication usages for traffic between nodes; see [certificate requirements](../hosting/configuration/tls.md#certificates-the-kernel-uses).
+- **Enforce store entitlements.** Set `enforceStoreEntitlements` to `true` in the `authentication` configuration and list explicit `Read`, `Append` and `Manage` grants per event store, optionally per namespace, in `eventStoreAccess`. Grants do not cover the System store or confer administrator privilege. With enforcement off, which is the default, decisions are only audited. Read the subscription warning in [Authentication](../hosting/configuration/authentication.md#explicit-event-store-grants) before enabling it for workloads that use event store subscriptions.
 - **Enforce the administrator policy for operations.** Set `enforceAdministratorPolicyForOperations` to `true` in the `authentication` configuration so that only administrators can run operations on the System store. This protects the System store; it does not restrict access to other event stores. During a rolling deploy, follow [Rolling deploy](../hosting/rolling-deploy.md) before switching it on. See [Authentication](../hosting/configuration/authentication.md).
-
-Per-application event store entitlement is planned.
 
 For how tenants map to namespaces, see [Tenancy](../tenancy/index.md).
 

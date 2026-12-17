@@ -5,6 +5,7 @@ using Cratis.Chronicle.Branches;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Orleans.TestKit;
 
 namespace Cratis.Chronicle.EventSequences.for_EventSequence;
@@ -20,7 +21,7 @@ public class when_appending_in_a_rehearsal : given.an_event_sequence
     protected override void ConfigureSequenceName()
     {
         var catalog = Substitute.For<IBranchCatalog>();
-        catalog.EnsureWritable(Arg.Any<BranchScope>()).Returns(BranchDescriptor.ForRehearsal("staging", false, DateTimeOffset.UtcNow));
+        catalog.EnsureWritable(Arg.Any<BranchScope>(), Arg.Any<EventSequenceId>()).Returns(BranchDescriptor.ForRehearsal("staging", false, DateTimeOffset.UtcNow));
         _silo.AddProbe(_ => catalog);
         _eventSequenceStorage.GetTailSequenceNumber().Returns(_originTail);
     }

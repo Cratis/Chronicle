@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts.Branches;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Orleans.CodeGeneration;
 
 namespace Cratis.Chronicle.Branches;
@@ -14,7 +15,7 @@ namespace Cratis.Chronicle.Branches;
 /// so two callers starting the same branch cannot both succeed, and records every lifecycle transition as a system
 /// event before the catalog entry is saved.
 /// </remarks>
-[Version(2)]
+[Version(3)]
 public interface IBranchCatalog : IGrainWithStringKey
 {
     /// <summary>
@@ -89,8 +90,17 @@ public interface IBranchCatalog : IGrainWithStringKey
     /// <param name="scope">The <see cref="BranchScope"/> appended to.</param>
     /// <returns>The catalog entry of the rehearsal or branch.</returns>
     /// <exception cref="BranchNotFoundForScope">No open branch matches the scope.</exception>
-    /// <exception cref="BranchIsReadOnly">The branch has expired.</exception>
+    /// <exception cref="BranchIsReadOnly">The branch has expired or the scope is being merged.</exception>
     Task<BranchDescriptor> EnsureWritable(BranchScope scope);
+
+    /// <summary>
+    /// Ensure a sequence can append to a rehearsal or branch and record its admission so a merge can drain it.
+    /// </summary>
+    /// <param name="scope">The <see cref="BranchScope"/> appended to.</param>
+    /// <param name="sequenceId">The sequence appending to the scope.</param>
+    /// <returns>The catalog entry of the rehearsal or branch.</returns>
+    /// <exception cref="BranchIsMerging">The scope has a write fence.</exception>
+    Task<BranchDescriptor> EnsureWritable(BranchScope scope, EventSequenceId sequenceId);
 
     /// <summary>
     /// Find the open rehearsal or branch a scope addresses.
@@ -121,6 +131,32 @@ public interface IBranchCatalog : IGrainWithStringKey
     /// <exception cref="RehearsalMergeNotAllowed">The rehearsal was not registered to allow merging.</exception>
     /// <exception cref="BranchIsNotOpen">The branch has ended.</exception>
     Task<BranchDescriptor> RecordMerge(BranchScope scope, int mergedEvents);
+
+    /// <summary>
+    /// Fence writes to the source of a merge and get the sequences already admitted to write.
+    /// </summary>
+    /// <param name="scope">The <see cref="BranchScope"/> being merged.</param>
+    /// <returns>The fence token and the known writers.</returns>
+    /// <exception cref="BranchIsMerging">Another merge already holds the fence.</exception>
+    Task<BranchMergeFence> BeginMerge(BranchScope scope);
+
+    /// <summary>
+    /// Release a write fence if its token is still current.
+    /// </summary>
+    /// <param name="scope">The <see cref="BranchScope"/> being merged.</param>
+    /// <param name="fence">The token returned when the fence was acquired.</param>
+    /// <returns>Awaitable task.</returns>
+    Task ReleaseMerge(BranchScope scope, Guid fence);
+
+    /// <summary>
+    /// Record a merge only if its write fence is current, leaving the fence held through storage cleanup.
+    /// </summary>
+    /// <param name="scope">The <see cref="BranchScope"/> being merged.</param>
+    /// <param name="mergedEvents">How many events were merged.</param>
+    /// <param name="fence">The token returned when the fence was acquired.</param>
+    /// <returns>The catalog entry after the merge.</returns>
+    /// <exception cref="BranchMergeFenceLost">The write fence is no longer current.</exception>
+    Task<BranchDescriptor> RecordMerge(BranchScope scope, int mergedEvents, Guid fence);
 
     /// <summary>
     /// Renew the lease of a branch.

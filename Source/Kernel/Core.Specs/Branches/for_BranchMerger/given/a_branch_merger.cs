@@ -17,6 +17,7 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.Branches.for_BranchMerger.given;
@@ -28,7 +29,9 @@ public class a_branch_merger : Specification
     protected static readonly EventType _orderPlaced = new("order-placed", EventTypeGeneration.First);
     protected static readonly BranchScope _scope = BranchScope.ForRehearsal("tenant-a", "Staging");
 
+    protected readonly BranchMergeFence _fence = new(Guid.NewGuid(), []);
     protected BranchMerger _merger;
+    protected IGrainFactory _grainFactory;
     protected IBranchCatalog _catalog;
     protected IEventSequence _originSequence;
     protected IBranchStorageRemover _remover;
@@ -44,10 +47,11 @@ public class a_branch_merger : Specification
 
     void Establish()
     {
-        var grainFactory = Substitute.For<IGrainFactory>();
+        _grainFactory = Substitute.For<IGrainFactory>();
         _catalog = Substitute.For<IBranchCatalog>();
         _catalog.Find(Arg.Any<BranchScope>()).Returns(_ => _rehearsal);
-        grainFactory.GetGrain<IBranchCatalog>(Arg.Any<string>(), Arg.Any<string>()).Returns(_catalog);
+        _catalog.BeginMerge(_scope).Returns(_fence);
+        _grainFactory.GetGrain<IBranchCatalog>(Arg.Any<string>(), Arg.Any<string>()).Returns(_catalog);
 
         _originSequence = Substitute.For<IEventSequence>();
         _originSequence.AppendManyWithIdempotencyKeys(
@@ -58,7 +62,7 @@ public class a_branch_merger : Specification
             Arg.Any<Identity>(),
             Arg.Do<ConcurrencyScopes>(_appendedScopes.Add))
             .Returns(new IdempotentAppendManyResult(AppendManyResult.Success(CorrelationId.New(), [])));
-        grainFactory.GetGrain<IEventSequence>(Arg.Any<string>(), Arg.Any<string>()).Returns(_originSequence);
+        _grainFactory.GetGrain<IEventSequence>(Arg.Any<string>(), Arg.Any<string>()).Returns(_originSequence);
 
         var storage = Substitute.For<IStorage>();
         var eventStore = Substitute.For<IEventStoreStorage>();
@@ -98,12 +102,13 @@ public class a_branch_merger : Specification
 
         _remover = Substitute.For<IBranchStorageRemover>();
         _merger = new BranchMerger(
-            grainFactory,
+            _grainFactory,
             storage,
             _remover,
             Substitute.For<IJsonSchemaMetadataManager>(),
             converter,
             schemaCache,
+            NullLogger<BranchMerger>.Instance,
             new FixedClock());
     }
 

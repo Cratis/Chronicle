@@ -135,3 +135,6 @@
 1 Source/Kernel/Storage.Sql.Specs/for_ReadCommittedSnapshotNotEnabled/when_diagnostic_work_is_canceled.cs  # knob: diagnostic double parked until cancellation (infinite delay)
 1 Source/Kernel/Storage.Sql.Specs/for_TableMigrator/when_ensuring_a_table/and_two_kernels_create_it_together.cs  # interleave
 1 Source/Kernel/Core.Specs/Observation/EventStoreSubscriptions/for_EventStoreSubscriptions/when_waiting_until_ready/with_the_first_subscription_using_the_whole_wait.cs  # knob: the first subscription's check outlasts the whole wait on purpose
+1 Integration/Client/Projections/Scenarios/when_removing_child_collection/and_reregistering_after_the_child_collection_was_removed.cs  # readiness: bounded poll of the stored definition until the removed child is gone
+1 Source/Clients/Connections.Specs/for_ChronicleConnection/when_reconnecting/and_a_slow_survivor_is_behind_a_failing_and_a_silent_endpoint.cs  # readiness: bounded poll until the handshake timers exist
+1 Source/Clients/Connections.Specs/for_ChronicleConnection/when_reconnecting/and_a_slow_survivor_is_behind_two_silent_endpoints.cs  # readiness: bounded poll until the handshake timers exist

@@ -5,7 +5,7 @@ description: Chronicle analyzer rule CHR0027 reports types that provide an event
 
 ## Rule Description
 
-A type that implements `ICanProvideEventStreamId` supplies the event stream id dynamically at runtime. Declaring a non-null `[EventStreamId]` attribute on the same type conflicts with that interface, and Chronicle throws `AmbiguousEventStreamId` when it starts.
+A type that implements `ICanProvideEventStreamId` supplies the event stream id dynamically at runtime. Declaring a non-null `[EventStreamId]` attribute on the same type conflicts with that interface. For a command handled through Arc's Chronicle integration, the command throws `AmbiguousEventStreamId` the first time its event stream id is resolved. A reactor does not throw: the interface takes priority and the attribute value is ignored, so the attribute is dead code there.
 
 Remove either the interface or the attribute. The sanctioned `[EventStreamId(null)]` defers to the interface and is allowed.
 
@@ -19,9 +19,9 @@ Error
 
 ## Why This Rule Exists
 
-There are two ways to set an event stream id: statically, with the `[EventStreamId("...")]` attribute, or dynamically, by implementing `ICanProvideEventStreamId.GetEventStreamId()`. They are mutually exclusive — Chronicle cannot know which one wins, so it refuses to guess and throws `AmbiguousEventStreamId` at startup rather than silently picking one.
+There are two ways to set an event stream id: statically, with the `[EventStreamId("...")]` attribute, or dynamically, by implementing `ICanProvideEventStreamId.GetEventStreamId()`. They are mutually exclusive — Chronicle cannot know which one wins, so for a command it refuses to guess and throws `AmbiguousEventStreamId` rather than silently picking one.
 
-That failure happens when the application boots, not when the offending type is written — so without this analyzer the mistake ships and only surfaces as a startup crash. Reporting it as an **error** at build time turns a runtime bootstrapping failure into a compile-time one, right at the declaration.
+That failure happens at run time, when the command first resolves its event stream id, not when the offending type is written — so without this analyzer the mistake ships and only surfaces as an exception. Reporting it as an **error** at build time turns a runtime failure into a compile-time one, right at the declaration.
 
 Pick one mechanism. If the id is known at compile time, keep the attribute and drop the interface. If it is only known at runtime, keep the interface and remove the attribute — or set the attribute value to `null` (`[EventStreamId(null)]`), the sanctioned way to declare "the interface decides."
 
