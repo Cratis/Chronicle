@@ -22,6 +22,15 @@ public class with_a_removal : given.a_subscription_history
     }
 
     [Fact]
+    public void should_end_a_blocked_lifetime()
+    {
+        var erased = Redact(EventAt<EventStoreSubscriptionAdded>(12));
+        var removed = EventAt<EventStoreSubscriptionRemoved>(16);
+
+        Assert.IsType<EventStoreSubscriptionLifecycle.NotLive>(EventStoreSubscriptionLifecycle.Fold([erased, removed], _serializer));
+    }
+
+    [Fact]
     void should_start_a_fresh_lifetime_on_re_registration()
     {
         var first = Added(12, new("source", [new("first", 1)]));

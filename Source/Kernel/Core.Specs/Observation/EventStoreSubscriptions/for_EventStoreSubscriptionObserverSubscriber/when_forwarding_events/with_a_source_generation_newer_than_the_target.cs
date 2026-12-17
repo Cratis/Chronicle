@@ -8,7 +8,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class with_a_source_generation_newer_than_the_target : given.a_pinned_subscriber
 {
-    void Establish() => _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility, EventTypes = [] };
+    void Establish() => _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility };
     async Task Because() => _result = await Forward();
     [Fact] void should_forward_the_highest_registered_target_generation() => ForwardedType().ShouldEqual(new EventType("event-type-1", 1));
     [Fact] void should_release_the_migrated_content() => ForwardedContent()["message"]!.GetValue<string>().ShouldEqual("released");

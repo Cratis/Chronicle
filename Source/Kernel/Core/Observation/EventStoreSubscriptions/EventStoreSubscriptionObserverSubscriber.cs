@@ -304,7 +304,7 @@ public class EventStoreSubscriptionObserverSubscriber(
         // Membership is by type: a different generation of a member type is released at the target pin.
         var type = incoming.Context.EventType.Id;
         return SubscriptionObservation.Observes(_key.Namespace)
-            && (subscribedTypes.Count == 0 || type == GlobalEventTypes.Redaction || subscribedTypes.Contains(type))
+            && (type == GlobalEventTypes.Redaction || subscribedTypes.Contains(type))
             && EventStoreSubscriptionTagFilter.Matches(definition.NamedTags, incoming.Context.NamedTags);
     }
 
