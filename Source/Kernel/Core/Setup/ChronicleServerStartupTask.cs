@@ -18,9 +18,11 @@ using Cratis.Chronicle.Projections;
 using Cratis.Chronicle.Projections.Kernel;
 using Cratis.Chronicle.Recommendations;
 using Cratis.Chronicle.Releases;
+using Cratis.Chronicle.ScheduledAppends;
 using Cratis.Chronicle.Setup;
 using Cratis.Chronicle.Setup.Authentication;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.ScheduledAppends;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -301,6 +303,12 @@ internal sealed partial class ChronicleServerStartupTask(
             return;
         }
 
+        if (await HasPendingScheduledAppends(namespaceStorage, token))
+        {
+            token.ThrowIfCancellationRequested();
+            await ScheduledAppendsKey.Resolve(grainFactory, eventStore, namespaceName).Wake().WaitAsync(token);
+        }
+
         await reactors.DiscoverAndRegister(eventStore, namespaceName, token).WaitAsync(token);
 
         if (needsJobRecovery)
@@ -311,6 +319,19 @@ internal sealed partial class ChronicleServerStartupTask(
         await grainFactory.GetEventSequences(eventStore, namespaceName).Rehydrate().WaitAsync(token);
         await RehydrateReducerAndReactorObservers(eventStore, namespaceName).WaitAsync(token);
         await BootstrapObserverAlerts(eventStore, namespaceName).WaitAsync(token);
+    }
+
+    static async Task<bool> HasPendingScheduledAppends(IEventStoreNamespaceStorage namespaceStorage, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            return await namespaceStorage.ScheduledAppends.GetNextDue().WaitAsync(token) is not null;
+        }
+        catch (ScheduledAppendsStorageNotSupported)
+        {
+            return false;
+        }
     }
 
     async Task PruneOrphanedRecommendations(EventStoreName eventStore, EventStoreNamespaceName namespaceName, CancellationToken token)
