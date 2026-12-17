@@ -331,6 +331,10 @@ public partial class ProjectionDefinitionSyntaxVisitor(ProjectionOwner owner, IE
                 case TemplateTextSyntax text:
                     builder.Append(text.Text);
                     break;
+                // A null literal renders as empty text; the runtime parser refuses an empty hole, so store it as an empty string literal
+                case TemplateInterpolationSyntax { Expression: LiteralExpressionSyntax { Value: null } }:
+                    builder.Append("${\"\"}");
+                    break;
                 case TemplateInterpolationSyntax interpolation:
                     builder
                         .Append("${")
