@@ -50,6 +50,18 @@ public class BranchCatalogStorage(IMongoCollection<BsonDocument> collection) : I
     /// <inheritdoc/>
     public Task<IEnumerable<BranchDescriptor>> GetAll() => Find(Builders<BsonDocument>.Filter.Empty);
 
+    /// <inheritdoc/>
+    public Task<IEnumerable<BranchDescriptor>> GetStorageRemovalPending() =>
+        Find(Builders<BsonDocument>.Filter.Eq(BranchCatalogDocument.StorageRemovalPendingField, true));
+
+    /// <inheritdoc/>
+    public Task ClearStorageRemovalPending(BranchName name, BranchId id) =>
+        collection.UpdateOneAsync(
+            Builders<BsonDocument>.Filter.And(
+                Builders<BsonDocument>.Filter.Eq("_id", BranchCatalogDocument.Id(name, id)),
+                Builders<BsonDocument>.Filter.Eq(BranchCatalogDocument.StorageRemovalPendingField, true)),
+            Builders<BsonDocument>.Update.Set(BranchCatalogDocument.StorageRemovalPendingField, false));
+
     async Task<IEnumerable<BranchDescriptor>> Find(FilterDefinition<BsonDocument> filter)
     {
         var documents = await collection.Find(filter).ToListAsync();

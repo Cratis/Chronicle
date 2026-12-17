@@ -29,6 +29,11 @@ internal static class BranchCatalogDocument
     internal const string StatusField = "status";
 
     /// <summary>
+    /// The field indicating whether storage removal is pending.
+    /// </summary>
+    internal const string StorageRemovalPendingField = "storageRemovalPending";
+
+    /// <summary>
     /// Get the identity of the document of an entry.
     /// </summary>
     /// <param name="name">The <see cref="BranchName"/>.</param>
@@ -70,7 +75,8 @@ internal static class BranchCatalogDocument
         { "started", Timestamp(branch.Started) },
         { "leaseExpires", Timestamp(branch.LeaseExpires) },
         { "lastChanged", Timestamp(branch.LastChanged) },
-        { "allowMerge", branch.AllowMerge }
+        { "allowMerge", branch.AllowMerge },
+        { StorageRemovalPendingField, branch.StorageRemovalPending }
     };
 
     /// <summary>
@@ -95,7 +101,8 @@ internal static class BranchCatalogDocument
     {
         MainForkPoint = document.TryGetValue("mainForkPoint", out var mainForkPoint)
             ? new EventSequenceNumber(unchecked((ulong)mainForkPoint.AsInt64))
-            : EventSequenceNumber.Unavailable
+            : EventSequenceNumber.Unavailable,
+        StorageRemovalPending = document.TryGetValue(StorageRemovalPendingField, out var pending) && pending.AsBoolean
     };
 
     static BranchLease? LeaseOf(BsonDocument document) =>
