@@ -45,7 +45,9 @@ A skipped copy is logged at information level, because it means personal data is
 
 ```text
 Did not copy a subject's encryption key from event store 'Sales' to event store 'Support' in
-namespace 'Default' while forwarding events, because that subject was erased in the target
+namespace 'Default' while forwarding events, because that subject was erased in the target.
+Forwarding continues; an event carrying PII for the subject cannot be appended there until a
+new encryption key is authorized
 ```
 
 Neither message includes the subject. Logging that identity would create an unencrypted copy of personal data outside the protection of the deleted key. Use the store names and namespace to trace where key propagation occurred.

@@ -63,7 +63,9 @@ client_secret = chronicle-dev-secret
 ```
 
 `chronicle://localhost:35000` and `chronicle://chronicle-dev-client:chronicle-dev-secret@localhost:35000`
-are exactly equivalent. This is what makes local development work with no setup, and it's also why
+are exactly equivalent. Two exceptions: `auth=none` always wins over any credentials the string
+carries, and a cleartext connection (`disableTls=true`) with no credentials resolves to no
+authentication, because the token endpoint is served over TLS only. This is what makes local development work with no setup, and it's also why
 those two values are not a secret worth protecting — they're baked into every Chronicle client and
 meaningless outside a server explicitly configured to accept them.
 
@@ -115,9 +117,11 @@ A well-behaved client refreshes proactively rather than waiting to be rejected:
 Short-lived processes — a CLI invoked once per command, a script run from cron — pay the full
 token-exchange cost on every single invocation if the token only ever lives in memory. A client
 worth using from tooling like that benefits from an optional decorator that persists the token to
-a local file (client ID, token, and expiry — nothing else) and reuses it across process
-invocations until it's genuinely close to expiring, deleting the cache file and fetching fresh on
-an explicit refresh. Treat a missing or corrupt cache file as "no token" and fetch normally rather
+a local file and reuses it across process invocations until it's genuinely close to expiring,
+deleting the cache file and fetching fresh on an explicit refresh. The .NET client's file holds the
+token, its expiry, a scope hash and a binding to the token endpoint, client id and authority it was
+issued for — never the client secret — and it reuses a cached token only while that binding still
+matches. Treat a missing or corrupt cache file as "no token" and fetch normally rather
 than failing — a cache is an optimization, never a dependency.
 
 ## What a new client needs to implement

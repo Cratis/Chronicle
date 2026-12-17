@@ -34,7 +34,7 @@ changes, so you can identify what needs attention before updating packages or th
 
 | Your upgrade | Where to start |
 |---|---|
-| [Across major versions](major-versions.md) | Check the recorded boundaries from 6 → 19, including the replacement releases for 14.0.0 and 17.0.0. |
+| [Across major versions](major-versions.md) | Check the recorded boundaries from 6 → 20, including the replacement releases for 14.0.0 and 17.0.0. |
 | [18 → 19](18-to-19.mdx) | Check the .NET binary compatibility change, rebuild requirements and analyzers included from 19.4.8. |
 
 For changes within a major, review the release notes and the deployment guidance below.
@@ -56,9 +56,10 @@ The kernel, .NET client and contracts packages (.NET, npm, Maven and Hex) are pu
 from this repository at one version. A breaking change to a .NET API therefore raises the
 kernel and contracts package major too, even when the wire contract is unchanged.
 
-The Kotlin/Java, TypeScript and Elixir clients have independent releases in
+The Kotlin/Java, TypeScript, Python and Elixir clients have independent releases in
 [Chronicle.Kotlin](https://github.com/Cratis/Chronicle.Kotlin),
-[Chronicle.TypeScript](https://github.com/Cratis/Chronicle.TypeScript) and
+[Chronicle.TypeScript](https://github.com/Cratis/Chronicle.TypeScript),
+[Chronicle.Python](https://github.com/Cratis/Chronicle.Python) and
 [Chronicle.Elixir](https://github.com/Cratis/Chronicle.Elixir). Their version numbers need
 not match the kernel's. Read the release notes in your client's repository alongside the
 Chronicle upgrade guide, and check its contracts package dependency. Compatibility with
