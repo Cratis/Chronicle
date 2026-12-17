@@ -5,6 +5,7 @@ using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.Observation;
+using Cratis.Chronicle.Releases;
 
 namespace Cratis.Chronicle.EventSequences;
 
@@ -15,7 +16,18 @@ public partial class AppendedEventsQueue
 {
     void LaneDiscarded(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events) => ReportLaneDiscard(lane, events, checkPartitionJobAdvance: false);
 
-    void ReportDiscardedOnLeave(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events) => ReportLaneDiscard(lane, events, checkPartitionJobAdvance: true);
+    void ReportDiscardedOnLeave(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events)
+    {
+        // Decided when sent, not when the observer left: the lane reports only after its delivery in flight has settled,
+        // and a silo below the held-back delivery floor that joined meanwhile would take the notice for a spill and may
+        // replay an event already recovered.
+        if (!HeldBackDeliveryFloor.IsReached(_clusterReleases))
+        {
+            return;
+        }
+
+        ReportLaneDiscard(lane, events, checkPartitionJobAdvance: true);
+    }
 
     void ReportLaneDiscard(AppendedEventsQueueObserverLane lane, IReadOnlyList<AppendedEvent> events, bool checkPartitionJobAdvance)
     {

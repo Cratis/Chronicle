@@ -358,9 +358,8 @@ public partial class AppendedEventsQueue : Grain, IAppendedEventsQueue, IDisposa
         {
             _subscriptions.RemoveAll(subscription => subscription.ObserverKey == observerKey);
 
-            // A partition job may have moved the cursor past the lane's backlog before the observer left. A silo below the
-            // held-back delivery floor would take the notice for a spill and may replay an event already recovered.
-            CloseLane(observerKey, HeldBackDeliveryFloor.IsReached(_clusterReleases) ? ReportDiscardedOnLeave : null);
+            // A partition job may have moved the cursor past the lane's backlog before the observer left.
+            CloseLane(observerKey, ReportDiscardedOnLeave);
             _pageObservers.TryRemove(observerKey, out _);
             _releasedWhileDormant.Remove(observerKey.ObserverId);
         }
