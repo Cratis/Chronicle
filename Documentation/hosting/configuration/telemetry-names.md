@@ -67,6 +67,8 @@ Every convention suffix in this table has the prefix `cratis.chronicle.`. Legacy
 | `constraint_index.repairs` | `{repair}` | `chronicle-event-sequences-constraint-index-repairs` |
 | `constraint_index.refusals` | `{append}` | `chronicle-event-sequences-constraint-index-refusals` |
 | `constraint_index.lag` | `{event}` | `chronicle-event-sequences-constraint-index-lag` |
+| `constraint_index.rebuilding` | `{index}` | `chronicle-event-sequences-constraint-indexes-rebuilding` |
+| `constraint_index.rebuild_ends` | `{rebuild}` | `chronicle-event-sequences-constraint-index-rebuild-ends` |
 | `appended_events_queue.enqueued_events` | `{event}` | `chronicle-appended-events-queue-events-enqueued` |
 | `appended_events_queue.handled_events` | `{event}` | `chronicle-appended-events-queue-events-handled` |
 | `appended_events_queue.handling_failures` | `{failure}` | `chronicle-appended-events-queue-events-handling-failures` |
@@ -75,6 +77,7 @@ Every convention suffix in this table has the prefix `cratis.chronicle.`. Legacy
 | `appended_events_queue.suspected_undelivered_events` | `{event}` | `chronicle-appended-events-queue-suspected-undelivered-events` |
 | `appended_events_queue.observer_spills` | `{spill}` | `chronicle-appended-events-queue-observers-spilled-to-catchup` |
 | `appended_events_queue.durable_subscription_disagreements` | `{subscription}` | `chronicle-appended-events-queue-durable-subscription-disagreements` |
+| `appended_events_queue.shadow_routing_disagreements` | `{observer}` | `chronicle-appended-events-queue-shadow-routing-disagreements` |
 | `alert.failed_transitions` | `{transition}` | `chronicle-alert-transitions-failed` |
 | `alert.open_incidents` | `{incident}` | `chronicle-alerts-open-incidents` |
 | `alert.open_incidents_available` | `1` | `chronicle-alerts-open-incidents-available` |
@@ -157,6 +160,8 @@ These instruments were added after the convention. They have no legacy name and 
 | `startup.background.units` | `{unit}` |
 | `build.info` | `1` |
 | `serialization.appended_event_schemas` | `{schema}` |
+| `tls.certificate.expiry` | `s` |
+| `tls.certificate.reload.failures` | `{reload}` |
 | `mongodb.command.duration` | `ms` |
 | `mongodb.command.failures` | `{command}` |
 | `mongodb.command.in_flight` | `{command}` |
@@ -171,6 +176,8 @@ See [MongoDB commands and connection pools](open-telemetry.md#mongodb-commands-a
 `cratis.chronicle.projection.cached_graphs` reports the number of compiled root projection graphs retained in the engine cache on each silo, without per-namespace attributes. The cache retains at most 256 graphs across all event stores and namespaces. Evicted graphs are rebuilt when needed; graphs still held by active pipelines are not included in this count.
 
 `cratis.chronicle.projection.pipelines` reports the number of projection pipelines the kernel retains on each silo. A pipeline that shows no activity for 30 minutes is released together with its handle lock and rebuilt on demand, so the count follows the namespaces that are actually active rather than every namespace that has ever been.
+
+`cratis.chronicle.tls.certificate.expiry` is a gauge of the seconds until the served TLS certificate expires, negative once it has expired. `cratis.chronicle.tls.certificate.reload.failures` counts failed certificate reloads. See [TLS](tls.md).
 
 `cratis.chronicle.serialization.appended_event_schemas` is a gauge of the number of distinct schema texts retained by the Orleans appended event codec on each silo. It has no metric attributes and does not expose schema text.
 
