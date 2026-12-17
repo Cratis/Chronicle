@@ -59,10 +59,10 @@ public class AppendResult
     public bool HasErrors => Errors.Any();
 
     /// <summary>
-    /// Gets whether the attempt was refused solely because of an unavailable constraint index or persistent sequence number collisions.
+    /// Gets whether the attempt was refused solely because of an unavailable constraint index, persistent sequence number collisions, or an ongoing merge into an event source.
     /// </summary>
     public bool IsRetryable => !HasConstraintViolations && !HasConcurrencyViolations && HasErrors &&
-        Errors.All(error => error == AppendError.ConstraintIndexUnavailable || error == AppendError.SequenceNumberCollisionsPersisted);
+        Errors.All(error => error == AppendError.ConstraintIndexUnavailable || error == AppendError.SequenceNumberCollisionsPersisted || error == AppendError.EventSourceIsBeingMerged);
 
     /// <summary>
     /// Gets the suggested delay before retrying a retryable refusal, otherwise null.
