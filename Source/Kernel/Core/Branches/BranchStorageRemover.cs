@@ -104,24 +104,6 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
         return result;
     }
 
-    async Task RemoveReadModels(IEventStoreStorage eventStoreStorage, IEventStoreNamespaceStorage @namespace, BranchScope scope, List<Exception> errors)
-    {
-        foreach (var readModel in await eventStoreStorage.ReadModels.GetAll())
-        {
-            try
-            {
-                var container = new ReadModelContainerName(scope.Suffix.Apply(readModel.ContainerName.Value));
-                var sink = await @namespace.Sinks.GetWithoutProvisioning(readModel with { ContainerName = container });
-                await sink.Remove(container);
-            }
-            catch (Exception exception)
-            {
-                logger.FailedRemovingReadModel(exception, readModel.ContainerName.Value, scope.ScopedNamespace.Value);
-                errors.Add(exception);
-            }
-        }
-    }
-
     static async Task<string?> ResolveNamespaceTarget(
         IEventStoreStorage eventStoreStorage,
         BranchScope scope,
@@ -220,4 +202,22 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
     }
 
     static bool SameName(string? left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    async Task RemoveReadModels(IEventStoreStorage eventStoreStorage, IEventStoreNamespaceStorage @namespace, BranchScope scope, List<Exception> errors)
+    {
+        foreach (var readModel in await eventStoreStorage.ReadModels.GetAll())
+        {
+            try
+            {
+                var container = new ReadModelContainerName(scope.Suffix.Apply(readModel.ContainerName.Value));
+                var sink = await @namespace.Sinks.GetWithoutProvisioning(readModel with { ContainerName = container });
+                await sink.Remove(container);
+            }
+            catch (Exception exception)
+            {
+                logger.FailedRemovingReadModel(exception, readModel.ContainerName.Value, scope.ScopedNamespace.Value);
+                errors.Add(exception);
+            }
+        }
+    }
 }
