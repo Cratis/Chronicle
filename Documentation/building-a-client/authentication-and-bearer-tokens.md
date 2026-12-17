@@ -63,7 +63,9 @@ client_secret = chronicle-dev-secret
 ```
 
 `chronicle://localhost:35000` and `chronicle://chronicle-dev-client:chronicle-dev-secret@localhost:35000`
-are exactly equivalent. This is what makes local development work with no setup, and it's also why
+are exactly equivalent. Two exceptions: `auth=none` always wins over any credentials the string
+carries, and a cleartext connection (`disableTls=true`) with no credentials resolves to no
+authentication, because the token endpoint is served over TLS only. This is what makes local development work with no setup, and it's also why
 those two values are not a secret worth protecting — they're baked into every Chronicle client and
 meaningless outside a server explicitly configured to accept them.
 
