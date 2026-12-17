@@ -46,4 +46,17 @@ public class SharedProjectionDefinitionsStorage : IProjectionDefinitionsStorage
         _definitions[definition.Identifier] = definition;
         return Task.CompletedTask;
     }
+
+    /// <inheritdoc/>
+    public Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version)
+    {
+        while (_definitions.TryGetValue(id, out var definition))
+        {
+            if (definition.Version == version) return Task.FromResult(true);
+            if (definition.Version != expectedVersion) return Task.FromResult(false);
+            if (_definitions.TryUpdate(id, definition with { Version = version }, definition)) return Task.FromResult(true);
+        }
+
+        return Task.FromResult(false);
+    }
 }

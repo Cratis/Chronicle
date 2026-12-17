@@ -18,6 +18,7 @@ using Cratis.Chronicle.ReadModels;
 using Cratis.Chronicle.Registrations;
 using Cratis.Chronicle.Registrations.Telemetry;
 using Cratis.Chronicle.Storage;
+using Cratis.Chronicle.Storage.Projections;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Orleans.BroadcastChannel;
@@ -321,6 +322,19 @@ public partial class ProjectionsManager(
         _ => RegistrationTelemetry.PhaseName.Retiring
     };
 
+    static async Task<ProjectionDefinition?> RefreshDefinition(IProjectionDefinitionsStorage definitions, ProjectionId id)
+    {
+        try
+        {
+            return await definitions.FindOrDefault(id);
+        }
+        catch
+        {
+            // A provider may not be able to perform its authoritative lookup (for example a linearizable MongoDB read).
+            return await definitions.Has(id) ? await definitions.Get(id) : null;
+        }
+    }
+
     List<ProjectionDefinition> FilterUnsupportedKernelDefinitions(List<ProjectionDefinition> definitions)
     {
         var unsupported = definitions.Where(definition => definition.Owner == ProjectionOwner.Kernel && definition.Scope == ProjectionScope.Global).ToArray();
@@ -476,7 +490,7 @@ public partial class ProjectionsManager(
             logger.AllDefinitionsUnchanged();
             if (versionOnlyDefinitions.Count > 0)
             {
-                await RecordVersionOnlyDefinitions(versionOnlyDefinitions);
+                await RecordVersionOnlyDefinitions(versionOnlyDefinitions, failures);
             }
             else if (registrantsChanged)
             {
@@ -488,7 +502,7 @@ public partial class ProjectionsManager(
             await RegisterChangedDefinitions(changedDefinitions, failures, timing);
             if (versionOnlyDefinitions.Count > 0)
             {
-                await RecordVersionOnlyDefinitions(versionOnlyDefinitions);
+                await RecordVersionOnlyDefinitions(versionOnlyDefinitions, failures);
             }
         }
 
@@ -523,25 +537,52 @@ public partial class ProjectionsManager(
     }
 
     /// <summary>
-    /// Records a new software version on definitions that are otherwise identical to what is registered. The version is
-    /// metadata: it never changes what a projection does, so nothing is registered with the engine, nothing is
-    /// subscribed in any namespace and no projection grain is touched. The manager's own state is the record of which
-    /// version registered each definition, and it is written once for all of them. Waking every projection grain to
-    /// store the same unchanged definition with a new version number cost a storage read, comparison and write each, for
-    /// hundreds of projections on every release.
+    /// Persists metadata-only changes directly in definition storage without waking the projection grains or the engine.
     /// </summary>
     /// <param name="definitions">The definitions whose only difference is the version.</param>
+    /// <param name="failures">The registration failures to report to the caller.</param>
     /// <returns>Awaitable task.</returns>
-    async Task RecordVersionOnlyDefinitions(List<ProjectionDefinition> definitions)
+    async Task RecordVersionOnlyDefinitions(List<ProjectionDefinition> definitions, Dictionary<ProjectionId, Exception> failures)
     {
-        foreach (var definition in definitions)
+        var definitionStorage = storage.GetEventStore(_eventStoreName).Projections;
+        var stored = State.Projections.ToDictionary(definition => definition.Identifier);
+        using var gate = new SemaphoreSlim(ChangeDetectionConcurrency);
+        var results = await Task.WhenAll(definitions.Select(async definition =>
         {
-            // The cached setup holds the definition with the version it had.
-            _projectionDefinitions.TryRemove(definition.Identifier, out _);
+            await gate.WaitAsync();
+            try
+            {
+                var previous = stored[definition.Identifier];
+                var applied = await definitionStorage.TrySetVersion(definition.Identifier, previous.Version, definition.Version);
+                var current = applied
+                    ? previous with { Version = definition.Version }
+                    : await RefreshDefinition(definitionStorage, definition.Identifier);
+                return (definition.Identifier, Applied: applied, Current: current);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }));
+
+        foreach (var result in results)
+        {
+            _projectionDefinitions.TryRemove(result.Identifier, out _);
+            if (!result.Applied)
+            {
+                failures[result.Identifier] = new ProjectionVersionChangedConcurrently(result.Identifier);
+            }
         }
 
-        MergeIntoState(definitions);
-        logger.RecordedVersionWithoutRegistering(definitions.Count);
+        var removed = results.Where(result => result.Current is null).Select(result => result.Identifier).ToHashSet();
+        if (removed.Count > 0)
+        {
+            State.Projections = State.Projections.Where(definition => !removed.Contains(definition.Identifier)).ToList();
+        }
+
+        // Merge only successes and the authoritative refreshes for conflicts; never the rejected submission.
+        MergeIntoState(results.Select(result => result.Current).OfType<ProjectionDefinition>());
+        logger.RecordedVersionWithoutRegistering(results.Count(result => result.Applied));
         await WriteStateAsync();
     }
 

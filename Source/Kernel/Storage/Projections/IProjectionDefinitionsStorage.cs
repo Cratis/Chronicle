@@ -67,4 +67,13 @@ public interface IProjectionDefinitionsStorage
     /// <param name="definition">Definition to save.</param>
     /// <returns>Async task.</returns>
     Task Save(ProjectionDefinition definition);
+
+    /// <summary>
+    /// Change only the stored version of a projection definition if its version still matches the expected version.
+    /// </summary>
+    /// <param name="id">The projection identifier.</param>
+    /// <param name="expectedVersion">The version expected in storage.</param>
+    /// <param name="version">The version to store.</param>
+    /// <returns>True if the version was set or already matched the requested version; false if the definition is missing or has a different version.</returns>
+    Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version);
 }
