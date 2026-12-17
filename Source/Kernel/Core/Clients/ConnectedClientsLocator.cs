@@ -21,6 +21,7 @@ namespace Cratis.Chronicle.Clients;
 public static class ConnectedClientsLocator
 {
     static readonly TimeSpan _retryInterval = TimeSpan.FromMilliseconds(250);
+    static readonly TimeSpan _minimumTimerDelay = TimeSpan.FromMilliseconds(1);
     static readonly SingleFlight<(IGrainFactory GrainFactory, SiloAddress Preferred, ConnectionId ConnectionId), IConnectedClients?> _lookups = new();
 
     /// <summary>
@@ -65,7 +66,7 @@ public static class ConnectedClientsLocator
         {
             cancellationToken.ThrowIfCancellationRequested();
             var remaining = window - timeProvider.GetElapsedTime(started);
-            if (remaining <= TimeSpan.Zero) return null;
+            if (remaining < _minimumTimerDelay) return null;
 
             var lookup = Find(grainFactory, preferred, connectionId);
             remaining = window - timeProvider.GetElapsedTime(started);
@@ -74,6 +75,9 @@ public static class ConnectedClientsLocator
             remaining = window - timeProvider.GetElapsedTime(started);
             if (remaining <= TimeSpan.Zero) return null;
             if (found is not null) return found;
+
+            // A sub-millisecond delay completes synchronously instead of pacing another miss.
+            if (remaining < _minimumTimerDelay) return null;
 
             await Task.Delay(remaining < _retryInterval ? remaining : _retryInterval, timeProvider, cancellationToken);
         }
