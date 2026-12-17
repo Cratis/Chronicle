@@ -3,6 +3,7 @@
 
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Keys;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Diagnostics;
 using Cratis.Chronicle.EventSequences;
@@ -18,6 +19,8 @@ public partial class Observer
     LiveHandoff? _liveHandoffOwed;
     LiveHandoff? _handingOffToLive;
     IGrainTimer? _liveHandoffTimer;
+    IGrainTimer? _liveHandoffRecoveryTimer;
+    Task? _liveHandoffRecoveryWrite;
 
     /// <summary>
     /// Gets whether catch-up is handing over the observer's cursor to live delivery.
@@ -48,7 +51,7 @@ public partial class Observer
         IsResumableState && HasLiveSubscriptionForHandoff() && HasNoConflictingRecovery(concludingHandovers) && HasNoLiveDelivery();
 
     bool HasLiveSubscriptionForHandoff() =>
-        !_disposed && IsObserverLive() && KeyOwnsDefinition && !IsQuarantined &&
+        _liveHandoffRecoveryWrite is null && !_disposed && IsObserverLive() && KeyOwnsDefinition && !IsQuarantined &&
         !_subscriptionSetupFailed && _subscription.IsSubscribed;
 
     /// <summary>
@@ -128,19 +131,20 @@ public partial class Observer
 
     async Task BackfillBeforeLiveDelivery()
     {
-        if (_liveHandoffOwed is { } owed && !await HandOffToLive(owed, hasLiveAdmission: true))
-        {
-            // The queue spills an unsuccessful delivery rather than acknowledging this batch across a gap.
-            throw new InvalidOperationException("Live delivery could not take over from catch-up.");
-        }
+        if (_liveHandoffRecoveryWrite is null && await TryClaimOwedLiveHandoff()) return;
+
+        // The queue spills an unsuccessful delivery rather than acknowledging this batch across a gap.
+        throw new InvalidOperationException("Live delivery could not take over from catch-up.");
     }
+
+    async Task<bool> TryClaimOwedLiveHandoff() =>
+        _liveHandoffOwed is not { } owed || await HandOffToLive(owed, hasLiveAdmission: true);
 
     async Task<bool> HandOffToLive(LiveHandoff handoff, bool hasLiveAdmission)
     {
         _handingOffToLive = handoff;
         _liveHandoffOwed = null;
         var settled = false;
-        var triedDelivery = false;
         try
         {
             DisposeLiveHandoffTimer();
@@ -153,7 +157,6 @@ public partial class Observer
             if (_catchUpHandoversSettled is { } conclusion) await conclusion.Task.WaitAsync(handoff.Deadline);
             if (IsCleanForLiveHandoff() && IsCurrentLiveHandoff(handoff))
             {
-                triedDelivery = true;
                 settled = await DeliverLiveGap(handoff, hasLiveAdmission);
             }
         }
@@ -168,9 +171,52 @@ public partial class Observer
             handoff.Complete.TrySetResult();
         }
 
-        // Recorded partition failures already have a recovery path. Stop before a later run advances the cursor.
-        if (!settled && !(triedDelivery && Failures.HasFailedPartitions)) await RouteAfterLiveHandoff();
+        // Partition recovery alone does not own the later runs in this gap.
+        if (!settled && _liveHandoffRecoveryWrite is null) await RouteAfterLiveHandoff();
         return settled;
+    }
+
+    Task AwaitLiveHandoffPersistence(Task persistence, LiveHandoff? handoff) =>
+        handoff is null ? persistence : AwaitPersistenceWithinHandoffDeadline(persistence, handoff);
+
+    async Task AwaitPersistenceWithinHandoffDeadline(Task persistence, LiveHandoff handoff)
+    {
+        try
+        {
+            await persistence.WaitAsync(handoff.Deadline);
+        }
+        catch (OperationCanceledException) when (handoff.Deadline.IsCancellationRequested)
+        {
+            // The marker does not move the cursor, and settlement only publishes an acknowledged prefix.
+            // Persistence keeps its existing locks. Defer routing until that task settles, rather than
+            // racing it with a second snapshot or holding the handoff turn beyond its deadline.
+            _liveHandoffRecoveryWrite = persistence;
+            _liveHandoffRecoveryTimer = this.RegisterGrainTimer(
+                cancellation => RecoverAfterLiveHandoffWrite(handoff, cancellation),
+                new GrainTimerCreationOptions { DueTime = TimeSpan.Zero, Period = TimeSpan.FromSeconds(1), KeepAlive = true });
+            throw;
+        }
+    }
+
+    async Task RecoverAfterLiveHandoffWrite(LiveHandoff handoff, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested || _liveHandoffRecoveryWrite is not { IsCompleted: true } write) return;
+        try
+        {
+            await write;
+        }
+        catch (Exception ex) when (ObservationOnlyFailures.CanBeContained(ex))
+        {
+            logger.LiveHandoffFailed(ex);
+        }
+        finally
+        {
+            _liveHandoffRecoveryTimer?.Dispose();
+            _liveHandoffRecoveryTimer = null;
+            _liveHandoffRecoveryWrite = null;
+        }
+
+        if (HasWritableSnapshot && MatchesLiveHandoffOwner(handoff)) await RouteAfterLiveHandoff();
     }
 
     async Task RouteAfterLiveHandoff()
@@ -218,8 +264,10 @@ public partial class Observer
 
         // Settle consecutive runs one at a time. A page spanning partitions could advance the global cursor
         // beyond a run refused by admission or a failed partition before the refusal is known.
-        foreach (var (partition, events) in runs)
+        for (var index = 0; index < runs.Count; index++)
         {
+            var (partition, events) = runs[index];
+            handoff.RemainingRuns = runs.Skip(index + 1);
             foreach (var chunk in maxPerCall > 0 ? events.Chunk(maxPerCall) : [events])
             {
                 await HandleLiveRun(partition, chunk, handoff);
@@ -234,13 +282,33 @@ public partial class Observer
         return true;
     }
 
+    void HoldLaterLiveRuns(LiveHandoff handoff)
+    {
+        // A partition retry can report while routing is still acquiring observer-wide recovery. It
+        // must not advance the shared cursor over another partition the handoff has not reached.
+        foreach (var (source, events) in handoff.RemainingRuns)
+        {
+            var partition = (Key)source;
+            var first = events[0].Context.SequenceNumber;
+            var last = events[^1].Context.SequenceNumber;
+            if (_heldBackDeliveries.TryGetValue(partition, out var held))
+            {
+                if (held.First < first) first = held.First;
+                if (held.Last > last) last = held.Last;
+            }
+
+            _heldBackDeliveries[partition] = (first, last);
+            _heldBackLedgerVersion++;
+        }
+    }
+
     async Task<bool> FinishLiveGap(LiveHandoff handoff, EventSequenceNumber tail)
     {
         // The complete range was scanned, including any trailing events outside the subscription's filters.
         if (State.NextEventSequenceNumber <= tail)
         {
             State = State with { NextEventSequenceNumber = tail.Next(), TailEventSequenceNumber = TailAfter(tail) };
-            await WriteStateAsync();
+            await AwaitLiveHandoffPersistence(WriteStateAsync(), handoff);
         }
 
         return IsCurrentLiveHandoff(handoff);
@@ -250,15 +318,16 @@ public partial class Observer
     {
         var sequence = storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).GetEventSequence(_observerKey.EventSequenceId);
         var allEventTypes = State.SubscribesToAllEvents;
-        var eventTypes = allEventTypes ? null : WithRedaction(handoff.Subscription.EventTypes);
-        var events = await ReadLiveGapRows(sequence, handoff, start, tail, eventTypes);
+        var deliveryTypes = allEventTypes ? EventTypeSet.Empty : EventTypeSet.From(Definition.EventTypes);
+        var readTypes = allEventTypes ? null : WithRedaction(deliveryTypes);
+        var events = await ReadLiveGapRows(sequence, handoff, start, tail, readTypes);
         if (events is null || !IsCurrentLiveHandoff(handoff)) return null;
 
         var next = events.Count == 0 ? start : events[^1].Context.SequenceNumber.Next();
-        if (!await ReachedLiveGapTail(sequence, handoff, next, tail, eventTypes)) return null;
+        if (!await ReachedLiveGapTail(sequence, handoff, next, tail, readTypes)) return null;
         if (!IsCurrentLiveHandoff(handoff)) return null;
 
-        var subscription = new AppendedEventsQueueObserverSubscription(_observerKey, eventTypes ?? EventTypeSet.Empty, handoff.Subscription.Filters, allEventTypes);
+        var subscription = new AppendedEventsQueueObserverSubscription(_observerKey, deliveryTypes, handoff.Subscription.Filters, allEventTypes);
         return [.. AppendedEventsQueue.SelectForSubscription(events, subscription)];
     }
 
@@ -315,6 +384,8 @@ public partial class Observer
         public TaskCompletionSource Complete { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public CancellationToken Deadline { get; set; }
+
+        public IEnumerable<(EventSourceId Partition, AppendedEvent[] Events)> RemainingRuns { get; set; } = [];
 
         public CancellationTokenSource? DeadlineSource { get; set; }
     }

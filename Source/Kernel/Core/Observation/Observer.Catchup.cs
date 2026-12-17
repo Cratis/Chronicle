@@ -44,6 +44,8 @@ public partial class Observer
     /// <inheritdoc/>
     public async Task CatchUp()
     {
+        // A timed-out handoff is already scheduling this recovery once its snapshot write settles.
+        if (_liveHandoffRecoveryWrite is not null) return;
         if (IsRetired || _removed || _isFastForwarding) return;
         _isPreparingCatchup = true;
         _preparingCatchUpFrom = null;

@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Dynamic;
 using Cratis.Choreography.Jobs;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Keys;
@@ -25,6 +26,18 @@ public class an_observer_concluding_catch_up_behind_the_tail : when_going_dorman
     {
         var @event = AppendedEvent.EmptyWithEventTypeAndEventSequenceNumber(event_type, sequence);
         return @event with { Context = @event.Context with { EventSourceId = partition, Tags = [tag] } };
+    }
+
+    protected static AppendedEvent RedactionAt(ulong sequence)
+    {
+        var original = EventAt(sequence);
+        IDictionary<string, object?> content = new ExpandoObject();
+        content[RedactionEventContent.OriginalEventTypeField] = event_type.Id.Value;
+        return original with
+        {
+            Context = original.Context with { EventType = new(GlobalEventTypes.Redaction, EventTypeGeneration.First) },
+            Content = (ExpandoObject)content
+        };
     }
 
     protected override Observers CreateObserversConfig() => new()
