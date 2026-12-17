@@ -31,7 +31,7 @@ public class when_the_pending_key_cannot_be_unwrapped : given.a_federation_autho
         var refusal = await Catch.Exception(() => peer.Redeem(code));
 
         refusal.ShouldBeOfExactType<InvalidFederationEnrollment>();
-        transport.Fetches.ShouldEqual(0);
+        transport.Fetches.ShouldEqual(1); // The authority is verified first; only the certificate request is withheld.
         transport.Redemptions.ShouldEqual(0);
         (await peerRegistry.GetPendingKey()).ShouldEqual(staged);
         peerRegistry.Appended.Count.ShouldEqual(1);
