@@ -99,4 +99,19 @@ public class ProjectionDefinitionsStorage(
             replacement: projection,
             options: new ReplaceOptions { IsUpsert = true });
     }
+
+    /// <inheritdoc/>
+    public async Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version)
+    {
+        var generationPath = $"definitions.{ProjectionGeneration.First}";
+        var versionPath = $"{generationPath}.version";
+        var filter = Builders<Projection>.Filter;
+        var result = await Collection.UpdateOneAsync(
+            filter.Eq(projection => projection.Id, id) &
+            filter.Exists(generationPath) &
+            (filter.Eq(versionPath, expectedVersion) | filter.Eq(versionPath, version)),
+            Builders<Projection>.Update.Set(versionPath, version),
+            new UpdateOptions { Collation = Collation.Simple });
+        return result.MatchedCount == 1;
+    }
 }

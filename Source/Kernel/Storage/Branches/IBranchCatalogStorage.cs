@@ -58,6 +58,20 @@ public interface IBranchCatalogStorage
     Task<IEnumerable<BranchDescriptor>> GetAll();
 
     /// <summary>
+    /// Get the ended entries whose storage still has to be removed.
+    /// </summary>
+    /// <returns>The entries pending storage removal.</returns>
+    Task<IEnumerable<BranchDescriptor>> GetStorageRemovalPending();
+
+    /// <summary>
+    /// Clear the storage removal flag of an entry without changing any other fields.
+    /// </summary>
+    /// <param name="name">The branch or rehearsal name.</param>
+    /// <param name="id">The identifier.</param>
+    /// <returns>Awaitable task.</returns>
+    Task ClearStorageRemovalPending(BranchName name, BranchId id);
+
+    /// <summary>
     /// Read the existing catalog without creating or migrating its storage.
     /// </summary>
     /// <returns>All entries that already exist.</returns>

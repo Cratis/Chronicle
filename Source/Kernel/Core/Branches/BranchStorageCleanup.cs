@@ -3,6 +3,8 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
+using Cratis.Chronicle.Storage;
+using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Branches;
 
@@ -10,11 +12,13 @@ namespace Cratis.Chronicle.Branches;
 /// Represents an implementation of <see cref="IBranchStorageCleanup"/>.
 /// </summary>
 /// <param name="storageRemover">The <see cref="IBranchStorageRemover"/> deleting what a branch stored.</param>
+/// <param name="storage">The <see cref="IStorage"/> holding the branch catalog.</param>
+/// <param name="logger">The <see cref="ILogger"/> for logging.</param>
 /// <remarks>
 /// Removals of a namespace run one at a time. The catalog asks to start one when a branch ends, and the command discarding
 /// a branch asks again and waits; whichever comes second finds it removed and returns.
 /// </remarks>
-public class BranchStorageCleanup(IBranchStorageRemover storageRemover) : Grain, IBranchStorageCleanup
+public class BranchStorageCleanup(IBranchStorageRemover storageRemover, IStorage storage, ILogger<BranchStorageCleanup> logger) : Grain, IBranchStorageCleanup
 {
     readonly HashSet<EventStoreNamespaceName> _removed = [];
     BranchCatalogKey _key = default!;
@@ -29,23 +33,35 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover) : Grain,
     /// <inheritdoc/>
     public async Task Remove(BranchScope scope)
     {
-        // Rehearsal storage is removed only by a merge, which calls the remover directly; reaching it here would
-        // be a destructive discard, which is not yet available (Chronicle#6826).
-        if (scope.IsRehearsal)
+        if (scope.IsRehearsal && !await IsMergedRehearsalPendingRemoval(scope))
         {
             RehearsalDiscardScope.RequireDryRun(false);
         }
 
-        if (!_removed.Add(scope.ScopedNamespace))
+        if (_removed.Contains(scope.ScopedNamespace))
         {
             return;
         }
 
         await storageRemover.Remove(_key.EventStore, scope);
+        if (scope.IsBranch)
+        {
+            _removed.Add(scope.ScopedNamespace);
+        }
     }
 
     /// <inheritdoc/>
-    public Task StartRemoving(BranchScope scope) => Remove(scope);
+    public async Task StartRemoving(BranchScope scope)
+    {
+        try
+        {
+            await Remove(scope);
+        }
+        catch (BranchStorageRemovalFailed exception)
+        {
+            logger.FailedRemovingStorage(exception, scope.ScopedNamespace.Value);
+        }
+    }
 
     /// <inheritdoc/>
     public async Task<RehearsalDiscardTargets> DiscardRehearsal(RehearsalName rehearsal, bool dryRun)
@@ -69,5 +85,16 @@ public class BranchStorageCleanup(IBranchStorageRemover storageRemover) : Grain,
                 await catalog.DiscardRehearsal(rehearsal, removed);
             }
         }
+    }
+
+    async Task<bool> IsMergedRehearsalPendingRemoval(BranchScope scope)
+    {
+        if (scope.Namespace != _key.Namespace)
+        {
+            return false;
+        }
+
+        var catalog = storage.GetEventStore(_key.EventStore).GetNamespace(_key.Namespace).Branches;
+        return (await catalog.GetStorageRemovalPending()).Any(entry => entry.IsRehearsal && entry.Status == BranchStatus.Merged && scope.Describes(entry));
     }
 }

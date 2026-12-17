@@ -27,17 +27,21 @@ public class when_matching_a_referenced_scalar : Specification
 
     void Because()
     {
-        _converted = Render(ChildIdentifierFilter.Matching("items._id", _identifier.ToString(), _converter, "[items].id"));
-        _unconverted = Render(ChildIdentifierFilter.Matching("items._id", "x", _converter, "[items].id"));
+        _converted = Render(ChildIdentifierFilter.MatchingInRoot("items._id", _identifier.ToString(), _converter, "[items].id"));
+        _unconverted = Render(ChildIdentifierFilter.Matching("_id", "x", _converter, "[items].id"));
         _condition = ChildIdentifierFilter.ScalarCondition(new BsonBinaryData(_identifier, GuidRepresentation.Standard), _identifier.ToString());
     }
 
     [Fact]
-    void should_match_the_stored_and_the_raw_value_under_the_stored_and_the_unrenamed_field() => _converted.ToBson().ShouldEqual(new BsonDocument("$or", new BsonArray
+    void should_match_either_representation_and_only_use_the_alias_if_the_same_child_lacks_the_stored_field()
     {
-        new BsonDocument("items._id", new BsonDocument("$in", new BsonArray { new BsonBinaryData(_identifier, GuidRepresentation.Standard), _identifier.ToString() })),
-        new BsonDocument("items.id", new BsonDocument("$in", new BsonArray { new BsonBinaryData(_identifier, GuidRepresentation.Standard), _identifier.ToString() }))
-    }).ToBson());
+        var alternatives = new BsonArray
+        {
+            new BsonDocument("_id", _condition),
+            new BsonDocument { ["_id"] = new BsonDocument("$exists", false), ["id"] = _condition }
+        };
+        _converted.ShouldEqual(new BsonDocument("items", new BsonDocument("$elemMatch", new BsonDocument("$or", alternatives))));
+    }
 
     [Fact]
     void should_match_the_stored_and_the_raw_value_in_an_array_filter() => _condition.ShouldEqual(new BsonDocument("$in", new BsonArray
@@ -47,11 +51,11 @@ public class when_matching_a_referenced_scalar : Specification
     }));
 
     [Fact]
-    void should_keep_an_exact_match_when_the_stored_value_is_the_raw_one() => _unconverted.ToBson().ShouldEqual(new BsonDocument("$or", new BsonArray
+    void should_keep_an_exact_match_when_the_stored_value_is_the_raw_one() => _unconverted.ShouldEqual(new BsonDocument("$or", new BsonArray
     {
-        new BsonDocument("items._id", "x"),
-        new BsonDocument("items.id", "x")
-    }).ToBson());
+        new BsonDocument("_id", "x"),
+        new BsonDocument { ["_id"] = new BsonDocument("$exists", false), ["id"] = "x" }
+    }));
 
     static BsonDocument Render(FilterDefinition<BsonDocument> filter) =>
         filter.Render(new RenderArgs<BsonDocument>(BsonDocumentSerializer.Instance, BsonSerializer.SerializerRegistry));

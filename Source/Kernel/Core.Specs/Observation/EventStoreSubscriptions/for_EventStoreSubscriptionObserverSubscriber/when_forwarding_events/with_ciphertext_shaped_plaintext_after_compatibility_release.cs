@@ -20,7 +20,7 @@ public class with_ciphertext_shaped_plaintext_after_compatibility_release : give
 
     async Task Establish()
     {
-        _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility, EventTypes = [] };
+        _definition = _definition with { GenerationDelivery = EventGenerationDelivery.Compatibility };
         var converter = new ExpandoObjectConverter(Substitute.For<ITypeFormats>());
         _stored = _events[0] with
         {

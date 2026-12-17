@@ -81,7 +81,15 @@ public class BranchMerger(
 
             var merged = await MergeEvents(eventStore, new(scope, branch, fence), selection);
             await catalog.RecordMerge(scope, merged, fence.Token);
-            await storageRemover.Remove(eventStore, scope);
+            try
+            {
+                await storageRemover.Remove(eventStore, scope);
+            }
+            catch (BranchStorageRemovalFailed exception)
+            {
+                logger.MergedButStorageRemovalFailed(exception, scope.ScopedNamespace.Value);
+            }
+
             return merged;
         }
         finally

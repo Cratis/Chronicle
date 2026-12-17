@@ -22,6 +22,7 @@ public class and_the_grace_period_ran_out : given.a_branch_catalog
         _branch = await _storage.Get("Simulation", "run-1");
     }
 
+    [Fact] void should_mark_storage_removal_pending() => _branch!.StorageRemovalPending.ShouldBeTrue();
     [Fact] void should_purge_the_branch() => _branch!.Status.ShouldEqual(BranchStatus.Purged);
     [Fact] void should_start_deleting_what_it_stored() => _storageCleanup.Received(1).StartRemoving(BranchScope.ForBranch("tenant-a", BranchOrigin.Main, "run-1"));
 

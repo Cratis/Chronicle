@@ -19,6 +19,12 @@ namespace Cratis.Chronicle.Observation;
 
 internal static partial class ObserverLogMessages
 {
+    [LoggerMessage(LogLevel.Warning, "Could not backfill the live handoff after catch-up")]
+    internal static partial void LiveHandoffFailed(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Debug, "Routing the observer from cursor {Cursor} after an unsettled live handoff")]
+    internal static partial void LiveHandoffRouting(this ILogger<Observer> logger, EventSequenceNumber cursor);
+
     [LoggerMessage(LogLevel.Information, "Client subscription for observer '{ObserverKey}' is waiting for the webhook to leave")]
     internal static partial void ClientSubscriptionWaitingForWebhook(this ILogger<Observer> logger, ObserverKey observerKey);
 

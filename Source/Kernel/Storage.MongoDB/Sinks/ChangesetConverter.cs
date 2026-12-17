@@ -134,7 +134,7 @@ public partial class ChangesetConverter(
             var filterPath = lastIndexer.ArrayProperty + lastIndexer.IdentifierProperty;
             if (converter.IsReferencedChildPath(filterPath))
             {
-                return ChildIdentifierFilter.Matching(target.Property, lastIndexer.Identifier, converter, filterPath);
+                return ChildIdentifierFilter.MatchingInRoot(target.Property, lastIndexer.Identifier, converter, filterPath);
             }
         }
 

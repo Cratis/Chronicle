@@ -1405,7 +1405,7 @@ public partial class Sink(
         // branch, a parity pass over the SQL and in-memory sinks, and specs covering a root-level join on a
         // string column against a Guid-keyed read model in every one of them.
         // ChildIdentifierFilter converts composites to their stored shape and matches them order-tolerantly (#6329); scalars stay raw.
-        var filter = ChildIdentifierFilter.Matching(mongoPropertyPath, childValue, converter, childPropertyPath);
+        var filter = ChildIdentifierFilter.MatchingInRoot(mongoPropertyPath, childValue, converter, childPropertyPath);
 
         using var result = await collection.FindAsync(
             filter,
@@ -2288,7 +2288,7 @@ public partial class Sink(
         var names = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments)
             .Select(segment => segment.Value.ToMongoDBPropertyName());
         var identifierPath = childRemoved.ChildrenProperty + childRemoved.IdentifiedByProperty;
-        return ChildIdentifierFilter.Matching(string.Join('.', names), childRemoved.Key, converter, identifierPath);
+        return ChildIdentifierFilter.MatchingInRoot(string.Join('.', names), childRemoved.Key, converter, identifierPath);
     }
 
     static (List<string> Path, List<BsonDocumentArrayFilterDefinition<BsonDocument>> ArrayFilters, FilterDefinition<BsonDocument> Filter) BuildChildPath(IPropertyPathSegment[] segments)
