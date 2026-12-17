@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.Observation;
 using Orleans.TestKit;
 
@@ -30,6 +31,7 @@ public class a_manager_reading_durable_records : Specification
     protected readonly HashSet<string> _recorded = [];
     protected bool _recordsCanBeRelied = true;
     protected bool _observersAreSubscribed;
+    internal CommittedSubscriptionEvents _history;
 
     protected int ObserverCalls => _observers.Values.Sum(observer => observer.ReceivedCalls().Count());
 
@@ -41,7 +43,10 @@ public class a_manager_reading_durable_records : Specification
     protected async Task CreateManager()
     {
         _silo = new TestKitSilo();
-        _definitions = _silo.AddObserverDefinitions();
+        var storage = Substitute.For<IStorage>();
+        _definitions = _silo.AddObserverDefinitions(storage);
+        _history = new CommittedSubscriptionEvents(storage.GetEventStore("Target"), "Target");
+        _silo.AddService(_history.Serializer);
         _definitions.Get(Arg.Any<ObserverId>()).Returns(ObserverDefinition.Empty with { EventTypes = [EventType] });
         _silo.AddService(Substitute.For<ILocalSiloDetails>());
 
@@ -64,12 +69,22 @@ public class a_manager_reading_durable_records : Specification
             {
                 observer = Substitute.For<IObserver>();
                 observer.IsSubscribed().Returns(_ => _observersAreSubscribed);
+                observer.GetSubscription().Returns(_ => _observersAreSubscribed
+                    ? SubscriptionsManagerContext.LiveSubscription("Target", [EventType])
+                    : ObserverSubscription.Unsubscribed);
+                observer.IsSubscriptionEstablished().Returns(true);
                 _observers[key] = observer;
             }
 
             return observer;
         });
         _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>("Target");
+    }
+
+    protected async Task SeedPublishedRegistration(EventStoreSubscriptionDefinition definition)
+    {
+        _history.Commit(definition);
+        await _history.Store.Save(definition);
     }
 
     protected IObserver ObserverOf(string @namespace) => _observers[KeyFor(@namespace).ToString()];

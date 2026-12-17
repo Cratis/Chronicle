@@ -25,11 +25,14 @@ public class and_subscription_definition_arrives_while_waiting : Specification
     EventStoreSubscriptionsManager _manager;
     EventStoreSubscriptionDefinition _definition;
     Exception _error;
+    CommittedSubscriptionEvents _history;
 
     async Task Establish()
     {
         _silo = new TestKitSilo();
-        _silo.AddEventStoreStorage();
+        var storage = _silo.AddEventStoreStorage();
+        _silo.AddObserverDefinitions(storage);
+        _history = _silo.AddCommittedSubscriptions(storage, TargetEventStore);
 
         var localSiloDetails = Substitute.For<ILocalSiloDetails>();
         _silo.AddService(localSiloDetails);
@@ -40,14 +43,16 @@ public class and_subscription_definition_arrives_while_waiting : Specification
 
         var observer = Substitute.For<IObserver>();
         observer.IsSubscribed().Returns(true);
+        observer.IsSubscriptionEstablished().Returns(true);
         _silo.AddProbe(_ => observer);
 
-        _manager = await _silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
+        _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
 
         _definition = new EventStoreSubscriptionDefinition(
             new EventStoreSubscriptionId(SourceEventStore),
             new EventStoreName(SourceEventStore),
             [new EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", EventTypeGeneration.First)]);
+        observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, [.. _definition.EventTypes]));
     }
 
     async Task Because()
@@ -61,7 +66,8 @@ public class and_subscription_definition_arrives_while_waiting : Specification
             new EventStoreSubscriptionId(SourceEventStore),
             TimeSpan.FromSeconds(30));
 
-        // Deliver the definition, as EventStoreSubscriptionsReactor.Added does.
+        // Commit the registration and trigger reconciliation.
+        _history.Commit(_definition);
         await _manager.Add(_definition);
 
         // WaitUntilSubscribed should now find the definition and return successfully.

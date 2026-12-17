@@ -8,8 +8,8 @@ using Orleans.TestKit;
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionsManager.when_removing;
 
 /// <summary>
-/// A removal whose observer cannot be stopped must still fail closed: a rolled-back reservation has no removal event
-/// that would retry it, so leaving the definition behind would keep the subscription forwarding.
+/// A committed removal whose observer cannot be stopped must still fail closed.
+/// Leaving the definition behind would keep the subscription forwarding until cleanup succeeds.
 /// </summary>
 public class a_subscription_whose_observer_cannot_be_stopped : Specification
 {
@@ -17,6 +17,7 @@ public class a_subscription_whose_observer_cannot_be_stopped : Specification
     const string SourceEventStore = "Lobby";
 
     TestKitSilo _silo;
+    CommittedSubscriptionEvents _history;
     EventStoreSubscriptionsManager _manager;
     IObserver _observer;
     Exception _error;
@@ -24,7 +25,9 @@ public class a_subscription_whose_observer_cannot_be_stopped : Specification
     async Task Establish()
     {
         _silo = new TestKitSilo();
-        _silo.AddEventStoreStorage();
+        var storage = _silo.AddEventStoreStorage();
+        _silo.AddObserverDefinitions(storage);
+        _history = _silo.AddCommittedSubscriptions(storage, TargetEventStore);
         _silo.AddService(Substitute.For<ILocalSiloDetails>());
 
         var namespaces = Substitute.For<INamespaces>();
@@ -35,13 +38,15 @@ public class a_subscription_whose_observer_cannot_be_stopped : Specification
         _observer.IsSubscribed().Returns(true);
         _silo.AddProbe(_ => _observer);
 
-        _manager = await _silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
+        _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
 
-        await _manager.Add(
-            new EventStoreSubscriptionDefinition(
+        var definition = new EventStoreSubscriptionDefinition(
                 new EventStoreSubscriptionId(SourceEventStore),
                 new Concepts.EventStoreName(SourceEventStore),
-                [new Concepts.Events.EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", Concepts.Events.EventTypeGeneration.First)]));
+                [new Concepts.Events.EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", Concepts.Events.EventTypeGeneration.First)]);
+        _history.Commit(definition);
+        await _history.Store.Save(definition);
+        _history.Commit(definition.Identifier, new EventStoreSubscriptionRemoved());
 
         _observer.Unsubscribe().Returns(Task.FromException(new InvalidOperationException("observer unavailable")));
     }
@@ -49,6 +54,6 @@ public class a_subscription_whose_observer_cannot_be_stopped : Specification
     async Task Because() => _error = await Catch.Exception(() => _manager.Remove(new EventStoreSubscriptionId(SourceEventStore)));
 
     [Fact] void should_surface_the_failure() => _error.ShouldBeOfExactType<InvalidOperationException>();
-    [Fact] void should_still_remove_the_definition() =>
-        _silo.StorageManager.GetStorage<EventStoreSubscriptionsState>(typeof(EventStoreSubscriptionsManager).FullName!).State.Subscriptions.ShouldBeEmpty();
+    [Fact] async Task should_still_remove_the_definition() =>
+        (await _history.Store.Get(SourceEventStore)).ShouldBeNull();
 }

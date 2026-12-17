@@ -12,4 +12,10 @@ internal static partial class EventStoreSubscriptionsLogging
 {
     [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{EventStore}' was not ready within {TimeoutSeconds} seconds; it may still activate asynchronously")]
     internal static partial void SubscriptionNotReady(this ILogger logger, string eventStore, string subscriptionId, int timeoutSeconds);
+
+    [LoggerMessage(LogLevel.Warning, "Event store subscription '{SubscriptionId}' targeting event store '{EventStore}' was superseded before becoming ready")]
+    internal static partial void SubscriptionSuperseded(this ILogger logger, string eventStore, string subscriptionId);
+
+    [LoggerMessage(LogLevel.Warning, "Could not reconcile event store subscription '{SubscriptionId}' targeting event store '{EventStore}'; reconciliation will retry")]
+    internal static partial void SubscriptionReconcileFailed(this ILogger logger, Exception exception, string eventStore, string subscriptionId);
 }
