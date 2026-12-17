@@ -14,6 +14,19 @@ namespace Cratis.Chronicle.Projections.Engine;
 internal static class ProjectionDefinitionNormalization
 {
     /// <summary>
+    /// Removes registration and storage metadata without changing the projection structure.
+    /// </summary>
+    /// <param name="definition">The <see cref="ProjectionDefinition"/> to normalize.</param>
+    /// <returns>The <see cref="ProjectionDefinition"/> without metadata.</returns>
+    internal static ProjectionDefinition WithoutMetadata(ProjectionDefinition definition) => definition with
+    {
+        LastUpdated = null,
+        Tags = null,
+        Version = null,
+        HasLegacyStorageFields = false
+    };
+
+    /// <summary>
     /// Normalizes a definition for comparison, treating rules older storage never retained as unknown.
     /// </summary>
     /// <param name="definition">The <see cref="ProjectionDefinition"/> to normalize.</param>

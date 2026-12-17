@@ -704,6 +704,7 @@ public class Projection(
 
         var policy = options.Value.Observers.DefinitionEvolution;
         var changeId = DefinitionChangeIdentity.For(currentDefinition);
+        var structureId = DefinitionChangeIdentity.For(ProjectionDefinitionNormalization.WithoutMetadata(currentDefinition));
         var initializationProgress = namespacePlans.Exists(_ => _.Plan.Operation == DefinitionEvolutionOperation.FullReplay)
             ? await storage.GetEventStore(key.EventStore).GenerationInitialization.GetProgress()
             : GenerationInitializationProgress.NotStarted;
@@ -715,7 +716,7 @@ public class Projection(
                     logger.ProjectionEvolutionNeedsNoAction(key.ProjectionId, @namespace);
                     break;
                 case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global && initializationProgress == GenerationInitializationProgress.NotStarted:
-                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, 0));
+                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, structureId, 0));
                     break;
                 case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global:
                     await AddReplayRecommendation(key, @namespace, currentDefinition, GenerationInitializationReplayNotSupported.StartRefusedReason);
@@ -727,10 +728,15 @@ public class Projection(
         }
     }
 
-    async Task ReplayProjectionWhenSubscribed(ProjectionKey key, EventStoreNamespaceName @namespace, string changeId, int attempt)
+    async Task ReplayProjectionWhenSubscribed(
+        ProjectionKey key,
+        EventStoreNamespaceName @namespace,
+        string changeId,
+        string structureId,
+        int attempt)
     {
-        // A later definition has been set: it scheduled its own replay, which covers this change too.
-        if (DefinitionChangeIdentity.For(State) != changeId)
+        // Metadata-only writes do not schedule a replacement replay and must not cancel this one.
+        if (DefinitionChangeIdentity.For(ProjectionDefinitionNormalization.WithoutMetadata(State)) != structureId)
         {
             logger.DefinitionChangeSuperseded(key.ProjectionId, @namespace);
             return;
@@ -757,7 +763,9 @@ public class Projection(
             if (attempt < MaxReplayAttempts)
             {
                 logger.RetryingReplayAfterFailure(key.ProjectionId, key.EventStore, @namespace, exception);
-                this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, attempt + 1), ReplayRetryDelay(attempt));
+                this.ScheduleInSeparateTurn(
+                    () => ReplayProjectionWhenSubscribed(key, @namespace, changeId, structureId, attempt + 1),
+                    ReplayRetryDelay(attempt));
                 return;
             }
 
@@ -770,7 +778,9 @@ public class Projection(
             case DefinitionChangeReplayOutcome.SubscriptionDoesNotMatch:
                 if (attempt < MaxReplayAttempts)
                 {
-                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, attempt + 1), ReplayRetryDelay(attempt));
+                    this.ScheduleInSeparateTurn(
+                        () => ReplayProjectionWhenSubscribed(key, @namespace, changeId, structureId, attempt + 1),
+                        ReplayRetryDelay(attempt));
                     return;
                 }
 
@@ -781,7 +791,9 @@ public class Projection(
                 if (attempt < MaxReplayAttempts)
                 {
                     // The earlier replay ends its read model context when it is removed, so the new one waits for it.
-                    this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, attempt + 1), ReplayRetryDelay(attempt));
+                    this.ScheduleInSeparateTurn(
+                        () => ReplayProjectionWhenSubscribed(key, @namespace, changeId, structureId, attempt + 1),
+                        ReplayRetryDelay(attempt));
                     return;
                 }
 
