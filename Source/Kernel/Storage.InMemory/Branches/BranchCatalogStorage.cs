@@ -48,10 +48,10 @@ public class BranchCatalogStorage : IBranchCatalogStorage
         Task.FromResult<IEnumerable<BranchDescriptor>>([.. _branches.Values.Where(branch => branch.StorageRemovalPending)]);
 
     /// <inheritdoc/>
-    public Task ClearStorageRemovalPending(BranchName name, BranchId id)
+    public Task ClearStorageRemovalPending(BranchName name, BranchId id, DateTimeOffset lastChanged)
     {
         var key = KeyFor(name, id);
-        while (_branches.TryGetValue(key, out var branch) && branch.StorageRemovalPending)
+        while (_branches.TryGetValue(key, out var branch) && branch.StorageRemovalPending && branch.LastChanged == lastChanged)
         {
             if (_branches.TryUpdate(key, branch with { StorageRemovalPending = false }, branch))
             {

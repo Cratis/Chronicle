@@ -21,7 +21,7 @@ public class and_an_equivalent_compound_index_exists : given.a_sink_with_an_exis
 
     [Fact]
     void should_preserve_the_equivalent_index() => _indexManager.DidNotReceive().CreateOneAsync(
-        Arg.Is<CreateIndexModel<BsonDocument>>(model => model.Options.Name != "chronicle_idx___initialized"),
+        Arg.Is<CreateIndexModel<BsonDocument>>(model => model.Options.Name != ReadModelIndexKeys.Name(new IndexDefinition(WellKnownProperties.ReadModelInstanceInitialized))),
         Arg.Any<CreateOneIndexOptions>(),
         Arg.Any<CancellationToken>());
 }

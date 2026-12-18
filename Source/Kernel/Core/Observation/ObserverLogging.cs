@@ -360,6 +360,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Warning, "Observer '{ObserverId}' moved from event sequence '{KeyEventSequenceId}' to '{DefinitionEventSequenceId}'. The old activation relinquishes ownership and deactivates")]
     internal static partial void LostOwnershipToAnotherEventSequence(this ILogger<Observer> logger, ObserverId observerId, EventSequenceId keyEventSequenceId, EventSequenceId definitionEventSequenceId);
 
+    [LoggerMessage(LogLevel.Information, "Reactor '{ObserverId}' left the inbox of its own event store for the event log. In namespace '{Namespace}' it starts at the event-log tail {Tail}; the history is skipped")]
+    internal static partial void PositionedReactorAtLogTail(this ILogger<Observer> logger, ObserverId observerId, EventStoreNamespaceName @namespace, EventSequenceNumber tail);
+
     [LoggerMessage(LogLevel.Warning, "Observer '{ObserverId}' was activated on event sequence '{KeyEventSequenceId}', but it observes event sequence '{DefinitionEventSequenceId}'. The activation stays inert and persists nothing")]
     internal static partial void ActivatedOnAnotherEventSequence(this ILogger<Observer> logger, ObserverId observerId, EventSequenceId keyEventSequenceId, EventSequenceId definitionEventSequenceId);
 

@@ -63,6 +63,16 @@ public class when_projecting_a_template : given.a_runtime_language_service
     }
 
     [Theory]
+    [InlineData("`before${null}after`", "beforeafter")]
+    [InlineData("`${null}`", "")]
+    async Task should_render_a_null_literal_hole_as_empty_text(string template, string expected)
+    {
+        await Compile($"from Changed\n  name = {template}", includeEventSchemas: true);
+        var state = (IDictionary<string, object?>)Project(new { name = "Ada" }, new ExpandoObject()).CurrentState;
+        state["name"].ShouldEqual(expected);
+    }
+
+    [Theory]
     [InlineData("`${details}`")]
     [InlineData("$setOnce(`${tags}`)")]
     async Task should_refuse_non_scalar_holes_in_stored_definitions_when_constructing_the_projection(string mapping)

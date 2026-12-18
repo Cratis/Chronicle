@@ -45,6 +45,7 @@ public class and_the_declaration_is_on_a_record_parameter(context context) : Giv
         public OrderPlaced Event { get; private set; } = default!;
         public IndexedOrder? Instance { get; private set; }
         public IEnumerable<string> IndexNames { get; private set; } = [];
+        public IEnumerable<string> IndexedFields { get; private set; } = [];
 
         public bool StoreCanBeInspected => StoredReadModelDocument.CanBeInspected(ChronicleFixture);
 
@@ -71,7 +72,9 @@ public class and_the_declaration_is_on_a_record_parameter(context context) : Giv
                 .GetCollection<BsonDocument>(CollectionName)
                 .Indexes.ListAsync(cts.Token);
 
-            IndexNames = [.. (await indexes.ToListAsync(cts.Token)).Select(index => index["name"].AsString)];
+            var indexDocuments = await indexes.ToListAsync(cts.Token);
+            IndexNames = [.. indexDocuments.Select(index => index["name"].AsString)];
+            IndexedFields = [.. indexDocuments.SelectMany(index => index["key"].AsBsonDocument.Names)];
         }
     }
 
@@ -86,7 +89,7 @@ public class and_the_declaration_is_on_a_record_parameter(context context) : Giv
     [Fact] void should_not_create_an_index_for_an_undeclared_property() => HasIndexFor("Total").ShouldBeFalse();
 
     bool HasIndexFor(string property) =>
-        Context.IndexNames.Any(name => name.Contains(property, StringComparison.OrdinalIgnoreCase));
+        Context.IndexedFields.Any(field => field.Equals(property, StringComparison.OrdinalIgnoreCase));
 }
 
 [EventType]
