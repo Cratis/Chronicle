@@ -3,6 +3,7 @@
 
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Namespaces;
 using Orleans.TestKit;
@@ -21,25 +22,39 @@ public class a_committed_subscription_being_removed : Specification
 
     async Task Establish()
     {
+        var subscription = SubscriptionsManagerContext.LiveSubscription(Target, [EventType.Unknown]) with { InstallationId = SubscriptionInstallationId.New() };
+        _observer = Substitute.For<IObserver>();
+        _observer.GetSubscription().Returns(_ => subscription);
+        _observer.UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>()).Returns(call =>
+        {
+            if (!subscription.IsSubscribed || subscription.InstallationId != call.Arg<SubscriptionInstallationId>()) return false;
+            subscription = ObserverSubscription.Unsubscribed;
+            return true;
+        });
+
+        (_manager, _history) = await CreateManager(_observer, Target, new(_id, Source, [EventType.Unknown]));
+    }
+
+    internal static async Task<(EventStoreSubscriptionsManager Manager, CommittedSubscriptionEvents History)> CreateManager(
+        IObserver observer,
+        EventStoreName target,
+        EventStoreSubscriptionDefinition definition)
+    {
         var silo = new TestKitSilo();
         var storage = silo.AddEventStoreStorage();
-        _history = silo.AddCommittedSubscriptions(storage, Target);
-        silo.AddService(Substitute.For<ILocalSiloDetails>());
         silo.AddObserverDefinitions(storage);
+        var history = silo.AddCommittedSubscriptions(storage, target);
+        silo.AddService(Substitute.For<ILocalSiloDetails>());
 
         var namespaces = Substitute.For<INamespaces>();
         namespaces.HasEveryNamespace().GetAll().Returns([EventStoreNamespaceName.Default]);
         silo.AddProbe(_ => namespaces);
+        silo.AddProbe(_ => observer);
 
-        EventTypeSet types = [EventType.Unknown];
-        _observer = Substitute.For<IObserver>();
-        _observer.IsSubscribed().Returns(true);
-        _observer.IsSubscriptionEstablished().Returns(true);
-        _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(Target, types));
-        silo.AddProbe(_ => _observer);
-
-        _history.Commit(new EventStoreSubscriptionDefinition(_id, Source, [.. types]));
-        _manager = await silo.CreateGrainAsync<EventStoreSubscriptionsManager>(Target);
-        _history.Commit(_id, new EventStoreSubscriptionRemoved());
+        var manager = await silo.CreateGrainAsync<EventStoreSubscriptionsManager>(target.Value);
+        history.Commit(definition);
+        await history.Store.Save(definition);
+        history.Commit(definition.Identifier, new EventStoreSubscriptionRemoved());
+        return (manager, history);
     }
 }

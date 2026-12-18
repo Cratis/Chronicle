@@ -430,12 +430,12 @@ public partial class EventStoreSubscriptionsManager(
 
     async Task UnsubscribeIfSubscribed(EventStoreSubscriptionDefinition definition, IObserver observer, EventStoreNamespaceName namespaceName)
     {
-        var subscribed = await observer.IsSubscribed();
+        var subscription = await observer.GetSubscription();
 
-        if (subscribed)
+        if (subscription.IsSubscribed)
         {
             logger.Unsubscribing(definition.Identifier, namespaceName);
-            await observer.Unsubscribe();
+            await observer.UnsubscribeIfInstallation(subscription.InstallationId);
             return;
         }
 
