@@ -74,6 +74,7 @@ public class EventStoreStorage(
 {
     readonly ConcurrentDictionary<(EventStoreNamespaceName Logical, string? Physical), IEventStoreNamespaceStorage> _namespaces = new();
     readonly Occurrences.OccurrencesStorage _occurrences = new(eventStoreDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.Occurrences).Database);
+    long _forgetGeneration;
 
     /// <inheritdoc/>
     public Chronicle.Storage.Generations.IGenerationInitializationStorage GenerationInitialization { get; } = new Generations.GenerationInitializationStorage(eventStoreDatabase.GetCollection<BsonDocument>(WellKnownCollectionNames.GenerationInitialization));
@@ -186,28 +187,27 @@ public class EventStoreStorage(
     /// <inheritdoc/>
     public IEventStoreNamespaceStorage GetNamespace(EventStoreNamespaceName @namespace)
     {
-        var key = (@namespace, eventStoreDatabase.ResolveStorageName(@namespace));
-        if (_namespaces.TryGetValue(key, out var instance))
+        while (true)
         {
-            return instance;
+            var key = (@namespace, eventStoreDatabase.ResolveStorageName(@namespace));
+            if (_namespaces.TryGetValue(key, out var instance))
+            {
+                return instance;
+            }
+
+            // A forget that overlaps this creation may dispose the handle before the storage is published, and its
+            // eviction may run before the publish. Publish only storage built without an overlapping forget.
+            var generation = Volatile.Read(ref _forgetGeneration);
+            var created = CreateNamespace(@namespace);
+            var published = _namespaces.GetOrAdd(key, created);
+            if (Volatile.Read(ref _forgetGeneration) == generation)
+            {
+                return published;
+            }
+
+            // Whoever built it, the published storage may hold the forgotten handle; drop it and open a fresh one.
+            _namespaces.TryRemove(KeyValuePair.Create(key, published));
         }
-
-        var created = new EventStoreNamespaceStorage(
-            EventStore,
-            @namespace,
-            eventStoreDatabase.GetNamespaceDatabase(@namespace),
-            EventTypes,
-            expandoObjectConverter,
-            jsonSerializerOptions,
-            sinksFactory(@namespace),
-            jobsStorage,
-            options,
-            loggerFactory,
-            mutationDigestKeys,
-            createObserverStateStorage,
-            (eventSequenceId, eventSequence) => Chronicle.Storage.EventSequences.Branches.BranchEventSequences.For(@namespace, eventSequenceId, eventSequence, () => this));
-
-        return _namespaces.GetOrAdd(key, created);
     }
 
     /// <inheritdoc/>
@@ -273,7 +273,9 @@ public class EventStoreStorage(
     public Task ForgetNamespace(EventStoreNamespaceName @namespace)
     {
         // Forget the database handle before evicting the cached storage, so that a concurrent GetNamespace cannot
-        // cache storage holding a handle that is about to be disposed.
+        // cache storage holding a handle that is about to be disposed. Moving the generation first makes a
+        // GetNamespace that already obtained the old handle discard what it publishes and open a fresh one.
+        Interlocked.Increment(ref _forgetGeneration);
         eventStoreDatabase.ForgetNamespace(@namespace);
         foreach (var key in _namespaces.Keys)
         {
@@ -301,6 +303,22 @@ public class EventStoreStorage(
         }
         return await operation(Marker(eventStoreDatabase.GetNamespaceDatabase(@namespace)));
     }
+
+    EventStoreNamespaceStorage CreateNamespace(EventStoreNamespaceName @namespace) =>
+        new(
+            EventStore,
+            @namespace,
+            eventStoreDatabase.GetNamespaceDatabase(@namespace),
+            EventTypes,
+            expandoObjectConverter,
+            jsonSerializerOptions,
+            sinksFactory(@namespace),
+            jobsStorage,
+            options,
+            loggerFactory,
+            mutationDigestKeys,
+            createObserverStateStorage,
+            (eventSequenceId, eventSequence) => Chronicle.Storage.EventSequences.Branches.BranchEventSequences.For(@namespace, eventSequenceId, eventSequence, () => this));
 
     sealed class CurrentNamespaceMarker(EventStoreStorage owner, EventStoreNamespaceName name) : INamespaceMarkerStorage
     {

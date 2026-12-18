@@ -168,6 +168,19 @@ public class ScheduledAppendsStorage(IMongoDatabase database) : IScheduledAppend
     }
 
     /// <inheritdoc/>
+    public async Task<bool> Postpone(string eventSequenceId, string key, long revision, string reason, DateTimeOffset nextAttempt, DateTimeOffset now)
+    {
+        var postponed = await _schedules.UpdateOneAsync(
+            Claimed(eventSequenceId, key, revision),
+            Builders<BsonDocument>.Update
+                .Set("state", (int)ScheduledAppendState.Pending)
+                .Set("lastError", reason)
+                .Set("leaseExpiry", BsonNull.Value)
+                .Set("nextAttempt", nextAttempt.UtcTicks));
+        return postponed.ModifiedCount == 1;
+    }
+
+    /// <inheritdoc/>
     public async Task<int> Purge(DateTimeOffset endedBefore)
     {
         var ended = _filters.In("state", new[] { (int)ScheduledAppendState.Delivered, (int)ScheduledAppendState.Cancelled, (int)ScheduledAppendState.Failed })

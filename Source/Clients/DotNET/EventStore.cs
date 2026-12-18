@@ -380,6 +380,7 @@ public partial class EventStore : IEventStore
         {
             GenerationDelivery = options.Value.EventGenerationDelivery,
             SoftwareVersion = options.Value.SoftwareVersion,
+            ExternalEventStoreSubscriptionRequired = EnsureExternalEventStoreSubscription,
             Graphs = new(clientArtifactsProvider, artifactActivator, namingPolicy, EventTypes, schemaGenerator, options.Value.DefaultGraphSinkTypeId, options.Value.DefaultGraphSinkName)
         };
 
@@ -678,6 +679,15 @@ public partial class EventStore : IEventStore
     /// <inheritdoc/>
     public async Task RemoveNamespace(EventStoreNamespaceName @namespace, CancellationToken cancellationToken = default) =>
         await (await _servicesAccessor.GetServices(cancellationToken)).Namespaces.RemoveNamespace(new RemoveNamespaceRequest { EventStore = _eventStoreName, Namespace = @namespace.Value }, new CallContext(new CallOptions(cancellationToken: cancellationToken))).EnsureSuccess();
+
+    /// <summary>
+    /// Ensures a subscription to the source event store with the full set of event types required by this event store.
+    /// </summary>
+    /// <param name="sourceStore">The source event store to subscribe to.</param>
+    /// <returns>A task representing the subscription registration.</returns>
+    internal Task EnsureExternalEventStoreSubscription(string sourceStore) => SubscribeToExternalEventStores(
+        ClientObserverHosting.IsAvailable(Connection) ? GetClientObserverExternalSubscriptions(_eventStoreName.Value) : [],
+        sourceStore);
 
     async Task RegisterAllCore()
     {
@@ -1133,7 +1143,7 @@ public partial class EventStore : IEventStore
 
     Task RegisterProjectionExternalEventStoreSubscriptionsAsync() => SubscribeToExternalEventStores([]);
 
-    async Task SubscribeToExternalEventStores(Dictionary<string, List<EventTypeId>> observerExternalSubscriptions)
+    async Task SubscribeToExternalEventStores(Dictionary<string, List<EventTypeId>> observerExternalSubscriptions, string? sourceStore = null)
     {
         // Merge with projection external event store references (already filtered by GetExternalEventStoreSubscriptions)
         var allByStore = new Dictionary<string, HashSet<EventTypeId>>();
@@ -1147,6 +1157,8 @@ public partial class EventStore : IEventStore
         // Register a subscription for each external event store, filtered on the audience the client receives under from it
         foreach (var kvp in allByStore)
         {
+            if (sourceStore is not null && kvp.Key != sourceStore) continue;
+
             var audiences = AudiencesFor(kvp.Key);
             await Subscriptions.Subscribe(
                 new EventStoreSubscriptionId(kvp.Key),

@@ -21,7 +21,7 @@ public class and_the_snapshot_exceeds_the_limit : given.a_capturer
         _maximumSnapshotBytes = Encoding.UTF8.GetByteCount(content) + Key.Length;
         if (replayPending)
         {
-            _observations[PendingId] = CapturePendingCycle.Create(Baseline, Guid.NewGuid(), _capture.Declaration, [new CaptureObservedItem(Key, content)]);
+            _observations[PendingId] = new CapturePendingCycle(Guid.NewGuid(), []).Create(Baseline, _capture.Declaration, [new CaptureObservedItem(Key, content)]);
         }
         else
         {

@@ -15,6 +15,11 @@ public record AppendError(string Value) : ConceptAs<string>(Value)
     public static readonly AppendError Unknown = string.Empty;
 
     /// <summary>
+    /// Nothing was written. A merge into this event source is in progress; retry the append.
+    /// </summary>
+    public static readonly AppendError EventSourceIsBeingMerged = nameof(EventSourceIsBeingMerged);
+
+    /// <summary>
     /// The event or batch may have committed, but its outcome could not be confirmed.
     /// Reconcile using the attempt's correlation id before retrying, or retry an idempotent append with the same key.
     /// </summary>

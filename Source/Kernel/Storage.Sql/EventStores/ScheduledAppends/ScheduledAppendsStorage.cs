@@ -209,6 +209,34 @@ public class ScheduledAppendsStorage<TContext>(Func<Task<DbContextScope<TContext
     }
 
     /// <inheritdoc/>
+    public async Task<bool> Postpone(string eventSequenceId, string key, long revision, string reason, DateTimeOffset nextAttempt, DateTimeOffset now)
+    {
+        var id = ScheduledAppendEntry.Identity(eventSequenceId, key);
+        await using var scope = await open();
+        var claimed = scope.DbContext.Set<ScheduledAppendEntry>()
+            .Where(row => row.Id == id && row.Revision == revision && row.State == ScheduledAppendState.Delivering);
+        var existing = await claimed.AsNoTracking().SingleOrDefaultAsync();
+        if (existing is null)
+        {
+            return false;
+        }
+
+        var postponed = ScheduledAppendEntry.From(existing.ToSchedule() with
+        {
+            State = ScheduledAppendState.Pending,
+            LastError = reason,
+            LeaseExpiry = null,
+            NextAttempt = nextAttempt
+        });
+        var updated = await claimed.ExecuteUpdateAsync(set => set
+            .SetProperty(row => row.State, postponed.State)
+            .SetProperty(row => row.NextAttempt, postponed.NextAttempt)
+            .SetProperty(row => row.Expiry, postponed.Expiry)
+            .SetProperty(row => row.Data, postponed.Data));
+        return updated == 1;
+    }
+
+    /// <inheritdoc/>
     public async Task<int> Purge(DateTimeOffset endedBefore)
     {
         var ticks = endedBefore.UtcTicks;

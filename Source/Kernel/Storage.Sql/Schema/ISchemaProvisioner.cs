@@ -29,4 +29,12 @@ public interface ISchemaProvisioner
     /// <param name="scope">Additional scopes.</param>
     /// <returns>The schema report.</returns>
     Task<SchemaReport> Verify(SchemaScope scope);
+
+    /// <summary>
+    /// Reads schema history and metadata without applying DDL or writing registries, stopping when the schema command is cancelled.
+    /// </summary>
+    /// <param name="scope">Additional scopes.</param>
+    /// <param name="cancellationToken">Cancellation of the schema command.</param>
+    /// <returns>The schema report.</returns>
+    Task<SchemaReport> Verify(SchemaScope scope, CancellationToken cancellationToken) => Verify(scope);
 }

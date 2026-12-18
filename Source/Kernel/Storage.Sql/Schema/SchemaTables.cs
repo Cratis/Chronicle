@@ -24,8 +24,9 @@ internal static class SchemaTables
     /// Reads the table columns from the provider catalog.
     /// </summary>
     /// <param name="context">The connected context.</param>
+    /// <param name="cancellationToken">Cancellation of the read.</param>
     /// <returns>The table names and their columns.</returns>
-    internal static async Task<IReadOnlyDictionary<string, string[]>> Read(DbContext context)
+    internal static async Task<IReadOnlyDictionary<string, string[]>> Read(DbContext context, CancellationToken cancellationToken = default)
     {
         await SqlConnectionOpenRetry.Open(context.Database);
         try
@@ -43,9 +44,9 @@ internal static class SchemaTables
                     command.CommandText = "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()";
                     break;
             }
-            await using var reader = await command.ExecuteReaderAsync();
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             var columns = new List<(string Table, string Column)>();
-            while (await reader.ReadAsync())
+            while (await reader.ReadAsync(cancellationToken))
             {
                 columns.Add((reader.GetString(0), reader.GetString(1)));
             }

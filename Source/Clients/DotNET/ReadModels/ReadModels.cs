@@ -228,9 +228,10 @@ public partial class ReadModels(
         // Check for projection first
         if (projections.HasFor<TReadModel>())
         {
-            var readModelIdentifier = typeof(TReadModel).GetReadModelIdentifier();
+            var readModelType = typeof(TReadModel);
+            var readModelIdentifier = readModelType.GetReadModelIdentifier();
 
-            return await GetSnapshots<TReadModel>(readModelIdentifier, EventSequenceId.Log, readModelKey);
+            return await GetSnapshots<TReadModel>(readModelIdentifier, GetEventSequenceIdFor(readModelType), readModelKey);
         }
 
         // Explicitly check reducers existence using HasReducerFor(Type) to satisfy specs
@@ -341,7 +342,7 @@ public partial class ReadModels(
             EventStore = eventStore.Name,
             Namespace = eventStore.Namespace,
             ReadModelIdentifier = readModelIdentifier,
-            EventSequenceId = EventSequenceId.Log,
+            EventSequenceId = GetEventSequenceIdFor(readModelType),
             ReadModelKey = readModelKey,
             SessionId = sessionId.Value.ToString()
         };
@@ -441,10 +442,17 @@ public partial class ReadModels(
     /// </summary>
     /// <param name="readModelType">The read model type to resolve for.</param>
     /// <returns>The <see cref="EventSequenceId"/> to ask the Kernel for the read model on.</returns>
-    EventSequenceId GetEventSequenceIdFor(Type readModelType) =>
-        reducers.HasFor(readModelType)
-            ? reducers.GetHandlerForReadModelType(readModelType).EventSequenceId
+    EventSequenceId GetEventSequenceIdFor(Type readModelType)
+    {
+        if (reducers.HasFor(readModelType))
+        {
+            return reducers.GetHandlerForReadModelType(readModelType).EventSequenceId;
+        }
+
+        return projections is IKnowProjectionEventSequences projectionSequences
+            ? projectionSequences.GetEventSequenceIdForModel(readModelType)
             : EventSequenceId.Log;
+    }
 
     async Task<IEnumerable<ReadModelSnapshot<TReadModel>>> ReleaseSnapshotInstances<TReadModel>(IEnumerable<ReadModelSnapshot<TReadModel>> snapshots)
     {
