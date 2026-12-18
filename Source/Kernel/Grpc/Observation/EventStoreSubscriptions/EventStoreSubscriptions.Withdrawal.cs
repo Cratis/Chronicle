@@ -49,9 +49,7 @@ internal sealed partial class EventStoreSubscriptions
             logger?.SubscriptionWithdrawalRefused(target, request.Identifier, outcome);
         }
 
-        var touch = await manager.GetTouch(id);
-        var (tail, lifecycle) = await history.Read(id);
-        return new() { Outcome = outcome, Current = ToRevision(tail, lifecycle, touch) };
+        return new() { Outcome = outcome, Current = await ReadCurrent(target, id, (history, manager)) };
     }
 
     static async Task<EventStoreSubscriptionRevision?> ReadRevisionAt(
@@ -93,6 +91,23 @@ internal sealed partial class EventStoreSubscriptions
         if (restore is null) return Task.CompletedTask;
         EnsureNotReserved(restore.SourceEventStore.Value);
         return SystemStoreGuard.Ensure(context, new(restore.SourceEventStore.Value), StoreAccess.Read, namespaceAddressed: false);
+    }
+
+    async Task<EventStoreSubscriptionRevision?> ReadCurrent(
+        string target, EventStoreSubscriptionId id, (EventStoreSubscriptionHistory History, IEventStoreSubscriptionsManager Manager) log)
+    {
+        try
+        {
+            var touch = await log.Manager.GetTouch(id);
+            var (tail, lifecycle) = await log.History.Read(id);
+            return ToRevision(tail, lifecycle, touch);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The outcome is already decided and may be committed; failing here would make callers retry a done withdrawal.
+            logger?.CurrentRevisionUnavailable(ex, target, id.Value);
+            return null;
+        }
     }
 
     async Task<(EventStoreSubscriptionWithdrawalOutcome Outcome, Registration? Restore)> TryWithdraw(

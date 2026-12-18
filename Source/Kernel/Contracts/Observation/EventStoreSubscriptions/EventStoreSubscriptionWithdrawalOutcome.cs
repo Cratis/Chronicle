@@ -15,6 +15,6 @@ public enum EventStoreSubscriptionWithdrawalOutcome
     /// <summary>The withdrawal was committed.</summary>
     Withdrawn = 1,
 
-    /// <summary>The subscription was removed or blocked. Nothing was changed.</summary>
+    /// <summary>The registration at this revision is no longer live, for example because it was redacted. Nothing was changed.</summary>
     NotActive = 2
 }

@@ -20,6 +20,7 @@ using ProtoBuf.Grpc;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptions.when_withdrawing;
 
+[PerFactSpecificationLifecycle]
 public class with_a_registration_revision : given.a_pinned_registration
 {
     static readonly EventStoreSubscriptionId _id = new("subscription");
@@ -82,6 +83,20 @@ public class with_a_registration_revision : given.a_pinned_registration
         restored.Proof.ShouldBeNull();
         result.Current!.LifetimeStart.ShouldEqual(result.Current.SequenceNumber);
         (await _service.Withdraw(Request(revision))).Outcome.ShouldEqual(EventStoreSubscriptionWithdrawalOutcome.Changed);
+    }
+
+    [Fact]
+    public async Task should_report_a_committed_withdrawal_when_the_revision_cannot_be_read_afterwards()
+    {
+        var revision = await Register();
+        var touch = (Guid.Parse(revision.ManagerActivationId), revision.TouchCounter);
+        _manager.GetTouch(_id).Returns(_ => _withdrawal is null ? touch : throw new InvalidOperationException("unavailable"));
+
+        var result = await _service.Withdraw(Request(revision));
+
+        result.Outcome.ShouldEqual(EventStoreSubscriptionWithdrawalOutcome.Withdrawn);
+        result.Current.ShouldBeNull();
+        (await ReadCommitted()).Definition.ShouldBeNull();
     }
 
     [Theory]

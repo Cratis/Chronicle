@@ -120,7 +120,11 @@ Pass that revision and the subscription ID to `Withdraw`. Withdrawal is conditio
 
 - `Withdrawn`: the removal or restoration committed.
 - `Changed`: the log moved, the lifetime changed, or the manager can no longer verify the revision. An identical covered add, even from another holder, invalidates the revision without adding a log entry. A manager reactivation also invalidates revisions from its previous activation.
-- `NotActive`: there is no live registration to take back at the supplied revision.
+- `NotActive`: the registration at the supplied revision is no longer live, for example because it was redacted.
+
+The response also carries `Current`, the revision of whatever is live afterwards, such as a restored definition. `Current` is empty when nothing is live or when the kernel could not read it after deciding the outcome; the outcome is still authoritative, so do not retry a `Withdrawn` result. Anyone holding `Current` with the same permissions can withdraw that definition too, just as they could remove it.
+
+Revisions are tied to the activation of the kernel's subscription manager. If the manager is deactivated, for example after being idle or when its silo restarts, outstanding revisions return `Changed`. Read the subscription again and decide from its current state.
 
 Redaction preserves the sequence number. A redaction already visible when withdrawal reads history can change the lifetime or block the registration. A redaction between that read and the conditional append is not detected by the sequence comparison; a restoration can therefore include content redacted during that window.
 

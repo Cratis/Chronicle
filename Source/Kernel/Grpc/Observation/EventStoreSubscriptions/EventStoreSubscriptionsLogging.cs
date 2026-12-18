@@ -25,4 +25,7 @@ internal static partial class EventStoreSubscriptionsLogging
 
     [LoggerMessage(LogLevel.Debug, "Did not withdraw event store subscription '{SubscriptionId}' targeting event store '{EventStore}': {Outcome}")]
     internal static partial void SubscriptionWithdrawalRefused(this ILogger logger, string eventStore, string subscriptionId, EventStoreSubscriptionWithdrawalOutcome outcome);
+
+    [LoggerMessage(LogLevel.Warning, "Could not read the current revision of event store subscription '{SubscriptionId}' targeting event store '{EventStore}' after withdrawal; returning the outcome without it")]
+    internal static partial void CurrentRevisionUnavailable(this ILogger logger, Exception exception, string eventStore, string subscriptionId);
 }
