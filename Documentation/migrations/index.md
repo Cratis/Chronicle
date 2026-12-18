@@ -69,7 +69,7 @@ Each addition records its source generation and the content-addressed version of
 
 ### Re-run a backfill after skipped events
 
-When a run skipped events, it logs one warning at the end with the number skipped. The warning does not say which events were skipped. To add the missing generations, run the `RerunEventTypeGenerationBackfill` command on the EventTypes service with the event store, namespace and event type id. Only administrators can run it, and it refuses the System event store.
+When a run skipped events, it logs one warning at the end with the number skipped. The warning is logged only when the scan completes; a failed or cancelled scan logs no summary. The warning does not say which events were skipped. To add the missing generations, run the `RerunEventTypeGenerationBackfill` command on the EventTypes service with the event store, namespace and event type id. Only administrators can run it, and it refuses the System event store.
 
 The command re-scans every event of that type in the namespace's event log and adds only missing generations, so it is safe to repeat. It is refused while a backfill for the same event type is outstanding in that namespace. It returns a job id that you can follow in Workbench Jobs or `cratis chronicle jobs`, and stop or resume there. It can also target a non-default namespace, which the automatic job never covers.
 

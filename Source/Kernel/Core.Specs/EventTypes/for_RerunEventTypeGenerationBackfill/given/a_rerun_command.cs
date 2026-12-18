@@ -22,6 +22,7 @@ public class a_rerun_command : Specification
     protected readonly CommandScenario<RerunEventTypeGenerationBackfill> _scenario = ChronicleCommandScenario.For<RerunEventTypeGenerationBackfill>();
     protected IGrainFactory _grainFactory;
     protected IJobsManager _jobs;
+    protected IJobStorage _jobStorage;
     protected IStorage _storage;
     protected IEventStoreStorage _eventStore;
     protected readonly JobId _jobId = JobId.New();
@@ -34,7 +35,6 @@ public class a_rerun_command : Specification
         _grainFactory = Substitute.For<IGrainFactory>();
         _jobs = Substitute.For<IJobsManager>();
         _grainFactory.GetGrain<IJobsManager>(Arg.Any<long>(), Arg.Any<string>()).Returns(_jobs);
-        _jobs.GetJobs(Arg.Any<JobQuery>()).Returns(_ => _outstanding);
         _jobs.Start<IBackfillEventTypeGenerations, BackfillEventTypeGenerationsRequest>(Arg.Do<BackfillEventTypeGenerationsRequest>(request => _request = request)).Returns(Result<JobId, StartJobError>.Success(_jobId));
         _scenario.Services.AddSingleton(_grainFactory);
 
@@ -47,6 +47,9 @@ public class a_rerun_command : Specification
         _eventStore = Substitute.For<IEventStoreStorage>();
         _eventStore.EventTypes.HasFor(Arg.Any<EventTypeId>(), Arg.Any<EventTypeGeneration?>()).Returns(true);
         _eventStore.Namespaces.IsListed(Arg.Any<EventStoreNamespaceName>()).Returns(true);
+        _jobStorage = Substitute.For<IJobStorage>();
+        _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult(Catch<IImmutableList<JobState>>.Success(_outstanding)));
+        _eventStore.GetNamespace(Arg.Any<EventStoreNamespaceName>()).Jobs.Returns(_jobStorage);
         _storage.GetEventStore(Arg.Any<EventStoreName>()).Returns(_eventStore);
         _scenario.Services.AddSingleton(_storage);
     }
