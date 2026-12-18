@@ -63,16 +63,9 @@ public partial class EventSequenceStorage
             return false;
         }
 
-        foreach (var generation in observed.Content.Keys)
-        {
-            // Match the stored BSON as read. Rebuilding it from JSON depends on the schema used when it was written.
-            if (!storedContent.TryGetValue(generation.Value.ToString(), out var content) || content is not BsonDocument document)
-            {
-                return false;
-            }
-
-            filter &= builder.Eq($"{contentField}.{generation.Value}", document);
-        }
+        // Match the whole stored content as read: any changed or added generation makes the snapshot stale.
+        // Rebuilding it from JSON would depend on the schema used when it was written.
+        filter &= new BsonDocumentFilterDefinition<Event>(new BsonDocument(contentField, storedContent));
 
         var updates = new List<UpdateDefinition<Event>>();
         foreach (var addition in additions)
@@ -106,7 +99,7 @@ public partial class EventSequenceStorage
         {
             return BsonSerializer.Deserialize<BsonDocument>(Convert.FromBase64String(token));
         }
-        catch (Exception ex) when (ex is FormatException or BsonSerializationException or EndOfStreamException)
+        catch (Exception ex) when (ex is FormatException or BsonSerializationException or EndOfStreamException or InvalidOperationException)
         {
             return null;
         }
