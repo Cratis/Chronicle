@@ -544,6 +544,8 @@ this does not change the range used to fetch events in the results table.
 
 For gRPC and .NET callers, `WindowedSequenceHistogram` and `WindowedSequenceHistogramWithNamedTags` return the
 buckets together with `EffectiveFrom`, `EffectiveTo`, and `WasClamped`, so callers can see the window that was used.
+`WasClamped` is true whenever the kernel chose part of the window itself: when `OccurredFrom` was omitted or narrowed, and
+when `OccurredTo` was omitted (the window then ends at the current time).
 `SequenceHistogram` returns buckets only. A query that exceeds the time budget fails with a time-budget message in
 `ExceptionMessages`.
 
