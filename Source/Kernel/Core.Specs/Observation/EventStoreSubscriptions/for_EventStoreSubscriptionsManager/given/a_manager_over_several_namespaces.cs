@@ -82,7 +82,7 @@ public class a_manager_over_several_namespaces : Specification
                     ? SubscriptionsManagerContext.LiveSubscription("Target", DefinitionFor().EventTypes.ToArray())
                     : ObserverSubscription.Unsubscribed));
                 var observerKey = key;
-                observer.UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>()).Returns(_ =>
+                observer.Unsubscribe().Returns(_ =>
                 {
                     if (_unsubscribeFailures.TryGetValue(observerKey, out var left) && left > 0)
                     {
@@ -90,7 +90,7 @@ public class a_manager_over_several_namespaces : Specification
                         throw new InvalidOperationException("The unsubscribe failed.");
                     }
 
-                    return true;
+                    return Task.CompletedTask;
                 });
                 _observers[key] = observer;
             }

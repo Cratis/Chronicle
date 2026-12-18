@@ -54,12 +54,6 @@ public record ObserverSubscription(
     public EventGenerationDelivery GenerationDelivery { get; init; } = EventGenerationDelivery.Compatibility;
 
     /// <summary>
-    /// Gets the identifier of this installation on the observer.
-    /// </summary>
-    [Id(10)]
-    public SubscriptionInstallationId InstallationId { get; init; } = SubscriptionInstallationId.NotSet;
-
-    /// <summary>
     /// Check whether the subscription is subscribed.
     /// </summary>
     public bool IsSubscribed => !ObserverId.Equals(ObserverId.Unspecified) && !Equals(Unsubscribed);

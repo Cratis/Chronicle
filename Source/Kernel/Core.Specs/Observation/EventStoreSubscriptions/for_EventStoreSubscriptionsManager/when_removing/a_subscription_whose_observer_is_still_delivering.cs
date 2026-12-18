@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Namespaces;
 using Orleans.TestKit;
@@ -37,12 +36,9 @@ public class a_subscription_whose_observer_is_still_delivering : Specification
         _silo.AddProbe(_ => namespaces);
 
         _observer = Substitute.For<IObserver>();
-        _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, []));
-        _observer.UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>()).Returns(async _ =>
-        {
-            _definitionCommittedWhenObserverStopped = await _history.Store.Get(SourceEventStore) is not null;
-            return true;
-        });
+        _observer.IsSubscribed().Returns(true);
+        _observer.Unsubscribe().Returns(async _ =>
+            _definitionCommittedWhenObserverStopped = await _history.Store.Get(SourceEventStore) is not null);
         _silo.AddProbe(_ => _observer);
 
         _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
@@ -59,7 +55,7 @@ public class a_subscription_whose_observer_is_still_delivering : Specification
     async Task Because() => await _manager.Remove(new EventStoreSubscriptionId(SourceEventStore));
 
     [Fact] void should_remove_the_definition_before_stopping_the_observer() => _definitionCommittedWhenObserverStopped.ShouldBeFalse();
-    [Fact] void should_stop_the_observer() => _observer.Received(1).UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>());
+    [Fact] void should_stop_the_observer() => _observer.Received(1).Unsubscribe();
     [Fact] async Task should_keep_the_definition_removed_after_the_observer_has_stopped() =>
         (await _history.Store.Get(SourceEventStore)).ShouldBeNull();
 }

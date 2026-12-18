@@ -21,7 +21,7 @@ namespace Cratis.Chronicle.Observation;
 /// deliberately not part of this grain contract - state transitions are driven from within the observer
 /// implementation, never across a grain reference.
 /// </remarks>
-[Version(18)]
+[Version(17)]
 public interface IObserver : IGrainWithStringKey
 {
     /// <summary>
@@ -410,13 +410,6 @@ public interface IObserver : IGrainWithStringKey
     /// subscription it expects to unsubscribe.</param>
     /// <returns>Awaitable task.</returns>
     Task UnsubscribeIfMatchesClient(ConnectionId connectionId);
-
-    /// <summary>
-    /// Unsubscribe only if the installation read by the caller is still subscribed.
-    /// </summary>
-    /// <param name="expected">The installation identifier returned by <see cref="GetSubscription"/>.</param>
-    /// <returns>True if the observer unsubscribed; otherwise false.</returns>
-    Task<bool> UnsubscribeIfInstallation(SubscriptionInstallationId expected);
 
     /// <summary>
     /// Rewind the observer.

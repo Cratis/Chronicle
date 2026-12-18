@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Concepts.Observation;
 using Moq;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptionsManager.when_reserving;
@@ -46,7 +45,7 @@ public class with_unavailable_or_removed_history : given.a_manager_reading_durab
         {
             _logger.Failures.Single().Exception.ShouldBeOfExactType<InvalidOperationException>();
             (await _history.Store.Get(definition.Identifier)).ShouldNotBeNull();
-            await ObserverOf("Tenant1").DidNotReceive().UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>());
+            await ObserverOf("Tenant1").DidNotReceive().Unsubscribe();
             _silo.ReminderRegistry.Mock.Verify(
                 _ => _.RegisterOrUpdateReminder(It.IsAny<GrainId>(), ReminderName, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15)),
                 Times.Once);
@@ -56,6 +55,6 @@ public class with_unavailable_or_removed_history : given.a_manager_reading_durab
         }
 
         (await _history.Store.Get(definition.Identifier)).ShouldBeNull();
-        await ObserverOf("Tenant1").Received(1).UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>());
+        await ObserverOf("Tenant1").Received(1).Unsubscribe();
     }
 }
