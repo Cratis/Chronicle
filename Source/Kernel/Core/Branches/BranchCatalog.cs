@@ -395,7 +395,7 @@ public class BranchCatalog(IStorage storage, ILogger<BranchCatalog> logger, Time
             logger.RetryingStorageRemoval(branch.Name, branch.Id);
             await GrainFactory.GetGrain<IBranchStorageCleanup>(_key).StartRemoving(BranchScope.For(_key.Namespace, branch));
             var doubledDelay = delay * 2;
-            _removalRetries[key] = (doubledDelay < _maxRemovalRetryDelay ? doubledDelay : _maxRemovalRetryDelay, _clock.GetUtcNow() + delay);
+            _removalRetries[key] = (doubledDelay < _maxRemovalRetryDelay ? doubledDelay : _maxRemovalRetryDelay, now + delay);
         }
     }
 
