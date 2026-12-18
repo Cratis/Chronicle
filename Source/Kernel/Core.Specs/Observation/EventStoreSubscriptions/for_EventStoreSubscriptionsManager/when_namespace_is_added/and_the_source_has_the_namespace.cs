@@ -9,6 +9,7 @@ public class and_the_source_has_the_namespace : given.a_manager_over_several_nam
     {
         _sourceHas.Add("Tenant9");
         await _manager.Add(DefinitionFor());
+        _requestedKeys.Clear();
         await AttachNamespaceAdded();
     }
 

@@ -32,7 +32,9 @@ public class and_a_subscription_is_active_with_a_newly_introduced_event_type : S
     async Task Establish()
     {
         _silo = new TestKitSilo();
-        _silo.AddEventStoreStorage();
+        var storage = _silo.AddEventStoreStorage();
+        _silo.AddObserverDefinitions(storage);
+        var history = _silo.AddCommittedSubscriptions(storage, TargetEventStore);
 
         var localSiloDetails = Substitute.For<ILocalSiloDetails>();
         _silo.AddService(localSiloDetails);
@@ -47,16 +49,19 @@ public class and_a_subscription_is_active_with_a_newly_introduced_event_type : S
 
         _observer = Substitute.For<IObserver>();
         _observer.IsSubscribed().Returns(true);
-        _observer.GetEventTypes().Returns([_existingEventType]);
+        _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, [_existingEventType]));
+        _observer.IsSubscriptionEstablished().Returns(true);
         _silo.AddProbe(_ => _observer);
 
-        _manager = await _silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
-
-        await _manager.Add(
+        var definition =
             new EventStoreSubscriptionDefinition(
                 new EventStoreSubscriptionId(SourceEventStore),
                 new EventStoreName(SourceEventStore),
-                _allEventTypes));
+                _allEventTypes);
+        history.Commit(definition with { EventTypes = [_existingEventType] });
+        _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
+        _observer.ClearReceivedCalls();
+        history.Commit(definition);
     }
 
     async Task Because() => await _manager.SourceEventStoreAdded(new EventStoreName(SourceEventStore));

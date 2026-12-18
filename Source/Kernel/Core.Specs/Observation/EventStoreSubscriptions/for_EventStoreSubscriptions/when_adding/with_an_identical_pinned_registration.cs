@@ -8,9 +8,9 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class with_an_identical_pinned_registration : given.a_pinned_registration
 {
-    void Establish() => _existing = Existing(EventGenerationDelivery.Pinned, 3);
+    void Establish() => Commit(Existing(EventGenerationDelivery.Pinned, 3));
     async Task Because() => await _service.Add(_request);
     [Fact] void should_not_record_another_registration() => RegistrationEvents().ShouldEqual(0);
-    [Fact] void should_not_replace_the_stored_pins() => _manager.DidNotReceive().Add(Arg.Any<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>());
+    [Fact] async Task should_not_replace_the_committed_pins() => (await _history.Store.Get(new("subscription")))!.EventTypes.ShouldContainOnly(_pin);
     [Fact] void should_reactivate_with_the_existing_definition() => _manager.Received(1).SourceEventStoreAdded(new EventStoreName("source"));
 }

@@ -26,7 +26,10 @@ public class and_the_observer_holds_stale_event_types : Specification
     async Task Establish()
     {
         _silo = new TestKitSilo();
-        _definitions = _silo.AddObserverDefinitions();
+        var storage = _silo.AddEventStoreStorage();
+        _definitions = _silo.AddObserverDefinitions(storage);
+
+        var history = _silo.AddCommittedSubscriptions(storage, TargetEventStore);
 
         var localSiloDetails = Substitute.For<ILocalSiloDetails>();
         _silo.AddService(localSiloDetails);
@@ -41,16 +44,18 @@ public class and_the_observer_holds_stale_event_types : Specification
         _observer.IsSubscribed().Returns(true);
         var staleEventType = new EventType("0b3a0b0e-3a1f-4c7d-9d4a-5f1a7e9c2b11", EventTypeGeneration.First);
         _definitions.Get(Arg.Any<ObserverId>()).Returns(ObserverDefinition.Empty with { EventTypes = [staleEventType] });
-        _observer.GetEventTypes().Returns([staleEventType]);
+        _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, [staleEventType]));
+        _observer.IsSubscriptionEstablished().Returns(true);
         _silo.AddProbe(_ => _observer);
 
         _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
 
-        await _manager.Add(
-            new EventStoreSubscriptionDefinition(
+        var definition = new EventStoreSubscriptionDefinition(
                 new EventStoreSubscriptionId(SourceEventStore),
                 new EventStoreName(SourceEventStore),
-                [_eventType]));
+                [_eventType]);
+        history.Commit(definition);
+        await history.Store.Save(definition);
     }
 
     async Task Because() => await _manager.ReceiveReminder(ReminderName, default);
