@@ -16,7 +16,7 @@ public class and_the_subscription_is_healthy_in_several_namespaces : given.a_man
     async Task Because() => await _manager.ReceiveReminder($"event-store-subscription-subscribe:{SubscriptionName}", default);
 
     [Fact] void should_not_subscribe_any_namespace() => _observed.Any(WasSubscribed).ShouldBeFalse();
-    [Fact] void should_not_unsubscribe_any_namespace() => _observed.Any(name => CallsTo(name, nameof(IObserver.Unsubscribe)) > 0).ShouldBeFalse();
+    [Fact] void should_not_unsubscribe_any_namespace() => _observed.Any(name => CallsTo(name, nameof(IObserver.UnsubscribeIfInstallation)) > 0).ShouldBeFalse();
     [Fact] void should_ask_every_observed_observer_whether_it_is_subscribed() => _observed.All(name => CallsTo(name, nameof(IObserver.GetSubscription)) >= 1).ShouldBeTrue();
     [Fact] void should_not_resolve_the_malformed_namespace_observer() => RequestedKeys.ShouldNotContain(KeyFor(Malformed));
 

@@ -53,7 +53,7 @@ public class and_a_subscription_is_already_active_with_the_current_event_types :
 
     async Task Because() => await _manager.SourceEventStoreAdded(new EventStoreName(SourceEventStore));
 
-    [Fact] void should_not_unsubscribe() => _observer.DidNotReceive().Unsubscribe();
+    [Fact] void should_not_unsubscribe() => _observer.DidNotReceive().UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>());
 
     [Fact]
     void should_not_subscribe_again() =>
