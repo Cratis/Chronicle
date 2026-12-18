@@ -138,6 +138,8 @@ Older versions named these `chronicle_idx_<stored_path>` (dots became underscore
 existing index under that earlier name when its key, options and collation match, and does not rename it. SQL
 providers implement the same declarations using the column and expression indexes
 described above. Name-based index hints or monitoring that refer to the earlier `chronicle_idx_` names may need updating.
+During a rolling deploy of MongoDB-backed servers, an older node can fail index setup or a replay start once when a new
+read-model collection is created; retry the replay, or upgrade with a stop/start.
 
 MongoDB stores `id` members as `_id` at any depth, and the index uses the stored field. For example,
 an index on `items.id` is built on `items._id`. Compound and
