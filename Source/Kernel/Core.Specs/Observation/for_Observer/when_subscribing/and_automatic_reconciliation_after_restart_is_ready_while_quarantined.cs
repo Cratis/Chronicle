@@ -24,12 +24,15 @@ public class and_automatic_reconciliation_after_restart_is_ready_while_quarantin
         var namespaces = Substitute.For<INamespaces>();
         namespaces.HasEveryNamespace().GetAll().Returns([_observerKey.Namespace]);
         var storage = _managerSilo.AddEventStoreStorage();
-        _managerSilo.AddCommittedSubscriptions(storage, "target").Commit(_definition);
+        _managerSilo.AddObserverDefinitions(storage);
+        var history = _managerSilo.AddCommittedSubscriptions(storage, "target");
         _managerSilo.AddService(Substitute.For<ILocalSiloDetails>());
         _managerSilo.AddProbe(_ => namespaces);
         _managerSilo.AddProbe<IObserver>(_ => _observer);
-        _manager = await _managerSilo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>("target");
-        await _manager.Add(_definition);
+        _manager = await _managerSilo.CreateGrainAsync<EventStoreSubscriptionsManager>("target");
+
+        // The registration commits after the manager activated, so only the reconcile in Because can publish it.
+        history.Commit(_definition);
         (await _observer.IsSubscribed()).ShouldBeFalse();
     }
 
