@@ -28,6 +28,6 @@ public class and_two_sinks_ensure_a_translated_index_concurrently(MongoDBFixture
         _indexes = await IndexNamesFor(CollectionName);
     }
 
-    [Fact] void should_leave_exactly_one_translated_index() => _indexes.Count(name => name == "chronicle_idx_items__id").ShouldEqual(1);
+    [Fact] void should_leave_exactly_one_translated_index() => _indexes.Count(name => name == ReadModelIndexKeys.Name(ReadModelIndexKeys.Stored(new IndexDefinition(ChildPath)))).ShouldEqual(1);
     [Fact] void should_drop_the_legacy_index() => _indexes.ShouldNotContain("chronicle_idx_items_id");
 }

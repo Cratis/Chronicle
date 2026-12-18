@@ -28,7 +28,7 @@ public class and_a_real_collection_has_an_untranslated_child_identifier_index(Mo
         _indexesAfterRetry = await IndexNamesFor(CollectionName);
     }
 
-    [Fact] void should_create_the_translated_index() => _indexes.ShouldContain("chronicle_idx_items__id");
+    [Fact] void should_create_the_translated_index() => _indexes.ShouldContain(ReadModelIndexKeys.Name(ReadModelIndexKeys.Stored(new IndexDefinition(ChildPath))));
     [Fact] void should_drop_the_legacy_index() => _indexes.ShouldNotContain("chronicle_idx_items_id");
     [Fact] void should_leave_the_indexes_unchanged_on_the_second_call() => _indexesAfterRetry.ShouldEqual(_indexes);
 }

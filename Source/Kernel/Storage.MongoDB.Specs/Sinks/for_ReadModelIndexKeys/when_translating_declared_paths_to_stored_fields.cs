@@ -19,8 +19,9 @@ public class when_translating_declared_paths_to_stored_fields : Specification
         var stored = ReadModelIndexKeys.Stored(declared);
         ReadModelIndexKeys.IsTranslated(declared).ShouldBeTrue();
         ReadModelIndexKeys.For(stored).ShouldEqual(new BsonDocument(storedPath, 1));
-        ReadModelIndexKeys.Name(stored).ShouldEqual(storedName);
-        ReadModelIndexKeys.Name(declared).ShouldEqual(legacyName);
+        ReadModelIndexKeys.LegacyName(stored).ShouldEqual(storedName);
+        ReadModelIndexKeys.LegacyName(declared).ShouldEqual(legacyName);
+        ReadModelIndexKeys.Name(stored).ShouldNotEqual(storedName);
     }
 
     [Theory]
@@ -32,7 +33,7 @@ public class when_translating_declared_paths_to_stored_fields : Specification
         var stored = ReadModelIndexKeys.Stored(declared);
         ReadModelIndexKeys.IsTranslated(declared).ShouldBeFalse();
         ReadModelIndexKeys.For(stored).ShouldEqual(ReadModelIndexKeys.For(declared));
-        ReadModelIndexKeys.Name(stored).ShouldEqual(ReadModelIndexKeys.Name(declared));
+        ReadModelIndexKeys.LegacyName(stored).ShouldEqual(ReadModelIndexKeys.LegacyName(declared));
     }
 
     [Fact]
