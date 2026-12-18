@@ -11,4 +11,5 @@ public class with_a_generation_only_update : given.a_manager_with_pinned_generat
     async Task Because() => await _manager.SourceEventStoreAdded("Admin");
     [Fact] void should_rebind_to_the_exact_generation() => ShouldSubscribePinned();
     [Fact] void should_not_create_an_unsubscribe_gap() => _observer.DidNotReceive().UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>());
+    [Fact] Task should_not_unsubscribe_unconditionally() => _observer.DidNotReceive().Unsubscribe();
 }

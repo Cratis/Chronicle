@@ -435,7 +435,11 @@ public partial class EventStoreSubscriptionsManager(
         if (subscription.IsSubscribed)
         {
             logger.Unsubscribing(definition.Identifier, namespaceName);
-            await observer.UnsubscribeIfInstallation(subscription.InstallationId);
+            if (!await observer.UnsubscribeIfInstallation(subscription.InstallationId))
+            {
+                logger.UnsubscribeSkippedBecauseInstallationChanged(definition.Identifier, namespaceName);
+            }
+
             return;
         }
 

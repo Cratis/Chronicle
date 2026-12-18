@@ -24,6 +24,9 @@ internal static partial class EventStoreSubscriptionsManagerLogging
     [LoggerMessage(LogLevel.Information, "Unsubscribing event store subscription '{SubscriptionId}' in namespace '{Namespace}'")]
     internal static partial void Unsubscribing(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
 
+    [LoggerMessage(LogLevel.Debug, "Skipped unsubscribing event store subscription '{SubscriptionId}' in namespace '{Namespace}' because the observer installation changed")]
+    internal static partial void UnsubscribeSkippedBecauseInstallationChanged(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
+
     [LoggerMessage(LogLevel.Debug, "Event store subscription '{SubscriptionId}' in namespace '{Namespace}' was already unsubscribed")]
     internal static partial void AlreadyUnsubscribed(this ILogger<EventStoreSubscriptionsManager> logger, EventStoreSubscriptionId subscriptionId, EventStoreNamespaceName @namespace);
 

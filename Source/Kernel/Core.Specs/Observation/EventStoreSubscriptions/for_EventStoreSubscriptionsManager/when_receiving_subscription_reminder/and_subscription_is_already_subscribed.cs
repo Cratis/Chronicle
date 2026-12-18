@@ -59,6 +59,7 @@ public class and_subscription_is_already_subscribed : Specification
     async Task Because() => await _manager.ReceiveReminder(ReminderName, default);
 
     [Fact] void should_not_unsubscribe() => _observer.DidNotReceive().UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>());
+    [Fact] Task should_not_unsubscribe_unconditionally() => _observer.DidNotReceive().Unsubscribe();
     [Fact] void should_read_the_event_types_from_the_definition_registry() => _definitions.Received(1).Get(new ObserverId($"{SourceEventStore}->{TargetEventStore}"));
     [Fact] void should_not_ask_for_the_event_types_separately() => _observer.DidNotReceive().GetEventTypes();
 
