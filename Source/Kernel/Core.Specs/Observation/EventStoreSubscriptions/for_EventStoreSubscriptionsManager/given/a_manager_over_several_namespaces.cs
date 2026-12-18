@@ -33,6 +33,8 @@ public class a_manager_over_several_namespaces : Specification
     protected readonly Dictionary<string, IEventStoreSubscriptionsManager> _otherManagers = [];
     protected readonly List<EventStoreName> _eventStores = ["Target", "Source", "Other"];
     protected Func<NamespaceAdded, Task> _onNamespaceAdded;
+    internal CommittedSubscriptionEvents _history;
+    protected readonly Dictionary<string, ObserverSubscription> _subscriptionOverrides = [];
 
     async Task Establish()
     {
@@ -44,6 +46,7 @@ public class a_manager_over_several_namespaces : Specification
         var storage = Substitute.For<IStorage>();
         storage.GetEventStores().Returns(_ => Task.FromResult<IEnumerable<EventStoreName>>(_eventStores));
         _silo.AddObserverDefinitions(storage);
+        _history = _silo.AddCommittedSubscriptions(storage, "Target");
         _silo.AddProbe<IEventStoreSubscriptionsManager>(identity =>
         {
             var key = identity.ToString();
@@ -74,6 +77,10 @@ public class a_manager_over_several_namespaces : Specification
             {
                 observer = Substitute.For<IObserver>();
                 observer.IsSubscribed().Returns(_ => _observersAreSubscribed);
+                observer.IsSubscriptionEstablished().Returns(true);
+                observer.GetSubscription().Returns(_ => _subscriptionOverrides.GetValueOrDefault(key) ?? (_observersAreSubscribed
+                    ? SubscriptionsManagerContext.LiveSubscription("Target", DefinitionFor().EventTypes.ToArray())
+                    : ObserverSubscription.Unsubscribed));
                 var observerKey = key;
                 observer.Unsubscribe().Returns(_ =>
                 {
@@ -91,12 +98,15 @@ public class a_manager_over_several_namespaces : Specification
             return observer;
         });
         _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>("Target");
+        _history.Commit(DefinitionFor());
     }
 
     protected static string KeyFor(string @namespace, string subscription = SubscriptionName) => new ObserverKey($"{subscription}->Target", "Source", @namespace, EventSequenceId.Outbox).ToString();
 
     protected static EventStoreSubscriptionDefinition DefinitionFor() =>
         new(SubscriptionName, "Source", [new EventType("customer", 1)]);
+
+    protected Task SeedPublishedRegistration() => _history.Store.Save(DefinitionFor());
 
     protected IEnumerable<string> RequestedKeys => _requestedKeys.Distinct();
 

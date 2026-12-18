@@ -9,14 +9,14 @@ using Cratis.Chronicle.EventSequences;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptions.when_adding;
 
-public class an_identical_subscription_with_only_a_reservation : given.a_service_with_an_enforced_caller
+public class an_identical_subscription_with_only_an_unproven_row : given.a_service_with_an_enforced_caller
 {
-    void Establish() => _existing =
-    [
-        new EventStoreSubscriptionDefinition("subscription", "source-event-store", [])
-    ];
+    async Task Establish() => await _committed.Store.Save(new EventStoreSubscriptionDefinition("subscription", Source, []));
 
     async Task Because() => await _service.Add(_request);
+
+    [Fact] async Task should_publish_the_proven_owner() =>
+        (await _committed.Store.Get("subscription"))!.Creator.ShouldEqual(new EventStoreSubscriptionCreator(_caller.Issuer, _caller.Subject, _caller.IsClient));
 
     [Fact] void should_still_commit_the_proof() =>
         _eventSequence.Received(1).AppendMany(Arg.Any<IEnumerable<EventToAppend>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScopes>());

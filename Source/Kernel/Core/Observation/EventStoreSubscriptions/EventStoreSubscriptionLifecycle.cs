@@ -25,8 +25,13 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
     /// <param name="events">The ordered history for one subscription, scoped to <see cref="EventStoreSubscriptionProvenance.ScopeTypes"/>.</param>
     /// <param name="serializer">The serializer for intact registration content.</param>
     /// <param name="proof">The proof service, or null when creator verification is disabled.</param>
+    /// <param name="observe">Optional observer of the lifecycle at each committed position.</param>
     /// <returns>The effective lifecycle and its historic sources.</returns>
-    internal static EventStoreSubscriptionLifecycle Fold(IEnumerable<AppendedEvent> events, IEventSerializer serializer, IKernelEventProof? proof = null)
+    internal static EventStoreSubscriptionLifecycle Fold(
+        IEnumerable<AppendedEvent> events,
+        IEventSerializer serializer,
+        IKernelEventProof? proof = null,
+        Action<EventSequenceNumber, EventStoreSubscriptionLifecycle>? observe = null)
     {
         var historicSources = new HashSet<EventStoreName>();
         EventStoreSubscriptionLifecycle result = new NotLive([]);
@@ -48,9 +53,22 @@ internal abstract record EventStoreSubscriptionLifecycle(IReadOnlyCollection<Eve
 
             // Even an unrelated marker was in the scoped history used when signing the next registration.
             predecessor = context.SequenceNumber;
+            observe?.Invoke(predecessor, result);
         }
 
         return result with { HistoricSources = [.. historicSources] };
+    }
+
+    /// <summary>
+    /// Identifies a lifecycle event, including a redacted registration.
+    /// </summary>
+    /// <param name="event">The event to check.</param>
+    /// <returns>Whether this event concerns a subscription lifecycle.</returns>
+    internal static bool IsRegistrationEvent(AppendedEvent @event)
+    {
+        var type = @event.Context.EventType.Id;
+        var originalType = type == GlobalEventTypes.Redaction ? OriginalType(@event) : type;
+        return originalType == _added || originalType == _removed;
     }
 
     static EventStoreSubscriptionLifecycle ApplyRegistration(Live? current, EventStoreSubscriptionAdded? added, EventContext context, EventSequenceNumber predecessor, IKernelEventProof? proof, HashSet<EventStoreName> historicSources)

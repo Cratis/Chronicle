@@ -4,50 +4,20 @@
 using Cratis.Chronicle.Concepts.Auditing;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.Identities;
-using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
-using Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
-using Cratis.Chronicle.EventSequences;
-using ContractEventStoreSubscriptionDefinition = Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition;
 using EventStoreName = Cratis.Chronicle.Concepts.EventStoreName;
 
 namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSubscriptions.when_adding;
 
-public class an_existing_subscription : given.an_event_store_subscriptions_service
+public class an_existing_subscription : given.a_service_that_can_add
 {
-    IEventSequence _eventSequence;
-    IEventStoreSubscriptionsManager _subscriptionsManager;
-    AddEventStoreSubscriptions _request;
-
-    void Establish()
+    async Task Establish()
     {
-        _eventSequence = Substitute.For<IEventSequence>();
-        _grainFactory.GetGrain<IEventSequence>(Arg.Any<string>()).Returns(_eventSequence);
-
-        var existingDefinition = new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition(
-            new EventStoreSubscriptionId("test-subscription-id"),
-            new EventStoreName("source-event-store"),
-            []);
-
-        _subscriptionsManager = Substitute.For<IEventStoreSubscriptionsManager>();
-        _subscriptionsManager.GetSubscriptionDefinitions().Returns([existingDefinition]);
-        _grainFactory.GetGrain<IEventStoreSubscriptionsManager>(Arg.Any<string>()).Returns(_subscriptionsManager);
-
-        _request = new AddEventStoreSubscriptions
-        {
-            TargetEventStore = "target-event-store",
-            Subscriptions =
-            [
-                new ContractEventStoreSubscriptionDefinition
-                {
-                    Identifier = "test-subscription-id",
-                    SourceEventStore = "source-event-store",
-                    EventTypes = []
-                }
-            ]
-        };
+        var definition = new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition("test-subscription-id", Source, []);
+        _committed.Commit(definition);
+        await Publish(definition);
     }
 
-    async Task Because() => await _service.Add(_request);
+    async Task Because() => await _service.Add(Request());
 
     [Fact] void should_not_append_subscription_added_event() =>
         _eventSequence.DidNotReceive().Append(
@@ -64,8 +34,6 @@ public class an_existing_subscription : given.an_event_store_subscriptions_servi
     [Fact] void should_trigger_subscription_reactivation_for_the_source_event_store() =>
         _subscriptionsManager.Received(1).SourceEventStoreAdded(Arg.Is<EventStoreName>(name => name.Value == "source-event-store"));
 
-    [Fact] void should_wait_until_subscription_is_ready() =>
-        _subscriptionsManager.Received(1).WaitUntilSubscribed(
-            Arg.Is<EventStoreSubscriptionId>(id => id.Value == "test-subscription-id"),
-            Arg.Any<TimeSpan>());
+    [Fact] void should_check_that_the_source_observer_is_established() =>
+        _observer.Received(1).IsSubscriptionEstablished();
 }

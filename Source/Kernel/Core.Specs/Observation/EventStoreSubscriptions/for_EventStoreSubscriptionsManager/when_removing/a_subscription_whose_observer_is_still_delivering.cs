@@ -18,6 +18,7 @@ public class a_subscription_whose_observer_is_still_delivering : Specification
     const string SourceEventStore = "Lobby";
 
     TestKitSilo _silo;
+    CommittedSubscriptionEvents _history;
     EventStoreSubscriptionsManager _manager;
     IObserver _observer;
     bool _definitionCommittedWhenObserverStopped;
@@ -25,7 +26,9 @@ public class a_subscription_whose_observer_is_still_delivering : Specification
     async Task Establish()
     {
         _silo = new TestKitSilo();
-        _silo.AddEventStoreStorage();
+        var storage = _silo.AddEventStoreStorage();
+        _silo.AddObserverDefinitions(storage);
+        _history = _silo.AddCommittedSubscriptions(storage, TargetEventStore);
         _silo.AddService(Substitute.For<ILocalSiloDetails>());
 
         var namespaces = Substitute.For<INamespaces>();
@@ -34,26 +37,25 @@ public class a_subscription_whose_observer_is_still_delivering : Specification
 
         _observer = Substitute.For<IObserver>();
         _observer.IsSubscribed().Returns(true);
-        _observer.Unsubscribe().Returns(_ =>
-        {
-            var state = _silo.StorageManager.GetStorage<EventStoreSubscriptionsState>(typeof(EventStoreSubscriptionsManager).FullName!).State;
-            _definitionCommittedWhenObserverStopped = state.Subscriptions.Any(s => s.Identifier == new EventStoreSubscriptionId(SourceEventStore));
-            return Task.CompletedTask;
-        });
+        _observer.Unsubscribe().Returns(async _ =>
+            _definitionCommittedWhenObserverStopped = await _history.Store.Get(SourceEventStore) is not null);
         _silo.AddProbe(_ => _observer);
 
-        _manager = await _silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
+        _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
 
-        await _manager.Add(
-            new EventStoreSubscriptionDefinition(
+        var definition = new EventStoreSubscriptionDefinition(
                 new EventStoreSubscriptionId(SourceEventStore),
                 new Concepts.EventStoreName(SourceEventStore),
-                [new Concepts.Events.EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", Concepts.Events.EventTypeGeneration.First)]));
+                [new Concepts.Events.EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", Concepts.Events.EventTypeGeneration.First)]);
+        _history.Commit(definition);
+        await _history.Store.Save(definition);
+        _history.Commit(definition.Identifier, new EventStoreSubscriptionRemoved());
     }
 
     async Task Because() => await _manager.Remove(new EventStoreSubscriptionId(SourceEventStore));
 
-    [Fact] void should_keep_the_definition_committed_until_the_observer_has_stopped() => _definitionCommittedWhenObserverStopped.ShouldBeTrue();
-    [Fact] void should_remove_the_definition_once_the_observer_has_stopped() =>
-        _silo.StorageManager.GetStorage<EventStoreSubscriptionsState>(typeof(EventStoreSubscriptionsManager).FullName!).State.Subscriptions.ShouldBeEmpty();
+    [Fact] void should_remove_the_definition_before_stopping_the_observer() => _definitionCommittedWhenObserverStopped.ShouldBeFalse();
+    [Fact] void should_stop_the_observer() => _observer.Received(1).Unsubscribe();
+    [Fact] async Task should_keep_the_definition_removed_after_the_observer_has_stopped() =>
+        (await _history.Store.Get(SourceEventStore)).ShouldBeNull();
 }

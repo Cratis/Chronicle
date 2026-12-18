@@ -5,10 +5,14 @@ using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.Configuration;
+using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Namespaces;
+using Cratis.Chronicle.Security;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Orleans.BroadcastChannel;
 using Orleans.Providers;
 
@@ -29,6 +33,7 @@ public partial class EventStoreSubscriptionsManager(
     IStorage storage,
     IDurableSubscriptionRecords? durableRecords = null) : Grain<EventStoreSubscriptionsState>, IEventStoreSubscriptionsManager, IOnBroadcastChannelSubscribed, IRemindable
 {
+    const string DiscoveryReminder = "event-store-subscriptions-discovery";
     const string SubscriptionReminderPrefix = "event-store-subscription-subscribe:";
     static readonly TimeSpan _pollInterval = TimeSpan.FromMilliseconds(10);
     static readonly TimeSpan _subscriptionReminderDelay = TimeSpan.FromMilliseconds(100);
@@ -41,6 +46,17 @@ public partial class EventStoreSubscriptionsManager(
     readonly Dictionary<EventStoreSubscriptionId, HashSet<EventStoreNamespaceName>> _pendingRevocations = [];
     EventStoreName _targetEventStoreName = EventStoreName.NotSet;
 
+    IEventStoreStorage TargetStorage => storage.GetEventStore(_targetEventStoreName);
+    EventStoreSubscriptionObservers Observers => new(GrainFactory, _targetEventStoreName);
+    EventStoreSubscriptionHistory History => new(
+        TargetStorage,
+        ServiceProvider.GetService<IEventSerializer>(),
+        Proof);
+
+    IKernelEventProof? Proof => ServiceProvider.GetService<IOptions<ChronicleOptions>>()?.Value?.Authentication?.EnforceStoreEntitlements == true
+        ? ServiceProvider.GetService<IKernelEventProof>()
+        : null;
+
     /// <inheritdoc/>
     public Task Ensure() => Task.CompletedTask;
 
@@ -48,64 +64,41 @@ public partial class EventStoreSubscriptionsManager(
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
         _targetEventStoreName = this.GetPrimaryKeyString();
-        var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-        var tasks = State.Subscriptions.Select(definition => EnsureSubscriptionOnActivationWithoutFailing(definition, namespaces));
-        await Task.WhenAll(tasks);
+        await DiscoverAndReconcile();
     }
 
     /// <inheritdoc/>
-    public async Task Add(EventStoreSubscriptionDefinition definition)
-    {
-        // A committed registration supersedes every pending reservation of the subscription.
-        _reservations.Remove(definition.Identifier);
-        await Apply(definition);
-    }
+    public Task Add(EventStoreSubscriptionDefinition definition) => TryReconcile(definition.Identifier);
 
     /// <inheritdoc/>
-    public Task Remove(EventStoreSubscriptionId subscriptionId)
-    {
-        _reservations.Remove(subscriptionId);
-        return RemoveDefinition(subscriptionId);
-    }
+    public Task Remove(EventStoreSubscriptionId subscriptionId) => TryReconcile(subscriptionId);
 
     /// <inheritdoc/>
     public async Task WaitUntilSubscribed(EventStoreSubscriptionId subscriptionId, TimeSpan timeout)
     {
-        var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-        var namespacesToWaitFor = namespaces.ToList();
-
+        var namespaces = (await Observers.TargetNamespaces()).ToArray();
         var deadline = DateTime.UtcNow + timeout;
 
-        // The subscription definition is written by the EventStoreSubscriptionsReactor reacting to the
-        // EventStoreSubscriptionAdded event. That reactor processes asynchronously, so the definition may
-        // not yet be in State.Subscriptions when this method is called immediately after appending the event.
-        // Poll until the definition appears in state before proceeding to check IsSubscribed.
-        EventStoreSubscriptionDefinition? definition;
+        // Legacy callers hold this turn, so the reactor cannot publish the definition for them.
+        EventStoreSubscriptionDefinition? definition = null;
         do
         {
-            definition = State.Subscriptions.FirstOrDefault(s => s.Identifier == subscriptionId);
+            if (await TryReconcile(subscriptionId))
+            {
+                definition = await TargetStorage.EventStoreSubscriptions.Get(subscriptionId);
+                if (definition is not null && await IsLegacyRegistrationReady(definition, namespaces))
+                {
+                    logger.SubscriptionReadyForUse(subscriptionId);
+                    return;
+                }
+            }
         }
-        while (definition is null && await WaitToRetry(deadline));
+        while (await WaitToRetry(deadline));
 
         if (definition is null)
         {
             logger.SubscriptionDefinitionNotFoundWithinTimeout(subscriptionId, timeout);
             throw new TimeoutException($"Subscription '{subscriptionId}' was not registered within {timeout.TotalMilliseconds}ms");
-        }
-
-        namespacesToWaitFor = (await CanonicalNamespaces(definition, namespacesToWaitFor)).ToList();
-        bool isReady;
-        do
-        {
-            var results = await Task.WhenAll(namespacesToWaitFor.Select(ns => CheckSubscriptionForNamespace(definition, ns)));
-            isReady = results.All(r => r);
-        }
-        while (!isReady && await WaitToRetry(deadline));
-
-        if (isReady)
-        {
-            logger.SubscriptionReadyForUse(subscriptionId);
-            return;
         }
 
         logger.SubscriptionNotReadyWithinTimeout(subscriptionId, timeout);
@@ -126,14 +119,13 @@ public partial class EventStoreSubscriptionsManager(
 
         logger.SourceEventStoreBecameAvailable(sourceEventStore, pendingDefinitions.Length);
 
-        var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
         foreach (var definition in pendingDefinitions)
         {
             try
             {
-                await RefreshSubscription(definition, namespaces);
+                await Reconcile(definition.Identifier);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.ErrorRefreshingForNewSourceEventStore(ex, definition.Identifier, sourceEventStore);
             }
@@ -142,49 +134,29 @@ public partial class EventStoreSubscriptionsManager(
 
     /// <inheritdoc/>
     public Task<IEnumerable<EventStoreSubscriptionDefinition>> GetSubscriptionDefinitions() =>
-        Task.FromResult(State.Subscriptions);
+        TargetStorage.EventStoreSubscriptions.GetAll();
 
     /// <inheritdoc/>
     public async Task ReceiveReminder(string reminderName, TickStatus status)
     {
+        if (reminderName == DiscoveryReminder)
+        {
+            await DiscoverAndReconcile();
+            return;
+        }
+
         if (!TryGetSubscriptionIdFromReminder(reminderName, out var subscriptionId))
         {
             return;
         }
 
-        var definition = State.Subscriptions.FirstOrDefault(_ => _.Identifier == subscriptionId);
-        if (definition is null)
-        {
-            await RemoveReminder(reminderName);
-            return;
-        }
-
         try
         {
-            var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-            await RetryPendingRevocations(definition);
-            namespaces = await CanonicalNamespaces(definition, namespaces);
-
-            // What the subscription should hold is the same in every namespace, so it is compared once. Only a namespace
-            // that is not known to be subscribed, or all of them when the definition changed, costs a call to an observer.
-            var hasCurrentEventTypes = await HasCurrentEventTypesWithoutFailing(definition);
-            var healthCheckResults = await Task.WhenAll(namespaces.Select(async ns => (Namespace: ns, Healthy: hasCurrentEventTypes && await IsKnownToBeSubscribed(definition, ns))));
-            var unhealthy = healthCheckResults.Where(result => !result.Healthy).Select(result => result.Namespace).ToArray();
-
-            if (unhealthy.Length > 0)
-            {
-                logger.SubscriptionHealthCheckFailed(definition.Identifier);
-                await RefreshSubscription(definition, unhealthy);
-            }
+            await Reconcile(subscriptionId, healthCheck: true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.ErrorProcessingSubscriptionReminder(ex, definition.Identifier);
-        }
-        finally
-        {
-            // Re-schedule the reminder for the next check, a whole period away
-            await ScheduleSubscriptionReminder(definition.Identifier, _subscriptionReminderPeriod);
+            logger.ErrorProcessingSubscriptionReminder(ex, subscriptionId);
         }
     }
 
@@ -220,52 +192,6 @@ public partial class EventStoreSubscriptionsManager(
 
         await Task.Delay(_pollInterval);
         return true;
-    }
-
-    async Task Apply(EventStoreSubscriptionDefinition definition)
-    {
-        var subscriptions = State.Subscriptions.ToList();
-        subscriptions.RemoveAll(s => s.Identifier == definition.Identifier);
-        subscriptions.Add(definition);
-        State.Subscriptions = subscriptions;
-        await WriteStateAsync();
-
-        await ScheduleSubscriptionReminder(definition.Identifier);
-
-        // The state is written first, so a concurrent reminder already filters by the new restriction.
-        // Sweep even on the first Add to revoke legacy observers; reminders retry only failed revocations.
-        var targetNamespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-        await RevokeUnobserved(definition, targetNamespaces);
-    }
-
-    async Task RemoveDefinition(EventStoreSubscriptionId subscriptionId)
-    {
-        var definition = State.Subscriptions.FirstOrDefault(s => s.Identifier == subscriptionId);
-        if (definition is null)
-        {
-            return;
-        }
-
-        // Stop the observers before the definition leaves committed state: a batch that finds no committed definition is
-        // moved past without being forwarded, so deleting first would skip whatever is delivered in between. If stopping
-        // fails, the definition is still removed so the subscription fails closed - a rolled-back reservation has no
-        // removal event that would retry it - and the failure is surfaced to the caller.
-        try
-        {
-            var namespaces = await GrainFactory.GetGrain<INamespaces>(_targetEventStoreName).GetAll();
-            await Unsubscribe(namespaces, definition);
-            await RevokeUnobserved(definition, namespaces);
-        }
-        finally
-        {
-            var subscriptions = State.Subscriptions.ToList();
-            subscriptions.RemoveAll(s => s.Identifier == subscriptionId);
-            State.Subscriptions = subscriptions;
-            await WriteStateAsync();
-
-            await RemoveReminder(GetSubscriptionReminderName(subscriptionId));
-            _pendingRevocations.Remove(subscriptionId);
-        }
     }
 
     async Task<bool> HasCurrentEventTypesWithoutFailing(EventStoreSubscriptionDefinition definition)
@@ -305,7 +231,7 @@ public partial class EventStoreSubscriptionsManager(
                 return true;
             }
 
-            return await ObserverFor(definition, namespaceName).IsSubscribed();
+            return await Observers.IsEstablished(ObserverFor(definition, namespaceName), definition);
         }
         catch (OperationCanceledException)
         {
@@ -325,36 +251,6 @@ public partial class EventStoreSubscriptionsManager(
         _ = NotifyTargetsOfSourceNamespace(_targetEventStoreName);
 
         await NamespaceSubscriptionSetup.Run(State.Subscriptions, ServiceProvider.GetService<ISubscriptionAdmission>(), definition => SubscribeIfNotSubscribed(definition, added.Namespace));
-    }
-
-    async Task EnsureSubscriptionOnActivation(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
-    {
-        await ScheduleSubscriptionReminder(definition.Identifier);
-        await RevokeUnobserved(definition, namespaces);
-        await RefreshSubscription(definition, namespaces);
-    }
-
-    /// <summary>
-    /// Ensures a subscription on activation without letting a failure fail the activation.
-    /// </summary>
-    /// <param name="definition">The <see cref="EventStoreSubscriptionDefinition"/> to ensure.</param>
-    /// <param name="namespaces">The namespaces of the target event store.</param>
-    /// <returns>Awaitable task.</returns>
-    /// <remarks>
-    /// One subscription that cannot be refreshed - a namespace whose database name differs only by case from an
-    /// existing one is such a case - must not fail the activation of this grain, because that fails the startup of the
-    /// whole kernel for every other event store. The reminder scheduled first re-checks and refreshes it, quickly the first time and then every safety-net period.
-    /// </remarks>
-    async Task EnsureSubscriptionOnActivationWithoutFailing(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
-    {
-        try
-        {
-            await EnsureSubscriptionOnActivation(definition, namespaces);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.ActivationRefreshFailed(ex, definition.Identifier);
-        }
     }
 
     async Task RefreshSubscription(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
@@ -379,25 +275,18 @@ public partial class EventStoreSubscriptionsManager(
         // A failure is logged once, by the caller that handles it - not here as well, which wrote every stack trace twice.
         try
         {
-            var subscribed = await observer.IsSubscribed();
-            if (subscribed)
+            if (await Observers.IsEstablished(observer, definition))
             {
-                if (await IsSubscribedToCurrentEventTypes(observer, definition))
-                {
-                    // Already subscribed with the current event types - no need to unsubscribe and re-subscribe
-                    // This eliminates the event loss gap that occurs every 60 seconds
-                    logger.SubscriptionAlreadyActive(definition.Identifier, namespaceName);
-                    return;
-                }
-
-                // Subscribed, but the definition's event types have changed since - re-subscribing overwrites
-                // the observer's event type list in place, so there is no unsubscribe/gap in between.
-                logger.SubscriptionEventTypesChanged(definition.Identifier, namespaceName);
+                logger.SubscriptionAlreadyActive(definition.Identifier, namespaceName);
+                return;
             }
 
-            // Not subscribed yet, or subscribed with a stale event type list - (re)subscribe now
             logger.Subscribing(definition.Identifier, namespaceName);
             await Subscribe(observer, definition);
+            if (!await observer.IsSubscriptionEstablished())
+            {
+                throw new InvalidOperationException("The observer did not establish its event store subscription.");
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -429,36 +318,35 @@ public partial class EventStoreSubscriptionsManager(
             : eventTypes.Select(eventType => eventType.Id).ToHashSet().SetEquals(definition.EventTypes.Select(eventType => eventType.Id));
     }
 
-    async Task<bool> IsSubscribedToCurrentEventTypes(IObserver observer, EventStoreSubscriptionDefinition definition)
+    async Task<bool> IsLegacyRegistrationReady(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
     {
-        var observerDefinition = await GetObserverDefinition(definition);
-        var currentMode = observerDefinition.GenerationDelivery;
-        if (currentMode != definition.GenerationDelivery)
+        var canonical = await CanonicalNamespaces(definition, namespaces);
+        var results = await Task.WhenAll(canonical.Select(ns => CheckSubscriptionForNamespace(definition, ns)));
+        if (!results.All(ready => ready))
         {
             return false;
         }
 
-        var eventTypes = await observer.GetEventTypes();
-        return definition.GenerationDelivery == EventGenerationDelivery.Pinned
-            ? eventTypes.ToHashSet().SetEquals(definition.EventTypes)
-            : eventTypes.Select(eventType => eventType.Id).ToHashSet().SetEquals(definition.EventTypes.Select(eventType => eventType.Id));
+        try
+        {
+            // Commits and redactions need not wait for the manager's turn.
+            var latest = await History.Read(definition.Identifier);
+            return EventStoreSubscriptionCoverage.Matches(latest.Definition, definition);
+        }
+        catch (Exception ex)
+        {
+            logger.SubscriptionReconcileFailed(ex, definition.Identifier);
+            return false;
+        }
     }
 
     async Task<bool> CheckSubscriptionForNamespace(EventStoreSubscriptionDefinition definition, EventStoreNamespaceName namespaceName)
     {
         try
         {
-            var observer = await GetObserver(definition, namespaceName);
-            if (!await observer.IsSubscribed())
-            {
-                return false;
-            }
-
-            var current = await GetObserverDefinition(definition);
-            return current.GenerationDelivery == definition.GenerationDelivery &&
-                (definition.GenerationDelivery == EventGenerationDelivery.Compatibility || await IsSubscribedToCurrentEventTypes(observer, definition));
+            return await Observers.IsEstablished(ObserverFor(definition, namespaceName), definition);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.ErrorRefreshingSubscription(ex, definition.Identifier, namespaceName);
             return false;
@@ -554,31 +442,11 @@ public partial class EventStoreSubscriptionsManager(
         logger.AlreadyUnsubscribed(definition.Identifier, namespaceName);
     }
 
-    async Task<IEnumerable<EventStoreNamespaceName>> CanonicalNamespaces(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces)
-    {
-        var canonical = await Task.WhenAll(namespaces.Select(name => GetSourceNamespace(definition, name)));
-        return canonical.Where(_ => _ is not null).Select(_ => _!).Distinct().ToArray();
-    }
+    async Task<IEnumerable<EventStoreNamespaceName>> CanonicalNamespaces(EventStoreSubscriptionDefinition definition, IEnumerable<EventStoreNamespaceName> namespaces) =>
+        await Observers.CanonicalNamespaces(definition, namespaces);
 
-    /// <summary>
-    /// Gets the name the source event store knows a target namespace by, when the subscription observes it and the source has it.
-    /// </summary>
-    /// <param name="definition">The <see cref="EventStoreSubscriptionDefinition"/>.</param>
-    /// <param name="namespaceName">The namespace of the target event store.</param>
-    /// <returns>The source namespace, or null when it is not observed or the source event store does not have it.</returns>
-    /// <remarks>
-    /// A subscription never creates a namespace in its source event store: an observer there activates its event sequence,
-    /// and activating that creates the namespace. Only a namespace that exists is ever given an observer.
-    /// </remarks>
-    async Task<EventStoreNamespaceName?> GetSourceNamespace(EventStoreSubscriptionDefinition definition, EventStoreNamespaceName namespaceName)
-    {
-        if (!SubscriptionObservation.Observes(namespaceName))
-        {
-            return null;
-        }
-
-        return await GrainFactory.GetGrain<INamespaces>(definition.SourceEventStore).GetCanonical(namespaceName);
-    }
+    Task<EventStoreNamespaceName?> GetSourceNamespace(EventStoreSubscriptionDefinition definition, EventStoreNamespaceName namespaceName) =>
+        Observers.GetSourceNamespace(definition, namespaceName);
 
     /// <summary>
     /// Unsubscribes every observer the source holds for a namespace this subscription does not observe.
@@ -651,7 +519,7 @@ public partial class EventStoreSubscriptionsManager(
     }
 
     IObserver ObserverFor(EventStoreSubscriptionDefinition definition, EventStoreNamespaceName namespaceName) =>
-        GrainFactory.GetGrain<IObserver>(new ObserverKey(ObserverIdFor(definition), definition.SourceEventStore, namespaceName, EventSequenceId.Outbox));
+        Observers.For(definition, namespaceName);
 
     ObserverId ObserverIdFor(EventStoreSubscriptionDefinition definition)
     {
