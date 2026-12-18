@@ -33,17 +33,17 @@ namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
 /// <param name="grainFactory"><see cref="IGrainFactory"/> for creating grains.</param>
 /// <param name="storage"><see cref="IStorage"/> for accessing subscription definitions.</param>
 /// <param name="options"><see cref="IOptions{ChronicleOptions}"/> for configuration.</param>
+/// <param name="serializer">The serializer that reads the committed subscription history and writes the registration event.</param>
 /// <param name="httpContextAccessor">The current request accessor.</param>
 /// <param name="proof">The kernel proof service that binds a subscription's creator to its registration.</param>
-/// <param name="serializer">The serializer for the registration event.</param>
 /// <param name="logger">The logger for reporting subscriptions that were not ready in time.</param>
 internal sealed class EventStoreSubscriptions(
     IGrainFactory grainFactory,
     IStorage storage,
     IOptions<ChronicleOptions> options,
+    IEventSerializer serializer,
     IHttpContextAccessor? httpContextAccessor = null,
     IKernelEventProof? proof = null,
-    IEventSerializer? serializer = null,
     ILogger<EventStoreSubscriptions>? logger = null) : ContractIEventStoreSubscriptions
 {
     static readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
@@ -256,7 +256,7 @@ internal sealed class EventStoreSubscriptions(
     /// </summary>
     PrincipalKey? ProvenCreator(CallContext context)
     {
-        if (!options.Value.Authentication.EnforceStoreEntitlements || proof is null || serializer is null) return null;
+        if (!options.Value.Authentication.EnforceStoreEntitlements || proof is null) return null;
         var holder = PrincipalKey.From(SystemStoreGuard.HttpContextFor(context)?.User ?? httpContextAccessor?.HttpContext?.User, options.Value.Authentication);
         return holder.IsUnidentified || string.IsNullOrWhiteSpace(holder.Subject) ? null : holder;
     }
@@ -295,7 +295,7 @@ internal sealed class EventStoreSubscriptions(
             var predecessor = await EventStoreSubscriptionProvenance.TailOf(storageSequence, subscription);
             var signed = EventStoreSubscriptionProvenance.Sign(proof!, targetEventStore, @namespace, subscription, predecessor, added);
             var type = typeof(EventStoreSubscriptionAdded).GetEventType();
-            var @event = new EventToAppend(EventSourceType.Default, subscription, EventStreamType.All, EventStreamId.Default, type, [], serializer!.Serialize(signed));
+            var @event = new EventToAppend(EventSourceType.Default, subscription, EventStreamType.All, EventStreamId.Default, type, [], serializer.Serialize(signed));
             var scopes = new ConcurrencyScopes(new Dictionary<EventSourceId, ConcurrencyScope>
             {
                 [subscription] = new(predecessor, EventSourceId: true, EventStreamType: null, EventStreamId: null, EventSourceType: null, EventTypes: EventStoreSubscriptionProvenance.ScopeTypes)

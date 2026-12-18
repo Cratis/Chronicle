@@ -13,19 +13,27 @@ namespace Cratis.Chronicle.Testing.EventSequences;
 /// Represents a minimal in-memory implementation of the kernel <see cref="IEventTypes"/> for in-process testing.
 /// </summary>
 /// <remarks>
-/// Only the <see cref="GetJsonSchema"/> method is used by the kernel <see cref="KernelCore::Cratis.Chronicle.EventSequences.EventSerializer"/>
-/// during event deserialization. Since test scenarios only append events (serialization only), this implementation
-/// returns an empty schema for all types, causing the <see cref="Json.ExpandoObjectConverter"/>
-/// to fall back to generic conversion.
+/// This implementation returns an empty schema for all types, causing the <see cref="Json.ExpandoObjectConverter"/>
+/// to fall back to generic conversion. It resolves only the kernel's own event types, such as the subscription
+/// lifecycle events the kernel reads back from its committed history; application event types are not deserialized
+/// in process.
 /// </remarks>
 internal sealed class InMemoryKernelEventTypes : IEventTypes
 {
+    static readonly Lazy<IReadOnlyDictionary<EventTypeId, Type>> _kernelEventTypes = new(() =>
+        typeof(IEventTypes).Assembly.GetTypes()
+            .Where(_ => Attribute.IsDefined(_, typeof(EventTypeAttribute)))
+            .DistinctBy(_ => _.GetEventType().Id)
+            .ToDictionary(_ => _.GetEventType().Id));
+
     /// <inheritdoc/>
     public JsonSchema GetJsonSchema(Type eventType) => new();
 
     /// <inheritdoc/>
     public Type GetClrTypeFor(EventTypeId eventTypeId) =>
-        throw new NotSupportedException("GetClrTypeFor is not supported in in-process testing; deserialization is not needed for event append scenarios.");
+        _kernelEventTypes.Value.TryGetValue(eventTypeId, out var type)
+            ? type
+            : throw new NotSupportedException($"Event type '{eventTypeId}' is not a kernel event type; in-process testing deserializes only kernel event types.");
 
     /// <inheritdoc/>
     public Task DiscoverAndRegister(KernelConcepts::Cratis.Chronicle.Concepts.EventStoreName eventStore) => Task.CompletedTask;
