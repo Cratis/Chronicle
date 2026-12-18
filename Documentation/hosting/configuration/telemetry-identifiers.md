@@ -23,7 +23,7 @@ Setting `Hashed` explicitly requires `EventSourceIdHashKey`; configuration valid
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `Telemetry:EventSourceIdTracing` | `Hashed` on the kernel, `Raw` on clients | `Raw` includes the id, `Hashed` includes its keyed hash, and `Omitted` leaves out `cratis.eventsource.id` on kernel spans (`event_source_id` on client spans). |
+| `Telemetry:EventSourceIdTracing` | `Hashed` on the kernel, `Raw` on clients | `Raw` includes the id, `Hashed` includes its keyed hash, and `Omitted` leaves out the id under every key: `cratis.eventsource.id` and the shared `cratis.event_source.id` on kernel spans, `event_source_id` and `cratis.event_source.id` on client spans. |
 | `Telemetry:EventSourceIdHashKey` | random per process when `EventSourceIdTracing` is unset | Required when `Hashed` is set explicitly; set it for hashes that are stable across restarts and instances. At least 32 characters when set. |
 
 Choose `Raw` only when you want the original id in your tracing backend, including during local development. Protect that backend's access and retention accordingly. To omit ids instead, set `EventSourceIdTracing` to `Omitted`; no hash key is needed.
