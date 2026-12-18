@@ -64,8 +64,9 @@ public partial class EventSequenceStorage
         }
 
         // Match the whole stored content as read: any changed or added generation makes the snapshot stale.
-        // Rebuilding it from JSON would depend on the schema used when it was written.
-        filter &= new BsonDocumentFilterDefinition<Event>(new BsonDocument(contentField, storedContent));
+        // Rebuilding it from JSON would depend on the schema used when it was written. An explicit $eq keeps the
+        // decoded content from ever being read as query operators.
+        filter &= new BsonDocumentFilterDefinition<Event>(new BsonDocument(contentField, new BsonDocument("$eq", storedContent)));
 
         var updates = new List<UpdateDefinition<Event>>();
         foreach (var addition in additions)
