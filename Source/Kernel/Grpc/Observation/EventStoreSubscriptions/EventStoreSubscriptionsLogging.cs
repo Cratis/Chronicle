@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Contracts.Observation.EventStoreSubscriptions;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Services.Observation.EventStoreSubscriptions;
@@ -18,4 +19,10 @@ internal static partial class EventStoreSubscriptionsLogging
 
     [LoggerMessage(LogLevel.Warning, "Could not reconcile event store subscription '{SubscriptionId}' targeting event store '{EventStore}'; reconciliation will retry")]
     internal static partial void SubscriptionReconcileFailed(this ILogger logger, Exception exception, string eventStore, string subscriptionId);
+
+    [LoggerMessage(LogLevel.Information, "Withdrew event store subscription '{SubscriptionId}' targeting event store '{EventStore}'")]
+    internal static partial void SubscriptionWithdrawn(this ILogger logger, string eventStore, string subscriptionId);
+
+    [LoggerMessage(LogLevel.Debug, "Did not withdraw event store subscription '{SubscriptionId}' targeting event store '{EventStore}': {Outcome}")]
+    internal static partial void SubscriptionWithdrawalRefused(this ILogger logger, string eventStore, string subscriptionId, EventStoreSubscriptionWithdrawalOutcome outcome);
 }

@@ -49,6 +49,7 @@ public class a_service_that_can_add : an_event_store_subscriptions_service
             .Returns(call => AppendResult.Success(CorrelationId.New(), _committed.Commit(new EventStoreSubscriptionId(call.Arg<EventSourceId>().Value), call[1]!)));
 
         _subscriptionsManager = Substitute.For<IEventStoreSubscriptionsManager>();
+        _subscriptionsManager.TryTouch(Arg.Any<EventStoreSubscriptionId>(), Arg.Any<EventSequenceNumber>()).Returns(true);
         _subscriptionsManager.Add(Arg.Any<Registration>()).Returns(async call =>
         {
             var history = new EventStoreSubscriptionHistory(store, _committed.Serializer, RegistrationProof);

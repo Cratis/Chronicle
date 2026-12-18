@@ -112,6 +112,20 @@ the same subscription, including its exact pins and delivery policy when you opt
 
 The kernel persists the definition under the ID you supply and manages forwarding independently of the client connection. Subscriptions survive client disconnections and are re-established when the kernel starts, even if the consuming application is offline. Remove a subscription explicitly when the relationship is no longer needed.
 
+### Take back a registration
+
+A kernel advertising `event-store-subscription-withdrawal` supports `AddWithRevisions` and `Withdraw`. `AddWithRevisions` returns a revision for an appended registration even when it did not become ready in time. A covered registration appends nothing and returns no revision. If you may need to take back a registration, add one subscription per call: a later failure in a batch can leave an earlier registration committed without returning its revision.
+
+Pass that revision and the subscription ID to `Withdraw`. Withdrawal is conditional regardless of how the original registration was appended. It commits either a removal or an atomic removal and restoration of the preceding live definition. It does not wait for observers to reconcile.
+
+- `Withdrawn`: the removal or restoration committed.
+- `Changed`: the log moved, the lifetime changed, or the manager can no longer verify the revision. An identical covered add, even from another holder, invalidates the revision without adding a log entry. A manager reactivation also invalidates revisions from its previous activation.
+- `NotActive`: there is no live registration to take back at the supplied revision.
+
+Redaction preserves the sequence number. A redaction already visible when withdrawal reads history can change the lifetime or block the registration. A redaction between that read and the conditional append is not detected by the sequence comparison; a restoration can therefore include content redacted during that window.
+
+During a rolling upgrade, an older kernel does not support these operations or record covered adds for the revision check. Wait for all kernels to advertise the capability before relying on conditional withdrawal across the cluster.
+
 ## Typical Setup Pattern
 
 A common pattern is to register all subscriptions once during application startup:
