@@ -5,7 +5,12 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class and_a_target_namespace_has_no_counterpart_in_the_source : given.a_manager_over_several_namespaces
 {
-    void Establish() => _sourceHas.Remove("Tenant2");
+    async Task Establish()
+    {
+        _sourceHas.Remove("Tenant2");
+        await _manager.Add(DefinitionFor());
+        _requestedKeys.Clear();
+    }
 
     async Task Because() => await _manager.OnActivateAsync(CancellationToken.None);
 

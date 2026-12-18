@@ -31,6 +31,9 @@ public class with_enforcement_off : given.a_service_with_an_enforced_caller
             Arg.Any<EventStreamType>(),
             Arg.Any<EventStreamId>());
 
-    [Fact] async Task should_publish_without_an_owner() =>
-        (await _committed.Store.Get("subscription"))!.Creator.ShouldBeNull();
+    [Fact] void should_not_reserve() =>
+        _subscriptionsManager.DidNotReceive().Reserve(Arg.Any<EventStoreSubscriptionDefinition>(), Arg.Any<Guid>());
+
+    [Fact] void should_not_release_a_reservation() =>
+        _subscriptionsManager.DidNotReceive().ReleaseReservation(Arg.Any<EventStoreSubscriptionId>(), Arg.Any<Guid>());
 }

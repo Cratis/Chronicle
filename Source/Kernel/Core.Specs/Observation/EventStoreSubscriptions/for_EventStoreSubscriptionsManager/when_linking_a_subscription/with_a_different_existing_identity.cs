@@ -23,9 +23,7 @@ public class with_a_different_existing_identity : Specification
     async Task Establish()
     {
         var silo = new TestKitSilo();
-        var storage = silo.AddEventStoreStorage();
-        silo.AddObserverDefinitions(storage);
-        var history = silo.AddCommittedSubscriptions(storage, "consumer");
+        silo.AddEventStoreStorage();
         silo.AddService(Substitute.For<ILocalSiloDetails>());
         var namespaces = Substitute.For<INamespaces>();
         namespaces.HasEveryNamespace().GetAll().Returns([EventStoreNamespaceName.Default]);
@@ -40,9 +38,8 @@ public class with_a_different_existing_identity : Specification
             _requestedKeys.Add(key);
             return key == _existingKey.ToString() ? _existingObserver : _currentObserver;
         });
-        history.Commit(new EventStoreSubscriptionDefinition("explicit", "producer", [new EventType("published", 1)]));
-        _manager = await silo.CreateGrainAsync<EventStoreSubscriptionsManager>("consumer");
-        _currentObserver.ClearReceivedCalls();
+        _manager = await silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>("consumer");
+        await _manager.Add(new EventStoreSubscriptionDefinition("explicit", "producer", [new EventType("published", 1)]));
     }
 
     Task Because() => _manager.SourceEventStoreAdded("producer");

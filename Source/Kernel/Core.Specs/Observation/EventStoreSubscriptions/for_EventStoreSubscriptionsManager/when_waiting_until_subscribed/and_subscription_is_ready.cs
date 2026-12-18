@@ -22,10 +22,7 @@ public class and_subscription_is_ready : Specification
     async Task Establish()
     {
         _silo = new TestKitSilo();
-        var storage = _silo.AddEventStoreStorage();
-        _silo.AddObserverDefinitions(storage);
-
-        var history = _silo.AddCommittedSubscriptions(storage, TargetEventStore);
+        _silo.AddEventStoreStorage();
 
         var localSiloDetails = Substitute.For<ILocalSiloDetails>();
         _silo.AddService(localSiloDetails);
@@ -35,18 +32,16 @@ public class and_subscription_is_ready : Specification
         _silo.AddProbe(_ => namespaces);
 
         _observer = Substitute.For<IObserver>();
-        _observer.IsSubscriptionEstablished().Returns(false, false, true);
+        _observer.IsSubscribed().Returns(false, false, true);
         _silo.AddProbe(_ => _observer);
 
-        _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
+        _manager = await _silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
 
-        var definition = new EventStoreSubscriptionDefinition(
+        await _manager.Add(
+            new EventStoreSubscriptionDefinition(
                 new EventStoreSubscriptionId(SourceEventStore),
                 new EventStoreName(SourceEventStore),
-                [new EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", EventTypeGeneration.First)]);
-        _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, [.. definition.EventTypes]));
-        history.Commit(definition);
-        await history.Store.Save(definition);
+                [new EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", EventTypeGeneration.First)]));
     }
 
     async Task Because() =>

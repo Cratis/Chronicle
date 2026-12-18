@@ -5,6 +5,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class and_the_source_has_every_namespace : given.a_manager_over_several_namespaces
 {
+    async Task Establish() => await _manager.Add(DefinitionFor());
     async Task Because() => await _manager.OnActivateAsync(CancellationToken.None);
 
     [Fact] void should_observe_every_well_formed_namespace() => RequestedKeys.ShouldContainOnly(KeyFor("Default"), KeyFor("Tenant1"), KeyFor("Tenant2"));

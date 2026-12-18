@@ -8,7 +8,6 @@ public class and_the_namespace_is_malformed : given.a_manager_over_several_names
     async Task Establish()
     {
         await _manager.Add(DefinitionFor());
-        _requestedKeys.Clear();
         await AttachNamespaceAdded();
     }
 

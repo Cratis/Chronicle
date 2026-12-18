@@ -27,9 +27,7 @@ public class a_manager_with_a_quarantined_subscription : Specification
     async Task Establish()
     {
         _silo = new TestKitSilo();
-        var storage = _silo.AddEventStoreStorage();
-        _silo.AddObserverDefinitions(storage);
-        var history = _silo.AddCommittedSubscriptions(storage, TargetEventStore);
+        _silo.AddEventStoreStorage();
         _silo.AddService(Substitute.For<ILocalSiloDetails>());
         _logger = new();
         _silo.AddService<ILogger<EventStoreSubscriptionsManager>>(_logger);
@@ -39,8 +37,7 @@ public class a_manager_with_a_quarantined_subscription : Specification
         _observer = Substitute.For<IObserver>();
         _observer.IsSubscribed().Returns(false);
         _observer.IsObserverQuarantined().Returns(true);
-        _observer.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
-        _observer.IsSubscriptionEstablished().Returns(true);
+        _observer.GetEventTypes().Returns(EventTypeSet.Empty);
         _observer.Subscribe<IEventStoreSubscriptionObserverSubscriber>(
             ObserverType.External,
             Arg.Any<EventTypeSet>(),
@@ -52,16 +49,13 @@ public class a_manager_with_a_quarantined_subscription : Specification
             automatic: true).Returns(call =>
             {
                 _observer.IsSubscribed().Returns(true);
-                _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, call.Arg<EventTypeSet>()));
+                _observer.GetEventTypes().Returns(call.Arg<EventTypeSet>());
                 return Task.CompletedTask;
             });
         _silo.AddProbe<IObserver>(identity => GetObserver(identity.ToString()));
 
-        var definition = new EventStoreSubscriptionDefinition(new EventStoreSubscriptionId(SourceEventStore), new EventStoreName(SourceEventStore), [EventType.Unknown]);
-        history.Commit(definition);
-        _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
-        _observer.IsSubscribed().Returns(false);
-        _observer.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
+        _manager = await _silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
+        await _manager.Add(new(new EventStoreSubscriptionId(SourceEventStore), new EventStoreName(SourceEventStore), [EventType.Unknown]));
         _observer.ClearReceivedCalls();
     }
 

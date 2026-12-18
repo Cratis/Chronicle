@@ -11,7 +11,7 @@ public class and_a_target_namespace_has_no_counterpart_in_the_source : given.a_m
     {
         _sourceHas.Remove("Tenant2");
         _observersAreSubscribed = true;
-        await SeedPublishedRegistration();
+        await _manager.Add(DefinitionFor());
     }
 
     async Task Because() => _error = await Catch.Exception(() => _manager.WaitUntilSubscribed(SubscriptionName, TimeSpan.FromSeconds(1)));

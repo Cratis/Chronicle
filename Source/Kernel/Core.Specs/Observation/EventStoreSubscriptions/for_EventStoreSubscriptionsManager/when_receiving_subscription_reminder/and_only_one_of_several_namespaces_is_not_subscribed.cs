@@ -8,11 +8,11 @@ public class and_only_one_of_several_namespaces_is_not_subscribed : given.a_mana
     async Task Establish()
     {
         _observersAreSubscribed = true;
-        await SeedPublishedRegistration();
+        await _manager.Add(DefinitionFor());
 
         // Resolve the observers once, then let one of them lose its subscription.
         await _manager.ReceiveReminder($"event-store-subscription-subscribe:{SubscriptionName}", default);
-        _observers[KeyFor("Tenant1")].GetSubscription().Returns(ObserverSubscription.Unsubscribed);
+        _observers[KeyFor("Tenant1")].IsSubscribed().Returns(false);
         foreach (var observer in _observers.Values)
         {
             observer.ClearReceivedCalls();

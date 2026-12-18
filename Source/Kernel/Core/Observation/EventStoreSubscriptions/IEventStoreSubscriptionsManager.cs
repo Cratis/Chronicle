@@ -63,18 +63,21 @@ public interface IEventStoreSubscriptionsManager : IGrainWithStringKey
     Task SourceEventStoreAdded(EventStoreName sourceEventStore);
 
     /// <summary>
-    /// Reconcile from committed history. Kept for callers that previously reserved before appending.
+    /// Apply a definition provisionally, while its registration is still being committed, so the subscription can start receiving events.
     /// </summary>
-    /// <param name="definition">The definition identifying which subscription to reconcile.</param>
-    /// <param name="reservation">The unused legacy reservation token.</param>
+    /// <param name="definition">The <see cref="EventStoreSubscriptionDefinition"/> to apply. Any creator it carries is ignored.</param>
+    /// <param name="reservation">The token that identifies this reservation.</param>
     /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// The reservation ends when a registration is committed through <see cref="Add"/> or <see cref="Remove"/>, or when it is released.
+    /// </remarks>
     Task Reserve(EventStoreSubscriptionDefinition definition, Guid reservation);
 
     /// <summary>
-    /// Reconcile from committed history. Kept for callers releasing a legacy reservation.
+    /// Release a reservation, restoring what the subscription was before it. The release only happens when the reservation is still the pending one.
     /// </summary>
-    /// <param name="subscriptionId">The subscription to reconcile.</param>
-    /// <param name="reservation">The unused legacy reservation token.</param>
-    /// <returns>False, because there is no provisional reservation to release.</returns>
+    /// <param name="subscriptionId">The <see cref="EventStoreSubscriptionId"/> the reservation belongs to.</param>
+    /// <param name="reservation">The token that identifies the reservation.</param>
+    /// <returns>True if the reservation was pending and has been released; false if it had ended or been replaced.</returns>
     Task<bool> ReleaseReservation(EventStoreSubscriptionId subscriptionId, Guid reservation);
 }

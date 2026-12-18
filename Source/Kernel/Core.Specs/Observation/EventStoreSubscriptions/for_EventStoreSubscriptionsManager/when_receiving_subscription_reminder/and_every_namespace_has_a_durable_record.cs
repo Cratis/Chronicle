@@ -15,7 +15,7 @@ public class and_every_namespace_has_a_durable_record : given.a_manager_reading_
             _recorded.Add(name);
         }
 
-        await SeedPublishedRegistration(Definition());
+        await _manager.Add(Definition());
     }
 
     async Task Because() => await Tick();

@@ -5,15 +5,18 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class and_a_legacy_malformed_namespace_has_an_active_observer : given.a_manager_over_several_namespaces
 {
-    void Establish()
+    async Task Establish()
     {
         // An observer that predates the refusal of comma names is already running in the source.
         _sourceHas.Add(Malformed);
         _observersAreSubscribed = true;
+        await _manager.Add(DefinitionFor());
+        _observers[KeyFor(Malformed)].ClearReceivedCalls();
+        _requestedKeys.Clear();
     }
 
     async Task Because() => await _manager.Add(DefinitionFor());
 
     [Fact] void should_revoke_the_malformed_namespace_observer() => _observers[KeyFor(Malformed)].Received(1).Unsubscribe();
-    [Fact] void should_keep_the_well_formed_namespaces() => WasSubscribed("Tenant1").ShouldBeFalse();
+    [Fact] void should_keep_the_well_formed_namespaces() => _requestedKeys.ShouldNotContain(KeyFor("Tenant1"));
 }

@@ -25,10 +25,7 @@ public class and_subscription_is_already_subscribed : Specification
     async Task Establish()
     {
         _silo = new TestKitSilo();
-        var storage = _silo.AddEventStoreStorage();
-        _definitions = _silo.AddObserverDefinitions(storage);
-
-        var history = _silo.AddCommittedSubscriptions(storage, TargetEventStore);
+        _definitions = _silo.AddObserverDefinitions();
 
         var localSiloDetails = Substitute.For<ILocalSiloDetails>();
         _silo.AddService(localSiloDetails);
@@ -42,18 +39,16 @@ public class and_subscription_is_already_subscribed : Specification
         _observer = Substitute.For<IObserver>();
         _observer.IsSubscribed().Returns(true);
         _definitions.Get(Arg.Any<ObserverId>()).Returns(ObserverDefinition.Empty with { EventTypes = [eventType] });
-        _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, [eventType]));
-        _observer.IsSubscriptionEstablished().Returns(true);
+        _observer.GetEventTypes().Returns([eventType]);
         _silo.AddProbe(_ => _observer);
 
         _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
 
-        var definition = new EventStoreSubscriptionDefinition(
+        await _manager.Add(
+            new EventStoreSubscriptionDefinition(
                 new EventStoreSubscriptionId(SourceEventStore),
                 new EventStoreName(SourceEventStore),
-                [eventType]);
-        history.Commit(definition);
-        await history.Store.Save(definition);
+                [eventType]));
     }
 
     async Task Because() => await _manager.ReceiveReminder(ReminderName, default);
@@ -71,6 +66,5 @@ public class and_subscription_is_already_subscribed : Specification
             Arg.Any<object?>(),
             Arg.Any<bool>(),
             Arg.Any<ObserverFilters?>(),
-            true,
-            automatic: true);
+            true);
 }

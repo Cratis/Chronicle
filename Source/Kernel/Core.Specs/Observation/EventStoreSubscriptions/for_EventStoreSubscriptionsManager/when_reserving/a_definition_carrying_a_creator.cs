@@ -17,5 +17,6 @@ public class a_definition_carrying_a_creator : given.a_manager_reading_durable_r
         _result = await _manager.GetSubscriptionDefinitions();
     }
 
-    [Fact] void should_not_publish_a_caller_supplied_definition_or_creator() => _result.ShouldBeEmpty();
+    [Fact] void should_apply_the_definition() => _result.Count().ShouldEqual(1);
+    [Fact] void should_not_record_the_creator() => _result.Single().Creator.ShouldBeNull();
 }

@@ -8,7 +8,8 @@ public class and_a_target_namespace_has_no_counterpart_in_the_source : given.a_m
     async Task Establish()
     {
         _sourceHas.Remove("Tenant2");
-        await SeedPublishedRegistration();
+        await _manager.Add(DefinitionFor());
+        _requestedKeys.Clear();
     }
 
     async Task Because() => await _manager.ReceiveReminder($"event-store-subscription-subscribe:{SubscriptionName}", default);

@@ -34,11 +34,11 @@ public class with_a_conflict_then_a_commit : given.a_service_with_an_enforced_ca
             {
                 if (++calls > 1)
                 {
-                    return CommitLatestSignedRegistration();
+                    return new AppendManyResult { ConcurrencyCheckPerformed = true };
                 }
 
                 // A competing change commits first, moving the tail the next signature has to bind to.
-                _committed.Commit(new("subscription"), new EventStoreSubscriptionRemoved(), 4);
+                _log.Add(Committed(4, typeof(EventStoreSubscriptionRemoved).GetEventType()));
                 return new AppendManyResult { ConcurrencyCheckPerformed = true, ConcurrencyViolations = [new ConcurrencyViolation("subscription", 3, 4)] };
             });
     }

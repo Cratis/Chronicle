@@ -11,7 +11,6 @@ public class and_quarantine_was_cleared : given.a_manager_with_a_quarantined_sub
         _observer.ClearReceivedCalls();
         _observer.IsObserverQuarantined().Returns(false);
         _observer.IsSubscribed().Returns(false);
-        _observer.GetSubscription().Returns(ObserverSubscription.Unsubscribed);
     }
 
     async Task Because() => await _manager.ReceiveReminder(ReminderName, default);

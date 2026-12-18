@@ -12,7 +12,7 @@ public class and_it_has_checked_the_subscription : given.a_manager_reading_durab
     async Task Establish()
     {
         await CreateManager();
-        await SeedPublishedRegistration(Definition());
+        await _manager.Add(Definition());
         _silo.ReminderRegistry.Mock.Invocations.Clear();
     }
 

@@ -21,18 +21,17 @@ public class when_a_store_lists_both_casings_of_a_namespace : a_subscriber_with_
     Exception? _activationError;
     bool _subscribed;
 
-    protected override string SubscriptionId => "Studio";
     protected override EventStoreName SourceEventStore => "Studio";
     protected override EventStoreNamespaceName SourceNamespace => "Cratis";
 
     void Establish()
     {
-        var eventType = new EventType("event-type-1", EventTypeGeneration.First);
+        var eventType = new EventType("source-event", EventTypeGeneration.First);
         _events = [new(EventContext.From("Studio", "Cratis", eventType, EventSourceType.Default, "source-1", EventStreamType.All, EventStreamId.Default, 42UL, CorrelationId.New()), new ExpandoObject())];
-        var definition = new EventStoreSubscriptionDefinition(SubscriptionId, SourceEventStore, [eventType]);
+        var definition = new EventStoreSubscriptionDefinition("subscription", "Studio", [eventType]);
         var definitions = _storage.GetEventStore("Lobby").EventStoreSubscriptions;
         definitions.GetAll().Returns([definition]);
-        definitions.Get(SubscriptionId).Returns(definition);
+        definitions.Get("subscription").Returns(definition);
         _namespaceCasing.Canonicalize("Lobby", "Cratis").Returns((EventStoreNamespaceName)"Cratis");
 
         _managerSilo = new TestKitSilo();
@@ -41,17 +40,11 @@ public class when_a_store_lists_both_casings_of_a_namespace : a_subscriber_with_
         namespaces.GetAll().Returns([(EventStoreNamespaceName)"cratis", (EventStoreNamespaceName)"Cratis"]);
         namespaces.GetCanonical(Arg.Any<EventStoreNamespaceName>()).Returns((EventStoreNamespaceName)"Cratis");
         _managerSilo.AddProbe(_ => namespaces);
-        var managerStorage = _managerSilo.AddEventStoreStorage();
-        _managerSilo.AddObserverDefinitions(managerStorage);
-        var history = _managerSilo.AddCommittedSubscriptions(managerStorage, "Lobby");
-        history.Commit(definition);
+        _managerSilo.AddEventStoreStorage();
 
         _observer = Substitute.For<IObserver>();
         _observer.IsSubscribed().Returns(_ => _subscribed);
-        _observer.IsSubscriptionEstablished().Returns(_ => _subscribed);
-        _observer.GetSubscription().Returns(_ => _subscribed
-            ? SubscriptionsManagerContext.LiveSubscription("Lobby", [eventType])
-            : ObserverSubscription.Unsubscribed);
+        _observer.GetEventTypes().Returns([eventType]);
         _observer.Subscribe<IEventStoreSubscriptionObserverSubscriber>(
             ObserverType.External,
             Arg.Any<EventTypeSet>(),
@@ -70,11 +63,15 @@ public class when_a_store_lists_both_casings_of_a_namespace : a_subscriber_with_
             _observerKeys.Add(identity.ToString());
             return _observer;
         });
+        _managerSilo.StorageManager.GetStorage<EventStoreSubscriptionsState>(typeof(EventStoreSubscriptionsManager).FullName!).State = new()
+        {
+            Subscriptions = [new(new EventStoreSubscriptionId("Studio"), "Studio", [eventType])]
+        };
     }
 
     async Task Because() => _activationError = await Catch.Exception(async () =>
     {
-        var manager = await _managerSilo.CreateGrainAsync<EventStoreSubscriptionsManager>("Lobby");
+        var manager = await _managerSilo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>("Lobby");
         await manager.Ensure();
     });
 

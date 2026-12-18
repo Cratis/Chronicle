@@ -33,9 +33,7 @@ public class and_the_wait_has_no_time_left : Specification
     async Task Establish()
     {
         _silo = new TestKitSilo();
-        var storage = _silo.AddEventStoreStorage();
-        _silo.AddObserverDefinitions(storage);
-        var history = _silo.AddCommittedSubscriptions(storage, TargetEventStore);
+        _silo.AddEventStoreStorage();
         _silo.AddService(Substitute.For<ILocalSiloDetails>());
 
         var namespaces = Substitute.For<INamespaces>();
@@ -46,16 +44,13 @@ public class and_the_wait_has_no_time_left : Specification
         _observer.IsSubscribed().Returns(true);
         _silo.AddProbe(_ => _observer);
 
-        _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
+        _manager = await _silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
 
-        var definition = new EventStoreSubscriptionDefinition(
+        await _manager.Add(
+            new EventStoreSubscriptionDefinition(
                 new EventStoreSubscriptionId(SourceEventStore),
                 new EventStoreName(SourceEventStore),
-                [new EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", EventTypeGeneration.First)]);
-        history.Commit(definition);
-        await history.Store.Save(definition);
-        _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, [.. definition.EventTypes]));
-        _observer.IsSubscriptionEstablished().Returns(true);
+                [new EventType("5db7cfa2-0fcb-4791-b174-83ff2806d654", EventTypeGeneration.First)]));
     }
 
     async Task Because() =>
@@ -64,5 +59,5 @@ public class and_the_wait_has_no_time_left : Specification
 
     [Fact] void should_not_throw() => _error.ShouldBeNull();
 
-    [Fact] void should_have_asked_whether_it_was_subscribed() => _observer.Received().IsSubscriptionEstablished();
+    [Fact] void should_have_asked_whether_it_was_subscribed() => _observer.Received().IsSubscribed();
 }

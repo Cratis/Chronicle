@@ -9,11 +9,7 @@ public class and_the_subscription_is_new : given.a_manager_reading_durable_recor
 {
     const string ReminderName = "event-store-subscription-subscribe:subscription";
 
-    async Task Establish()
-    {
-        await CreateManager();
-        _history.Commit(Definition());
-    }
+    async Task Establish() => await CreateManager();
 
     async Task Because() => await _manager.Add(Definition());
 

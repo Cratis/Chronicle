@@ -8,7 +8,7 @@ public class and_the_target_has_a_malformed_namespace : given.a_manager_over_sev
     async Task Establish()
     {
         _observersAreSubscribed = true;
-        await SeedPublishedRegistration();
+        await _manager.Add(DefinitionFor());
         _requestedKeys.Clear();
         _sourceNamespacesRequested.Clear();
     }

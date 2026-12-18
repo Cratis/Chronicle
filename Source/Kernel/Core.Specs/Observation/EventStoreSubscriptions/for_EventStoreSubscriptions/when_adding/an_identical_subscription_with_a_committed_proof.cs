@@ -11,12 +11,19 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class an_identical_subscription_with_a_committed_proof : given.a_service_with_an_enforced_caller
 {
-    void Establish() => CommitSigned(5, SignedFor(_tail));
+    void Establish()
+    {
+        CommitSigned(5, SignedFor(_tail));
+        _existing =
+        [
+            new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition(new EventStoreSubscriptionId("subscription"), new Concepts.EventStoreName("source-event-store"), [])
+        ];
+    }
 
     async Task Because() => await _service.Add(_request);
 
-    [Fact] async Task should_publish_the_proven_owner() =>
-        (await _committed.Store.Get("subscription"))!.Creator.ShouldEqual(new EventStoreSubscriptionCreator(_caller.Issuer, _caller.Subject, _caller.IsClient));
+    [Fact] void should_not_reserve_again() =>
+        _subscriptionsManager.DidNotReceive().Reserve(Arg.Any<EventStoreSubscriptionDefinition>(), Arg.Any<Guid>());
 
     [Fact] void should_append_nothing() =>
         _eventSequence.DidNotReceive().AppendMany(Arg.Any<IEnumerable<EventToAppend>>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<ConcurrencyScopes>());

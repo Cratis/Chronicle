@@ -15,7 +15,8 @@ public class after_a_registration_was_committed : given.a_manager_reading_durabl
     {
         await CreateManager();
         _token = Guid.NewGuid();
-        await SeedPublishedRegistration(Definition());
+        await _manager.Reserve(Definition(), _token);
+        await _manager.Add(Definition());
     }
 
     async Task Because()

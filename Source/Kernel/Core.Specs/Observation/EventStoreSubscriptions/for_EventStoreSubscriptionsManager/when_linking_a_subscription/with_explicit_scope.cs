@@ -25,22 +25,15 @@ public class with_explicit_scope : Specification
         foreach (var consumer in _consumers)
         {
             var silo = new TestKitSilo();
-            var storage = silo.AddEventStoreStorage();
-            silo.AddObserverDefinitions(storage);
-            var history = silo.AddCommittedSubscriptions(storage, consumer);
+            silo.AddEventStoreStorage();
             silo.AddService(Substitute.For<ILocalSiloDetails>());
             var namespaces = Substitute.For<INamespaces>();
             namespaces.HasEveryNamespace().GetAll().Returns(_namespaces);
             silo.AddProbe(_ => namespaces);
             silo.AddProbe<IObserver>(identity => GetObserver(identity.ToString()));
-            history.Commit(new EventStoreSubscriptionDefinition(SubscriptionId, Source, [new EventType("published", 1)]));
-            var manager = await silo.CreateGrainAsync<EventStoreSubscriptionsManager>(consumer);
+            var manager = await silo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>(consumer);
+            await manager.Add(new EventStoreSubscriptionDefinition(SubscriptionId, Source, [new EventType("published", 1)]));
             _managers.Add(manager);
-        }
-
-        foreach (var observer in _observers.Values)
-        {
-            observer.ClearReceivedCalls();
         }
     }
 

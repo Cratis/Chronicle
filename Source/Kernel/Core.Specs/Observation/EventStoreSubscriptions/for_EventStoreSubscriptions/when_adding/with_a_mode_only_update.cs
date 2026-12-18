@@ -7,7 +7,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions.for_EventStoreSub
 
 public class with_a_mode_only_update : given.a_pinned_registration
 {
-    void Establish() => Commit(Existing(EventGenerationDelivery.Compatibility, 3));
+    void Establish() => _existing = Existing(EventGenerationDelivery.Compatibility, 3);
     async Task Because() => await _service.Add(_request);
     [Fact] void should_record_the_deliberate_mode_update() => AddedEvent().GenerationDelivery.ShouldEqual(EventGenerationDelivery.Pinned);
     [Fact] void should_keep_the_same_exact_pin() => AddedEvent().EventTypes.ShouldContainOnly(_pin);
