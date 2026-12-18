@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
 using Cratis.Chronicle.Namespaces;
 using Orleans.TestKit;
@@ -35,7 +36,7 @@ public class a_subscription_whose_observer_cannot_be_stopped : Specification
         _silo.AddProbe(_ => namespaces);
 
         _observer = Substitute.For<IObserver>();
-        _observer.IsSubscribed().Returns(true);
+        _observer.GetSubscription().Returns(SubscriptionsManagerContext.LiveSubscription(TargetEventStore, []));
         _silo.AddProbe(_ => _observer);
 
         _manager = await _silo.CreateGrainAsync<EventStoreSubscriptionsManager>(TargetEventStore);
@@ -48,7 +49,7 @@ public class a_subscription_whose_observer_cannot_be_stopped : Specification
         await _history.Store.Save(definition);
         _history.Commit(definition.Identifier, new EventStoreSubscriptionRemoved());
 
-        _observer.Unsubscribe().Returns(Task.FromException(new InvalidOperationException("observer unavailable")));
+        _observer.UnsubscribeIfInstallation(Arg.Any<SubscriptionInstallationId>()).Returns(Task.FromException<bool>(new InvalidOperationException("observer unavailable")));
     }
 
     async Task Because() => _error = await Catch.Exception(() => _manager.Remove(new EventStoreSubscriptionId(SourceEventStore)));
