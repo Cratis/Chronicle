@@ -152,7 +152,9 @@ public partial class ProjectionsManager(
     Dictionary<ProjectionId, string> _changeReasons = [];
     string? _lastRegistrationSignature;
 
-    // The registrants known to be stored, which can trail State.Registrants after a failed or partial write.
+    /// <summary>
+    /// The registrants known to be stored, which can trail <see cref="ProjectionsManagerState.Registrants"/> after a failed or partial write.
+    /// </summary>
     Dictionary<string, string> _persistedRegistrants = [];
     DateTimeOffset _lastRegistrationCompletedAt;
     HashSet<EventStoreNamespaceName>? _registrationNamespaces;
