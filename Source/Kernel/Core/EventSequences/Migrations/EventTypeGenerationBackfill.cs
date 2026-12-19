@@ -30,7 +30,7 @@ internal class EventTypeGenerationBackfill(
     IEventHashCalculator hashCalculator)
 {
     /// <summary>
-    /// Backfills the namespace's event log with one definition snapshot for the run.
+    /// Backfills the namespace's event log, scanning again when a pass finds a new generation.
     /// </summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="namespace">The namespace.</param>
@@ -42,26 +42,33 @@ internal class EventTypeGenerationBackfill(
     {
         var store = storage.GetEventStore(eventStore);
         var definition = await store.EventTypes.GetDefinition(eventTypeId);
-        var version = EventTypeMigrationsVersion.For(definition.Migrations);
-        await store.EventTypes.RecordMigrationsVersion(eventTypeId, version, definition.Migrations);
         var sequence = store.GetNamespace(@namespace).GetEventSequence(WellKnownEventSequences.EventLog);
         var protectedMigrations = new ProtectedEventTypeMigrations(store.EventTypes, migrations, metadataManager, converter);
+        var covered = new HashSet<EventTypeGeneration>();
         var skipped = 0;
-        using var cursor = await sequence.GetFromSequenceNumber(EventSequenceNumber.First, eventTypes: [new(eventTypeId, EventTypeGeneration.First)], cancellationToken: cancellationToken);
-        while (await cursor.MoveNext())
+        var completed = false;
+        while (!cancellationToken.IsCancellationRequested)
         {
-            foreach (var @event in cursor.Current)
+            var version = EventTypeMigrationsVersion.For(definition.Migrations);
+            await store.EventTypes.RecordMigrationsVersion(eventTypeId, version, definition.Migrations);
+            skipped += await ScanPass(sequence, protectedMigrations, definition, version, eventStore, @namespace, logger, cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
             {
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
-                }
-
-                if (await BackfillEvent(sequence, protectedMigrations, definition, version, eventStore, @namespace, @event.Context.SequenceNumber, logger))
-                {
-                    skipped++;
-                }
+                break;
             }
+
+            covered.UnionWith(definition.Generations.Select(generation => generation.Generation));
+            definition = await store.EventTypes.GetDefinition(eventTypeId);
+            if (definition.Generations.All(generation => covered.Contains(generation.Generation)))
+            {
+                completed = true;
+                break;
+            }
+        }
+
+        if (!completed)
+        {
+            return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
         }
 
         if (skipped > 0)
@@ -80,6 +87,37 @@ internal class EventTypeGenerationBackfill(
         }
 
         return sourceIsAppended ? observed.AppendedGeneration! : observed.Content.Keys.MaxBy(_ => _.Value)!;
+    }
+
+    async Task<int> ScanPass(
+        IEventSequenceStorage sequence,
+        ProtectedEventTypeMigrations protectedMigrations,
+        EventTypeDefinition definition,
+        EventTypeMigrationsVersion version,
+        EventStoreName eventStore,
+        EventStoreNamespaceName @namespace,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var skipped = 0;
+        using var cursor = await sequence.GetFromSequenceNumber(EventSequenceNumber.First, eventTypes: [new(definition.Id, EventTypeGeneration.First)], cancellationToken: cancellationToken);
+        while (!cancellationToken.IsCancellationRequested && await cursor.MoveNext())
+        {
+            foreach (var @event in cursor.Current)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return skipped;
+                }
+
+                if (await BackfillEvent(sequence, protectedMigrations, definition, version, eventStore, @namespace, @event.Context.SequenceNumber, logger))
+                {
+                    skipped++;
+                }
+            }
+        }
+
+        return skipped;
     }
 
     async Task<bool> BackfillEvent(
