@@ -36,6 +36,41 @@ public partial class JsonSchemaGenerator
         }));
     }
 
+    static object? TryCreateDefaultInstance(JsonTypeInfo typeInfo)
+    {
+        try
+        {
+            if (typeInfo.CreateObject is { } create)
+            {
+                return create();
+            }
+
+            var constructors = typeInfo.Type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            var constructor = constructors.FirstOrDefault(candidate => candidate.IsDefined(typeof(JsonConstructorAttribute))) ??
+                constructors.SingleOrDefault(candidate => candidate.IsPublic);
+            var parameters = constructor?.GetParameters();
+            return parameters?.All(parameter => parameter.HasDefaultValue) == true
+                ? constructor!.Invoke(parameters.Select(parameter => parameter.DefaultValue).ToArray())
+                : null;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // A default instance is an inference aid, not a prerequisite for registering an existing property.
+            return null;
+        }
+    }
+
+    static object? ReadInitializer(JsonPropertyInfo property, JsonTypeInfo declaringType, Dictionary<Type, object?> instances)
+    {
+        if (!instances.TryGetValue(declaringType.Type, out var instance))
+        {
+            instance = TryCreateDefaultInstance(declaringType);
+            instances.Add(declaringType.Type, instance);
+        }
+        return (instance is null ? null : property.Get?.Invoke(instance)) ??
+            (property.PropertyType.IsValueType ? Array.CreateInstance(property.PropertyType, 1).GetValue(0) : null);
+    }
+
     void CollectObjectDefaults(
         JsonSchemaExporterContext context,
         JsonNode node,
@@ -68,30 +103,6 @@ public partial class JsonSchemaGenerator
         }
     }
 
-    static object? TryCreateDefaultInstance(JsonTypeInfo typeInfo)
-    {
-        try
-        {
-            if (typeInfo.CreateObject is { } create)
-            {
-                return create();
-            }
-
-            var constructors = typeInfo.Type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            var constructor = constructors.FirstOrDefault(candidate => candidate.IsDefined(typeof(JsonConstructorAttribute))) ??
-                constructors.SingleOrDefault(candidate => candidate.IsPublic);
-            var parameters = constructor?.GetParameters();
-            return parameters?.All(parameter => parameter.HasDefaultValue) == true
-                ? constructor!.Invoke(parameters.Select(parameter => parameter.DefaultValue).ToArray())
-                : null;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            // A default instance is an inference aid, not a prerequisite for registering an existing property.
-            return null;
-        }
-    }
-
     string? GetDefault(JsonPropertyInfo property, JsonNode? declaration, JsonTypeInfo declaringType, Dictionary<Type, object?> instances)
     {
         if (declaration is JsonObject schema && schema.TryGetPropertyValue("default", out var inline))
@@ -116,16 +127,5 @@ public partial class JsonSchemaGenerator
             // A getter or converter may need a fully initialized instance. Do not infer a value in that case.
             return null;
         }
-    }
-
-    static object? ReadInitializer(JsonPropertyInfo property, JsonTypeInfo declaringType, Dictionary<Type, object?> instances)
-    {
-        if (!instances.TryGetValue(declaringType.Type, out var instance))
-        {
-            instance = TryCreateDefaultInstance(declaringType);
-            instances.Add(declaringType.Type, instance);
-        }
-        return (instance is null ? null : property.Get?.Invoke(instance)) ??
-            (property.PropertyType.IsValueType ? Array.CreateInstance(property.PropertyType, 1).GetValue(0) : null);
     }
 }

@@ -139,6 +139,6 @@ static class EventTypeRegistrationSchema
         const JsonObjectType referenceTypes = JsonObjectType.String | JsonObjectType.Array | JsonObjectType.Object;
         return requiresDefault ||
             (!property.IsNullable() && !actual.Type.HasFlag(JsonObjectType.Null) &&
-             !(actual.Format?.EndsWith('?') ?? false) && (actual.Type & referenceTypes) != 0);
+             !(actual.Format?.EndsWith('?') ?? false) && (actual.Type & referenceTypes) != JsonObjectType.None);
     }
 }

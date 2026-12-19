@@ -1,9 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Schemas;
-
-
 namespace Cratis.Chronicle.EventTypes.for_EventTypeRegistrar;
 
 public class when_adding_a_property_to_array_items : given.additive_evolution_enabled

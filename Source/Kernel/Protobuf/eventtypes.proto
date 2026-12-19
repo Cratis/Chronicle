@@ -72,6 +72,8 @@ message EventTypeDetailsResponse {
 message EventTypeGenerationDefinition {
    uint32 Generation = 1;
    string Schema = 2;
+   map<string,string> PropertyDefaults = 3;
+   repeated string PropertiesRequiringDefaults = 4;
 }
 message EventTypeMigrationDefinition {
    uint32 FromGeneration = 1;

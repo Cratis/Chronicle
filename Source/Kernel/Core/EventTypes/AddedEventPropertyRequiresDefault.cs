@@ -19,10 +19,19 @@ public class AddedEventPropertyRequiresDefault : EventTypePropertyEvolutionRejec
     {
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AddedEventPropertyRequiresDefault"/> class.
+    /// </summary>
+    /// <param name="eventTypeId">The identifier of the event type.</param>
+    /// <param name="property">The property name.</param>
+    /// <param name="path">The JSON Pointer to the property declaration.</param>
+    /// <param name="isProtected">Whether the property is protected and therefore cannot carry a default.</param>
     internal AddedEventPropertyRequiresDefault(string eventTypeId, string property, string path, bool isProtected)
-        : base(isProtected
-            ? $"Event type '{eventTypeId}' property '{property}' requires a default, but is protected and cannot be added with a default. Add a new generation."
-            : $"Event type '{eventTypeId}' property '{property}' requires a default. Give it a default or add a new generation.", property, path)
+        : base(CreateMessage(eventTypeId, property, isProtected), property, path)
     {
     }
+
+    static string CreateMessage(string eventTypeId, string property, bool isProtected) => isProtected
+        ? $"Event type '{eventTypeId}' property '{property}' requires a default, but is protected and cannot be added with a default. Add a new generation."
+        : $"Event type '{eventTypeId}' property '{property}' requires a default. Give it a default or add a new generation.";
 }
