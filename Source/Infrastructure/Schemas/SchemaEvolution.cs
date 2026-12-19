@@ -74,7 +74,13 @@ public static class SchemaEvolution
             return false;
         }
 
-        var actual = schema.ActualSchema;
+        // Only a $ref is followed: ActualSchema would collapse an allOf to its base and lose the declaring schema's own properties.
+        var actual = schema;
+        for (var hops = 0; actual.HasReference && actual.Reference is { } target && hops < 32; hops++)
+        {
+            actual = target;
+        }
+
         if (!walked.Add(actual.ToJson()))
         {
             return false;
@@ -82,7 +88,7 @@ public static class SchemaEvolution
 
         var properties = actual.FlattenedProperties;
         return HasDuplicates(properties.Select(_ => _.Name))
-            || properties.Any(_ => HasNamesDifferingOnlyInCase(_.ActualSchema, walked))
+            || properties.Any(_ => HasNamesDifferingOnlyInCase(_, walked))
             || HasNamesDifferingOnlyInCase(actual.Item, walked)
             || actual.AllOf.Any(_ => HasNamesDifferingOnlyInCase(_, walked))
             || actual.Definitions.Values.Any(_ => HasNamesDifferingOnlyInCase(_, walked));
