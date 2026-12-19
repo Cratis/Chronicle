@@ -119,6 +119,7 @@ static class DeclarativeExpressions
         WellKnownExpressions.Count => $".Count(m => m.{property.Path})",
         WellKnownExpressions.Null => $".Clear(m => m.{property.Path})",
         _ when ProjectionExpressions.OnceTemplate(expression) is { } template => $".SetOnce(m => m.{property.Path}).{Set(template)}",
+        _ when ProjectionExpressions.IsOnceEventSourceId(expression) => $".SetOnce(m => m.{property.Path}).ToEventSourceId()",
         _ => $".Set(m => m.{property.Path}).{Set(expression)}"
     };
 
