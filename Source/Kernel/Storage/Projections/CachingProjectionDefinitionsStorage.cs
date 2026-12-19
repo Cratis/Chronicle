@@ -40,4 +40,10 @@ public sealed class CachingProjectionDefinitionsStorage(IProjectionDefinitionsSt
 
     /// <inheritdoc/>
     public Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version) => inner.TrySetVersion(id, expectedVersion, version);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants() => inner.GetRegistrants();
+
+    /// <inheritdoc/>
+    public Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants) => inner.SetRegistrants(registrants);
 }

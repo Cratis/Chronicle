@@ -458,7 +458,8 @@ public partial class ProjectionsManager(
         definitionList = await PreflightFlatKeys(submittedDefinitions, failures);
         Withdraw(submittedDefinitions.Where(definition => failures.ContainsKey(definition.Identifier)));
         var retainedDefinitions = PreserveRejectedMaterializations(submittedDefinitions, failures.Keys.ToHashSet());
-        var registrantsChanged = RecordRegistrant(definitionList, registrant);
+        var registrantChanges = RecordRegistrant(definitionList, registrant);
+        var registrantsChanged = registrantChanges.Count > 0;
 
         // Same-version client replicas re-register identical definitions on every startup and reconnect. Handling
         // only what actually changed makes such a re-registration near-free, and because this grain is non-reentrant
@@ -505,6 +506,8 @@ public partial class ProjectionsManager(
                 await RecordVersionOnlyDefinitions(versionOnlyDefinitions, failures);
             }
         }
+
+        await PersistRegistrants(registrantChanges, failures);
 
         // Existing namespaces are repaired off the registration turn: a whole-store pass can outlast
         // the caller's timeout. Changed definitions above and newly discovered namespaces below are

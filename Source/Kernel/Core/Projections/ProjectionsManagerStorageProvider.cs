@@ -20,7 +20,13 @@ public class ProjectionsManagerStorageProvider(IStorage storage) : IGrainStorage
     {
         var actualGrainState = (grainState as IGrainState<ProjectionsManagerState>)!;
         var eventStore = storage.GetEventStore(grainId.Key.ToString()!);
-        actualGrainState.State!.Projections = await eventStore.Projections.GetAll();
+        var projections = (await eventStore.Projections.GetAll()).ToArray();
+        var loaded = projections.Select(definition => definition.Identifier).ToHashSet();
+        var registrants = await eventStore.Projections.GetRegistrants();
+        actualGrainState.State!.Projections = projections;
+        actualGrainState.State.Registrants = registrants
+            .Where(registrant => loaded.Contains(registrant.Key))
+            .ToDictionary(registrant => registrant.Key.Value, registrant => registrant.Value);
     }
 
     /// <inheritdoc/>

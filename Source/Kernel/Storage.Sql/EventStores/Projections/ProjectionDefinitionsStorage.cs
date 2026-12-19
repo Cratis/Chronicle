@@ -73,10 +73,20 @@ public class ProjectionDefinitionsStorage(EventStoreName eventStore, IDatabase d
     public async Task Delete(ProjectionId id)
     {
         await using var scope = await database.EventStore(eventStore);
+        var registrant = await scope.DbContext.ProjectionRegistrants.FindAsync(id);
+        if (registrant != null)
+        {
+            scope.DbContext.ProjectionRegistrants.Remove(registrant);
+        }
+
         var projection = await scope.DbContext.Projections.FindAsync(id);
         if (projection != null)
         {
             scope.DbContext.Projections.Remove(projection);
+        }
+
+        if (registrant != null || projection != null)
+        {
             await scope.DbContext.SaveChangesAsync();
         }
     }
@@ -118,6 +128,26 @@ public class ProjectionDefinitionsStorage(EventStoreName eventStore, IDatabase d
             await transaction.CommitAsync();
             return updated == 1;
         });
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants()
+    {
+        await using var scope = await database.EventStore(eventStore);
+        var rows = await scope.DbContext.ProjectionRegistrants.ToListAsync();
+        return rows.ToDictionary(row => row.Id, row => row.Registrant);
+    }
+
+    /// <inheritdoc/>
+    public async Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants)
+    {
+        if (registrants.Count == 0) return;
+
+        await using var scope = await database.EventStore(eventStore);
+        foreach (var (id, registrant) in registrants)
+        {
+            await scope.DbContext.ProjectionRegistrants.Upsert(new ProjectionRegistrantRow { Id = id, Registrant = registrant });
+        }
     }
 
     static string WithVersion(JsonObject definition, string? version)

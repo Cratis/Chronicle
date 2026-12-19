@@ -59,6 +59,7 @@ public interface IProjectionDefinitionsStorage
     /// </summary>
     /// <param name="id"><see cref="ProjectionId"/> of the <see cref="ProjectionDefinition"/> to delete.</param>
     /// <returns>Awaitable task.</returns>
+    /// <remarks>The recorded registrant of the projection is removed as well.</remarks>
     Task Delete(ProjectionId id);
 
     /// <summary>
@@ -76,4 +77,18 @@ public interface IProjectionDefinitionsStorage
     /// <param name="version">The version to store.</param>
     /// <returns>True if the version was set or already matched the requested version; false if the definition is missing or has a different version.</returns>
     Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version);
+
+    /// <summary>
+    /// Get the recorded registrant of each projection: the application that last registered it.
+    /// </summary>
+    /// <returns>The registrant per projection. A projection with no recorded registrant is absent.</returns>
+    Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants();
+
+    /// <summary>
+    /// Record the registrant of projections, replacing any previously recorded registrant.
+    /// </summary>
+    /// <param name="registrants">The registrant per projection.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>Saving a definition or setting its version leaves its recorded registrant unchanged.</remarks>
+    Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants);
 }

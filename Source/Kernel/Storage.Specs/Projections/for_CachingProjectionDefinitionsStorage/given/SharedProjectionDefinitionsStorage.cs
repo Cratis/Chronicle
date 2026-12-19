@@ -14,6 +14,7 @@ namespace Cratis.Chronicle.Storage.Projections.for_CachingProjectionDefinitionsS
 public class SharedProjectionDefinitionsStorage : IProjectionDefinitionsStorage
 {
     readonly ConcurrentDictionary<ProjectionId, ProjectionDefinition> _definitions = new();
+    readonly ConcurrentDictionary<ProjectionId, string> _registrants = new();
 
     /// <inheritdoc/>
     public Task<IEnumerable<ProjectionDefinition>> GetAll() => Task.FromResult<IEnumerable<ProjectionDefinition>>(_definitions.Values.ToArray());
@@ -36,6 +37,7 @@ public class SharedProjectionDefinitionsStorage : IProjectionDefinitionsStorage
     /// <inheritdoc/>
     public Task Delete(ProjectionId id)
     {
+        _registrants.TryRemove(id, out _);
         _definitions.TryRemove(id, out _);
         return Task.CompletedTask;
     }
@@ -58,5 +60,20 @@ public class SharedProjectionDefinitionsStorage : IProjectionDefinitionsStorage
         }
 
         return Task.FromResult(false);
+    }
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants() =>
+        Task.FromResult<IReadOnlyDictionary<ProjectionId, string>>(new Dictionary<ProjectionId, string>(_registrants));
+
+    /// <inheritdoc/>
+    public Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants)
+    {
+        foreach (var (id, registrant) in registrants)
+        {
+            _registrants[id] = registrant;
+        }
+
+        return Task.CompletedTask;
     }
 }

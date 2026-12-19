@@ -70,4 +70,10 @@ public class HeldListingStorage(SharedProjectionDefinitionsStorage shared) : IPr
 
     /// <inheritdoc/>
     public Task<bool> TrySetVersion(ProjectionId id, string? expectedVersion, string? version) => shared.TrySetVersion(id, expectedVersion, version);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants() => shared.GetRegistrants();
+
+    /// <inheritdoc/>
+    public Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants) => shared.SetRegistrants(registrants);
 }

@@ -31,6 +31,8 @@ public class ProjectionDefinitionsStorage(
 
     IMongoCollection<Projection> Collection => eventStoreDatabase.GetCollection<Projection>(WellKnownCollectionNames.ProjectionDefinitions);
 
+    IMongoCollection<ProjectionRegistrant> Registrants => eventStoreDatabase.GetCollection<ProjectionRegistrant>(WellKnownCollectionNames.ProjectionRegistrants);
+
     /// <inheritdoc/>
     public async Task<IEnumerable<ProjectionDefinition>> GetAll()
     {
@@ -80,8 +82,12 @@ public class ProjectionDefinitionsStorage(
     }
 
     /// <inheritdoc/>
-    public Task Delete(ProjectionId id) =>
-        Collection.DeleteOneAsync(_ => _.Id == id);
+    public async Task Delete(ProjectionId id)
+    {
+        // Removing the registrant first means an interrupted delete leaves the projection without a registrant, never with a stale one.
+        await Registrants.DeleteOneAsync(_ => _.Id == id);
+        await Collection.DeleteOneAsync(_ => _.Id == id);
+    }
 
     /// <inheritdoc/>
     public async Task Save(ProjectionDefinition definition)
@@ -113,5 +119,27 @@ public class ProjectionDefinitionsStorage(
             Builders<Projection>.Update.Set(versionPath, version),
             new UpdateOptions { Collation = Collation.Simple });
         return result.MatchedCount == 1;
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyDictionary<ProjectionId, string>> GetRegistrants()
+    {
+        using var result = await Registrants.FindAsync(FilterDefinition<ProjectionRegistrant>.Empty);
+        var registrants = await result.ToListAsync();
+        return registrants.ToDictionary(registrant => registrant.Id, registrant => registrant.Registrant);
+    }
+
+    /// <inheritdoc/>
+    public async Task SetRegistrants(IReadOnlyDictionary<ProjectionId, string> registrants)
+    {
+        if (registrants.Count == 0) return;
+
+        var writes = registrants.Select(registrant => new ReplaceOneModel<ProjectionRegistrant>(
+            Builders<ProjectionRegistrant>.Filter.Eq(_ => _.Id, registrant.Key),
+            new ProjectionRegistrant(registrant.Key, registrant.Value))
+        {
+            IsUpsert = true
+        });
+        await Registrants.BulkWriteAsync(writes);
     }
 }
