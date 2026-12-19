@@ -41,6 +41,11 @@ public class ReadModelReactors(
     /// </summary>
     internal ReadModelReactorOptions Options { get; init; } = new();
 
+    /// <summary>
+    /// Gets the <see cref="System.TimeProvider"/> measuring how long a producer waits for room in the pending queue.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
     /// <inheritdoc/>
     public void Start()
     {
@@ -59,7 +64,7 @@ public class ReadModelReactors(
             generation = ++_generation;
             previous = _subscriptions.ToList();
             _subscriptions.Clear();
-            dispatcher = new(Options.MaxConcurrency, Options.MaxPendingInvocations);
+            dispatcher = new(Options.MaxConcurrency, Options.MaxPendingInvocations, Options.PendingInvocationsWaitTimeout, logger, TimeProvider);
 
             // Stop the dispatcher before disposing subscriptions, including during synchronous subscription setup.
             _subscriptions.Add(dispatcher);
