@@ -136,8 +136,9 @@ public class EventGenerationRelease(
             return await ReleaseContent(selected);
         }
 
-        // A migrated event is not released through compliance - the migration released it - so it is filled here.
-        return _contentDefaults.Fill(await ReleaseMigrated(@event, deliverySource, eventStore, pin, definition, protectedMigrations), schema);
+        // The migration released the content; fill using the target's effective protection from the same definition.
+        var migrated = await ReleaseMigrated(@event, deliverySource, eventStore, pin, definition, protectedMigrations);
+        return _contentDefaults.Fill(migrated, GenerationProtectionSchemas.For(definition, pin.Generation));
 
         Task<AppendedEvent> ReleaseContent(AppendedEvent selected) => strict
             ? eventCompliance.ReleaseStrict(selected, schema)

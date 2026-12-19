@@ -49,7 +49,8 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
             {
                 if (entry.HasDefault)
                 {
-                    (changes ??= [])[entry.Name] = entry.CreateValue();
+                    var defaultValue = entry.CreateValue();
+                    (changes ??= [])[entry.Name] = entry.FillNested(defaultValue) ?? defaultValue;
                 }
 
                 continue;
@@ -96,7 +97,9 @@ internal sealed class DefaultFillPlan(IReadOnlyList<DefaultFillPlan.Entry> entri
             {
                 if (entry.HasDefault)
                 {
-                    content[entry.Name] = entry.CreateNode();
+                    var defaultValue = entry.CreateNode();
+                    entry.FillNestedJson(defaultValue);
+                    content[entry.Name] = defaultValue;
                     changed = true;
                 }
 
