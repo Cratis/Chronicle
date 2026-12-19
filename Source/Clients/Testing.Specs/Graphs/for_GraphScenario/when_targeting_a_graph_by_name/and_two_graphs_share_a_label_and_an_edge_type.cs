@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Census = Cratis.Chronicle.Testing.Graphs.for_GraphScenario.Census;
 using Housing = Cratis.Chronicle.Testing.Graphs.for_GraphScenario.Housing;
 
 namespace Cratis.Chronicle.Testing.Graphs.for_GraphScenario.when_targeting_a_graph_by_name;

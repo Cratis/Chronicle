@@ -14,7 +14,7 @@ public class and_the_graph_does_not_declare_the_element : Specification
         _scenario = new GraphScenario();
         var housing = _scenario.InGraph("Housing");
         _nodeError = await Catch.Exception(() => housing.SeedNode(nameof(ScenarioPerson), Guid.NewGuid()));
-        _edgeError = await Catch.Exception(() => housing.Edges<ScenarioMemberOf>());
+        _edgeError = await Catch.Exception(housing.Edges<ScenarioMemberOf>);
     }
 
     void Destroy() => _scenario.Dispose();
