@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Housing = Cratis.Chronicle.Testing.Graphs.for_GraphScenario.Housing;
-
 namespace Cratis.Chronicle.Testing.Graphs.for_GraphScenario.when_targeting_a_graph_by_name;
 
 public class and_two_graphs_share_a_label_and_an_edge_type : Specification
