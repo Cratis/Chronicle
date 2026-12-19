@@ -218,68 +218,75 @@ public partial class ProjectionsManager
     /// </summary>
     /// <param name="definitions">The definitions in the registration.</param>
     /// <param name="registrant">The registrant, if the client identified itself.</param>
-    /// <returns>The projections whose recorded registrant changed, with the registrant recorded before, or null if there was none.</returns>
-    Dictionary<string, string?> RecordRegistrant(IEnumerable<ProjectionDefinition> definitions, string? registrant)
+    /// <returns>True if a recorded registrant changed.</returns>
+    bool RecordRegistrant(IEnumerable<ProjectionDefinition> definitions, string? registrant)
     {
-        var changes = new Dictionary<string, string?>();
-        if (string.IsNullOrEmpty(registrant)) return changes;
+        if (string.IsNullOrEmpty(registrant)) return false;
+
+        var changed = false;
 
         var registrants = new Dictionary<string, string>(State.Registrants);
         foreach (var definition in definitions)
         {
             var found = registrants.TryGetValue(definition.Identifier.Value, out var current);
             if (found && current == registrant) continue;
-            changes[definition.Identifier.Value] = found ? current : null;
+            changed = true;
             registrants[definition.Identifier.Value] = registrant;
         }
 
-        if (changes.Count > 0) State.Registrants = registrants;
-        return changes;
+        if (changed) State.Registrants = registrants;
+        return changed;
     }
 
     /// <summary>
-    /// Persists the changed registrants of stored projections, so retirement by a full set survives a reactivation of the manager.
+    /// Persists the recorded registrants of the registered projections that are stored but not yet durable with that
+    /// registrant, so retirement by a full set survives a reactivation of the manager.
     /// </summary>
-    /// <param name="changes">The projections whose recorded registrant changed, with the registrant recorded before.</param>
+    /// <param name="definitions">The definitions in the registration.</param>
     /// <param name="failures">The registration failures to report to the caller.</param>
     /// <returns>Awaitable task.</returns>
     /// <remarks>
-    /// When the write fails, the registrants recorded before are restored, so the caller's retry sees the change again and persists it.
+    /// What was written is tracked separately from the recorded state. A projection whose definition was not stored
+    /// yet, or whose write failed or committed only in part, is written again by the next registration that names it.
     /// </remarks>
-    async Task PersistRegistrants(Dictionary<string, string?> changes, Dictionary<ProjectionId, Exception> failures)
+    async Task PersistRegistrants(IEnumerable<ProjectionDefinition> definitions, Dictionary<ProjectionId, Exception> failures)
     {
-        if (changes.Count == 0) return;
-
         var stored = State.Projections.Select(definition => definition.Identifier.Value).ToHashSet();
-        var registrants = changes.Keys
-            .Where(identifier => stored.Contains(identifier) && State.Registrants.ContainsKey(identifier))
+        var pending = definitions
+            .Select(definition => definition.Identifier.Value)
+            .Distinct()
+            .Where(identifier =>
+                stored.Contains(identifier) &&
+                State.Registrants.TryGetValue(identifier, out var recorded) &&
+                !(_persistedRegistrants.TryGetValue(identifier, out var persisted) && persisted == recorded))
             .ToDictionary(identifier => new ProjectionId(identifier), identifier => State.Registrants[identifier]);
-        if (registrants.Count == 0) return;
+        if (pending.Count == 0) return;
 
         try
         {
-            await storage.GetEventStore(_eventStoreName).Projections.SetRegistrants(registrants);
+            await storage.GetEventStore(_eventStoreName).Projections.SetRegistrants(pending);
+            foreach (var (identifier, registrant) in pending)
+            {
+                _persistedRegistrants[identifier.Value] = registrant;
+            }
         }
         catch (Exception ex)
         {
-            var restored = new Dictionary<string, string>(State.Registrants);
-            foreach (var (identifier, previous) in changes)
-            {
-                if (previous is null)
-                {
-                    restored.Remove(identifier);
-                }
-                else
-                {
-                    restored[identifier] = previous;
-                }
-            }
-
-            State.Registrants = restored;
-            foreach (var identifier in registrants.Keys)
+            foreach (var identifier in pending.Keys)
             {
                 failures.TryAdd(identifier, ex);
             }
         }
+    }
+
+    /// <summary>
+    /// Forgets the recorded registrant of a projection that is no longer registered, so a later registration of the
+    /// same identifier records and persists its registrant again.
+    /// </summary>
+    /// <param name="identifier">The projection identifier.</param>
+    void ForgetRegistrant(ProjectionId identifier)
+    {
+        State.Registrants = State.Registrants.Where(_ => _.Key != identifier.Value).ToDictionary(_ => _.Key, _ => _.Value);
+        _persistedRegistrants.Remove(identifier.Value);
     }
 }

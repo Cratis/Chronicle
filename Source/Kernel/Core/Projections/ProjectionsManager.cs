@@ -151,6 +151,9 @@ public partial class ProjectionsManager(
     bool _resubscribeRequested;
     Dictionary<ProjectionId, string> _changeReasons = [];
     string? _lastRegistrationSignature;
+
+    // The registrants known to be stored, which can trail State.Registrants after a failed or partial write.
+    Dictionary<string, string> _persistedRegistrants = [];
     DateTimeOffset _lastRegistrationCompletedAt;
     HashSet<EventStoreNamespaceName>? _registrationNamespaces;
     bool _skippedWhileRegistering;
@@ -166,6 +169,7 @@ public partial class ProjectionsManager(
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
         _eventStoreName = this.GetPrimaryKeyString();
+        _persistedRegistrants = new Dictionary<string, string>(State.Registrants);
         WatchForSiloDepartures();
         ScheduleSetDefinitionAndSubscribe();
         return Task.CompletedTask;
@@ -458,8 +462,7 @@ public partial class ProjectionsManager(
         definitionList = await PreflightFlatKeys(submittedDefinitions, failures);
         Withdraw(submittedDefinitions.Where(definition => failures.ContainsKey(definition.Identifier)));
         var retainedDefinitions = PreserveRejectedMaterializations(submittedDefinitions, failures.Keys.ToHashSet());
-        var registrantChanges = RecordRegistrant(definitionList, registrant);
-        var registrantsChanged = registrantChanges.Count > 0;
+        var registrantsChanged = RecordRegistrant(definitionList, registrant);
 
         // Same-version client replicas re-register identical definitions on every startup and reconnect. Handling
         // only what actually changed makes such a re-registration near-free, and because this grain is non-reentrant
@@ -507,7 +510,7 @@ public partial class ProjectionsManager(
             }
         }
 
-        await PersistRegistrants(registrantChanges, failures);
+        await PersistRegistrants(definitionList, failures);
 
         // Existing namespaces are repaired off the registration turn: a whole-store pass can outlast
         // the caller's timeout. Changed definitions above and newly discovered namespaces below are

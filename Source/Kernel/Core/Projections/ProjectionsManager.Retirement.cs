@@ -42,7 +42,7 @@ public partial class ProjectionsManager
         await GrainFactory.GetGrain<IProjection>(new ProjectionKey(identifier, _eventStoreName)).Remove();
 
         State.Projections = State.Projections.Where(projection => projection.Identifier != identifier).ToList();
-        State.Registrants = State.Registrants.Where(_ => _.Key != identifier.Value).ToDictionary(_ => _.Key, _ => _.Value);
+        ForgetRegistrant(identifier);
         await WriteStateAsync();
     }
 
@@ -78,6 +78,7 @@ public partial class ProjectionsManager
 
                 _lastRegistrationSignature = null;
                 State.Projections = State.Projections.Where(projection => projection.Identifier != orphan.Identifier).ToList();
+                ForgetRegistrant(orphan.Identifier);
 
                 await AddReplayRecommendationForContainerSuccessors(orphan, namespaces, readModelDefinitions);
             }
