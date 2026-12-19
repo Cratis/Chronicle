@@ -65,10 +65,10 @@ public static class SchemaEvolution
 
     static bool HasNamesDifferingOnlyInCase(JsonSchema schema) => HasNamesDifferingOnlyInCase(schema, []);
 
-    // Walks schema declarations only - properties, array items, composition and definitions - never annotation data
-    // such as examples. A $ref resolves to a fresh copy each time, so a declaration already walked is recognized by its JSON.
     static bool HasNamesDifferingOnlyInCase(JsonSchema? schema, HashSet<string> walked)
     {
+        // Walks schema declarations only - properties, array items, composition and definitions - never annotation data
+        // such as examples. A $ref resolves to a fresh copy each time, so a declaration already walked is recognized by its JSON.
         if (schema is null)
         {
             return false;
