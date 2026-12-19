@@ -115,11 +115,8 @@ public sealed class GraphScenario : IDisposable
     /// <param name="properties">The properties to set, or none for a bare node with only its key.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="NoGraphDeclaresElement">Thrown when no graph declares the label.</exception>
-    public Task SeedNode(string label, object key, IReadOnlyDictionary<string, object?>? properties = null)
-    {
-        var graph = GraphWithNode(label);
-        return Seed(graph, new UpsertNode(new NodeReference(label, key), properties ?? new Dictionary<string, object?>()));
-    }
+    public Task SeedNode(string label, object key, IReadOnlyDictionary<string, object?>? properties = null) =>
+        SeedNode(GraphWithNode(label), label, key, properties);
 
     /// <summary>
     /// Put an edge straight into the graph, without an event, for a specification that starts from a given graph. Nodes at
@@ -132,13 +129,8 @@ public sealed class GraphScenario : IDisposable
     /// <param name="properties">The properties to set.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="NoGraphDeclaresElement">Thrown when no graph declares the edge type.</exception>
-    public Task SeedEdge(string type, object sourceKey, object targetKey, object? identity = null, IReadOnlyDictionary<string, object?>? properties = null)
-    {
-        var graph = GraphWithEdge(type);
-        var definition = graph.Definition.GetEdge(type);
-        var reference = new EdgeReference(type, new(definition.SourceLabel, sourceKey), new(definition.TargetLabel, targetKey), identity);
-        return Seed(graph, new UpsertEdge(reference, properties ?? new Dictionary<string, object?>()));
-    }
+    public Task SeedEdge(string type, object sourceKey, object targetKey, object? identity = null, IReadOnlyDictionary<string, object?>? properties = null) =>
+        SeedEdge(GraphWithEdge(type), type, sourceKey, targetKey, identity, properties);
 
     /// <summary>
     /// Get a node.
@@ -146,26 +138,16 @@ public sealed class GraphScenario : IDisposable
     /// <typeparam name="TNode">The type of the node. Its name is the node label.</typeparam>
     /// <param name="key">The key of the node.</param>
     /// <returns>The node, or null if there is no node with the key.</returns>
-    public async Task<TNode?> Node<TNode>(object key)
-        where TNode : class
-    {
-        var graph = GraphWithNode(typeof(TNode).Name);
-        var node = await graph.Sink.FindNode(graph.Owner, new NodeReference(typeof(TNode).Name, key));
-        return node is null ? null : Deserialize<TNode>(node.Properties, []);
-    }
+    public Task<TNode?> Node<TNode>(object key)
+        where TNode : class => Node<TNode>(GraphWithNode(typeof(TNode).Name), key);
 
     /// <summary>
     /// Get all nodes of a type.
     /// </summary>
     /// <typeparam name="TNode">The type of the node. Its name is the node label.</typeparam>
     /// <returns>The nodes.</returns>
-    public async Task<IReadOnlyList<TNode>> Nodes<TNode>()
-        where TNode : class
-    {
-        var graph = GraphWithNode(typeof(TNode).Name);
-        var nodes = await graph.Sink.GetNodes(typeof(TNode).Name, 0, int.MaxValue);
-        return [.. nodes.Elements.Select(node => Deserialize<TNode>(node.Properties, []))];
-    }
+    public Task<IReadOnlyList<TNode>> Nodes<TNode>()
+        where TNode : class => Nodes<TNode>(GraphWithNode(typeof(TNode).Name));
 
     /// <summary>
     /// Get an edge.
@@ -175,36 +157,37 @@ public sealed class GraphScenario : IDisposable
     /// <param name="targetKey">The key of the node the edge ends at.</param>
     /// <param name="identity">The value of the identifying property, for an edge type that has one.</param>
     /// <returns>The edge, or null if there is no such edge.</returns>
-    public async Task<TEdge?> Edge<TEdge>(object sourceKey, object targetKey, object? identity = null)
-        where TEdge : class
-    {
-        var type = EdgeTypeOf(typeof(TEdge));
-        var graph = GraphWithEdge(type);
-        var definition = graph.Definition.GetEdge(type);
-        var edge = await graph.Sink.FindEdge(graph.Owner, new EdgeReference(type, new(definition.SourceLabel, sourceKey), new(definition.TargetLabel, targetKey), identity));
-        return edge is null ? null : Deserialize<TEdge>(edge.Properties, Endpoints(typeof(TEdge), edge.Reference));
-    }
+    public Task<TEdge?> Edge<TEdge>(object sourceKey, object targetKey, object? identity = null)
+        where TEdge : class => Edge<TEdge>(GraphWithEdge(EdgeTypeOf(typeof(TEdge))), sourceKey, targetKey, identity);
 
     /// <summary>
     /// Get all edges of a type.
     /// </summary>
     /// <typeparam name="TEdge">The type of the edge.</typeparam>
     /// <returns>The edges.</returns>
-    public async Task<IReadOnlyList<TEdge>> Edges<TEdge>()
-        where TEdge : class
-    {
-        var type = EdgeTypeOf(typeof(TEdge));
-        var graph = GraphWithEdge(type);
-        var edges = await graph.Sink.GetEdges(type, 0, int.MaxValue);
-        return [.. edges.Elements.Select(edge => Deserialize<TEdge>(edge.Properties, Endpoints(typeof(TEdge), edge.Reference)))];
-    }
+    public Task<IReadOnlyList<TEdge>> Edges<TEdge>()
+        where TEdge : class => Edges<TEdge>(GraphWithEdge(EdgeTypeOf(typeof(TEdge))));
+
+    /// <summary>
+    /// Target one graph by name, for a specification where more than one graph declares the same node label or edge type.
+    /// </summary>
+    /// <param name="graph">The name of the graph.</param>
+    /// <returns>The <see cref="ScenarioGraph"/> that seeds and reads only that graph.</returns>
+    /// <exception cref="NoGraphWithName">Thrown when the scenario runs no graph with the name.</exception>
+    /// <remarks>
+    /// The calls without a graph name pick the first graph that declares the label or edge type. The calls on the returned
+    /// <see cref="ScenarioGraph"/> never fall back to another graph: a label or edge type the named graph does not declare is
+    /// reported with <see cref="GraphDoesNotDeclareElement"/>.
+    /// </remarks>
+    public ScenarioGraph InGraph(string graph) =>
+        new(this, _graphs.FirstOrDefault(_ => _.Name == graph) ?? throw new NoGraphWithName(graph));
 
     /// <inheritdoc/>
     public void Dispose()
     {
     }
 
-    static string EdgeTypeOf(Type type) => ((EdgeAttribute?)type.GetCustomAttributes(typeof(EdgeAttribute), false).FirstOrDefault())?.Type ?? type.Name;
+    internal static string EdgeTypeOf(Type type) => ((EdgeAttribute?)type.GetCustomAttributes(typeof(EdgeAttribute), false).FirstOrDefault())?.Type ?? type.Name;
 
     IEnumerable<(string Name, object Value)> Endpoints(Type edgeType, EdgeReference edge)
     {
@@ -228,6 +211,47 @@ public sealed class GraphScenario : IDisposable
     {
         await graph.Sink.ApplyGraphChanges(new GraphChangeset(graph.Owner, [operation]), new KernelEvents.EventSequenceNumber(_nextSequenceNumber));
         _nextSequenceNumber++;
+    }
+
+    internal Task SeedNode(RunningGraph graph, string label, object key, IReadOnlyDictionary<string, object?>? properties) =>
+        Seed(graph, new UpsertNode(new NodeReference(label, key), properties ?? new Dictionary<string, object?>()));
+
+    internal Task SeedEdge(RunningGraph graph, string type, object sourceKey, object targetKey, object? identity, IReadOnlyDictionary<string, object?>? properties)
+    {
+        var definition = graph.Definition.GetEdge(type);
+        var reference = new EdgeReference(type, new(definition.SourceLabel, sourceKey), new(definition.TargetLabel, targetKey), identity);
+        return Seed(graph, new UpsertEdge(reference, properties ?? new Dictionary<string, object?>()));
+    }
+
+    internal async Task<TNode?> Node<TNode>(RunningGraph graph, object key)
+        where TNode : class
+    {
+        var node = await graph.Sink.FindNode(graph.Owner, new NodeReference(typeof(TNode).Name, key));
+        return node is null ? null : Deserialize<TNode>(node.Properties, []);
+    }
+
+    internal async Task<IReadOnlyList<TNode>> Nodes<TNode>(RunningGraph graph)
+        where TNode : class
+    {
+        var nodes = await graph.Sink.GetNodes(typeof(TNode).Name, 0, int.MaxValue);
+        return [.. nodes.Elements.Select(node => Deserialize<TNode>(node.Properties, []))];
+    }
+
+    internal async Task<TEdge?> Edge<TEdge>(RunningGraph graph, object sourceKey, object targetKey, object? identity)
+        where TEdge : class
+    {
+        var type = EdgeTypeOf(typeof(TEdge));
+        var definition = graph.Definition.GetEdge(type);
+        var edge = await graph.Sink.FindEdge(graph.Owner, new EdgeReference(type, new(definition.SourceLabel, sourceKey), new(definition.TargetLabel, targetKey), identity));
+        return edge is null ? null : Deserialize<TEdge>(edge.Properties, Endpoints(typeof(TEdge), edge.Reference));
+    }
+
+    internal async Task<IReadOnlyList<TEdge>> Edges<TEdge>(RunningGraph graph)
+        where TEdge : class
+    {
+        var type = EdgeTypeOf(typeof(TEdge));
+        var edges = await graph.Sink.GetEdges(type, 0, int.MaxValue);
+        return [.. edges.Elements.Select(edge => Deserialize<TEdge>(edge.Properties, Endpoints(typeof(TEdge), edge.Reference)))];
     }
 
     RunningGraph GraphWithNode(string label) =>
