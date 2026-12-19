@@ -16,6 +16,9 @@ public class when_classifying_an_existing_generation : Specification
     [InlineData("""{"type":"object","required":["born"],"properties":{"name":{"type":"string"},"born":{"type":"string","format":"date-time?"}}}""", SchemaEvolutionKind.Additive)]
     [InlineData("""{"type":"object","required":["born"],"properties":{"name":{"type":"string"},"born":{"type":"string","format":"?"}}}""", SchemaEvolutionKind.Additive)]
     [InlineData("""{"type":"object","required":["born"],"properties":{"name":{"type":"string"},"born":{"type":"string","format":"date-time"}}}""", SchemaEvolutionKind.Breaking)]
+    [InlineData("""{"type":"object","required":["Name"],"properties":{"name":{"type":"string"},"Name":{"type":"string","format":"?"}}}""", SchemaEvolutionKind.Breaking)]
+    [InlineData("""{"type":"object","properties":{"name":{"type":"string"},"Name":{"type":"string"}}}""", SchemaEvolutionKind.Breaking)]
+    [InlineData("""{"type":"object","allOf":[{"type":"object","properties":{"Name":{"type":"string"}}}],"properties":{"name":{"type":"string"}}}""", SchemaEvolutionKind.Breaking)]
     [InlineData("""{"type":"object","properties":{"name":{"type":"string","description":"annotation"}}}""", SchemaEvolutionKind.Identical)]
     [InlineData("""{"type":"object","properties":{"name":{"type":["string","null"]}}}""", SchemaEvolutionKind.Breaking)]
     [InlineData("""{"type":"object","properties":{}}""", SchemaEvolutionKind.Subset)]
@@ -37,6 +40,11 @@ public class when_classifying_an_existing_generation : Specification
     [InlineData("""{"type":"object","required":["born"],"properties":{"name":{"type":"string"},"born":{"type":"string","format":"date-time?"}}}""")]
     public void should_recognize_an_older_client_after_a_required_nullable_or_defaulted_addition(string stored) => SchemaEvolution.Classify(
         JsonSchema.FromJson(stored), JsonSchema.FromJson(Stored)).ShouldEqual(SchemaEvolutionKind.Subset);
+
+    [Fact]
+    void should_not_recognize_an_older_client_of_names_differing_only_in_case() => SchemaEvolution.Classify(
+        JsonSchema.FromJson("""{"type":"object","required":["Name"],"properties":{"name":{"type":"string"},"Name":{"type":["string","null"]}}}"""),
+        JsonSchema.FromJson(Stored)).ShouldEqual(SchemaEvolutionKind.Breaking);
 
     [Fact]
     void should_reject_missing_protection_on_a_subset() => SchemaEvolution.Classify(
