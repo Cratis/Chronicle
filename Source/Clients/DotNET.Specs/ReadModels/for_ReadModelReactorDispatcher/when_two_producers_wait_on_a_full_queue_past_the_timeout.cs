@@ -32,7 +32,7 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
                 _firstStarted.SetResult();
                 await _releaseFirst.Task;
             });
-            await _firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await _firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System);
             _dispatcher.Enqueue(KeyFor("second"), () => Task.CompletedTask);
 
             var producers = new[] { "third", "fourth" }

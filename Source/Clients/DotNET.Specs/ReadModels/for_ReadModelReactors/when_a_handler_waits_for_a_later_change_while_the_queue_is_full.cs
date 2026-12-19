@@ -25,14 +25,17 @@ public class when_a_handler_waits_for_a_later_change_while_the_queue_is_full : g
         }
     }
 
-    // Subscribed after the reactors, so the full queue holds this subscriber back with the blocked producer.
-    void Establish() => _watcher = _frames.Subscribe(changeset =>
+    void Establish()
     {
-        if (changeset.ModelKey.Value == "third")
+        // Subscribed after the reactors, so the full queue holds this subscriber back with the blocked producer.
+        _watcher = _frames.Subscribe(changeset =>
         {
-            _thirdSeen.TrySetResult();
-        }
-    });
+            if (changeset.ModelKey.Value == "third")
+            {
+                _thirdSeen.TrySetResult();
+            }
+        });
+    }
 
     async Task Because()
     {
