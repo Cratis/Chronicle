@@ -19,6 +19,7 @@ internal static class LocalKernelImage
     /// <summary>
     /// Gets the image to run: CRATIS_CHRONICLE_LOCAL_IMAGE when set, otherwise the name stamped at build time.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Neither the environment variable nor the build stamp names an image.</exception>
     public static string Name =>
         Environment.GetEnvironmentVariable("CRATIS_CHRONICLE_LOCAL_IMAGE") is { Length: > 0 } image
             ? image
