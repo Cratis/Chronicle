@@ -92,6 +92,16 @@ public interface IProjection
     bool SupportsFencedGlobalWrites => false;
 
     /// <summary>
+    /// Gets a value indicating whether writes to the read model are made exactly once per event (<see cref="Storage.Sinks.SinkWriteMode.ExactlyOnce"/>).
+    /// </summary>
+    /// <remarks>
+    /// True only for a namespaced projection that is not event source keyed and holds nothing but root property mappings: no
+    /// joins, children, removals or update-only handlers. Such a projection collapses several event sources onto one document,
+    /// where the document's own watermark cannot tell a redelivery from a retried partition.
+    /// </remarks>
+    bool SupportsExactlyOnceWrites => false;
+
+    /// <summary>
     /// Gets why a globally scoped projection cannot use <see cref="SupportsFencedGlobalWrites"/>; null when it can, or when it is not global.
     /// </summary>
     string? FencedGlobalIneligibilityReason => null;

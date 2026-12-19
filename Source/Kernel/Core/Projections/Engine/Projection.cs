@@ -175,6 +175,9 @@ public class Projection : IProjection, IDisposable
         Scope != ProjectionScope.Global ? null : FencedGlobalDefinitionIneligibility ?? (IsEventSourceKeyed ? null : "its read model keys are not the event source id");
 
     /// <inheritdoc/>
+    public bool SupportsExactlyOnceWrites { get; private set; }
+
+    /// <inheritdoc/>
     public bool SupportsFencedGlobalWrites => Scope == ProjectionScope.Global && FencedGlobalIneligibilityReason is null;
 
     /// <inheritdoc/>
@@ -314,6 +317,12 @@ public class Projection : IProjection, IDisposable
 
         OwnEventTypes = ownEventTypes;
         OperationTypes = operationTypes;
+        SupportsExactlyOnceWrites =
+            Scope == ProjectionScope.Namespaced &&
+            !IsEventSourceKeyed &&
+            !ChildProjections.Any() &&
+            operationTypes.Count > 0 &&
+            operationTypes.Values.All(operation => operation == ProjectionOperationType.From);
 
         var operationTypeByEventTypeId = new Dictionary<EventTypeId, ProjectionOperationType>();
         foreach (var (eventType, operationType) in operationTypes)
