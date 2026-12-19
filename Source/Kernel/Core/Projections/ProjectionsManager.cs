@@ -160,7 +160,7 @@ public partial class ProjectionsManager(
     /// <summary>
     /// The projections whose recorded registrant failed to apply or to be stored, which no full set may retire until it is stored.
     /// </summary>
-    HashSet<string> _unconfirmedRegistrants = [];
+    readonly HashSet<string> _unconfirmedRegistrants = [];
     DateTimeOffset _lastRegistrationCompletedAt;
     HashSet<EventStoreNamespaceName>? _registrationNamespaces;
     bool _skippedWhileRegistering;
