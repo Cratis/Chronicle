@@ -20,6 +20,8 @@ public class and_two_graphs_share_a_label_and_an_edge_type : Specification
     Census.NeighbourOf? _censusEdge;
     IReadOnlyList<Census.NeighbourOf> _censusEdges;
     IReadOnlyList<Housing.NeighbourOf> _housingEdges;
+    IReadOnlyList<Census.Resident> _censusResidents;
+    IReadOnlyList<Housing.Resident> _housingResidents;
 
     async Task Because()
     {
@@ -41,6 +43,8 @@ public class and_two_graphs_share_a_label_and_an_edge_type : Specification
         _censusEdge = await census.Edge<Census.NeighbourOf>(Resident, Neighbour);
         _censusEdges = await census.Edges<Census.NeighbourOf>();
         _housingEdges = await housing.Edges<Housing.NeighbourOf>();
+        _censusResidents = await census.Nodes<Census.Resident>();
+        _housingResidents = await housing.Nodes<Housing.Resident>();
     }
 
     void Destroy() => _scenario.Dispose();
@@ -52,5 +56,8 @@ public class and_two_graphs_share_a_label_and_an_edge_type : Specification
     [Fact] void should_leave_the_other_graph_without_the_node() => _censusOnlyInHousing.ShouldBeNull();
     [Fact] void should_read_the_edge_seeded_in_the_first_graph() => _housingEdge!.Street.ShouldEqual("Housing Street");
     [Fact] void should_read_the_edge_seeded_in_the_second_graph() => _censusEdge!.Street.ShouldEqual("Census Street");
-    [Fact] void should_keep_one_edge_in_each_graph() => (_censusEdges.Count, _housingEdges.Count).ShouldEqual((1, 1));
+    [Fact] void should_list_only_the_edge_of_the_first_graph() => _housingEdges.Select(_ => _.Street).ShouldContainOnly("Housing Street");
+    [Fact] void should_list_only_the_edge_of_the_second_graph() => _censusEdges.Select(_ => _.Street).ShouldContainOnly("Census Street");
+    [Fact] void should_list_only_the_nodes_of_the_first_graph() => _housingResidents.Select(_ => _.Name).ShouldContainOnly("Housing Ada");
+    [Fact] void should_list_only_the_nodes_of_the_second_graph() => _censusResidents.Select(_ => _.Name).OrderBy(_ => _).ShouldContainOnly("Census Ada", "Census only");
 }

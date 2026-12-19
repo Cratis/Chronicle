@@ -55,8 +55,8 @@ public sealed class ScenarioGraph
     /// <param name="key">The key of the node.</param>
     /// <returns>The node, or null if there is no node with the key.</returns>
     /// <exception cref="GraphDoesNotDeclareElement">Thrown when this graph does not declare the label.</exception>
-    public Task<TNode?> Node<TNode>(object key)
-        where TNode : class => _scenario.Node<TNode>(WithNode(typeof(TNode).Name), key);
+    public async Task<TNode?> Node<TNode>(object key)
+        where TNode : class => await _scenario.Node<TNode>(WithNode(typeof(TNode).Name), key);
 
     /// <summary>
     /// Get all nodes of a type from this graph.
@@ -64,8 +64,8 @@ public sealed class ScenarioGraph
     /// <typeparam name="TNode">The type of the node. Its name is the node label.</typeparam>
     /// <returns>The nodes.</returns>
     /// <exception cref="GraphDoesNotDeclareElement">Thrown when this graph does not declare the label.</exception>
-    public Task<IReadOnlyList<TNode>> Nodes<TNode>()
-        where TNode : class => _scenario.Nodes<TNode>(WithNode(typeof(TNode).Name));
+    public async Task<IReadOnlyList<TNode>> Nodes<TNode>()
+        where TNode : class => await _scenario.Nodes<TNode>(WithNode(typeof(TNode).Name));
 
     /// <summary>
     /// Get an edge from this graph.
@@ -76,8 +76,8 @@ public sealed class ScenarioGraph
     /// <param name="identity">The value of the identifying property, for an edge type that has one.</param>
     /// <returns>The edge, or null if there is no such edge.</returns>
     /// <exception cref="GraphDoesNotDeclareElement">Thrown when this graph does not declare the edge type.</exception>
-    public Task<TEdge?> Edge<TEdge>(object sourceKey, object targetKey, object? identity = null)
-        where TEdge : class => _scenario.Edge<TEdge>(WithEdge(GraphScenario.EdgeTypeOf(typeof(TEdge))), sourceKey, targetKey, identity);
+    public async Task<TEdge?> Edge<TEdge>(object sourceKey, object targetKey, object? identity = null)
+        where TEdge : class => await _scenario.Edge<TEdge>(WithEdge(GraphScenario.EdgeTypeOf(typeof(TEdge))), sourceKey, targetKey, identity);
 
     /// <summary>
     /// Get all edges of a type from this graph.
@@ -85,8 +85,8 @@ public sealed class ScenarioGraph
     /// <typeparam name="TEdge">The type of the edge.</typeparam>
     /// <returns>The edges.</returns>
     /// <exception cref="GraphDoesNotDeclareElement">Thrown when this graph does not declare the edge type.</exception>
-    public Task<IReadOnlyList<TEdge>> Edges<TEdge>()
-        where TEdge : class => _scenario.Edges<TEdge>(WithEdge(GraphScenario.EdgeTypeOf(typeof(TEdge))));
+    public async Task<IReadOnlyList<TEdge>> Edges<TEdge>()
+        where TEdge : class => await _scenario.Edges<TEdge>(WithEdge(GraphScenario.EdgeTypeOf(typeof(TEdge))));
 
     RunningGraph WithNode(string label) =>
         _graph.Definition.Nodes.Any(node => node.Label == label) ? _graph : throw new GraphDoesNotDeclareElement(_graph.Name, label);

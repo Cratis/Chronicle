@@ -138,16 +138,16 @@ public sealed class GraphScenario : IDisposable
     /// <typeparam name="TNode">The type of the node. Its name is the node label.</typeparam>
     /// <param name="key">The key of the node.</param>
     /// <returns>The node, or null if there is no node with the key.</returns>
-    public Task<TNode?> Node<TNode>(object key)
-        where TNode : class => Node<TNode>(GraphWithNode(typeof(TNode).Name), key);
+    public async Task<TNode?> Node<TNode>(object key)
+        where TNode : class => await Node<TNode>(GraphWithNode(typeof(TNode).Name), key);
 
     /// <summary>
     /// Get all nodes of a type.
     /// </summary>
     /// <typeparam name="TNode">The type of the node. Its name is the node label.</typeparam>
     /// <returns>The nodes.</returns>
-    public Task<IReadOnlyList<TNode>> Nodes<TNode>()
-        where TNode : class => Nodes<TNode>(GraphWithNode(typeof(TNode).Name));
+    public async Task<IReadOnlyList<TNode>> Nodes<TNode>()
+        where TNode : class => await Nodes<TNode>(GraphWithNode(typeof(TNode).Name));
 
     /// <summary>
     /// Get an edge.
@@ -157,16 +157,16 @@ public sealed class GraphScenario : IDisposable
     /// <param name="targetKey">The key of the node the edge ends at.</param>
     /// <param name="identity">The value of the identifying property, for an edge type that has one.</param>
     /// <returns>The edge, or null if there is no such edge.</returns>
-    public Task<TEdge?> Edge<TEdge>(object sourceKey, object targetKey, object? identity = null)
-        where TEdge : class => Edge<TEdge>(GraphWithEdge(EdgeTypeOf(typeof(TEdge))), sourceKey, targetKey, identity);
+    public async Task<TEdge?> Edge<TEdge>(object sourceKey, object targetKey, object? identity = null)
+        where TEdge : class => await Edge<TEdge>(GraphWithEdge(EdgeTypeOf(typeof(TEdge))), sourceKey, targetKey, identity);
 
     /// <summary>
     /// Get all edges of a type.
     /// </summary>
     /// <typeparam name="TEdge">The type of the edge.</typeparam>
     /// <returns>The edges.</returns>
-    public Task<IReadOnlyList<TEdge>> Edges<TEdge>()
-        where TEdge : class => Edges<TEdge>(GraphWithEdge(EdgeTypeOf(typeof(TEdge))));
+    public async Task<IReadOnlyList<TEdge>> Edges<TEdge>()
+        where TEdge : class => await Edges<TEdge>(GraphWithEdge(EdgeTypeOf(typeof(TEdge))));
 
     /// <summary>
     /// Target one graph by name, for a specification where more than one graph declares the same node label or edge type.
