@@ -382,7 +382,8 @@ How the .NET client runs [read model reactors](../read-models/reacting-to-change
 | Nested property | Type | Default | Description |
 |---|---|---|---|
 | `MaxConcurrency` | `int` | processor count | Maximum number of concurrent handler invocations per event store. Invocations for the same model key within a reactor and read model type always run one at a time in arrival order. Must be at least `1` |
-| `MaxPendingInvocations` | `int` | `1000` | Maximum number of queued, not-yet-started handler invocations per event store. When the queue is full the producer blocks until there is room rather than dropping work. Must be at least `1` |
+| `MaxPendingInvocations` | `int` | `1000` | Number of queued, not-yet-started handler invocations per event store at which producers start waiting. When the queue is full the producer blocks until there is room, for at most `PendingInvocationsWaitTimeout`, rather than dropping work. Must be at least `1` |
+| `PendingInvocationsWaitTimeout` | `TimeSpan` | `00:00:30` | How long a producer waits for room in a full queue. After that, changes are admitted above `MaxPendingInvocations` and one warning is logged until the queue drains below the limit. Must be positive and at most `int.MaxValue` milliseconds, or `Timeout.InfiniteTimeSpan` to wait without a limit. A handler must not wait for a later change of a read model that reactors watch: while the queue is full, that change is held back until the wait times out |
 
 ```json
 { "Cratis": { "Chronicle": { "ReadModelReactors": { "MaxConcurrency": 4 } } } }

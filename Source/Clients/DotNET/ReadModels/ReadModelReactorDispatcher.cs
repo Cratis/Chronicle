@@ -41,9 +41,11 @@ internal sealed class ReadModelReactorDispatcher(
         lock (_sync)
         {
             // Once an episode has timed out, admit without waiting until the queue drains below the limit again.
-            if (!_overLimit && !WaitForRoom())
+            if (!WaitForRoom())
             {
+                // Open the episode and release the other waiting producers into it, so it warns only once.
                 _overLimit = warn = true;
+                Monitor.PulseAll(_sync);
             }
 
             if (_stopped)
@@ -84,9 +86,9 @@ internal sealed class ReadModelReactorDispatcher(
 
     bool WaitForRoom()
     {
-        // Called under _sync. Returns false when the wait timed out with the queue still full.
+        // Called under _sync. Returns false when the wait timed out with the queue still full and no episode open.
         var started = timeProvider.GetTimestamp();
-        while (!_stopped && _pending >= maxPendingInvocations)
+        while (!_stopped && !_overLimit && _pending >= maxPendingInvocations)
         {
             if (pendingWaitTimeout == Timeout.InfiniteTimeSpan)
             {
