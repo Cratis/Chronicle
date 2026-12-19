@@ -13,7 +13,7 @@
 
 | Field | NuGet (`.csproj`, `Directory.Build.props`) | npm (`package.json`) |
 | --- | --- | --- |
-| Description | `<Description>`, 80–250 characters (editorial target) | `description`, 80–160 characters (editorial target) |
+| Description | `<Description>`, 80–250 characters (editorial target); product and purpose first, so a truncated gallery preview stands alone | `description`, 80–160 characters (editorial target) |
 | Tags | `<PackageTags>`, 5-10, `cratis` plus category terms | `keywords`, the same list |
 | Project URL | `<PackageProjectUrl>` = `https://www.cratis.io/<product>/` | `homepage`, the same |
 | Repository | `RepositoryUrl` | `repository` |
@@ -24,6 +24,10 @@
 
 Use a `https://www.cratis.io/<product>/` page that exists; check the docs site rather than guessing
 a slug. If none exists, leave the existing URL and report it.
+
+For Maven Central, Hex and Go package discovery, see Package discovery in your language reference.
+Check the exact artifact, package or module before editing or linking it; similar names can describe
+very different roles, such as a server runtime and its client.
 
 ## Writing the description
 
@@ -56,7 +60,8 @@ dotnet msbuild <packable.csproj> -getProperty:Authors,Company,Description,Packag
 
 A pass shows `Cratis` for Authors and Company, a nonempty parent-product definition and the
 existing product docs URL. Check npm `author`, `description`, `homepage` and `keywords` against the
-field map. Request each changed www URL and require HTTP 200 at the intended destination; fix
+field map. For Maven Central, Hex and Go, compare the published package page and its links against
+its owning package metadata or documentation. Request each changed www URL and require HTTP 200 at the intended destination; fix
 broken paths rather than merely swapping hosts. Inspect GitHub About and Docker Hub metadata
 where available. Report remote metadata that cannot be checked or needs owner approval to change;
 a local README edit is not proof that a registry or repository setting changed.
@@ -66,6 +71,6 @@ a local README edit is not proof that a registry or repository setting changed.
 - An empty `Description`.
 - Mixed `Authors` values across packages of one product.
 - `PackageProjectUrl` pointing only at GitHub.
-- Two packages with near-identical descriptions. Where `@cratis/arc` (the browser client of Arc
-  .NET) and `@cratis/arc.core` (the Node server package) could be confused, each description says
-  which one it is.
+- Two packages with near-identical descriptions. Where `@cratis/arc` (the TypeScript runtime generated
+  proxies use) and `@cratis/arc.core` (Arc pipelines on Node.js) could be confused, each description
+  says which one it is.

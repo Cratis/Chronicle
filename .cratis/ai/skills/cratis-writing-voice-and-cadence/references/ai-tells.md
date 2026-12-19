@@ -10,8 +10,10 @@
 - Tonal
 
 Every check below finds a passage to reread. The thresholds are editorial
-starting points, not authorship tests. Read the skill's interpretation
-reference before using the catalog.
+starting points, not authorship tests. Read How the checks behave in `SKILL.md`
+before using the catalog: it holds the reporting, threshold, batch and limitation rules
+these checks follow. Read [pattern evidence](pattern-evidence.md) for which part of each
+pattern rests on a study, a guide or editorial judgment.
 
 ## Running the checks
 
@@ -19,6 +21,8 @@ reference before using the catalog.
   lexical, syntactic and tonal patterns against a prose view that leaves out front matter,
   fenced and inline code, URLs, block quotes and quoted strings, because code and quotations
   aren't prose the writer chose. Map every match back to its original offset.
+- N3 uses the same prose filter with inline quotation marks and their contents retained.
+  Keep their spans so commands quoted as examples can be ignored.
 - Some checks need what the prose view leaves out, so they read the original. L4 looks for a
   link, citation or named source in the original sentence. T3 classifies the original first
   sentence, backtick spans and calls included. L1, L5 and T5 read the original sentence to
@@ -29,14 +33,6 @@ reference before using the catalog.
   comparison copy and keeps the original text and offsets.
 - Patterns are JavaScript regular expressions. Use the `i` flag unless the entry says
   otherwise, `g` to count, `m` for line-anchored patterns, and `u` where noted.
-- Report each match with its sentence, file and line. Don't sum matches into a score, don't
-  label a piece "AI", and don't rewrite automatically.
-- The thresholds are starting defaults nobody has calibrated. Before relying on one, run it
-  over material you know people wrote and look at what it flags.
-- A batch means ten comparable pieces: same channel, same content type. With fewer than five,
-  report per-piece results and skip the batch checks.
-- A material limitation is never a cadence problem. If a check flags a sentence that states a
-  real limit, the fix is to move or rephrase it, never to drop it.
 
 ## Lexical
 
@@ -195,7 +191,8 @@ it is still open; otherwise give the answer.
 
 ## Structural
 
-These are mostly batch checks. A single piece can't be a template on its own.
+T1–T3 describe individual pieces and flag only batch concentration. T4 runs per piece;
+T5 and T6 run both per piece and across a batch.
 
 ### T1. One shape for every piece
 
@@ -210,21 +207,19 @@ varied and suits its purpose.
 Flag only concentration across comparable pieces, and report it with its denominator, for
 example "7 of 10 pieces have four paragraphs". The starting defaults are uncalibrated:
 
-- one paragraph count covers seven or more of ten comparable pieces (70% of the batch);
-- seven or more of ten comparable pieces fall within 10% of the batch's median word count
-  while their subjects clearly differ. Flag this one for manual review.
+- one paragraph count covers at least 70% of eligible pieces;
+- at least 70% of eligible pieces fall within 10% of the batch's median word count while
+  their subjects clearly differ. Flag this one for manual review.
 
-With fewer than five comparable pieces, report the figures and draw no batch conclusion. Let
-the argument decide the shape. Don't pick a new target shape.
+Let the argument decide the shape. Don't pick a new target shape.
 
 ### T2. Flat sentence length
 
 Compute the standard deviation of sentence length in words for each piece and report it as a
 description, not a flag. Exclude short reference entries and step lists, which are
-legitimately even. Flag the batch only when flat pieces concentrate. The uncalibrated
-starting default is a standard deviation under five words in seven or more of ten comparable
-pieces, reported with its denominator. There is no correct number. With fewer than five
-comparable pieces, draw no batch conclusion.
+legitimately even. Omit pieces with no sentences left from this check's denominator.
+Flag the batch when at least 70% of eligible pieces have a standard deviation under five
+words. There is no correct number.
 
 ### T3. One opening for every piece
 
@@ -237,10 +232,10 @@ Classify each piece's first sentence, in this order:
 - abstract assertion: matches `^(?:A|An|The)\s+\w+(?:\s+\w+)?\s+(?:is|are|can|needs?|has|should|will)\b`
 - event or problem: anything else, confirmed by a reader
 
-Flag the batch when one class covers six or more of ten pieces, or when three or more pieces
-share their first two words. Open with a documented event, task or decision. A concrete
-opening doesn't mean an invented scene or a dense string of identifiers. Use
-only the detail the reader needs to understand the problem.
+Flag the batch when one class covers at least 60% of eligible pieces, or when three or more
+pieces share their first two words. Open with a documented event, task or decision. A concrete
+opening doesn't mean an invented scene or a dense string of identifiers. Use only the detail
+the reader needs to understand the problem.
 
 ### T4. Bold-label bullets, takeaway blocks and emoji bullets
 
@@ -266,7 +261,8 @@ Apply to the first line of the last paragraph:
 
 Also flag a last sentence of twelve words or fewer that has no digit, identifier or code and
 shares two or more content words with the first paragraph: that is usually a restatement
-dressed as a maxim. Flag the batch when summary or maxim closes appear in five or more of ten.
+dressed as a maxim. Flag the batch when summary or maxim closes appear in at least 50% of
+eligible pieces.
 End on a result, a real limit, the next step, or a question the author wants answered.
 
 ### T6. Labeled caveat at the end
@@ -309,12 +305,28 @@ can't, the passage is removed or labeled as a hypothetical.
 
 ### N3. Engagement bait
 
+Match in the prose view that retains inline quotes. Don't match across removed material.
+Ignore candidates that start inside an inline quotation: quoted examples aren't requests.
+An apostrophe inside a word isn't a quote delimiter. A quoted reply word is allowed when
+the call to comment is outside the quote.
+
 ```text
-\b(?:comment\s+["“]?\w+["”]?\s+(?:below|if)|agree\?|repost\s+if|tag\s+(?:someone|a\s+(?:friend|colleague))|who\s+else\b[^?\n]*\?|let\s+me\s+know\s+in\s+the\s+comments|thoughts\?)
+\b(?:comment\s+(?:\w+|"\w+"|“\w+”|'\w+'|‘\w+’)\s+(?:below|if)\b|agree\?|repost\s+if|tag\s+(?:someone|a\s+(?:friend|colleague))|who\s+else\b[^?\n]*\?|let\s+me\s+know\s+in\s+the\s+comments|thoughts\?)
 ```
 
-Flag every match and review the intent. A closing question can be genuine; a request to
-react isn't. Invite a specific counterexample, or ask something the author needs answered.
+Flag every remaining match and review the intent. A closing question can be genuine; a
+request to react isn't. Invite a specific counterexample, or ask something the author needs
+answered.
+
+Fixtures for the filter and pattern together:
+
+| Input | Expected |
+| --- | --- |
+| `Comment "ready" below.` | Flag the call to comment |
+| `Comment ‘ready’ below.` | Flag the call to comment |
+| `The guide uses “Comment 'ready' below.” as an example.` | No flag: the call is quoted |
+| `> Comment "ready" below.` | No flag: block quote |
+| `` The test prints `Comment "ready" below.` `` | No flag: inline code |
 
 ### N4. Review language in the copy and writer-protecting hedges
 
@@ -343,11 +355,12 @@ passages nothing flagged.
 Run it on the complete original of both versions, never the prose view: the identifiers and
 quoted values it compares sit in code spans and quotation marks. Extract from each version:
 identifiers (backtick spans, CamelCase words, dotted names, paths), quoted values, numbers
-(`\d[\d.,]*%?`), and the negation, limiter and modal words above. Normalize curly apostrophes
-to straight ones in the extracted words, so a change of apostrophe style alone isn't
-reported. Flag any item present before and missing after, and any number or identifier that
-appears only after. A person then reads each flagged pair for meaning; counts can't show that
-"there is no need to" has become "without needing to". Tokens and counts are flags, not
+(`\d+(?:[.,]\d+)*%?`, so a sentence-ending period isn't part of the number), and the
+negation, limiter and modal words above. Normalize curly apostrophes to straight ones in the
+extracted words, so a change of apostrophe style alone isn't reported. Flag any item present
+before and missing after, and any number or identifier that appears only after. A person
+then reads each flagged pair for meaning; counts can't show that "there is no need to" has
+become "without needing to". Tokens and counts are flags, not
 immutable wording. Compare propositions, polarity, quantities, necessary identifiers and
 consequential limits, including causal roles, sequence and concurrency. Relocate a limit
 beside its behavior or a warning before the affected action without weakening it; move
@@ -358,7 +371,8 @@ Run these fixtures before relying on the check. Each pair must give the result s
 | Before | After | Expected |
 | --- | --- | --- |
 | The installer doesn't support Windows. | The installer supports Windows. | Flag: `doesn't` missing after |
-| The installer doesn’t support Windows. | The installer supports Windows. | Flag: `doesn’t` missing after |
+| The installer doesn’t support Windows. | The installer supports Windows. | Flag: `doesn't` (normalized) missing after |
 | The installer doesn’t support Windows. | The installer doesn't support Windows. | No flag |
-| The installer doesn’t support Windows yet. | The installer doesn’t support Windows. | No flag |
+| The installer doesn’t support Windows yet. | The installer doesn’t support Windows. | No flag: `yet` isn't a token, so the claim check decides whether the dropped promise matters |
 | Retries stop after 3 attempts. | Retries stop after 5 attempts. | Flag: `3` missing, `5` only after |
+| The cap is 1,000. | A 1,000 cap applies. | No flag |

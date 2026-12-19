@@ -53,39 +53,83 @@ emit_target() {
     case "$1" in *'
 '*) printf 'E\n' ;; *) printf 'P:%s\n' "$1" ;; esac
 }
-link_chain_targets() {
-    local current="$1" hops=0 target parent
-    while [ -L "$current" ]; do
-        hops=$((hops + 1))
-        [ "$hops" -le 16 ] || { printf 'E\n'; return; }
-        target="$(readlink -- "$current")" || { printf 'E\n'; return; }
-        case "$target" in
-            /*) current="$target" ;;
-            *) parent="${current%/*}"; [ "$parent" != "$current" ] || parent=.; current="$parent/$target" ;;
+# Walk components in filesystem order. Relative link targets start at their physical
+# containing directory, and .. steps back from the directory actually reached.
+resolve_link_path() {
+    local remaining="$1" required="$2" tail="$3" part candidate target addressed suffix
+    case "$remaining" in /*) resolved='' ;; esac
+    case "$remaining" in */) remaining+=. ;; esac
+    while [ -n "$remaining" ]; do
+        part="${remaining%%/*}"
+        case "$remaining" in */*) remaining="${remaining#*/}" ;; *) remaining='' ;; esac
+        [ -n "$part" ] || continue
+        if [ ! -d "${resolved:-/}" ]; then [ "$required" = 0 ]; return; fi
+        [ -x "${resolved:-/}" ] || return 1
+        case "$part" in
+            .) continue ;;
+            ..) resolved="${resolved%/*}"; continue ;;
         esac
-        emit_target "$current"
+        candidate="$resolved/$part"
+        # /proc/self read through readlink names the short-lived readlink process; use this walker's
+        # own process, whose cwd and root match the command's.
+        case "$candidate" in /proc/self|/proc/thread-self) resolved="/proc/$$"; continue ;; esac
+        if [ -L "$candidate" ]; then
+            hops=$((hops + 1))
+            [ "$hops" -le 16 ] || return 1
+            # The sentinel keeps command substitution from stripping newlines in a target.
+            target="$(readlink -n -- "$candidate" 2>/dev/null && printf '.')" || return 1
+            target="${target%.}"
+            # A /proc fd link to a pipe, socket or anonymous inode names no file to read.
+            case "$resolved" in /proc/*)
+                case "$target" in pipe:\[[0-9]*\]|socket:\[[0-9]*\]|anon_inode:*) return 0 ;; esac ;;
+            esac
+            case "$target" in /*) addressed="$target" ;; *) addressed="$resolved/$target" ;; esac
+            suffix="${remaining:+/$remaining}$tail"
+            emit_target "$addressed$suffix"
+            resolve_link_path "$target" 1 "$suffix" || return 1
+            emit_target "${resolved:-/}$suffix"
+        elif [ -e "$candidate" ]; then
+            resolved="$candidate"
+        else
+            # A descriptor the walker lacks belongs to the command being checked, not to a file;
+            # its redirection operands are checked as words.
+            case "$resolved" in /proc/[0-9]*/fd) [ -z "$remaining" ] && return 0 ;; esac
+            # Ordinary words can name a path that does not exist yet; a link's own target cannot.
+            [ "$required" = 0 ] || return 1
+            resolved="$candidate${remaining:+/$remaining}"
+            return 0
+        fi
     done
+    return 0
 }
 linked_targets_word() {
-    local word="$1" directory resolved logical
+    local word="$1" resolved="${physical_cwd%/}" hops=0
     [ -n "$word" ] || return 0
     case "$word" in
         --*) return 0 ;;
         -?*) word="${word#-?}"; [ -n "$word" ] || return 0 ;;
     esac
-    if [ -L "$word" ]; then link_chain_targets "$word"; return; fi
-    case "$word" in */*) ;; *) return 0 ;; esac
-    directory="${word%/*}"; [ -n "$directory" ] || directory=/
-    [ -d "$directory" ] || return 0
-    resolved="$(cd -P -- "$directory" 2>/dev/null && pwd -P)" || return 0
-    logical="$(cd -- "$directory" 2>/dev/null && pwd)" || return 0
-    [ "$resolved" != "$logical" ] || return 0
-    resolved="$resolved/${word##*/}"
-    emit_target "$resolved"
-    link_chain_targets "$resolved"
+    case "$word" in /*) ;; *) [ "$cwd_available" = 1 ] || return 0 ;; esac
+    if resolve_link_path "$word" 0 ''; then
+        [ "$hops" -eq 0 ] || emit_target "${resolved:-/}"
+    else
+        printf 'E\n'
+    fi
 }
 unset CDPATH
-cd -- "$1" 2>/dev/null || exit 0
+cwd_available=1
+cd -P -- "$1" 2>/dev/null || cwd_available=0
+physical_cwd="$(pwd -P && printf '.')" || { printf 'E\n'; exit 0; }
+physical_cwd="${physical_cwd%$'\n.'}"
+if [ "$cwd_available" = 0 ]; then
+    # An ordinary missing cwd has no relative operands to probe. Broken links or
+    # inaccessible components still fail closed, and absolute operands are still checked.
+    resolved="${physical_cwd%/}" hops=0
+    if ! resolve_link_path "$1" 0 '' || [ -e "${resolved:-/}" ]; then
+        printf 'E\n'
+        exit 0
+    fi
+fi
 shift
 [ "$#" -le 5000 ] || { printf 'E\n'; exit 0; }
 for link_word in "$@"; do linked_targets_word "$link_word"; done
@@ -128,6 +172,47 @@ try {
 }
 COPY_GLOB
 
+# Directory exemptions are based on names only: do not read files or descend into symlinks.
+# Exit 1 for a non-directory; any incomplete or unsafe directory scan denies the exemption.
+IFS= read -r -d '' token_directory_program <<'TOKEN_DIRECTORY' || true
+const { lstatSync, opendirSync, realpathSync } = require('node:fs');
+const { join } = require('node:path');
+const [cwd, operand, tokenPattern, codePattern] = process.argv.slice(1);
+const tokenName = new RegExp(tokenPattern);
+const codeName = new RegExp(codePattern);
+let remaining = 5000;
+
+function clean(path, depth) {
+    if (depth > 32 || !lstatSync(path).isDirectory()) return false;
+    const directory = opendirSync(path);
+    try {
+        for (let entry; (entry = directory.readSync()) !== null;) {
+            if (--remaining < 0 || entry.name.includes('\uFFFD')) return false;
+            const name = entry.name.toLowerCase();
+            if (tokenName.test(name) && (!codeName.test(name) || entry.isDirectory())) return false;
+            if (entry.isDirectory() && !clean(join(path, entry.name), depth + 1)) return false;
+        }
+        return true;
+    } finally {
+        directory.closeSync();
+    }
+}
+
+try {
+    let path = operand.startsWith('/') ? '/' : realpathSync(cwd);
+    for (const part of operand.split('/')) {
+        if (!part) continue;
+        path = join(path, part);
+        const entry = lstatSync(path, { throwIfNoEntry: false });
+        if (entry?.isSymbolicLink()) process.exit(3);
+        if (!entry?.isDirectory()) process.exit(1);
+    }
+    if (!clean(path, 0)) process.exitCode = 3;
+} catch {
+    process.exitCode = 3;
+}
+TOKEN_DIRECTORY
+
 # Without a supplied working directory there are no literal links to resolve. Keep the cheap textual
 # pre-filter, but always parse bulk-reader families: even a root operand can cover mounted secrets.
 command_cwd="$(jq -r '.cwd // empty' <<<"$input")" || parser_failed
@@ -136,7 +221,7 @@ if [ -z "$command_cwd" ]; then
     probe=${probe//[\'\"\\]/}
     probe_lower="$(printf '%s' "$probe" | tr '[:upper:]' '[:lower:]')" || parser_failed
     case "$probe_lower" in
-        *kubectl*|*printenv*|*env*|*docker*|*podman*|*"gh "*|*vault*|*pulumi*|*show-secret*|*aws*|*"az "*|*gcloud*|*kubeconfig*|*.kube*|\
+        *kubectl*|*printenv*|*env*|*docker*|*podman*|*nerdctl*|*"gh "*|*vault*|*pulumi*|*show-secret*|*aws*|*"az "*|*gcloud*|*kubeconfig*|*.kube*|\
         *sh*|*extglob*|*set*|*emulate*|*'-o'*|*'+o'*|*globignore*|*export*|*declare*|*id_rsa*|*id_ed25519*|*id_ecdsa*|*id_dsa*|*.pem*|*.key*|*.p12*|*.pfx*|*.jks*|*.kdbx*|*token*|*.netrc*|*.npmrc*|\
         *credential*|*.pgpass*|*pypirc*|*secrets*|*oc*|*grep*|*rg*|*ag*|*find*|*tar*|*cp*|*rsync*|*zip*|*diff*|*cd*) ;;
         *) case "$command_text" in
@@ -146,7 +231,16 @@ if [ -z "$command_cwd" ]; then
     esac
 fi
 
-IFS= read -r -d '' awk_program <<'AWK' || true
+# Never infer a missing hook cwd for filesystem-dependent glob decisions.
+glob_shell_safe=1
+if [[ -n "${BASH_ENV+x}" || -n "${ENV+x}" || -n "${GLOBIGNORE+x}" ]] || shopt -q dotglob || shopt -q nocaseglob; then glob_shell_safe=0; fi
+# Keep the heredoc outside the command substitution for Bash 3.2.
+run_parser() {
+    # The parser exceeds Linux's per-argument limit. Feed its source on a separate descriptor.
+    GS_LINK_PROGRAM="$link_program" GS_COPY_GLOB_PROGRAM="$copy_glob_program" GS_TOKEN_DIRECTORY_PROGRAM="$token_directory_program" \
+        GS_COMMAND="$command_text" GS_CWD="$command_cwd" GS_CWD_FALLBACK="${command_cwd:-$PWD}" GS_GLOB_SAFE="$glob_shell_safe" \
+        GS_EXEMPTION_PATHS="${1:-}" \
+        LC_ALL=C awk -f /dev/fd/3 </dev/null 3<<'AWK'
 function report(what, alt) {
     if (what in seen) return
     seen[what] = 1
@@ -157,6 +251,12 @@ function enqueue(text,    k) {
     queue[++queued] = text
     QUEUE_COUNT[queued] = ncd
     for (k = 1; k <= ncd; k++) QUEUE_DIR[queued, k] = cwd_at(k)
+    for (k = 1; k <= nlink_possible; k++) QUEUE_LINK[queued, k] = wrapped_link_dir(LINK_POSSIBLE[k])
+    QUEUE_LINKS[queued] = nlink_possible
+}
+function wrapped_link_dir(dir,    j) {
+    for (j = 1; j <= nwrap; j++) dir = literal_directory(WRAP_DIR[j], dir)
+    return dir
 }
 function base(word) { word = tolower(word); sub(/.*\//, "", word); return word }
 
@@ -429,6 +529,32 @@ function directory_operand(w,    path) {
     if (path !~ /^\//) path = ENVIRON["GS_CWD_FALLBACK"] "/" path
     return system("test -d " shell_quote(path)) == 0
 }
+function without_trailing_slashes(w) {
+    if (w !~ /[^\/]/) return w
+    sub(/(\/|\/\.)+$/, "", w)
+    return w == "" ? "/" : w
+}
+function bare_token_name(b) { return b ~ /^\.?tokens?$/ }
+# Only probe a literal directory operand of a simple command, not shell-generated paths.
+function token_directory(w,    path, leaf, cmd, status) {
+    if (filter_compound || nwrap || qi != 1 || w !~ /^[A-Za-z0-9_.\/-]+$/) return 0
+    path = without_trailing_slashes(w); leaf = base(path)
+    if (!token_name(leaf) || token_ok(tolower(path), leaf)) return 0
+    if (w !~ /^\// && (ENVIRON["GS_CWD"] !~ /^\// || ncd != 1 || cwd_at(1) != ENVIRON["GS_CWD"])) return 0
+    if (!(path in TOKEN_DIRECTORY_PROBES)) {
+        if (++token_directory_probes > 16) return 2
+        cmd = "NODE_OPTIONS= NODE_PATH= node -e " shell_quote(ENVIRON["GS_TOKEN_DIRECTORY_PROGRAM"]) " -- " \
+            shell_quote(ENVIRON["GS_CWD"]) " " shell_quote(path) " " shell_quote(token_name_pattern()) " " \
+            shell_quote(code_name_pattern()) " >/dev/null 2>&1"
+        TOKEN_DIRECTORY_PROBES[path] = system(cmd)
+    }
+    status = TOKEN_DIRECTORY_PROBES[path]
+    if (status == 1) return 0
+    # Bare token and GitHub token directories can themselves be credential stores.
+    return status != 0 || bare_token_name(leaf) || leaf == "github_token" ? 2 : 1
+}
+# Keep the legacy literal-shape exception for the broad stem scan: it also sees non-path
+# data and safe names such as .env.example. The option gate classifies operands separately.
 function metadata_shape(A, M, n,    k, j, c, mk) {
     if (A[1] != "ls" && A[1] != "stat") return 0
     for (k = 1; k <= n; k++) for (j = 1; j <= length(A[k]); j++) {
@@ -436,6 +562,60 @@ function metadata_shape(A, M, n,    k, j, c, mk) {
         if (mk == "c" || (c == "$" && mk != "l")) return 0
     }
     return 1
+}
+function metadata_reader(b) { return b == "ls" || b == "stat" || b == "test" || b == "[" }
+function metadata_literal_word(w, m, translated) { return !translated && !copy_word_expands(w, m) }
+# A pattern anchored by a literal first character other than `-` cannot supply an option.
+# zsh single-alternative groups such as `.(e)nv` stay admitted; a trailing `)` (a zsh glob
+# qualifier, which can run code) and extended-glob operators are not. Braces expand before
+# globbing, so a group next to a brace could end an expanded word: refuse that combination.
+function metadata_anchored(w, m, translated) {
+    if (anchored_copy_pattern(w, m, translated)) return 1
+    if (translated || m !~ /^[uUdDlL]+$/ || w ~ /\)$/ || index(w, "(") && index(w, "{")) return 0
+    return w ~ /^[a-zA-Z0-9_.\/][][a-zA-Z0-9_.*?,\/(){}-]*$/
+}
+function metadata_test(A, s, n, b,    k) {
+    k = s + 1
+    if (b == "[") { if (A[n] != "]") return 0; n-- }
+    if (A[k] == "!") k++
+    if (n == k + 1) return A[k] ~ /^-[abcdefghkLNOprSsuwxGnz]$/
+    if (n == k + 2) return A[k + 1] ~ /^(-ef|-nt|-ot|=|==|!=)$/
+    return n == k && A[k] !~ /^-/
+}
+function metadata_long_flag(b, w) {
+    if (b == "stat") return w ~ /^--(file-system|terse)$/
+    return w ~ /^--(all|almost-all|author|classify|directory|file-type|full-time|human-readable|inode|literal|numeric-uid-gid|reverse|size)$/ || w ~ /^--colou?r(=(always|auto|never))?$/
+}
+# All words are checked even after a path (GNU option permutation) or -- (no proof
+# against option-shaped expansion). A separate stat format is exactly one inert word.
+function metadata_options(A, M, X, s, n, b,    k, w, m, ended, flag) {
+    if (X[s]) return 0
+    for (k = s + 1; k <= n; k++) {
+        w = A[k]; m = M[k]
+        if (!metadata_literal_word(w, m, X[k])) {
+            if (b == "test" || b == "[" || !metadata_anchored(w, m, X[k])) return 0
+        }
+        if (b == "test" || b == "[" || w !~ /^-./) continue
+        if (ended) {
+            # BSD stat can consume -- as the format for -f. Do not rely on it
+            # to make a later dash-leading word inert across implementations.
+            if (b == "stat") return 0
+            continue
+        }
+        if (w == "--") { ended = 1; continue }
+        if (b == "stat" && (w ~ /^--(format|printf)(=|$)/ || w ~ /^-[fnqrsx]*c/)) {
+            if (w ~ /^--[^=]+=/ || (w !~ /^--/ && index(w, "c") < length(w))) continue
+            # BSD -f can consume this option itself; a separate format that
+            # looks like an option would then be interpreted as such.
+            if (++k > n || A[k] ~ /^-./ || !metadata_literal_word(A[k], M[k], X[k])) return 0
+            continue
+        }
+        # An attached BSD format (-f%z) is inert; GNU stat rejects -% as an invalid option.
+        if (b == "stat" && w ~ /^-[nqrstx]*f%/) continue
+        flag = b == "ls" ? w ~ /^-[1@aAbBcCdeFfGghiklmnopqQrsStuUvx]+$/ : w ~ /^-[fnqrstx]+$/
+        if (!flag && !metadata_long_flag(b, w)) return 0
+    }
+    return b == "test" || b == "[" ? metadata_test(A, s, n, b) : 1
 }
 # Filename metadata must not exempt verbose/patch modes that print file contents. Staging
 # is limited to proven directories; credential-file operands retain the literal-read rule.
@@ -461,7 +641,7 @@ function git_metadata(words, count,    subcommand, k, w, ended, summary) {
 # Path-only Git operations do not turn credential vocabulary into a secret filename.
 # Exempt only plain relative paths or one-colon object specs with a simple ref.
 # Never interpret complex Git grammar; keep the original operand for conservative checks.
-function git_path_kind(w, pathspec, repo_only,    parts, count, k, kind, path, allowed, option, directory) {
+function git_path_kind(w, pathspec, repo_only, local_add, root,    parts, count, k, kind, path, allowed, option, directory, token_dir, source_leaf, plain_path, addressed, raw) {
     option = w ~ /^-/
     if (option) {
         kind = sensitive_path(w)
@@ -479,31 +659,71 @@ function git_path_kind(w, pathspec, repo_only,    parts, count, k, kind, path, a
     allowed = allowed && path ~ /^[A-Za-z0-9_.\/-]+$/ && path !~ /^\// && path !~ /(^|\/)\.\.(\/|$)/
     if (repo_only && !allowed) return "an operand outside the Git path allowlist"
     if (allowed) w = path
-    directory = allowed && tolower(base(w)) == "credentials" && tolower(w) !~ /(^|\/)\.aws\/credentials$/ && directory_operand(w)
-    kind = sensitive_path(w)
+    raw = w; w = without_trailing_slashes(w); addressed = join_path(root, w)
+    directory = allowed && base(w) == "credentials" && tolower(addressed) !~ /(^|\/)\.aws\/credentials$/ && directory_operand(join_path(root, raw))
+    plain_path = !option && w ~ /^[A-Za-z0-9_.\/-]+$/
+    if (local_add && plain_path) token_dir = token_directory(addressed)
+    kind = sensitive_path(raw, token_dir)
+    if (kind == "" && w != raw) kind = sensitive_path(w, token_dir)
+    if (kind == "" && root != "") kind = sensitive_path(join_path(root, raw), token_dir)
+    if (kind == "" && root != "" && w != raw) kind = sensitive_path(addressed, token_dir)
     if (kind != "" && !(directory && kind == "a credentials file")) return kind
+    source_leaf = plain_path && (code_file(base(w)) || build_file(base(w)))
     # Inspect every component without guessing where unsupported revision/pathspec syntax ends.
     count = split(w, parts, /[\/:]/)
     for (k = 1; k <= count; k++) {
         if ((k == count && index(w, ":") == 0) || (k < count && tolower(parts[k]) == "credentials")) continue
-        kind = sensitive_path(parts[k])
+        kind = sensitive_path(parts[k], k < count && (source_leaf || (token_dir == 1 && !bare_token_name(base(parts[k])))))
+        # Preserve the conservative Git check for non-source content in token directories.
+        if (kind == "a token file" && k < count && plain_path) return "a token directory"
         if (kind != "") return kind
     }
+    if (token_dir == 2) return "a token directory"
     if (!allowed && stem_scan(w, "raw") != "") return "a protected Git operand"
     return ""
 }
-function git_paths(A, M, n,    k, ended, pathspec) {
-    if (A[1] != "git" || A[2] !~ /^(add|checkout|restore|rm|mv|diff|log|show)$/) return 0
-    for (k = 1; k <= n; k++) {
-        if (expands(A[k], M[k]) || !literal_word(A[k], M[k]) || A[k] ~ /[*?\[]/) return 0
-        if (k <= 2) continue
-        if (!ended && A[k] == "--") { ended = 1; continue }
-        if (!ended && A[2] == "diff" && A[k] ~ /^--no-index($|=)/) return 0
-        pathspec = ended || A[2] ~ /^(add|checkout|restore|rm|mv)$/
-        # Options are checked for sensitive values but are never positional path exemptions.
-        if (git_path_kind(A[k], pathspec, A[k] !~ /^-/) != "") return 0
+function join_path(dir, w) { return dir == "" || w ~ /^\// ? w : dir "/" w }
+# Keep .. and symlink components in filesystem order. Git applies all -C switches first,
+# then interprets the explicit work tree and Git directory relative to the resulting cwd.
+function git_options(A, M, s, n,    k, w, m, option, value, eq, cwd, tree) {
+    GIT_CWD = GIT_ROOT = GIT_DIR = ""
+    for (k = s + 1; k <= n && A[k] ~ /^-/; k++) {
+        w = A[k]; m = M[k]; option = w; value = ""
+        if (expands(w, m)) return 0
+        if (w ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--attr-source|--super-prefix)$/) {
+            if (++k > n || expands(A[k], M[k])) return 0
+            value = A[k]
+        } else if (w ~ /^--(git-dir|work-tree|namespace|attr-source|super-prefix)=/) {
+            eq = index(w, "="); option = substr(w, 1, eq - 1); value = substr(w, eq + 1)
+        } else if (w ~ /^-[Cc]./) { option = substr(w, 1, 2); value = substr(w, 3) }
+        else if (w == "--") { k++; break }
+        else if (w ~ /^(-p|-P|--(no-pager|paginate|bare|no-replace-objects|no-lazy-fetch|no-optional-locks|no-advice|(literal|no-literal|glob|noglob|icase)-pathspecs))$/) continue
+        else if (w ~ /^(-h|-v|--(help|version|exec-path|html-path|man-path|info-path))$/ || w ~ /^--list-cmds=/) return n + 1
+        else return 0
+        if (option ~ /^(-C|--(work-tree|git-dir))$/ && value ~ /^[~+-]/) return 0
+        if (option == "-C" && value != "") cwd = join_path(cwd, value)
+        if (option == "--work-tree") tree = value
+        if (option == "--git-dir") GIT_DIR = value
+        if (option == "-c" && tolower(value) ~ /^(core\.worktree|include(if)?\.)/) return 0
     }
-    return 1
+    if (k <= n && expands(A[k], M[k])) return 0
+    GIT_CWD = cwd
+    GIT_ROOT = tree == "" ? cwd : join_path(cwd, tree)
+    return k
+}
+function git_paths(A, M, n,    k, s, ended, pathspec) {
+    if (A[1] != "git") return 0
+    s = git_options(A, M, 1, n)
+    if (!s || A[s] !~ /^(add|checkout|restore|rm|mv|diff|log|show)$/) return 0
+    for (k = s + 1; k <= n; k++) {
+        if (expands(A[k], M[k]) || !literal_word(A[k], M[k]) || A[k] ~ /[*?\[]/) return 0
+        if (!ended && A[k] == "--") { ended = 1; continue }
+        if (!ended && A[s] == "diff" && A[k] ~ /^--no-index($|=)/) return 0
+        pathspec = ended || A[s] ~ /^(add|checkout|restore|rm|mv)$/
+        # Options are checked for sensitive values but are never positional path exemptions.
+        if (git_path_kind(A[k], pathspec, A[k] !~ /^-/, A[s] == "add", GIT_ROOT) != "") return 0
+    }
+    return s
 }
 # Allowlist: a leading NAME=VALUE assignment is admitted before an allowlisted shape only when the name is not
 # one that changes how a program loads, resolves or runs, and the value is plain literal text naming no protected
@@ -564,15 +784,15 @@ function data_shape(A, M, n,    k, step, w, numbers) {
     }
     return 1
 }
-function literal_shape(A, M, n,    k, j, b, words, count, pattern, ended, w, paths, flags, m) {
+function literal_shape(A, M, X, n,    k, j, b, words, count, pattern, ended, w, paths, flags, m) {
     if (git_paths(A, M, n)) return 1
-    if (metadata_shape(A, M, n)) return 1
+    if (metadata_shape(A, M, n) || (A[1] == "[" && metadata_options(A, M, X, 1, n, "["))) return 1
     if (data_shape(A, M, n)) return 1
     for (k = 1; k <= n && is_assign(A[k]); k++) if (!safe_assign(A[k], M[k])) return 0
     if (k > 1 && k <= n) {
-        delete SA; delete SM
-        for (m = 0; k <= n; k++) { SA[++m] = A[k]; SM[m] = M[k] }
-        return literal_shape(SA, SM, m)
+        delete SA; delete SM; delete SX
+        for (m = 0; k <= n; k++) { SA[++m] = A[k]; SM[m] = M[k]; SX[m] = X[k] }
+        return literal_shape(SA, SM, SX, m)
     }
     delete words
     for (k = 1; k <= n; k++) {
@@ -735,9 +955,108 @@ function nonreader(A, M, n,    i, w, first, read, nexti) {
     }
     return 1
 }
-function check_links(A, n,    k, cmd, line, kind) {
+# Relative operands resolve against every directory the command may run in. A cd or pushd that
+# fails leaves the shell where it was, so every directory reached so far stays a candidate. The
+# candidates are tracked lexically, as the shell's logical cd does; a physical directory change
+# (cd -P, set -P, an env -C value with ..) can diverge from that, so it is not modeled but refused.
+function add_link_dir(dir) {
+    if (dir !~ /^\// || (dir in LINK_SEEN)) return
+    if (nlink_dir >= 17) { link_overflow = 1; return }
+    LINK_SEEN[dir] = 1; LINK_DIR[++nlink_dir] = dir
+}
+function add_link_candidate(CAND, CAND_SEEN, count, dir) {
+    if (dir in CAND_SEEN) return count
+    if (count >= 16) { link_candidates_overflow = 1; return count }
+    CAND_SEEN[dir] = 1; CAND[++count] = dir
+    return count
+}
+function note_link_wrap(w) {
+    LINK_WRAP[++nlink_wrap] = w
+    if (w ~ /(^|\/)\.\.(\/|$)/) link_physical = 1
+}
+function note_link_dirs(    d) {
+    for (d = 1; d <= ncd; d++) add_link_dir(CWD[d])
+    for (d = 1; d <= nlink_possible; d++) add_link_dir(LINK_POSSIBLE[d])
+    nlink_wrap = 0
+}
+# The first unquoted redirection operator in a word (set LINK_OP_AT and LINK_OP_LEN); quoted characters
+# before it, such as a quoted digit, stay a separate argument while the operator still redirects.
+function link_operator(w, m,    i, c) {
+    if (length(m) != length(w)) return 0
+    for (i = 1; i <= length(w); i++) {
+        c = substr(w, i, 1)
+        if ((c != "<" && c != ">" && c != "&") || tolower(substr(m, i, 1)) != "u") continue
+        if (!match(substr(w, i), /^(<>|>>|>\||&>>|&>|<|>)/)) continue
+        if (tolower(substr(m, i, RLENGTH)) !~ /^u+$/) continue
+        LINK_OP_AT = i; LINK_OP_LEN = RLENGTH
+        return 1
+    }
+    return 0
+}
+function add_link_word(OP, ABS, nop, w) {
+    if (relative_link_word(w)) OP[++nop] = w
+    else ABS[++ABS[0]] = w
+    return nop
+}
+function relative_link_word(w) {
+    if (w ~ /^--/) return 0
+    if (w ~ /^-./) w = substr(w, 3)
+    return w != "" && w !~ /^\//
+}
+# Redirections open in the caller's directory before env changes it, so they resolve against the
+# directories reached so far. Command operands resolve where the command runs: with env -C, each
+# value on its own and the chain, since implementations differ on whether repeated values chain or
+# the last one wins. Absolute operands resolve the same everywhere and are checked once.
+function check_links(A, n,    d, j, k, w, m, before, pending_redirect, chained, nabs, nop, nredir, ABS, OP, REDIR, ncall, CALLER, CALLER_SEEN, nrun, RUN, RUN_SEEN) {
     if (ENVIRON["GS_CWD"] == "") return
-    cmd = "bash -c " shell_quote(ENVIRON["GS_LINK_PROGRAM"]) " guard-links " shell_quote(ENVIRON["GS_CWD"])
+    # A plain command name is found on PATH, not in the working directory. Every other word is an
+    # operand of the run directory; one that follows an unquoted redirection operator is opened by
+    # the shell in the caller's directory as well.
+    k = (A[1] ~ /^[[:alnum:]_.+-]+$/ && A[1] !~ /^-/) ? 2 : 1
+    for (; k <= n; k++) {
+        nop = add_link_word(OP, ABS, nop, A[k])
+        if (k > 1 && pending_redirect && relative_link_word(A[k])) REDIR[++nredir] = A[k]
+        pending_redirect = 0
+        # Split the word at each unquoted operator: the text before it is an argument (or a file
+        # descriptor), the text after it is opened by the shell in the caller's directory.
+        w = A[k]; m = WM[k]
+        while (link_operator(w, m)) {
+            before = substr(w, 1, LINK_OP_AT - 1)
+            if (before != "" && before !~ /^[0-9]+$/) nop = add_link_word(OP, ABS, nop, before)
+            w = substr(w, LINK_OP_AT + LINK_OP_LEN); m = substr(m, LINK_OP_AT + LINK_OP_LEN)
+            if (w == "") { pending_redirect = 1; break }
+            nop = add_link_word(OP, ABS, nop, w)
+            if (relative_link_word(w)) REDIR[++nredir] = w
+        }
+    }
+    nabs = ABS[0] + 0; delete ABS[0]
+    if (nabs > 0) check_links_in(ABS, nabs, LINK_DIR[1])
+    if (nop + nredir == 0) return
+    if (link_physical) {
+        report("a physical directory change hides where symbolic links resolve", "run the read from its own directory with literal paths, without cd -P, set -P or env -C ..")
+        return
+    }
+    link_candidates_overflow = link_overflow
+    for (d = 1; d <= nlink_dir && !link_candidates_overflow; d++) {
+        if (nredir > 0) ncall = add_link_candidate(CALLER, CALLER_SEEN, ncall, LINK_DIR[d])
+        if (nop == 0) continue
+        if (nlink_wrap == 0) { nrun = add_link_candidate(RUN, RUN_SEEN, nrun, LINK_DIR[d]); continue }
+        chained = LINK_DIR[d]
+        for (j = 1; j <= nlink_wrap; j++) {
+            nrun = add_link_candidate(RUN, RUN_SEEN, nrun, literal_directory(LINK_WRAP[j], LINK_DIR[d]))
+            chained = literal_directory(LINK_WRAP[j], chained)
+            nrun = add_link_candidate(RUN, RUN_SEEN, nrun, chained)
+        }
+    }
+    if (link_candidates_overflow) {
+        report("too many possible working directories to check symbolic links", "run the read from its own directory with literal paths, without chained cd, pushd or env -C")
+        return
+    }
+    for (d = 1; d <= ncall; d++) check_links_in(REDIR, nredir, CALLER[d])
+    for (d = 1; d <= nrun; d++) check_links_in(OP, nop, RUN[d])
+}
+function check_links_in(A, n, dir,    k, cmd, line, kind) {
+    cmd = "bash -c " shell_quote(ENVIRON["GS_LINK_PROGRAM"]) " guard-links " shell_quote(dir)
     for (k = 1; k <= n; k++) cmd = cmd " " shell_quote(A[k])
     while ((cmd | getline line) > 0) {
         kind = substr(line, 1, 2) == "P:" ? sensitive_path(substr(line, 3)) : "an unresolved link target"
@@ -745,10 +1064,16 @@ function check_links(A, n,    k, cmd, line, kind) {
     }
     if (close(cmd) != 0) report("link resolution failed", "name the real non-credential file")
 }
-function end_cmd(    k, m, w, j, hit, exempt, path_git, paths_only, test_filter) {
+# Prove the entire program is a projection of inert object-literal data. Only this shape
+# can treat its call parentheses as JavaScript syntax rather than as possible shell globs.
+function literal_object_keys(A, M, n) {
+    return n == 3 && A[1] == "node" && A[2] == "-e" && M[1] == "uuuu" && M[2] == "uu" && M[3] ~ /^l+$/ &&
+        A[3] ~ /^[ \t]*console\.log\(Object\.keys\(\{[ \t]*("[A-Za-z_][A-Za-z0-9_]*"[ \t]*:[ \t]*(null|true|false|[0-9]+)[ \t]*(,[ \t]*"[A-Za-z_][A-Za-z0-9_]*"[ \t]*:[ \t]*(null|true|false|[0-9]+)[ \t]*)*)?\}\)\);?[ \t]*$/
+}
+function end_cmd(    k, m, w, j, hit, exempt, path_git, paths_only, test_filter, mode) {
     flush_word()
     if (nw > 0) {
-        check_links(W, nw)
+        note_link_dirs()
         commands++
         delete PROBE_WORDS; PROBE_COUNT = nw
         for (k = 1; k <= nw; k++) PROBE_WORDS[k] = W[k]
@@ -759,14 +1084,15 @@ function end_cmd(    k, m, w, j, hit, exempt, path_git, paths_only, test_filter)
         msg_shape = data_shape(W, WM, nw)
         for (k = 1; k <= nw; k++) {
             if (msg_shape && (k in MDATA)) continue
-            if (path_git && W[k] !~ /^-/) continue
+            if (path_git && k > path_git && W[k] !~ /^-/) continue
             if (is_assign(W[k])) set_var(W[k], WM[k])
             if (paths_only && ((k in DATA) || sensitive_path(W[k]) == "")) continue
             exempt = (k in RP) && !WU[k]
             if (exempt && RP[k] < 0) continue
             w = exempt ? substr(W[k], 1, RP[k]) : W[k]
             test_filter = test_filter_option(W[k - 1]) || (w ~ /^--[^=]+=/ && test_filter_option(substr(w, 1, index(w, "=") - 1)))
-            hit = stem_scan(w, "raw", expands(w, WM[k]) ? "expanding" : 0, test_filter, (k in CF)); if (TAINT == "") TAINT = hit
+            mode = (k == 3 && !WT[k] && literal_object_keys(W, WM, nw)) ? "resolved" : "raw"
+            hit = stem_scan(w, mode, expands(w, WM[k]) ? "expanding" : 0, test_filter, (k in CF)); if (TAINT == "") TAINT = hit
             # Command output may supply any text, including several names: judge it as an unresolved wildcard.
             if (!exempt && index(WM[k], "c") + index(WM[k], "C") > 0) {
                 hit = stem_scan(output_wild(W[k], WM[k]), "raw", "expanding"); if (TAINT == "") TAINT = hit
@@ -784,7 +1110,7 @@ function end_cmd(    k, m, w, j, hit, exempt, path_git, paths_only, test_filter)
                 }
             }
         }
-        if (!literal_shape(W, WM, nw)) simple_ok = 0
+        if (!literal_shape(W, WM, WT, nw)) simple_ok = 0
     }
     m = 0
     for (k = 1; k <= nw; k++) {
@@ -796,6 +1122,7 @@ function end_cmd(    k, m, w, j, hit, exempt, path_git, paths_only, test_filter)
         V[++m] = w; VM[m] = WM[k]; VT[m] = WT[k]
     }
     if (m > 0) { check_inputs(V, 1, m); analyze(V, 1, m) }
+    if (nw > 0) check_links(W, nw)
     nwrap = 0
     delete W; delete WP; delete WM; delete WU; delete WT; delete V; delete VM; delete VT; nw = 0
 }
@@ -817,6 +1144,15 @@ function cmdsub(s, i, n,    start, depth, c, j) {
     }
     enqueue(substr(s, start, i - start))
     return i + 1
+}
+# Only skip a simple process-substitution body. Shell constructs such as comments,
+# here-docs and case arms can make the apparent first closing parenthesis misleading.
+function process_sub_end(s, start,    body, end) {
+    body = substr(s, start)
+    if (!match(body, /^([A-Za-z0-9_.\/@%+,=: \t-]|\047[^\047\n]*\047|"[^"$`\\\n]*"|\\[^\n])*\)/)) return 0
+    end = RLENGTH
+    if (substr(body, 1, end - 1) ~ /(^|[ \t])case([ \t]|$)/) return 0
+    return start + end - 1
 }
 # An unquoted here-document delimiter lets the shell run command and backtick substitutions in the body, so
 # their text is analyzed like any other command. A quoted delimiter makes the body plain data.
@@ -862,9 +1198,43 @@ function interpreter_hit(body,    t, k, stem, from, p, before, after, kind) {
 function interpreter_name(b) {
     return b ~ /^(node(js)?|deno|bun|python[0-9.]*|ruby|perl|php|lua|osascript|pwsh|powershell|dotnet|java|jshell|rscript|tclsh|julia|groovy|tsx|ts-node|bash|sh|zsh|dash|ksh)$/
 }
+# Match only direct printing forms, not arbitrary uses of the environment object.
+function ruby_environment_each(code,    k, params, key, value) {
+    if (!sub(/^ENV[.]each[[:space:]]*([{]|do[[:space:]]+)[[:space:]]*[|]/, "", code)) return 0
+    k = index(code, "|"); if (!k) return 0
+    params = substr(code, 1, k - 1); gsub(/[[:space:]]/, "", params)
+    if (params !~ /^[a-zA-Z_][a-zA-Z0-9_]*(,[a-zA-Z_][a-zA-Z0-9_]*)?$/) return 0
+    key = params; sub(/,.*/, "", key)
+    value = params; sub(/.*,/, "", value)
+    code = substr(code, k + 1)
+    if (!sub(/^[[:space:]]*(p|pp|puts|print)([[:space:]]+[(]?|[(])[[:space:]]*/, "", code)) return 0
+    return code ~ ("^(" key "[[:space:]]*,[[:space:]]*)?" value "[[:space:]]*([)};]|end|$)") ||
+        code ~ ("^\"([^\"\\\\]|\\\\.)*#[{][[:space:]]*" value "[[:space:]]*[}]")
+}
+function perl_environment_dump(code, end,    emit, keys, env, arg, iterator, dumper) {
+    # Quoted strings can be print arguments, but not iteration or dump syntax.
+    gsub(/"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047/, "\"\"", code)
+    sub(/^use[[:space:]]+Data::Dumper[[:blank:]]*;[[:space:]]*/, "", code)
+    emit = "(print|say|printf)"
+    keys = "(sort[[:space:]]+)?keys[[:space:]]+%ENV"
+    env = "(%ENV|" keys ")"
+    dumper = "(Data::Dumper::)?Dumper[[:space:]]*[(][[:space:]]*\\\\%ENV[[:space:]]*[)]"
+    arg = "(" env "|" dumper "|join[[:space:]]*[(][[:space:]]*\"\"[[:space:]]*,[[:space:]]*" keys "[[:space:]]*[)])"
+    if (code ~ ("^" emit "([[:space:]]+(for[[:space:]]+)?" arg "|[[:space:]]*[(][[:space:]]*" arg "[[:space:]]*[)])" end)) return 1
+    if (code ~ ("^" emit "([[:space:]]+|[(])[^;#\n]+[[:space:]]+for[[:space:]]+" keys end)) return 1
+    iterator = "((my[[:space:]]+)?[$][a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*)?"
+    return code ~ ("^for(each)?[[:space:]]*" iterator "[(][[:space:]]*" keys "[[:space:]]*[)][[:space:]]*[{][[:space:]]*" emit "([[:space:](;}]|$)")
+}
+function interpreter_environment_dump(b, code,    env, end) {
+    sub(/^[[:space:]]+/, "", code)
+    end = "[[:blank:]]*([;#\n]|$)"
+    if (b == "perl") return perl_environment_dump(code, end)
+    env = "ENV([.](to_h|to_a|to_hash|inspect))?"
+    return code ~ ("^(p|pp|puts|print)([[:space:]]+" env "|[[:space:]]*[(][[:space:]]*" env "[[:space:]]*[)])" end) || ruby_environment_each(code)
+}
 # Inspect only the executable selected after shell wrappers; later script operands are data, not flags.
 # Unknown startup switches fail closed when vocabulary is present rather than guessing their arity.
-function interpreter_invocation(A, s, n, b,    k, option) {
+function interpreter_invocation(A, s, n, b,    k, option, code) {
     if (nheredoc > 0) { hd_interp = 1; INLINE = 1 }
     if (b ~ /^(bash|sh|zsh|dash|ksh)$/) return
     for (k = s + 1; k <= n; k++) {
@@ -873,6 +1243,14 @@ function interpreter_invocation(A, s, n, b,    k, option) {
         if (b ~ /^node(js)?$/ && option == "--test") continue
         if (b == "deno" && option == "eval") { INLINE = 1; return }
         if (b ~ /^(pwsh|powershell)$/ && option ~ /^-(c|command)$/) { INLINE = 1; return }
+        if (b == "perl" && A[k] ~ /^-[mM][A-Za-z_]/) { INLINE = 1; continue }
+        # The first eval letter ends the switch cluster; any remaining characters are the code.
+        code = A[k]
+        if (b == "perl" && sub(/^-[a-df-zA-DF-Z]*[eE]/, "", code) || b == "ruby" && sub(/^-[a-df-zA-Z]*e/, "", code)) {
+            if (code == "") code = A[k + 1]
+            if (interpreter_environment_dump(b, code))
+                report(b " one-liner prints the process environment, including credentials", "print only the one non-credential variable you need, e.g. printenv HOME")
+        }
         if (b ~ /^python/ && option ~ /^-c/ || b == "php" && option ~ /^-r/ ||
             b ~ /^(node(js)?|bun|ruby|perl|lua|osascript|tsx|ts-node)$/ && option ~ /^-[ep]/ ||
             b ~ /^(node(js)?|bun|tsx|ts-node)$/ && option ~ /^--(eval|print)(=|$)/) { INLINE = 1; return }
@@ -903,6 +1281,8 @@ function read_heredocs(s, i, n,    h, e, line, cmp, body) {
 function tokenize(s,    i, n, c, c2, j, dash, delim) {
     delete CWD; ncd = QUEUE_COUNT[qi]
     for (i = 1; i <= ncd; i++) CWD[i] = QUEUE_DIR[qi, i]
+    for (i = 1; i <= ncd; i++) add_link_possible(CWD[i])
+    for (i = 1; i <= QUEUE_LINKS[qi]; i++) add_link_possible(QUEUE_LINK[qi, i])
     effective_dir = CWD[1]; cwd_depth = 0; cwd_conditional = 0; nwrap = 0
     clear_pipeline(); pipe_input = 0; filter_compound = 0
     n = length(s); i = 1; nw = 0; word = ""; wmask = ""; inword = 0; wquoted = 0; wplain = 0; wunquoted = 0; wtranslated = 0; nheredoc = 0; hd_shell = 0; hd_interp = 0; quote_boundary = 0
@@ -967,6 +1347,17 @@ function tokenize(s,    i, n, c, c2, j, dash, delim) {
         # `>&`, `>|` and `&>` are parts of a redirection operator, not command separators.
         if ((c == "&" || c == "|") && inword && !wquoted && word ~ />$/) { addw(c, "u"); wplain++; i++; continue }
         if (c == "&" && substr(s, i + 1, 1) == ">") { flush_word(); addw(c, "u"); inword = 1; wplain = 1; i++; continue }
+        if ((c == "<" || c == ">") && substr(s, i + 1, 1) == "(") {
+            complex = filter_compound = 1
+            j = process_sub_end(s, i + 2)
+            if (!j || inword || !nw || queued >= 64 || substr(s, j + 1, 1) ~ /[^ \t\r\n;&|()<>]/) {
+                report("a process substitution whose operands cannot be checked", "run the nested command and the read separately")
+                return
+            }
+            enqueue(substr(s, i + 2, j - i - 2))
+            # The substitution supplies one descriptor operand, not a shell command separator.
+            addw("/dev/fd/0", "l"); wquoted = inword = 1; i = j + 1; continue
+        }
         if (c == "(" && (j = glob_end(s, i)) > 0 && (inword || nw > 0 || substr(s, j + 1, 1) ~ /^[A-Za-z0-9_.]$/)) {
             inword = 1; addw(substr(s, i, j - i + 1), "u"); i = j + 1; continue
         }
@@ -1134,7 +1525,8 @@ function skipopts(A, s, n, vals) {
 function is_assign(w) { return w ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/ }
 
 # ── file classification for the reader commands ──
-function code_file(b) { return b ~ /\.(cs|fs|vb|ts|tsx|js|jsx|mjs|cjs|go|py|java|kt|kts|ex|exs|rb|rs|swift|md|mdx)$/ }
+function code_name_pattern() { return "[.](cs|fs|vb|ts|tsx|js|jsx|mjs|cjs|go|py|java|kt|kts|ex|exs|rb|rs|swift|md|mdx)$" }
+function code_file(b) { return b ~ code_name_pattern() }
 # Build and markup files cannot hold values, so a dotted Env segment in their names (Cratis.Env.Tool.csproj) is not an env copy.
 function build_file(b) { return b ~ /\.(csproj|fsproj|vbproj|sln|slnx|props|targets|css|scss|less|html|htm|razor|cshtml|resx|xaml)$/ }
 # A design-token file is not a credential: a stylesheet, or a file under a design, theme or style directory, is
@@ -1185,7 +1577,9 @@ function mount_ancestor(w, m, dir,    path, mount, parent, k, paths, count, home
     }
     return 0
 }
-function sensitive_path(w,    l, b, mount, normalized, k) {
+function token_name_pattern() { return "(^|[._-])tokens?($|[._-])" }
+function token_name(b) { return b ~ token_name_pattern() }
+function sensitive_path(w, non_token_file,    l, b, mount, normalized, k) {
     l = tolower(w); b = l; sub(/.*\//, "", b)
     if (l ~ /(^|\/)\.kube\// || b == "kubeconfig" || b ~ /\.kubeconfig$/) return "a kubeconfig"
     # Every name starting with .env stays protected (.env2, .envprod, .envrc.local, .env-prod); only the
@@ -1197,14 +1591,14 @@ function sensitive_path(w,    l, b, mount, normalized, k) {
     # such as Signing.Key.cs are source unless the credential extension is final.
     if (b ~ /\.(pem|p12|pfx)([.]|$)/ || b ~ /\.(key|jks|keystore|kdbx)[.]*$/) return "a key or certificate file"
     if (b == "id_rsa" || b == "id_ed25519" || b == "id_ecdsa" || b == "id_dsa") return "a private key"
-    if (b ~ /(^|[._-])tokens?($|[._-])/ && !code_file(b) && !token_ok(l, b)) return "a token file"
+    if (!non_token_file && token_name(b) && !code_file(b) && !token_ok(l, b)) return "a token file"
     if (b == ".netrc" || b == ".npmrc" || b == ".pgpass" || b == ".pypirc" || b == ".git-credentials") return "a credentials file"
     if (b == "credentials" || b ~ /credential.*\.json([.]|$)/ ||
         b ~ /credentials.*\.(yaml|yml|xml|ini|toml|txt|conf|properties|config)([.]|$)/ ||
         b ~ /secrets\.ya?ml([.]|$)/) return "a credentials file"
     if (l ~ /\.docker\/config\.json$/) return "the Docker registry credentials"
     if (l ~ /(^|\/)(\.ssh|\.aws)\/?$/) return "a credential directory"
-    if (l ~ /\/proc\/[^\/]*\/environ$/) return "a process environment"
+    if (l ~ /\/proc\/[^\/]*\/environ$/ || l ~ /\/proc\/(self|[0-9]+)\/task\/([0-9]+|[*\004])\/environ$/) return "a process environment"
     for (k = 1; k <= ncd; k++) {
         normalized = tolower(absolute_path(w, cwd_at(k)))
         for (mount in SECRET_MOUNT) if (l == mount || index(l, mount "/") == 1 || normalized == mount || index(normalized, mount "/") == 1) return "mounted secrets"
@@ -1267,11 +1661,13 @@ function variable_values(name,    k, j, count, result, values, masks, value_part
     if (UNK[name] || ACTIVE[name] || value_depth >= 4) return "\001"
     ACTIVE[name] = 1; value_depth++
     result = "\003"; count = BVN[name]
+    # One unconditional leading literal assignment, followed by a single command, has no ambient alternative.
+    if (count == 1 && qi == 1 && CMD ~ ("^" name "=[A-Za-z0-9_./-]+;[ \t]*[A-Za-z][^;&|{}()<>`\n]*$")) result = ""
     delete values; delete masks
     for (k = 1; k <= count; k++) { values[k] = BV[name, k]; masks[k] = BVM[name, k] }
     for (k = 1; k <= count; k++) {
         resolve(values[k], masks[k])
-        for (j = 1; j <= nalt; j++) result = result "\034" ALT[j]
+        for (j = 1; j <= nalt; j++) result = result (result == "" ? "" : "\034") ALT[j]
         delete value_parts
         if (split(result, value_parts, "\034") > 64) { result = "\001"; break }
     }
@@ -1467,38 +1863,88 @@ function path_probe(a, probe,    path_parts, probe_parts, n, m, k, tail) {
     for (k = n-m+2; k <= n; k++) tail = tail "/" path_parts[k]
     return pattern_match(tail, probe)
 }
-# Only a literal prefix plus one trailing star is resolved against the filesystem.
-# The script is fixed shell code: cwd/prefix are single-quoted positional arguments, and
-# only the literal basename prefix plus * is expanded. No command text, operand or bracket body is evaluated as code.
-# Recognize only && chains with one reader and literal read-only Git metadata.
-# Quoted regex/format text is opaque data; expansions and other shell syntax fail
-# closed. The semantic command index binds a probe to that reader, not a later one.
-function probe_read_chain(text, prior,    i, c, q, normal, n, k, readers, reader_index, clause, parts) {
+# Resolve only one star between literal path fragments against the filesystem.
+# The fixed probe receives those fragments as quoted positional arguments: no input is evaluated as code.
+# Accept only filters that consume stdin. A grep pattern after -e is never a filename or switch.
+# A bare pattern must be a plain literal or one nonempty quoted fragment that cannot be a switch.
+function stdin_filter(clause) {
+    return clause ~ /^(head|tail)([ \t]+(-[0-9]+|-[nc][ \t]+[0-9]+))?$/ ||
+        clause ~ /^grep([ \t]+-[EFGivwxcnoq]+)*[ \t]+(-e[ \t]+[^ \t]+|[.\/A-Za-z0-9_][.\/A-Za-z0-9_-]*|\035)$/
+}
+# Only a filename inventory can precede a pipeline here: no actions, dereference flags,
+# unquoted glob roots or expression operands that could be interpreted as other predicates.
+function inventory_clause(clause,    words, n, i, w) {
+    n = split(clause, words, /[ \t]+/)
+    if (words[1] != "find" || n < 2 || words[2] !~ /^[.\/A-Za-z0-9_][.\/A-Za-z0-9_-]*$/) return 0
+    for (i = 3; i <= n; i++) {
+        w = words[i]
+        if (w ~ /^(-print|-prune|-o)$/) continue
+        if (w == "-type" && ++i <= n && words[i] ~ /^[df]$/) continue
+        if (w ~ /^-(name|path)$/ && ++i <= n && words[i] ~ /^([.\/A-Za-z0-9_][.\/A-Za-z0-9_-]*|[\035\036])$/) continue
+        return 0
+    }
+    return 1
+}
+# Additional readers must not invoke helpers or accept a glob in an option position.
+function companion_reader(clause,    path) {
+    path = "([./A-Za-z0-9_][./A-Za-z0-9_-]*|\035)"
+    return clause ~ ("^cat([ \t]+" path ")+$") ||
+        clause ~ ("^grep([ \t]+-[EFGivwxcnoqhrRlLHsI]+)*[ \t]+" path "([ \t]+-r)?([ \t]+" path ")+$")
+}
+# Recognize && or ; chains with readers, plain ls listings, literal read-only Git metadata,
+# and stdin-only filters after a reader. Expansions and other shell syntax fail closed.
+# The semantic command index binds each probe to the reader that supplied the glob.
+function probe_read_chain(text, prior,    i, c, q, normal, n, k, reader_found, pipe_reader, clause, parts, separators, last_separator, semicolon, reader_after_semicolon) {
     for (i = 1; i <= length(text); i++) {
         c = substr(text, i, 1)
         if (c ~ /[\001-\010\012-\037\177]/) return 0
         if (q == "\047") { if (c == q) q = ""; continue }
         if (c ~ /[$`\\]/) return 0
         if (q == "\"") { if (c == q) q = ""; continue }
-        if (c == "\047" || c == "\"") { q = c; normal = normal "Q"; continue }
-        if (c == "&" && substr(text, i + 1, 1) == "&") { normal = normal "\034"; i++; continue }
-        if (c ~ /[;&|(){}<>]/) return 0
+        if (c == "\047" || c == "\"") {
+            q = c
+            # Never confuse a quoted switch or an empty quoted fragment with a non-option pattern.
+            c = substr(text, i + 1, 1); normal = normal ((c == q || c == "-") ? "\036" : "\035")
+            continue
+        }
+        # Ignore exactly one inert redirect spelling, never an arbitrary output path or descriptor.
+        if (c == "2" && i > 1 && substr(text, i - 1, 1) ~ /[ \t]/ && substr(text, i, 11) == "2>/dev/null" &&
+            (i + 11 > length(text) || substr(text, i + 11, 1) ~ /[ \t;|&]/)) { i += 10; continue }
+        if (c == "&" && substr(text, i + 1, 1) == "&") { normal = normal "\034"; separators[++last_separator] = "&&"; i++; continue }
+        if (c == "|" || c == ";") { normal = normal "\034"; separators[++last_separator] = c; continue }
+        if (c ~ /[&(){}<>]/) return 0
         normal = normal c
     }
     if (q != "") return 0
     n = split(normal, parts, "\034")
+    for (k = 1; k < n; k++) if (separators[k] == ";") semicolon = 1
     for (k = 1; k <= n; k++) {
         clause = parts[k]; sub(/^[ \t]+/, "", clause); sub(/[ \t]+$/, "", clause)
-        if (clause ~ /^(cat|rg|grep|egrep|fgrep|head|tail|wc)[ \t]/) {
-            glob_recursive = reader_may_recurse(PROBE_WORDS, PROBE_COUNT)
-            readers++; reader_index = prior + k; continue
+        if (separators[k - 1] == ";") reader_after_semicolon = 1
+        if (separators[k - 1] == "|") {
+            if (!pipe_reader || !stdin_filter(clause)) return 0
+            continue
         }
+        pipe_reader = clause ~ /^(cat|rg|grep|egrep|fgrep|head|tail|wc)[ \t]/
+        if (pipe_reader) {
+            if (prior + k == commands) {
+                reader_found = 1
+                glob_recursive = reader_may_recurse(PROBE_WORDS, PROBE_COUNT)
+                glob_check_caller = prior && reader_after_semicolon
+            } else if (!companion_reader(clause)) return 0
+            continue
+        }
+        if (inventory_clause(clause)) { pipe_reader = 1; continue }
+        if (separators[k] == "|") return 0
+        if (clause ~ /^ls([ \t]+-[A-Za-z]+)*$/) continue
+        # Git metadata stays admitted only in an && chain; a ; chain may contain only readers and plain ls.
+        if (semicolon && clause ~ /^git[ \t]/) return 0
         if (clause ~ /^git[ \t]+diff([ \t]+(--cc|--stat|--check|--no-color))*$/) continue
         if (clause ~ /^git[ \t]+log([ \t]+(-[0-9]+|--format=[^ \t]+|--oneline|--no-color))*$/) continue
         if (clause ~ /^git[ \t]+(branch[ \t]+--show-current|rev-parse[ \t]+HEAD|status[ \t]+--short)$/) continue
         return 0
     }
-    return readers == 1 && reader_index == commands
+    return reader_found
 }
 # Options are decoded by tokenize, not inferred from quote-masked command text.
 # Only known nonrecursive grep flags can justify skipping a directory. Unknown/value options refuse.
@@ -1520,7 +1966,7 @@ function reader_may_recurse(A, n,    i, j, w, b, ended, pattern) {
     return 0
 }
 function glob_directory(    text, head, dir, prior) {
-    dir = ENVIRON["GS_CWD"]; text = CMD
+    dir = ENVIRON["GS_CWD"]; text = CMD; glob_check_caller = 0
     if (dir == "" && recursive_search(PROBE_WORDS, 1, PROBE_COUNT)) dir = ENVIRON["GS_CWD_FALLBACK"]
     if (ENVIRON["GS_GLOB_SAFE"] != "1" || dir == "" || dir !~ /^\//) return ""
     if (text ~ /^[ \t]*cd([ \t]|&&|$)/) {
@@ -1536,9 +1982,10 @@ function glob_directory(    text, head, dir, prior) {
     if (dir ~ /(^|\/)\.\.(\/|$)/ || qi != 1 || !probe_read_chain(text, prior)) return ""
     return dir
 }
-function glob_secret_match(a,    prefix, parent, dir, script, cmd, line, count, ok, kind, found, name, original, basename, k) {
-    prefix = substr(a, 1, length(a) - 1)
-    if (substr(a, length(a), 1) != "\004" || prefix == "" || prefix ~ /[^A-Za-z0-9._\/@+=,:%-]/) return "a key or certificate file"
+function glob_secret_match(a, with_suffix,    star, suffix, prefix, parent, dir, caller, kind, k) {
+    if (!with_suffix && substr(a, length(a), 1) != "\004") return "a key or certificate file"
+    star = index(a, "\004"); prefix = substr(a, 1, star - 1); suffix = substr(a, star + 1)
+    if (!star || (!with_suffix && prefix == "") || prefix ~ /[^A-Za-z0-9._\/@+=,:%-]/ || suffix ~ /[^A-Za-z0-9._@+=,:%-]/) return "a key or certificate file"
     parent = prefix; sub(/[^\/]*$/, "", parent)
     dir = glob_directory()
     if (glob_recursive) for (k = 2; k <= PROBE_COUNT; k++) {
@@ -1547,6 +1994,14 @@ function glob_secret_match(a,    prefix, parent, dir, script, cmd, line, count, 
             (base(PROBE_WORDS[1]) ~ /^(grep|egrep|fgrep)$/ && PROBE_WORDS[k] ~ /^-[^-]*R/)) return "a key or certificate file"
     }
     if (dir == "" || parent ~ /(^|\/)\.\.(\/|$)/) return "a key or certificate file"
+    kind = glob_matches_in(dir, prefix, suffix)
+    if (kind != "" || !glob_check_caller || prefix ~ /^\//) return kind
+    # A semicolon before the reader can reach it even if the initial cd failed.
+    caller = ENVIRON["GS_CWD"]
+    if (caller !~ /^\// || caller ~ /(^|\/)\.\.(\/|$)/) return "a key or certificate file"
+    return caller == dir ? "" : glob_matches_in(caller, prefix, suffix)
+}
+function glob_matches_in(dir, prefix, suffix,    script, cmd, line, count, ok, kind, found, name, original, basename, k) {
     # Compare the actual directories reached under both cd modes before probing.
     script = "unset GLOBIGNORE CDPATH; shopt -u failglob; shopt -s nullglob dotglob nocaseglob; " \
         "checked_cd() { local logical; logical=$(cd -L -- \"$1\" && pwd -P) || return 3; " \
@@ -1562,10 +2017,10 @@ function glob_secret_match(a,    prefix, parent, dir, script, cmd, line, count, 
         "if [ -d \"$f\" ]; then [ -r \"$f\" ] && [ -x \"$f\" ] || return 3; " \
         "for child in \"$f\"/*; do scan_file \"$child\" $((depth+1)) || return 3; done; " \
         "else [ -f \"$f\" ] || return 3; printf \"F:%s\\n\" \"$PWD/$f\"; fi; }; " \
-        "n=0; seen=0; for f in \"$stem\"*; do n=$((n+1)); [ \"$n\" -le 200 ] && [ ! -L \"$f\" ] || exit 3; " \
+        "n=0; seen=0; for f in \"$stem\"*\"$4\"; do n=$((n+1)); [ \"$n\" -le 200 ] && [ ! -L \"$f\" ] || exit 3; " \
         "if [ -d \"$f\" ] && [ \"$3\" != 1 ]; then continue; fi; " \
         "scan_file \"$f\" 0 || exit 3; done; echo OK"
-    cmd = "bash -c " shell_quote(script) " guard-glob " shell_quote(dir) " " shell_quote(prefix) " " shell_quote(glob_recursive ? "1" : "0") " 2>/dev/null"
+    cmd = "bash -c " shell_quote(script) " guard-glob " shell_quote(dir) " " shell_quote(prefix) " " shell_quote(glob_recursive ? "1" : "0") " " shell_quote(suffix) " 2>/dev/null"
     while ((cmd | getline line) > 0) {
         if (line == "OK") { ok = 1; continue }
         if (ok || substr(line, 1, 2) != "F:" || ++count > 20000) { ok = 0; break }
@@ -1577,30 +2032,46 @@ function glob_secret_match(a,    prefix, parent, dir, script, cmd, line, count, 
         for (k = 1; k <= nextension; k++) if (tolower(name) ~ ("\\." EXT[k] "$")) kind = "a key or certificate file"
         if (kind != "" && found == "") { found = kind; matched_file = name }
     }
-    close(cmd)
-    if (!ok) { matched_file = ""; return "a key or certificate file" }
+    if (close(cmd) != 0 || !ok) { matched_file = ""; return "a key or certificate file" }
     # Explicit credential-name prefixes stay protected even before those files exist.
     if (!count && base(prefix) != "") for (k = 1; k <= nprobe; k++) {
         if (index(PROBE[k], tolower(base(prefix))) == 1 && sensitive_path(PROBE[k]) != "") return sensitive_path(PROBE[k])
     }
-    if (!count && !filenames_only && (base(prefix) ~ /^(secrets?|cert(ificate)?s?|keys?|private|credentials?)([._-]|$)/ || tolower(prefix) ~ /\.(pem|key|p12|pfx|jks|keystore|kdbx|kubeconfig|env)([._-]|$)/ || sensitive_path(dir "/" prefix) != "")) return "a key or certificate file"
+    # With a fixed suffix, the directory alone is not a possible file match.
+    if (!count && !filenames_only && (base(prefix) ~ /^(secrets?|cert(ificate)?s?|keys?|private|credentials?)([._-]|$)/ || tolower(prefix) ~ /\.(pem|key|p12|pfx|jks|keystore|kdbx|kubeconfig|env)([._-]|$)/ || sensitive_path(join_path(dir, prefix) suffix) != "")) return "a key or certificate file"
     return found
 }
-# Literal words retain the full classifier. Glob words use canonical names and all protected extensions;
-# substring-only token names outside that canonical set are not glob probes.
+# For globs that cannot be checked against bounded real matches, intersect the basename with
+# the token-name rule: a token/tokens component, optionally bounded by ., _ or -. A fixed
+# source suffix is exempt just as it is for literal paths (*.cs and src/**/*.ts remain usable).
+function token_glob(b,    i, j, left, right, separators) {
+    b = tolower(b)
+    if (code_file(b) || b ~ /\.(css|scss|less)$/) return 0
+    if (length(b) > 255) return 1
+    # The literal name classifier folds case. Broaden POSIX case classes before testing it.
+    gsub(/\[:(upper|lower):\]/, "[:alpha:]", b)
+    separators = "._-"
+    for (i = 0; i <= 3; i++) for (j = 0; j <= 3; j++) {
+        left = i ? "\004" substr(separators, i, 1) : ""
+        right = j ? substr(separators, j, 1) "\004" : ""
+        if (overlap(b, left "token" right) || overlap(b, left "tokens" right)) return 1
+    }
+    return 0
+}
 function alt_kind(a,    b, d, kind, k, glob) {
-    # An unsupported expansion may supply slashes too, reaching a protected directory even with a fixed suffix.
-    if (index(a, "\001")) return "an unresolved file name that may name a protected file"
-    b = a; sub(/.*\//, "", b)
-    glob = (a ~ /[\004-\006]/)
+    # Runtime text can supply a pathname or switch, even with a fixed suffix. Never evaluate it.
+    if (a ~ /[\001\003]/) return "an unresolved file name that may name a protected file"
     if (!has_sentinel(a)) return sensitive_path(a)
-    # A supported reader glob is judged by its real regular-file matches, not possible key basenames.
+    b = without_trailing_slashes(a); sub(/.*\//, "", b)
+    glob = (a ~ /[\004-\006]/)
+    # Keep the bounded literal-prefix reader probe; it checks real matches rather than guesses.
     if (glob && substr(a, length(a), 1) == "\004") return glob_secret_match(a)
-    if (!glob) {
-        kind = sensitive_path(a)
-        if (kind != "") return kind
-        if (only_runtime(b)) return ""
-        a = tolower(a); b = tolower(b)
+    if (glob && b ~ /[\004-\006]/ && token_glob(b)) {
+        # A single star with a fixed suffix can be decided from bounded real matches.
+        if (b ~ /\004.*\.[A-Za-z0-9_+-]+$/) {
+            kind = glob_secret_match(a, 1)
+            if (kind != "") return kind
+        } else return "a token file"
     }
     d = a; sub(/[^\/]*$/, "", d)
     if (has_sentinel(b)) {
@@ -1611,6 +2082,7 @@ function alt_kind(a,    b, d, kind, k, glob) {
         }
         for (k = 1; k <= nextension; k++) if (overlap(b, "\004." EXT[k])) return glob_secret_match(a)
     } else if (glob) {
+        if ((kind = sensitive_path(a)) != "") return kind
         for (k = 1; k <= nprobe; k++) if (b == PROBE[k]) {
             kind = sensitive_path(d b)
             if (kind != "") return kind
@@ -1622,12 +2094,22 @@ function alt_kind(a,    b, d, kind, k, glob) {
     return ""
 }
 # The kind of protected file operand k of A names; via_pattern says the answer came from a pattern or a variable.
-function operand_kind(A, k, off, filenames,    w, m, j, kind) {
+function operand_kind(A, k, off, filenames, trim_slash, require_resolved,    w, m, j, kind, normalized, home) {
     w = A[k]; m = mask_of(A, k); via_pattern = 0; matched_file = ""; filenames_only = filenames
     if (off > 0) { w = substr(w, off + 1); m = substr(m, off + 1) }
-    if (!expands(w, m)) return sensitive_path(w)
+    if (!expands(w, m)) {
+        kind = sensitive_path(w)
+        if (trim_slash && kind == "" && (normalized = without_trailing_slashes(w)) != w) kind = sensitive_path(normalized)
+        return kind
+    }
+    if (w ~ /^~\// && substr(m, 1, 1) == "u" && ENVIRON["HOME"] ~ /^\//) {
+        home = ENVIRON["HOME"]; w = home substr(w, 2); gsub(/./, "l", home); m = home substr(m, 2)
+    }
     resolve(w, m); via_pattern = 1
-    for (j = 1; j <= nalt; j++) { kind = alt_kind(ALT[j]); if (kind != "") return kind }
+    for (j = 1; j <= nalt; j++) {
+        if (require_resolved && has_sentinel(ALT[j])) continue
+        kind = alt_kind(ALT[j]); if (kind != "") return kind
+    }
     return ""
 }
 function bind_value(name, w, m,    key) {
@@ -1787,13 +2269,15 @@ function fmt_leaks(f) {
     f = tolower(f)
     return f ~ /env|json|\.args/ || f ~ /[{][{] *\.? *[}][}]/ || f ~ /\.config *[}][}]/
 }
-function dock(A, s, n,    off, sub1, nxt, insp, k, listing) {
-    kparse(A, s + 1, n, "Hceuwlpfv")
-    off = (P[1] == "compose") ? 1 : 0
+function dock(A, s, n,    off, sub1, nxt, insp, k, listing, engine) {
+    engine = base(A[s]) == "nerdctl" ? "nerdctl" : "docker"
+    kparse(A, s + 1, n, engine == "nerdctl" ? "Hceuwlpfvn" : "Hceuwlpfv")
+    off = (engine != "nerdctl" && P[1] == "compose") ? 1 : 0
     sub1 = P[1 + off]; nxt = P[2 + off]
-    insp = (sub1 == "inspect") || ((sub1 == "container" || sub1 == "image" || sub1 == "service") && nxt == "inspect")
+    insp = (sub1 == "inspect") || ((sub1 == "container" || sub1 == "image" || engine != "nerdctl" && sub1 == "service") && nxt == "inspect")
     if (insp && (fmtval == "" || fmt_leaks(fmtval)))
-        report("docker inspect prints the container environment, including credentials", "docker inspect --format " SQ "{{.State.Status}}" SQ " (or {{.Config.Image}}, {{.NetworkSettings.IPAddress}}), docker ps, or docker logs")
+        report(engine " inspect prints the container environment, including credentials", engine " inspect --format " SQ "{{.State.Status}}" SQ " (or {{.Config.Image}}, {{.NetworkSettings.IPAddress}}), " engine " ps, or " engine " logs")
+    if (engine == "nerdctl") return
     if (off && sub1 == "config") {
         for (k = s + 1; k <= n; k++) if (A[k] ~ /^(--services|--volumes|--profiles|--images|--networks|--quiet|-q)$/) listing = 1
         if (!listing) report("docker compose config prints the resolved environment, including credentials", "docker compose config --services, or read the compose file and name the variables instead of printing their values")
@@ -1915,6 +2399,7 @@ function scan_short(w, shortvals, sed_like,    i, c, last) {
 function report_operand(A, k, b, filenames,    kind) {
     kind = operand_kind(A, k, 0, filenames)
     if (kind != "" && matched_file != "") report(b " of " kind " (" matched_file ") prints credentials", "list the directory with ls, then name the exact files; for an env template read the .env.example")
+    else if (kind ~ /^an unresolved file name/) report(b " has " kind, "name the exact non-credential file instead of using a variable or command substitution")
     else if (kind != "" && via_pattern) report(b " of a glob that may match " kind " prints credentials", "list the directory with ls, then name the exact files; for an env template read the .env.example")
     else if (kind != "") report(b " of " kind " prints credentials", "name the file and the key you need in your report; ask the user to confirm a value instead of printing it; for an env template read the .env.example")
 }
@@ -1973,16 +2458,28 @@ function pop_cwd_scope(    k) {
 function change_directory(A, s, n, b,    k, j, w, dir, count, nextdir, seen) {
     if (b == "popd") return
     k = s + 1
-    while (k <= n && A[k] ~ /^(-[LP]|--)$/) k++
+    while (k <= n && A[k] ~ /^-[[:alnum:]@]+$/ && A[k] !~ /^-[0-9]+$/) { if (A[k] !~ /^-[L]+$/) link_physical = 1; k++ }
+    if (k <= n && A[k] == "--") k++
     w = k <= n ? A[k] : ENVIRON["HOME"]
+    if (w !~ /^(\/|\.\.?(\/|$)|~|[-+])/ && (ENVIRON["CDPATH"] != "" || cdpath_set)) link_physical = 1
     for (k = 1; k <= ncd; k++) {
         if (cwd_conditional && !(CWD[k] in seen)) { seen[CWD[k]] = 1; nextdir[++count] = CWD[k] }
         dir = literal_directory(w, CWD[k])
         if (!(dir in seen)) { seen[dir] = 1; nextdir[++count] = dir }
+        if (count >= 64) { report("too many possible working directories", "run the command from its own directory without chained cd or pushd"); break }
     }
     delete CWD; ncd = count
     for (j = 1; j <= ncd; j++) CWD[j] = nextdir[j]
     effective_dir = CWD[1]
+    count = nlink_possible
+    for (k = 1; k <= count; k++) add_link_possible(literal_directory(w, LINK_POSSIBLE[k]))
+}
+# Any cd or pushd may fail and leave the shell where it was, so every combination of the
+# changes so far is a directory a later read may run in.
+function add_link_possible(dir) {
+    if (dir in LINK_POSSIBLE_SEEN) return
+    if (nlink_possible >= 17) { link_overflow = 1; return }
+    LINK_POSSIBLE_SEEN[dir] = 1; LINK_POSSIBLE[++nlink_possible] = dir
 }
 function clear_pipeline() {
     if (cwd_depth > 0 && PIPE_SCOPE[cwd_depth]) return
@@ -2003,16 +2500,9 @@ function bulk_roots(A, s, n, b,    k, j, w, m, dir, ended, enabled, target, skip
     delete ROOT; delete ROOT_MASK; delete ROOT_DIR; nr = 0; bulk_find = 0; bulk_reads = 1
     dir = effective_dir
     if (b == "git") {
-        s++
-        while (s <= n && A[s] ~ /^-/) {
-            w = A[s]
-            if (w == "-C" || w == "--work-tree") { dir = literal_directory(A[s + 1], dir); s += 2 }
-            else if (w ~ /^-C./) { dir = literal_directory(substr(w, 3), dir); s++ }
-            else if (w ~ /^--work-tree=/) { dir = literal_directory(substr(w, 13), dir); s++ }
-            else if (w == "-c" || w == "--git-dir") s += 2
-            else s++
-        }
-        if (A[s] != "grep") return 0
+        s = git_options(A, VM, s, n)
+        if (!s || A[s] != "grep") return 0
+        if (GIT_ROOT != "") dir = join_path(dir, GIT_ROOT)
         for (k = s + 1; k <= n; k++) if (A[k] == "--no-index") enabled = 1
         if (!enabled) return 0
         b = "grep"
@@ -2214,42 +2704,135 @@ function copy_globs_safe(A, s, n, b,    k, w, m, start, patterns, count) {
     }
     return copy_glob_probe(patterns)
 }
-function transfer_files(A, s, n, b,    k, last, options, kind, w, eq, off, ended) {
+function transfer_files(A, s, n, b,    k, last, options, kind, w, eq, off, ended, m, token_dir, normalized) {
     for (k = s + 1; k <= n; k++) if (A[k] ~ /^-./) options = 1
     last = n
-    if (b ~ /^(cp|mv|ln)$/ && !options && n == s + 2) last--
+    if (b ~ /^(cp|mv|ln)$/ && !options && n == s + 2 && !expands(A[n], mask_of(A, n))) last--
     for (k = s + 1; k <= last; k++) {
         w = A[k]; off = 0
         if (!ended && w == "--") { ended = 1; continue }
         if (!ended && w ~ /^-./) {
             eq = index(w, "=")
-            if (w !~ /^--/ || !eq) continue
-            off = eq
+            if (w ~ /^--/ && eq) off = eq
+            else if (!expands(w, mask_of(A, k))) continue
         }
-        kind = operand_kind(A, k, off)
+        m = mask_of(A, k); normalized = without_trailing_slashes(w)
+        token_dir = (b == "mv" || (b ~ /^(cp|rsync|scp)$/ && normalized != w)) && s == 1 && !off && literal_word(w, m) && !expands(w, m) ? token_directory(w) : 0
+        kind = token_dir ? sensitive_path(normalized, 1) : operand_kind(A, k, off, 0, 1)
+        if (kind == "" && token_dir == 2) kind = "a token directory"
         if (kind != "") report(b " reads " kind, "name only non-credential source files")
     }
 }
+# A revision can contain punctuation that the shell resolver treats as glob or brace syntax.
+# Recognize only simple refs, ancestry suffixes, reflog selectors and ranges with no runtime text.
+function git_revision(w, m,    ref) {
+    if (m ~ /[cC]/ || w !~ /[~^]|@[{]|[.][.]/) return 0
+    ref = "[A-Za-z0-9_/][A-Za-z0-9_/-]*([.][A-Za-z0-9_/-]+)*"
+    ref = "(" ref "([~^][0-9]*)*|(" ref ")?@[{]([0-9]+|u|upstream)[}])"
+    return w ~ ("^" ref "([.][.][.]?" ref ")?$")
+}
+# A revision-shaped operand can name a credential backup on disk.
+function git_backup_kind(w,    kind) {
+    do {
+        kind = sensitive_path(w)
+        if (kind != "") return kind
+    } while (sub(/([~^][0-9]*|@[{]([0-9]+|u|upstream)[}])$/, "", w))
+    return ""
+}
+function git_revision_kind(w,    refs, count, k, kind) {
+    if (!index(w, "..")) return git_backup_kind(w)
+    kind = sensitive_path(w)
+    if (kind != "") return kind
+    count = split(w, refs, /[.][.][.]?/)
+    for (k = 1; k <= count; k++) {
+        kind = git_backup_kind(refs[k])
+        if (kind != "") return kind
+    }
+    return ""
+}
 # Git grep reuses pattern/file separation; ls-files never reaches this content path.
-function git_content(A, s, n,    subcommand, k, w, kind, ended, pathspec) {
-    subcommand = A[s + 1]
-    if (subcommand ~ /^(add|checkout|restore|rm|mv|diff|log|show)$/) {
-        for (k = s + 2; k <= n; k++) {
+function git_content(A, s, n,    start, subcommand, k, w, kind, ended, pathspec, m, local_add, cwd, tree, gitdir, operands, count, d, dir, j, glob, no_index, revision) {
+    start = s; s = git_options(A, VM, s, n)
+    if (!s) {
+        report("Git global options or subcommand cannot be resolved", "use an explicit subcommand and literal Git directory options")
+        return
+    }
+    subcommand = A[s]; cwd = GIT_CWD; tree = GIT_ROOT; gitdir = GIT_DIR
+    if (subcommand == "diff")
+        for (k = s + 1; k <= n && A[k] != "--"; k++)
+            if (A[k] == "--no-index") { no_index = 1; break }
+    if (subcommand ~ /^(add|checkout|restore|rm|mv|diff|log|show|cat-file)$/) {
+        for (k = s + 1; k <= n; k++) {
             if (!ended && A[k] == "--") { ended = 1; continue }
             pathspec = ended || subcommand ~ /^(add|checkout|restore|rm|mv)$/
-            kind = git_path_kind(A[k], pathspec)
+            w = A[k]; m = mask_of(A, k)
+            local_add = start == 1 && subcommand == "add" && literal_word(w, m) && !expands(w, m)
+            revision = !pathspec && !no_index && git_revision(w, m)
+            kind = git_path_kind(w, pathspec || no_index, 0, local_add, tree)
+            if (kind == "" && revision) kind = git_revision_kind(w)
+            if (kind == "" && no_index && (ended || w !~ /^-/) && w ~ /[~^]|@[{]/) kind = git_backup_kind(w)
+            if (kind == "" && !revision && expands(w, m))
+                kind = operand_kind(A, k, w ~ /^--[^=]*=/ ? index(w, "=") : 0)
+            # Git also interprets quoted pathspec wildcards. Model a basename pattern without evaluating it.
+            if (kind == "" && pathspec && w !~ /^-/ && w ~ /[*?\[]/) {
+                glob = w; gsub(/[^*?\[]/, "l", glob); gsub(/[*?\[]/, "u", glob)
+                resolve(w, glob)
+                for (j = 1; j <= nalt; j++) if (token_glob(base(ALT[j]))) { kind = "a token file"; break }
+            }
             if (kind != "") report("git " subcommand " names " kind, "name only non-credential source files; list filenames with git ls-files")
         }
     }
+    if (subcommand == "grep") reader(A, s, n)
+    if (tree != "" || gitdir != "") {
+        for (k = s + 1; k <= n; k++) if (relative_link_word(A[k]) && (subcommand != "grep" || k in ROPER)) operands[++count] = A[k]
+        for (d = 1; d <= nlink_possible; d++) {
+            dir = LINK_POSSIBLE[d]
+            for (j = 1; j <= nwrap; j++) dir = literal_directory(WRAP_DIR[j], dir)
+            if (gitdir != "" && sensitive_path(join_path(join_path(dir, cwd), gitdir)) != "")
+                report("Git directory may contain credentials", "use a non-credential Git directory")
+            if (tree == "") continue
+            dir = join_path(dir, tree)
+            if (sensitive_path(without_trailing_slashes(dir)) != "") report("Git work directory may contain credentials", "use a non-credential work directory")
+            if (count) check_links_in(operands, count, dir)
+        }
+    }
     if (subcommand !~ /^(grep|show|cat-file)$/) return
-    if (subcommand == "grep") reader(A, s + 1, n)
-    for (k = s + 2; k <= n; k++) {
+    for (k = s + 1; k <= n; k++) {
         if (subcommand == "grep" && !(k in ROPER)) continue
         w = tolower(A[k]); sub(/^.*[\/:]/, "", w)
         if (w == "secrets.json") report("git " subcommand " of a credentials file prints credentials", "name only non-credential source files; list filenames with git ls-files")
     }
 }
-function analyze(A, s, n,    w, b, k, names, p, config, get, show, first) {
+function env_command_start(A, s, n, unwrap,    w, dir) {
+    while (s <= n) {
+        w = A[s]
+        if (is_assign(w)) { if (unwrap && protected_config(w)) config_report(); s++ }
+        else if (w ~ /^[0-9]*[<>]/) s += (w ~ /^[0-9]*[<>]+&?-?$/) ? 2 : 1
+        else if (w == "-C" || w == "--chdir" || w ~ /^(--chdir=|-C.)/) {
+            if (w == "-C" || w == "--chdir") { dir = A[s + 1]; s += 2 }
+            else { dir = substr(w, w ~ /^--chdir=/ ? 9 : 3); s++ }
+            if (unwrap) { WRAP_DIR[++nwrap] = dir; note_link_wrap(dir) }
+        } else if (w == "-u" || w == "-S" || w == "--unset" || w == "--split-string") s += 2
+        else if (substr(w, 1, 1) == "-") s++
+        else break
+    }
+    return s
+}
+# Classify resolved paths, or use the existing protected stems for an active pattern.
+# An unbound variable or a bare glob is not by itself a protected operand (`ls *`).
+function check_metadata_reader(A, s, n, b,    k, w, eq, kind) {
+    if (metadata_options(A, VM, VT, s, n, b)) return
+    for (k = s + 1; k <= n; k++) {
+        w = A[k]; eq = w ~ /^--[^=]*=/ ? index(w, "=") : 0
+        kind = operand_kind(A, k, eq, 1, 1, 1)
+        if (kind == "" && expands(w, mask_of(A, k)) && stem_scan(w, "raw", "expanding") != "") kind = "a possible protected file"
+        if (kind != "") {
+            report(b " options are not supported for " kind, "use only known metadata options and literal paths, or prefix path globs with ./")
+            return
+        }
+    }
+}
+function analyze(A, s, n,    w, b, k, names, p, config, get, show, first, dump_only) {
     # Preserve decoded evidence before search-pattern, Git-path and source/template exemptions.
     for (k = s; k <= n; k++) if (interpreter_hit(A[k]) != "") INLINE_HIT = 1
     nrt = 0; nwrap = 0; delete REDIRECT_TOKENS; delete ROFF; first = s
@@ -2265,20 +2848,16 @@ function analyze(A, s, n,    w, b, k, names, p, config, get, show, first) {
         if (b == "nice" || b == "watch") { s = skipopts(A, s + 1, n, "n"); continue }
         if (b == "nohup" || b == "time" || b == "exec" || b == "setsid") { s = skipopts(A, s + 1, n, ""); continue }
         if (b == "rtk") { s++; if (s <= n && base(A[s]) == "proxy") s++; continue }
+        # These wrappers add only the no-command/no-name environment dump checks.
+        if (b == "stdbuf") {
+            k = skipopts(A, s + 1, n, "ioe")
+            if (base(A[k]) ~ /^(env|printenv)$/) { dump_only = 1; s = k; continue }
+        }
+        if (b == "busybox" && A[s + 1] ~ /^(env|printenv)$/) { dump_only = 1; s++; continue }
         if (b == "env") {
-            s++
-            while (s <= n) {
-                w = A[s]
-                if (is_assign(w)) { if (protected_config(w)) config_report(); s++ }
-                else if (w ~ /^[0-9]*[<>]/) s += (w ~ /^[0-9]*[<>]+&?-?$/) ? 2 : 1
-                else if (w == "-C" || w == "--chdir") { WRAP_DIR[++nwrap] = A[s + 1]; s += 2 }
-                else if (w ~ /^--chdir=/) { WRAP_DIR[++nwrap] = substr(w, 9); s++ }
-                else if (w ~ /^-C./) { WRAP_DIR[++nwrap] = substr(w, 3); s++ }
-                else if (w == "-u" || w == "-S" || w == "--unset" || w == "--split-string") s += 2
-                else if (substr(w, 1, 1) == "-") s++
-                else break
-            }
+            s = env_command_start(A, s + 1, n, !dump_only)
             if (s > n) { report("env with no command prints the whole environment, including credentials (env | ... is blocked too)", "printenv NAME for one variable that is not a credential, or [ -n \"${NAME:-}\" ] && echo set to test that a variable exists"); return }
+            if (dump_only) return
             continue
         }
         break
@@ -2292,7 +2871,8 @@ function analyze(A, s, n,    w, b, k, names, p, config, get, show, first) {
     if (interpreter_name(b)) interpreter_invocation(A, s, n, b)
     if (b == "cd" || b == "pushd" || b == "popd") { change_directory(A, s, n, b); return }
     check_bulk_roots(A, s, n, b)
-    if (A[s] == "git") git_content(A, s, n)
+    if (b == "git") git_content(A, s, n)
+    if (metadata_reader(b)) check_metadata_reader(A, s, n, b)
     shell_config(A, s, n, b)
     collect_bindings(A, s, n, b)
     if (b == "for" || b == "select" || b == "unset") return
@@ -2308,7 +2888,7 @@ function analyze(A, s, n,    w, b, k, names, p, config, get, show, first) {
     if (b == "bash" || b == "sh" || b == "zsh" || b == "dash" || b == "ksh") { if (pipe_input || (cwd_depth > 0 && PIPE_SCOPE[cwd_depth])) read_pending_find(); shell_invocation(A, s, n); return }
     if (b == "eval") { p = ""; for (k = s + 1; k <= n; k++) p = p " " A[k]; enqueue(p); return }
     if (b == "kubectl" || b == "oc") return kube(A, s, n)
-    if (b == "docker" || b == "podman") return dock(A, s, n)
+    if (b == "docker" || b == "podman" || b == "nerdctl") return dock(A, s, n)
     if (b == "docker-compose") { delete T; T[1] = "docker"; T[2] = "compose"; for (k = s + 1; k <= n; k++) T[k - s + 2] = A[k]; return dock(T, 1, n - s + 2) }
     if (b == "gh") return gh(A, s, n)
     if (b == "vault") return vault(A, s, n)
@@ -2337,7 +2917,7 @@ function analyze(A, s, n,    w, b, k, names, p, config, get, show, first) {
         for (k = s + 1; k <= n; k++) {
             if (substr(A[k], 1, 1) == "-") continue
             names++
-            if (tolower(A[k]) ~ /token|secret|key|pass|pwd|credential|auth|cert|conn|dsn/) report("printenv " A[k] " prints a credential", "[ -n \"${" A[k] ":-}\" ] && echo set, which confirms it exists without printing it")
+            if (!dump_only && tolower(A[k]) ~ /token|secret|key|pass|pwd|credential|auth|cert|conn|dsn/) report("printenv " A[k] " prints a credential", "[ -n \"${" A[k] ":-}\" ] && echo set, which confirms it exists without printing it")
         }
         if (names == 0) report("printenv with no variable name prints the whole environment, including credentials", "printenv with the one non-credential variable you need, e.g. printenv HOME")
         return
@@ -2349,9 +2929,16 @@ function analyze(A, s, n,    w, b, k, names, p, config, get, show, first) {
         return
     }
     if (b == "declare" || b == "typeset") {
-        names = 0; p = 0
-        for (k = s + 1; k <= n; k++) { if (A[k] ~ /^-[a-zA-Z]*[px][a-zA-Z]*$/) p = 1; else if (substr(A[k], 1, 1) != "-") names++ }
-        if (p && names == 0) report(b " -p/-x with no variable name prints the whole environment, including credentials", "printenv with the one non-credential variable you need")
+        p = 0
+        for (k = s + 1; k <= n; k++) {
+            w = A[k]
+            if (w == "--" && k == n) break
+            # Names (including assignments) and function listings do not dump variable values.
+            if (w !~ /^[-+][aAgiIlnprtux]+$/) return
+            if (w ~ /^-.*[px]/) p = 1
+        }
+        if (p) report(b " -p/-x with no variable name prints the whole environment, including credentials", "printenv with the one non-credential variable you need")
+        else report(b " with no variable name lists variable values, including credentials", "printenv with the one non-credential variable you need")
         return
     }
     if (b ~ /^(cat|tac|nl|less|more|head|tail|bat|batcat|strings|xxd|od|hexdump|cut|sort|uniq|base64|wc|grep|egrep|fgrep|rg|ag|sed|awk|gawk|mawk|nawk|busybox|jq|yq|gojq|jaq)$/) {
@@ -2384,14 +2971,24 @@ BEGIN {
         mount = PROBE2[i]; sub(/\/[^\/]*$/, "", mount); SECRET_MOUNT[mount] = 1
     }
     nextension = split("pem key p12 pfx jks keystore kdbx kubeconfig env", EXT, " ")
-    ndispatch = split("cat tac nl less more head tail bat batcat strings xxd od hexdump cut sort uniq base64 wc dd cp mv ln rsync scp tar zip shopt set setopt unsetopt emulate grep egrep fgrep rg ag sed awk gawk mawk nawk busybox jq yq gojq jaq kubectl oc docker podman docker-compose gh vault aws az gcloud pulumi cratis printenv export declare typeset env bash sh zsh dash ksh eval", DN, " ")
+    ndispatch = split("cat tac nl less more head tail bat batcat strings xxd od hexdump cut sort uniq base64 wc dd cp mv ln rsync scp tar zip shopt set setopt unsetopt emulate grep egrep fgrep rg ag sed awk gawk mawk nawk busybox jq yq gojq jaq kubectl oc docker podman nerdctl docker-compose gh vault aws az gcloud pulumi cratis printenv export declare typeset env bash sh zsh dash ksh eval", DN, " ")
     ninterp = split(".env|env .env.local|name .env.production|name .envrc|name id_rsa|name id_ed25519|name id_ecdsa|name id_dsa|name .netrc|name .npmrc|name .pgpass|name .pypirc|name .git-credentials|name kubeconfig|name .kube/|path .aws/|path .docker/|path credentials|word credential|word secrets.yaml|name secrets.yml|name /environ|name run/secrets|path .pem|suffix .key|ext .p12|ext .pfx|ext .jks|ext .keystore|ext .kdbx|ext", INTERP_SPEC, " ")
     for (i = 1; i <= ninterp; i++) { split(INTERP_SPEC[i], L, "|"); INTERP[i] = L[1]; INTERP_KIND[i] = L[2] }
     nstem = split(".env .pem .key .p12 .pfx .jks .keystore .kdbx id_rsa id_ed25519 id_ecdsa id_dsa .netrc .npmrc .pgpass .pypirc .git-credentials .kube/ kubeconfig credentials credential secrets.yaml secrets.yml .docker/ /environ run/secrets", STEM, " ")
+    # Separate path-only query used by the exemption layer. The baseline command classifier is unchanged.
+    if (ENVIRON["GS_EXEMPTION_PATHS"] != "") {
+        count = split(ENVIRON["GS_EXEMPTION_PATHS"], paths, "\n")
+        ncd = 1; CWD[1] = ENVIRON["GS_CWD"]
+        for (i = 1; i <= count; i++) if (paths[i] !~ /^\// || sensitive_path(paths[i]) != "") exit 1
+        print "safe"
+        exit
+    }
     CMD = ENVIRON["GS_COMMAND"]
     for (pass = 1; pass <= 2; pass++) {
-        delete queue; delete QUEUE_DIR; delete QUEUE_COUNT; queued = 0; qi = 0; delete seen; reports = ""
+        delete queue; delete QUEUE_DIR; delete QUEUE_COUNT; delete QUEUE_LINK; delete QUEUE_LINKS; queued = 0; qi = 0; delete seen; reports = ""
         delete CWD; ncd = 1; nwrap = 0; CWD[1] = ENVIRON["GS_CWD_FALLBACK"]; effective_dir = CWD[1]
+        delete LINK_DIR; delete LINK_SEEN; nlink_dir = 0; nlink_wrap = 0
+        delete LINK_POSSIBLE; delete LINK_POSSIBLE_SEEN; nlink_possible = 0; link_overflow = 0; link_physical = 0; cdpath_set = CMD ~ /CDPATH=/ || CMD ~ /(export|declare|typeset|readonly|local|read|printf[ \t]+-v)[^;&|\n]*CDPATH/; add_link_possible(CWD[1])
         nheredoc = 0; hd_shell = 0; hd_interp = 0; INLINE = 0; INLINE_HIT = interpreter_hit(CMD) != ""; commands = 0; complex = 0; simple_ok = 1; TAINT = ""
         enqueue(CMD)
         while (qi < queued) { qi++; tokenize(queue[qi]) }
@@ -2408,12 +3005,30 @@ BEGIN {
     }
 }
 AWK
+}
 
-# Never infer a missing hook cwd for filesystem-dependent glob decisions.
-glob_shell_safe=1
-if [[ -n "${BASH_ENV+x}" || -n "${ENV+x}" || -n "${GLOBIGNORE+x}" ]] || shopt -q dotglob || shopt -q nocaseglob; then glob_shell_safe=0; fi
-findings="$(GS_LINK_PROGRAM="$link_program" GS_COPY_GLOB_PROGRAM="$copy_glob_program" GS_COMMAND="$command_text" GS_CWD="$command_cwd" GS_CWD_FALLBACK="${command_cwd:-$PWD}" GS_GLOB_SAFE="$glob_shell_safe" LC_ALL=C awk "$awk_program" </dev/null)" || parser_failed
+findings="$(run_parser)" || parser_failed
 [ -n "$findings" ] || exit 0
+
+# Never reconsider a parser failure or a positive credential finding. Only the baseline's
+# ambiguous file/pattern findings can be exempted, with an independent proof of the reads.
+exempt_read() {
+    local reason paths checked
+    [ -n "$command_cwd" ] && [ "$glob_shell_safe" = 1 ] || return 1
+    while IFS=$'\t' read -r reason _; do
+        case "$reason" in
+            'the command names a protected file ('*') and is not a single literal read'|\
+            *' has an unresolved file name that may name a protected file'|\
+            *' of a glob that may match '*' prints credentials') ;;
+            *) return 1 ;;
+        esac
+    done <<<"$findings"
+    paths="$(NODE_OPTIONS='' NODE_PATH='' node "$(dirname "${BASH_SOURCE[0]}")/cratis-guard-secrets-exemptions.mjs" "$command_cwd" <<<"$command_text" 2>/dev/null)" || return 1
+    [ -n "$paths" ] || return 1
+    checked="$(run_parser "$paths" 2>/dev/null)" || return 1
+    [ "$checked" = safe ]
+}
+if exempt_read; then exit 0; fi
 
 {
     while IFS=$'\t' read -r what alternative; do

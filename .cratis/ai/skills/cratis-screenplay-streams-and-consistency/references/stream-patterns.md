@@ -16,15 +16,17 @@
 - Consistency questions per stream
 - Constraint scope and what it implies for stream choice
 - Decision-scoped consistency (note)
+- Optional event data
+- Interview and review questions
 
-A stream in Screenplay is the event source a production lands on: `identifier` on the
-command, `for <identifier>` on each `produces`, `$eventSourceId` in projections, `for "<id>"`
-in specifications. Choosing the identifier *is* choosing the stream.
+An event-source instance is one business identity's history. Select that instance with
+`for <identifier>` on each `produces`; use `$eventSourceId` in projections and `for "<id>"`
+in specifications. A named `stream` classifies facts within the instance; it does not set the destination.
 
 Composite stream keys declare `streamId` with two or more
 named scalar parts and map every part on routes (specification parts are literals).
-Scalar forms remain valid. Text is nonempty, well-formed NFC; Double integer ids
-stay within ±(2^53−1). Protected concepts cannot be key types/parts or mapping
+Scalar forms remain valid. See [stream-id rules](stream-id-rules.md) for valid literals.
+Protected concepts cannot be key types/parts or mapping
 sources (PLAY0515); choose surrogate keys and keep protection in payloads.
 Canonical encoding formats parts, escapes `%`/`|`, and joins in declaration order;
 never split hand-joined legacy text by guesswork. A stored key-schema change needs
@@ -49,10 +51,20 @@ For every affected identifier:
 
 Facts about another thing go on that thing's stream with a reference as payload
 (`MemberEnrolled` carries `courseId` and `memberId`). A view over many streams is a projection
-keyed by the reference (`from MemberEnrolled key courseId`), never a shared stream. A command
-with no identifier allocates a new stream (executable mode needs explicit allocation). Prefer an identifier the caller chooses before the first attempt: it
-is also the retry identity; one allocated afresh per retry (including a `generated identifier`, which is generated on every acceptance) can create a second history.
-Never use personal data as the identifier (see `chronicle-boundaries.md`).
+keyed by the reference (`from MemberEnrolled key courseId`), never a shared stream.
+
+An omitted `for` on inline `produces event` infers the command identifier; if no identifier
+is declared, an explicit `for` is required. Plain `produces` does not infer a destination
+from the identifier declaration. A plain omission can inherit a bound
+command destination established by another production; if none binds, executable execution
+requires an allocated identity from the request. Prefer explicit `for` so neither is accidental.
+`PLAY0470` requires every event production to state `for` when any explicit destination
+isn't the identifier or when both inline and plain productions omit `for`. See
+[destination repairs](destination-repairs.md) before choosing destinations for an invalid model.
+
+Prefer an identifier the caller chooses before the first attempt: it is also the retry identity.
+A fresh allocation per retry (including `generated identifier`) can create a second history.
+Never use personal data as the identifier (see [Chronicle boundaries](chronicle-boundaries.md)).
 
 ### Event-by-event identity check (record the result)
 Do not stop at the identity concept's name. Walk every event, command production, reaction and
@@ -92,7 +104,7 @@ A correctly routed event can still be unclear. Do not name an event or command f
 `Update/Edit/Save/Set/Change/Manage<Noun>` and `<Noun>Updated/Changed/Edited/Saved/Modified` are
 not accepted names. Name the business act, or for a correction say what it corrects
 (`ResultCorrected`); ask which decision happened and whether a consumer can tell it from other
-changes without comparing snapshots. For naming facts use [cratis-modeling-design-event-model](../../cratis-modeling-design-event-model/SKILL.md). Do not split every property into an event, and do not merge recognized facts
+changes without comparing snapshots. For naming facts use `cratis-modeling-design-event-model`. Do not split every property into an event, and do not merge recognized facts
 because one command produced them. Separately, an event whose payload restates the creation event is a review signal (major only when
 meaning is lost, a rule is bypassed or consumers become ambiguous); historical generations are
 exempt from that signal, not from the naming rule.
@@ -213,11 +225,36 @@ Ask for each stream:
 
 ## Decision-scoped consistency (note)
 Some event stores decide consistency by a query over tagged events instead of one stream
-(often called dynamic consistency boundaries). Chronicle's concurrency scopes can narrow a
-check to event types, source type or stream (`concurrency` block, Screenplay
-`commands.md`). Legacy concurrency metadata still fails binding (PLAY0271),
-but sources, streams and routes can bind without it. Route admission does not make a view read protected. Model the stream by business
-identity; when a rule truly needs a cross-stream decision, record it (see
-`consistency-and-concurrency.md`) rather than inventing a construct.
+(often called dynamic consistency boundaries). Screenplay's authored `concurrency` scopes
+can describe a check by event type, source type or stream, but the `concurrency` block
+fails executable binding (`PLAY0271`). Routes can bind independently and do not protect
+view reads. Model the stream by business identity; record unexpressible cross-stream rules
+in the [invariant table](consistency-and-concurrency.md) rather than inventing a construct.
 
 Complete compiled example: `streams-example.md`.
+
+## Optional event data
+
+An optional property may hide two situations. If the business names the absent case differently (the member declined, the date was never known versus not yet known), model a separately occurring fact as its own event. If it is an ordinary detail that is simply sometimes unknown, keep it optional and have the domain owner justify that in the event's `documentation`.
+
+A `null` in a command or event specification value is refused with `PLAY0350`: in Chronicle an optional fact is a separate event. Optional read-model values may be `null`, so do not add another event for every nullable view field.
+
+## Interview and review questions
+
+Ask one missing question at a time. Without the owner, record the question, owner and a conservative option in `STATE.md`. Assume only when authorized, label it `ASSUMED` in `documentation` and `STATE.md`, and never change an identity on an assumption without approval.
+
+1. **Instance** — what real-world thing is this history about, and when does it start and end? Two lifecycles joined by "and" mean two identities.
+2. **Competition** — can two people do this at once, and what must never happen then? Classify each answer as a uniqueness, count or state rule.
+3. **Retry** — if the reply is lost and the request is repeated, what should the second request see? Is the identifier chosen before the first attempt?
+4. **Ownership** — who decides and operates these rules, which external systems take part, and what delay or disagreement is tolerated (see [boundaries](boundaries.md))?
+5. **Growth** — how many events per instance per year, over how many years, and which commands read the history rather than a view? See Growth and snapshots above.
+6. **Change** — has this event ever been stored in a running system? If so, the edit is contract evolution.
+
+When reviewing, report only findings with a domain consequence:
+
+- What single question does each history answer, and does it grow for the right reason?
+- Is a history really a collection or a log with an instance's name?
+- Does an optional property cover two situations the business names differently?
+- Does another module depend on an event treated as internal?
+- Could a calculated value matter historically (a price, an assessment)? Then it may be a fact.
+- Is "eventually consistent" a business choice, or a gap nobody examined?

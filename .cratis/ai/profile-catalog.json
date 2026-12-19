@@ -8,6 +8,7 @@
         "cratis/application/elixir",
         "cratis/application/java",
         "cratis/application/kotlin",
+        "cratis/application/python",
         "cratis/application/typescript",
         "cratis/arc/core",
         "cratis/arc/react",
@@ -28,9 +29,12 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
+        "cratis-authproxy-configure",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -44,14 +48,17 @@
         "cratis-chronicle-select-client",
         "cratis-commits-and-pull-requests",
         "cratis-event-model-diagram",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-modeling-design-event-model",
         "cratis-modeling-discover-timeline",
         "cratis-modeling-review-event-model",
         "cratis-modeling-trace-existing-behavior",
         "cratis-observability",
+        "cratis-platform-build-application",
         "cratis-platform-deliver-slice",
         "cratis-platform-diagnose-slice",
+        "cratis-platform-upgrade-application",
         "cratis-platform-verify-service-handoff",
         "cratis-specifications-exercise-backend"
       ],
@@ -75,6 +82,7 @@
         "cratis/application/elixir",
         "cratis/application/java",
         "cratis/application/kotlin",
+        "cratis/application/python",
         "cratis/application/react",
         "cratis/application/typescript",
         "cratis/arc",
@@ -87,6 +95,7 @@
         "cratis/arc/identity",
         "cratis/arc/java",
         "cratis/arc/kotlin",
+        "cratis/arc/python",
         "cratis/arc/react",
         "cratis/arc/server-typescript",
         "cratis/arc/typescript",
@@ -106,6 +115,7 @@
         "cratis/chronicle/kotlin",
         "cratis/chronicle/mcp",
         "cratis/chronicle/multi-tenancy",
+        "cratis/chronicle/python",
         "cratis/chronicle/typescript",
         "cratis/chronicle/web-workbench",
         "cratis/cli",
@@ -127,6 +137,7 @@
         "cratis/language/go",
         "cratis/language/java",
         "cratis/language/kotlin",
+        "cratis/language/python",
         "cratis/language/typescript",
         "cratis/lens",
         "cratis/methodology/governed-releases",
@@ -149,9 +160,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -163,6 +176,7 @@
         "cratis-chronicle-record-event",
         "cratis-chronicle-reduce-state",
         "cratis-chronicle-select-client",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-platform-deliver-slice",
         "cratis-specifications-exercise-backend"
@@ -202,8 +216,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
+        "cratis-authproxy-configure",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -233,6 +250,7 @@
       "composes": [
         "cratis/arc/core",
         "cratis/fundamentals",
+        "cratis/review",
         "cratis/screenplay",
         "cratis/specifications/dotnet"
       ],
@@ -249,8 +267,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
+        "cratis-authproxy-configure",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -285,8 +306,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -330,8 +353,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
+        "cratis-authproxy-configure",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -342,9 +368,38 @@
         "cratis-chronicle-react-to-fact",
         "cratis-chronicle-record-event",
         "cratis-chronicle-reduce-state",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-observability",
         "cratis-platform-deliver-slice",
+        "cratis-platform-start-application",
+        "cratis-platform-upgrade-application",
+        "cratis-specifications-exercise-backend"
+      ],
+      "languages": [
+        "csharp",
+        "react",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cratis/application/csharp-react",
+      "composes": [],
+      "agents": [],
+      "availableTargets": [
+        "cratis-arc-declare-command",
+        "cratis-arc-expose-query",
+        "cratis-arc-react-bind-slice",
+        "cratis-arc-validate-command",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-react-to-fact",
+        "cratis-components-display-list",
+        "cratis-components-submit-form",
+        "cratis-fundamentals-concept",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-diagnose-slice",
         "cratis-platform-start-application",
         "cratis-specifications-exercise-backend"
       ],
@@ -360,6 +415,7 @@
         "cratis/arc/elixir",
         "cratis/chronicle/client-elixir",
         "cratis/language/elixir",
+        "cratis/review",
         "cratis/screenplay"
       ],
       "availableTargets": [
@@ -372,9 +428,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -386,6 +444,7 @@
         "cratis-chronicle-record-event",
         "cratis-chronicle-reduce-state",
         "cratis-chronicle-select-client",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-observability",
         "cratis-platform-deliver-slice",
@@ -401,6 +460,7 @@
         "cratis/arc/client-kotlin",
         "cratis/chronicle/client-java",
         "cratis/language/java",
+        "cratis/review",
         "cratis/screenplay"
       ],
       "availableTargets": [
@@ -413,9 +473,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -427,10 +489,12 @@
         "cratis-chronicle-record-event",
         "cratis-chronicle-reduce-state",
         "cratis-chronicle-select-client",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-observability",
         "cratis-platform-deliver-slice",
         "cratis-platform-start-application",
+        "cratis-platform-upgrade-application",
         "cratis-specifications-exercise-backend"
       ],
       "languages": [
@@ -443,6 +507,54 @@
         "cratis/arc/client-kotlin",
         "cratis/chronicle/client-kotlin",
         "cratis/language/kotlin",
+        "cratis/review",
+        "cratis/screenplay"
+      ],
+      "availableTargets": [
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
+        "cratis-chronicle-select-client",
+        "cratis-fundamentals-concept",
+        "cratis-fundamentals-name-value",
+        "cratis-observability",
+        "cratis-platform-deliver-slice",
+        "cratis-platform-start-application",
+        "cratis-platform-upgrade-application",
+        "cratis-specifications-exercise-backend"
+      ],
+      "languages": [
+        "kotlin"
+      ]
+    },
+    {
+      "id": "cratis/application/python",
+      "composes": [
+        "cratis/arc/python",
+        "cratis/chronicle/client-python",
+        "cratis/language/python",
+        "cratis/review",
         "cratis/screenplay"
       ],
       "availableTargets": [
@@ -458,6 +570,7 @@
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -469,14 +582,12 @@
         "cratis-chronicle-record-event",
         "cratis-chronicle-reduce-state",
         "cratis-chronicle-select-client",
-        "cratis-fundamentals-name-value",
-        "cratis-observability",
+        "cratis-fundamentals-concept",
         "cratis-platform-deliver-slice",
-        "cratis-platform-start-application",
         "cratis-specifications-exercise-backend"
       ],
       "languages": [
-        "kotlin"
+        "python"
       ]
     },
     {
@@ -498,8 +609,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -532,6 +645,7 @@
       "composes": [
         "cratis/chronicle/client-typescript",
         "cratis/language/typescript",
+        "cratis/review",
         "cratis/screenplay",
         "cratis/specifications/typescript"
       ],
@@ -546,9 +660,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -560,6 +676,7 @@
         "cratis-chronicle-record-event",
         "cratis-chronicle-reduce-state",
         "cratis-chronicle-select-client",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-observability",
         "cratis-platform-deliver-slice",
@@ -575,7 +692,8 @@
       "composes": [
         "cratis/arc/csharp",
         "cratis/arc/java",
-        "cratis/arc/kotlin"
+        "cratis/arc/kotlin",
+        "cratis/arc/python"
       ],
       "availableTargets": [
         "cratis-arc-authorize-request",
@@ -588,9 +706,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-code-review",
         "cratis-performance-review",
         "cratis-security-review"
@@ -599,6 +719,7 @@
         "csharp",
         "java",
         "kotlin",
+        "python",
         "react",
         "typescript"
       ]
@@ -617,12 +738,14 @@
         "cratis-arc-identity-and-tenancy-kotlin",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-spring-data-kotlin",
         "cratis-arc-testing-kotlin",
         "cratis-arc-validate-command",
         "cratis-arc-validation-kotlin",
+        "cratis-arc-write-localized-text",
         "cratis-code-review",
         "cratis-commits-and-pull-requests",
         "cratis-performance-review",
@@ -648,8 +771,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-code-review",
         "cratis-commits-and-pull-requests",
         "cratis-performance-review",
@@ -680,8 +805,10 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-code-review",
         "cratis-performance-review",
         "cratis-security-review"
@@ -724,9 +851,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-code-review",
         "cratis-performance-review",
         "cratis-security-review"
@@ -752,9 +881,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-code-review",
         "cratis-performance-review",
         "cratis-security-review"
@@ -771,6 +902,7 @@
       "availableTargets": [
         "cratis-arc-authorize-request",
         "cratis-arc-isolate-tenant",
+        "cratis-authproxy-configure",
         "cratis-code-review",
         "cratis-performance-review",
         "cratis-security-review"
@@ -812,14 +944,43 @@
       ]
     },
     {
+      "id": "cratis/arc/python",
+      "composes": [
+        "cratis/chronicle/client-python",
+        "cratis/language/python"
+      ],
+      "availableTargets": [
+        "cratis-arc-authorize-request",
+        "cratis-arc-connect-storage",
+        "cratis-arc-declare-command",
+        "cratis-arc-diagnose-live-query",
+        "cratis-arc-expose-query",
+        "cratis-arc-generate-proxies",
+        "cratis-arc-host-application",
+        "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-page-query",
+        "cratis-arc-select-backend-sdk",
+        "cratis-arc-validate-command",
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cratis/arc/react",
       "composes": [
         "cratis/arc/core"
       ],
       "availableTargets": [
         "cratis-arc-diagnose-live-query",
+        "cratis-arc-localize-application",
         "cratis-arc-react-bind-slice",
         "cratis-arc-react-separate-view-model",
+        "cratis-arc-write-localized-text",
         "cratis-code-review",
         "cratis-components-choose-control",
         "cratis-components-coordinate-feedback",
@@ -853,6 +1014,7 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-storage-typescript",
@@ -860,6 +1022,7 @@
         "cratis-arc-testing-typescript",
         "cratis-arc-validate-command",
         "cratis-arc-validation-typescript",
+        "cratis-arc-write-localized-text",
         "cratis-code-review",
         "cratis-commits-and-pull-requests",
         "cratis-observability",
@@ -895,6 +1058,7 @@
         "cratis/chronicle/java",
         "cratis/chronicle/kotlin",
         "cratis/chronicle/multi-tenancy",
+        "cratis/chronicle/python",
         "cratis/chronicle/typescript",
         "cratis/chronicle/web-workbench"
       ],
@@ -917,6 +1081,7 @@
         "java",
         "kotlin",
         "language-agnostic",
+        "python",
         "typescript"
       ]
     },
@@ -1040,14 +1205,29 @@
     },
     {
       "id": "cratis/chronicle/client-python",
-      "composes": [],
+      "composes": [
+        "cratis/language/python"
+      ],
       "availableTargets": [
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-inspect-observer",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
         "cratis-chronicle-select-client",
         "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-fundamentals-concept",
         "cratis-performance-review",
         "cratis-rtk",
-        "cratis-security-review"
+        "cratis-security-review",
+        "cratis-specifications-exercise-backend"
       ],
       "languages": [
         "python"
@@ -1090,6 +1270,7 @@
         "cratis-chronicle-project-view",
         "cratis-chronicle-protect-decision",
         "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-react-to-fact",
         "cratis-chronicle-record-event",
         "cratis-chronicle-reduce-state"
       ],
@@ -1102,7 +1283,16 @@
       "id": "cratis/chronicle/core",
       "composes": [],
       "availableTargets": [
+        "cratis-chronicle-connect-application",
+        "cratis-chronicle-constrain-append",
         "cratis-chronicle-deploy-kernel",
+        "cratis-chronicle-evolve-event",
+        "cratis-chronicle-project-view",
+        "cratis-chronicle-protect-decision",
+        "cratis-chronicle-publish-contract",
+        "cratis-chronicle-react-to-fact",
+        "cratis-chronicle-record-event",
+        "cratis-chronicle-reduce-state",
         "cratis-code-review",
         "cratis-commits-and-pull-requests",
         "cratis-event-model-diagram",
@@ -1208,6 +1398,21 @@
       ]
     },
     {
+      "id": "cratis/chronicle/python",
+      "composes": [
+        "cratis/chronicle/client-python",
+        "cratis/language/python"
+      ],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-performance-review",
+        "cratis-security-review"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cratis/chronicle/typescript",
       "composes": [
         "cratis/chronicle/client-typescript",
@@ -1243,6 +1448,8 @@
         "cratis-commits-and-pull-requests",
         "cratis-environments-and-secrets",
         "cratis-performance-review",
+        "cratis-platform-start-application",
+        "cratis-platform-upgrade-application",
         "cratis-rtk",
         "cratis-security-review"
       ],
@@ -1291,7 +1498,8 @@
         "cratis-commits-and-pull-requests",
         "cratis-performance-review",
         "cratis-rtk",
-        "cratis-security-review"
+        "cratis-security-review",
+        "cratis-specifications-observe-ui"
       ],
       "languages": [
         "language-agnostic"
@@ -1301,6 +1509,8 @@
       "id": "cratis/components",
       "composes": [],
       "availableTargets": [
+        "cratis-arc-localize-application",
+        "cratis-arc-write-localized-text",
         "cratis-code-review",
         "cratis-commits-and-pull-requests",
         "cratis-components-accessibility",
@@ -1308,6 +1518,7 @@
         "cratis-components-choose-control",
         "cratis-components-compose-toolbar",
         "cratis-components-coordinate-feedback",
+        "cratis-components-diagnose-screen",
         "cratis-components-display-list",
         "cratis-components-edit-schema-data",
         "cratis-components-explore-data",
@@ -1337,6 +1548,7 @@
         "cratis-content-length",
         "cratis-developer-marketing",
         "cratis-discoverability",
+        "cratis-product-screenshots",
         "cratis-release-notes",
         "cratis-security-review",
         "cratis-social-feed-post",
@@ -1345,6 +1557,24 @@
       ],
       "languages": [
         "markdown",
+        "language-agnostic"
+      ]
+    },
+    {
+      "id": "cratis/direct",
+      "composes": [],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-commits-and-pull-requests",
+        "cratis-direct-decision-records",
+        "cratis-direct-start-work",
+        "cratis-engineering-decision-record",
+        "cratis-engineering-work-in-direct",
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
+      ],
+      "languages": [
         "language-agnostic"
       ]
     },
@@ -1359,6 +1589,7 @@
         "cratis-engineering-docs-authoring",
         "cratis-llm-friendly-documentation",
         "cratis-performance-review",
+        "cratis-product-screenshots",
         "cratis-release-notes",
         "cratis-rtk",
         "cratis-security-review",
@@ -1389,9 +1620,11 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-select-backend-sdk",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -1403,6 +1636,7 @@
         "cratis-chronicle-record-event",
         "cratis-chronicle-reduce-state",
         "cratis-chronicle-select-client",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-platform-deliver-slice",
         "cratis-specifications-exercise-backend"
@@ -1423,7 +1657,8 @@
         "cratis/application/csharp",
         "cratis/arc/csharp",
         "cratis/chronicle/csharp",
-        "cratis/modeling/screenplay-stage"
+        "cratis/screenplay",
+        "cratis/stage"
       ],
       "availableTargets": [
         "cratis-arc-connect-storage",
@@ -1433,8 +1668,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-platform-deliver-slice",
         "cratis-specifications-exercise-backend"
       ],
@@ -1450,7 +1687,9 @@
       "composes": [
         "cratis/application/elixir",
         "cratis/chronicle/elixir",
-        "cratis/modeling/screenplay-stage"
+        "cratis/review",
+        "cratis/screenplay",
+        "cratis/stage"
       ],
       "availableTargets": [
         "cratis-arc-connect-storage",
@@ -1460,8 +1699,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -1484,7 +1725,9 @@
         "cratis/application/java",
         "cratis/arc/java",
         "cratis/chronicle/java",
-        "cratis/modeling/screenplay-stage"
+        "cratis/review",
+        "cratis/screenplay",
+        "cratis/stage"
       ],
       "availableTargets": [
         "cratis-arc-connect-storage",
@@ -1494,8 +1737,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -1518,7 +1763,9 @@
         "cratis/application/kotlin",
         "cratis/arc/kotlin",
         "cratis/chronicle/kotlin",
-        "cratis/modeling/screenplay-stage"
+        "cratis/review",
+        "cratis/screenplay",
+        "cratis/stage"
       ],
       "availableTargets": [
         "cratis-arc-connect-storage",
@@ -1528,8 +1775,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -1552,7 +1801,9 @@
         "cratis/application/typescript",
         "cratis/arc/typescript",
         "cratis/chronicle/typescript",
-        "cratis/modeling/screenplay-stage"
+        "cratis/review",
+        "cratis/screenplay",
+        "cratis/stage"
       ],
       "availableTargets": [
         "cratis-arc-connect-storage",
@@ -1562,8 +1813,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -1587,6 +1840,7 @@
       "availableTargets": [
         "cratis-code-review",
         "cratis-commits-and-pull-requests",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-fundamentals-telemetry",
         "cratis-performance-review",
@@ -1604,7 +1858,7 @@
       ],
       "availableTargets": [
         "cratis-code-review",
-        "cratis-fundamentals-concept-go",
+        "cratis-fundamentals-concept",
         "cratis-performance-review",
         "cratis-security-review"
       ],
@@ -1698,6 +1952,20 @@
       ]
     },
     {
+      "id": "cratis/language/python",
+      "composes": [],
+      "availableTargets": [
+        "cratis-code-review",
+        "cratis-commits-and-pull-requests",
+        "cratis-performance-review",
+        "cratis-rtk",
+        "cratis-security-review"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cratis/language/typescript",
       "composes": [],
       "availableTargets": [
@@ -1743,18 +2011,124 @@
       "languages": []
     },
     {
-      "id": "cratis/modeling/screenplay-stage",
-      "composes": [
-        "cratis/screenplay",
-        "cratis/stage"
-      ],
+      "id": "cratis/migrate/arc-22-to-23",
+      "description": "Temporary: move a C# application from Arc 22 to Arc 23; remove when the upgrade is merged.",
+      "composes": [],
       "availableTargets": [
-        "cratis-event-model-diagram",
+        "cratis-migrate-arc-22-to-23"
+      ],
+      "languages": [
+        "csharp"
+      ],
+      "migration": {
+        "product": "arc",
+        "from": 22,
+        "to": 23,
+        "packages": {
+          "nuget": [
+            "Cratis",
+            "Cratis.Arc",
+            "Cratis.Arc.Core",
+            "Cratis.Arc.Chronicle",
+            "Cratis.Arc.Mcp"
+          ],
+          "npm": [
+            "@cratis/arc",
+            "@cratis/arc.react"
+          ]
+        }
+      }
+    },
+    {
+      "id": "cratis/migrate/arc-23-to-24",
+      "description": "Temporary: move a C# or TypeScript application from Arc 23 to Arc 24; remove when the upgrade is merged.",
+      "composes": [],
+      "availableTargets": [
+        "cratis-migrate-arc-23-to-24"
+      ],
+      "languages": [
+        "csharp",
+        "typescript"
+      ],
+      "migration": {
+        "product": "arc",
+        "from": 23,
+        "to": 24,
+        "packages": {
+          "nuget": [
+            "Cratis.Arc",
+            "Cratis",
+            "Cratis.Arc.Availability"
+          ],
+          "npm": [
+            "@cratis/arc"
+          ]
+        }
+      }
+    },
+    {
+      "id": "cratis/migrate/arc-24-to-25",
+      "description": "Temporary: move a C# application from Arc 24 to Arc 25; remove when the upgrade is merged.",
+      "composes": [],
+      "availableTargets": [
+        "cratis-migrate-arc-24-to-25"
+      ],
+      "languages": [
+        "csharp"
+      ],
+      "migration": {
+        "product": "arc",
+        "from": 24,
+        "to": 25,
+        "packages": {
+          "nuget": [
+            "Cratis.Arc",
+            "Cratis"
+          ],
+          "npm": [
+            "@cratis/arc"
+          ]
+        }
+      }
+    },
+    {
+      "id": "cratis/migrate/components-3-to-4",
+      "description": "Temporary: move a TypeScript application from Components 3 to Components 4; remove when the upgrade is merged.",
+      "composes": [],
+      "availableTargets": [
+        "cratis-migrate-components-3-to-4"
+      ],
+      "languages": [
+        "typescript"
+      ],
+      "migration": {
+        "product": "components",
+        "from": 3,
+        "to": 4,
+        "packages": {
+          "npm": [
+            "@cratis/components",
+            "@cratis/components.migrator"
+          ]
+        }
+      }
+    },
+    {
+      "id": "cratis/modeling/screenplay-stage",
+      "composes": [],
+      "agents": [],
+      "availableTargets": [
         "cratis-modeling-design-event-model",
         "cratis-modeling-discover-timeline",
         "cratis-modeling-review-event-model",
         "cratis-modeling-trace-existing-behavior",
-        "cratis-onboarding-runtime"
+        "cratis-screenplay-accept-model",
+        "cratis-screenplay-declare-slice",
+        "cratis-screenplay-edit-workspace",
+        "cratis-screenplay-model-interaction",
+        "cratis-screenplay-onboard-workspace",
+        "cratis-screenplay-specify-outcome",
+        "cratis-stage-run-sandbox"
       ],
       "languages": [
         "language-agnostic"
@@ -1771,24 +2145,18 @@
         "cratis-security-review"
       ],
       "languages": [
-        "csharp",
-        "typescript",
-        "react"
+        "language-agnostic"
       ]
     },
     {
       "id": "cratis/screenplay",
       "composes": [],
       "availableTargets": [
-        "cratis-code-review",
-        "cratis-commits-and-pull-requests",
         "cratis-event-model-diagram",
         "cratis-modeling-design-event-model",
         "cratis-modeling-discover-timeline",
         "cratis-modeling-review-event-model",
         "cratis-modeling-trace-existing-behavior",
-        "cratis-performance-review",
-        "cratis-rtk",
         "cratis-screenplay-accept-model",
         "cratis-screenplay-authentication-and-onboarding",
         "cratis-screenplay-author-extension",
@@ -1802,8 +2170,7 @@
         "cratis-screenplay-onboard-workspace",
         "cratis-screenplay-recover-intent",
         "cratis-screenplay-specify-outcome",
-        "cratis-screenplay-streams-and-consistency",
-        "cratis-security-review"
+        "cratis-screenplay-streams-and-consistency"
       ],
       "languages": [
         "language-agnostic"
@@ -1830,6 +2197,7 @@
       ],
       "availableTargets": [
         "coverage-analysis",
+        "cratis-platform-deliver-slice",
         "cratis-specifications-exercise-backend",
         "cratis-specifications-isolate-behavior",
         "filter-syntax",
@@ -1857,12 +2225,7 @@
       "id": "cratis/stage",
       "composes": [],
       "availableTargets": [
-        "cratis-code-review",
-        "cratis-commits-and-pull-requests",
         "cratis-onboarding-runtime",
-        "cratis-performance-review",
-        "cratis-rtk",
-        "cratis-security-review",
         "cratis-stage-render-slice",
         "cratis-stage-run-sandbox"
       ],
@@ -1900,11 +2263,14 @@
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
         "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-migrate-relational-schema",
         "cratis-arc-page-query",
         "cratis-arc-react-bind-slice",
         "cratis-arc-react-separate-view-model",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
+        "cratis-authproxy-configure",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-deploy-kernel",
@@ -1922,22 +2288,26 @@
         "cratis-components-choose-control",
         "cratis-components-compose-toolbar",
         "cratis-components-coordinate-feedback",
+        "cratis-components-diagnose-screen",
         "cratis-components-display-list",
         "cratis-components-edit-schema-data",
         "cratis-components-explore-data",
         "cratis-components-host-chat",
         "cratis-components-submit-form",
         "cratis-components-theme-application",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-modeling-design-event-model",
         "cratis-modeling-discover-timeline",
         "cratis-modeling-review-event-model",
         "cratis-modeling-trace-existing-behavior",
         "cratis-performance-review",
+        "cratis-platform-build-application",
         "cratis-platform-configure-environment",
         "cratis-platform-deliver-slice",
         "cratis-platform-diagnose-slice",
         "cratis-platform-start-application",
+        "cratis-platform-upgrade-application",
         "cratis-platform-verify-service-handoff",
         "cratis-screenplay-accept-model",
         "cratis-screenplay-author-extension",
@@ -1971,6 +2341,7 @@
         "cratis/engineering/elixir",
         "cratis/engineering/go",
         "cratis/engineering/kotlin",
+        "cratis/engineering/python",
         "cratis/engineering/react",
         "cratis/engineering/typescript"
       ],
@@ -1980,6 +2351,7 @@
         "kotlin",
         "elixir",
         "go",
+        "python",
         "react",
         "language-agnostic"
       ]
@@ -1988,6 +2360,8 @@
       "id": "cratis/engineering/core",
       "composes": [],
       "availableTargets": [
+        "cratis-ai-corpus-authoring",
+        "cratis-arc-authorize-request",
         "cratis-arc-connect-storage",
         "cratis-arc-declare-command",
         "cratis-arc-diagnose-live-query",
@@ -1995,14 +2369,20 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-isolate-tenant",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
+        "cratis-chronicle-cli-operations",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
+        "cratis-chronicle-inspect-observer",
         "cratis-chronicle-project-view",
         "cratis-chronicle-protect-decision",
         "cratis-chronicle-protect-personal-data",
+        "cratis-chronicle-react-to-fact",
         "cratis-chronicle-record-event",
         "cratis-chronicle-reduce-state",
         "cratis-code-review",
@@ -2017,6 +2397,7 @@
         "cratis-rtk",
         "cratis-ci-pipeline-performance",
         "cratis-documentation-writing",
+        "cratis-product-screenshots",
         "cratis-engineering-ci-gates",
         "cratis-engineering-consolidation-guard",
         "cratis-engineering-decision-record",
@@ -2030,6 +2411,7 @@
         "cratis-engineering-regression-cluster",
         "cratis-engineering-release-trains",
         "cratis-engineering-review-rounds",
+        "cratis-engineering-work-in-direct",
         "cratis-release-notes",
         "cratis-security-review",
         "cratis-session-handoff",
@@ -2047,10 +2429,13 @@
         "cratis/engineering/dotnet"
       ],
       "availableTargets": [
+        "cratis-choreography-run-workflow",
         "cratis-engineering-csharp-conventions",
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-fundamentals-type-discovery",
-        "cratis-observability"
+        "cratis-observability",
+        "cratis-orleans-jobs"
       ],
       "languages": [
         "csharp"
@@ -2074,8 +2459,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -2108,8 +2495,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -2149,8 +2538,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -2189,8 +2580,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -2234,8 +2627,11 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
+        "cratis-choreography-run-workflow",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -2273,8 +2669,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -2315,8 +2713,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -2353,8 +2753,10 @@
         "cratis-arc-generate-proxies",
         "cratis-arc-host-application",
         "cratis-arc-invoke-command",
+        "cratis-arc-localize-application",
         "cratis-arc-page-query",
         "cratis-arc-validate-command",
+        "cratis-arc-write-localized-text",
         "cratis-chronicle-connect-application",
         "cratis-chronicle-constrain-append",
         "cratis-chronicle-evolve-event",
@@ -2401,6 +2803,16 @@
       ]
     },
     {
+      "id": "cratis/engineering/python",
+      "composes": [
+        "cratis/engineering/core",
+        "cratis/language/python"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cratis/engineering/kotlin",
       "composes": [
         "cratis/engineering/core"
@@ -2424,6 +2836,7 @@
         "cratis/engineering/core"
       ],
       "availableTargets": [
+        "cratis-fundamentals-concept",
         "cratis-fundamentals-name-value",
         "cratis-specifications-test-typescript-behavior"
       ],

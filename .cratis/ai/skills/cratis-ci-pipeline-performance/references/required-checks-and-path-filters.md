@@ -6,6 +6,7 @@
 - The hang
 - Change detection and the aggregator
 - Avoiding redundant runs
+- Exact-head PR gate reconciliation
 - Keeping required checks stable
 - Merge queue
 
@@ -24,7 +25,7 @@ workflows.
 ## Change detection and the aggregator
 
 Use the repository's existing change detector and keep one always-run gate as
-the required check. Arc's pull-request workflow follows this pattern: a cheap
+the required check. The usual shape is a cheap
 `changes` job classifies affected inputs and the heavy jobs depend on its
 outputs. Define the following contract before adding or narrowing a filter:
 
@@ -38,6 +39,61 @@ outputs. Define the following contract before adding or narrowing a filter:
    Set `if: always()` on the gate; fail on any unexpected result. A classifier
    must succeed and a job may be skipped only when the classifier said it
    was unnecessary. Do not accept a skipped prerequisite as ordinary success.
+   `needs.*.result` covers direct dependencies only, so a green intermediary
+   does not prove that its own dependencies ran or passed. Name the classifier
+   and every required branch directly.
+4. Keep the gate small: run it on an inexpensive eligible runner with a short
+   `timeout-minutes`, and weigh the extra queue and startup time of a separate
+   runner against the benefit of aggregating there.
+
+```yaml
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - uses: actions/checkout@<verified-full-sha> # <matching-release-tag>
+        with:
+          fetch-depth: 0
+      - id: classify
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Fail the classifier if the diff cannot be read; never default to code=false.
+          changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA") || exit 1
+          if printf '%s\n' "$changed" | grep -qvE '^docs/|\.md$|^$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+  build:
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - run: echo build and test
+  gate:
+    name: required-gate
+    needs: [changes, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CHANGES: ${{ needs.changes.result }}
+      CODE: ${{ needs.changes.outputs.code }}
+      BUILD: ${{ needs.build.result }}
+    steps:
+      - run: |
+          [ "$CHANGES" = success ] || { echo "classifier: $CHANGES"; exit 1; }
+          if [ "$CODE" = true ]; then expected=success; else expected=skipped; fi
+          [ "$BUILD" = "$expected" ] || { echo "build: $BUILD, expected $expected"; exit 1; }
+```
+
+The example classifies a pull request against its merge base (`BASE...HEAD`) and fails when the diff cannot be read; use the merge-base and before/after SHAs described above for other events. Check that a failing classifier fails the gate, and that a code change whose `build` is skipped also fails it.
 
 Keep the check name unchanged. Verify a documentation-only PR, a code PR, and
 a classifier failure before requiring the gate. Keep workflow-level `paths`
@@ -71,6 +127,17 @@ Verify event deduplication with
 a PR update should have one verification run for that workflow, not both a push
 and a pull-request run. Check that a superseded PR run cancels, unrelated paths
 skip heavy jobs, and the required aggregator still reports.
+
+## Exact-head PR gate reconciliation
+
+Use Arc's non-polling pattern when labels and description edits must refresh a required check but should not repeat the build:
+
+- Mark code runs `[code]` and edit/label runs `[meta]`; use separate per-PR concurrency groups so editing a label does not cancel the build. Skip heavy work on metadata events, but keep policy and the required aggregator. Its metadata-only lookup reads the latest code run for the exact PR head SHA in the same repository and workflow. Only a completed `success` counts; missing, unfinished, cancelled, failed or unmarked code evidence does not. Never fall back to an earlier passing run.
+- Use a trusted `workflow_run: completed` reconciler as a wake-up, not as proof of success. Serialize by head SHA without interrupting a writer. Check out the handler's trusted default-branch revision (`github.workflow_sha`), never PR code, and consume no triggering artifacts. Only the reconciler needs `actions: write` to request a rerun; the gate itself reads Actions metadata.
+- Re-read the latest code and metadata runs and attempts from the API. Rerun **only** the current metadata `gate` job when its aggregation step passed, its exact-head lookup failed, and the matching code run is now green. Recheck that the pair and attempts have not changed and an open PR still points to that head and repository immediately before requesting the rerun. Use live PR heads rather than relying on the completion payload's sometimes-empty PR list.
+- Wake up on metadata completions as well as successful code completions to close either finish order. If policy failed, the gate is already green, or the head was superseded, do nothing. Bound retries: Arc stops requesting reruns once the metadata run reaches attempt three. Do not poll or rerun the full build to repair a stale metadata verdict.
+
+If the repository already uses the shared polling gate, see Composite actions in `shared-workflows.md`. Keep one implementation for the required verdict, not both.
 
 ## Keeping required checks stable
 

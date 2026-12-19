@@ -1,16 +1,19 @@
 ---
-applyTo: "**/Documentation/**/*.{md,mdx}"
+applyTo: "**/Documentation/**/*.md,**/Documentation/**/*.mdx,**/web/src/content/docs/**/*.md,**/web/src/content/docs/**/*.mdx"
 paths:
   - "**/Documentation/**/*.md"
   - "**/Documentation/**/*.mdx"
+  - "**/web/src/content/docs/**/*.md"
+  - "**/web/src/content/docs/**/*.mdx"
+audience: public
 ---
 <!-- cratis-ai-managed: rules/editing-cratis-docs.md -->
 
 # Editing Cratis documentation
 
-Edit the owning product repository, never the synchronized copy under `Documentation/web/src/content/docs/`. The Documentation site's `web/scripts/sync-content.mjs` (`PRODUCTS`, including `familySources`) maps product ownership; site-level content outside synchronized paths is owned by Documentation.
+Use `cratis-documentation-writing` for site ownership and publication.
 
-- Update the related `toc.yml` and inbound links when adding or moving a product page. Preserve published routes or add a redirect through the site's mechanism. Do not redesign navigation as a side effect of editing a page.
-- Run the owning repository's local documentation gate if present. For site rendering or cross-product links, run `npm run check` from `Documentation/web`. Distinguish missing tools or unrelated sibling failures from passed checks.
-- Use `npm run dev` there for light/dark preview. Restart the dev server after a build or check if preview becomes stale. See [Documentation Structure and Formatting](./documentation-structure-and-formatting.md) for authored format.
-- A product merge or `build-docs` dispatch is not a deployment verdict. Verify the deployed page before claiming it is live.
+- Edit the owning product’s authored page, not its synchronized site copy, because sync overwrites it. Edit site-owned pages in the site itself.
+- Add or move a product page together with its `toc.yml` entry and inbound links, and keep the published route working or redirect it, because readers and search hold old URLs. Do not restructure navigation or publish as a side effect.
+- Before calling a page done, run the owner's documentation gate (commonly `Documentation/verify-markdown.sh`) and, for rendering or cross-product links, `npm run check` from the Documentation site's `web/`. Report which checks ran; a skipped tool or unrelated sibling failure is not a pass.
+- Check the deployed page before calling it live: a merge is not a successful deployment from the site’s `main`.

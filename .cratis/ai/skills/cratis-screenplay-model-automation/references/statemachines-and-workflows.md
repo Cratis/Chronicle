@@ -1,11 +1,13 @@
 <!-- cratis-ai-managed: skills/cratis-screenplay-model-automation/references/statemachines-and-workflows.md -->
 # Model entity state and durable work separately
 
-Use a top-level state machine for the state of one entity; its `follows` read model's key is the subject identity. Use a top-level workflow when a process must carry on across several steps, including a time or human wait. The `for` read model's key identifies the subject; one run of that workflow can be active per subject.
+A process over time defaults to facts, reactions and a [to-do list](to-do-lists.md). Read this file when the owner deliberately models a state machine or workflow, or a construct requires one: an `answers later` ability (workflow action only), an ability call the Stage Host must run (workflow action or state entry), or a `foreach` over a collection.
+
+A top-level state machine holds the state of one entity; its `follows` read model's key is the subject identity. A top-level workflow carries a process across several steps, including a time or human wait. The `for` read model's key identifies the subject; one run of that workflow can be active per subject.
 
 These excerpts assume a keyed `Invoice` read model, `InvoiceRegistered`, `InvoiceSent` and `InvoicePaid` facts on the invoice stream, `NotifyPaid`, `WriteOff` and `OfferPlan` commands, and a `Controller` persona. Supply every required fixture property in the actual model.
 
-```play
+```play excerpt
 statemachine InvoiceLifecycle
   follows Invoice
   state Draft initial
@@ -20,7 +22,7 @@ statemachine InvoiceLifecycle
     then is Sent
 ```
 
-```play
+```play excerpt
 workflow Collect
   for Invoice
   trigger Sent on InvoiceSent

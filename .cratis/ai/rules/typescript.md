@@ -1,16 +1,17 @@
 ---
-applyTo: "**/*.ts,**/*.tsx"
+applyTo: "**/*.ts, **/*.tsx"
 paths:
   - "**/*.ts"
   - "**/*.tsx"
+audience: public
 ---
 <!-- cratis-ai-managed: rules/typescript.md -->
 
-# TypeScript conventions
+# TypeScript
 
-- Group files by feature. Give named types and enums their own files and export the public surface through `index.ts` where the package uses barrels. Keep component props beside their component. Avoid grab-bag files and redundant folder-name prefixes.
-- Use enums for owned sets of named domain values, not for external string contracts or scripts restricted to erasable TypeScript. Import and export enums as values.
-- Prefer `const`, descriptive names and American English. Follow the application's localization convention; Cratis does not require one.
-- Use `unknown` and narrow it, or use a real generic constraint. Do not hide a type mismatch with `any` or a double assertion. Keep React events distinct from DOM events. Preserve precision when a generated type uses `bigint`.
-- Don't give `.ts` and `.tsx` files in the same folder the same basename: TypeScript may exclude the `.tsx` file. Name the component for what it renders. If generated Arc proxies need distinct names, set the generator's `CratisProxiesUseProxyFileSuffix` MSBuild property to `true`.
-- Use the repository's type-check and lint commands. Never edit generated proxies, `node_modules/` or build caches; change the source or fix the owning package. For proxy generation and binding, use **cratis-arc-generate-proxies** and **cratis-arc-react-bind-slice**.
+- Never edit generated proxies, `node_modules` or build caches to clear an error, because the next generate or install overwrites them. Fix the source boundary and regenerate. See `cratis-arc-generate-proxies`.
+- Never give a `.tsx` the same basename as a `.ts` in its folder: import resolution picks the `.ts`, often a generated proxy, and silently drops the component. Name the component for what it renders; when generated proxies must keep the plain name, turn on the proxy file suffix (`cratis-arc-generate-proxies`).
+- Use `unknown` with explicit narrowing instead of `any` or double assertions, so the compiler keeps checking. Keep domain values typed until formatting them for display.
+- Outside a backend slice file (see `vertical-slices`), give each named type and enum its own file named after it, exported through the folder's `index.ts` where the package uses barrels; keep a component's props beside the component. Never collect types in a grab-bag `types.ts` or `models.ts`.
+- Model a set of named domain values you own as an `enum`, never a string-literal union, so a rename and an exhaustive `switch` are compiler-checked. Import and export enums as values, never with `type`. Leave an external string contract as the strings it is, and use no enums in scripts limited to erasable syntax.
+- Keep a generated `bigint` as `bigint`; converting it with `Number()` loses precision.

@@ -2,95 +2,211 @@
 <!-- Copyright (c) Cratis. All rights reserved. -->
 <!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
 
-# Observability across the Cratis stack
+# Observability in C#
 
-Wire telemetry once, prove spans and metrics reach a backend, and keep sensitive values out of them. Apply the Cratis OpenTelemetry convention for names and values that must never be recorded; do not restate it in code comments.
+## Contents
 
-Sibling skills own adjacent ground:
+- What C# gives you
+- Set up export
+- Other setups
+- Application-owned scopes
+- Arc signals
+- Correlation ids
+- Chronicle client spans
+- Event source ids
+- Trace propagation
+- Client logs
+- Verify the result
+- Gotchas
+- Not supported in this SDK
 
-- For application-owned instruments, use `cratis-fundamentals-telemetry` to declare generated metrics and spans (`[Counter]`, `[Span]`) and subscribe application meters. If the skill is missing, install the `cratis/fundamentals` profile.
-- For kernel storage, TLS and other deployment settings, use the `cratis-chronicle-deploy-kernel` skill (in `cratis/chronicle/core`).
+Names such as `orders-api`, `RegisterOrder` and `Contoso.Orders` are illustrative.
 
-## Setup (.NET)
+## What C# gives you
 
-The single entry point is `AddCratisOpenTelemetry` from the `Cratis.OpenTelemetry` package (Fundamentals; a separate package from `Cratis.Fundamentals`). Do not hand-roll `AddSource` lists for Cratis scopes.
+Arc, its MongoDB integration and the Chronicle .NET client publish `System.Diagnostics` activity sources and meters. They emit only after an OpenTelemetry provider subscribes the scope; Arc has no switch of its own.
+
+| Scope | Kind | Emits |
+| --- | --- | --- |
+| `Cratis.Arc` | Source and meter | Command, validator, query, push, filter, identity and controller-action spans; command and query durations, command outcomes, observable query subscriptions and pushes; hyphenated MongoDB instruments (`mongodb-*`) |
+| `Cratis.Arc.MongoDB` | Meter | Dotted MongoDB connection and command instruments |
+| `Cratis.Arc.ReadProtection` | Meter | `cratis.arc.read_protection.events` |
+| `Cratis.Chronicle.Client` | Source | Append, append-many, unit-of-work commit and rollback, reactor and reducer handle spans |
+
+All match `Cratis.*`. Names and attributes are in [Arc and Chronicle signals](csharp-arc-and-chronicle-signals.md); the kernel is configured in its deployment (`chronicle-kernel-export.md`).
+
+## Set up export
+
+Add the `Cratis.OpenTelemetry` package to the host project (it is separate from `Cratis.Fundamentals`), then call it once before building the host:
 
 ```csharp
 using Cratis.OpenTelemetry;
+using Microsoft.AspNetCore.Builder;
 
+var builder = WebApplication.CreateBuilder(args);
 builder.AddCratisOpenTelemetry();
+builder.AddCratis();
+
+var app = builder.Build();
+app.UseCratis();
+await app.RunAsync();
 ```
 
-`builder` is the host's `IHostApplicationBuilder` (a `WebApplicationBuilder` or a worker host builder). Call it once, before building the host.
+Configure identity and export in the deployment, never in code:
 
-It registers the `Cratis.*` activity sources and meters (so Arc, the Chronicle client and kernel scopes are all covered), ASP.NET Core, HttpClient and runtime instrumentation, scoped and formatted logs, and its own OTLP exporter per signal. It brings its own exporter: **do not also call `UseOtlpExporter()` or `AddOtlpExporter()`**, or the host exports twice.
+```bash
+OTEL_SERVICE_NAME=orders-api
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
+```
 
-Alternatives, chosen only by condition:
+What the call registers:
 
-| Condition | Use |
+- `Cratis.*` sources and meters, ASP.NET Core tracing (health and readiness paths skipped) and metrics, `HttpClient` tracing and metrics, runtime metrics.
+- OpenTelemetry logging with scopes and formatted messages, exception details reduced to `exception.type`.
+- Resource, sampler and propagators from `OTEL_*`, and one OTLP exporter per signal that has an endpoint. Without an endpoint nothing is exported and nothing fails.
+
+It works on any `IHostApplicationBuilder`, so a worker host uses the same call. Every option, key, sampler, metric view and the health-filter override are in [OpenTelemetry setup options](csharp-setup-options.md).
+
+## Other setups
+
+| Condition | Use instead |
 | --- | --- |
-| The host already calls `AddOpenTelemetry()` | `services.AddOpenTelemetry().WithCratis(configuration)` (do not also call `AddCratisOpenTelemetry`) |
-| The application owns the whole provider pipeline | `AddCratisInstrumentation()` on `TracerProviderBuilder` and `MeterProviderBuilder`: it only subscribes `Cratis.*` |
-| Extra sources such as gRPC client, MongoDB or Orleans | `ConfigureTracing` / `ConfigureMetrics` on the options |
+| The host already calls `services.AddOpenTelemetry()` and registers no exporter | `services.AddOpenTelemetry().WithCratis()`: the same registrations on the existing builder |
+| The host already owns resource, logging and exporters, for example a service-defaults project calling `UseOtlpExporter()` | `tracing.AddCratisInstrumentation()` and `metrics.AddCratisInstrumentation()`: subscriptions only |
+| The host cannot reference `Cratis.OpenTelemetry` | Subscribe the scopes by name, as below |
 
-Read `references/dotnet-setup-and-options.md` when you need the option table, environment keys, resource identity, metric views or cardinality limits.
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource("Cratis.*").AddOtlpExporter())
+    .WithMetrics(metrics => metrics.AddMeter("Cratis.*").AddOtlpExporter());
+```
 
-### Configure through `OTEL_*` only
+`Cratis.Chronicle.AspNetCore` also offers `AddCratisChronicleInstrumentation()` (namespace `Cratis.Chronicle.AspNetCore.OpenTelemetry`) for the client source alone; the wildcard already covers it.
 
-- Export is opt-in: with no OTLP endpoint configured there is no OTLP exporter. Set `OTEL_EXPORTER_OTLP_ENDPOINT` (or a per-signal endpoint) in the deployment environment.
-- `OTEL_SERVICE_NAME` wins. `options.ServiceName` is only the fallback when it is unset; never hard-code the service name.
-- Sampling: set `OTEL_TRACES_SAMPLER` (for example `parentbased_traceidratio`) with `OTEL_TRACES_SAMPLER_ARG`, and justify a changed rate with a measured span rate. A parent-based sampler inherits the upstream decision, so an unsampled caller hides downstream spans.
-- `OTEL_SDK_DISABLED=true` turns the providers off.
-- Exporter headers are secrets: take them from the deployment's secret store, never from code or committed configuration.
+## Application-owned scopes
 
-## What you get
+`Cratis.*` does not match the application's own scopes, and an unsubscribed scope exports nothing without warning. Add them through the callbacks:
 
-| Scope (source and meter) | Emits |
+```csharp
+builder.AddCratisOpenTelemetry(options =>
+{
+    options.ConfigureTracing = tracing => tracing.AddSource("Contoso.Orders");
+    options.ConfigureMetrics = metrics => metrics.AddMeter("Contoso.Orders");
+});
+```
+
+An unkeyed `IActivitySource<T>` or `IMeter<T>` is named after the type's full name: subscribe that name or register a named source (`cratis-fundamentals-telemetry`). Optional instrumentation packages (gRPC client, MongoDB driver) are referenced by the host and added in the same callbacks.
+
+## Arc signals
+
+Publish nothing by hand: subscribing is enough. Use the constants (namespace `Cratis.Arc`) in alert code and specs instead of strings:
+
+| Class | Holds |
 | --- | --- |
-| `Cratis.Arc` | Command and query spans and metrics (`cratis.arc.command.execute`, `cratis.arc.query.perform`, `cratis.arc.command.duration`) |
-| `Cratis.Arc.MongoDB` | MongoDB meter |
-| `Cratis.Chronicle.Client` | Client spans for append, unit of work, reactor and reducer handling |
-| `Cratis.Chronicle` | Kernel spans and meters |
+| `WellKnownDiagnostics` | `ActivitySourceName`, `MeterName` |
+| `WellKnownTelemetryNames` | Every span, attribute, span event and metric name, `Other` (`_other`) and transport values (`SnapshotTransport`, `ObservableTransport`, `WebSocketTransport`, `ServerSentEventsTransport`, `UnknownTransport`) |
+| `WellKnownOperationOutcomes` | `Success`, `Validation`, `Authorization`, `AppendRejected`, `Cancelled`, `Error` |
+| `WellKnownMongoDBDiagnostics` (namespace `Cratis.Arc.MongoDB`) | `MeterName` |
 
-Use the emitted span, attribute and metric names in [Arc and Chronicle signals](arc-and-chronicle-signals.md) when checking dashboards.
+Assert a span in a spec without a backend:
 
-## Trace boundaries
+```csharp
+using System.Diagnostics;
+using Cratis.Arc;
 
-- A command reaching the Chronicle client and its append calls are one trace; the client propagates trace context over gRPC.
-- Observer, reactor and reducer processing is **not** guaranteed to sit under the command's trace. Do not expect observer spans inside the trace of the command that caused them.
-- Correlation is partial. Arc spans and the unit-of-work commit and rollback client spans carry the correlation id (`cratis.correlation_id` on Arc, `correlation_id` on the unit of work). Append, reactor and reducer spans carry none, and observer spans cannot be joined to the command by id: find them by observer id, store, namespace and sequence. The only baggage key is `cratis.correlation_id`. Exact attributes are in `references/arc-and-chronicle-signals.md`.
+var spans = new List<Activity>();
+using var listener = new ActivityListener
+{
+    ShouldListenTo = source => source.Name == WellKnownDiagnostics.ActivitySourceName,
+    Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+    ActivityStopped = spans.Add
+};
+ActivitySource.AddActivityListener(listener);
 
-## Never record
+// Execute RegisterOrder, then:
+var execute = spans.Single(span => span.OperationName == WellKnownTelemetryNames.CommandExecuteSpan);
+var outcome = execute.GetTagItem(WellKnownTelemetryNames.CommandOutcome);
+```
 
-The rule lists the contract. The practical traps:
+Expect `WellKnownOperationOutcomes.Success`; a rejected command shows `Validation`, `Authorization` or `AppendRejected` with status unset, and only `Error` sets Error status. Command spans also carry `cratis.arc.command.type` (full type name), `cratis.correlation_id`, and `cratis.tenant`/`cratis.tenant.id` when tenancy is resolved.
 
-- Event source ids: the .NET client's `EventSourceIdTracing` defaults to `Raw`, so ids reach the backend unchanged. Choose `Hashed` (needs `Telemetry:EventSourceIdHashKey` of at least 32 characters from a secret store) or `Omitted` unless the id is known to be non-personal. The kernel also defaults to `Raw`. Set client and kernel separately, with the same key to correlate. These options do not redact logs.
-- Failed append and handle spans carry `error.type`, not exception messages. Do the same in your own spans; `IncludeExceptionDetails` is off by default, keep it off in production.
-- No command, event, query or read model payloads, tokens or identity values in span attributes, metric tags, baggage or resource attributes. Tenant is never a resource attribute or baggage.
-- Metric tags are bounded categories, never ids.
+## Correlation ids
 
-## Verify
+- Arc reads the `X-Correlation-ID` header. Rename it only to match a gateway: `Cratis:Arc:CorrelationId:HttpHeader`, or `options.CorrelationId.HttpHeader` in `AddCratisArc`/`AddCratis(configureArcOptions:)`.
+- A non-empty GUID is reused; anything else is replaced by the current or a new id. The value is echoed in the response header and returned in the command result.
+- The Chronicle client reads the same current correlation id when appending, so stored events carry it.
+- Spans: `cratis.correlation_id` on Arc operation spans; `correlation_id` (plus `cratis.correlation_id` in Convention mode) on unit-of-work spans only.
 
-Run the app against a local viewer; do not claim telemetry works from a clean build.
+## Chronicle client spans
 
-1. Start the Aspire dashboard container (image `mcr.microsoft.com/dotnet/aspire-dashboard`, UI on 18888, OTLP/gRPC published as 4317). Anonymous access is local-only. See `references/chronicle-kernel-export.md` (Local viewer).
-2. Start the app with `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` and open `http://localhost:18888`.
-3. Issue one command that appends an event. Pass when the **Traces** view shows your service name, a `cratis.arc.command.execute` span and a client append span (`client.event_sequence.append`, or `cratis.chronicle.client.event_sequence.append` in convention mode) in one trace.
-4. Pass when a reactor span (`client.reactor.handle`; a reducer emits `client.reducer.handle`) appears as its own trace, not nested under the command.
-5. Pass when the same run with `OTEL_EXPORTER_OTLP_ENDPOINT` unset exports nothing and nothing fails.
-6. Stop the dashboard container when done.
+Configure through the Chronicle builder; with Arc use `AddCratis(configureChronicleBuilder: ...)` or `WithChronicle(configureChronicleBuilder: ...)`:
 
-## Pitfalls
+```csharp
+using Cratis.Chronicle;
 
-- A source missing from the tracer provider drops its spans silently with no warning.
-- Calling both `AddCratisOpenTelemetry` and `UseOtlpExporter()` duplicates every signal.
-- A hard-coded service name hides a wrong deployment identity; supply it through `OTEL_SERVICE_NAME`, with `options.ServiceName` only as the fallback.
-- Unbounded metric tags create series until the SDK folds the rest into one `otel.metric.overflow=true` series. Arc separately caps 1,000 distinct command or query names and records the rest as `_other`. These are different limits.
-- Rejections (validation, authorization) do not fail a command span; read the outcome attribute.
-- The Chronicle kernel's own setup (`AddChronicleTelemetry`) exports only when an endpoint is set and always reports `service.name` as `Chronicle` (`OTEL_SERVICE_NAME` does not change it); the kernel is configured separately from the application.
+builder.AddCratis(configureChronicleBuilder: chronicle => chronicle.WithTelemetry(telemetry =>
+    telemetry.SpanNames = ClientSpanNames.Convention));
+```
 
-## Keep source identity out of exported diagnostics
+| `SpanNames` | Span names | Attributes |
+| --- | --- | --- |
+| `Legacy` (default) | `client.event_sequence.append`, `client.reactor.handle`, ... | Legacy keys only: `event_store_name`, `namespace_name`, `event_sequence_id`, `event_source_type`, `event_source_id`, `reactor_id`, `reducer_id`, `correlation_id` |
+| `Convention` | `cratis.chronicle.client.*` (constants on `WellKnownClientSpanNames`, namespace `Cratis.Chronicle.Diagnostics`) | Legacy keys plus `cratis.event_store.name`, `cratis.event_store.namespace`, `cratis.event_sequence.id`, `cratis.event_source.type`, `cratis.event_source.id`, `cratis.observer.id`, `cratis.observer.type`, `cratis.correlation_id` (constants on `WellKnownTelemetryAttributes`) |
 
-The Chronicle client defaults `EventSourceIdTracing` to `Raw`. It does not automatically redact the event source ID. When no correlation by source is needed, set `options.EventSourceIdTracing = EventSourceIdTracing.Omitted` on the Chronicle telemetry options. If stable pseudonyms are needed, select `Hashed` and supply `EventSourceIdHashKey` from a secret store (at least 32 characters). Check kernel and exporter configuration separately.
+The callback receives `ChronicleTelemetryOptions`, the same object as `ChronicleOptions.Telemetry`. Choose `Convention` for new dashboards; it keeps the `Legacy` keys too, so existing queries keep matching. Configuration alternative: `Cratis:Chronicle:Telemetry:SpanNames`.
 
-Trace a disposable write with a recognizable synthetic ID and inspect the exported span, not just the configured option. Verify that omission emits no source ID or hashing emits no raw ID. Never put even a hashed per-source value into a metric label: hashing does not bound cardinality. Redact structured inputs before formatting a message. Avoid payloads, credentials, raw identities and third-party exception text in logs, spans and metrics; a span policy cannot sanitize a string you already formatted.
+- Append spans carry `cratis.chronicle.append.outcome`: `success`, `error`, `concurrency_violation` or `constraint_violation`.
+- Failures set Error status and `error.type` (exception type or a short code), never a message. Reactor and reducer spans cover one delivery.
+
+## Event source ids
+
+The .NET client defaults to `Raw`. Choose before the first export when ids can identify a person:
+
+```csharp
+using Cratis.Chronicle;
+using Cratis.Chronicle.Diagnostics;
+
+var hashKey = builder.Configuration["OrdersSecrets:EventSourceIdHashKey"];
+builder.AddCratis(configureChronicleBuilder: chronicle => chronicle.WithTelemetry(telemetry =>
+{
+    telemetry.EventSourceIdTracing = EventSourceIdTracing.Hashed;
+    telemetry.EventSourceIdHashKey = hashKey;
+}));
+```
+
+- `Omitted` needs no key. `Hashed` needs a key of at least 32 characters from the secret store, or the client fails validation; hashes are 32 lowercase hex characters and match the kernel's only with the same key.
+- Configuration alternative: `Cratis:Chronicle:Telemetry:EventSourceIdTracing` and `...:EventSourceIdHashKey`. Set each value in one place.
+- The mode governs spans only, not logs or stored events. Set the kernel separately (`chronicle-kernel-export.md`).
+
+## Trace propagation
+
+The client's gRPC channel uses the default .NET HTTP handler, which injects the active W3C trace context into every call. Unary calls such as appends therefore join the command's trace in the kernel once the kernel exports traces. Observer deliveries arrive over long-lived streams, so reactor and reducer spans start their own traces. Nothing to configure.
+
+## Client logs
+
+Hosted clients (`AddCratisChronicle`, `AddCratis`, `WithChronicle`) log through the host's `ILoggerFactory`, so connection and observer diagnostics reach OpenTelemetry logs. A `ChronicleClient` constructed by hand logs nowhere unless you pass `loggerFactory`.
+
+## Verify the result
+
+1. Run a local OTLP viewer, for example the Aspire dashboard (see Local viewer in `chronicle-kernel-export.md`), and start the app with `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317`.
+2. Send one `RegisterOrder` that appends. Pass when one trace holds the HTTP server span, `cratis.arc.command.execute` and the client append span, and `cratis.arc.command.duration` has a point for that command.
+3. For a single append, check its span for the chosen event source ID policy. If a reactor handles the event, find its separate span by reactor ID, event store, namespace and sequence; it carries no event source or correlation ID.
+4. Pass when a run without any endpoint exports nothing and starts cleanly.
+5. If a span is missing, follow `troubleshooting.md`: subscription first, then sampler and endpoint.
+
+## Gotchas
+
+- Two setups, or a setup plus `UseOtlpExporter()`, export every signal twice.
+- A hard-coded `ServiceName` hides a wrong deployment identity; it is only the fallback.
+- The client append span sets Error on `concurrency_violation` and `constraint_violation`, while Arc records the same rejection as `append_rejected` without Error. Alert on Arc outcomes, not client append status.
+- Arc folds command types and query names beyond 1,000 distinct values per process into `_other`; the SDK's series limit is separate.
+- `cratis.arc.read_protection.events` tags `reason` with free text that can include event positions; drop it with a `TagKeys` policy before exporting at scale.
+- MongoDB instruments exist under hyphenated names on `Cratis.Arc` and dotted names on `Cratis.Arc.MongoDB`; never sum both.
+- In Legacy mode client spans carry no `cratis.*` keys, so queries on `cratis.event_store.name` find only Arc and kernel spans.
+
+## Not supported in this SDK
+
+- Chronicle client metrics: none. Use the kernel's append and observer metrics (`chronicle-kernel-export.md`).
+- Read-side client spans (tail sequence number, reads, redaction, listing): none. Time them with an application-owned span.
+- Correlation id in baggage or log scope: neither Arc nor the client adds it. Logs carry the active trace id; join logs to the request by trace id, then read `cratis.correlation_id` from the Arc span. To pass the id to a downstream Arc service, forward the correlation header.
+- Native-telemetry alternative: not needed; every C# signal is OpenTelemetry.

@@ -1,0 +1,1 @@
+{"version":1,"hooks":{"preToolUse":[{"type":"command","bash":"node \"$(git rev-parse --show-toplevel)/.cratis/ai/harnesses/copilot/hooks.mjs\"","timeoutSec":30}]}}

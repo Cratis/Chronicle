@@ -61,7 +61,7 @@ export function selectedProfileIds(configuration: AiConfiguration): Set<string> 
 /**
  * The skills the packaged `@cratis/pi` makes available for a repository, resolved from `.cratis/ai.json` and the
  * profile catalog exactly as `selectedSkillPaths` in `@cratis/pi` does (a repository without `ai.json` gets every
- * catalog skill, because that is what the package loads for it). Undefined when the selection cannot be resolved,
+ * catalog skill except migration-profile targets, because that is what the package loads for it). Undefined when the selection cannot be resolved,
  * so a caller hints nothing rather than guessing.
  *
  * This mirrors `Source/Pi.Plugin/src/index.ts`, which cannot import from the corpus in both the repository and
@@ -73,7 +73,7 @@ export function selectedSkillNames(cwd: string): string[] | undefined {
         if (profiles === undefined) return undefined;
         const configurationPath = join(cwd, '.cratis', 'ai.json');
         if (!existsSync(configurationPath)) {
-            return [...new Set(profiles.flatMap(profile => profile.availableTargets ?? []))].sort();
+            return [...new Set(profiles.filter(profile => !profile.id.startsWith('cratis/migrate/')).flatMap(profile => profile.availableTargets ?? []))].sort();
         }
         const configuration = JSON.parse(readFileSync(configurationPath, 'utf8')) as AiConfiguration;
         const selected = resolveProfiles(configuration, profiles, false);

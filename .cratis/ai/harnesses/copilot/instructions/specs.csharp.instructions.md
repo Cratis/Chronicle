@@ -1,20 +1,27 @@
 ---
-applyTo: "**/for_*/**/*.cs, **/when_*/**/*.cs"
+applyTo: "**/for_*/**/*.cs, **/when_*/**/*.cs, **/when_*.cs, **/given/**/*.cs"
 paths:
   - "**/for_*/**/*.cs"
   - "**/when_*/**/*.cs"
+  - "**/when_*.cs"
+  - "**/given/**/*.cs"
+audience: public
 ---
 <!-- cratis-ai-managed: harnesses/copilot/instructions/specs.csharp.instructions.md -->
 <!-- cratis-ai: generated Copilot instructions. Do not edit; rules/ is the source. -->
 
 # C# specs
 
-Name spec projects `<Source>.Specs`. For new projects use `Cratis.Specifications.XUnit.v3` and follow the repository's xUnit v3 project setup. Keep established runners in existing projects. Run an executable suite with the binary for the configuration and target framework you built. For a project configured to run under VSTest instead, use `dotnet test <project> --no-build`.
+- Name spec projects `<Source>.Specs`. In a separate spec project, mirror the slice's relative path under the project root, `<Source>.Specs/<Feature>/<Slice>/`, and put the spec folders there (for example `for_<Unit>/` or `when_<behaviour>/`). Start a new one on `Cratis.Specifications.XUnit.v3`; keep an existing project's runner with its matching adapter package, which wires the lifecycle into that runner.
+- Keep an existing co-located layout: where the application project already compiles specs beside its slices, extend it and add no separate spec project, not even for running-kernel specs. Its setup is the project's own, not universal: some exclude only the spec folders from non-Debug builds and run through the application's entry point, others also exclude flat `when_*.cs` files and run with `dotnet test`. Read the project's exclusion patterns and run command, place spec files only where the exclusion reaches, and use the suite's established filter to keep infrastructure out of ordinary runs.
+- Write `Establish` for setup, `Because` for the one action and `should_*` facts marked with the runner's fact attribute (none on the native runner). `Given`/`When` are aliases: one name per phase per class. A `given/` context holds `Establish` only; `all_dependencies` creates the substitutes. Lifecycle runs base-first, so never call a base lifecycle method.
+- Keep the shared lifecycle: facts share one instance and may run concurrently, so they only read, even through a helper (no assignment, `Add`, `Returns`, `Dispose` or second action); every mutation goes in `Establish` or `Because`. Use `[PerFactSpecificationLifecycle]` only when isolation genuinely requires it.
+- Return `Task`, never `async void`, from facts and lifecycle methods, and await every `Task`-returning `Should*`: a discarded assertion can never fail.
+- Fix numbered `CRSPEC` diagnostics (`CRSPEC0001` onward), `CHR0039` and `CHR0082` at the cause; never suppress them in code or with `NoWarn`. Lower one rule's severity in `.editorconfig` only for a deliberate, documented exception. The one `NoWarn` exception is `CRSPECEXP01`, which only acknowledges the experimental shared-resources API: when the project uses that API, or another source generator trips it in generated code and cannot be updated, suppress it project-wide with `<NoWarn>$(NoWarn);CRSPECEXP01</NoWarn>`.
+- Assert with `Cratis.Specifications` `Should*` and `Catch.Exception`, not another framework's `Assert`. Substitute collaborators with NSubstitute, preferring a real implementation to specifying a substitute's defaults. Give each independent outcome its own `should_*` fact with one primary assertion; match ordered collections in order unless the contract is unordered; prefer a concept's own sentinel (`NotSet`) to a convertible empty primitive.
+- In Chronicle specs, use `WaitTillReachesEventSequenceNumber` for a named observer's progress; `WaitTillActive` and `WaitTillSubscribed` prove readiness only.
+- Check that the kernel append succeeded before awaiting `WaitForCompletion()`; an append that never reached the log has nothing to wait for. Require successful completion from the observers affected by the append: a deadline returns `TimedOut` instead of throwing. Do not use this wait on in-memory appends; they have no observer completion surface.
+- Reuse `GlobalUsings.Specs.cs` without repeating its imports; alias a type a namespace shadows (CS0118) with a `using` placed last.
+- Run a built suite without rebuilding and check its exit status and teardown result, not only passing facts. After changing a widely substituted interface, build the whole spec project; after a runner migration, account for every previously discovered case and skip.
 
-- Use `Establish` for setup, `Because` for the one action, and `should_*` methods for observations. Use `[Fact]` for xUnit facts and follow the existing runner's discovery convention elsewhere (for example, `[Test]` in NUnit or TUnit, or parameterless `should_*` methods without an attribute in the native runner). Put shared setup in `given/`: `all_dependencies` creates substitutes and a derived context can construct the subject. The lifecycle runs setup base-first; never call base lifecycle methods explicitly. A shared context has no `Because` or observations.
-- Keep shared xUnit lifecycle enabled. Eligible facts share one instance; facts must not mutate it, even through a helper. Use `[PerFactSpecificationLifecycle]` on a class only when isolation genuinely requires it. Do not suppress lifecycle diagnostics; check teardown failures as well as fact results. When migrating a runner, account for all previously discovered cases and skips.
-- Use NSubstitute at collaborator boundaries and `Cratis.Specifications` assertions. Match ordered collections in order unless the contract is unordered. When changing a widely substituted interface, check the whole affected spec project.
-- Reuse `GlobalUsings.Specs.cs` where present. Prefer expression-bodied single-statement facts and the concept's own sentinel over a convertible empty primitive.
-- Await observable completion with a deadline. Do not sleep or poll to give the system time to catch up. A deliberately slow test double, infrastructure retry backoff or an interleaving aid is not a completion signal; state its purpose. In Chronicle specs, distinguish observer readiness from processing the event you asserted.
-
-Use **cratis-specifications-isolate-behavior** and **cratis-specifications-exercise-backend** to choose the boundary and scenario APIs.
+Mechanism, packages and runner options: `cratis-specifications-isolate-behavior`; scenarios: `cratis-specifications-exercise-backend`, whose `references/csharp-colocated.md` covers specs kept beside the slice; run commands and filters: `run-tests`.

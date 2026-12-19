@@ -1,53 +1,85 @@
 <!-- cratis-ai-managed: skills/cratis-arc-page-query/references/csharp.md -->
-# C#: page a model-bound Arc query
+# C#: return a collection window
 
-Prerequisite: the `Author` read model and its MongoDB collection are already connected.
+## Default: return the filtered query, not the page
 
-For a finite page, return a provider-backed `IQueryable` so Arc can count and page in the database. For a snapshot that does not need Arc paging, use native MongoDB `Find(filter)` instead (see `cratis-arc-connect-storage`).
-
-Add `AuthorsNamed` to the `Author` read model in `Features/Authors/Listing/Author.cs` (`Library.Features.Authors.Listing`). The client supplies `name`; Arc injects the collection. Import `MongoDB.Driver` and `MongoDB.Driver.Linq`. Add the method below to the existing file; do not replace `AllAuthors` or declare a second `Author`. Return the filtered query unexecuted so Arc counts matching authors before applying the requested page.
+Start with a discovered model-bound collection query and an injected, tenant-scoped collection. Names are illustrative. For a reader authorized for all rows in that collection:
 
 ```csharp
-public static IQueryable<Author> AuthorsNamed(string name, IMongoCollection<Author> collection) =>
-    collection.AsQueryable().Where(author => author.Name == name).OrderBy(author => author.Id);
+using System.Linq;
+using Cratis.Arc.Queries.ModelBound;
+using MongoDB.Driver;
+
+[ReadModel]
+public record Ticket(string Id, string Queue)
+{
+    public static IQueryable<Ticket> InQueue(string queue, IMongoCollection<Ticket> tickets) =>
+        tickets.AsQueryable().Where(t => t.Queue == queue).OrderBy(t => t.Id);
+}
 ```
 
-One-off paging check: keep the matching rows unchanged between requests. With prefix `api` and one namespace segment skipped, request `GET /api/features/authors/listing/authors-named?name=Aster&pageSize=2` for the default first page, then add `&page=1`, with three authors named Aster and one other author. Expect two different IDs on page zero and the remaining ID on page one. All three matching rows tie on `Name`, so leave request sorting unset for this check and verify the pages follow the query's `Id` order. Both responses should have `paging.totalItems` equal to three, not four. To check for repeated IDs, save the two response bodies: from the skill directory, with the same caller and tenant on both requests, run:
+If row visibility varies by caller, include its predicate in the returned selection. The same renderer handles an EF Core `DbSet<Ticket>` query and an `IQueryable<Ticket>` returned by an Arc-wrapped controller. Arc calls `Count()` before applying requested ordering, `Skip` and `Take`. Don't apply those window operators yourself. Count and enumeration are separate reads. Keep predicates translatable; `ToList().AsQueryable()` pages in memory, not in the database. Use `boundedRows.AsQueryable().OrderBy(t => t.Id)` only for a deliberately bounded in-memory selection.
 
-```sh
-url='https://localhost:5001/api/features/authors/listing/authors-named?name=Aster&pageSize=2'
-curl -fsS "$url" -o first.json
-curl -fsS "$url&page=1" -o second.json
-node scripts/check-pages.mjs first.json second.json id
+## Request, policy and response
+
+On GET append `?queue=triage&page=1&pageSize=2&sortBy=id&sortDirection=asc` to the query route. The model-bound reader reserves those four controls case-insensitively. An integer size enables paging; absent or unparsable size means unpaged, absent or unparsable page means zero. Both sort controls must be present and nonempty. The reader converts the field to Pascal case and accepts `asc`/`ascending` and `desc`/`descending` case-insensitively; other directions fail parsing. An Arc-wrapped controller action and a multiplexed live subscription read the same four controls more leniently: only `desc` (any casing) sorts descending, and every other nonempty direction silently sorts ascending rather than failing, so send exactly `asc` or `desc`.
+
+For structured QUERY send:
+
+```json
+{"arguments":{"queue":"triage"},"paging":{"page":1,"pageSize":2},"sorting":{"field":"id","direction":"asc"}}
 ```
 
-Allow-list request sorts before Arc orders the rows. Unknown fields can fail in the renderer, and sorting on a masked field can reveal its ranking. In a discovered `IQueryFilter.OnPerform`, return `QueryResult.Success(context.CorrelationId)` for other fully qualified query names or `Sorting.None`. For this query, compare `context.Sorting.Field.Value` against the caller's allowed CLR property names, such as `nameof(Author.Id)`, using `StringComparer.Ordinal`. Arc has already normalized the first letter of the GET sort field; do not normalize it again or compare case-insensitively. Return success for an exact match and `QueryResult.Unauthorized(context.CorrelationId)` otherwise. Restrict the query to authorized rows before Arc counts them.
+Here only a positive size enables paging. Omitting sorting or its field means `Sorting.None`; omitting direction with a field selects ascending order.
 
-With the same reader and matching rows, verify that `sortBy=id&sortDirection=asc` returns a successful page in ascending `Id` order. Verify that `sortBy=iD&sortDirection=asc` and a sort on a masked field both return 403 before rendering, not 500.
+In a repository, inject `IQueryContextManager` (`Cratis.Arc.Queries`) and read `manager.Current.Paging` and `manager.Current.Sorting`. `Paging.NotPaged` has zero page and size; test `IsPaged`, not `Page != 0`. `Skip` is the product of page and size clamped to the nonnegative `int` range. Reject unreasonable offsets before doing costly reads.
 
-## Avoid in C#
+Requested ordering replaces the query's primary order, with no automatic tie-breaker. Allow only unique public fields for this renderer, or implement an order ending in a unique key yourself. An unknown property may fail at execution; a real but masked field may leak ranking. For a query requiring pages, implement a discovered `IQueryFilter`. Inside `Task<QueryResult> OnPerform(QueryContext context)`, after matching this query's fully qualified `context.Name` (return success for unrelated queries):
 
-- Do not call `ToList()` before returning; that moves paging off the database.
-- Do not apply `Skip` or `Take` yourself; Arc applies them once.
-- Do not rely on insertion order. To override the query's order in a GET, append `&sortBy=id&sortDirection=desc`. Use a unique sort key for stable page boundaries: Arc applies the request sort before paging and does not add the query's `Id` order as a tie-breaker.
-- Do not reuse `page`, `pageSize`, `sortBy` or `sortDirection` as business filter names.
+```csharp
+var p = context.Paging;
+var result = !p.IsPaged || p.Page.Value < 0 || p.Size.Value is < 1 or > 100
+    ? QueryResult.WithValidationError(context.CorrelationId, "pageSize", "Request a bounded page.")
+    : context.Sorting != Sorting.None && context.Sorting.Field.Value != nameof(Ticket.Id)
+        ? QueryResult.WithValidationError(context.CorrelationId, "sortBy", "Sort by id only.")
+        : QueryResult.Success(context.CorrelationId);
+return Task.FromResult(result);
+```
 
-## Choose a live page when the open page must reflect writes
+Return `QueryResult.Unauthorized(context.CorrelationId)` instead only when the field is gated by the caller's permissions rather than unsupported for everyone.
 
-Use `collection.Observe(Builders<Author>.Filter.Eq(author => author.Name, name))` and return `ISubject<IEnumerable<Author>>` instead of `IQueryable<Author>`. Import `Cratis.Arc.MongoDB`, `System.Reactive.Subjects` and `MongoDB.Driver`. MongoDB applies the page and sort from the request.
+With three authorized matches and unchanged data, expect one item on page 1 and `paging: {"page":1,"size":2,"totalItems":3,"totalPages":2}`. Size is the requested limit; total pages rounds up (zero for zero size). Verify the two IDs on page 0 do not recur. A shrinking total usually means a window was counted. An empty second page can mean two layers skipped rows.
 
-## What Arc pages and what it does not
+The response `paging` has exactly four fields: `page`, `size`, `totalItems` and `totalPages`. It has no `hasNext`, `hasPrevious` or `pageSize`: the request control is `pageSize`, the response field is `size`. For a successful paged result, derive navigation from the zero-based `page`: a next page exists when `page >= 0 && totalPages > 0 && page < totalPages - 1` (do not add one to `page`, since a very large echoed index overflows), a previous one when `page > 0 && page - 1 < totalPages`. The requested page index is echoed without clamping, so `page` can be at or above `totalPages`: with three matches and size two, page 2 is already out of range, and the page just before an out-of-range one may not exist either. Such a result has an empty window only when the source actually windows the data, as a queryable or a rendered source does; a plain list is passed through unchanged while `page` still echoes the request. An unpaged result reports `page` 0, `size` 0 and `totalPages` 0, so test `size > 0` before computing navigation. An ordinary unpaged, non-observable query reports `totalItems` 0; an unpaged observable collection can report its match count there, in a one-shot HTTP snapshot as well as in live emissions, so do not use `totalItems` to detect paging.
 
-| Shape | Request sort | Unknown field | Page order on ties |
-| --- | --- | --- | --- |
-| `IQueryable<T>` | Replaces the query's `OrderBy` | HTTP 500 if it reaches the renderer; allow-list fields in the `IQueryFilter` above | No automatic tie-breaker; offer a unique sort key |
-| MongoDB `collection.Observe(...)` | Uses the mapped BSON element name | Falls back to no requested sort | `_id` ascending breaks ties and orders unsorted pages |
+## When the repository already cut the page
 
-For each shape, request an unknown field and a nonunique field across two pages. Verify rejection by the query filter for `IQueryable<T>` and use a unique requested field for its deterministic paging check; do not assert a tied order Arc never promised. With MongoDB, assert the `_id` fallback and tie order with unchanged data.
+Use a distinct source type and implement `IQueryRendererFor<TSource>` rather than returning the items alone. The first discovered renderer whose source type accepts the result wins; ensure its concrete class is resolvable from DI and avoid overlapping source types. For example, after the repository has counted authorized matches and applied the current order and window exactly once:
 
-- **`IQueryable<T>`** is counted, sorted, skipped and taken by Arc, in the database when the provider can translate it. Calling `AsQueryable()` on a list that is already loaded pages only that list; it does not reduce the read.
-- **A materialized collection or an arbitrary `ISubject<IEnumerable<T>>`** is not sliced: a subject that emits 100 items emits 100 whatever page was requested.
-- **MongoDB `collection.Observe(...)`** applies the request's sort and page in the database and keeps the total current. `ObserveSingle()` and `ObserveById()` do not page.
-- **When a paging predicate does not translate**, keep it server-side. Use a typed filter with `Observe(filter)` if the page can be live. `Find(filter)` followed by materialization is not a drop-in replacement for an Arc-composed finite page.
+```csharp
+public record TicketWindow(int MatchingCount, Ticket[] Rows);
 
-`page` is zero-based and defaults to zero when `pageSize` is supplied; `pageSize` is what turns paging on for a GET. A request without it returns every matching row, so paging is not a size limit: enforce a maximum separately when the read needs one.
+public class TicketWindowRenderer : IQueryRendererFor<TicketWindow>
+{
+    public QueryRendererResult Execute(TicketWindow window, QueryContext context) =>
+        new(window.MatchingCount, window.Rows);
+}
+```
+
+## When the page must stay live
+
+With Arc's MongoDB integration and observation configured, return `ISubject<IEnumerable<Ticket>>` (`System.Reactive.Subjects`) from the model method and use `tickets.Observe(t => t.Queue == queue)` (`MongoDB.Driver`). For a native BSON predicate use `tickets.Observe(Builders<Ticket>.Filter.Eq(t => t.Queue, queue))`; the collection overloads also accept find options. Leave `ignoreQueryContext` off: the integration applies sort and page and maintains the filtered total. Mongo orders by mapped fields, uses `_id` ascending to break ties and falls back to `_id` for a page without a usable sort field. Enforce the same public sort policy before observation.
+
+With EF Core observation use `db.Tickets.Observe(t => t.Queue == queue)` (`Microsoft.EntityFrameworkCore`); register `services.AddEntityFrameworkCoreObservation()` and attach `options.AddObservation(serviceProvider)` when configuring the context. The optional `configure` function shapes the base query (e.g. includes); don't window it there. Select a subscription with the new controls when navigating. Test a write that moves a matching row across the boundary, including the new total when a row enters or leaves the selection.
+
+## Not supported in this SDK
+
+- Automatic windowing of a plain list or arbitrary collection subject: return a queryable for a finite page, or a context-aware collection observation for live data. `ObserveById` and `ObserveSingle` aren't collection pages.
+- A plain pre-paged DTO as Arc paging metadata: return a rendered source as above. Use `[AspNetResult]` only for an independent MVC response contract, not to obtain Arc paging.
+- Automatic application-specific size caps and field authorization: enforce them before rendering. Don't silently truncate unpaged reads.
+- React paging and Suspense hooks in C#: use the generated frontend collection proxy in the client (`cratis-arc-generate-proxies`).
+
+## Common mistakes
+
+- Applying `Skip` and `Take` twice: return the filtered selection to the renderer.
+- Counting all rows instead of the authorized, filtered selection.

@@ -1,20 +1,79 @@
 ---
 name: cratis-chronicle-publish-contract
-description: Use when publishing a selected public event between Chronicle stores and verifying receipt through the consumer inbox. Not for a local post-commit notification (use cratis-chronicle-react-to-fact).
+description: Use when publishing a public contract from one Chronicle event store to another and verifying receipt, or when the kernel must deliver events to an HTTP receiver (webhook), call a named external service, or capture external data as events. Not for reacting to a fact within its owning service (use cratis-chronicle-react-to-fact).
 compatibility: A supported application client and access to the intended kernel.
 ---
 <!-- cratis-ai-managed: skills/cratis-chronicle-publish-contract/SKILL.md -->
 
-# Separate public eligibility, routing and receipt
+# Publish a contract between event stores
 
-Choose a deliberately public fact with no private payload. The Node and JVM event-type decorators/annotations do not expose public visibility, and Go source-store metadata is not a publication switch. Use a producer with verified public eligibility and routing, not an invented option. Append or publish to the producer outbox, then observe the source-specific inbox in the consumer. Prefer implicit forwarding from shared contracts in C#; use an explicitly filtered subscription when the SDK needs one. Do not publish a private internal event to simplify a mapping.
+Visibility answers **what may leave** the producer; the outbox answers **what was published**. A subscription belongs to the destination store. It selects events from the source outbox and the kernel appends them to `inbox-{sourceEventStore}` in the matching destination namespace. The consumer observes those stored copies. Visibility alone does not publish, and registration does not prove delivery or handling.
 
-- C# (`.csproj`): [route the C# public event to the outbox](references/csharp.md).
-- Node server (`package.json`): [subscribe from the Node destination](references/typescript.md).
-- Kotlin (`.kt`): [subscribe from the Kotlin destination](references/kotlin.md).
-- Java (`.java`): [configure the Java subscription bridge](references/java.md).
-- Go (`go.mod`): [filter the Go subscription](references/go.md).
-- Elixir (`mix.exs`): [publish and subscribe in Elixir](references/elixir.md).
-- Python has no released application client: [consume a supported public service from Python](references/python.md).
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
 
-In two disposable stores publish one eligible event alongside a private one. With a bounded wait, read the intended source-specific inbox: require the public payload and confirm the private event is absent. Check the consumer observer separately; a subscription acknowledgement proves neither forwarding nor handling.
+## Default path
+
+1. Use two disposable stores with a common namespace. Names here are illustrative: `dispatch` owns private inspection details; `tracking` needs only `ParcelCleared`. Agree on the public type ID, generation, parcel key and approved fields. Register the public contract with a producer that can declare its visibility. Register the same type ID and generation in `tracking` too: with persistent kernel storage, forwarding cannot append a type the destination has not registered. Verify both registrations before writing.
+2. Keep the inspection in the event log. Publish only the cleared fact to the outbox and check the append result. Do not put private values in tags, keys or other forwarded metadata. If recording and publishing are separate appends, plan for a crash between them; they are not atomic.
+3. In the destination select only the contract the consumer handles. Let shared origin and observer declarations provision the route when your SDK infers routes; otherwise register one stable, explicitly filtered subscription. Do not install both for the same feed. Observe `inbox-dispatch`, not the destination event log.
+4. With a bounded wait, verify the expected parcel key and payload in that inbox and the absence of the private inspection. Verify the handler's effect independently. If delivery is missing, check the source outbox, matching namespace, stored definition, the type's registration in the destination and forwarding progress in that order. An inbox row with no effect points to consumer processing instead.
+
+## Capability catalog
+
+C#-only: derived publication, the output sequence override, keyed append-once, named tag and audience selection, and pinned generation delivery. From any other SDK, let a C# client own that producer or route definition and do not overwrite it.
+
+- **Public or private registration:** Declare public eligibility for a deliberate external contract; keep internal types private. A contract origin can imply public visibility where supported. Unspecified visibility permits appends with a warning; it is not evidence of a public contract.
+- **Sequence checks:** The outbox refuses private types; the event log refuses public ones. Other sequences do not enforce this boundary. A visibility failure rejects the whole append batch. Outbox browsing shows only currently public types, so a filtered view is not a security audit of raw contents.
+- **Direct publication:** Append to the source outbox for one public fact per business occurrence, even when consecutive payloads match. With keyed append-once, retain a distinct publication key per occurrence and reuse it only for an identical retry; reconcile conflicts.
+- **Derived publication:** Choose an event-target projection or reducer when only changes to accumulated state should publish. Its last publication for the key is its fold state; unchanged steps publish nothing, retrying a step does not duplicate it, and replay can append new history. Removal cannot retract a publication. Compliance-marked target schemas are refused.
+- **Output sequence override:** Select a named sequence on the event target only for output other than cross-store publication. The sink defaults to the outbox and cannot target the event log. An observer's input sequence does not select its output.
+- **Implicit forwarding:** Declare the external origin of shared types when observer discovery should own the filter. A contract assembly can supply a common origin; a type can override it. Participating observers contribute their consumed types to the source's combined filter. Keep inferred inputs from one source.
+- **Observer source override:** When shared contracts lack origin, declare the external store on a supported observer instead. Do not also declare an explicit input sequence on that observer. A local origin alone does not select the local outbox.
+- **Explicit subscription:** Supply a stable destination-scoped ID, source store and type selection when the feed needs independent lifecycle or no implicit route exists. Identical registration is safe at startup; a changed definition under the same ID updates the route.
+- **Type selection:** Add the needed registered contracts or supported type IDs. An unconfigured builder can expand to the client's known types at registration, not a promise to follow every future source type.
+- **Declarative registration:** Use a discoverable subscription definition where supported to keep the ID, source and type selection together; register it at startup instead of issuing a second imperative subscription.
+- **Named tag selection:** Narrow the selected types to tagged publications: values for one name are alternatives; different names must all match. Untagged events fail the filter. Updating a filter neither removes inbox history nor backfills previously skipped rows.
+- **Audience selection:** Use the audience shortcut for the named `audience` tag when one outbox serves several recipients.
+- **Compatible generation delivery:** Forward the source generation if registered by the target, else migrate down to its highest compatible generation. A type the target has not registered skips generation selection, but with persistent storage its inbox append still needs the schema: it fails, and the forwarding partition retries, until the target registers the type. A registered type with no compatible generation or migration parks the partition.
+- **Pinned generation delivery:** Choose a generation per selected type when the inbox schema must stay fixed across live delivery, catch-up and replay. Register it at both ends; ambiguous or conflicting pins fail registration. Fix missing schema or migration before recovery.
+- **Inspect or remove:** List destination definitions to check identity, source and filters. Unsubscribe by ID to stop forwarding, not to erase the inbox or reset progress.
+- **Namespace and history:** Matching namespace names are case-insensitive; forwarding does not create a missing source namespace. A fresh subscription reads retained history from the beginning; an existing checkpoint resumes even after a disconnect.
+- **Metadata and protection:** Forwarding preserves event-source identity, stream route, tags and subject. A missing target subject key may be copied if permitted; an erased subject's blocked key is not restored. Handle downstream copies separately from namespace-wide key erasure.
+- **Recovery:** Replay the inbox observer to reprocess existing rows. Replay the source forwarding observer only to deliver retained publications again: this can append additional inbox rows. Make downstream effects tolerate repeats.
+- **Across separate kernels (federation):** an operator binds the logical source name to the producing kernel and the producer grants the stores, namespaces and event types that may be read. Application code does not change: the same origin declarations and subscriptions decide what arrives. Setup is in `cratis-chronicle-deploy-kernel`. Only public types cross a link. Among requested, granted events, the producer withholds the whole event when its registered schema carries compliance metadata (such as a personal-data marking) anywhere it can reach, or when it cannot determine that, such as through an unresolved dynamic reference: it skips the event, counts it in a metric and moves past it. It does not inspect payloads, so it neither detects unmarked personal data nor withholds values marked only for encryption. Keep personal data and secrets out of a type meant for another kernel; record them in a private event. Subject keys and erasure never cross a link; the key copy under metadata applies only within one kernel.
+
+## Kernel-run integrations with systems outside Chronicle
+
+Use webhooks, external services and HTTP captures only when the other side is not a Chronicle store; a public-events capture is the exception: it reads this store's own inbox, where another Chronicle store's events arrive, and calls no external service. They are edge cases next to the outbox and inbox above. For webhooks, external services and HTTP captures the kernel, not the application, makes the calls, so the target must be reachable from the kernel and allowed by the kernel's destination policy (`cratis-chronicle-deploy-kernel`, webhooks reference). The application only registers the definition; a completed registration proves neither delivery nor that the definition changed. Read the stored definition back, then verify an actual delivery. What each SDK can register is in its integrations reference, linked from `references/<language>.md`.
+
+| Integration | What it is | What to know |
+|---|---|---|
+| Webhook | The kernel posts selected event types to an HTTP receiver that cannot hold a Chronicle connection. | Outbound. A webhook is an observer with its own ID, defined for the whole event store. Name the event types explicitly (an SDK that fills in every type it knows when none is named fixes that list at registration) and choose authorization, optional signing, replayability and generation delivery. |
+| External service | A named HTTP endpoint or database connection that the event store owns and the kernel itself calls, for example as a capture source. | Registration stores the connection only; nothing is called. The name is the identity, so keep it stable. |
+| Capture | A kernel-run job that turns changes in external data into local events. | Inbound. SDK support differs most here: some SDKs can describe a capture but not save or start it. |
+
+**Webhook delivery**
+
+- At-least-once. One request carries a batch from a single partition (the event source ID) in sequence order. A 2xx response acknowledges the whole batch; any other outcome acknowledges none of it and the batch is sent again from its first event. There is no ordering between partitions.
+- The receiver must be repeat-safe: key the effect on store, namespace, webhook ID, sequence and sequence number, not on the request. A timeout does not stop the receiver, so two executions can overlap.
+- The status code selects the recovery: 5xx, 408, 429 and connection failures are retried with backoff; 429 or 503 with `Retry-After` defers the partition without spending a retry; 410 parks the partition until an operator acts; any other 4xx pauses the whole webhook as a configuration problem. A receiver that is warming up answers 503 with `Retry-After`, never 400 or 404.
+- One observer ID is served either by a webhook or by connected clients, never both. Registration is refused while a client serves that ID in any namespace; some SDKs report the refusal only as a warning.
+- Registration replaces the whole definition. Header values and credentials are never returned on read, so never register a definition that was read back.
+- Signing is off by default. With signing on, the receiver verifies each request against the event store's public signing keys, on the raw body, and accepts every key the store currently lists so that a key rotation does not reject deliveries. Signing does not replace authorization. A receiver that is not .NET verifies by hand: read [webhook signature wire format](references/webhook-signature-wire-format.md) for the headers, signed message, key format and rotation.
+- A webhook is replayable unless registered otherwise; a replay sends stored events again under the same sequence numbers.
+- Events are released from personal-data protection before delivery: the receiver gets plaintext, and erasing a subject later does not reach what the receiver stored.
+
+**External service**
+
+- Endpoint types: HTTP (base URL, headers, and no, basic, bearer or OAuth client-credentials authorization) and database (Microsoft SQL Server or PostgreSQL: host, optional port, database, user, password, options).
+- Credentials and header values are write-only and registration is a full replacement, as for webhooks.
+- The kernel checks these destinations against its external-service policy, which is separate from the webhook policy: approving a webhook host does not approve a capture source or its token endpoint.
+
+**Capture**
+
+- Two sources run: polling an HTTP external service on an interval, and reading another store's public events from the inbox to produce this store's own non-public events.
+- A capture names a key that identifies an item, and append rules that choose the event to append and the values to copy into it. Every `append` needs a `when`; without one the declaration does not compile. The engine runs `when added`, `when removed`, `when <property>` (it changed), `when <p1> or <p2>`, `when <p1> and <p2>` and `when <property> from <old> to <new>` (a value transition). Only `when added` matches the first observation of a key; the property, `or`, `and` and transition rules match only changes to an item already seen. `when removed` fires only for an HTTP capture, when an item leaves the polled result; a public-events capture accepts it but never fires it. Register the appended event types first, and for an HTTP capture the external service too.
+- The kernel parses a textual capture declaration; SDK builders produce that declaration. Validate before starting: compiling checks structure only, so a declaration can compile and still not run. Validation reports webhook or message-topic sources, `map` (value mapping), nested or child scopes, and a backtick expression condition (``when `expr` ``) as unsupported.
+- A public-events capture reads the inbox of one origin. Every `from` type must be registered as public with an origin, and all must share that origin; split types from different stores into separate captures. Do not set `poll` on this source: the declaration does not compile. Appended types must be registered, not public, and not also listed in `from`: a capture does not publish. `key $eventSourceId` groups incoming events by event source; each event's properties are merged into the state kept for its key, and the rules compare against that. Assignments can read `$.path`, `$context.<property>` (for example `occurred`) and `$eventSourceId`; here `$.path` reads the merged state, so it can return a field kept from an earlier event. An HTTP capture cannot read `$context` or `$eventSourceId`.
+- Saving does not start a capture, and a capture with any validation message is not started. A started capture cannot be changed: saving over it is refused, so stop it, save, then start it again, on redeploy too.
+- The two sources run differently. A public-events capture subscribes to the inbox in every namespace, including ones added later, and appends in the namespace the event arrived in. An HTTP capture runs one poller for the whole event store and appends to the default namespace only. Stopping ends the subscription or the poller. Deleting also removes its progress and the state it remembered; events it appended remain.

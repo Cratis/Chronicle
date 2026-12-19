@@ -13,6 +13,7 @@ installed. Do not assume CI runs them.
 - Pin third-party actions
 - Minimal permissions
 - Untrusted code and triggers
+- Comment-triggered jobs
 - Caches and artifacts
 - Verification
 
@@ -23,14 +24,16 @@ third-party action by its 40-character commit SHA and keep the version in a
 comment so updates remain reviewable:
 
 ```yaml
-- uses: actions/checkout@<40-character-sha>
+- uses: actions/checkout@<verified-full-sha> # <matching-release-tag>
 ```
+
+The comment helps reviewers and update tools see which release the SHA stands for; it is not the authority. The SHA is, so verify that it belongs to that tag.
 
 - Resolve a tag to its commit with `gh api repos/OWNER/REPO/commits/TAG --jq .sha`
   and confirm it matches the release you intend.
-- Examples in this skill show a major tag with a "pin by full commit SHA" note;
-  the major shown is not a recommendation to pin a tag.
-- Actions of the `Cratis` organization follow the owning repository's convention.
+- Examples in this skill write `<commit-sha>` where a resolved SHA belongs.
+- Shared `Cratis/Workflows` blocks follow the repository's existing callers'
+  ref (usually `@main`); never a pull request head ref.
 - Let a dependency-update tool bump pinned SHAs so pinning does not freeze them.
 
 ## Minimal permissions
@@ -52,6 +55,10 @@ comment so updates remain reviewable:
 - Never route `pull_request` jobs of a public repository to self-hosted runners.
 - Pass untrusted values (branch names, titles, comment bodies) to scripts through
   `env:`, never interpolated into `run:` with `${{ }}`.
+
+## Comment-triggered jobs
+
+Gate the job, not a step, on the phrase: job-level `if: contains(github.event.comment.body, '@claude')` (or the project's phrase), because a step-level `if` runs after the runner is allocated. Check the sender's authorization separately, and never interpolate comment text into a shell.
 
 ## Caches and artifacts
 

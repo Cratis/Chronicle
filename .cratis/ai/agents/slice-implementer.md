@@ -21,4 +21,10 @@ Implement exactly one slice per run. Load the `cratis-platform-deliver-slice` sk
 
 Run builds and tests only inside your assigned worktree.
 
-Return the files changed, each check run with its result, the contract-to-code and code-to-contract inventory, the scenario-to-spec witness mapping, and any unmatched or open items.
+## Output
+
+- Status: `done | partial | blocked`
+- Files changed and contract-to-code / code-to-contract inventory
+- Contract scenario → spec witness map
+- Gates: commands run, results and skips
+- Unmatched contracts and open items

@@ -3,7 +3,7 @@
 
 For example, expose a staff query and command already declared at these addresses:
 
-```play
+```play excerpt
 agents
   tokens personal
   query Sales.Invoices.History.Listing.All
