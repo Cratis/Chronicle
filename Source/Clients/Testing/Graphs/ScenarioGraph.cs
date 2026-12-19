@@ -12,6 +12,11 @@ public sealed class ScenarioGraph
     readonly GraphScenario _scenario;
     readonly RunningGraph _graph;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ScenarioGraph"/> class.
+    /// </summary>
+    /// <param name="scenario">The <see cref="GraphScenario"/> the graph runs in.</param>
+    /// <param name="graph">The graph to seed and read.</param>
     internal ScenarioGraph(GraphScenario scenario, RunningGraph graph)
     {
         _scenario = scenario;
