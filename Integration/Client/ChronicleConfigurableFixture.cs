@@ -77,7 +77,7 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
         Options.StorageProvider == ChronicleStorageProvider.MsSql
         && RuntimeInformation.OSArchitecture == Architecture.Arm64;
 
-    readonly string _imageName = Environment.GetEnvironmentVariable("CRATIS_CHRONICLE_LOCAL_IMAGE") ?? "cratis/chronicle:local-development-slim";
+    readonly string _imageName = LocalKernelImage.Name;
     readonly string _outOfProcessSqlDatabaseName = $"chronicle_{Guid.NewGuid():N}";
 
     readonly Lazy<string> _inProcessSqliteDirectory = new(CreateInProcessSqliteDirectory);
@@ -408,7 +408,8 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
             .WithEnvironment("Cratis__Chronicle__Storage__Type", storageType)
             .WithEnvironment("Cratis__Chronicle__Storage__ConnectionDetails", connectionDetails)
             .WithEnvironment("Logging__LogLevel__Default", "Information")
-            .WithEnvironment("Logging__LogLevel__Cratis", "Debug");
+            .WithEnvironment("Logging__LogLevel__Cratis", "Debug")
+            .WithStartupCallback(async (_, ct) => Console.WriteLine(await LocalKernelImage.Describe(_imageName, ct)));
 
         foreach (var (name, value) in KernelEnvironment)
         {
