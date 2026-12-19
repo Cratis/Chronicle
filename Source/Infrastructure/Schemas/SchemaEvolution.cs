@@ -179,7 +179,10 @@ public static class SchemaEvolution
             return true;
         }
 
-        return definition["type"] is JsonArray types && ContainsName(types, "null");
+        // The same rule payload validation applies to a missing required property (JsonSchemaExtensions.IsNullable):
+        // "null" in the type, or a trailing ? on the format for a formatted type that has nowhere else to declare it.
+        return (definition["type"] is JsonArray types && ContainsName(types, "null"))
+            || (definition["format"] is JsonValue format && format.TryGetValue<string>(out var value) && value.EndsWith('?'));
     }
 
     static bool IsRequired(JsonObject schema, string property) =>
