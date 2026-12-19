@@ -9,6 +9,7 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
 {
     readonly TaskCompletionSource _firstStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly FrozenClock _clock = new();
     ILogger<ReadModelReactors> _logger;
     ReadModelReactorDispatcher _dispatcher;
     bool _bothWaited;
@@ -19,7 +20,7 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
     {
         _logger = Substitute.For<ILogger<ReadModelReactors>>();
         _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
-        _dispatcher = new(1, 1, TimeSpan.FromSeconds(1), _logger, TimeProvider.System);
+        _dispatcher = new(1, 1, TimeSpan.FromMilliseconds(100), _logger, _clock);
     }
 
     async Task Because()
@@ -42,10 +43,11 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
                 producer.Start();
             }
 
-            // Both producers must be parked on the full queue before the first one times out.
+            // The clock stands still, so neither producer can time out until both are parked on the full queue.
             _bothWaited = SpinWait.SpinUntil(
                 () => producers.All(producer => producer.ThreadState.HasFlag(ThreadState.WaitSleepJoin)),
-                TimeSpan.FromMilliseconds(800));
+                TimeSpan.FromSeconds(10));
+            _clock.Advance(TimeSpan.FromSeconds(1));
             _bothAdmitted = producers.All(producer => producer.Join(TimeSpan.FromSeconds(10)));
             _warnings = _logger.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(ILogger.Log));
         }
@@ -60,4 +62,15 @@ public class when_two_producers_wait_on_a_full_queue_past_the_timeout : Specific
     void Destroy() => _dispatcher.Dispose();
 
     static ReadModelReactorDispatcher.Key KeyFor(string modelKey) => new(typeof(object), typeof(object), new ReadModelKey(modelKey));
+
+    sealed class FrozenClock : TimeProvider
+    {
+        long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
+        public void Advance(TimeSpan time) => Interlocked.Add(ref _ticks, time.Ticks);
+    }
 }
