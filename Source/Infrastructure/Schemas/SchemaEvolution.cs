@@ -134,6 +134,10 @@ public static class SchemaEvolution
     static int? PruneAdditions(JsonObject stored, JsonObject incoming, bool subset)
     {
         var additions = PruneProperties(stored, incoming, subset);
+        if (stored["items"] is JsonObject storedItem && incoming["items"] is JsonObject incomingItem)
+        {
+            additions += PruneAdditions(storedItem, incomingItem, subset);
+        }
         foreach (var keyword in _definitionKeywords)
         {
             if (incoming[keyword] is not JsonObject definitions)

@@ -15,10 +15,10 @@ public sealed partial class EventTypeRegistrar
         enabled && incoming.Owner == Contracts.Events.EventTypeOwner.Client &&
         stored?.Owner == Concepts.Events.EventTypeOwner.Client;
 
-    static async Task<string> ClassifyRegistration(EventTypeRegistration incoming, EventTypeDefinition? stored)
+    static async Task<string> ClassifyRegistration(EventTypeRegistration incoming, EventTypeDefinition? stored, bool allowEvolution)
     {
         var classification = SchemaEvolutionKind.Identical;
-        foreach (var generation in await ParseGenerations(incoming))
+        foreach (var generation in await ParseGenerations(incoming, stored, allowEvolution))
         {
             var existing = stored?.Generations.FirstOrDefault(_ => _.Generation == generation.Generation);
             if (existing is not null)
@@ -30,9 +30,9 @@ public sealed partial class EventTypeRegistrar
         return classification.ToString();
     }
 
-    static async Task<EventTypeCheckResult> FlagAddedProtection(EventTypeCheckResult result, EventTypeRegistration incoming, EventTypeDefinition? stored)
+    static async Task<EventTypeCheckResult> FlagAddedProtection(EventTypeCheckResult result, EventTypeRegistration incoming, EventTypeDefinition? stored, bool allowEvolution)
     {
-        foreach (var generation in await ParseGenerations(incoming))
+        foreach (var generation in await ParseGenerations(incoming, stored, allowEvolution))
         {
             var existing = stored?.Generations.FirstOrDefault(_ => _.Generation == generation.Generation);
             var path = existing?.Schema.AddedProtectionMetadataPaths(generation.Schema).FirstOrDefault();

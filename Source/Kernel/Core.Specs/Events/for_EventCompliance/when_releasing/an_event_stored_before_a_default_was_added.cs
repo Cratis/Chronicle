@@ -4,6 +4,7 @@
 using System.Dynamic;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventTypes;
+using Cratis.Chronicle.Projections.Engine;
 using Cratis.Chronicle.Schemas;
 
 namespace Cratis.Chronicle.Events.for_EventCompliance.when_releasing;
@@ -31,5 +32,6 @@ public class an_event_stored_before_a_default_was_added : given.all_dependencies
     }
 
     [Fact] void should_release_the_recorded_default_to_a_batch_reader() => ((IDictionary<string, object?>)_batch[0].Content)["quantity"].ShouldEqual(42);
+    [Fact] void should_project_the_recorded_default() => EventValueProviders.EventContent("quantity")(_single).ShouldEqual(42);
     [Fact] void should_release_the_recorded_default_to_a_single_event_reader() => ((IDictionary<string, object?>)_single.Content)["quantity"].ShouldEqual(42);
 }

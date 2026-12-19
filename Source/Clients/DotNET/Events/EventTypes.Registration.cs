@@ -152,14 +152,15 @@ public partial class EventTypes
             // because the underlying dictionary's enumeration order is not generation-ascending and
             // is randomized per process - interleaving let a migrator's placeholder win the race
             // against a lower generation's real schema depending on enumeration order.
-            foreach (var (eventType, _) in orderedGroup)
+            foreach (var (eventType, clrType) in orderedGroup)
             {
                 var schema = _schemasByEventType[eventType];
-                registration.Generations.Add(new EventTypeGenerationDefinition
+                var generation = new EventTypeGenerationDefinition { Generation = eventType.Generation, Schema = schema.ToJson() };
+                if (_jsonSchemaGenerator is JsonSchemaGenerator generator)
                 {
-                    Generation = eventType.Generation,
-                    Schema = schema.ToJson()
-                });
+                    generator.CollectEventPropertyDefaults(clrType, schema, generation, this);
+                }
+                registration.Generations.Add(generation);
             }
 
             // Pass 2: add migration definitions, backfilling an empty placeholder schema only for a

@@ -404,19 +404,6 @@ public partial class JsonSchemaGenerator : IJsonSchemaGenerator
         return elementType is null ? null : Nullable.GetUnderlyingType(elementType) ?? elementType;
     }
 
-    static void MarkEventPropertiesRequiringJsonPresence(JsonTypeInfo typeInfo, JsonObject schema, bool isReadModel)
-    {
-        if (isReadModel || schema["properties"] is not JsonObject properties) return;
-
-        foreach (var property in typeInfo.Properties)
-        {
-            if (property.IsRequired && properties[property.Name] is JsonObject declaration)
-            {
-                declaration["$comment"] = JsonSchemaAnnotations.JsonRequiredComment;
-            }
-        }
-    }
-
     JsonNode TransformReadModelNode(JsonSchemaExporterContext context, JsonNode schema)
     {
         RestoreConceptDictionaryValueSchema(context.TypeInfo.Type, context.PropertyInfo?.AttributeProvider, schema);
@@ -483,8 +470,7 @@ public partial class JsonSchemaGenerator : IJsonSchemaGenerator
         {
             if (restorePropertiesWithDefaultValues)
             {
-                PreserveConstructorParameterDefaults(context.TypeInfo, schemaObj, recordCompensation, preserveUnformattedNullability);
-                MarkEventPropertiesRequiringJsonPresence(context.TypeInfo, schemaObj, isReadModel: preserveUnformattedNullability);
+                RestorePropertySchemasReplacedByDefaultValues(context.TypeInfo, schemaObj, recordCompensation, preserveUnformattedNullability);
             }
 
             AddObjectTitle(context, schemaObj, formatType);
@@ -617,7 +603,7 @@ public partial class JsonSchemaGenerator : IJsonSchemaGenerator
     }
 
     /// <summary>
-    /// Preserves constructor parameter defaults alongside the property schema.
+    /// Restores the schema of converter-backed properties whose constructor parameter has a default value.
     /// </summary>
     /// <param name="typeInfo">The <see cref="JsonTypeInfo"/> of the object whose properties to restore.</param>
     /// <param name="schema">The object's schema node.</param>
@@ -632,25 +618,17 @@ public partial class JsonSchemaGenerator : IJsonSchemaGenerator
     /// transform still sees the property, so the schema is produced here the same way it would be without the default,
     /// and the default is kept.
     /// </remarks>
-    void PreserveConstructorParameterDefaults(JsonTypeInfo typeInfo, JsonObject schema, Action<JsonObject, Type>? recordCompensation, bool preserveUnformattedNullability)
+    void RestorePropertySchemasReplacedByDefaultValues(JsonTypeInfo typeInfo, JsonObject schema, Action<JsonObject, Type>? recordCompensation, bool preserveUnformattedNullability)
     {
         if (schema["properties"] is not JsonObject properties) return;
 
-        foreach (var property in typeInfo.Properties)
+        foreach (var property in typeInfo.Properties.Where(_ => _.AssociatedParameter is { HasDefaultValue: true }))
         {
-            if (property.AssociatedParameter is not { HasDefaultValue: true } parameter || properties[property.Name] is not JsonObject propertySchema) continue;
+            if (properties[property.Name] is not JsonObject propertySchema || !HasOnlyDefaultValue(propertySchema)) continue;
+            if (RepresentConverterBackedType(property.PropertyType, property.AttributeProvider, recordCompensation, preserveUnformattedNullability) is not JsonObject restored) continue;
 
-            if (!propertySchema.ContainsKey("default"))
-            {
-                propertySchema["default"] = JsonSerializer.SerializeToNode(parameter.DefaultValue, parameter.ParameterType, _serializerOptions);
-            }
-
-            if (HasOnlyDefaultValue(propertySchema) &&
-                RepresentConverterBackedType(property.PropertyType, property.AttributeProvider, recordCompensation, preserveUnformattedNullability) is JsonObject restored)
-            {
-                restored["default"] = propertySchema["default"]?.DeepClone();
-                properties[property.Name] = restored;
-            }
+            restored["default"] = propertySchema["default"]?.DeepClone();
+            properties[property.Name] = restored;
         }
     }
 

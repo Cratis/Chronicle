@@ -77,9 +77,13 @@ Compatible refinements do not require a new generation:
 
 ### Adding a property in place
 
-Client-owned event types can add properties to an existing generation when the event store allows additive evolution. The Kernel stores each added property as optional even if the incoming schema declares it required. Older payloads and older clients can omit it; append validation does not fill in missing values. Chronicle records the addition with the `x-addedInPlace` schema annotation so the newer client can register the same schema again without making the property required. The annotation does not affect payload validation.
+Client-owned event types can add properties to an existing generation when the event store allows additive evolution. The Kernel makes properties added to existing objects optional, even if the incoming schema declares them required. Members of a new object or array item keep their declared requirements. Older payloads and clients can omit the added property; append validation does not fill it in. The Kernel records the addition with `x-addedInPlace` so re-registering the schema keeps the property optional.
 
-When reading an old payload, the Kernel uses a declared schema `default` for a missing property, or the property's type default if none is declared. For .NET events, use a constructor parameter default to supply a specific value, or a nullable type for a null type default. Property initializers are not exported to the schema.
+On reads, the Kernel fills missing properties from recorded defaults, including inside existing objects and array items. Numeric, boolean, and nullable additions without a default are absent (read as `null`) in older events. A recorded default is frozen: changing it requires a new generation.
+
+The .NET client proposes non-null defaults from property initializers, constructor parameter defaults, and value-type defaults. It sends them in `EventTypeGenerationDefinition.propertyDefaults`, keyed by JSON Pointer, without changing the schema text for older kernels. Proposals for existing properties without a recorded default are ignored, and a proposed JSON `null` supplies no default.
+
+A non-nullable reference property or a required JSON Schema `true` or `false` property declaration needs a non-null default. Protected properties, such as those marked `[PII]` or `[Encrypted]`, cannot be added in place with a non-null default. If protection prevents you from supplying a required default, add a new generation.
 
 ### What an enum may still do
 

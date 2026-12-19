@@ -179,6 +179,10 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
         {
             return await CheckReadableRegistration(eventType, storedDefinition, allowEvolution);
         }
+        catch (EventTypePropertyEvolutionRejected ex)
+        {
+            return EventTypeCheckResult.Reject(eventType.Type.Id, eventType.Type.Generation, ex.Message, "default", ex.Path);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // A schema or migration that cannot even be read must not abort the check for the other registrations.
@@ -196,8 +200,9 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
             return EventTypeCheckResult.Reject(id, generation, chainProblem.Message);
         }
 
-        var classification = await ClassifyRegistration(eventType, storedDefinition);
-        if (await EventTypeSchemaComparison.FindProblem(eventType, storedDefinition, CanEvolve(eventType, storedDefinition, allowEvolution)) is { } schemaProblem)
+        var canEvolve = CanEvolve(eventType, storedDefinition, allowEvolution);
+        var classification = await ClassifyRegistration(eventType, storedDefinition, canEvolve);
+        if (await EventTypeSchemaComparison.FindProblem(eventType, storedDefinition, canEvolve) is { } schemaProblem)
         {
             return EventTypeCheckResult.Reject(
                 id,
@@ -223,7 +228,7 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
             return EventTypeCheckResult.Reject(id, generation, ex.Message);
         }
 
-        return await FlagAddedProtection(EventTypeCheckResult.Accept(id, generation) with { Classification = classification }, eventType, storedDefinition);
+        return await FlagAddedProtection(EventTypeCheckResult.Accept(id, generation) with { Classification = classification }, eventType, storedDefinition, canEvolve);
     }
 
     /// <summary>
@@ -299,8 +304,9 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
 
     static async Task<EventTypeToRegister> CreateEventTypeToRegister(EventTypeRegistration eventType, bool skipValidation, EventTypeDefinition? storedDefinition, bool allowEvolution)
     {
-        var generations = await ParseGenerations(eventType);
-        RefineAgainstStored(generations, storedDefinition, eventType.Type.Id, CanEvolve(eventType, storedDefinition, allowEvolution));
+        var canEvolve = CanEvolve(eventType, storedDefinition, allowEvolution);
+        var generations = await ParseGenerations(eventType, skipValidation ? null : storedDefinition, canEvolve);
+        RefineAgainstStored(generations, storedDefinition, eventType.Type.Id, canEvolve);
 
         var migrations = eventType.Migrations
             .Where(m => m.FromGeneration != m.ToGeneration)
@@ -321,28 +327,22 @@ public sealed partial class EventTypeRegistrar(IGrainFactory grainFactory)
             eventType.EventStore ?? string.Empty);
     }
 
-    static async Task<List<Concepts.Events.EventTypeGenerationDefinition>> ParseGenerations(EventTypeRegistration eventType)
+    static async Task<List<Concepts.Events.EventTypeGenerationDefinition>> ParseGenerations(
+        EventTypeRegistration eventType,
+        EventTypeDefinition? stored,
+        bool allowEvolution)
     {
+        var definitions = eventType.Generations.Count > 0
+            ? eventType.Generations
+            : [new Contracts.Events.EventTypeGenerationDefinition { Generation = eventType.Type.Generation, Schema = eventType.Schema }];
         var generations = new List<Concepts.Events.EventTypeGenerationDefinition>();
-        foreach (var genDef in eventType.Generations)
+        foreach (var definition in definitions)
         {
-            generations.Add(new Concepts.Events.EventTypeGenerationDefinition(genDef.Generation, await ParseSchema(genDef.Schema)));
+            var previous = stored?.Generations.FirstOrDefault(_ => _.Generation.Value == definition.Generation);
+            var schema = await EventTypeRegistrationSchema.Read(eventType.Type.Id, definition, previous?.Schema, allowEvolution);
+            generations.Add(new Concepts.Events.EventTypeGenerationDefinition(definition.Generation, schema));
         }
-
-        if (generations.Count == 0)
-        {
-            generations.Add(new Concepts.Events.EventTypeGenerationDefinition(eventType.Type.ToChronicle().Generation, await ParseSchema(eventType.Schema)));
-        }
-
         return generations;
-    }
-
-    static async Task<JsonSchema> ParseSchema(string schemaJson)
-    {
-        var schema = await JsonSchema.FromJsonAsync(schemaJson);
-        JsonSchemaAnnotations.RemoveInPlaceAdditionMarkers(schema);
-        schema.EnsureComplianceMetadata();
-        return schema;
     }
 
     static void RefineAgainstStored(List<Concepts.Events.EventTypeGenerationDefinition> generations, EventTypeDefinition? storedDefinition, string eventTypeId, bool allowEvolution)

@@ -2,6 +2,8 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Text.Json;
+using Cratis.Chronicle.Contracts.Events;
+using Cratis.Chronicle.Events;
 
 namespace Cratis.Chronicle.Schemas.for_JsonSchemaGenerator;
 
@@ -15,7 +17,9 @@ public class when_reading_an_old_event_with_a_constructor_default : given.a_json
         var schema = _generator.Generate(typeof(OrderPlaced));
         var client = JsonSerializer.Deserialize<OrderPlaced>("""{"Number":"A1"}""")!;
 
-        schema.Properties[nameof(OrderPlaced.Quantity)].TryGetDeclaredDefault(out var declared).ShouldBeTrue();
-        declared!.GetValue<int>().ShouldEqual(client.Quantity!.Value);
+        var generation = new EventTypeGenerationDefinition();
+        _generator.CollectEventPropertyDefaults(typeof(OrderPlaced), schema, generation, Substitute.For<IEventTypes>());
+
+        JsonSerializer.Deserialize<int>(generation.PropertyDefaults["/properties/Quantity"]).ShouldEqual(client.Quantity!.Value);
     }
 }
