@@ -57,5 +57,21 @@ public enum SinkWriteMode
     /// A sink without this concept (SQL, in-memory) ignores the mode and writes as <see cref="Always"/>.
     /// </para>
     /// </remarks>
-    FencedGlobal = 3
+    FencedGlobal = 3,
+
+    /// <summary>
+    /// Apply the changes exactly once per event, however often the event is delivered and in whatever order the partitions arrive.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Requested for a projection that collapses several event sources onto one document (a constant key or a key taken from
+    /// an event property), where the document's watermark cannot tell a redelivery from a retried partition. The sink keeps the
+    /// last event sequence number it applied for each partition in an applied ledger and updates the document and the ledger in
+    /// one transaction, so an event at or below the partition's recorded position is a no-op and every other event is applied.
+    /// </para>
+    /// <para>
+    /// A sink without a transactional store ignores the mode and writes as <see cref="Always"/>.
+    /// </para>
+    /// </remarks>
+    ExactlyOnce = 4
 }

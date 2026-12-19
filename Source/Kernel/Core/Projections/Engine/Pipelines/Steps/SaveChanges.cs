@@ -318,6 +318,13 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             return SinkWriteMode.FencedGlobal;
         }
 
+        // A document several event sources write cannot be guarded by its own watermark: a retried partition arrives below
+        // it. Those writes are made exactly once per event, by recording what was applied per partition with the write.
+        if (_guardWritesOnWatermark && projection.SupportsExactlyOnceWrites)
+        {
+            return SinkWriteMode.ExactlyOnce;
+        }
+
         return _guardWritesOnWatermark && projection.IsEventSourceKeyed && !context.IsNewInstance
             ? SinkWriteMode.OnlyWhenAdvancingWatermark
             : SinkWriteMode.Always;

@@ -107,7 +107,11 @@ public class SinkCollections(
     public void AbandonReplay() => _routing = ReplayRouting.Primary;
 
     /// <inheritdoc/>
-    public Task PrepareInitialRun() => Clear(GetCollection(), _routing == ReplayRouting.Shadow);
+    public async Task PrepareInitialRun()
+    {
+        await Clear(GetCollection(), _routing == ReplayRouting.Shadow);
+        await new AppliedLedger(database).Clear(readModel.Identifier);
+    }
 
     /// <inheritdoc/>
     public async Task Remove(ReadModelContainerName collectionName)
@@ -120,6 +124,8 @@ public class SinkCollections(
         {
             await database.DropCollectionAsync(collectionName);
         }
+
+        await new AppliedLedger(database).Clear(readModel.Identifier);
     }
 
     /// <inheritdoc/>
@@ -155,6 +161,9 @@ public class SinkCollections(
         // Clear what this replay owns: the replay shadow. Should the mode have been changed underneath this call, the
         // collection resolved would be the primary, and the guard refuses rather than wiping the live read model.
         await Clear(GetCollection(), isReplaying: true);
+
+        // What was applied to the read model before is not in the rebuilt documents, so none of it may suppress an event of the replay.
+        await new AppliedLedger(database).Clear(readModel.Identifier);
     }
 
     /// <summary>

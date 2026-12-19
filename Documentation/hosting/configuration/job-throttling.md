@@ -43,7 +43,7 @@ Cratis__Chronicle__Jobs__MaxParallelSteps=4
 
 A replay or catch-up step reports progress after every batch it hands off. Writing the whole step document each time is costly, so the write is debounced: the checkpoint becomes durable after `StepCheckpointBatchInterval` batches, after `StepCheckpointFlushInterval` of idle time, and on any other state write such as completion, failure or stop. A step resumes from its last durable checkpoint, so a crash between writes re-delivers the batches handled since then.
 
-That re-delivery is harmless for read models keyed by event source id, because `readModels.guardSinkWritesOnWatermark` (default `true`, see [Read models](read-models.md)) makes the repeated writes no-ops. A projection that collapses several event sources onto one document checkpoints after every batch instead. Keep the defaults unless a replay is write-bound and you accept a longer re-scan after a crash.
+That re-delivery is harmless for read models keyed by event source id, because `readModels.guardSinkWritesOnWatermark` (default `true`, see [Read models](read-models.md)) makes the repeated writes no-ops. A projection that collapses several event sources onto one document and holds only property mappings is written exactly once through an applied ledger; one that also has joins, children or removals checkpoints after every batch instead. Keep the defaults unless a replay is write-bound and you accept a longer re-scan after a crash.
 
 ## Active steps per job
 

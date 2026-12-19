@@ -47,7 +47,8 @@ public partial class Sink : ISinkPages
         {
             // A join reads and writes other instances, and a guarded upsert treats a rejected insert as accepted;
             // neither fits one ordered write of the page, so each is written on its own, straight away.
-            if (write.Changeset.HasJoined() || write.Mode == SinkWriteMode.GuardedUpsert)
+            // An exactly-once write is a transaction of its own.
+            if (write.Changeset.HasJoined() || write.Mode is SinkWriteMode.GuardedUpsert or SinkWriteMode.ExactlyOnce)
             {
                 failures.AddRange(await ApplyChanges(write.Key, write.Changeset, write.EventSequenceNumber, write.Mode));
                 continue;
