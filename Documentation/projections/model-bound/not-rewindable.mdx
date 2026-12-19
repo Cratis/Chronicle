@@ -14,3 +14,24 @@ In C#, apply the attribute to the read model type:
 The example marks `MbNotRewindableAuditLog` as not rewindable while keeping its event-to-property mappings unchanged. Without the attribute, the model-bound builder sets `IsRewindable` to `true`.
 
 This projection setting is separate from observer replayability. It does not configure how a reactor handles historical events; see [Observers](../../concepts/observers.mdx) for replay policy and [Reactor replay handlers](../../reactors/replay.mdx) for replay-specific work.
+
+## When to use
+
+Use `[NotRewindable]` when the read model is meant to record what happened as events arrive and should not be thought of as something you rebuild: audit trails, ledgers and running metrics are typical. The attribute documents that intent in the definition the client registers with the Kernel.
+
+## What it changes
+
+`[NotRewindable]` is read when the projection definition is built. The model-bound builder passes `IsRewindable = false` into the definition, and the Kernel stores it with the definition and carries it onto the engine's projection. Two related facts:
+
+- The flag is part of the definition content digest, so toggling the attribute makes the definition differ from the one already registered.
+- Projections written in the projection definition language (PDL) are compiled with `IsRewindable` set to `false`.
+
+## What it does not change
+
+The flag does not stop a replay. The Kernel subscribes projection observers as replayable, and the replay guard on an observer checks the observer's own replayable setting, not `IsRewindable`. A replay or rewind request for a `[NotRewindable]` projection is therefore handled like one for any other projection. If you need history to survive, do not rely on this attribute to protect it. Keep the events as the source of truth and treat the read model as derived.
+
+Deploying a new version of the application does not change this. A new deployment registers the definition again. If the definition differs, including a changed `IsRewindable`, the Kernel treats it as an updated definition.
+
+## Declarative equivalent
+
+Declarative projections have the same setting. Call `NotRewindable()` on the `IProjectionBuilderFor<TReadModel>`; it sets the same `IsRewindable = false` and has the same effect. See [NotRewindable in declarative projections](../declarative/not-rewindable.mdx).
