@@ -16,7 +16,7 @@ public class and_date_time_values_have_different_offsets : given.a_timestamp_con
         var originalCulture = CultureInfo.CurrentCulture;
         var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
         culture.DateTimeFormat.DateSeparator = ".";
-        UniqueConstraintPropertyAndValue[] properties;
+        IReadOnlyList<UniqueConstraintPropertyAndValue> properties;
         try
         {
             CultureInfo.CurrentCulture = culture;

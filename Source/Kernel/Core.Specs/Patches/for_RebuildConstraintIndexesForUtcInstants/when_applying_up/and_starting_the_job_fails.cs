@@ -25,7 +25,7 @@ public class and_starting_the_job_fails : given.a_rebuild_constraint_indexes_for
             .Returns(Task.FromResult(Result<JobId, StartJobError>.Failed(StartJobError.AllJobStepsFailedStarting)));
     }
 
-    async Task Because() => _exception = await Catch.Exception(_patch.Up);
+    async Task Because() => _exception = await Cratis.Specifications.Catch.Exception(_patch.Up);
 
     [Fact] void should_leave_the_patch_pending() => _exception.ShouldBeOfExactType<ConstraintReindexNotAdmitted>();
 

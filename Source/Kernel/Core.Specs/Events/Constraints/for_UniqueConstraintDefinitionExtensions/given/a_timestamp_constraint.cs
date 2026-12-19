@@ -17,7 +17,7 @@ public abstract class a_timestamp_constraint : Specification
     readonly ExpandoObjectConverter _converter = new(new TypeFormats());
     readonly UniqueConstraintDefinition _definition = new("unique-moment", [new("recorded", ["moment"])]);
 
-    protected UniqueConstraintPropertyAndValue[] PropertiesAndValues(string value, string format = "date-time")
+    protected IReadOnlyList<UniqueConstraintPropertyAndValue> PropertiesAndValues(string value, string format = "date-time")
     {
         var schema = JsonSchema.FromJson($$"""{"type":"object","properties":{"moment":{"type":"string","format":"{{format}}"} } }""");
         var content = _converter.ToExpandoObject(Encoding.UTF8.GetBytes($$"""{"moment":"{{value}}"}"""), schema);
