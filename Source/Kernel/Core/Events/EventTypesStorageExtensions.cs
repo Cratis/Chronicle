@@ -101,8 +101,9 @@ public static class EventTypesStorageExtensions
         {
             definition = await eventTypes.GetDefinition(missing.Key);
         }
-        catch (MissingEventSchemaForEventType)
+        catch (Exception exception) when (exception is MissingEventSchemaForEventType or UnknownEventType)
         {
+            // MongoDB and SQL report an absent type registration as UnknownEventType; any other storage error still fails the read.
             return [];
         }
 

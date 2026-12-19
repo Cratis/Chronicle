@@ -380,6 +380,7 @@ public partial class EventStore : IEventStore
         {
             GenerationDelivery = options.Value.EventGenerationDelivery,
             SoftwareVersion = options.Value.SoftwareVersion,
+            ExternalEventStoreSubscriptionRequired = EnsureExternalEventStoreSubscription,
             Graphs = new(clientArtifactsProvider, artifactActivator, namingPolicy, EventTypes, schemaGenerator, options.Value.DefaultGraphSinkTypeId, options.Value.DefaultGraphSinkName)
         };
 
@@ -678,6 +679,15 @@ public partial class EventStore : IEventStore
     /// <inheritdoc/>
     public async Task RemoveNamespace(EventStoreNamespaceName @namespace, CancellationToken cancellationToken = default) =>
         await (await _servicesAccessor.GetServices(cancellationToken)).Namespaces.RemoveNamespace(new RemoveNamespaceRequest { EventStore = _eventStoreName, Namespace = @namespace.Value }, new CallContext(new CallOptions(cancellationToken: cancellationToken))).EnsureSuccess();
+
+    /// <summary>
+    /// Ensures a subscription to the source event store with the full set of event types required by this event store.
+    /// </summary>
+    /// <param name="sourceStore">The source event store to subscribe to.</param>
+    /// <returns>A task representing the subscription registration.</returns>
+    internal Task EnsureExternalEventStoreSubscription(string sourceStore) => SubscribeToExternalEventStores(
+        ClientObserverHosting.IsAvailable(Connection) ? GetClientObserverExternalSubscriptions(_eventStoreName.Value) : [],
+        sourceStore);
 
     async Task RegisterAllCore()
     {
@@ -980,6 +990,7 @@ public partial class EventStore : IEventStore
         // Another process of the application registered the artifacts at deployment time.
         if (_registrationMode == RegistrationMode.AtDeployment)
         {
+            await RegisterExplicitReactors();
             return;
         }
 
@@ -990,6 +1001,9 @@ public partial class EventStore : IEventStore
 
     async Task RegisterPendingStages(Func<Task> registerEventTypes, Func<Task> registerReadModels, RegistrationPass pass)
     {
+        // A disconnect renews the connection id, so a pass that outlived its connection can tell.
+        var connection = Connection.Lifecycle.ConnectionId;
+
         // Ensure the event store exists before registering artifacts.
         await pass.Progress.Run(
             RegistrationStage.EventStore,
@@ -999,6 +1013,21 @@ public partial class EventStore : IEventStore
         if (_registrationMode == RegistrationMode.EventTypesOnly)
         {
             await RegisterStage(pass, RegistrationStage.EventTypes, RegistrationArtifactKind.EventType, registerEventTypes);
+
+            // After the event types, so an explicit reactor never subscribes to a type the kernel does not know yet.
+            // A dropped connection fails the pass instead, so its retry registers the event types on the current
+            // connection first. A caller that joined this pass gets that outcome, never a success without reactors.
+            if (!ClientObserverHosting.IsAvailable(Connection))
+            {
+                return;
+            }
+
+            if (!Connection.Lifecycle.IsConnected || Connection.Lifecycle.ConnectionId != connection)
+            {
+                throw new RegistrationConnectionChanged();
+            }
+
+            await Reactors.Register();
             return;
         }
 
@@ -1066,6 +1095,20 @@ public partial class EventStore : IEventStore
         }
     }
 
+    /// <summary>
+    /// Starts the reactors registered explicitly at runtime when this mode does not register client-hosted observers.
+    /// </summary>
+    /// <returns>Awaitable task.</returns>
+    /// <remarks>
+    /// These modes do not discover reactors, so the registry holds only what the application put there: reactors
+    /// registered at runtime, or discovered by an explicit call to <see cref="Reactors.IReactors.Discover"/>. They are
+    /// hosted by this process whatever the mode. A disconnect leaves them pending, and without this pass they would never
+    /// receive events again on the new connection. Manual registration starts them through the application's own
+    /// <see cref="RegisterAll"/> after a reconnect.
+    /// </remarks>
+    Task RegisterExplicitReactors() =>
+        ClientObserverHosting.IsAvailable(Connection) ? Reactors.Register() : Task.CompletedTask;
+
     Task RegisterClientHostedObservers(bool hostsClientObservers, RegistrationPass pass)
     {
         if (!hostsClientObservers)
@@ -1100,7 +1143,7 @@ public partial class EventStore : IEventStore
 
     Task RegisterProjectionExternalEventStoreSubscriptionsAsync() => SubscribeToExternalEventStores([]);
 
-    async Task SubscribeToExternalEventStores(Dictionary<string, List<EventTypeId>> observerExternalSubscriptions)
+    async Task SubscribeToExternalEventStores(Dictionary<string, List<EventTypeId>> observerExternalSubscriptions, string? sourceStore = null)
     {
         // Merge with projection external event store references (already filtered by GetExternalEventStoreSubscriptions)
         var allByStore = new Dictionary<string, HashSet<EventTypeId>>();
@@ -1114,6 +1157,8 @@ public partial class EventStore : IEventStore
         // Register a subscription for each external event store, filtered on the audience the client receives under from it
         foreach (var kvp in allByStore)
         {
+            if (sourceStore is not null && kvp.Key != sourceStore) continue;
+
             var audiences = AudiencesFor(kvp.Key);
             await Subscriptions.Subscribe(
                 new EventStoreSubscriptionId(kvp.Key),

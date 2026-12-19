@@ -43,10 +43,11 @@ exit `0`. Inspect package dependencies: every locally changed dependency ID must
 resolve to the stamp, not a published fallback. Chronicle's mapped client solution filter includes the code-analysis package
 project; use the mapped target instead of packing the project again. The package IDs a producer should ship are listed in
 [dependency-map.tsv](../scripts/dependency-map.tsv); `closure CONSUMER=PATH PRODUCER=PATH...` prints
-the stamp, every overlay, one `pack-*` command per map row (with its `--property` arguments) and
-ONE `verify-pack` for the whole plan (see [references/dependency-map.md](dependency-map.md)).
+the stamp, every overlay, one `pack-*` command per pack row (with its `--property` arguments)
+and one `verify-pack` for the whole package plan (see [Dependency map](dependency-map.md)).
 Run the printed commands in order. A successful pack alone does not prove dependency closure;
-`verify-pack` does. After successful packing, the helper atomically records package IDs,
+`verify-pack` does. For an image-only plan, skip both package verification commands and
+use the image check below. After successful packing, the helper atomically records package IDs,
 producer worktree, branch and HEAD in `FEED/stamps/STAMP/record.json` (mode `0600`).
 Pass `--task ID` to `pack-*` and `use-*`, or set `CRATIS_LOCAL_TASK`; without either,
 the recorded task is null. IDs match `^[A-Za-z0-9][A-Za-z0-9._#:/-]{0,127}$` and
@@ -54,8 +55,8 @@ are JSON values, never paths. Prefer `owner/repo#number`.
 
 ## 3. Build an image when needed
 
-Follow the kernel recipe below before building; it needs published binaries and
-Workbench `wwwroot`. From the producer root, for the selected architecture:
+Follow the [Chronicle kernel recipe](docker-images.md#chronicle-kernel) before this
+quick build; it needs published binaries and Workbench `wwwroot`. From the producer root, for the selected architecture:
 
 ```bash
 docker build -f Docker/DevelopmentSlim/Dockerfile \
@@ -79,15 +80,16 @@ export CHRONICLE_KERNEL_VERSION="$stamp" # Studio integration specs, if used
 Pass: the helper reports overridden IDs and restore resolves them to local
 artifacts. To isolate NuGet downloads per worktree, set the optional
 `NUGET_PACKAGES` export printed by `use-nuget` before restore and keep it set through
-`clean`; see [versions and cache](dotnet-nuget.md#versions-and-cache).
+`clean`; see Versions and cache in the C# reference.
 Follow any printed `--configfile` instruction. Run Yarn install after
 `use-npm`; it adds file-tarball resolutions, not links to source folders.
+Run the plan's `verify-assets` after each package restore or install.
 
 For independent NuGet producer versions, explicitly opt in with
 `verify-pack --composition FILE`, `use-nuget CONSUMER --composition FILE
-[--pin-transitive]`, then `verify-assets CONSUMER --composition FILE`. See the
-[manifest and native-validation workflow](dotnet-nuget.md#mixed-version-compositions-opt-in).
-No producer is rebuilt; restore before changing a composition or an active legacy overlay.
+[--pin-transitive]`, then `verify-assets CONSUMER --composition FILE`. See
+Mixed-version compositions (opt-in) in the C# reference.
+No producer is rebuilt; restore before changing a composition or an active stamp overlay.
 
 ## 5. Build and exercise the consumer
 
@@ -104,10 +106,11 @@ from its test runner and repository workflow; without apphost use `dotnet <Targe
 Substitute the repository's actual commands; for frontend fixes run build, lint,
 specs and the previously broken UI action. Pass: the reproducing spec/action now
 succeeds, at least one intended filtered spec actually ran, and the consumer's
-required CI-equivalent gates pass. Zero matched tests is not proof. Studio local
-Debug builds skip analyzers: pass its full-build switch when matching CI. Read the recipe
-for that switch. On failure, change the producer and repeat with a distinct stamp;
-do not request a release to debug the next round.
+required CI-equivalent gates pass. Zero matched tests is not proof. Studio's local
+Debug builds skip analyzers; add `-p:StudioFullBuild=true` (or build Release) when
+matching CI. On failure, restore as below before selecting a new overlay, then
+change the producer and repeat with a distinct stamp. `use-npm` refuses an active
+npm backup, even when the previous install or proof failed.
 
 ## 6. Check before commit or push
 
@@ -128,9 +131,15 @@ that the overlay was inactive. Inspect actual resolution and restore explicitly.
 
 ```bash
 bash "$local" restore "$consumer"
-unset DirectoryPackagesPropsPath RestoreAdditionalProjectSources CHRONICLE_KERNEL_VERSION
 bash "$local" check "$consumer"
 ```
+
+Run sourced overlays and image selectors in a dedicated shell so exiting that
+shell restores the original environment. Otherwise restore the prior values of
+all variables changed by the overlay, including `DirectoryPackagesPropsPath`,
+`RestoreAdditionalProjectSources`, `CustomAfterMicrosoftCommonTargets`,
+`_CratisLocalPreviousAfterMicrosoftCommonTargets`, and any image override. If
+using a private cache, keep `NUGET_PACKAGES` through cleanup; then restore its prior value.
 
 Pass: restoration exits `0`, local overlay files are removed and `check` reports
 `0 leaks`. npm restore accepts overlay-only resolutions and local tarball lockfile
@@ -144,8 +153,8 @@ build output, not pre-existing work.
 
 ## 8. Clean
 
-`list [--json] [--stamp STAMP]` is a lock-free, read-only inventory, including legacy
-artifacts without records. It shows producer ownership, task state, live/total consumers
+`list [--json] [--stamp STAMP]` is a lock-free, read-only inventory, including stamps
+without a record. It shows producer ownership, task state, live/total consumers
 and age, plus recorded state. Invalid records appear as `invalid` rows (JSON includes
 `error`); listing continues and exits `1`. `use-*` records each consumer, including every
 composition member stamp. `restore` restores overlays first, then updates only those
@@ -169,6 +178,7 @@ bash "$local" clean "$consumer" --stamp "$stamp"
 bash "$local" clean "$consumer" --stamp "$stamp" --apply
 ```
 
+`clean [CONSUMER]` previews all discoverable local subjects without deleting them.
 `clean --stamp STAMP` validates only that stamp's record; default clean and `--all`
 validate all selected records. An invalid selected record refuses cleanup (`2`).
 
@@ -196,13 +206,13 @@ private-cache markers, symlinks and paths outside the consumer's Git directory
 refuse the entire request. `restore` keeps private caches. After restoring overlays
 and removing live stamps, use `clean "$consumer" --private-cache` to review whole-cache
 removal, then add `--apply` to remove the marked cache and its session registration.
-Prefer `--stamp` to `--all`. Legacy cleanup refuses the entire request (exit `2`,
+Prefer `--stamp` to `--all`. Cleanup refuses the entire request (exit `2`,
 also in dry-run) for registered live overlay/manifest references; it reports kept
 stamps and paths. Restore/remove references, then retry. This is not an ownership
 registry; unregistered consumers need manual review. To retire a hand-rolled
 `-local.N` feed, restore released pins/sources and switch to helper stamps; review
 old artifacts separately because `clean` does not recognize them. See
-[migration](dotnet-nuget.md#retire-a-hand-rolled-feed).
+Retire a hand-rolled feed in the C# reference.
 
 ## Configuration and results
 

@@ -23,6 +23,8 @@ Feature toggles enable or disable specific Chronicle Server capabilities.
 | workbench | boolean | true | Enable web-based management interface |
 | changesetStorage | boolean | false | Enable changeset storage functionality |
 | oAuthAuthority | boolean | true | Enable internal OpenIdDict-based OAuth authority |
+| namespaceIncarnations | boolean | false | Enable namespace incarnation issuance and lifecycle coordination. Enable only after every silo and administration endpoint has upgraded and the storage provider supports the commit fence. See [Namespace incarnation fence](../../namespaces/incarnation-fence.md) |
+| separateRecreatedNamespaceData | boolean | false | Reserve a separate physical data location for a recreated namespace. Requires `namespaceIncarnations` and a provider that supports separate locations. Do not turn it off once recreated namespaces exist: their data would look empty when the legacy location is used |
 | projectionGenerations | boolean | false | Experimental and reserved: rebuilds still use legacy replay. Enabling it fences MongoDB sink writes with transactions and requires a replica set or mongos, not standalone MongoDB. See [Read models](read-models.md) |
 | isolatedPartitionReplay | boolean | false | Reserved for rebuilding a replayed partition in isolation. It has no effect yet; leave it off |
 | skipUnchangedProjectionDefinitionWrites | boolean | false | Skip the provenance inventory and the replacement when a registered projection definition equals the stored one in content, version, last-updated time and legacy storage flag |

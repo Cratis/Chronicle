@@ -22,6 +22,8 @@ cost runner-minutes and developer trust; diagnose before retrying.
 - Set the job timeout above the test timeout, so dump collection and cleanup have
   time to finish.
 
+Starting timeouts, tuned to observed runtimes: quick guard 15 minutes, build 30–45, publish 60, integration or benchmark up to 120. Give the inner test timeout a shorter value and leave time for cleanup.
+
 ## Find hangs and crashes in .NET
 
 ```bash
@@ -39,6 +41,10 @@ dotnet test VSTest.Specs.csproj --configuration Release --no-build \
   diagnostics on failure. Dumps can contain secrets even in mini mode. Use
   fixture-only jobs, restrict access and retention, and prefer sanitized text
   output to a dump artifact.
+
+### Keep diagnostics when the job fails or is killed
+
+Add a step with `if: ${{ !cancelled() }}` that uploads the `TestResults` directory, including the blame sequence files and any permitted dump. A hung job that the timeout kills may leave nothing on the runner, so the sequence files are what tell you which test was running. Before uploading, check the files for secrets, cap their size, set a short retention and restrict who can download them; do not publish raw dumps indiscriminately.
 
 ## Retry only a diagnosed flake
 

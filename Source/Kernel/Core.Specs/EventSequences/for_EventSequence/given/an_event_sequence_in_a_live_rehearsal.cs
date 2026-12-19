@@ -52,7 +52,7 @@ public class an_event_sequence_in_a_live_rehearsal : an_event_sequence
         DescribeHistory();
         var rehearsal = BranchDescriptor.ForRehearsal("Staging", false, DateTimeOffset.UnixEpoch);
         var catalog = Substitute.For<IBranchCatalog>();
-        catalog.EnsureWritable(Arg.Any<BranchScope>()).Returns(rehearsal);
+        catalog.EnsureWritable(Arg.Any<BranchScope>(), Arg.Any<EventSequenceId>()).Returns(rehearsal);
         _silo.AddProbe(_ => catalog);
 
         var productionNamespace = Substitute.For<IEventStoreNamespaceStorage>();

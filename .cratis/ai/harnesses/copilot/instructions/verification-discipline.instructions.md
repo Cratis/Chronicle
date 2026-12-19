@@ -2,19 +2,17 @@
 applyTo: "**/*"
 paths:
   - "**/*"
+audience: public
 ---
 <!-- cratis-ai-managed: harnesses/copilot/instructions/verification-discipline.instructions.md -->
 <!-- cratis-ai: generated Copilot instructions. Do not edit; rules/ is the source. -->
 
 # Verification discipline
 
-Run the smallest fresh check that crosses the changed boundary and can disprove the change. Report command, result and omissions. CI confirms afterwards.
+Run the smallest fresh check that crosses the change and can disprove it. Report command, exit code (unfiltered), failures, skips. Never self-assess done; rerun failed gates after fixes.
 
-- Reuse fixtures, not mutable state. Give parallel cases independent state, ports, paths and names without relying on order; don't serialize the suite or disable shared setup to hide interference.
-
-## Keep low-cost tests without losing guarantees
-
-- **[contract] Keep consumer-owned routing, end-to-end flow and service-boundary regression checks in the PR lane.** Do not move them upstream or to nightly.
-- **[contract] Before removing or relocating a consumer assertion, identify the specific case in the owning repository that would fail on the same regression.** Keep the assertion if there is no such case.
-- **[contract] Measure both the cold full-suite time and the focused folder-loop time for build/spec changes, before and after when test cost may change (including changes to test loops and harnesses).** Report both, with the conditions kept comparable. Fix a slowdown in the same change; a sub-minute cold run is a budget, not a reason to drop coverage.
-- Escalate a slow mandatory harness to its upstream owner instead of bypassing it.
+- Prove behavior, not artifact presence: no checksums, receipts, ledgers or ad hoc `verify-*` unless requested by workflow or user.
+- If test cost may change, measure cold suite and focused loop before/after under comparable conditions; report both and fix slowdowns.
+- Isolate parallel cases: no shared mutable state, fixed ports, paths, names or assumed order. Don't serialize to hide interference.
+- Start a host, kernel, container or browser only for an owned contract, once per class or collection, not per fact. Escalate slow required harnesses; don't bypass them.
+- Keep consumer-owned routing, E2E and service checks in the PR lane. Remove an assertion only after naming the owner's spec that catches the same regression.

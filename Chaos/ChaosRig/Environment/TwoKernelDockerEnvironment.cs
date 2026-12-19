@@ -30,14 +30,15 @@ internal sealed class TwoKernelDockerEnvironment : IAsyncDisposable
     /// <param name="image">The caller-supplied, checkout-matched local kernel image.</param>
     /// <param name="keep">Whether to retain a successfully started topology.</param>
     /// <param name="memoryLimitBytes">The optional cap applied and verified independently on each kernel.</param>
-    public TwoKernelDockerEnvironment(string runId, string image, bool keep, long? memoryLimitBytes = null)
+    /// <param name="mongoMemoryLimitBytes">The optional cap applied to each MongoDB container.</param>
+    public TwoKernelDockerEnvironment(string runId, string image, bool keep, long? memoryLimitBytes = null, long? mongoMemoryLimitBytes = null)
     {
         RunId = runId;
         _image = image;
         _keep = keep;
         _network = new NetworkBuilder().WithName($"chronicle-chaos-{runId}").WithLabel(Cleanup.Label, runId).WithCleanUp(false).Build();
-        _mongo = DockerEnvironment.MongoContainer((_network, runId), "mongo", _mongoPort, replicaSet: true);
-        _ledger = DockerEnvironment.MongoContainer((_network, runId), "ledger", _ledgerPort, replicaSet: false);
+        _mongo = DockerEnvironment.MongoContainer((_network, runId), "mongo", _mongoPort, replicaSet: true, memoryLimitBytes: mongoMemoryLimitBytes);
+        _ledger = DockerEnvironment.MongoContainer((_network, runId), "ledger", _ledgerPort, replicaSet: false, memoryLimitBytes: mongoMemoryLimitBytes);
         First = new(runId, "kernel-a", _firstPort.Port, memoryLimitBytes);
         Second = new(runId, "kernel-b", _secondPort.Port, memoryLimitBytes);
     }
@@ -101,6 +102,15 @@ internal sealed class TwoKernelDockerEnvironment : IAsyncDisposable
         await ClusterBaseline.Verify(RunId, ConnectTo(First.Endpoint), ConnectTo(Second.Endpoint), cancellation);
         _started = true;
     }
+
+    /// <summary>Writes both kernels' container output to the run directory, best effort.</summary>
+    /// <param name="directory">The run output directory.</param>
+    /// <param name="cancellation">The capture deadline.</param>
+    /// <returns>The capture task.</returns>
+    internal Task CaptureKernelLogs(string directory, CancellationToken cancellation) =>
+        Task.WhenAll(
+            DockerEnvironment.CaptureLogsFor("kernel-a", () => First.CaptureLogs(directory, cancellation)),
+            DockerEnvironment.CaptureLogsFor("kernel-b", () => Second.CaptureLogs(directory, cancellation)));
 
     /// <summary>Reads active silo observations without interpreting them as a scenario verdict.</summary>
     /// <param name="cancellation">The observation deadline.</param>

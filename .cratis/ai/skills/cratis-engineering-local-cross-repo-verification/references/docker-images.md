@@ -47,6 +47,7 @@ build it with `-f Docker/Development/Dockerfile` and tag it
 `cratis/chronicle:$stamp-development`. Inspect its current inputs too; do not
 substitute that tag for a fixture requiring `-development-slim`. Debug vs Release builds can differ materially in throughput; keep
 Release for comparable kernel performance and state the actual architecture.
+For a throughput comparison use the same architecture, build configuration and emulation status; if they differ, report the measurements separately, not as evidence of equivalent performance.
 
 ## Consumer selection
 
@@ -84,14 +85,10 @@ stamped tag and the expected local image ID (from `docker image inspect`)
 before counting the run as proof. Restore the scratch-only AppHost change and
 unset `CHRONICLE_LOCAL_IMAGE_TAG` after verification.
 
-Kotlin consumers with the kernel-image Gradle option can pass the full local tag:
-
-```bash
-./gradlew test "-PchronicleKernelImage=cratis/chronicle:$stamp-development-slim"
-```
-
-Confirm that the consumer build actually wires this property into its fixture;
-Gradle can accept unused project properties without selecting another image.
+Go, Gradle and Mix consumers select the kernel through their own test variables or
+build properties; see Kernel image boundary in your language reference. Gradle
+accepts an unused project property silently, so confirm the build actually wires
+any property you pass into its fixture.
 
 Other consumers can use an untracked compose override with the stamped `image:`
 value, or their fixture's documented image option. Run `docker compose config`

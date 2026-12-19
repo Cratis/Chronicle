@@ -98,7 +98,7 @@ internal sealed class FederationCertificateHistory
 
             case FederationCertificateIssued issued:
                 var serial = Normalize(id);
-                _certificates[serial] = new(serial, issued.EnrollmentId, issued.Subject, issued.Instance, issued.Identity, issued.NotBefore, issued.NotAfter, issued.Reason, false, issued.RequestKey, issued.PredecessorSerial);
+                _certificates[serial] = new(serial, issued.EnrollmentId, issued.Subject, issued.Instance, issued.Identity, issued.NotBefore, issued.NotAfter, issued.Reason, false, issued.RequestKey, issued.PredecessorSerial, issued.Certificate);
                 if (issued.Reason == FederationIssuanceReasons.Enrollment && _enrollments.TryGetValue(issued.EnrollmentId, out var redeemed))
                 {
                     _enrollments[issued.EnrollmentId] = redeemed with { Redeemed = true };
@@ -110,16 +110,16 @@ internal sealed class FederationCertificateHistory
                 _certificates[certificate.Serial] = certificate with { Revoked = true };
                 break;
 
-            case FederationIdentityInstalled installed:
+            case FederationIdentityInstalled installed when installed.StagingId is null || installed.StagingId == PendingKey?.StagingId:
                 Identity = installed;
                 PendingKey = null;
                 break;
 
-            case FederationPendingKeyStaged staged:
+            case FederationPendingKeyStaged staged when PendingKey is null && staged.IdentitySerial == Identity?.Serial:
                 PendingKey = staged;
                 break;
 
-            case FederationPendingKeyCleared:
+            case FederationPendingKeyCleared cleared when cleared.StagingId == PendingKey?.StagingId:
                 PendingKey = null;
                 break;
 

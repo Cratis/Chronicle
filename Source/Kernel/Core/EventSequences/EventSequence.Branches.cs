@@ -75,7 +75,7 @@ public partial class EventSequence
         }
 
         var catalog = GrainFactory.GetGrain<IBranchCatalog>(new BranchCatalogKey(_eventSequenceKey.EventStore, scope.Namespace));
-        _branch = await catalog.EnsureWritable(scope);
+        _branch = await catalog.EnsureWritable(scope, _eventSequenceId);
         _branchConfirmed = now;
 
         var forkPoint = ForkPointOfThisSequence();

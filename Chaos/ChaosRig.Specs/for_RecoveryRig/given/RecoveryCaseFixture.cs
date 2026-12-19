@@ -21,6 +21,7 @@ internal sealed class RecoveryCaseFixture : IRecoveryTopology
     internal List<string> Operations { get; } = [];
     internal RecoveryKernel? MissingLimit { get; init; }
     internal bool OomDuringLoad { get; init; }
+    internal bool FirstStopsAfterMarker { get; init; }
     internal int ExtraStarts { get; init; }
     internal bool MissingMarker { get; init; }
     internal bool MissingFirstFence { get; init; }
@@ -83,8 +84,11 @@ internal sealed class RecoveryCaseFixture : IRecoveryTopology
         return Task.FromResult<IReadOnlyList<IRecoveryClient>>(_clients);
     }
 
-    KernelRecoveryEvidence Evidence(RecoveryKernel kernel, int starts, int oomKills) =>
-        new(new(0, _started.AddSeconds(starts), 0, false), kernel != MissingLimit, starts, oomKills);
+    KernelRecoveryEvidence Evidence(RecoveryKernel kernel, int starts, int oomKills)
+    {
+        var running = kernel != RecoveryKernel.First || !FirstStopsAfterMarker || FirstMarkerReads == 0;
+        return new(new(0, _started.AddSeconds(starts), running ? 0 : 1, false) { Running = running }, kernel != MissingLimit, starts, oomKills);
+    }
 
     sealed class RecoveryClient(List<string> operations) : IRecoveryClient
     {

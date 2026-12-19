@@ -44,7 +44,7 @@ internal sealed class DockerClusterKernel(string runId, string name, int hostPor
         reservation.Dispose();
         Id = (await NativeCommand.Run("docker", StartArguments(imageId, network), cancellation)).Trim();
         await DockerEnvironment.LogMapping((Id, name, ClientPort, hostPort), "started", verify: true, cancellation);
-        Address = IPAddress.Parse((await Inspect("{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cancellation)).Trim());
+        Address = await ReadAddress(cancellation);
         if (memoryLimitBytes is null) return;
 
         MemoryLimitVerified = KernelContainerEvidence.MemoryLimitMatches(memoryLimitBytes, await Inspect(KernelContainerEvidence.MemoryFormat, cancellation));
@@ -61,6 +61,13 @@ internal sealed class DockerClusterKernel(string runId, string name, int hostPor
     /// <returns>The stop task.</returns>
     internal Task Stop(CancellationToken cancellation) => NativeCommand.Run("docker", ["stop", Id], cancellation);
 
+    /// <summary>Writes this kernel's container output, stdout and stderr interleaved, to a file in the directory.</summary>
+    /// <param name="directory">The run output directory.</param>
+    /// <param name="cancellation">The capture deadline.</param>
+    /// <returns>The capture task.</returns>
+    internal Task CaptureLogs(string directory, CancellationToken cancellation) =>
+        NativeCommand.Run("sh", ["-c", "docker logs \"$0\" > \"$1\" 2>&1", Id, Path.Combine(directory, $"{name}.log")], cancellation);
+
     /// <summary>Freezes this kernel without restarting it.</summary>
     /// <param name="cancellation">The control-operation deadline.</param>
     /// <returns>The pause task.</returns>
@@ -74,7 +81,11 @@ internal sealed class DockerClusterKernel(string runId, string name, int hostPor
     /// <summary>Starts this stopped container again using its original port binding.</summary>
     /// <param name="cancellation">The control-operation deadline.</param>
     /// <returns>The restart and mapping verification task.</returns>
-    internal Task Restart(CancellationToken cancellation) => DockerEnvironment.Restart((Id, name, ClientPort, hostPort), cancellation);
+    internal async Task Restart(CancellationToken cancellation)
+    {
+        await DockerEnvironment.Restart((Id, name, ClientPort, hostPort), cancellation);
+        Address = await ReadAddress(cancellation);
+    }
 
     /// <summary>Reads the current start and exit evidence for this kernel.</summary>
     /// <param name="cancellation">The inspect deadline.</param>
@@ -108,9 +119,22 @@ internal sealed class DockerClusterKernel(string runId, string name, int hostPor
             "--env", "Cratis__Chronicle__Authentication__Enabled=false",
             "--env", "Cratis__Chronicle__Tls__Enabled=false",
             "--env", "Cratis__Chronicle__Health__Tls=false",
+            ..ExtraEnvironment(),
             imageId, "--", "/bin/bash", "-c", AdvertiseContainerIP
         ];
     }
+
+    /// <summary>
+    /// Reads extra kernel settings for an experiment from CHRONICLE_CHAOS_KERNEL_ENV, as Name=Value pairs separated
+    /// by semicolons, so one setting can be changed for a run without editing the rig.
+    /// </summary>
+    static IEnumerable<string> ExtraEnvironment() =>
+        (System.Environment.GetEnvironmentVariable("CHRONICLE_CHAOS_KERNEL_ENV") ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .SelectMany(setting => new[] { "--env", setting });
+
+    async Task<IPAddress> ReadAddress(CancellationToken cancellation) =>
+        IPAddress.Parse((await Inspect("{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cancellation)).Trim());
 
     Task<string> Inspect(string format, CancellationToken cancellation) =>
         NativeCommand.Run("docker", ["inspect", "--format", format, Id], cancellation);

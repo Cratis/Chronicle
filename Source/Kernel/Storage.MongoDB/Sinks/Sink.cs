@@ -124,6 +124,8 @@ public partial class Sink(
     {
     }
 
+    const int IndexOptionsConflict = 85;
+    const int IndexKeySpecsConflict = 86;
     const int MaxBulkOperations = 1000;
     const int MaxPrimaryReadAttempts = 3;
 
@@ -392,7 +394,9 @@ public partial class Sink(
         // on it. When the window does not know the key's watermark yet, send the guarded write immediately instead:
         // the server's zero-match is then reported as superseded. This costs one bulk flush for that write; once it
         // is applied its watermark is cached and later writes for the key buffer again.
-        return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode)
+        //
+        // An exactly-once write is made on its own, in a transaction, so what the window holds is written first and it is never buffered.
+        return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode) || (mode == SinkWriteMode.ExactlyOnce && _isBulkMode)
             ? ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
             : ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode));
     }
@@ -450,10 +454,15 @@ public partial class Sink(
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
         await WaitForReplayAdmission();
-        options = options with { Partition = PartitionFor(key, changeset) };
+        options = options with { Partition = PartitionFor(key, changeset), Mode = await ResolveExactlyOnce(changeset, eventSequenceNumber, options.Mode) };
         if (options.Mode == SinkWriteMode.FencedGlobal)
         {
             return SinkWriteResult.Applied(await ApplyFencedGlobal(key, changeset, eventSequenceNumber));
+        }
+
+        if (options.Mode == SinkWriteMode.ExactlyOnce)
+        {
+            return await ApplyExactlyOnce(key, changeset, eventSequenceNumber, options);
         }
 
         var plan = PlanWrite(key, changeset);
@@ -1405,7 +1414,7 @@ public partial class Sink(
         // branch, a parity pass over the SQL and in-memory sinks, and specs covering a root-level join on a
         // string column against a Guid-keyed read model in every one of them.
         // ChildIdentifierFilter converts composites to their stored shape and matches them order-tolerantly (#6329); scalars stay raw.
-        var filter = ChildIdentifierFilter.Matching(mongoPropertyPath, childValue, converter, childPropertyPath);
+        var filter = ChildIdentifierFilter.MatchingInRoot(mongoPropertyPath, childValue, converter, childPropertyPath);
 
         using var result = await collection.FindAsync(
             filter,
@@ -1521,17 +1530,12 @@ public partial class Sink(
                 var indexName = ReadModelIndexKeys.Name(stored);
                 var keys = ReadModelIndexKeys.For(stored);
 
-                var candidates = existingIndexes.FindAll(index => HasMatchingKeyAndOptions(index, keys));
-                if (!await IsIndexPresent(candidates, indexName, collation))
+                if (!await IsIndexPresent(existingIndexes, keys, collation))
                 {
-                    var indexModel = new CreateIndexModel<BsonDocument>(
-                        keys,
-                        new CreateIndexOptions { Name = indexName, Background = true });
-
-                    await collection.Indexes.CreateOneAsync(indexModel);
+                    await CreateIndex(collection, keys, indexName, collation);
                 }
 
-                await DropLegacyIndex(collection, existingIndexes, declared);
+                await DropLegacyIndex(collection, existingIndexes, declared, collation);
             }
         }
         catch (Exception exception) when (MongoDBAuthorizationErrors.IsUnauthorized(exception, out var operation))
@@ -1544,13 +1548,10 @@ public partial class Sink(
         authorizationDiagnostics.Clear(collection.CollectionNamespace.DatabaseNamespace.DatabaseName, collection.CollectionNamespace.CollectionName);
     }
 
-    static async Task<bool> IsIndexPresent(List<BsonDocument> candidates, string indexName, Lazy<Task<BsonValue>> collation)
+    static async Task<bool> IsIndexPresent(List<BsonDocument> existingIndexes, BsonDocument keys, Lazy<Task<BsonValue>> collation)
     {
-        if (candidates.Exists(index => index.GetValue("name", BsonNull.Value) == indexName))
-        {
-            return true;
-        }
-
+        // The name is not evidence: any managed name (current or earlier) is reused only when key, options and effective collation all match.
+        var candidates = existingIndexes.FindAll(index => HasMatchingKeyAndOptions(index, keys));
         if (candidates.Count == 0)
         {
             return false;
@@ -1558,6 +1559,25 @@ public partial class Sink(
 
         var effectiveCollation = await collation.Value;
         return candidates.Exists(index => GetCollation(index).Equals(effectiveCollation));
+    }
+
+    static async Task CreateIndex(IMongoCollection<BsonDocument> collection, BsonDocument keys, string name, Lazy<Task<BsonValue>> collation)
+    {
+        try
+        {
+            await collection.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(keys, new CreateIndexOptions { Name = name, Background = true }));
+        }
+        catch (MongoCommandException exception) when (exception.Code is IndexOptionsConflict or IndexKeySpecsConflict)
+        {
+            // A node running another version may have created the equivalent index under its own name since we listed.
+            // Accept that only when a fresh listing proves an equivalent index exists; anything else is a real conflict.
+            using var cursor = await collection.Indexes.ListAsync();
+            var current = await cursor.ToListAsync();
+            if (!await IsIndexPresent(current, keys, collation))
+            {
+                throw;
+            }
+        }
     }
 
     /// <inheritdoc/>
@@ -2288,7 +2308,7 @@ public partial class Sink(
         var names = childRemoved.ChildrenProperty.Segments.Concat(childRemoved.IdentifiedByProperty.Segments)
             .Select(segment => segment.Value.ToMongoDBPropertyName());
         var identifierPath = childRemoved.ChildrenProperty + childRemoved.IdentifiedByProperty;
-        return ChildIdentifierFilter.Matching(string.Join('.', names), childRemoved.Key, converter, identifierPath);
+        return ChildIdentifierFilter.MatchingInRoot(string.Join('.', names), childRemoved.Key, converter, identifierPath);
     }
 
     static (List<string> Path, List<BsonDocumentArrayFilterDefinition<BsonDocument>> ArrayFilters, FilterDefinition<BsonDocument> Filter) BuildChildPath(IPropertyPathSegment[] segments)

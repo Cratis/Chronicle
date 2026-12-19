@@ -1,14 +1,14 @@
 <!-- cratis-ai-managed: skills/cratis-ux-review/references/report-template.md -->
 # Report template
 
-Write the report under the task’s ignored scratch directory unless the user names a location. Keep it short enough to act on.
+Write the report in the task's folder under `.ai-work` unless the user names a location. Keep it short enough to act on. Capture names, regions and locators in the examples are illustrative.
 
 ## Header
 
-- **Goal and user**: the stated goal and who is pursuing it.
+- **Goal, user and journey**: the stated goal, who is pursuing it and the screens or states in order.
 - **Project rules read**: the files consulted.
-- **Captures reviewed**: a table of capture file, URL or story, build, viewport, theme, state and timestamp.
-- **Gaps**: matrix cells with no capture.
+- **Captures reviewed**: table columns are screenshot path, URL or story, build, environment, viewport, theme, state, timestamp and correlation ID. Mark unknown fields as UNVERIFIED evidence gaps; never fill them by inference. Keep secrets out of the record.
+- **Gaps**: applicable matrix cells without a matching capture and missing record fields, with the reason and the check needed. List inapplicable cells separately with the reason.
 - **Not assessable from screenshots**: the items marked UNVERIFIED below, collected.
 
 ## Finding
@@ -28,7 +28,9 @@ Rules for findings:
 
 - One issue per finding; merge repeats across screens and list each capture.
 - If a checklist preference conflicts with a project rule, record it as severity 0 or a question for the owner, with evidence; do not file it as a defect.
-- The recommendation never introduces a new component when a prop, template or token fixes it, and never contradicts a project rule.
+- Prefer a copy edit, existing prop, template or token before changing the layout or introducing a component; a recommendation never contradicts a project rule.
+- If following the rule causes the evidenced problem, report the capture and impact as a question for the rule owner, not an implementation defect.
+- Report no more findings than the evidence warrants; zero is valid.
 - An acceptance outcome that nobody could observe in a capture is rewritten until someone could.
 
 ## Strengths
@@ -44,7 +46,7 @@ List strengths separately from findings. Do not add strengths to balance the fin
 ## UNVERIFIED
 
 ```markdown
-- **U-01**: Focus order in the create dialog. Not visible in a screenshot. Verify by tabbing through the dialog; see `cratis-components-accessibility` in `cratis/components`.
+- **U-01**: Focus order in the create dialog. Not visible in a screenshot. Verify by tabbing through the dialog with a live check from `cratis-specifications-observe-ui`; see `cratis-components-accessibility` (in the `cratis/components` profile).
 ```
 
 Each item names the claim and the check that would settle it. These are never defects until verified.
@@ -54,6 +56,6 @@ Each item names the claim and the check that would settle it. These are never de
 1. **Confirmed defects**, ordered S4 to S1. For each: id, severity, affected components (the Cratis Components control, template or page), the acceptance outcome and the after-capture needed to confirm it.
 2. **Preferences**: severity 0 observations and rule disagreements, with the owner who decides.
 3. **Verification requests**: each UNVERIFIED item with the check, who can run it and the capture or DOM evidence expected.
-4. **After-captures**: a list of capture names (URL or story, viewport, theme, state) to retake after fixes. Each fix is confirmed only when its after-capture meets the finding's acceptance outcome.
+4. **After-captures**: a list of captures (URL or story, environment, viewport, theme, state) to retake after fixes, with the same record fields as the originals. Each fix is confirmed only when its after-capture meets the finding's acceptance outcome.
 
-Close with the three highest-priority fixes in chat. Do not open issues or tickets unless asked.
+Close with up to three highest-priority fixes in chat, if any. Do not open issues or tickets unless asked.

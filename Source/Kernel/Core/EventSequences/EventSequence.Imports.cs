@@ -60,7 +60,12 @@ public partial class EventSequence
     /// </remarks>
     internal static readonly TimeSpan ImportValidationIdleTimeout = TimeSpan.FromMinutes(5);
 
+    const int MaxRememberedAttemptsPerSlice = 16;
+    const int MaxRememberedSlices = 256;
+
     readonly Dictionary<ImportId, (ConstraintBatchClaims Claims, DateTimeOffset Touched)> _importClaims = [];
+
+    readonly Dictionary<(ImportId Import, int Chunk, long FirstIndex, int Count), List<(EventSequenceNumber From, EventSequenceNumber To)>> _importAttempts = [];
     bool _committingImport;
 
     /// <inheritdoc/>
@@ -126,9 +131,16 @@ public partial class EventSequence
             return ImportChunkAppendResult.NotSettled("The chunk carries an event index that overflowed; it cannot be committed safely.");
 
         var outcomes = new Dictionary<long, ImportEventOutcome>();
-        if (mayBeCommitted && committedFrom < State.SequenceNumber)
+        var attemptKey = (importId, chunkIndex, events.Count == 0 ? -1L : events.Min(_ => _.Index), events.Count);
+
+        // The calls of a slice that this activation has seen from its first call, and that all settled, are remembered
+        // with the sequence numbers each one appended in, so a retry reads only those. Any other slice, and any slice a
+        // call of which failed, is searched for in the whole range, as before.
+        var attempts = mayBeCommitted && _importAttempts.TryGetValue(attemptKey, out var known) ? known : null;
+        if (!mayBeCommitted && !_importAttempts.ContainsKey(attemptKey)) _importAttempts[attemptKey] = [];
+        if (mayBeCommitted)
         {
-            var found = await FindCommittedImportEvents(EventSequenceStorage, importId, committedFrom, events.Select(_ => _.Index).ToHashSet());
+            var found = await FindCommittedImportEvents(EventSequenceStorage, importId, committedFrom, events.Select(_ => _.Index).ToHashSet(), attempts);
             var recovered = new List<AppendedEvent>();
             foreach (var @event in events.Where(_ => found.ContainsKey(_.Index)))
             {
@@ -146,26 +158,29 @@ public partial class EventSequence
         {
             var requests = remaining.ConvertAll(_ => new KeyedAppend(_.Event, _.IdempotencyKey));
             _committingImport = true;
+            var attemptFrom = State.SequenceNumber;
             try
             {
                 var errors = await AppendImportRequests(remaining, requests, CorrelationId.New());
-                if (errors.Count > 0) return ImportChunkAppendResult.NotSettled([.. errors]);
+                if (errors.Count > 0) return ForgetImportAttempts(attemptKey, ImportChunkAppendResult.NotSettled([.. errors]));
             }
             catch (Exception ex)
             {
-                return ImportChunkAppendResult.NotSettled(ex.Message);
+                return ForgetImportAttempts(attemptKey, ImportChunkAppendResult.NotSettled(ex.Message));
             }
             finally
             {
                 _committingImport = false;
             }
 
+            RememberImportAttempt(attemptKey, attemptFrom);
+
             for (var index = 0; index < remaining.Count; index++)
             {
                 var outcome = ToImportOutcome(remaining[index], requests[index].Result!);
                 if (outcome is null)
                 {
-                    return ImportChunkAppendResult.NotSettled(requests[index].Result!.Result.Errors.Select(_ => _.Value).ToArray());
+                    return ForgetImportAttempts(attemptKey, ImportChunkAppendResult.NotSettled(requests[index].Result!.Result.Errors.Select(_ => _.Value).ToArray()));
                 }
 
                 outcomes[remaining[index].Index] = outcome;
@@ -182,10 +197,16 @@ public partial class EventSequence
     /// <param name="importId">The <see cref="ImportId"/>.</param>
     /// <param name="searchFrom">The sequence number below which none of the slice's events can be.</param>
     /// <param name="indexes">The indexes in the import of the slice's events.</param>
+    /// <param name="attempts">The sequence number ranges earlier settled calls for the slice appended in, or null to search the whole range.</param>
     /// <param name="cancellationToken">Cancellation for the cursor.</param>
     /// <returns>The stored events, by their index in the import.</returns>
     internal static async Task<Dictionary<long, AppendedEvent>> FindCommittedImportEvents(
-        IEventSequenceStorage storage, ImportId importId, EventSequenceNumber searchFrom, HashSet<long> indexes, CancellationToken cancellationToken = default)
+        IEventSequenceStorage storage,
+        ImportId importId,
+        EventSequenceNumber searchFrom,
+        HashSet<long> indexes,
+        IReadOnlyList<(EventSequenceNumber From, EventSequenceNumber To)>? attempts = null,
+        CancellationToken cancellationToken = default)
     {
         var found = new Dictionary<long, AppendedEvent>();
         if (indexes.Count == 0 || !searchFrom.IsActualValue) return found;
@@ -194,18 +215,33 @@ public partial class EventSequence
         if (tail == EventSequenceNumber.Unavailable || tail < searchFrom) return found;
 
         var import = importId.Value.ToString("D", CultureInfo.InvariantCulture);
-        using var cursor = await storage.GetRange(searchFrom, tail, cancellationToken: cancellationToken);
-        while (found.Count < indexes.Count && await cursor.MoveNext())
+
+        // With the attempts known, only the sequence numbers they appended in can hold the events.
+        var ranges = attempts is null
+            ? [(searchFrom, tail)]
+            : attempts
+                .Select(_ => (From: _.From < searchFrom ? searchFrom : _.From, To: _.To.Value == 0 ? EventSequenceNumber.First : new EventSequenceNumber(_.To.Value - 1)))
+                .Select(_ => (_.From, To: _.To > tail ? tail : _.To))
+                .Where(_ => _.To >= _.From)
+                .ToArray();
+
+        foreach (var (from, to) in ranges)
         {
-            foreach (var @event in cursor.Current)
+            using var cursor = await storage.GetRange(from, to, cancellationToken: cancellationToken);
+            while (found.Count < indexes.Count && await cursor.MoveNext())
             {
-                if (TryGetImportMarkers(@event, import, out var index) &&
-                    long.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out var eventIndex) &&
-                    indexes.Contains(eventIndex))
+                foreach (var @event in cursor.Current)
                 {
-                    found[eventIndex] = @event;
+                    if (TryGetImportMarkers(@event, import, out var index) &&
+                        long.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out var eventIndex) &&
+                        indexes.Contains(eventIndex))
+                    {
+                        found[eventIndex] = @event;
+                    }
                 }
             }
+
+            if (found.Count >= indexes.Count) break;
         }
 
         return found;
@@ -247,6 +283,7 @@ public partial class EventSequence
             error == AppendError.AppendOutcomeUnknown ||
             error == AppendError.ConstraintIndexUnavailable ||
             error == AppendError.BatchNotCommittedAfterRetry ||
+            error == AppendError.EventSourceIsBeingMerged ||
             (key is not null && error == IdempotencyRefusals.Unsettled(key)));
 
     static ImportEventOutcome? ToImportOutcome(ImportEventToAppend @event, IdempotentAppendResult result)
@@ -398,5 +435,29 @@ public partial class EventSequence
 
         await StoreKeyedBatch(accepted, batch, contexts, correlationId, new ConcurrencyScopes(new Dictionary<EventSourceId, ConcurrencyScope>()));
         return [];
+    }
+
+    ImportChunkAppendResult ForgetImportAttempts((ImportId Import, int Chunk, long FirstIndex, int Count) key, ImportChunkAppendResult result)
+    {
+        // A call that did not settle may have stored events the grain state has not counted, so its range is unknown:
+        // the next search for this slice reads the whole range.
+        _importAttempts.Remove(key);
+        return result;
+    }
+
+    void RememberImportAttempt((ImportId Import, int Chunk, long FirstIndex, int Count) key, EventSequenceNumber from)
+    {
+        // The sequence numbers a settled call appended in are contiguous, as the call holds the turn.
+        if (!_importAttempts.TryGetValue(key, out var attempts)) return;
+        var to = State.SequenceNumber;
+        if (to > from) attempts.Add((from, to));
+        if (attempts.Count > MaxRememberedAttemptsPerSlice)
+        {
+            var merged = (From: attempts.Min(_ => _.From)!, To: attempts.Max(_ => _.To)!);
+            attempts.Clear();
+            attempts.Add(merged);
+        }
+
+        if (_importAttempts.Count > MaxRememberedSlices) _importAttempts.Clear();
     }
 }

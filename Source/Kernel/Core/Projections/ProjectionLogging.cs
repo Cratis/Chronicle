@@ -53,4 +53,10 @@ internal static partial class ProjectionLogging
 
     [LoggerMessage(LogLevel.Error, "Failed to complete the replay recommendation for projection '{Identifier}' in event store '{EventStore}', namespace '{Namespace}'")]
     internal static partial void FailedToCompleteReplayRecommendation(this ILogger<Projection> logger, ProjectionId identifier, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Automatic replay for projection '{Identifier}' in event store '{EventStore}', namespace '{Namespace}' failed - retrying")]
+    internal static partial void RetryingReplayAfterFailure(this ILogger<Projection> logger, ProjectionId identifier, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
+
+    [LoggerMessage(LogLevel.Warning, "Automatic replay for projection '{Identifier}' in event store '{EventStore}', namespace '{Namespace}' kept failing - recommending a replay instead")]
+    internal static partial void ReplayFailedRecommending(this ILogger<Projection> logger, ProjectionId identifier, EventStoreName eventStore, EventStoreNamespaceName @namespace, Exception exception);
 }

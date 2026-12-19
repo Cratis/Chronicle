@@ -50,6 +50,7 @@ When no custom provider is set on the builder, hosted registration can use a pro
 | `WithCorrelationIdAccessor(ICorrelationIdAccessor)` | Custom correlation ID accessor |
 | `WithNamespaceResolver(IEventStoreNamespaceResolver)` | Custom namespace resolution |
 | `WithCamelCaseNamingPolicy()` | Camel case property and container naming |
+| `WithTelemetry(Action<ChronicleTelemetryOptions>)` | Client telemetry options, such as event source id tracing |
 
 For another naming policy, assign `IChronicleBuilder.NamingPolicy` directly. Hosted clients use the host's `ILoggerFactory`; the builder has no logging-factory setter.
 

@@ -1,37 +1,40 @@
 ---
 name: cratis-arc-declare-operation
-description: Use when a developer needs an Arc command to call an external provider before it commits, with a way to undo that call if the command fails. Not for work after commit (use cratis-chronicle-react-to-fact).
-compatibility: Requires an Arc backend whose SDK supports command operations.
+description: Use when an Arc command needs to perform provider work before commit and decide whether to reverse it on failure. Not for work triggered after commit (use cratis-chronicle-react-to-fact).
 ---
 <!-- cratis-ai-managed: skills/cratis-arc-declare-operation/SKILL.md -->
 
-# Run provider work before a command commits
+# Declare provider work before commit
 
-Choose a command operation when provider work must run before the command (`cratis-arc-declare-command` skill in `cratis/arc`) commits. The handler returns an immutable description of the work; Arc runs it and can run its compensation if the command fails without committing. Give both the same caller-supplied identifier, so a repeated attempt does not act twice and compensation can find its own work, including when the provider accepted the call but its acknowledgement was lost.
+A command operation is a server-only value returned by a command. The handler decides **what** to do; the pipeline owns **when** it runs and whether to attempt compensation. Use it when the decision is already made and the provider action must succeed before deferred business changes commit. An operation cannot supply a receipt to the decision, event or response. For irreversible delivery or work that must survive a crash, react to a committed fact instead (`cratis-chronicle-react-to-fact`).
 
-Use one operation per provider action. Work that cannot be undone, such as sending mail, belongs in a reactor on the committed fact (`cratis-chronicle-react-to-fact` skill in `cratis/chronicle`), deduplicated by the same identifier.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
 
-## Read the reference for the host
+## Default path
 
-For a command in a `*.csproj`, read [C#](references/csharp.md); for a Node server package, read [TypeScript](references/typescript.md); for a `go.mod` server, read [Go](references/go.md).
+1. Start with a command on a host that supports returned operations. Choose a stable business identifier supplied with the command. For example, to hold a seat, the provider must be able to reserve by reservation ID and release **only that reservation**, even if it accepted the hold but lost the acknowledgement. Names are illustrative.
+2. Return one immutable declaration carrying the identifier and seat. Give execution and compensation the provider dependency, not a live provider or mutable success flag stored on the declaration. Calling the handler alone should describe the reservation without making it.
+3. Run the command through the real pipeline. On success, verify the hold and the intended commit. Then simulate a lost provider acknowledgement with a known noncommit: verify release by the same identifier, no later operation started, and the original failure still reached the caller. Test actual commit facts with the storage provider, not just a mocked handler.
 
-[Kotlin](references/kotlin.md), [Java](references/java.md) and [Elixir](references/elixir.md) have no verified returned-operation runner; read the corresponding reference for the service boundary. If delivery after commit is acceptable, record a durable fact and process it idempotently. If the contract requires compensation before commit, put the command in a supported host. [Python](references/python.md) callers should invoke that service over HTTP, not simulate rollback locally.
+## Capability catalog
 
-## Expected outcome
+- **Execute** — perform one provider action without returning more pipeline values. Honor forward cancellation; a throw or cancellation stops later entries, not necessarily the provider's effect.
+- **Compensate** — declare the business reversal when one exists. On eligible failure Arc visits started operations in reverse order, including the invocation that threw. Never undo another request's work.
+- **Failure context** — for a specialized reversal inspect invocation index, whether execution returned, whether this invocation failed, original failure phase and commit facts. A missing success acknowledgement is not evidence of no effect.
+- **Dependencies** — supply execution and recovery services through the SDK's binding mechanism. Arc checks declarations and resolves dependencies before the first operation; failed preflight means nothing started.
+- **Singular declaration** — return the operation itself when the caller needs no data. No operation means no invocation; avoid erasing the declared type into an arbitrary container.
+- **Ordered batch** — use the explicit batch for several actions; membership is copied, empty means no work, null members are invalid. Ordinary collections are not operation batches. Compose flat declarations rather than dispatching nested commands from callbacks.
+- **Combined return** — combine operations with server-handled values and at most one client response when needed. Controls and other returned effects are processed before sequential execution; operations are never client payloads.
+- **Chronicle enrollment** — return events when the same decision records facts. Enrollment precedes operation execution; automatic transaction completion follows it. A known append rejection differs from an uncertain commit. Do not mix immediate writes into a reversal that assumes no persistence.
+- **Execution scope** — for custom infrastructure classify noncommitting scopes explicitly and use at most one deferred business committer. Begin without committing; provide truthful observations before entry and after completion, including failure. Keep recovery dependencies alive until callbacks finish.
+- **No commit participant / known noncommit** — on command failure attempt declared compensators for started work. This is not a transaction spanning arbitrary database or provider writes.
+- **Committed** — suppress reversal even when another part of command completion failed. Correct a wrong committed business fact separately.
+- **Unknown / mixed** — do not reverse automatically. Reconcile storage and provider state before taking action; no later retry is scheduled.
+- **Compensation timeout** — configure a shared cooperative cleanup budget when the provider needs a different deadline. Recovery has its own cancellation lifetime; expiry can prevent remaining callbacks from starting, not forcibly undo a running call.
+- **Recovery summary** — inspect backend status (not needed, completed, incomplete, suppressed or indeterminate) and counts of started, completed, compensated, failed and outstanding reversals. Completed means callbacks returned, not that retry is safe.
+- **Invocation outcomes** — inspect index, type, execution completion, compensation state (not needed, completed, failed, unavailable, budget expired or suppressed) and cleanup failure. Preserve the original failure. These observations are not HTTP response fields.
+- **Pipeline assertions** — test execution, compensation, no entry and indeterminate recovery using server observations. Validation-only calls and direct handler tests cannot prove these behaviors.
+- **Declaration diagnostics** — where supplied, use build-time checks to catch invalid method shapes, bare operation collections and inaccessible generated invokers before deployment.
+- **System abilities (C# only)** — when an operation invokes a modeled system ability, use the scoped ability interface and a host-provided invoker to carry inputs, causation and a phase-specific idempotency key. Keep business idempotency across separate requests; the invocation key is not a caller retry key.
 
-In a pipeline scenario, make the provider call fail after it may have been accepted. The compensation receives the same identifier and the result still reports the original failure.
-
-## Stop when
-
-- **Commit is unknown or mixed:** reconcile the event and provider state before reversing anything. A failed response is not proof that nothing committed.
-- **A committed outcome is wrong:** use a corrective fact (`cratis-chronicle-evolve-event` skill in `cratis/chronicle`) instead of compensating.
-
-## Avoid
-
-- Do not generate the identifier or call the provider in the handler.
-- Do not track success with a mutable flag or undo in a catch block. Let Arc decide recovery from the commit outcome.
-
-## Related skills
-
-- Declare a command (`cratis-arc-declare-command` skill in `cratis/arc`)
-- React after commit (`cratis-chronicle-react-to-fact` skill in `cratis/chronicle`)
+No in-memory observation survives process loss. Neither a response delivery failure nor a client retry enrolls a reversal; diagnose using the command correlation and provider records rather than compensating in the caller.

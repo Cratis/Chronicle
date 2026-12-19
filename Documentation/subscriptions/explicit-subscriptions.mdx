@@ -73,6 +73,10 @@ Pins and the delivery policy survive restarts, reconnects, and identical registr
 
 The default is `Compatibility`. Existing subscriptions continue to send generation 1 in their registration and retain their forwarding behavior. The global client generation-delivery option does not opt subscriptions into pinned delivery.
 
+## Waiting Until a Subscription Listens
+
+A `Compatibility` subscription is added even when it does not listen to its event types before the kernel's subscription readiness timeout; the kernel logs a warning instead of failing the registration. In the .NET client, a caller that must know the subscription listens before it publishes can ask with `WaitUntilReady(subscriptionId, timeout)` on the event store's subscriptions. The kernel caps the timeout at its configured readiness timeout, and a timeout of zero answers `NotReady` without checking. The answer is `Ready`, `NotReady`, or `Unknown` when the kernel predates the check. `Unknown` does not mean the subscription is ready. Call it again or retry later on `NotReady`.
+
 ## Accessing Forwarded Events
 
 Forwarded events arrive in the target store's `inbox-{sourceEventStore}` sequence. Configure the consuming reactor, projection, or reducer to observe that sequence; creating the forwarding subscription alone does not route a handler to it. The following example shows the handler body, not the source-inbox routing configuration:

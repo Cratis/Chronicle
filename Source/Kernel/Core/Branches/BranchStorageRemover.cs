@@ -30,29 +30,33 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
     /// <inheritdoc/>
     public async Task Remove(EventStoreName eventStore, BranchScope scope)
     {
+        var errors = new List<Exception>();
         try
         {
-            await namespaceRemover.Remove(eventStore, scope.ScopedNamespace);
+            var eventStoreStorage = storage.GetEventStore(eventStore);
+            var @namespace = eventStoreStorage.GetNamespace(scope.Namespace);
+            var catalog = @namespace.Branches;
+            var pending = (await catalog.GetStorageRemovalPending()).Where(scope.Describes).ToArray();
+
+            await RemoveEvents(eventStore, scope, errors);
+            await RemoveReadModels(eventStoreStorage, @namespace, scope, errors);
+            if (errors.Count == 0)
+            {
+                foreach (var entry in pending)
+                {
+                    await catalog.ClearStorageRemovalPending(entry.Name, entry.Id, entry.LastChanged);
+                }
+            }
         }
         catch (Exception exception)
         {
-            logger.FailedRemovingEvents(exception, scope.ScopedNamespace.Value);
+            logger.FailedFinishingStorageRemoval(exception, scope.ScopedNamespace.Value);
+            errors.Add(exception);
         }
 
-        var eventStoreStorage = storage.GetEventStore(eventStore);
-        var @namespace = eventStoreStorage.GetNamespace(scope.Namespace);
-        foreach (var readModel in await eventStoreStorage.ReadModels.GetAll())
+        if (errors.Count > 0)
         {
-            try
-            {
-                var container = new ReadModelContainerName(scope.Suffix.Apply(readModel.ContainerName.Value));
-                var sink = await @namespace.Sinks.GetWithoutProvisioning(readModel with { ContainerName = container });
-                await sink.Remove(container);
-            }
-            catch (Exception exception)
-            {
-                logger.FailedRemovingReadModel(exception, readModel.ContainerName.Value, scope.ScopedNamespace.Value);
-            }
+            throw new BranchStorageRemovalFailed(scope.ScopedNamespace.Value, errors);
         }
     }
 
@@ -191,4 +195,35 @@ public class BranchStorageRemover(IStorage storage, INamespaceRemover namespaceR
     }
 
     static bool SameName(string? left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    async Task RemoveEvents(EventStoreName eventStore, BranchScope scope, List<Exception> errors)
+    {
+        try
+        {
+            await namespaceRemover.Remove(eventStore, scope.ScopedNamespace);
+        }
+        catch (Exception exception)
+        {
+            logger.FailedRemovingEvents(exception, scope.ScopedNamespace.Value);
+            errors.Add(exception);
+        }
+    }
+
+    async Task RemoveReadModels(IEventStoreStorage eventStoreStorage, IEventStoreNamespaceStorage @namespace, BranchScope scope, List<Exception> errors)
+    {
+        foreach (var readModel in await eventStoreStorage.ReadModels.GetAll())
+        {
+            try
+            {
+                var container = new ReadModelContainerName(scope.Suffix.Apply(readModel.ContainerName.Value));
+                var sink = await @namespace.Sinks.GetWithoutProvisioning(readModel with { ContainerName = container });
+                await sink.Remove(container);
+            }
+            catch (Exception exception)
+            {
+                logger.FailedRemovingReadModel(exception, readModel.ContainerName.Value, scope.ScopedNamespace.Value);
+                errors.Add(exception);
+            }
+        }
+    }
 }

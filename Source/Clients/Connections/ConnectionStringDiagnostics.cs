@@ -49,6 +49,10 @@ internal static class ConnectionStringDiagnostics
     /// <param name="source">The operational settings.</param>
     /// <param name="uncertainInput">Whether the source text had uncertain attribution.</param>
     /// <returns>A safe endpoint or the opaque replacement.</returns>
+    /// <remarks>
+    /// Only the scheme, server addresses and the presence of credentials survive. Any other option, a path, a query
+    /// or a fragment makes the whole result <see cref="Redacted"/> rather than being preserved.
+    /// </remarks>
     internal static string Build(ChronicleConnectionStringBuilder source, bool uncertainInput)
     {
         try

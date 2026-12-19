@@ -49,8 +49,8 @@ public abstract class when_filtering_join_candidates : Specification
         _capture.Clear();
         var found = await _sink.TryFindRootKeyByChildValue("[children].id", Target);
         _found = found.TryGetValue(out var key) && (key.Value?.ToString() == "0" || key.Value?.ToString() == "1");
-        _lookupRows = _capture.Rows;
-        _hasJsonPredicate = _capture.Commands.Any(command => command.Contains("WHERE", StringComparison.OrdinalIgnoreCase) && (command.Contains("json_tree", StringComparison.OrdinalIgnoreCase) || command.Contains("jsonb_path_exists", StringComparison.OrdinalIgnoreCase) || command.Contains("OPENJSON", StringComparison.OrdinalIgnoreCase)));
+        _lookupRows = _capture.ReaderRowsFor("candidate_rows");
+        _hasJsonPredicate = _capture.Commands.Any(command => command.Contains("WHERE", StringComparison.OrdinalIgnoreCase) && (command.Contains("json_tree", StringComparison.OrdinalIgnoreCase) || command.Contains("json_each", StringComparison.OrdinalIgnoreCase) || command.Contains("jsonb_path_exists", StringComparison.OrdinalIgnoreCase) || command.Contains("jsonb_array_elements", StringComparison.OrdinalIgnoreCase) || command.Contains("OPENJSON", StringComparison.OrdinalIgnoreCase)));
         _capture.Clear();
         await Apply("0", new Joined(new ExpandoObject(), new Group(77), "group", ArrayIndexers.NoIndexers, [new PropertiesChanged<ExpandoObject>(new ExpandoObject(), [new PropertyDifference("name", null, "joined")])]), 2UL);
         _hasScalarPredicate = _capture.Commands.Any(command => command.Contains("WHERE", StringComparison.OrdinalIgnoreCase) && command[(command.IndexOf("WHERE", StringComparison.OrdinalIgnoreCase) + 5)..].Contains("group", StringComparison.Ordinal));
@@ -77,7 +77,7 @@ public abstract class when_filtering_join_candidates : Specification
     [Fact] public void should_fall_back_without_throwing_for_an_incompatible_scalar_key() => _afterIncompatibleJoin.ShouldEqual("guid-joined");
     [Fact] public void should_find_a_parent_with_escaped_unicode_child_values() => _found.ShouldBeTrue();
     [Fact] public void should_filter_json_candidates_before_materializing() => _hasJsonPredicate.ShouldBeTrue();
-    [Fact] public void should_materialize_only_the_three_matching_json_candidates() => _lookupRows.ShouldEqual(3);
+    [Fact] public void should_materialize_only_the_two_parents_holding_the_child_on_its_identity_path() => _lookupRows.ShouldEqual(2);
     [Fact] public void should_push_scalar_concept_joins_into_sql() => _hasScalarPredicate.ShouldBeTrue();
     [Fact] public void should_update_every_matching_parent() => _matched["name"].ShouldEqual("joined");
     [Fact] public void should_remove_matching_children_from_every_parent() => ((IEnumerable<object>)_matched["children"]!).ShouldBeEmpty();

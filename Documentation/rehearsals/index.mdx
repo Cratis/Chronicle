@@ -68,16 +68,17 @@ Merging appends the events of a rehearsal or branch to its origin: production, o
 <ChronicleClientTabs snippet="rehearsals/merge" />
 
 - Every event appended in a rehearsal or branch records the tail of its origin it could see. A merge is rejected as a whole when the origin got events for an event source after that, so a merge never builds on a state it did not see. Nothing is merged then. This holds for a rehearsal that saw production's later events live too: seeing them is not deciding on them.
+- While a merge runs, appends to the event sources being merged are refused with the retryable error `EventSourceIsBeingMerged`. Appends to other event sources can continue. This keeps the conflict check and the append one decision across every event sequence.
 - The copies a rehearsal keeps of production's events are never merged: production has them already.
-- Each merged event records the rehearsal or branch and the sequence number it came from. A merge that fails part way can be repeated: events already merged are not appended again.
+- Each merged event records the rehearsal or branch and the sequence number it came from. A crash, node loss, duplicate sequence activation, or a batch that keeps failing (for example, on a constraint shared by two event sources) can still leave a partial merge. You can repeat the merge without duplicating events. If the origin changed an affected event source in between, the repeat is refused and the part already merged stays.
 - A rehearsal can only be merged when it was registered to allow it. A branch can be merged while it is active, expiring, or expired within its grace period.
-- Merging ends the rehearsal or branch and deletes what it stored: its events, its observers and its read models. A merged rehearsal comes back fresh and empty the next time it is used. Discarding a branch, or its grace period running out, deletes what it stored the same way. A merge or discard returns once that is deleted, even while the branch's observers are still catching up; a branch whose grace period ran out is deleted in the background.
+- Merging ends the rehearsal or branch and deletes what it stored: its events, its observers and its read models. A merged rehearsal comes back fresh and empty the next time it is used. Discarding a branch, or its grace period running out, deletes what it stored the same way. A merge or discard waits for the deletion attempt, even while the branch's observers are still catching up; a branch whose grace period ran out is deleted in the background. If deletion fails, the merge or discard still ends the branch, and Chronicle keeps retrying the deletion in the background.
 
 ## Discarding a rehearsal
 
 From the production namespace, call `Branches.DiscardRehearsal` with `dryRun: true` to preview the rehearsal's event store database, namespace (including observer state), and suffixed containers for current read model definitions. The preview neither changes storage nor writes a history event.
 
-Destructive discard is not yet available ([Chronicle#6826](https://github.com/Cratis/Chronicle/issues/6826)). Chronicle refuses `dryRun: false`, including when `dryRun` is omitted. The rehearsal and its data remain registered and unchanged.
+Discarding a rehearsal is a preview only. Chronicle does not delete a rehearsal's event store, read models or catalog entry, and refuses `dryRun: false`, including when `dryRun` is omitted. The rehearsal and its data remain registered and unchanged.
 
 The preview refuses open branches, running observers, registered name collisions, names that could be truncated, and database placements whose exclusive ownership cannot be verified. It does not discover containers from renamed or retired read models or prove ownership of matching containers they left behind. Personal-data keys are shared with production and are not discard targets.
 
@@ -101,7 +102,7 @@ Production keeps every database, collection and table name it has; nothing about
 - On MongoDB, a collection name longer than the namespace limit (255 bytes, with the database name) is refused.
 
 :::caution[Rehearsals from 19.239.0]
-Chronicle 19.239.0 kept a rehearsal's event store data in suffixed collections and tables of the namespace's event store database. Later versions look for it in the rehearsal's own database, so a rehearsal used with 19.239.0 finds no events or observer state after upgrading while its read models remain, and what it stored stays behind in the namespace's database. Merge such rehearsals before upgrading. Discard on later versions can remove the discoverable read models, but it does not remove legacy event store data from the production namespace's database. Branches are not affected.
+Chronicle 19.239.0 kept a rehearsal's event store data in suffixed collections and tables of the namespace's event store database. Later versions look for it in the rehearsal's own database, so a rehearsal used with 19.239.0 finds no events or observer state after upgrading while its read models remain, and what it stored stays behind in the namespace's database. Merge such rehearsals before upgrading. Branches are not affected.
 :::
 
 ## Reading and writing read models

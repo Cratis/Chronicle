@@ -57,6 +57,9 @@ export function physicalRoot(project: string, root: string): string {
     return current;
 }
 
+/** Profiles whose selection enables the Screenplay MCP server; this is the descriptor's exact `profiles` list. */
+const SCREENPLAY_PROFILES = ['cratis/screenplay', 'cratis/modeling/screenplay-stage'];
+
 export interface ProfileResolution {
     configuration: Record<string, unknown>;
     selected: Set<string>;
@@ -102,7 +105,7 @@ export function resolveProfiles(project: string, corpus: string): ProfileResolut
         if (visited.has(key)) return;
         visited.add(key);
         selected.add(id);
-        if (id === 'cratis/screenplay' && !applicationPath) nonApplicationSelection = true;
+        if (SCREENPLAY_PROFILES.includes(id) && !applicationPath) nonApplicationSelection = true;
         strings(profile.composes).forEach(child => select(child, false, applicationPath));
     };
     requested.forEach(id => select(id, true));
@@ -112,7 +115,7 @@ export function resolveProfiles(project: string, corpus: string): ProfileResolut
 /** Select only the shipped Screenplay descriptor, never project-supplied commands or environments. */
 export function selectedServer(project: string, corpus: string) {
     const resolution = resolveProfiles(project, corpus);
-    if (!resolution?.selected.has('cratis/screenplay')) return undefined;
+    if (!resolution || !SCREENPLAY_PROFILES.some(id => resolution.selected.has(id))) return undefined;
     const { configuration, nonApplicationSelection } = resolution;
     const overrides = configuration.mcpServers;
     if (overrides !== undefined && !object(overrides)) throw new Error('Invalid mcpServers configuration.');
@@ -130,7 +133,7 @@ export function selectedServer(project: string, corpus: string) {
     if (servers.length !== 1 || !object(servers[0])) throw new Error('Expected exactly one Screenplay MCP descriptor.');
     const server = servers[0];
     if (server.transport !== 'stdio' || server.command !== 'cratis' || JSON.stringify(server.args) !== '["screenplay","mcp"]' ||
-        JSON.stringify(server.profiles) !== '["cratis/screenplay"]' || server.env !== undefined) {
+        JSON.stringify(server.profiles) !== JSON.stringify(SCREENPLAY_PROFILES) || server.env !== undefined) {
         throw new Error('Only the distributed native Cratis Screenplay MCP command is supported.');
     }
     // Without an explicit root the Cratis CLI locates the model itself: the existing .play files, else Source/src, else Screenplay/.

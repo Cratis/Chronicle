@@ -26,8 +26,9 @@ Most applications append to the event log:
 ## Naming your own event sequences
 
 An event sequence is stored under its identifier, so Chronicle refuses to create a new event sequence
-whose name the storage provider uses for its own storage. Pick a different name. Event sequences that
-already exist are unaffected. The reserved names depend on the storage provider:
+whose name the storage provider uses for its own storage. Pick a different name. Built-in event
+sequences are unaffected, but a sequence that already carries a reserved name is refused too, because it
+would alias that storage. The reserved names depend on the storage provider:
 
 | Storage provider | Reserved names |
 | ---------------- | -------------- |

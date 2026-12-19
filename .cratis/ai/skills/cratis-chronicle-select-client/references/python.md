@@ -1,28 +1,36 @@
 <!-- cratis-ai-managed: skills/cratis-chronicle-select-client/references/python.md -->
-# Round-trip the Python event contract
+# Python: the Chronicle client
 
-Use Python 3.10 or later. `cratis-chronicle-contracts` is not on PyPI. If the matching Chronicle release includes a wheel, use its published URL and verify its hash against `SHA256SUMS` and its source tag against `provenance.json`. If it does not, build the wheel in a checkout of that release, from `Source/Clients/Python`:
+`cratis-chronicle` is an experimental, async-first Python client. It is not on PyPI: install it from GitHub, which also installs the generated contracts (`cratis-chronicle-contracts`) from the Chronicle repository. Installing needs network access and `git`; Python 3.10 or newer.
 
-```sh
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[dev]"
-python generate.py --proto-root ../../Kernel/Protobuf
-pytest
-python build_package.py
+```shell
+python -m pip install "cratis-chronicle @ git+https://github.com/Cratis/Chronicle.Python@main"
 ```
 
-Install the built wheel into your project's virtual environment. If generation, the package tests or the build fail, stop rather than substituting contracts from an unrelated release.
+In a project that must not follow `main`, replace `main` with a reviewed release tag or commit in `pyproject.toml`. The client follows the newest kernel, so pair it with a matching kernel image.
 
-In the activated environment, run:
+Run a disposable kernel for development; everything is lost when it stops:
 
-```python
-from cratis_chronicle_contracts import eventtypes_pb2, eventtypes_pb2_grpc
-
-fact = eventtypes_pb2.EventType(Id="AuthorRegistered", Generation=1)
-decoded = eventtypes_pb2.EventType.FromString(fact.SerializeToString())
-assert (decoded.Id, decoded.Generation) == ("AuthorRegistered", 1)
-assert callable(eventtypes_pb2_grpc.EventTypesStub)
+```shell
+docker run --rm -p 127.0.0.1:35000:35000 cratis/chronicle:latest-development
 ```
 
-Save as `check_contracts.py`; `python check_contracts.py` exits zero. If the generated module is missing, rebuild the wheel from the tag rather than looking for an unofficial PyPI package. This verifies messages and stubs, not an idiomatic application SDK or network session.
+## What it covers
+
+| Need | Python |
+|---|---|
+| Connect, authenticate, reconnect | `ChronicleClient("chronicle://host:35000")` (`cratis-chronicle-connect-application`) |
+| Declare and append events, tags, idempotent retry | `@event_type`, `event_log.append`, `append_once` (`cratis-chronicle-record-event`) |
+| Concurrency scope, unique constraints | `ConcurrencyScope`, `@constraint` (`cratis-chronicle-constrain-append`) |
+| Reducers, projections, reactors | `@reducer`, `@projection`, `@reactor` |
+| Read the event log or a read model by key | `get_for_event_source_id`, `read_models.get_instance_by_key` |
+
+Not available: event-type migrations between generations, passive reducers, model-bound projections, watching a read model, compliance and encryption, aggregates and units of work, seeding, jobs, webhooks, observer management, telemetry and framework integration. Do not emulate them with the generated stubs; do that work from a supported client or the Chronicle CLI, and name the gap in the change.
+
+## Arc applications
+
+An Arc for Python application uses `cratis-arc-chronicle`, which wraps this client: commands return events and Arc appends them (`cratis-arc-declare-command`). Do not open a second `ChronicleClient` beside it.
+
+## Contract wheel and wire stubs
+
+`cratis-chronicle-contracts` holds generated protobuf messages and gRPC stubs, not an application client. Importing them directly leaves registration, tokens, retries and reconnection to you; use them only for offline wire checks or contributor diagnostics against a disposable kernel, never as an application path. Never log a token or a connection string.

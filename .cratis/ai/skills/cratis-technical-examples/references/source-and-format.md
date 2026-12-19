@@ -1,43 +1,60 @@
 <!-- cratis-ai-managed: skills/cratis-technical-examples/references/source-and-format.md -->
 # Choose an example source and format
 
-## Choose the right source
+A product's own contributing guide for its shared tabs takes precedence over
+this reference.
 
-- **Short illustration:** use the smallest self-contained block that proves one
-  point. Verify every framework type, import, signature, and option against
-  first-party source at the current release. State any domain types or setup
-  the excerpt assumes; do not present a partial excerpt as a standalone app.
-- **Multi-step tutorial or long example:** write or find a buildable sample or
-  spec maintained with the product. Extract the displayed snippet from that
-  source when tooling supports it. Otherwise keep a reproducible extraction or
-  snippet-equality check beside the sample and run it with the sample build in
-  CI. Manual comparison alone is a one-time review, not a drift guard; name
-  that limitation when automation is unavailable. Do not copy once and let
-  the page drift. Link each extracted block to its source file so a reader
-  can follow it to the fuller example; that link is navigation, not a
-  verification receipt. The Cratis site adds these links automatically to
-  client-language tabs, so don't add them by hand there.
-- **Multi-language client example:** keep one explanation; use the established
-  client-owned snippet mechanism, compile each client against its own SDK, and
-  offer only implementations that exist. Do not translate a C# call by guess.
-  Use the same domain type names in every tab; if the prose has to explain
-  which name each tab uses, fix the snippets instead. State each backend's id
-  and command-response wire type (for example `Guid` versus `string`) and keep
-  one id type per concept across every page of a series. Shared frontend code
-  that depends on those types must be backend-neutral or tabbed per backend.
-  Read the prose before and after every tab group as a claim about each tab:
-  scope a client-specific sentence to its tab, and fix any sentence a tab
-  contradicts. A note inside a tab ("not supported", "no equivalent") is also a
-  claim: check that client's source and show the real shape. Before changing a
-  repeated fact, grep the whole series for it and update every occurrence.
-  Check every snippet for domain concepts even when copied from client docs; a primitive standing in for a domain value is a defect there too.
-- **Sample application:** one realistic domain, explicit prerequisites and
-  necessary platform prerequisites, a documented run command, a reproducible state to start
-  from, and a visible result. Keep it minimal enough for a new reader to finish.
-  Link from the documentation step to the precise sample file, not just the
-  repository root. State how to reset sample state safely, what resources the
-  example creates, and any costs or security shortcuts that make it unsuitable
-  for production. Never use real credentials or personal data.
+## Short illustration
 
-A local Chronicle client documentation workflow takes precedence for shared
-language tabs. Never hand-edit a generated proxy or a synchronized docs copy.
+Use the smallest self-contained block that proves one point. Verify every
+framework type, import, signature and option against first-party source at the
+latest release. Say which domain types or setup the excerpt assumes. Do not
+present a partial excerpt as a standalone application.
+
+## Extract from a maintained sample
+
+For a multi-step tutorial or a long example, write or find a buildable sample
+or spec that is maintained with the product.
+
+- Extract the displayed block from that source when the tooling supports
+  extraction. Otherwise keep a reproducible snippet-equality check next to the
+  sample and run it with the sample build in CI. Do not copy the code once and
+  let the page drift.
+- Dedent the extract to its natural indentation, and say what setup the omitted
+  surrounding code provides.
+- Link the extract to the exact sample file, not the repository root. The link
+  is navigation, not a verification receipt. The site adds source links to
+  client-snippet tabs automatically, so do not add them by hand there.
+
+## Tabs for several clients
+
+- **Implementations:** keep one explanation for all tabs. Compile each
+  client's snippet against its own SDK and offer only implementations that
+  exist. Never translate one client's call into another language by guess.
+- **Domain names:** use the same domain type names in every tab. If the prose
+  has to explain which name each tab uses, fix the snippets instead.
+- **Domain concepts:** check every snippet for them, including snippets copied
+  from client docs. A primitive standing in for a domain value is a defect in
+  any tab.
+- **Identifiers:** state each backend's id type and command-response wire type
+  where they differ, for example a GUID in one backend and a string in
+  another. Keep one id type per concept on every page of a series. Shared
+  frontend code that depends on those types must be backend-neutral or tabbed
+  per backend.
+- **Surrounding prose:** read the prose before and after every tab group as a
+  claim about each tab. Scope a client-specific sentence to its tab, and fix
+  any sentence that a tab contradicts.
+- **Notes inside a tab:** verify any gap against that client's released
+  source. Show the real shape if it exists. Otherwise use the unsupported
+  snippet marker only if its validator accepts it; if not, follow the
+  omission and reporting procedure in the language reference. Do not make
+  absence claims in shared prose.
+- **Repeated facts:** before changing a fact that appears in several places,
+  search the whole series for it and update every occurrence.
+
+## Sample application
+
+Keep the sample small enough for a new reader to finish. Each documentation
+step should point at the exact sample file it relies on. Start from a state the
+reader can reproduce, state how to reset it safely, and end in a result the
+reader can see.

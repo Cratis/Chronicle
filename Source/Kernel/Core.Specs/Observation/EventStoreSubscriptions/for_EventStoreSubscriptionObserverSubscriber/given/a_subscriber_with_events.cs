@@ -45,7 +45,10 @@ public class a_subscriber_with_events : Specification
         _generationRelease = CreateGenerationRelease();
 
         // The committed definition of the subscription: without one the subscriber fails closed and forwards nothing.
-        _storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition("subscription", SourceEventStore, []));
+        _storage.GetEventStore("Lobby").EventStoreSubscriptions.Get("subscription").Returns(new Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition(
+            "subscription",
+            SourceEventStore,
+            [new("event-type-1", EventTypeGeneration.First), new("event-type-2", EventTypeGeneration.First), new("event-type-3", EventTypeGeneration.First)]));
         await registered_target_event_types.Register(_storage, "event-type-1", "event-type-2", "event-type-3");
         silo.AddService(_storage);
         silo.AddService(_generationRelease);

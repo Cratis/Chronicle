@@ -9,7 +9,7 @@ When tools like IDEs auto-import namespaces, exposing these internals can lead t
 Furthermore, some APIs are not intended for public consumption or long-term support.
 Exposing these would require us to maintain and version them alongside the official client APIs, which is undesirable.
 
-Typical examples of APIs we internalize include [contracts](../kernel/contracts) and any Kernel APIs bundled with the full .NET InProcess client.
+Typical examples of APIs we internalize include [contracts](../kernel/contracts) and any Kernel APIs bundled with the in-process `Testing` and `XUnit.Integration` packages.
 
 ## Runtime-only packaging
 
@@ -19,7 +19,7 @@ This approach separates compile-time dependencies (what developers see in Intell
 The core idea is to:
 
 - **Package SDK assemblies under `lib/`** as compile-time references
-- **Ship Server, Contracts, Services, and other kernel assemblies as runtime-only assets** in the `runtimes/` folder
+- **Ship Core, Contracts, Grpc, and other kernel assemblies as runtime-only assets** in the `runtimes/` folder
 
 This means:
 
@@ -35,14 +35,13 @@ flowchart TB
     subgraph NuGet["NuGet Package"]
         subgraph lib["lib/ (Compile-time)"]
             SDK["Cratis.Chronicle.dll (SDK API)"]
-            InProcess["Cratis.Chronicle.InProcess.dll (InProcess API)"]
             Connections["Cratis.Chronicle.Connections.dll (Public dependency)"]
         end
         subgraph runtimes["runtimes/ (Runtime-only)"]
             Contracts["Cratis.Chronicle.Contracts.dll"]
             ContractsImpl["Cratis.Chronicle.Contracts.Implementations.dll"]
             Core["Cratis.Chronicle.Core.dll"]
-            Services["Cratis.Chronicle.Services.dll"]
+            Grpc["Cratis.Chronicle.Grpc.dll"]
             Storage["Cratis.Chronicle.Storage*.dll"]
             Others["Other kernel assemblies..."]
         end

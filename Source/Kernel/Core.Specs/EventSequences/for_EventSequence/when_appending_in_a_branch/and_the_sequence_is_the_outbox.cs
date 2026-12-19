@@ -15,6 +15,6 @@ public class and_the_sequence_is_the_outbox : given.an_event_sequence_in_a_branc
     async Task Because() => _error = await Catch.Exception(() => AppendAnEvent());
 
     [Fact] void should_refuse_the_append() => _error.ShouldBeOfExactType<EventSequenceIsNotBranched>();
-    [Fact] void should_not_ask_the_branch_catalog() => _catalog.DidNotReceive().EnsureWritable(Arg.Any<BranchScope>());
+    [Fact] void should_not_ask_the_branch_catalog() => _catalog.DidNotReceive().EnsureWritable(Arg.Any<BranchScope>(), Arg.Any<EventSequenceId>());
     [Fact] void should_not_store_anything() => _appendedSequenceNumber.ShouldEqual(Concepts.Events.EventSequenceNumber.Unavailable);
 }

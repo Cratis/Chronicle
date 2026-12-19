@@ -89,10 +89,12 @@ public partial class GraphCypher
     /// </summary>
     /// <param name="label">The node label.</param>
     /// <param name="keys">The keys, as the driver sends them.</param>
-    /// <returns>The <see cref="CypherStatement"/>. Every record has the index <c language="text">i</c>, the <c language="text">properties</c> and the number of <c language="text">edges</c>.</returns>
-    internal CypherStatement ReadNodeBatch(string label, IReadOnlyList<object?> keys) =>
+    /// <param name="withEdges">Whether to also count the edges attached to each node. Counting is a degree read per node, so only a delete that must refuse attached edges asks for it.</param>
+    /// <returns>The <see cref="CypherStatement"/>. Every record has the index <c language="text">i</c> and the <c language="text">properties</c>, and the number of <c language="text">edges</c> when <paramref name="withEdges"/> is set.</returns>
+    internal CypherStatement ReadNodeBatch(string label, IReadOnlyList<object?> keys, bool withEdges = true) =>
         Batch(
-            $"UNWIND $rows AS row MATCH {RowPattern("n", label, "row.key")} RETURN row.i AS i, properties(n) AS properties, COUNT {{ (n)--() }} AS edges",
+            $"UNWIND $rows AS row MATCH {RowPattern("n", label, "row.key")} RETURN row.i AS i, properties(n) AS properties" +
+            (withEdges ? ", COUNT { (n)--() } AS edges" : string.Empty),
             keys.Select((key, i) => new Dictionary<string, object?> { ["i"] = (long)i, ["key"] = key }));
 
     /// <summary>

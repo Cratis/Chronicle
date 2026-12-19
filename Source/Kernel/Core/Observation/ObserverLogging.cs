@@ -19,6 +19,12 @@ namespace Cratis.Chronicle.Observation;
 
 internal static partial class ObserverLogMessages
 {
+    [LoggerMessage(LogLevel.Warning, "Could not backfill the live handoff after catch-up")]
+    internal static partial void LiveHandoffFailed(this ILogger<Observer> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Debug, "Routing the observer from cursor {Cursor} after an unsettled live handoff")]
+    internal static partial void LiveHandoffRouting(this ILogger<Observer> logger, EventSequenceNumber cursor);
+
     [LoggerMessage(LogLevel.Information, "Client subscription for observer '{ObserverKey}' is waiting for the webhook to leave")]
     internal static partial void ClientSubscriptionWaitingForWebhook(this ILogger<Observer> logger, ObserverKey observerKey);
 
@@ -353,6 +359,9 @@ internal static partial class ObserverLogMessages
 
     [LoggerMessage(LogLevel.Warning, "Observer '{ObserverId}' moved from event sequence '{KeyEventSequenceId}' to '{DefinitionEventSequenceId}'. The old activation relinquishes ownership and deactivates")]
     internal static partial void LostOwnershipToAnotherEventSequence(this ILogger<Observer> logger, ObserverId observerId, EventSequenceId keyEventSequenceId, EventSequenceId definitionEventSequenceId);
+
+    [LoggerMessage(LogLevel.Information, "Reactor '{ObserverId}' left the inbox of its own event store for the event log. In namespace '{Namespace}' it starts at the event-log tail {Tail}; the history is skipped")]
+    internal static partial void PositionedReactorAtLogTail(this ILogger<Observer> logger, ObserverId observerId, EventStoreNamespaceName @namespace, EventSequenceNumber tail);
 
     [LoggerMessage(LogLevel.Warning, "Observer '{ObserverId}' was activated on event sequence '{KeyEventSequenceId}', but it observes event sequence '{DefinitionEventSequenceId}'. The activation stays inert and persists nothing")]
     internal static partial void ActivatedOnAnotherEventSequence(this ILogger<Observer> logger, ObserverId observerId, EventSequenceId keyEventSequenceId, EventSequenceId definitionEventSequenceId);

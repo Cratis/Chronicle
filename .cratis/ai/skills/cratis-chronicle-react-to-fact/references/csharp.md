@@ -1,75 +1,108 @@
 <!-- cratis-ai-managed: skills/cratis-chronicle-react-to-fact/references/csharp.md -->
-# Notify the author directory after registration
+# Handle a committed event in C#
 
-Implement the local automation with a reactor, an observer that acts on a committed fact rather than building a read model or importing outside data.
+## Contents
 
-1. Reference `Cratis.Chronicle`. Put `RegistrationNotice` in the feature that sends directory notices. Import `AuthorRegistered` from [Record an event](../../cratis-chronicle-record-event/SKILL.md).
-2. Implement `IReactor`. Take `AuthorRegistered` and `ReactorDelivery` in the public handler. In the host, register the actual adapter with `builder.Services.AddScoped<IAuthorDirectory, AuthorDirectory>();`, where `AuthorDirectory` implements `IAuthorDirectory`. With default discovery, a concrete `IReactor` in the backend assembly needs no separate reactor registration.
-3. Pass `delivery.IdempotencyKeyFor("announce")` with the author's name. The directory must recognize repeated calls with that key. Return its `Task` without catching exceptions so Chronicle can record the failure and retry delivery.
+- One handler per event type
+- Configure the subscription
+- Event context
+- Register without discovery
+- Replay and returned work
+- Common mistakes
+
+Reference `Cratis.Chronicle` in the connected backend. Write handlers as public instance methods on a concrete `IReactor` in a discovered assembly, with a registered event type as the first parameter. Names below are illustrative. Register application dependencies such as `services.AddScoped<ICarrier, Carrier>();` in the host; Chronicle discovers the reactor, not the carrier's receipt protocol.
 
 ```csharp
-// Features/Authors/Directory/RegistrationNotice.cs
+using System.Threading.Tasks;
+using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
 using Cratis.Chronicle.Reactors;
-using Library.Features.Authors.Registration;
 
-namespace Library.Features.Authors.Directory;
+[EventType]
+public record ParcelDispatched(string TrackingNumber, string DepotId);
 
-public interface IAuthorDirectory
+public interface ICarrier
 {
-    Task Announce(IdempotencyKey key, string name);
+    Task Notify(string trackingNumber, IdempotencyKey key);
 }
 
+[Reactor("carrier-notice")]
 [StartAtTail]
-public class RegistrationNotice(IAuthorDirectory directory) : IReactor
+public class CarrierNotice(ICarrier carrier) : IReactor
 {
     [OnceOnly]
-    public Task Registered(AuthorRegistered @event, ReactorDelivery delivery) =>
-        directory.Announce(delivery.IdempotencyKeyFor("announce"), @event.Name);
+    public Task Notify(ParcelDispatched fact, ReactorDelivery delivery) =>
+        carrier.Notify(fact.TrackingNumber, delivery.IdempotencyKeyFor("notify"));
 }
 ```
 
-## Retry a notice after a lost acknowledgement
+The receiver must atomically deduplicate the supplied `IdempotencyKey` with issuing the notice. Return its task: throwing reports failure; swallowing the exception acknowledges unfinished work. `delivery.Id` identifies the delivery across retries and replay. Name each independent operation separately. Don't use the parcel ID: two dispatches of the same parcel are distinct.
 
-One-off wiring check with a disposable receiver. If the application owns deduplication, commit a spec of that decision at the receiver; don't add a hosted spec of Chronicle retry. See the `cratis-specifications-exercise-backend` skill (in `cratis/application`).
+Wait for `eventStore.Reactors.WaitTillSubscribed<CarrierNotice>()`, append a dispatch, and check for one notice. Interrupt acknowledgment after acceptance; redelivery must send the same key and leave one notice. If none arrives check registration, store, namespace, sequence, filters and failed partitions. `[StartAtTail]` skips existing history on first registration only; restart resumes progress. Without it, initial catch-up is normal.
 
-Seed pre-registration history and confirm the new reactor sends no notice for it. Append a new occurrence while stopped; restarting the same observer must resume its saved position and send that notice. Replaying with `[OnceOnly]` must not invoke the notice handler.
+## One handler per event type
 
-Have the directory save the first notice, then fail before acknowledging it. Deliver the same occurrence again; assert one notice with the expected name. Keep the effect name unchanged on retry so the receiver sees the same key. An author ID would collapse distinct occurrences.
+The client binds one handler per event type, and separately one `[Replay]` handler. Every instance method, public or not, whose first parameter is that event type and that returns `void`, any `Task` (including `Task<T>`) or a claimed result is a candidate; the winner is public before non-public, then more parameters, then ordinal method name. Static methods are never candidates. A helper taking the event first can therefore silently replace the real handler: the handler never runs, and a helper returning a value no side-effect handler claims (e.g. `Task<string>`) fails the partition with `UnhandledReactorReturnValue`. Making the helper private is not enough: it still wins whenever no higher-priority method matches, for example after the handler is renamed or its signature changes. Keep helpers out of dispatch by passing the fields they need instead of the event, making them static, or moving them to a separate service.
 
-If the same delivery also sends email, pass `delivery.IdempotencyKeyFor("email")` to the email adapter's `IdempotencyKey` parameter. Each receiver must deduplicate its own key atomically with its effect, so a retry can finish the email without repeating the announcement.
+## Configure the subscription
 
-## When it goes off the usual path
+- `[Reactor("carrier-notice")]` pins the checkpoint identity; otherwise the full CLR type name is used. When renaming, retain the original ID.
+- Default input is the event log. `[EventLog]`, `[EventSequence("dispatch")]` or `[Reactor("carrier-notice", "dispatch")]` explicitly select a sequence.
+- Cross-store facts arrive in the local `inbox-<source store>` sequence, and only facts the producer appended to its outbox; its event log is never forwarded (see `cratis-chronicle-publish-contract` where installed). Choose one route per source; observe one source store per reactor:
+  - Implicit (default): `[EventStore("shipping")]` on the reactor, `options.ExplicitArtifacts.RegisterReactor<CarrierNotice>(ReactorRegistrationOptions.FromEventStore("shipping"))`, or a source store inferred from the handled types' `[EventStore]` event or assembly metadata. The reactor reads `inbox-shipping`, and startup registers the forwarding subscription for the handled types under the ID `shipping`. Do not also call `Subscriptions.Subscribe` for that source: a subscription under another ID forwards its own copies into the same inbox.
+  - Explicit: an explicit sequence such as `[EventSequence("inbox-shipping")]` suppresses both inference and provisioning. Then register exactly one subscription with a stable ID at startup: `await eventStore.Subscriptions.Subscribe("shipping-notices", "shipping", b => b.WithEventType<ParcelDispatched>());`. Repeating an identical registration is safe.
+  - Never combine `[EventStore]`/`FromEventStore` with an explicit sequence; registration refuses it.
+- `options.EventGenerationDelivery = EventGenerationDelivery.Pinned` requests the declared generation rather than compatibility delivery; this is a client option, not a handler attribute.
+- `[Tag("shipping", "operations")]` or `[Tags("shipping", "operations")]` labels the reactor for inspection. Repeat `[FilterEventsByTag("urgent")]` with different values for an any-tag input filter. `[EventSourceType("parcel")]` and `[EventStreamType("dispatch")]` further restrict delivery by append metadata; these restrictions intersect. To filter by a declared route instead, `[FromEventSource<Parcel>("Dispatch")]` (`Cratis.Chronicle.EventSources`) sets both from an `IEventSource` definition and one stream it declares; explicit `[EventSourceType]`/`[EventStreamType]` may only repeat those values. An unregistered source or undeclared stream fails registration. `[EventStreamId("notifications")]` routes outputs, not inputs.
+- Prefer constructor injection for infrastructure. Handler parameters can also receive services, `EventContext` (e.g. `context.EventSourceId`, `context.SequenceNumber`; all members under Event context below), `ReactorDelivery`, or related read models. By default every read-model parameter is loaded with the event's `EventSourceId` as its key, so `Task Notify(ParcelDispatched fact, Depot depot)` looks `Depot` up by the parcel's source ID. The lookup uses only that key value: for a model keyed by something else you get whatever is stored under that value; a materialized model returns null when its sink has no row for it. A stream-scoped model (`[EventStream<TSource>("stream")]`) refuses key-only lookup, so read it with `IReadModels.GetInstanceById<T>(eventSourceId, eventStreamId)` instead of a parameter. To use another key implement `ICanResolveReadModelKey` on the reactor. `Resolve` runs for each read-model parameter and receives the fact and context but not the parameter type, so handle every event the reactor observes: `public ReadModelKey Resolve(object fact, EventContext context) => fact switch { ParcelDispatched dispatched => dispatched.DepotId, _ => (ReadModelKey)context.EventSourceId };`. All read-model parameters of one handler get the same key; read a differently keyed model with `IReadModels.GetInstanceById<T>(key)`. A materialized read model is read from its sink and may not yet include the event being handled; don't treat it as part of the triggering fact. Avoid mutable fields across events.
+- For tracing, implement `IReactorMiddleware.BeforeInvoke(EventContext, object)` and `AfterInvoke(EventContext, object)` returning `Task`; override the overloads with leading `ReactorId` when tagging spans by observer. Middleware surrounds individual invocations, not a cross-partition transaction.
 
-- **Historical events must not resend the notice:** `[StartAtTail]` skips initial history only on first registration, while `[OnceOnly]` excludes replay, including observer rewind, redaction and revision. Neither suppresses ordinary redelivery or deduplicates external effects. A `[Replay]` handler can replace the ordinary handler during replay when historical events need different work.
+## Event context
 
-- **The follow-up makes its own local business decision:** return a command invocation as shown below. For a leased occurrence rather than a reactor delivery, see "Execute a command once per occurrence effect" in `cratis-arc-invoke-command`.
-- **An existing reactor moves or is renamed:** preserve its observer ID to keep its position. For this example the default ID is the full type name; after a move or rename set `[Reactor("Library.Features.Authors.Directory.RegistrationNotice")]` to preserve that ID.
+`EventContext` (`Cratis.Chronicle.Events`) describes the delivered event. Take it as a handler parameter and read these values from it; do not copy them into the event payload.
 
-## Related skills
+| Member | Carries |
+| --- | --- |
+| `EventType` | The event type: its `Id` and the `Generation` of the payload the handler receives. Under compatibility delivery this is the generation the handler declares, which can differ from the one the event was appended in. |
+| `AppendedGeneration` | The generation the event was appended in, whichever generation is delivered; `null` when unknown. |
+| `EventSourceType`, `EventSourceId` | The type and identity of the event source. |
+| `EventSource` | The name of the event source definition the event was appended through; `EventSourceName.NotSet` when it was appended without one. |
+| `EventStreamType`, `EventStreamId` | The stream within the event source. |
+| `SequenceNumber` | The event's position in its event sequence. |
+| `Occurred` | When the event occurred (`DateTimeOffset`). |
+| `EventStore`, `Namespace` | The event store and namespace the event belongs to. |
+| `CorrelationId` | The correlation the event was appended under. Not a delivery receipt: use `ReactorDelivery`. |
+| `Causation` | The chain of causes that led to the event. |
+| `CausedBy` | The identity that caused the event. |
+| `Tags`, `NamedTags` | The plain tags and the named tags on the event. |
+| `Subject`, `SubjectIsEventSourceId` | The compliance subject, which defaults to the event source ID when the event was appended without an explicit subject. `SubjectIsEventSourceId` is `true` when the two are equal. |
+| `CompensationFor` | The sequence number of the event this one compensates for; `null` when it is not a compensation. |
+| `Hash` | A hash Chronicle stored for the event. It does not change with the delivered generation, so do not compare it with a hash of the payload the handler receives. |
+| `ErasedProperties` | Always empty in a reactor delivery: only an explicit erased-path read of an event sequence fills it. Do not use it in a handler to decide whether content was erased. |
+| `ObservationState` | Delivery state set by Chronicle. Do not branch on it; use `[Replay]` and `[OnceOnly]` (see Replay and returned work). |
 
-- Inspect reactor progress (`cratis-chronicle-inspect-observer` skill in `cratis/chronicle/client-dotnet`) if a recorded registration never reaches the directory.
+## Register without discovery
 
-- Call a provider during a command (`cratis-arc-declare-operation` skill in `cratis/application/arc-chronicle`)
-- [Publish a public event](../../cratis-chronicle-publish-contract/SKILL.md)
-
-## Route returned work and isolate failures
-
-When a returned fact belongs to a different history, return `EventForEventSourceId` deliberately; preserve the intended source type, stream and tags. For a related read-model parameter the event source ID is the usual key; use `ICanResolveReadModelKey` only when the relationship uses another key. A materialized dependency can lag. Prefer the triggering event, not a fresh global lookup. Apply delivery filters to append metadata, including replay and catch-up; keep mutable per-delivery state off the handler because different partitions can overlap.
-
-For an explicit batch, receive `EventBatch` and handle each entry's own context. Report a failed partition with `batch.Fail(context, exception)` or defer the partition with `batch.Defer(context, retryAfter)` if supported. Do not represent an unperformed effect as success. A failed partition is operational, not a recorded domain failure. Give a visible failure transition to the existing workflow owner. Handle redelivery idempotently and correlate by attempt ID so an earlier failure cannot overturn the current attempt. Preserve the actor for consequential Arc commands; system execution needs an explicit identity and roles. For local command outcomes use the refusal handling below; for leased occurrence work use the executor in `cratis-arc-invoke-command`.
-
-If the work is durable but not a domain fact, [record an occurrence](csharp-occurrences.md) with a stable ID. A lease can redeliver. Transactional `UseEffectReceipt` is not a receipt from an external service. Do not put personal information in a trigger payload or a secret in a stored receipt.
-
-## Handle a refused follow-up command
-
-Return a `CommandInvocation` (`Cratis.Arc.Chronicle.Reactors`) to attach refusal handling to one command. For an application with a `UniqueDirectoryName` constraint, an `AuthorRegistered` handler can return:
+For explicitly selected artifacts use `options.ExplicitArtifacts.RegisterReactor<CarrierNotice>()` (or the `Type` overload). Discovery never finds a class that does not implement `IReactor` by its method signatures; nominate it this way or register it in manual startup with `Register(typeof(CarrierNotice))` below. In manual startup `await reactors.Discover(); await reactors.Register();` discovers then registers all; `Register<CarrierNotice>()` or `Register(typeof(CarrierNotice))` registers one. Do not repeat the host's automatic registration.
 
 ```csharp
-public CommandInvocation Registered(AuthorRegistered fact) =>
-    Invoke.Command(new ReserveDirectoryName(fact.Name))
-        .OnRefused(Refused.ByConstraint("UniqueDirectoryName"), r => new DirectoryNameRefused(r.Message))
-        .Acknowledge(Refused.ByAuthorization);
+var reactors = eventStore.Reactors;
+var definition = reactors.Define("dispatch-metrics", b => b
+    .On<ParcelDispatched>((fact, context) => metrics.Record(context.SequenceNumber)));
+await reactors.Register(definition);
 ```
 
-Use the actual case-sensitive constraint name. Return a fact only for a modeled outcome, and acknowledge only when no fact is needed. Select with `ByValidation`, `ByConstraint(name)`, `ByAnyConstraint`, `ByAuthorization` or `Any`; `Any` matches validation and constraints, not authorization. The first matching branch wins. A handled refusal stops later commands in that delivery; earlier appends remain committed. Concurrency, temporary and framework failures are not refusals and still fail the delivery. In a reactor pipeline spec, return a successful invocation, a handled refusal and a third invocation; assert the earlier append remains and the third command never runs.
+Alternatively pass `(id, builderAction)` directly to `Register` at runtime or `ExplicitArtifacts.RegisterReactor` at startup. `On<TEvent>` accepts sync or task handlers, with or without context. `Subscribe((object fact, EventContext context) => ...)` handles all known event types (snapshot at definition time), sync or async. Use `OnEventSequence(sequenceId)` or `NotReplayable()` on the builder if needed.
+
+For runtime schemas use `await reactors.Register(id, b => b.WithEventType(eventType), (entry, token) => sink.Write(entry.Content, entry.Context, token));`. Repeat `WithEventType` for additional types; the raw builder also offers `OnEventSequence` and `NotReplayable`. `ReactorEvent` exposes JSON `Content`, `Context` and `GenerationalContent`. Call `reactors.Unregister(id)` when finished.
+
+## Replay and returned work
+
+`[OnceOnly]` on the reactor excludes the whole observer from replay; on a method it skips that method during replay. Neither prevents retry. To substitute replay behavior, add e.g. `[Replay] public Task Rebuild(ParcelDispatched fact) => cache.Restore(fact);`. A replay method may also bind a type without a live handler. Otherwise ordinary replayable handlers run. For lifecycle callbacks implement `ICanBeNotifiedWhenReplay` (`Task BeginReplay()`, `Task EndReplay()`) or `ICanBeNotifiedWhenPartitionReplayed` (`Task BeginReplayPartition(Partition partition)`, `Task EndReplayPartition(Partition partition)`). Only reactor classes receive these: a reactor defined with the builder or registered with a delegate gets none. Each notification runs in its own dependency scope. By default it also gets a new reactor instance, so a field set in `BeginReplay` is visible neither to the handlers nor to `EndReplay`; a reactor registered in the container as a singleton is the same instance each time. Do not rely on reactor fields either way: keep such state in a singleton service, or in storage outside the process when it must survive a restart or span instances.
+
+See [Returned events and command outcomes](csharp-outputs.md) for derived facts, routing, guarded appends and custom return values. If the activation is not domain history, [record an occurrence](csharp-occurrences.md) instead. See [Pages and recovery](csharp-pages.md) for batch processing, capacity, waits, repair, starting and awaiting a replay, and view-change reactions.
+
+## Common mistakes
+
+- Return or await the receiver’s task; starting it and returning acknowledges too soon.
+- Do not rely on `[OnceOnly]` for deduplication: a failed delivery can retry outside replay.

@@ -19,7 +19,7 @@ checklist stays in `SKILL.md`.
 Use support questions and user feedback as evidence: ask what they searched
 for, where they looked, and which step failed. Repair the entry link, wording,
 or example as appropriate; adding another FAQ entry alone may not fix discovery.
-The docs are also the answer surface for Prompter and Chronicle MCP, so treat
+The docs are also the answer surface for Prompter and AI assistants, so treat
 a repeated question as a signal to investigate the page, its entry route, or
 the product behavior behind it. Reduce a report to the page and the
 sentence-level change the reader expected. Make an in-scope fix when the
@@ -45,6 +45,8 @@ explaining something to a capable developer, confident but never condescending.
 - Focus on public behavior. Explain what happens behind an example when the
   reader needs it to understand the result, without turning the page into an
   internal implementation manual.
+- Do not narrate a self-evident operation line by line. A complete example is enough for a self-explanatory API; comment only what the code cannot say.
+- In an event reference, show the plain event-type declaration for a new event. Give an explicit stable event-type identifier only for a verified name collision or a retained persisted contract, and change the generation only for genuine schema evolution.
 - Teach the intended idioms: show the conventional shape of a solution and
   explain why a tempting non-idiomatic approach causes trouble. Distinguish a
   framework requirement from a house convention; avoid making a workaround the
@@ -53,7 +55,7 @@ explaining something to a capable developer, confident but never condescending.
   is preferable. Link to third-party docs instead of retelling them. Say that
   an experimental or preview surface is experimental on its own first screen;
   a sidebar link or published guide does not tell the reader.
-- Use a [Mermaid](https://mermaid-js.github.io/mermaid/#/) diagram where
+- Use a [Mermaid](https://mermaid.js.org/) diagram where
   architecture, a sequence, or state transitions are clearer drawn than
   told. A diagram replaces topology prose; it does not decorate a page.
 - Vary sentence and paragraph rhythm; avoid templated openings and filler.

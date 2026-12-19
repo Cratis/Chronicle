@@ -22,6 +22,12 @@ See [Client TLS configuration](../configuration/tls) before updating shared conn
 
 From 19.172.0, a kernel with a configured TLS certificate file and MongoDB or SQL clustering encrypts silo and gateway traffic with that certificate, and each node presents it as both a server and a client. If the certificate has an Extended Key Usage extension, it must include both server authentication (`1.3.6.1.5.5.7.3.1`) and client authentication (`1.3.6.1.5.5.7.3.2`), or the nodes cannot connect to each other. Check the certificate, and stop and restart every node together, before you upgrade. See [Certificate requirements](../hosting/configuration/tls.md#certificate-requirements) and [Upgrading to 19.172.0 or later](../hosting/configuration/tls.md#upgrading-to-191720-or-later).
 
+## MongoDB read-model index names
+
+New single ascending read-model indexes in MongoDB, including the `__initialized` marker index, are named `chronicle_ix_<hash>` instead of `chronicle_idx_<stored_path>`. Existing indexes with a matching key, options and collation are kept under their earlier names. Update any index hints or monitoring that refer to the earlier names. See [Read model indexes](../read-models/indexing.mdx).
+
+During a rolling deploy of MongoDB-backed servers, an older node can fail index setup or a replay start once when a new read-model collection is created. Retry the replay, or upgrade with a stop/start. Single-node deployments are not affected.
+
 ## Check a release before you deploy it
 
 Before deploying a client release, you can ask the kernel it will connect to whether it would accept the release's event type registrations. See [Check a release against a kernel](../operations/check-a-release-against-a-kernel.md).
@@ -34,7 +40,7 @@ changes, so you can identify what needs attention before updating packages or th
 
 | Your upgrade | Where to start |
 |---|---|
-| [Across major versions](major-versions.md) | Check the recorded boundaries from 6 → 19, including the replacement releases for 14.0.0 and 17.0.0. |
+| [Across major versions](major-versions.md) | Check the recorded boundaries from 6 → 20, including the replacement releases for 14.0.0 and 17.0.0. |
 | [18 → 19](18-to-19.mdx) | Check the .NET binary compatibility change, rebuild requirements and analyzers included from 19.4.8. |
 
 For changes within a major, review the release notes and the deployment guidance below.
@@ -56,9 +62,10 @@ The kernel, .NET client and contracts packages (.NET, npm, Maven and Hex) are pu
 from this repository at one version. A breaking change to a .NET API therefore raises the
 kernel and contracts package major too, even when the wire contract is unchanged.
 
-The Kotlin/Java, TypeScript and Elixir clients have independent releases in
+The Kotlin/Java, TypeScript, Python and Elixir clients have independent releases in
 [Chronicle.Kotlin](https://github.com/Cratis/Chronicle.Kotlin),
-[Chronicle.TypeScript](https://github.com/Cratis/Chronicle.TypeScript) and
+[Chronicle.TypeScript](https://github.com/Cratis/Chronicle.TypeScript),
+[Chronicle.Python](https://github.com/Cratis/Chronicle.Python) and
 [Chronicle.Elixir](https://github.com/Cratis/Chronicle.Elixir). Their version numbers need
 not match the kernel's. Read the release notes in your client's repository alongside the
 Chronicle upgrade guide, and check its contracts package dependency. Compatibility with

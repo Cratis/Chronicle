@@ -94,7 +94,7 @@ public partial class EventSequence
     /// <inheritdoc/>
     public async Task MirrorOrigin()
     {
-        if (!MirrorsOrigin)
+        if (!MirrorsOrigin || HasLiveMergeFence())
         {
             return;
         }
@@ -122,7 +122,7 @@ public partial class EventSequence
     {
         if (await MirroredThrough(_branch!.Started) is { } mirroredThrough)
         {
-            return await MirrorFrom(mirroredThrough);
+            return HasLiveMergeFence() ? mirroredThrough : await MirrorFrom(mirroredThrough);
         }
 
         // The rehearsal's first event: copying starts here, since nothing before it can change a copy of the rehearsal.

@@ -26,8 +26,10 @@ public record DiscardBranch(EventStoreName EventStore, EventStoreNamespaceName N
     /// </summary>
     /// <param name="grainFactory">The <see cref="IGrainFactory"/> to get the branch catalog with.</param>
     /// <returns>Awaitable task.</returns>
+    /// <exception cref="BranchStorageRemovalFailed">The branch was discarded but its storage could not be removed.</exception>
     /// <remarks>
     /// The catalog records the discard and starts deleting what the branch stored; the command returns once that is deleted.
+    /// If removal fails, the branch stays discarded and the catalog will retry the deletion.
     /// </remarks>
     public async Task Handle(IGrainFactory grainFactory)
     {

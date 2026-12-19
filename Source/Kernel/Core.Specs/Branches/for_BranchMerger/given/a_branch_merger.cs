@@ -17,6 +17,7 @@ using Cratis.Chronicle.Schemas;
 using Cratis.Chronicle.Storage;
 using Cratis.Chronicle.Storage.EventSequences;
 using Cratis.Chronicle.Storage.EventTypes;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute.Extensions;
 
 namespace Cratis.Chronicle.Branches.for_BranchMerger.given;
@@ -28,11 +29,14 @@ public class a_branch_merger : Specification
     protected static readonly EventType _orderPlaced = new("order-placed", EventTypeGeneration.First);
     protected static readonly BranchScope _scope = BranchScope.ForRehearsal("tenant-a", "Staging");
 
+    protected readonly BranchMergeFence _fence = new(Guid.NewGuid(), []);
     protected BranchMerger _merger;
+    protected IGrainFactory _grainFactory;
     protected IBranchCatalog _catalog;
     protected IEventSequence _originSequence;
-    protected IBranchStorageRemover _remover;
+    protected IBranchStorageCleanup _storageCleanup;
     protected IEventStoreNamespaceStorage _source;
+    protected IEventStoreNamespaceStorage _origin;
     protected IEventSequenceStorage _sourceLog;
     protected IEventSequenceStorage _originLog;
     protected IEventTypesStorage _eventTypes;
@@ -44,21 +48,16 @@ public class a_branch_merger : Specification
 
     void Establish()
     {
-        var grainFactory = Substitute.For<IGrainFactory>();
+        _grainFactory = Substitute.For<IGrainFactory>();
         _catalog = Substitute.For<IBranchCatalog>();
         _catalog.Find(Arg.Any<BranchScope>()).Returns(_ => _rehearsal);
-        grainFactory.GetGrain<IBranchCatalog>(Arg.Any<string>(), Arg.Any<string>()).Returns(_catalog);
+        _catalog.BeginMerge(_scope).Returns(_fence);
+        _grainFactory.GetGrain<IBranchCatalog>(Arg.Any<string>(), Arg.Any<string>()).Returns(_catalog);
+        _storageCleanup = Substitute.For<IBranchStorageCleanup>();
+        _grainFactory.GetGrain<IBranchStorageCleanup>(new BranchCatalogKey(EventStore, _scope.Namespace)).Returns(_storageCleanup);
 
-        _originSequence = Substitute.For<IEventSequence>();
-        _originSequence.AppendManyWithIdempotencyKeys(
-            Arg.Do<IEnumerable<EventToAppend>>(_ => _appended.Add([.. _])),
-            Arg.Any<IReadOnlyList<IdempotencyKey?>>(),
-            Arg.Any<CorrelationId>(),
-            Arg.Any<IEnumerable<Causation>>(),
-            Arg.Any<Identity>(),
-            Arg.Do<ConcurrencyScopes>(_appendedScopes.Add))
-            .Returns(new IdempotentAppendManyResult(AppendManyResult.Success(CorrelationId.New(), [])));
-        grainFactory.GetGrain<IEventSequence>(Arg.Any<string>(), Arg.Any<string>()).Returns(_originSequence);
+        _originSequence = CreateOriginSequence();
+        _grainFactory.GetGrain<IEventSequence>(Arg.Any<string>(), Arg.Any<string>()).Returns(_originSequence);
 
         var storage = Substitute.For<IStorage>();
         var eventStore = Substitute.For<IEventStoreStorage>();
@@ -75,7 +74,7 @@ public class a_branch_merger : Specification
         _source.GetEventSequence(EventSequenceId.Log).Returns(_sourceLog);
         eventStore.GetNamespace(_scope.ScopedNamespace).Returns(_source);
 
-        var origin = Substitute.For<IEventStoreNamespaceStorage>();
+        _origin = Substitute.For<IEventStoreNamespaceStorage>();
         _originLog = Substitute.For<IEventSequenceStorage>();
         _originLog.GetFromSequenceNumber(
             Arg.Any<EventSequenceNumber>(),
@@ -89,22 +88,53 @@ public class a_branch_merger : Specification
                 var eventSourceId = call.ArgAt<EventSourceId?>(1);
                 return CursorOver([.. _originEvents.Where(_ => _.Context.SequenceNumber.Value >= from.Value && (eventSourceId is null || _.Context.EventSourceId == eventSourceId))]);
             });
-        origin.GetEventSequence(EventSequenceId.Log).Returns(_originLog);
-        eventStore.GetNamespace(_scope.Namespace).Returns(origin);
+        _origin.GetEventSequence(EventSequenceId.Log).Returns(_originLog);
+        eventStore.GetNamespace(_scope.Namespace).Returns(_origin);
 
         var schemaCache = Substitute.For<IEventTypeSchemaCache>();
         schemaCache.ReturnsForAll<ValueTask<JsonSchema>>(call => ValueTask.FromResult(call.ArgAt<JsonSchema>(3)));
         var converter = new ExpandoObjectConverter(new TypeFormats());
 
-        _remover = Substitute.For<IBranchStorageRemover>();
         _merger = new BranchMerger(
-            grainFactory,
+            _grainFactory,
             storage,
-            _remover,
             Substitute.For<IJsonSchemaMetadataManager>(),
             converter,
             schemaCache,
+            NullLogger<BranchMerger>.Instance,
             new FixedClock());
+    }
+
+    protected IEventSequence CreateOriginSequence()
+    {
+        var sequence = Substitute.For<IEventSequence>();
+        sequence.FenceForMerge(Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<EventSourceId>>()).Returns(Array.Empty<EventSourceId>());
+        sequence.AppendMergeBatch(
+            Arg.Any<Guid>(),
+            Arg.Do<IEnumerable<EventToAppend>>(_ => _appended.Add([.. _])),
+            Arg.Any<IReadOnlyList<IdempotencyKey?>>(),
+            Arg.Any<CorrelationId>(),
+            Arg.Any<IEnumerable<Causation>>(),
+            Arg.Any<Identity>(),
+            Arg.Do<ConcurrencyScopes>(_appendedScopes.Add))
+            .Returns(new IdempotentAppendManyResult(AppendManyResult.Success(CorrelationId.New(), [])));
+        return sequence;
+    }
+
+    protected (IEventSequence Sequence, IEventSequenceStorage Storage) AddSecondOriginSequence(EventSourceId eventSourceId)
+    {
+        EventSequenceId sequenceId = "orders";
+        _source.GetEventSequences().Returns([EventSequenceId.Log, sequenceId, EventSequenceId.System]);
+        var source = Substitute.For<IEventSequenceStorage>();
+        source.GetFromSequenceNumber(Arg.Any<EventSequenceNumber>()).Returns(_ => CursorOver([EventFor(eventSourceId, 0, Watermark(4))]));
+        _source.GetEventSequence(sequenceId).Returns(source);
+
+        var origin = Substitute.For<IEventSequenceStorage>();
+        origin.GetFromSequenceNumber(Arg.Any<EventSequenceNumber>(), eventSourceId).Returns(_ => CursorOver([]));
+        _origin.GetEventSequence(sequenceId).Returns(origin);
+        var sequence = CreateOriginSequence();
+        _grainFactory.GetGrain<IEventSequence>(new EventSequenceKey(sequenceId, EventStore, _scope.OriginNamespace)).Returns(sequence);
+        return (sequence, origin);
     }
 
     protected static AppendedEvent EventFor(EventSourceId eventSourceId, ulong sequenceNumber, params Causation[] causation) => new(

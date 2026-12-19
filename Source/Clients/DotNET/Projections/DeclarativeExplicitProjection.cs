@@ -34,7 +34,11 @@ internal sealed class DeclarativeExplicitProjection<TReadModel>(Action<IProjecti
             typeof(TReadModel),
             context.NamingPolicy,
             context.EventTypes,
-            context.JsonSerializerOptions) { GenerationDelivery = context.GenerationDelivery };
+            context.JsonSerializerOptions)
+        {
+            CurrentEventStore = context.EventStoreName,
+            GenerationDelivery = context.GenerationDelivery
+        };
         define(builder);
 
         // A variant is cross-wired with its siblings, which are only ever found together by discovery. An explicit

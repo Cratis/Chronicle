@@ -319,24 +319,16 @@ public class MongoDBConverter(
 
     BsonDocument ToArrayFilterDocument(string collectionIdentifier, string identifierPropertyName, object identifier, PropertyPath identifierPath)
     {
-        var condition = ToArrayFilterCondition(identifier, identifierPath);
-        var filterDocument = new BsonDocument { [$"{collectionIdentifier}.{identifierPropertyName}"] = condition };
-        if (ChildIdentifierFilter.IsComposite(identifier) || !IsReferencedChildPath(identifierPath))
-        {
-            return filterDocument;
-        }
-
-        // A list replaced as a whole before referenced collections were typed kept the identifier's own name.
-        var rawName = ChildIdentifierFilter.RawField(identifierPropertyName, identifierPath);
-        return rawName == identifierPropertyName
-            ? filterDocument
-            : new BsonDocument("$or", new BsonArray { filterDocument, new BsonDocument($"{collectionIdentifier}.{rawName}", condition) });
-    }
-
-    BsonValue ToArrayFilterCondition(object identifier, PropertyPath identifierPath)
-    {
         var referenced = IsReferencedChildPath(identifierPath);
 
+        // A list replaced as a whole before referenced collections were typed kept the identifier's own name.
+        var rawName = referenced ? ChildIdentifierFilter.RawField(identifierPropertyName, identifierPath) : identifierPropertyName;
+        var condition = ToArrayFilterCondition(identifier, identifierPath, referenced);
+        return ChildIdentifierFilter.OnFields(($"{collectionIdentifier}.{identifierPropertyName}", $"{collectionIdentifier}.{rawName}"), condition, identifier);
+    }
+
+    BsonValue ToArrayFilterCondition(object identifier, PropertyPath identifierPath, bool referenced)
+    {
         // Under a referenced collection the identifier is converted the way writing the child converts it, as Matching does.
         var stored = referenced ? ToStoredChildIdentifier(identifier, identifierPath) : ToBsonValueForArrayIndexer(identifier, identifierPath);
         if (!ChildIdentifierFilter.IsComposite(identifier))

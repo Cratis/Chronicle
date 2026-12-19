@@ -21,13 +21,14 @@ confidence: Verified, Inferred or Unverified. (State when tracker status was
 read, for example "as read at write time".)
 
 ## Summary
-(3-5 sentences, facts only: what failed, the exposure window with start, end
-and total duration, who or what was affected, how it was fixed, how it was
-found. Only Verified material is stated as fact.)
+(3–5 sentences of Verified facts: what failed, what is known about the window
+and impact, what changed, how it was found. Omit unverified endpoints and
+durations; explain the gaps under Evidence.)
 
 ## Status and scope
-(Incident window in UTC, severity, repositories and systems involved, review
-date, whether the incident is over, what is still exposed.)
+(Incident window in UTC, with end `ongoing` or `unverified` as applicable;
+severity with its reason; who declared it, by role; repositories and systems
+involved; review date; what is still exposed.)
 
 ## Impact
 (A short text: how long, how much and how, with the measure and source of each
@@ -48,10 +49,11 @@ was verified and its limits.)
 | <date> HH:MM:SSZ | <what someone reported> | <link> | Unverified |
 | **<date> HH:MM:SSZ** | **<outage end>** | <link> | Verified |
 
-(Durations: total, start to fix released, fix released to deployed.)
+(Durations with evidence for both endpoints: total, start to fix released,
+fix released to deployed. Deployment and recovery are separate events.)
 
 ## Evidence
-(Every source with a stable link and what was read.)
+(Every source with a stable public-safe link or a placeholder and what was read.)
 
 **Evidence gaps:** (sources that could not be read, and what is unknown as a
 result.)
@@ -89,16 +91,20 @@ result.)
 ## Actions
 | # | Action | Type | Owner | Issue | Status |
 |---|---|---|---|---|---|
-| 1 | <outcome, one action> | prevent | @<team-or-person> | <owner/repo>#<n> | Open |
+| 1 | <outcome, one action> | prevent | <public-safe role or team> | <owner/repo>#<n> | Open |
 
 (Type: prevent, detect, mitigate, fix, verify or process. Status: Needs
 decision, Open, In progress, Done or Declined with the reason. In a **Draft**
-review the Owner may be a proposed owner (a role or team) and Status may be
-"Needs decision"; the Issue may be pending. The review becomes **Final** only
-when every action has one named accountable owner and one linked issue, in the
-repository that owns the work. Never "TBD" or "everyone" in a Final review. Add
-a Filing column with `linked-existing` or `filed-new` when actions are filed
-by an agent.)
+review the Owner may be proposed, the Status "Needs decision" and the Issue
+`pending`. The review becomes **Final** only when there is evidence the
+incident ended and every action has one confirmed owner and one confirmed
+issue in the owning repository. Keep personal assignments in the authorized
+tracker and show `<issue-link>` rather than any private issue destination.
+Add Filing (`linked-existing` or `filed-new`) when an agent files actions.
+One outcome and one issue per row; split a partial match into covered and
+uncovered rows. A lasting gate, rule, ban or manual step
+adds `addresses: …; costs: …; retire when: …` after its outcome; a hold,
+freeze or override adds `expires: …; watched by: …`.)
 
 ## Lessons
 - <one line, phrased as a rule that can become a gate>
@@ -109,35 +115,38 @@ by an agent.)
 
 ## Column and value rules
 
-- **Time.** ISO-8601 UTC. When the source used a local zone, convert and keep
-  the original in the Event cell ("09:15 local, converted").
-- **Confidence.** Exactly `Verified`, `Inferred` or `Unverified`, in the
-  timeline, the Affected list and the claims. `Verified` needs a source.
-  `Inferred` means derived from verified evidence but not directly observed,
-  and names what it is inferred from. Everything else is `Unverified`.
-- **Type.** Prefer `prevent` and `detect` actions that add or change a gate
-  over `process` reminders. A hold, freeze or override action carries an
-  expiry and a watcher.
-- **One action, one issue.** Never cover two actions with one issue; never file
-  without a duplicate search.
+The values each column and marker accepts (Time, Confidence, Type, Status,
+Filing, Primary) are listed once, in the skill's capability catalog. A cell
+outside them fails the skill's verification.
 
 ## Synthetic example
 
-A short, fictional review that shows the shape; the worked examples in
-`examples/` show a full one.
+A short, fictional review that shows the shape; names are illustrative. The
+worked examples `silent-backup-failure.md` and
+`unintended-release-regression.md` in this folder show a full one.
 
 ```markdown
-# Post-mortem: Nightly export skipped for three days
+# Post-mortem: Nightly export skipped for three nights
 
-Blameless. Status: **Final**. Times UTC. Every claim carries a confidence.
+Blameless. Status: **Final**. Times UTC. Every claim carries a confidence:
+Verified, Inferred or Unverified. Tracker status as read at write time.
 
 ## Summary
-The nightly export did not run from <date> 02:00Z to <date+3> 02:00Z, a gap of
-72 hours. A scheduler upgrade reset the job's enabled flag. A user noticed the
-missing file and the job was re-enabled the same hour.
+The nightly export missed three runs over 55h48m (scheduler log). The job's
+flag was off after the scheduler upgrade (scheduler log and deploy run). A
+user reported the missing file on <date+2> at 09:12Z (support ticket). The job
+was re-enabled and produced a fresh export 36 minutes later (scheduler log
+and export result).
+
+## Status and scope
+Window: <date> 02:00Z to <date+2> 09:48Z. Severity: medium (stale downstream
+report). Declared by the on-call engineer. Systems: the scheduler and the
+export job. Review date: <review-date>. Fresh export confirmed; downstream
+refresh was not checked.
 
 ## Impact
-Three nightly exports were missed (72 hours), counted from the scheduler log.
+Three scheduled exports were missed over 55h48m, counted from the scheduler
+log. Remaining exposure: the downstream report may still be stale.
 
 **Affected**
 - The downstream report that reads the export (Confidence: Verified)
@@ -149,21 +158,61 @@ Three nightly exports were missed (72 hours), counted from the scheduler log.
 |---|---|---|---|
 | <date> 01:40Z | Scheduler upgraded | deploy run link | Verified |
 | **<date> 02:00Z** | **Export job did not start** | scheduler log link | Verified |
-| <date+3> 09:12Z | User reports missing file | support ticket link | Verified |
-| **<date+3> 09:48Z** | **Job re-enabled; export ran** | scheduler log link | Verified |
+| <date+2> 09:12Z | User reports missing file | support ticket link | Verified |
+| **<date+2> 09:48Z** | **Job re-enabled; fresh export confirmed** | scheduler log and export result | Verified |
+
+Durations: total 55h48m; the fix took effect when applied.
+
+## Evidence
+- Scheduler log for the window.
+- The upgrade's deploy run.
+- The support ticket and the fresh export result.
+
+**Evidence gaps:** the dashboards' access records were not read, so whether
+partners viewed stale data is unknown.
+
+## Verified facts
+- The job's enabled flag was off from the upgrade until <date+2> 09:48Z
+  (scheduler log).
 
 ## Unverified claims
-- "The old version also dropped jobs" (raised by the on-call engineer).
+- "The job also skipped earlier runs" (raised by the on-call engineer).
   Confidence: Unverified. Why unverified: no log of earlier runs is retained.
   How to verify: check run history exports.
 
+## Detection
+- Found by a user report at <date+2> 09:12Z, not by an alert.
+- Nothing watched for a missing export: the scheduler alerts on failed runs,
+  and a run that never starts does not fail.
+
 ## Root causes
+- **Trigger:** the scheduler upgrade at <date> 01:40Z.
 - **Root cause:** **Primary** The job did not run because its enabled flag was
   off, because the upgrade reset scheduler settings, because upgrades are not
   followed by a check that jobs are enabled.
+- **Contributing factors:** none found.
+- **Detection and response gaps:** no alert on a missing export.
+
+## What went well
+- The report named the missing file, so the cause was found within the hour.
+
+## What went poorly
+- Three nights passed before anyone noticed.
+
+## Where we were lucky
+- None identified.
 
 ## Actions
 | # | Action | Type | Owner | Issue | Status |
 |---|---|---|---|---|---|
-| 1 | Alert when no export has finished in 26 hours | detect | @platform-team | <owner/repo>#<n> | Open |
+| 1 | Alert when no export has finished in 26 hours | detect | Platform team | <owner/repo>#<n> | Open |
+| 2 | Fail a scheduler upgrade that leaves a previously enabled job disabled; addresses: three missed exports; costs: one check per upgrade; retire when: the scheduler keeps settings across upgrades | prevent | Platform team | <owner/repo>#<n> | Open |
+
+## Lessons
+- An upgrade is done only when the jobs it hosts run again.
+- Alert on a missing result, not only on a failed run.
+
+## Redaction note
+Generalized: the scheduler product, host names and the reporting user. Action
+owners and issue links are placeholders.
 ```

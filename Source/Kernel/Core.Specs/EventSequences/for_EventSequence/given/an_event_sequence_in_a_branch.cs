@@ -5,6 +5,7 @@ using Cratis.Chronicle.Branches;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Branches;
 using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.EventSequences;
 using Orleans.TestKit;
 
 namespace Cratis.Chronicle.EventSequences.for_EventSequence.given;
@@ -22,7 +23,7 @@ public class an_event_sequence_in_a_branch : an_event_sequence
     {
         _branch = BranchDescriptor.ForBranch("Simulation", "run-1", BranchOrigin.Main, _forkPoint, [], new(TimeSpan.FromHours(1), TimeSpan.FromHours(1)), DateTimeOffset.UtcNow);
         _catalog = Substitute.For<IBranchCatalog>();
-        _catalog.EnsureWritable(Arg.Any<BranchScope>()).Returns(_ => _branch);
+        _catalog.EnsureWritable(Arg.Any<BranchScope>(), Arg.Any<EventSequenceId>()).Returns(_ => _branch);
         _silo.AddProbe(_ => _catalog);
     }
 }

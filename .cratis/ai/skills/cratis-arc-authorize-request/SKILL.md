@@ -1,36 +1,49 @@
 ---
 name: cratis-arc-authorize-request
-description: Use when a developer needs to require sign-in or restrict an Arc command or query by role or policy. Not for selecting a tenant (use cratis-arc-isolate-tenant).
-compatibility: Requires an Arc backend whose host already authenticates callers.
+description: "Use when restricting who may execute an Arc command or query on the server, including writing a custom authorization policy or a command/query filter that denies a request, a rule that depends on who acts on behalf of a user, or deciding which paths of a service behind Cratis AuthProxy admit anonymous or token-bearing callers and whether the service takes part in identity verification. Not for selecting a tenant (use cratis-arc-isolate-tenant) or for setting up AuthProxy itself: sign-in providers, who is admitted at the ingress, tenant resolution, sessions, routing (use cratis-authproxy-configure)."
+compatibility: Requires an Arc backend with a trusted source of caller identity.
 ---
 <!-- cratis-ai-managed: skills/cratis-arc-authorize-request/SKILL.md -->
 
-# Restrict a command or query to permitted callers
+# Restrict who may execute a command or query
 
-Declare the requirement on the command (`cratis-arc-declare-command` skill in `cratis/arc`) or query, not in a field validator, so the pipeline refuses the caller before a handler runs. Require sign-in by default. Choose a role when access depends on group membership, and a named policy when the rule needs more than roles.
+Authorization decides whether the caller may invoke an operation. Authentication establishes who the caller is; validation decides whether the input is acceptable. Neither a hidden UI control nor a validator protects another path to the same handler.
 
-The host's authentication mechanism establishes the caller; a header, cookie or property the caller can write is not identity. If access depends on ownership, compare the verified principal with the resource's owner, never with a caller-supplied owner ID.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
 
-## Read the reference for the host
+When the application runs behind Cratis AuthProxy, read [who authenticates what](references/authproxy.md) before opening a path to anonymous or token-bearing callers, changing how a service takes part in identity verification, deciding what the backend may trust of a session, or letting support act on behalf of a user. To set up AuthProxy itself (sign-in providers, who is admitted at the ingress, tenant resolution, sessions and the cookie domain that shares a sign-in across hosts, routing), use the `cratis-authproxy-configure` skill.
 
-The artifact being changed selects the one reference to read: `*.csproj` → [C#](references/csharp.md); a Node server `package.json` → [TypeScript](references/typescript.md); `*.kt` → [Kotlin](references/kotlin.md); `*.java` → [Java](references/java.md); `go.mod` → [Go](references/go.md); `mix.exs` → [Elixir](references/elixir.md). Another language's reference is not a template. [Python](references/python.md) has no released Arc SDK: call the owning service over HTTP.
+## Default path: require sign-in on the operation
 
-## Expected outcome
+1. Verify that the host supplies an authenticated principal for a real credential and does not accept a caller's assertion of identity. If it cannot distinguish that credential from an anonymous request, fix authentication first.
+2. Declare sign-in on the command or query, not inside its handler. For example, a shift-swap request (names are illustrative) might be open to any signed-in employee **if** the host authenticates only employees. If other callers can sign in, declare the employee role instead. Apply the requirement to the read model only when its queries share the same rule.
+3. Exercise the server pipeline with and without the credential. The denied request must not mutate state, append events or reveal protected rows. For a role or policy, also try a signed-in caller who fails it. Repeat each case on every transport that reaches the operation (such as direct HTTP, WebSocket and the live-query hub), because they can pass different gates. Inspect the authorization verdict: an HTTP challenge at the host and an Arc denial need not have the same status. A direct handler test exercises neither gate.
 
-Execute through the pipeline. For a sign-in requirement, the anonymous caller is refused and an authenticated caller succeeds. For a role or policy that also restricts authenticated callers, prove a signed-in nonmember is refused and an eligible caller succeeds. Refused calls write nothing or return no protected rows. Check the server verdict rather than whether the UI shows a control.
+## Capability catalog
 
-Invocation authorization does not continually recheck a live subscription. The reference says whether the SDK can recheck each emission; otherwise reopen the subscription after access changes.
+Items marked C# only have no counterpart elsewhere; each other language reference names the substitute under Not supported in this SDK.
 
-## Stop when
-
-No authentication mechanism is configured: configure one first, because a requirement then refuses everyone or protects nothing.
-
-## Avoid
-
-- Do not authorize only in React; protect the server operation.
-- Do not test access by invoking the handler directly; this bypasses the pipeline.
-
-## Related skills
-
-- Check tenant membership (`cratis-arc-isolate-tenant` skill in `cratis/arc/csharp`)
-- Exercise the backend (`cratis-specifications-exercise-backend` skill in `cratis/application`)
+- **Sign-in:** require an authenticated caller. Whether an undeclared operation is open or already requires sign-in differs per SDK (your language reference states which where it covers declaring the requirement); never rely on omission either way.
+- **Roles:** require at least one named role in a group. Use the SDK's declaration-composition semantics when combining groups; do not assume repeated roles mean the caller must hold all of them.
+- **Declared roles:** declare a role once, as a type or value, and name it where it is required instead of repeating a string; the declaration carries its description, the roles it carries and whether only the operator may assign it, and the application serves it with what every operation requires at `GET /.cratis/authorization`. That endpoint is for tooling and other services. It is a discovery endpoint: open in Development and, by default, signed-in elsewhere; restrict it to introspection roles where available. Never expose it anonymously in production, because it maps who may run every command and query. Prefer this to bare role strings for roles your own application owns; keep a string for a role someone else defines, such as a claim from an identity provider. Declaring a role grants it to nobody.
+- **Named policy:** register a decision under the name declared on the operation when roles cannot express the rule. Keep evaluation free of business effects. A tenant selection, resource ID or owner in the request is a lookup key, not evidence of access.
+- **Query-specific declaration:** set a read-model baseline and explicitly declare a query's own requirement when it differs. Test that query separately rather than assuming the model's restriction is added to its own.
+- **Explicit anonymous access:** declare a deliberately public operation as such; omission is not a portable way to open one. Do not combine anonymous and authenticated requirements or assume anonymous access disables independent filters.
+- **Fallback:** where the SDK leaves undeclared operations open, supply a baseline for them when the whole application needs one. Endpoint security is a separate boundary: protect direct controller routes at the host too.
+- **Authentication schemes:** constrain which trusted authentication source may supply the caller when the default source is too broad.
+- **Guest policy:** opt a policy into deciding for unauthenticated callers when the policy itself must distinguish permitted guests. This is not unconditional anonymous access.
+- **Application roles:** when the roles a caller holds live in the application's own store, implement `IProvideRoles` (adds roles, never removes) or `ITransformClaims` (enriches the principal) in `Cratis.Arc.Authentication`; both run once per authenticated request, in discovery order, cache nothing, and a `Failed` result refuses the request as not authenticated. A Node host takes the same as the `rolesProviders` and `claimsTransformations` builder options, in list order; `rolesFailed(reason)` gives 401. The other SDKs ship the same pair, run after authentication with transformations before roles providers: Kotlin and Java `ClaimsTransformation`/`RolesProvider` passed to `DefaultAuthentication`, Go `authentication.Enrichment` (`Transformations`, `RolesProviders`, `Refuse(reason)`), Python `add_claims_transformation`/`add_roles_provider`, Elixir the `:claims_transformations` and `:roles_providers` options.
+- **Roles and groups arrive as claims:** behind AuthProxy, roles and groups reach the application as the claims AuthProxy forwards, so the operation authorizes on those claims. A service behind AuthProxy does not fetch roles or groups from Cratis Direct (or another access service) while serving a request: a call per request makes that service a runtime dependency and a second source of truth. Application-owned sources stay allowed through `IProvideRoles`. Require a role with the role declaration. Arc has no group declaration: in C# (Arc .NET, where each forwarded group is a separate `groups` claim on the principal) require a group with a named policy that checks the `groups` claim (`references/csharp.md`). Arc.TypeScript keeps only the last value of a repeated claim type, so do not rely on a per-group check there. A caller outside the group is denied on the server, and hiding a control is never the authorization control.
+- **Caller's own data (C#):** fill a model-bound query parameter from the verified identity with `[CallerIdentity(CallerIdentityPart.Id)]` instead of accepting an owner argument (`cratis-arc-expose-query`).
+- **Explicit decisions (C#):** opt into analyzer `ARC0034` (`dotnet_diagnostic.ARC0034.severity`) to require `[Authorize]`, `[Roles]` or `[AllowAnonymous]` on every command and exposed query.
+- **Resource decision:** use a resource-aware policy or per-request decision for ownership. Compare the verified principal with authoritative data before any effect; return denial, not an input error. Use operation receipt time where available for a rule about when a request arrived.
+- **Authorization filters:** enforce a shared rule across operations when individual declarations are insufficient; use an authorization verdict so failure stops execution as a denial.
+- **Recorded-state policy (C# only):** use a state-aware policy for a whole-operation decision derived from a keyed read. Deny on missing key, missing state or read failure. An admission read is not a concurrency guarantee for a later write.
+- **Row narrowing (C# only):** when a permitted list contains unauthorized rows, constrain the result before counts, sorting and paging; do not fetch a page and then discard unauthorized rows.
+- **Emission guard:** admission checks the opening of a live query. Recheck before delivery when access can change; suppress data or terminate the subscription on loss of access. Without a guard, use a delivery path that checks current access instead.
+- **State-aware emission guard (C# only):** reread the relevant recorded state at each guarded emission when a change can revoke access; revocation takes effect at the next check.
+- **Credential scope ceiling (C# only):** require an exact scope on a verified capability credential in addition to product authorization. Roles cannot expand the ceiling.
+- **Approval (C# only):** mark commands that must obtain approval before execution. A role or policy verdict is not an approval. A marked command is refused as unauthorized until an approval mechanism is installed, so the marker alone blocks execution.
+- **Trusted server execution:** scope a background operation to an explicit trusted principal or system actor with only the roles required. For commands a Chronicle reactor returns, mark the reactor class with the SDK's system-execution marker where one ships (C# `[ExecuteCommandsAsSystem("<role>")]`, Kotlin `@ExecuteCommandsAsSystem`, TypeScript `@executeCommandsAsSystem`), listing only the roles those commands need; elsewhere pass a least-privilege trusted principal at the automation boundary. The marker does not cover commands executed separately through the pipeline. Do not elevate an HTTP caller to satisfy a failed check.
+- **Delegated sessions:** declarative sign-in, role and policy checks evaluate the represented user. A rule about the person acting on their behalf must read the actor explicitly in a policy or authorization filter and deny when it is absent. The actor's roles never widen the represented user's roles.
+- **Resource-free requirements (C# only):** when a malformed command cannot bind, only promise a policy requirement works without the resource if every handler for it needs just the principal. A binding failure is not evidence that a bound command would be authorized.

@@ -6,10 +6,11 @@ target facts; the `.play` model declares only part of them, and binding is not t
 
 ## Target facts
 
-Chronicle has CHR0012 (nullable event properties) and CHR0034 (PII on an event-source id).
-Chronicle checks claims during append. If the post-commit index update fails and the index becomes pending, governed appends are refused until catch-up; the original append is not rolled back. Check the [constraint and protected-read boundaries](consistency-and-concurrency.md#2-where-a-rule-can-be-enforced) before relying on either.
+Chronicle's C# analyzers flag nullable event properties (CHR0012), PII on an event-source id
+(CHR0034) and encryption on an event-source id (CHR0052); other SDKs do not have these analyzers.
+Chronicle checks claims during append. If the post-commit index update fails and the index becomes pending, governed appends are refused until catch-up; the original append is not rolled back. Check Where a rule can be enforced in [consistency and concurrency](consistency-and-concurrency.md) before relying on either.
 A strategy-issued scope skips the first-append check by default; explicit narrowed scopes behave differently. See
-[First append into a scope](consistency-and-concurrency.md#first-append-into-a-scope).
+First append into a scope in [consistency and concurrency](consistency-and-concurrency.md).
 
 ## Identity, routing and claims
 Name four things separately: the event store/namespace, the business event-source identity, any
@@ -36,13 +37,10 @@ A namespace scopes event positions, claims, observer progress and encryption key
 whether uniqueness and completion are per tenant or genuinely cross-tenant.
 
 Decide the data subject before the event/view shape: one person per event or
-read-model instance, not necessarily the stream's identity. Trailing event `subject` is report-only lineage (PLAY0270), not runtime propagation or C# `[Subject]`. Without an explicit runtime subject, Chronicle defaults to the event source. For implementation, use `cratis-chronicle-protect-personal-data` (in `cratis/chronicle`). An explicit
-`subject` prevents binding an event carrying PII or a subject-scoped secret. Read-model
-marks remain unsupported. Use bare `pii` for personal
-values and `secret` for operational secrets on concepts, never on identities or
-subjects. Current PLAY0515 is a source error, including destinations, stream-id
-parts and nested route sources (Chronicle CHR0034/0052 likewise reject protected
-source ids). Use a surrogate identity and protected payload. Bearer tokens, magic links and
+read-model instance, not necessarily the stream's identity. Without an explicit runtime subject, Chronicle defaults to the event source. For implementation, use `cratis-chronicle-protect-personal-data`. A plain `subject` lineage statement is report-only (`PLAY0270`), not a runtime subject assignment; an explicit `subject` on an event carrying PII or a subject-scoped secret is refused at binding (`PLAY0268`), and a `pii` or `secret` concept used as the subject is the `PLAY0592` error because the event context subject is plaintext. Read-model
+`subject` marks remain unsupported (`PLAY0594`); do not author them. Screenplay decision 0209 records that a read-model subject will come from explicit projection mappings, not from the event's subject. Chronicle reserves the top-level read-model property names `_subject`, `__subject` and `__subjects` for compliance-subject tracking (CHR0035); Screenplay reports `PLAY1257` for these exact, case-sensitive names. Rename the property, because an `@` escape does not change the name. Use bare `pii` for personal
+values and `secret` for operational secrets on eligible payload concepts, never on enums, identities or
+subjects (Stage refuses compliance on identities and enumeration concepts with `STAGE-ESM-040`). `PLAY0515` is a source error for a protected concept used as a command identifier, `for` destination, source identifier, stream id or part, or route source, including nested paths. Use a surrogate identity and protected payload. Bearer tokens, magic links and
 signed URLs are never facts; record a keyed hash or a reference.
 
 Redaction (payload replacement keeping the sequence slot) and crypto-erasure serve compliance

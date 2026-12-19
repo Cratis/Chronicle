@@ -58,6 +58,8 @@ public class EventSeeding(
 
     EventSeedingKey _key = EventSeedingKey.NotSet;
     IEventSequence? _eventSequence;
+    TrackedCounts? _tracked;
+    EventSeeds? _trackedState;
 
     TimeProvider Clock => timeProvider ?? TimeProvider.System;
 
@@ -102,6 +104,18 @@ public class EventSeeding(
         EventStreamType = SeedRouting.StreamType(entry.EventStreamType?.Value),
         EventStreamId = SeedRouting.StreamId(entry.EventStreamId?.Value)
     };
+
+    static void AppendTo<TKey>(IDictionary<TKey, IEnumerable<SeededEventEntry>> buckets, TKey key, SeededEventEntry entry)
+    {
+        // Appends in place: a bucket loaded from storage is converted to a list once, then grows without being copied.
+        if (!buckets.TryGetValue(key, out var bucket) || bucket is not List<SeededEventEntry> list)
+        {
+            list = bucket is null ? [] : [.. bucket];
+            buckets[key] = list;
+        }
+
+        list.Add(entry);
+    }
 
     async Task<SeedingResult> SeedWithResult(IEnumerable<SeedingEntry> entries, bool authoritative, string owner)
     {
@@ -388,37 +402,40 @@ public class EventSeeding(
 
     int CountAlreadySeeded(SeededEventEntry entry)
     {
-        var byType = state.State.ByEventType.TryGetValue(entry.EventTypeId, out var byTypeEntries)
-            ? byTypeEntries.Count(e => SeededEventEntryIdentity.Comparer.Equals(e, entry))
-            : 0;
-
-        var bySource = state.State.ByEventSource.TryGetValue(entry.EventSourceId, out var bySourceEntries)
-            ? bySourceEntries.Count(e => SeededEventEntryIdentity.Comparer.Equals(e, entry))
-            : 0;
+        var index = TrackedIndex();
 
         // The two halves are written together and should agree; taking the larger keeps the guard on the
         // safe side of a half that was written by an older version or lost a write.
-        return Math.Max(byType, bySource);
+        return Math.Max(index.ByType.GetValueOrDefault(entry), index.BySource.GetValueOrDefault(entry));
+    }
+
+    /// <summary>
+    /// Gets the counts of equal tracked entries, built from the state once and kept in step with it. Equality is the
+    /// seed identity, which includes the event type and the event source, so one count per identity is what a scan of the
+    /// entry's bucket would have found.
+    /// </summary>
+    /// <returns>The counted index of the current state.</returns>
+    TrackedCounts TrackedIndex()
+    {
+        // The state object is replaced when a declaration changes it, and the counts of the old object are not its.
+        if (_tracked is null || !ReferenceEquals(_trackedState, state.State))
+        {
+            _tracked = new();
+            foreach (var entries in state.State.ByEventType.Values) _tracked.Count(_tracked.ByType, entries);
+            foreach (var entries in state.State.ByEventSource.Values) _tracked.Count(_tracked.BySource, entries);
+            _trackedState = state.State;
+        }
+
+        return _tracked;
     }
 
     void TrackSeededEvent(SeededEventEntry entry)
     {
-#pragma warning disable CA1854 // Prefer the 'IDictionary.TryGetValue(TKey, out TValue)' method
-        if (!state.State.ByEventType.ContainsKey(entry.EventTypeId))
-        {
-            state.State.ByEventType[entry.EventTypeId] = [];
-        }
-
-        state.State.ByEventType[entry.EventTypeId] = [.. state.State.ByEventType[entry.EventTypeId], .. new SeededEventEntry[] { entry }];
-
-        // Track by event source
-        if (!state.State.ByEventSource.ContainsKey(entry.EventSourceId))
-        {
-            state.State.ByEventSource[entry.EventSourceId] = [];
-        }
-
-        state.State.ByEventSource[entry.EventSourceId] = [.. state.State.ByEventSource[entry.EventSourceId], .. new SeededEventEntry[] { entry }];
-#pragma warning restore CA1854 // Prefer the 'IDictionary.TryGetValue(TKey, out TValue)' method
+        var index = TrackedIndex();
+        AppendTo(state.State.ByEventType, entry.EventTypeId, entry);
+        AppendTo(state.State.ByEventSource, entry.EventSourceId, entry);
+        index.ByType[entry] = index.ByType.GetValueOrDefault(entry) + 1;
+        index.BySource[entry] = index.BySource.GetValueOrDefault(entry) + 1;
     }
 
     /// <summary>
@@ -470,4 +487,16 @@ public class EventSeeding(
     /// <param name="Seeded">The <see cref="SeededEventEntry"/> to record once the event has been appended.</param>
     /// <param name="ToAppend">The <see cref="EventToAppend"/> to append to the event sequence.</param>
     record SeedableEvent(SeededEventEntry Seeded, EventToAppend ToAppend);
+
+    sealed class TrackedCounts
+    {
+        public Dictionary<SeededEventEntry, int> ByType { get; } = new(SeededEventEntryIdentity.Comparer);
+
+        public Dictionary<SeededEventEntry, int> BySource { get; } = new(SeededEventEntryIdentity.Comparer);
+
+        public void Count(Dictionary<SeededEventEntry, int> counts, IEnumerable<SeededEventEntry> entries)
+        {
+            foreach (var entry in entries) counts[entry] = counts.GetValueOrDefault(entry) + 1;
+        }
+    }
 }

@@ -22,6 +22,8 @@ When an outbox event is forwarded to an inbox:
 
 The forwarding subscriber receives events with protected values already decrypted. The inbox append encrypts each `[PII]` value again using the target's key for that subject. Copying supplies the source key when the target lacks one; it does not replace a key the target already holds or make the inbox append bypass PII protection.
 
+Forwarding releases protected values strictly. If Chronicle cannot release a value for any reason other than a recorded erasure, it fails the partition instead of forwarding an empty value. Once the cause is resolved, [retry the failed partition](recovery.mdx).
+
 ## Why this matters for erasure
 
 Erasing a subject through one event store attempts erasure across every event store in that namespace. Chronicle records that new keys are blocked before deleting the keys, so forwarding cannot copy a surviving key back into an erased store. A partial failure is reported rather than treated as completed erasure; follow [Erasing a subject](../compliance/erasing-a-subject) to handle that result.
@@ -45,7 +47,9 @@ A skipped copy is logged at information level, because it means personal data is
 
 ```text
 Did not copy a subject's encryption key from event store 'Sales' to event store 'Support' in
-namespace 'Default' while forwarding events, because that subject was erased in the target
+namespace 'Default' while forwarding events, because that subject was erased in the target.
+Forwarding continues; an event carrying PII for the subject cannot be appended there until a
+new encryption key is authorized
 ```
 
 Neither message includes the subject. Logging that identity would create an unencrypted copy of personal data outside the protection of the deleted key. Use the store names and namespace to trace where key propagation occurred.

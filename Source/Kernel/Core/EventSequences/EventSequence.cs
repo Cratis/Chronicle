@@ -257,7 +257,12 @@ public partial class EventSequence(
     public Task Rehydrate() => Task.CompletedTask;
 
     /// <inheritdoc/>
-    public Task DrainAppends() => Task.CompletedTask;
+    /// <remarks>Also clears the cached write admission so the next branch or rehearsal append checks the catalog.</remarks>
+    public Task DrainAppends()
+    {
+        _branchConfirmed = DateTimeOffset.MinValue;
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc/>
     /// <remarks>

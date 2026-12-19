@@ -149,6 +149,9 @@ orleans [Alias("Cratis.Chronicle.Alerts.ObserverAlertSnapshot")] Cratis.Chronicl
   [Id(2,Level=0,Constructor=true)] IsQuarantined: bool
   [Id(3,Level=0,Constructor=true)] Disposition: Cratis.Chronicle.Concepts.Observation.AlertDisposition
   [Id(4,Level=0,Constructor=true)] MaxRetryAttempts: int
+orleans [Alias("Cratis.Chronicle.Branches.BranchMergeFence")] Cratis.Chronicle.Branches.BranchMergeFence
+  [Id(0,Level=0,Constructor=true)] Token: System.Guid
+  [Id(1,Level=0,Constructor=true)] ConfirmedSequences: System.Collections.Immutable.ImmutableArray<Cratis.Chronicle.Concepts.EventSequences.EventSequenceId>
 orleans [Alias("Cratis.Chronicle.Branches.RehearsalDiscardTargets")] Cratis.Chronicle.Branches.RehearsalDiscardTargets
   [Id(0)] ScopedNamespace: string
   [Id(1)] EventStoreDatabase: string
@@ -176,6 +179,7 @@ orleans [Alias("Cratis.Chronicle.Concepts.Auditing.Causation")] Cratis.Chronicle
 concept Cratis.Chronicle.Concepts.Auditing.CausationType : string
 orleans [Alias("Cratis.Chronicle.Concepts.Branches.BranchDescriptor")] Cratis.Chronicle.Concepts.Branches.BranchDescriptor
   [Id(13)] MainForkPoint: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
+  [Id(14)] StorageRemovalPending: bool
   [Id(0,Level=0,Constructor=true)] Name: Cratis.Chronicle.Concepts.Branches.BranchName
   [Id(1,Level=0,Constructor=true)] Id: Cratis.Chronicle.Concepts.Branches.BranchId
   [Id(2,Level=0,Constructor=true)] Kind: Cratis.Chronicle.Concepts.Branches.BranchKind

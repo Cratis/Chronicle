@@ -28,13 +28,13 @@ public class AlertIncidentsReadiness(IGrainFactory grainFactory, IStorage storag
         // IEventSequenceStorage.GetTailSequenceNumber propagates read errors, unlike the grain's unavailable fallback.
         var tail = await namespaceStorage.GetEventSequence(EventSequenceId.System).GetTailSequenceNumber(eventTypes: _transitionTypes);
 
-        // IObserver.GetState is sampled after the tail; this is health, not a cross-partition checkpoint.
-        var observer = await grainFactory.GetGrain<IObserver>(AlertIncidentsReactor.ObserverKey).GetState();
+        // Sample after the tail without waiting for an in-progress delivery handoff.
+        var observer = await grainFactory.GetGrain<IObserver>(AlertIncidentsReactor.ObserverKey).GetInformation();
 
         // IFailedPartitionsStorage.GetFor includes quarantined partitions of this observer only.
         var failures = await namespaceStorage.FailedPartitions.GetFor(AlertIncidentsReactor.ObserverKey.ObserverId);
 
-        return Evaluate(observer, failures, tail);
+        return Evaluate(observer.State, failures, tail);
     }
 
     /// <summary>

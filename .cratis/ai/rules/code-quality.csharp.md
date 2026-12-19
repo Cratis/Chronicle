@@ -2,11 +2,13 @@
 applyTo: "**/*.cs"
 paths:
   - "**/*.cs"
+audience: public
 ---
 <!-- cratis-ai-managed: rules/code-quality.csharp.md -->
 
 # Code quality — C#
 
-Follow [Code Quality](./code-quality.md) and the **cratis-engineering-csharp-conventions** skill. Keep public result shapes stable. Use an explicit strategy when implementations actually vary independently; prefer a clear, exhaustive switch for a closed set.
+Follow the shared [code-quality rules](./code-quality.md) alongside these C# rules.
 
-Keep projections free of effects. For an Arc command that must select immediate work, see **cratis-arc-declare-operation**. Durable effects belong after commit; see the `reactors` rule.
+- Keep public result shapes stable. Switch exhaustively over closed cases (one arm per case plus a default arm that fails loudly), and use strategies only when variants vary independently.
+- Keep projections free of effects. Return work that must succeed before commit as a command operation; put durable effects in a reactor after commit.

@@ -1,14 +1,20 @@
 ---
-applyTo: "**/Documentation/**/*.{md,mdx}"
+applyTo: "**/Documentation/**/*.md,**/Documentation/**/*.mdx,**/web/src/content/docs/**/*.md,**/web/src/content/docs/**/*.mdx"
 paths:
-  - "**/Documentation/**/*.{md,mdx}"
+  - "**/Documentation/**/*.md"
+  - "**/Documentation/**/*.mdx"
+  - "**/web/src/content/docs/**/*.md"
+  - "**/web/src/content/docs/**/*.mdx"
+audience: public
 ---
 <!-- cratis-ai-managed: rules/documentation.md -->
 
-# Writing Cratis documentation
+# Cratis documentation
 
-Use [Writing Cratis Documentation](./writing-cratis-docs.md) and the **cratis-documentation-writing** skill for reader goals, page structure and voice. Verify examples with **cratis-technical-examples**. Follow [Editing Cratis Documentation](./editing-cratis-docs.md) for ownership and checks.
+Use `cratis-documentation-writing` to plan pages and cross-product journeys.
 
-- **Cratis** is the organization; **Cratis Platform** is the umbrella. Use the component's public name and package IDs. Do not imply that adopting one component requires all the others.
-- Give each product a clear starting point; link to the owning installation or setup procedure at cross-product prerequisites. Do not duplicate installation commands.
-- Use authoritative evidence for capabilities, compatibility and maturity. Do not infer a support guarantee from branding or navigation. Show the verified handoff when an example spans products or languages. For a new or materially changed reader journey, request the skill’s fresh-context reader review; report it if unavailable.
+- Do not imply that adopting one component requires the others, because each is adopted on its own; name the component responsible for every step that crosses a boundary.
+- Link the owning product's or third party's installation or setup page instead of copying its commands, so each procedure has one maintained source.
+- Verify capabilities and compatibility against latest released source; verify maturity with the owner. Omit unverified claims: branding and navigation do not prove support.
+- Show the verified hand-off when a journey spans products or client languages, since the seam is where readers get stuck.
+- Link a glossary term instead of redefining it, so definitions cannot drift.

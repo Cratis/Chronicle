@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Observation.States;
 
 namespace Cratis.Chronicle.Observation;
@@ -26,18 +27,29 @@ public partial class Observer
     /// <summary>
     /// Claims the definition for the event sequence of this key.
     /// </summary>
+    /// <param name="type">The type of observer being registered.</param>
+    /// <returns>Awaitable task.</returns>
     /// <remarks>
     /// Only a registration - a subscription - may do this. Registering an observer on another event sequence is how
     /// it legitimately moves, and the subscription persists the definition on the new sequence.
     /// </remarks>
-    async Task ClaimDefinitionForKey()
+    async Task ClaimDefinitionForKey(ObserverType type)
     {
         var ownershipChanged = !KeyOwnsDefinition;
+        var previous = Definition.EventSequenceId;
+
+        // Tail positions are persisted first, while the inbox still owns the states: claiming erases the marker.
+        var leavesOwnInbox = type == ObserverType.Reactor
+            && _observerKey.EventSequenceId.IsEventLog
+            && (previous == OwnInbox || State.Owner == OwnInbox);
+        var positioned = leavesOwnInbox && await PositionNamespacesAtLogTail(previous);
+        if (positioned) await ReloadObserverState();
+
         observerDefinition.State = observerDefinition.State with { EventSequenceId = _observerKey.EventSequenceId };
-        if (ownershipChanged)
+        if (ownershipChanged || positioned)
         {
             // Failed-partition cleanup checks the stored definition, not this activation's claimed copy.
-            await observerDefinition.WriteStateAsync();
+            if (ownershipChanged) await observerDefinition.WriteStateAsync();
             var eventStore = storage.GetEventStore(_observerKey.EventStore);
             foreach (var @namespace in await eventStore.Namespaces.GetAll())
             {

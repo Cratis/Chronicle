@@ -15,7 +15,7 @@ The production image is built with these settings:
 - **Conserve memory.** The runtime configuration sets `System.GC.ConserveMemory` to `5`. A higher value makes the GC trade more frequent collections, and possibly longer pauses, for a smaller heap.
 - **Self-contained ReadyToRun publish.** The release workflow publishes `linux-x64` and `linux-arm64` with `PublishReadyToRun=true` and `--self-contained`, so the published assemblies carry precompiled code and the kernel does less just-in-time compilation during startup.
 - **Base image.** `mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute-chiseled-extra`. The kernel is self-contained, so the image needs only the native dependencies, including ICU and time zone data, and no shared .NET runtime. The image runs `./Cratis.Chronicle.Server` directly as the entry point.
-- **Host shutdown timeout.** The host waits 10 seconds for a graceful stop.
+- **Host shutdown timeout.** The host waits 13 seconds by default for a graceful stop: an 8-second observer drain plus a 5-second reserve.
 
 The kernel does not set any other GC option, such as `GCHeapHardLimit`, `GCDynamicAdaptationMode` or `GCHeapCount`. Since .NET 9, the runtime turns on dynamic adaptation to application sizes (DATAS) by default whenever Server GC is used, so the image runs Server GC with DATAS.
 
@@ -285,7 +285,7 @@ A shared kernel is cheaper when tenants are many and small. A kernel per tenant 
 
 ## Shutdown
 
-Set the termination grace period to at least the 10 second host timeout. Observer progress that is not saved before the process stops is delivered again after the restart. See [Rolling deploy](rolling-deploy.md) and [Graceful shutdown](configuration/root-properties.md#graceful-shutdown).
+Set the termination grace period to at least the 13 second default host timeout. Observer progress that is not saved before the process stops is delivered again after the restart. See [Rolling deploy](rolling-deploy.md) and [Graceful shutdown](configuration/root-properties.md#graceful-shutdown).
 
 ## Storage on container platforms
 

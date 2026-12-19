@@ -39,6 +39,15 @@ public static class MongoTopology
         }
     }
 
+    /// <summary>
+    /// Checks whether a resolved MongoDB destination can commit multi-document transactions.
+    /// </summary>
+    /// <param name="database">The resolved read-model database.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> for a replica set or mongos; <see langword="false"/> for a standalone server.</returns>
+    public static async Task<bool> SupportsTransactionsOn(IMongoDatabase database, CancellationToken cancellationToken = default) =>
+        SupportsTransactions(await database.RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1), cancellationToken: cancellationToken));
+
     static async Task Probe(IMongoDatabase database)
     {
         var hello = await database.RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1));

@@ -15,6 +15,16 @@ public record AppendError(string Value) : ConceptAs<string>(Value)
     public static readonly AppendError Unknown = string.Empty;
 
     /// <summary>
+    /// Nothing was written. A merge into this event source is in progress; retry the append.
+    /// </summary>
+    public static readonly AppendError EventSourceIsBeingMerged = nameof(EventSourceIsBeingMerged);
+
+    /// <summary>
+    /// Nothing was written because the merge no longer holds a fence for the batch's event sources.
+    /// </summary>
+    public static readonly AppendError MergeFenceLost = nameof(MergeFenceLost);
+
+    /// <summary>
     /// Represents the error for appending a private event type to the outbox, which only accepts public event types.
     /// </summary>
     public static readonly AppendError PrivateEventTypeCannotBeAppendedToOutbox = nameof(PrivateEventTypeCannotBeAppendedToOutbox);

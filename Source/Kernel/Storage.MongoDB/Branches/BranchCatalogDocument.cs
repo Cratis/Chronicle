@@ -29,6 +29,16 @@ internal static class BranchCatalogDocument
     internal const string StatusField = "status";
 
     /// <summary>
+    /// The field indicating whether storage removal is pending.
+    /// </summary>
+    internal const string StorageRemovalPendingField = "storageRemovalPending";
+
+    /// <summary>
+    /// The field holding the last-changed timestamp.
+    /// </summary>
+    internal const string LastChangedField = "lastChanged";
+
+    /// <summary>
     /// Get the identity of the document of an entry.
     /// </summary>
     /// <param name="name">The <see cref="BranchName"/>.</param>
@@ -69,8 +79,9 @@ internal static class BranchCatalogDocument
         { "suffix", branch.Suffix.Value },
         { "started", Timestamp(branch.Started) },
         { "leaseExpires", Timestamp(branch.LeaseExpires) },
-        { "lastChanged", Timestamp(branch.LastChanged) },
-        { "allowMerge", branch.AllowMerge }
+        { LastChangedField, Timestamp(branch.LastChanged) },
+        { "allowMerge", branch.AllowMerge },
+        { StorageRemovalPendingField, branch.StorageRemovalPending }
     };
 
     /// <summary>
@@ -90,20 +101,26 @@ internal static class BranchCatalogDocument
         new BranchSuffix(document["suffix"].AsString),
         ReadTimestamp(document["started"])!.Value,
         ReadTimestamp(document["leaseExpires"]),
-        ReadTimestamp(document["lastChanged"])!.Value,
+        ReadTimestamp(document[LastChangedField])!.Value,
         document["allowMerge"].AsBoolean)
     {
         MainForkPoint = document.TryGetValue("mainForkPoint", out var mainForkPoint)
             ? new EventSequenceNumber(unchecked((ulong)mainForkPoint.AsInt64))
-            : EventSequenceNumber.Unavailable
+            : EventSequenceNumber.Unavailable,
+        StorageRemovalPending = document.TryGetValue(StorageRemovalPendingField, out var pending) && pending.AsBoolean
     };
+
+    /// <summary>
+    /// Encode a timestamp using the catalog document's stored format.
+    /// </summary>
+    /// <param name="value">The timestamp, if present.</param>
+    /// <returns>The encoded timestamp or BSON null.</returns>
+    internal static BsonValue Timestamp(DateTimeOffset? value) => value is { } time ? new BsonString(time.ToString("O", CultureInfo.InvariantCulture)) : BsonNull.Value;
 
     static BranchLease? LeaseOf(BsonDocument document) =>
         document["leaseDuration"].IsBsonNull
             ? null
             : new BranchLease(TimeSpan.FromTicks(document["leaseDuration"].AsInt64), TimeSpan.FromTicks(document["leaseGracePeriod"].AsInt64));
-
-    static BsonValue Timestamp(DateTimeOffset? value) => value is { } time ? new BsonString(time.ToString("O", CultureInfo.InvariantCulture)) : BsonNull.Value;
 
     static DateTimeOffset? ReadTimestamp(BsonValue value) => value.IsBsonNull ? null : DateTimeOffset.Parse(value.AsString, CultureInfo.InvariantCulture, DateTimeStyles.None);
 }

@@ -5,7 +5,7 @@ Run each question against every capture it applies to. A question that surfaces 
 
 ## Nielsen heuristics as task questions
 
-1. **Visibility of system status**: After a command runs, can the user see that it is running, succeeded or failed? Does a list, table or dialog show loading and busy state, and where in the journey am I?
+1. **Visibility of system status**: After a command runs, can the user see that it is running, succeeded or failed? Does a list, table or dialog show loading and busy state, and can the user tell where they are in the journey?
 2. **Match with the real world**: Do labels, column names and actions use the user's words rather than event, projection or type names?
 3. **User control and freedom**: Can the user leave a dialog or step without committing? Is there an undo or a clear cancel for a destructive action?
 4. **Consistency and standards**: Does the same action look and behave the same on every screen? Do dialogs, tables and forms follow Cratis Components and the project's templates?
@@ -36,11 +36,14 @@ Run each question against every capture it applies to. A question that surfaces 
 - Do spacing, color and type come from the project's tokens and type scale in both light and dark themes?
 - Does the same concept use one term across the journey?
 
-### Loading, empty and error states
+### States and outcomes
 
-- Is there a loading state that is not a blank screen, an empty state that explains what to do next, and an error state with a way forward?
-- Is a validation state shown at the field with text, not by color alone?
-- A state the captures do not include is a gap to request, not a pass.
+- Does loading show progress instead of a blank screen, and does an error offer a way forward?
+- Does a truly empty list suggest an appropriate next step, while no filter matches suggests changing or clearing the filter?
+- Is validation shown at the field with text, not by color alone?
+- Where the interface explains why an action is withheld, does it distinguish role denial, feature unavailability, temporary suspension and record ineligibility?
+- Does destructive confirmation name the affected record and consequence? Does a separate success capture show what changed?
+- An applicable state the captures do not include is an UNVERIFIED gap, not a pass.
 
 ### Accessibility risks
 
@@ -49,7 +52,7 @@ Report only what screenshots show, as risks, and list the verification each need
 - Text or controls that look low-contrast in either theme: UNVERIFIED until measured with a contrast checker.
 - Information carried by color alone, a missing visible label or a placeholder used as the label.
 - Small or crowded targets.
-- A screenshot can show a visible focus indicator only for the captured state. Keyboard order, accessible names and screen-reader output require live verification. Hand them to `cratis-components-accessibility` checks from `cratis/components` or a DOM verification, and mark UNVERIFIED here.
+- A screenshot can show a visible focus indicator only for the captured state. Keyboard order, accessible names and screen-reader output require live verification. Hand them to `cratis-components-accessibility` (in the `cratis/components` profile) or a live check from `cratis-specifications-observe-ui`, and mark UNVERIFIED here.
 
 ### Copy
 
@@ -58,6 +61,7 @@ Report only what screenshots show, as risks, and list the verification each need
 - Is wording plain, front-loaded and free of internal jargon?
 - Are costs, consequences and timings stated honestly where the user commits?
 - Is the tone calm for errors and irreversible actions?
+- Are built-in component labels (dialog buttons, table and paginator text, stepper navigation) and visible toast copy in the product's language? Verify notification region and dismiss names separately with a live accessibility check.
 
 ## Cross-check with project rules
 

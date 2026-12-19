@@ -33,8 +33,9 @@ public partial class Database
     /// <param name="identity">The scope identity.</param>
     /// <param name="create">The context factory.</param>
     /// <param name="verify">Whether only read-only checks are permitted.</param>
+    /// <param name="cancellationToken">Cancellation of the schema command.</param>
     /// <returns>The prepared context.</returns>
-    internal async Task<TContext> SchemaContext<TContext>(DatabaseIdentity identity, Func<DbContextOptions<TContext>, TContext> create, bool verify)
+    internal async Task<TContext> SchemaContext<TContext>(DatabaseIdentity identity, Func<DbContextOptions<TContext>, TContext> create, bool verify, CancellationToken cancellationToken = default)
         where TContext : DbContext
     {
         var target = await Target(identity, ConnectionPurpose.Schema, verify);
@@ -44,7 +45,7 @@ public partial class Database
             if (verify)
             {
                 await VerifyDatabase(context, target);
-                var pending = (await context.Database.GetPendingMigrationsAsync()).ToArray();
+                var pending = (await context.Database.GetPendingMigrationsAsync(cancellationToken)).ToArray();
                 if (pending.Length != 0)
                 {
                     throw new SchemaNotCurrent(context.Database.GetDbConnection().Database, identity.ToString(), pending);

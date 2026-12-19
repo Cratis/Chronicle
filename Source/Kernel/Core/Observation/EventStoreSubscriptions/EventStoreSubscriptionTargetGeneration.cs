@@ -52,7 +52,7 @@ public class EventStoreSubscriptionTargetGeneration(IEventTypesStorage source, I
 
             // Incoming history is plaintext. Release only protected storage, then restore this dispatch's context.
             var stored = await sourceSequence.GetEventAt(incoming.Context.SequenceNumber);
-            var released = (await release.Release(sourceStore, [selected], _schemas, [stored])).Single();
+            var released = (await EventCompliance.ReleaseForForwarding(() => release.ReleaseStrict(sourceStore, [selected], _schemas, [stored]))).Single();
             return released with { Context = incoming.Context with { EventType = released.Context.EventType, Hash = released.Context.Hash } };
         }
         catch (Exception exception) when (exception is EventTypeGenerationNotRegisteredForObserver or PinnedEventTypeGenerationUnavailable)

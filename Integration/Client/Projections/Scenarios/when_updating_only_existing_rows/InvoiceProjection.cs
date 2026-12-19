@@ -1,23 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Events;
-
 namespace Cratis.Chronicle.Integration.Projections.Scenarios.when_updating_only_existing_rows;
-
-[EventType]
-public record InvoiceRegistered(string InvoiceId, string Name);
-
-[EventType]
-public record PaymentRecorded(string InvoiceId, int Amount, string? PaymentMethodId = null);
-
-[EventType]
-public record PaymentMethodRegistered(string Label);
-
-[EventType]
-public record InvoiceRemoved;
-
-public record Invoice(string Name, int Amount, string LastSource, string? PaymentMethodId = null, string? PaymentMethodLabel = null);
 
 public class InvoiceProjection : IProjectionFor<Invoice>
 {

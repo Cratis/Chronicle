@@ -8,7 +8,7 @@ A client release can be built against a newer Chronicle than the kernel it is de
 The kernel exposes this as the `CheckEventTypeRegistrations` command on the event types service. It reads from the kernel and writes nothing: no event type is registered, no system event is appended and no cache is evicted. It applies the same rules registration applies, against what the event store holds, so a registration the check accepts is a registration the kernel accepts.
 
 :::note
-A `cratis` command line command that runs this check from a release file, and a pipeline-friendly exit code, is forthcoming. It is tracked in [Cratis/cli#602](https://github.com/Cratis/cli/issues/602). Until it ships, call the command from your own client or tooling.
+The `cratis chronicle check-release` command runs this check from a release file and exits non-zero when the release is incompatible or compatibility cannot be determined. See [Check a release against Cratis Chronicle with the CLI](/cli/chronicle/check-release/). To run the check without the CLI, call the command from your own client or tooling.
 :::
 
 ## What the command checks

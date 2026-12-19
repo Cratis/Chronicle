@@ -107,6 +107,7 @@ public static class SurfaceInventory
         ["gRPC:Observation.EventStoreSubscriptions.IEventStoreSubscriptions.Add"] = new(StoreRead | StoreAppend, "Read each Subscriptions[].SourceEventStore and append to TargetEventStore.", "AddEventStoreSubscriptions carries TargetEventStore and Subscriptions[].SourceEventStore instead of EventStore."),
         ["gRPC:Observation.EventStoreSubscriptions.IEventStoreSubscriptions.Remove"] = new(StoreManage, StoreArgumentException: "RemoveEventStoreSubscriptions.TargetEventStore owns the subscription definitions being removed."),
         ["gRPC:Observation.EventStoreSubscriptions.IEventStoreSubscriptions.GetSubscriptions"] = new(StoreRead, StoreArgumentException: "GetEventStoreSubscriptionsRequest.TargetEventStore owns the subscription definitions being read."),
+        ["gRPC:Observation.EventStoreSubscriptions.IEventStoreSubscriptions.WaitUntilReady"] = new(StoreManage, "Guarded with Append and Manage, like Add's registration: the readiness check occupies the target store's subscriptions manager while it waits.", "WaitForEventStoreSubscriptions.TargetEventStore owns the subscriptions being checked."),
         ["gRPC:Observation.IObserverProgress.GetObserverLag"] = new(StoreRead),
         ["gRPC:Observation.IFailedPartitions.GetFailedPartitions"] = new(StoreRead),
         ["gRPC:Observation.IFailedPartitions.ObserveFailedPartitions"] = new(StoreRead),

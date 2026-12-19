@@ -33,6 +33,7 @@ public class ComplianceAuthorization(
     ILogger<ComplianceAuthorization> logger)
 {
     readonly Dictionary<(EventStoreName Store, EventStoreNamespaceName Namespace, ComplianceKeyOperation Operation), DateTimeOffset> _lastGap = [];
+    readonly Dictionary<(EventStoreName Store, EventStoreNamespaceName Namespace, ComplianceKeyOperation Operation), DateTimeOffset> _lastUnknown = [];
 
     bool Enforced => options.Value.Authentication.EnforceStoreEntitlements;
 
@@ -104,40 +105,58 @@ public class ComplianceAuthorization(
     {
         foreach (var store in denied)
         {
-            if (await IsAffected(store, @namespace, identifier, kind) && TakeGapSlot(store, @namespace, kind))
+            var (affected, failure) = await IsAffected(store, @namespace, identifier, kind);
+            if (failure is not null)
+            {
+                if (TakeGapSlot(store, @namespace, kind, unknown: true))
+                {
+                    logger.ComplianceCoverageUnknown(store.Value, @namespace.Value, kind.ToString(), failure.GetType().Name);
+                }
+            }
+            else if (affected && TakeGapSlot(store, @namespace, kind))
             {
                 logger.ComplianceCoverageGap(store.Value, @namespace.Value, kind.ToString());
             }
         }
     }
 
-    bool TakeGapSlot(EventStoreName store, EventStoreNamespaceName @namespace, ComplianceKeyOperation kind)
+    bool TakeGapSlot(EventStoreName store, EventStoreNamespaceName @namespace, ComplianceKeyOperation kind, bool unknown = false)
     {
+        // Unknown-coverage warnings use their own table so an outage can never exhaust the budget for confirmed gaps.
+        var table = unknown ? _lastUnknown : _lastGap;
         var key = (store, @namespace, kind);
         var now = DateTimeOffset.UtcNow;
-        lock (_lastGap)
+        var window = TimeSpan.FromMinutes(10);
+        lock (table)
         {
-            if (_lastGap.TryGetValue(key, out var last) && now - last < TimeSpan.FromMinutes(10)) return false;
-            if (!_lastGap.ContainsKey(key) && _lastGap.Count >= 10_000) return false;
-            _lastGap[key] = now;
+            if (table.TryGetValue(key, out var last) && now - last < window) return false;
+            if (!table.ContainsKey(key) && table.Count >= 10_000)
+            {
+                // Expired entries free their slots, so a saturated table recovers after the window.
+                foreach (var expired in table.Where(entry => now - entry.Value >= window).Select(entry => entry.Key).ToArray()) table.Remove(expired);
+                if (table.Count >= 10_000) return false;
+            }
+
+            table[key] = now;
             return true;
         }
     }
 
-    async Task<bool> IsAffected(EventStoreName store, EventStoreNamespaceName @namespace, EncryptionKeyIdentifier identifier, ComplianceKeyOperation kind)
+    async Task<(bool Affected, Exception? Failure)> IsAffected(EventStoreName store, EventStoreNamespaceName @namespace, EncryptionKeyIdentifier identifier, ComplianceKeyOperation kind)
     {
         try
         {
             await using var serviceScope = scopes.CreateAsyncScope();
             var keys = serviceScope.ServiceProvider.GetRequiredService<IEncryptionKeyStorage>();
-            return kind == ComplianceKeyOperation.Delete
+            var affected = kind == ComplianceKeyOperation.Delete
                 ? await keys.HasFor(store, @namespace, identifier)
                 : await keys.GetErasureFor(store, @namespace, identifier) is not null;
+            return (affected, null);
         }
-        catch
+        catch (Exception error)
         {
-            // Audit-only checks must never affect caller-visible coverage or status.
-            return false;
+            // Audit-only checks must never affect caller-visible coverage or status; an unreadable store is unknown, not unaffected.
+            return (false, error);
         }
     }
 

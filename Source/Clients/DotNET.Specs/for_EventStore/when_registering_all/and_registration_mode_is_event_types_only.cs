@@ -20,6 +20,7 @@ public class and_registration_mode_is_event_types_only : given.an_event_store_wi
     async Task Because()
     {
         await _projections.Discover();
+        await _connectionLifecycle.Connected();
         await _eventStore.RegisterAll();
         _outcome = _eventStore.Registration;
     }
@@ -29,7 +30,11 @@ public class and_registration_mode_is_event_types_only : given.an_event_store_wi
     [Fact] void should_register_event_types() => _eventStore.EventTypes.Received(1).Register();
     [Fact] void should_not_register_event_sources() => _eventStore.EventSources.DidNotReceive().Register();
     [Fact] void should_not_register_constraints() => _eventStore.Constraints.DidNotReceive().Register();
-    [Fact] void should_not_register_reactors() => _eventStore.Reactors.DidNotReceive().Register();
+    [Fact] void should_start_the_explicit_reactors_after_the_event_types() => Received.InOrder(() =>
+    {
+        _eventStore.EventTypes.Register();
+        _eventStore.Reactors.Register();
+    });
     [Fact] void should_not_register_reducers() => _eventStore.Reducers.DidNotReceive().Register();
     [Fact] void should_not_register_projections() => _eventStore.Projections.DidNotReceive().Register();
 }

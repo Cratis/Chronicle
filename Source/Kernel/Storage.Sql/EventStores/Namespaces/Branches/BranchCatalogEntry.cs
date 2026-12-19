@@ -100,4 +100,9 @@ public record BranchCatalogEntry
     /// Gets a value indicating whether it may be merged into main.
     /// </summary>
     public bool AllowMerge { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether storage removal is pending.
+    /// </summary>
+    public bool StorageRemovalPending { get; init; }
 }

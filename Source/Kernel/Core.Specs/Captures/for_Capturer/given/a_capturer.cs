@@ -48,6 +48,7 @@ public class a_capturer : Specification
     protected Dictionary<CaptureId, CaptureObservation> _observations;
     protected List<(EventToAppend[] Events, IdempotencyKey?[] Keys)> _appends;
     protected IdempotentAppendManyResult _appendResult;
+    protected EventTypeGeneration _latestEventTypeGeneration = EventTypeGeneration.First;
     protected Exception? _appendException;
     protected CaptureId _failSavingOnce;
     protected int _sourceReads;
@@ -95,9 +96,9 @@ public class a_capturer : Specification
             return Task.CompletedTask;
         });
 
-        var eventType = new EventType("ItemChanged", EventTypeGeneration.First);
-        eventTypes.HasFor(eventType.Id).Returns(true);
-        eventTypes.GetFor(eventType.Id).Returns(new EventTypeSchema(eventType, EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()));
+        EventTypeId eventTypeId = "ItemChanged";
+        eventTypes.HasFor(eventTypeId).Returns(true);
+        eventTypes.GetFor(eventTypeId).Returns(_ => new EventTypeSchema(new(eventTypeId, _latestEventTypeGeneration), EventTypeOwner.Client, EventTypeSource.Code, new JsonSchema()));
 
         var reader = Substitute.For<ICaptureSourceReader>();
         reader.Type.Returns(SourceType.Api);

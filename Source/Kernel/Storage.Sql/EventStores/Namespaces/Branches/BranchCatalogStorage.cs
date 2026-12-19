@@ -83,6 +83,30 @@ public class BranchCatalogStorage(EventStoreName eventStore, EventStoreNamespace
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<BranchDescriptor>> GetStorageRemovalPending()
+    {
+        await using var scope = await database.Namespace(eventStore, @namespace);
+        var entries = await scope.DbContext.Branches
+            .AsNoTracking()
+            .Where(branch => branch.StorageRemovalPending)
+            .ToListAsync();
+        return [.. entries.Select(ToDescriptor)];
+    }
+
+    /// <inheritdoc/>
+    public async Task ClearStorageRemovalPending(BranchName name, BranchId id, DateTimeOffset lastChanged)
+    {
+        var nameKey = NameKey(name);
+        await using var scope = await database.Namespace(eventStore, @namespace);
+        await scope.DbContext.Branches
+            .WhereExact(scope.DbContext, branch => branch.NameKey, nameKey)
+            .WhereExact(scope.DbContext, branch => branch.BranchId, id.Value)
+            .Where(branch => branch.StorageRemovalPending)
+            .Where(branch => branch.LastChanged == lastChanged)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(branch => branch.StorageRemovalPending, false));
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<BranchDescriptor>> GetAll()
     {
         await using var scope = await database.Namespace(eventStore, @namespace);
@@ -122,7 +146,8 @@ public class BranchCatalogStorage(EventStoreName eventStore, EventStoreNamespace
         Started = branch.Started,
         LeaseExpires = branch.LeaseExpires,
         LastChanged = branch.LastChanged,
-        AllowMerge = branch.AllowMerge
+        AllowMerge = branch.AllowMerge,
+        StorageRemovalPending = branch.StorageRemovalPending
     };
 
     static BranchDescriptor ToDescriptor(BranchCatalogEntry entry) => new(
@@ -140,7 +165,8 @@ public class BranchCatalogStorage(EventStoreName eventStore, EventStoreNamespace
         entry.LastChanged,
         entry.AllowMerge)
     {
-        MainForkPoint = new EventSequenceNumber(unchecked((ulong)entry.MainForkPoint))
+        MainForkPoint = new EventSequenceNumber(unchecked((ulong)entry.MainForkPoint)),
+        StorageRemovalPending = entry.StorageRemovalPending
     };
 
     static BranchLease? LeaseOf(BranchCatalogEntry entry) =>

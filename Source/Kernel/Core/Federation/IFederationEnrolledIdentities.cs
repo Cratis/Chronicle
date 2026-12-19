@@ -22,33 +22,39 @@ public interface IFederationEnrolledIdentities
     /// Get the key pair kept for an enrollment or renewal that was not answered yet, so the retry presents the same certificate request.
     /// </summary>
     /// <param name="reason">What the key is for, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
-    /// <param name="notBefore">Keys staged before this are outdated: they are deleted and not returned.</param>
-    /// <returns>The key, or null when none is pending for the reason. The caller owns it.</returns>
-    Task<ECDsa?> GetPendingKey(string reason, DateTimeOffset notBefore);
+    /// <param name="notBefore">Keys staged before this are outdated and are no longer reused.</param>
+    /// <param name="identitySerial">The installed identity revision the attempt is for, or null before enrollment.</param>
+    /// <returns>The pending key and staging id, or null when there is no current pending key. The caller owns the key.</returns>
+    /// <exception cref="InvalidFederationEnrollment">The current staging cannot be read or is for another operation.</exception>
+    Task<(ECDsa Key, string StagingId)?> GetPendingKey(string reason, DateTimeOffset notBefore, string? identitySerial);
 
     /// <summary>
-    /// Keep a freshly generated key pair until the request made with it is answered. The private key is protected exactly like an installed one.
+    /// Stage a fresh key pair and return the winning staging, which may have been committed by another silo.
     /// </summary>
-    /// <param name="key">The key pair.</param>
     /// <param name="reason">What it is for, <c language="text">enrollment</c> or <c language="text">renewal</c>.</param>
-    /// <param name="stagedAt">When it was generated.</param>
-    /// <returns>Awaitable task.</returns>
-    Task StagePendingKey(ECDsa key, string reason, DateTimeOffset stagedAt);
+    /// <param name="stagedAt">When the key was generated.</param>
+    /// <param name="notBefore">The earliest staging time the caller will accept.</param>
+    /// <param name="identitySerial">The installed identity revision the attempt is for, or null before enrollment.</param>
+    /// <returns>The winning key and staging id, or null if there is no winner. The caller owns the key.</returns>
+    /// <exception cref="InvalidFederationEnrollment">The winning staging cannot be read or is for another operation.</exception>
+    Task<(ECDsa Key, string StagingId)?> StagePendingKey(string reason, DateTimeOffset stagedAt, DateTimeOffset notBefore, string? identitySerial);
 
     /// <summary>
-    /// Delete the pending key pair, if there is one.
+    /// Stop reusing the pending key pair if its staging id still matches.
     /// </summary>
+    /// <param name="stagingId">The staging to clear.</param>
     /// <returns>Awaitable task.</returns>
-    Task ClearPendingKey();
+    Task ClearPendingKey(string stagingId);
 
     /// <summary>
-    /// Store a new identity, replacing the previous one. It takes effect without a restart. It also deletes the pending key pair.
+    /// Store a new identity if its staging still matches. It takes effect without a restart and clears the staging.
     /// </summary>
     /// <param name="key">The private key of the certificate.</param>
     /// <param name="certificate">The issued certificate.</param>
     /// <param name="authority">The authority certificate.</param>
     /// <param name="endpoint">The public endpoint of the authority.</param>
     /// <param name="reason">Why it is stored, see <see cref="FederationIssuanceReasons"/>.</param>
+    /// <param name="stagingId">The staging used for this certificate, or null for a legacy install.</param>
     /// <returns>Awaitable task.</returns>
-    Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason);
+    Task Install(ECDsa key, X509Certificate2 certificate, X509Certificate2 authority, string endpoint, string reason, string? stagingId = null);
 }

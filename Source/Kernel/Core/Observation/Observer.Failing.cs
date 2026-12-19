@@ -340,6 +340,10 @@ public partial class Observer
             }
             logger.PartitionFailureDetails(partition, exceptionMessages, exceptionStackTrace);
             await RecordAbandonedDeliveryFence(failure, kind, context.DeliveryFence);
+
+            // A failed partition's catch-up has stopped, so its claim is released here rather than held until the failure clears.
+            // Only the catch-up claim: a replay claim is released by its own job. The hold in CatchingUpPartitions stays.
+            ShadowHandOverFailedPartition(partition);
             if (!partitionWasAlreadyFailed)
             {
                 State = State with { FailedPartitionCount = State.FailedPartitionCount + 1 };

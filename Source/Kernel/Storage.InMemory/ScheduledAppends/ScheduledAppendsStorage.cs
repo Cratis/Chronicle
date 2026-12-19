@@ -155,7 +155,7 @@ public class ScheduledAppendsStorage : IScheduledAppendsStorage
     {
         lock (_lock)
         {
-            if (!_schedules.TryGetValue((eventSequenceId, key), out var current) || current.Revision != revision || current.State != ScheduledAppendState.Delivering)
+            if (GetClaimed(eventSequenceId, key, revision) is not { } current)
             {
                 return Task.FromResult(false);
             }
@@ -168,6 +168,27 @@ public class ScheduledAppendsStorage : IScheduledAppendsStorage
                 LeaseExpiry = null,
                 NextAttempt = nextAttempt,
                 EndedAt = nextAttempt is null ? now : null
+            };
+            return Task.FromResult(true);
+        }
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> Postpone(string eventSequenceId, string key, long revision, string reason, DateTimeOffset nextAttempt, DateTimeOffset now)
+    {
+        lock (_lock)
+        {
+            if (GetClaimed(eventSequenceId, key, revision) is not { } current)
+            {
+                return Task.FromResult(false);
+            }
+
+            _schedules[(eventSequenceId, key)] = current with
+            {
+                State = ScheduledAppendState.Pending,
+                LastError = reason,
+                LeaseExpiry = null,
+                NextAttempt = nextAttempt
             };
             return Task.FromResult(true);
         }
@@ -249,4 +270,9 @@ public class ScheduledAppendsStorage : IScheduledAppendsStorage
         SequenceNumber = null,
         LastError = null
     };
+
+    ScheduledAppend? GetClaimed(string eventSequenceId, string key, long revision) =>
+        _schedules.TryGetValue((eventSequenceId, key), out var current) && current.Revision == revision && current.State == ScheduledAppendState.Delivering
+            ? current
+            : null;
 }

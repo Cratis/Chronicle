@@ -185,6 +185,11 @@ public partial class Observer(
     Dictionary<FailedPartitionId, TimeSpan> _pendingRetryReminders = [];
     int _debouncedProgressWrites;
 
+    /// <summary>
+    /// Gets state for an in-process state transition that cannot wait for live handoff.
+    /// </summary>
+    internal ObserverState CurrentObserverState => State;
+
     /// <inheritdoc/>
     protected override Type InitialState => typeof(Routing);
 
@@ -305,6 +310,7 @@ public partial class Observer(
     /// <inheritdoc/>
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
     {
+        CancelLiveHandoff();
         try
         {
             await Deactivate(reason, cancellationToken);
@@ -339,6 +345,8 @@ public partial class Observer(
             return;
         }
 
+        CancelLiveHandoff();
+
         // A fixture can wipe storage before this activation is drained. Disconnect live delivery,
         // but do not publish its discarded snapshot (or recreate a deleted observer).
         using (new WriteSuspension(this))
@@ -356,9 +364,21 @@ public partial class Observer(
 
 #pragma warning disable CA1721 // Property names should not match get methods
     /// <inheritdoc/>
-    public Task<ObserverState> GetState()
+    public async Task<ObserverState> GetState()
     {
-        return Task.FromResult(State);
+        if ((_handingOffToLive ?? _liveHandoffOwed) is { } handoff)
+        {
+            try
+            {
+                await handoff.Complete.Task.WaitAsync(_liveHandoffTimeout, _clock);
+            }
+            catch (TimeoutException)
+            {
+                // The live lane sees the actual cursor and can take its existing gap recovery path.
+            }
+        }
+
+        return State;
     }
 #pragma warning restore CA1721 // Property namTes should not match get methods
 
@@ -546,7 +566,7 @@ public partial class Observer(
         await _definitionReads.Read(observerDefinition.ReadStateAsync);
         await _failureReads.Read(failures.ReadStateAsync);
         if (!reactivateRetired && State.AlertDisposition == AlertDisposition.Retired) return;
-        await ClaimDefinitionForKey();
+        await ClaimDefinitionForKey(type);
 
         // The failures were re-read from storage; publish them so the gauges never keep counts from before the read.
         PublishFailedPartitionsGauge();
@@ -1139,7 +1159,7 @@ public partial class Observer(
             if (IsRetiredAndNotReactivating(reactivateRetired)) return;
 
             // Only an accepted subscription may move the definition; persist ownership before any cleanup writes.
-            await ClaimDefinitionForKey();
+            await ClaimDefinitionForKey(type);
 
             // The failures may have been re-read from storage; publish them so the gauges never keep counts from before.
             PublishFailedPartitionsGauge();
