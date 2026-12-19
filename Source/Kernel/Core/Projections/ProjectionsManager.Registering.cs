@@ -252,13 +252,24 @@ public partial class ProjectionsManager
     async Task PersistRegistrants(IEnumerable<ProjectionDefinition> definitions, Dictionary<ProjectionId, Exception> failures)
     {
         var stored = State.Projections.Select(definition => definition.Identifier.Value).ToHashSet();
-        var pending = definitions
+        var candidates = definitions
             .Select(definition => definition.Identifier.Value)
             .Distinct()
             .Where(identifier =>
                 stored.Contains(identifier) &&
                 State.Registrants.TryGetValue(identifier, out var recorded) &&
                 !(_persistedRegistrants.TryGetValue(identifier, out var persisted) && persisted == recorded))
+            .ToList();
+
+        // A definition that failed to apply keeps its claim in memory, but unconfirmed: it is neither stored nor
+        // trusted for retirement until a registration applies it.
+        foreach (var identifier in candidates.Where(identifier => failures.ContainsKey(new ProjectionId(identifier))))
+        {
+            _unconfirmedRegistrants.Add(identifier);
+        }
+
+        var pending = candidates
+            .Where(identifier => !failures.ContainsKey(new ProjectionId(identifier)))
             .ToDictionary(identifier => new ProjectionId(identifier), identifier => State.Registrants[identifier]);
         if (pending.Count == 0) return;
 
@@ -268,12 +279,16 @@ public partial class ProjectionsManager
             foreach (var (identifier, registrant) in pending)
             {
                 _persistedRegistrants[identifier.Value] = registrant;
+                _unconfirmedRegistrants.Remove(identifier.Value);
             }
         }
         catch (Exception ex)
         {
+            // Part of the batch may have committed, so what is stored for these is unknown until a write succeeds.
             foreach (var identifier in pending.Keys)
             {
+                _persistedRegistrants.Remove(identifier.Value);
+                _unconfirmedRegistrants.Add(identifier.Value);
                 failures.TryAdd(identifier, ex);
             }
         }
@@ -288,5 +303,6 @@ public partial class ProjectionsManager
     {
         State.Registrants = State.Registrants.Where(_ => _.Key != identifier.Value).ToDictionary(_ => _.Key, _ => _.Value);
         _persistedRegistrants.Remove(identifier.Value);
+        _unconfirmedRegistrants.Remove(identifier.Value);
     }
 }
