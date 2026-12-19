@@ -47,6 +47,16 @@ public class when_classifying_an_existing_generation : Specification
         JsonSchema.FromJson(Stored)).ShouldEqual(SchemaEvolutionKind.Breaking);
 
     [Fact]
+    void should_reject_names_differing_only_in_case_in_an_inheriting_child() => SchemaEvolution.Classify(
+        JsonSchema.FromJson("""{"type":"object","properties":{"child":{"$ref":"#/$defs/child"}},"$defs":{"base":{"type":"object","properties":{"name":{"type":"string"}}},"child":{"type":"object","allOf":[{"$ref":"#/$defs/base"}]}}}"""),
+        JsonSchema.FromJson("""{"type":"object","properties":{"child":{"$ref":"#/$defs/child"}},"$defs":{"base":{"type":"object","properties":{"name":{"type":"string"}}},"child":{"type":"object","required":["Name"],"allOf":[{"$ref":"#/$defs/base"}],"properties":{"Name":{"type":"string","format":"?"}}}}}""")).ShouldEqual(SchemaEvolutionKind.Breaking);
+
+    [Fact]
+    void should_ignore_names_differing_only_in_case_in_examples() => SchemaEvolution.Classify(
+        JsonSchema.FromJson("""{"type":"object","examples":[{"properties":{"a":1,"A":2}}],"properties":{"name":{"type":"string"}}}"""),
+        JsonSchema.FromJson("""{"type":"object","examples":[{"properties":{"a":1,"A":2}}],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}""")).ShouldEqual(SchemaEvolutionKind.Additive);
+
+    [Fact]
     void should_reject_missing_protection_on_a_subset() => SchemaEvolution.Classify(
         JsonSchema.FromJson("""{"type":"object","properties":{"name":{"type":"string","security":"protected"},"age":{"type":"integer"}}}"""),
         JsonSchema.FromJson(Stored)).ShouldEqual(SchemaEvolutionKind.Breaking);

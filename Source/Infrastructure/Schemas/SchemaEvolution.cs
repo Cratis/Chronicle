@@ -63,16 +63,30 @@ public static class SchemaEvolution
         return IsCompatible(baseline, proposed);
     }
 
-    static bool HasNamesDifferingOnlyInCase(JsonSchema schema) =>
-        HasDuplicates(schema.FlattenedProperties.Select(_ => _.Name)) || HasNamesDifferingOnlyInCase(JsonNode.Parse(schema.ToJson()));
+    static bool HasNamesDifferingOnlyInCase(JsonSchema schema) => HasNamesDifferingOnlyInCase(schema, []);
 
-    static bool HasNamesDifferingOnlyInCase(JsonNode? node) => node switch
+    // Walks schema declarations only - properties, array items, composition and definitions - never annotation data
+    // such as examples. A $ref resolves to a fresh copy each time, so a declaration already walked is recognized by its JSON.
+    static bool HasNamesDifferingOnlyInCase(JsonSchema? schema, HashSet<string> walked)
     {
-        JsonObject obj => (obj["properties"] is JsonObject properties && HasDuplicates(properties.Select(_ => _.Key)))
-            || obj.Any(_ => HasNamesDifferingOnlyInCase(_.Value)),
-        JsonArray array => array.Any(HasNamesDifferingOnlyInCase),
-        _ => false
-    };
+        if (schema is null)
+        {
+            return false;
+        }
+
+        var actual = schema.ActualSchema;
+        if (!walked.Add(actual.ToJson()))
+        {
+            return false;
+        }
+
+        var properties = actual.FlattenedProperties;
+        return HasDuplicates(properties.Select(_ => _.Name))
+            || properties.Any(_ => HasNamesDifferingOnlyInCase(_.ActualSchema, walked))
+            || HasNamesDifferingOnlyInCase(actual.Item, walked)
+            || actual.AllOf.Any(_ => HasNamesDifferingOnlyInCase(_, walked))
+            || actual.Definitions.Values.Any(_ => HasNamesDifferingOnlyInCase(_, walked));
+    }
 
     static bool HasDuplicates(IEnumerable<string> names)
     {
