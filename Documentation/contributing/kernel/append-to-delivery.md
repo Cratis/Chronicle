@@ -9,7 +9,7 @@ Chronicle stores the event and processes it through observers as separate work. 
 
 ## What a successful append means
 
-On the normal append path, the Kernel confirms storage of the event before attempting live delivery. In this example, a successful result means the title-change event is stored in the event sequence. The projection may already be processing it, but the result does not tell you whether that work has finished.
+On the normal append path, the Kernel confirms storage of the event before attempting live delivery, and the append does not wait for that hand-over. The `EventSequence` records what must be delivered and a pump hands each batch to the appended-events queue with a bounded timeout. If the hand-over fails, times out or too many batches are waiting, it requests catch-up from storage instead. In this example, a successful result means the title-change event is stored in the event sequence. The projection may already be processing it, but the result does not tell you whether that work has finished.
 
 An [observer](../../concepts/observers.mdx) consumes the events its subscription selects. A projection or reducer applies events to build a read model; a reactor runs application behavior, such as a side effect. For the catalog query to reflect the new title, the projection must apply the change and write it to read-model storage. Putting the event in a delivery queue is not that update.
 
@@ -17,9 +17,9 @@ This distinction matters when deciding what to do with an unexpected result. A s
 
 ## Why live delivery uses a queue
 
-The live delivery queue holds batches of stored events for observer processing. It gives observers room to work without making each append wait for them to consume a batch. The queue is bounded by default, so that room has a limit; enqueueing uses the space available rather than waiting for consumers to drain it.
+The live delivery queue holds batches of stored events for observer processing. It gives observers room to work without making each append wait for them to consume a batch. The queue is bounded, by default to 2,000 batches and 5,000 events (`QueueBoundedCapacity` and `QueueBoundedEvents` in the events configuration), so that room has a limit; enqueueing uses the space available rather than waiting for consumers to drain it.
 
-If events arrive faster than observers consume them, the queue can fill. The Kernel then removes that queue's live subscriptions and requests catch-up for those observers instead of waiting for space. The title-change event is already stored, so catch-up can read it from the event sequence rather than relying on a batch held in the live queue.
+If events arrive faster than observers consume them, the queue can fill. The queue then removes the live subscriptions of the observers that batch matches and requests catch-up for them instead of waiting for space. Observers the batch does not concern stay live. Other conditions, such as a lagging or fragmented backlog, a failed dispatch or a kernel stop, also move an observer to catch-up. The title-change event is already stored, so catch-up can read it from the event sequence rather than relying on a batch held in the live queue.
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ To read stored work, an observer needs a place to start. Its next-event position
 
 The position says where to continue scanning, not that every partition has finished processing or every side effect has completed. It can move past events the subscription does not need. Failed partitions and partitions still catching up have separate state, so a high position alone cannot establish that the catalog contains the new title.
 
-Appends can also arrive while an observer switches back to live delivery. The Kernel subscribes first, then checks the stored tail for relevant events it still needs to process. Existing catch-up work, pauses between catch-up attempts or failed partitions can postpone that check. If the check finds more work, the observer routes back to catch-up.
+Appends can also arrive while an observer switches back to live delivery. The observer subscribes to live delivery first, then reads the stored tail and delivers any events in the gap it has not yet processed. Existing catch-up work, pauses between catch-up attempts or failed partitions can postpone the handover. If the gap cannot be delivered, the observer routes back through catch-up.
 
 ## When processing falls behind
 
@@ -50,4 +50,4 @@ To investigate the old title, follow the observer responsible for the catalog. I
 2. Use [observer details](/cli/chronicle/observers/#show) to inspect the responsible observer's subscriptions, state and sequence position. Check that it actually subscribes to the event you expected to change the model.
 3. [List its failed partitions](/cli/chronicle/failed-partitions/#list) and [inspect the affected partition](/cli/chronicle/failed-partitions/#show) for the failing sequence number, error and attempt history. Use that cause to choose the recovery described in the CLI guidance rather than treating lag alone as a reason to replay.
 
-A healthy diagnostic report is not confirmation that a particular append has reached its read model. If your application needs its own write reflected before it reads, follow the [read-after-write guidance](../../read-models/consistency.md#read-after-write--waiting-for-a-materialized-read-model) rather than assuming append success includes materialization.
+A healthy diagnostic report is not confirmation that a particular append has reached its read model. If your application needs its own write reflected before it reads, follow the [read-after-write guidance](../../read-models/consistency.mdx#read-after-write--waiting-for-a-materialized-read-model) rather than assuming append success includes materialization.
