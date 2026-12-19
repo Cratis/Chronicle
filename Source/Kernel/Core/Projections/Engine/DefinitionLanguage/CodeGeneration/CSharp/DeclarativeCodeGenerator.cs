@@ -80,10 +80,15 @@ public class DeclarativeCodeGenerator
                 operations.Add(".UpdateOnly()");
             }
             operations.AddRange(from.Value.Properties.Select(property => DeclarativeExpressions.Operation(property.Key, property.Value)));
-            var callback = operations.Count == 0 ? string.Empty : $"_ => _{string.Concat(operations)}";
+            var callback = operations.Count == 0 ? string.Empty : FromCallback(operations);
             lines.Add($".From<{from.Key.Id.Value}>({callback})");
         }
     }
+
+    // A block whose every operation is an explanation has no chain to start, so the explanations go in an empty body.
+    static string FromCallback(List<string> operations) => operations.Exists(operation => operation.StartsWith('.'))
+        ? $"_ => _{string.Concat(operations)}"
+        : $"_ => {{ {string.Concat(operations)} }}";
 
     static void GenerateFromEvery(ProjectionDefinition definition, List<string> lines)
     {
