@@ -1,67 +1,85 @@
 <!-- cratis-ai-managed: skills/cratis-chronicle-evolve-event/references/csharp.md -->
-# Rename AuthorRegistered.Name without breaking older readers
+# Evolve an event in C#
 
-1. Reference `Cratis.Chronicle`. In the registration feature, keep the old `Name` payload, the current `DisplayName` payload and the migration together. Keep any existing constraint on the renamed property.
-2. Keep the stored ID `AuthorRegistered` and increment the generation. Mark the old type with `[EventTypeGenerationFor<AuthorRegistered>(1)]`. Both types must resolve to the same ID and their generations must be adjacent.
-3. Put `AuthorRegisteredMigration` in the backend assembly with the event records. With default client discovery no separate migration registration is needed. In both methods, specify the destination property first, then the source property.
+## Declare an adjacent pair
+
+Reference `Cratis.Chronicle` in the backend project. Keep the payloads and migration in the feature's discovered assembly. Names are illustrative. Suppose every historical route used exactly two slash-separated components, and every parcel was routed by rail. Preserve the deployed ID even if you rename the CLR type: the default ID is its simple name and the first generation is 1.
 
 ```csharp
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Events.Migrations;
 
-namespace Library.Features.Authors.Registration;
+[EventType("parcel-routed", 2)]
+public record ParcelRouted(string Region, string Depot, string Service, string State, string Mode);
 
-[EventType(generation: 2)] public record AuthorRegistered(string DisplayName);
-[EventTypeGenerationFor<AuthorRegistered>(1)] public record AuthorRegisteredV1(string Name);
+[EventTypeGenerationFor<ParcelRouted>(1)]
+public record ParcelRoutedV1(string Lane, string Tier, string State);
 
-public class AuthorRegisteredMigration : EventTypeMigration<AuthorRegistered, AuthorRegisteredV1>
+public class ParcelRoutingMigration : EventTypeMigration<ParcelRouted, ParcelRoutedV1>
 {
-    public override void Upcast(IEventMigrationBuilder<AuthorRegistered, AuthorRegisteredV1> builder) =>
-        builder.Properties(p => p.RenamedFrom(t => t.DisplayName, s => s.Name));
+    public override void Upcast(IEventMigrationBuilder<ParcelRouted, ParcelRoutedV1> b) =>
+        b.Properties(p => p
+            .Split(t => t.Region, s => s.Lane, "/", SplitPartIndex.First)
+            .Split(t => t.Depot, s => s.Lane, "/", SplitPartIndex.Second)
+            .RenamedFrom(t => t.Service, s => s.Tier)
+            .DefaultValue(t => t.Mode, "rail"));
 
-    public override void Downcast(IEventMigrationBuilder<AuthorRegisteredV1, AuthorRegistered> builder) =>
-        builder.Properties(p => p.RenamedFrom(t => t.Name, s => s.DisplayName));
+    public override void Downcast(IEventMigrationBuilder<ParcelRoutedV1, ParcelRouted> b) =>
+        b.Properties(p => p
+            .Combine(t => t.Lane, "/", s => s.Region, s => s.Depot)
+            .RenamedFrom(t => t.Tier, s => s.Service));
+
+    public override void MapValues(IEventValueMapBuilder<ParcelRouted, ParcelRoutedV1> b) =>
+        b.For(current => current.State, previous => previous.State,
+            m => m.Map("Q", "queued").Map("D", "dispatched"));
 }
 ```
 
-Roll out readers capable of handling the new shape before switching writers. Keep the old generation and transforms while either shape is consumed; never rewrite history to roll back a reader.
+Do not combine the historical marker with `[EventType]`. For a third shape, point both historical markers at the current event type and keep one recipe per adjacent pair. A nullable event property raises analyzer warning CHR0012 (a build failure under warnings-as-errors), so do not add `string? Note` to the existing generation as the compatible path. Prefer a new generation whose upcast supplies a truthful `DefaultValue`, or record the optional fact as a separate event. Only if the team has deliberately accepted CHR0012 and the store permits additive schema evolution, keep the generation, inspect the submitted schema and handle absent historical values without assuming a backfill.
 
-## Check the compatibility promise
+## Choose a property operation
 
-In the repository's existing migration specs, cover both directions of the rename once: old `Name = "Aster"` becomes current `DisplayName = "Aster"`; current `DisplayName = "Birch"` becomes old `Name = "Birch"`. No extra project or live kernel is needed for the ordinary migration spec.
+- Each directional operation takes the **target first**. Unchanged paths pass through; use an empty override body if nothing changes in that direction. `RenamedFrom` reads a source property, including a nested selector such as `s => s.Address.Zone`. Paths follow serialized member names, including `[JsonPropertyName]` overrides.
+- `Split` takes a separator and zero-based part; `PropertySeparator.Space` is available for a single space. An integer such as `2` selects the third part. `Combine` joins sources in argument order. Reject or explicitly account for historic data with missing, extra or embedded separators.
+- `DefaultValue` writes a constant, not a computed value or a schema default. For a new member of every existing collection element, use `p.DefaultValue(t => t.Stops.Select(stop => stop.Mode), "rail")` with `System.Linq`. Do not use a null constant: the builder inspects the value's runtime type. Test the serialized form of concepts and complex literals.
+- For different forward and reverse tables, replace the paired `MapValues` override with directional calls inside `Properties`: `p.MapValues(t => t.State, s => s.State, m => m.Map("Q", "queued"))` on upcast, and `p.MapValues(t => t.State, s => s.State, m => m.Map("queued", "Q"))` on downcast. In a paired table, `For` takes current then previous selectors but `Map` takes previous then current values. First match wins; unmapped values pass through. Test absent separately from explicit null. Many-to-one pairs cannot recover the original value on reverse lookup: the first pair declared for a current value supplies the previous value. Map the literal JSON value the migration reads. Enum values in a map are always written as their underlying numbers, which matches payloads under the default client serializer, so pass enum members. Keep enum properties of migrated events on that numeric serialization: if names are stored as strings, the migration sees names in some paths and numbers in others, because Chronicle converts recognized names to numbers for integer-enum properties during pinned delivery migration and for protected (for example PII) values.
 
-## When to choose another path
+## Register and validate
 
-- **Old-generation consumers stay deployed:** use the [two-generation rollout check](deployed-readers.md) when you need to verify compatibility across the deployment.
-- **The business outcome was wrong:** append a compensating fact to correct what happened, not a new generation of the same fact.
-- **A third shape is needed:** mark the former current payload `[EventTypeGenerationFor<AuthorRegistered>(2)]` and retain generation one. Define two adjacent migrations; check the oldest payload through the full chain.
+With default `AutoDiscoverAndRegister`, the attributed records and discovered migration need no additional registration. To opt into strict chain checks on the development kernel, set `options.EnableEventTypeGenerationValidation = true` on `ChronicleOptions`. This defaults to false; production always enforces chain validation. Successful registration does not establish that a conversion preserves meaning.
 
-## Related skills
-
-- Declare a registration (`cratis-chronicle-record-event`)
-- Project registrations (`cratis-chronicle-project-view`)
-
-## Roll out against old history
-
-A property rename changes a path, not a stored enum or code. Builder paths address serialized JSON properties, not raw CLR names; nested paths need compatible schema metadata. Do not make a required new field nullable merely because V1 lacked it. Keep external idempotency keys stable independently of migration.
-
-For a route whose V1 `Lane` is exactly two space-separated tokens, split `"North East"` into `Region` and `Branch` on upcast and combine them on downcast. With V1 and V2 endpoints declared as above and old/current code properties named `Code`, use the following bodies:
+If the application owns registrations explicitly, configure `ChronicleOptions` **before creating the store**, retaining discovery/registration. For example, instead of the attributed endpoints, register plain records with the deployed identities:
 
 ```csharp
-// Upcast
-builder.Properties(p => p
-    .Split(t => t.Region, s => s.Lane, PropertySeparator.Space, SplitPartIndex.First)
-    .Split(t => t.Branch, s => s.Lane, PropertySeparator.Space, SplitPartIndex.Second));
-// Downcast
-builder.Properties(p => p.Combine(t => t.Lane, PropertySeparator.Space, s => s.Region, s => s.Branch));
-// MapValues: For takes current, then previous; Map pairs previous, then current.
-builder.For(current => current.Code, previous => previous.Code, map => map
-    .Map("queued", "pending")
-    .Map("waiting", "pending"));
+options.ExplicitArtifacts
+    .RegisterEventType<ParcelRouted>(e => e.WithId("parcel-routed").Generation(2))
+    .RegisterEventType<ParcelRoutedV1>(e => e.WithId("parcel-routed"))
+    .RegisterMigration<ParcelRoutingMigration>();
 ```
 
-This many-to-one translation intentionally uses the first declared reverse pair: downcast `"pending"` to `"queued"`, not an inferred original. In the migration spec, upcast a stored V1 payload `(Lane: "North East", Code: "waiting")` to `(Region: "North", Branch: "East", Code: "pending")`, then downcast that representation to `("North East", "queued")`. If callers require the original distinction, retain it instead of collapsing the codes.
+For this variant change the migration class header to `public class ParcelRoutingMigration(IEventTypes registry) : EventTypeMigration<ParcelRouted, ParcelRoutedV1>(registry)`. The parameterless base resolves attribute identities, not store aliases. Alternatively explicitly register a plain class with the same public instance `void Upcast`, `Downcast` and optional `MapValues` signatures, without `override`. Do not overload these roles or make them async.
 
-Upgrade every kernel silo before registering new generations. Automatic backfill adds missing representations in the **default namespace’s event log only**; it does not replace an existing representation when you edit the mapping. Inventory other namespaces and sequences separately. Compatibility delivery is not an exact generation pin. Use a supported unambiguous pin and verify real delivery to the older reader; introducing a new generation does not move a previously resolved pin. A read-model scenario alone cannot establish that delivery. Ordinary records can use normal discovery; with explicit or aliased artifacts register the endpoint pair and resolve their IDs through the target store’s registry.
+## Diagnostics and startup failures
 
-For an exceptional in-place repair, use the separate [bulk repair checklist](bulk-repair.md), not this rollout.
+- **CHR0012** (warning): nullable property on an event type; see above.
+- **CHR0037** (warning): the two types of a migration do not resolve to the same event type ID one generation apart, or the historical marker does not reference the migration's upgrade type. The migration would never apply.
+- **CHR0049** (error): `[EventTypeGenerationFor<T>]` references a type that is not itself marked `[EventType]`, including another historical marker.
+- **CHR0050** (error): one type carries both `[EventType]` and `[EventTypeGenerationFor<T>]`.
+- **CHR0084** (error): an event type at generation 2 or higher lacks a migration for one of the steps from 1 up to its generation. Add the missing migration and historical shape; do not lower the generation unless it has never been deployed.
+- Constructing an `EventTypeMigration<TUpgrade, TPrevious>` throws `MigrationGenerationsMustShareEventTypeId` when the two types resolve to different IDs, and `InvalidMigrationGenerationGap` when the upgrade is not exactly one generation above the previous. Two migration classes for one step throw `MultipleMigratorsForSameEventTypeGeneration` at discovery.
+- The kernel rejects registration (surfaced as an RPC failure at connect) with `MissingEventTypeMigrators`, `MissingFirstGenerationForEventType`, `MissingMigrationForEventTypeGeneration`, `InvalidMigrationPropertyForEventType` (a mapped path is not in that generation's schema) or `EventTypeSchemaChanged` (an incompatible edit to an already-registered generation).
+
+## Verify delivery
+
+- Upcast `("west/42", "express", "Q")` and assert `("west", "42", "express", "queued", "rail")`; append that current payload and assert the old reader sees the original three values. Keep constraints on their corresponding paths. For personal data, retain `[property: PII]` (`Cratis.Chronicle.Compliance.GDPR`) on both old and renamed record parameters. Test release for the original subject, not just equality of unprotected fields.
+- Registration starts add-only historical backfill in the default namespace's event log. Check an old stored event there, and inventory other namespaces and sequences separately. Reading a transiently derived representation does not prove it was persisted.
+- Compatibility delivery (default) is not a pin. Set `options.EventGenerationDelivery = EventGenerationDelivery.Pinned` (`Cratis.Chronicle.Observation`) for pinned delivery. Declare exactly one generation per event ID for that observer: a pinned reactor, reducer, projection or subscription that names two generations of one ID is refused with `MultipleGenerationsOfEventTypeInObserver`. To consume two generations, use two observers. For explicit event-store subscriptions use `subscription.WithGenerationDelivery(EventGenerationDelivery.Pinned).WithEventType("parcel-routed", 1)`; webhook definition builders also accept `WithGenerationDelivery`. Verify the actual generation and business values on live and catch-up delivery.
+- The client-wide option pins reactors, reducers and typed materialized projections; a projection pins the generation each `From`, join, child, key and removal clause names, one generation per event ID across all clauses. It does not pin subscriptions, webhooks, or immediate, passive or wildcard projections. In a handler, `EventContext.EventType.Generation` is the delivered generation and `EventContext.AppendedGeneration` the original one (null when unknown). A delivery migrated to the pin at delivery time has `EventContext.Hash == EventHash.NotSet` (`Cratis.Chronicle.Events`). This happens when the pinned generation is not stored yet, or when a revised event's latest revision is at another generation, even if the original pinned representation is stored. Otherwise the delivery carries the hash stored for the selected representation, if one was recorded. Do not deduplicate retries on the hash. For reactor side-effect receipts, declare a `ReactorDelivery` handler parameter (`Cratis.Chronicle.Reactors`) and key on its `Id`; it is the same on retry and replay, so do not use that receipt to skip rebuilding state. A revision keeps the sequence number and requests a replay only for affected observers marked replayable. A pin that is unregistered or unreachable by migration fails with `PinnedEventTypeGenerationUnavailable`. Changing a pin or delivery mode does not replay; request a replay to rebuild prior state.
+- The kernel checks pins again when a client observer, subscription or webhook is registered, and refuses it with: `ObserverPinsMultipleGenerationsOfEventType` (two generations of one ID; use two observers), `EventTypeGenerationNotRegisteredForObserver` (the exact pinned generation is not registered; register the generation and its migration first) or `EventGenerationDeliveryNotSupported` (pinned delivery asked of an observer that cannot provide it, such as a projection over all events or a graph projection; use compatibility delivery there).
+- A pinned event store subscription must name at least one pin, or it is refused with `EventStoreSubscriptionHasNoGenerationPins`, and each pinned generation must be registered in both the source and the target store. If a generation becomes unavailable during delivery, the failure is `EventStoreSubscriptionGenerationUnavailable` and the partition is parked: register the generation in both stores, then retry the partition.
+- `ReactorScenario` and `ReadModelScenario` exercise the handler with the type you feed them; they do not emulate kernel generation selection, migration or protected-value release. Prove pinned delivery with a real client against a kernel.
+
+## Not supported in this SDK
+
+- Arbitrary C# callbacks executed per stored event by the kernel: builders register declarations. Use the available property operations; if they cannot represent the historical fact truthfully, stop and reconsider the contract.
+- Repairing already-derived copies by re-registering a recipe: follow the skill's authorized repair of stored history only for an approved correction. Do not rewrite history to roll back a reader.

@@ -191,7 +191,7 @@
     },
     {
       "command": "observers clear-partition-quarantine",
-      "effect": "clears a failed partition\u0027s quarantine and resets its retry budget; retries the handler unless --no-retry is given"
+      "effect": "clears a failed partition\u0027s quarantine and resets its retry budget; retries the handler at once unless --no-retry is given, and automatic retries resume on the normal retry schedule either way"
     },
     {
       "command": "observers remove",

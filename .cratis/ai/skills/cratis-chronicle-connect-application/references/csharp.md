@@ -1,63 +1,95 @@
 <!-- cratis-ai-managed: skills/cratis-chronicle-connect-application/references/csharp.md -->
-# Connect an ASP.NET Core library service to Chronicle
+# Connect a .NET workload to Chronicle
 
-Start with a running kernel, its trusted endpoint and credentials for the application. If none exists, start a kernel (`cratis-chronicle-deploy-kernel` skill in `cratis/chronicle/core`) first. Supply credentials through the deployment secret store rather than committing a credential-bearing connection string.
+## Contents
 
-1. Reference `Cratis.Chronicle.AspNetCore` in the standalone web project. Configure the endpoint under `Cratis:Chronicle:ConnectionString` in `appsettings.json`. Replace the example host and port with those of the Chronicle kernel. Use a certificate trusted by the application and enable validation explicitly:
+- Host setup (below)
+- Select a partition and prove readiness
+- Edge cases: readiness of another store, Arc host deployment
+- Not supported in this SDK
 
-```json
-{
-  "Cratis": {
-    "Chronicle": {
-      "ConnectionString": "chronicle://library.example:35000?skipTlsValidation=false"
-    }
-  }
-}
-```
-
-2. Register Chronicle once in `Program.cs` and set the logical store name. In a web project with implicit usings the builder extensions need no additional import.
-3. Build and run the app with explicit middleware placement. If the app uses authentication and authorization, place both after routing and before `UseCratisChronicle()`, so a namespace resolver can use the authenticated user.
+Names are illustrative. For a standalone ASP.NET Core service reference `Cratis.Chronicle.AspNetCore`; for a generic host or owned client reference `Cratis.Chronicle`. Supply `Cratis:Chronicle:ConnectionString` from deployment secrets, including `skipTlsValidation=false` for a shared endpoint. Make the kernel reachable and its certificate trusted before diagnosing registration.
 
 ```csharp
-// Program.cs
-var builder = WebApplication.CreateBuilder(args);
-builder.AddCratisChronicle(options => options.EventStore = "library");
-builder.Services.Configure<ChronicleAspNetCoreOptions>(options => options.UseAutomaticMiddleware = false);
+using Cratis.Chronicle;
 
+var builder = WebApplication.CreateBuilder(args);
+builder.AddCratisChronicle(options =>
+{
+    options.EventStore = "dispatch";
+    options.UseAutomaticMiddleware = false;
+});
 var app = builder.Build();
 app.UseRouting();
+// In an authenticated app, place authentication and authorization here.
 app.UseCratisChronicle();
+app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") });
 await app.RunAsync();
 ```
 
-Leave `UseAutomaticMiddleware` enabled only when the default middleware order is sufficient. Still call `app.UseCratisChronicle()` for host setup; it does not add duplicate middleware in that mode and startup diagnostics warn when it is omitted.
+`AddCratisChronicle` already registers the `chronicle` health check with the tags `chronicle` and `ready`; do not register it again. Map it only into readiness: a host that cannot reach the kernel stays alive but does not serve, and restarting it does not bring the kernel back. A `MapHealthChecks` without a predicate runs every check, so set one on both endpoints. To report `Degraded` instead of `Unhealthy`, call `builder.Services.AddChronicleHealthCheck(HealthStatus.Degraded)` before `AddCratisChronicle`; the first registration wins and a later call does nothing.
 
-If the app already uses the combined Arc and Chronicle host, use `builder.AddCratis(configureChronicleOptions: options => options.EventStore = "library");` and `app.UseCratis();` instead of the standalone setup. For namespace selection per tenant, see Isolate tenant access (`cratis-arc-isolate-tenant` skill in `cratis/arc/csharp`).
+Use explicit placement when identity or tenant resolution depends on earlier middleware. Otherwise leave automatic middleware enabled and still call `UseCratisChronicle()` for host setup. Set `options.UnitOfWork.ReportFailuresBeforeResponseStarts = true` when request completion failures must affect the response. For an integrated Arc host use `cratis-arc-host-application` instead of registering Chronicle twice. For a generic worker use `Host.CreateApplicationBuilder(args)` and `builder.AddCratisChronicle(o => o.EventStore = "dispatch")`; there is no HTTP middleware.
 
-## Check the connection
+## Select a partition and prove readiness
 
-One-off wiring check, not a committed spec of namespace isolation. For a change to an application's tenant boundary, use its existing backend fixture (`cratis-specifications-exercise-backend` skill in `cratis/application`).
+Inject the scoped `IEventStore` for work in the resolved namespace. Never retain it in a singleton. On `IChronicleClient`, `await client.GetEventStore("dispatch", authorizedNamespace)` selects explicitly; without a namespace the client first honors a matching observer delivery context, then its resolver. Plain hosts default to the default namespace; ASP.NET Core uses `x-cratis-tenant-id`. Do not trust a header or subdomain as authorization. Reject unauthorized or missing tenant context before using the store.
 
-In a disposable namespace, resolve the scoped `IEventStore` and prepare a registered fact and a fresh source ID (see `cratis-chronicle-record-event`). Run `var registration = await eventStore.WaitForRegistration();` (import `Cratis.Chronicle.Registrations`) and check `registration.IsSuccess`. Treat timeout and non-success as separate failures; neither proves registration. Append with `var result = await eventStore.EventLog.Append(authorId, new AuthorRegistered("Aster"));`, check `result.IsSuccess`, then read `await eventStore.EventLog.GetFromSequenceNumber(EventSequenceNumber.First, authorId)` (`using Cratis.Chronicle.Events;`). With the same store name but a different namespace, the read must not return the registration. When logging a `Cratis.Chronicle.Connections.ChronicleConnectionString` use `connectionString.Redacted` rather than the raw value.
+For a different trusted header use `options.WithHttpHeaderNamespaceResolver("X-Dispatch-Partition")`; for a validated host name use `options.WithSubdomainNamespaceResolver()`. Supply any other resolver as an instance through `configure: b => b.WithNamespaceResolver(resolver)`; an instance wins over the header default. Claim routing needs an instance that is handed the request principal, because the resolver cannot find it by itself in ASP.NET Core:
 
-## Avoid
+```csharp
+var accessor = new HttpContextAccessor();
+builder.Services.AddSingleton<IHttpContextAccessor>(accessor);
+builder.AddCratisChronicle(
+    options => options.EventStore = "dispatch",
+    configure: b => b.WithNamespaceResolver(
+        new ClaimsBasedNamespaceResolver(() => accessor.HttpContext?.User, "partition")));
+```
 
-- Don't create a client for each request.
-- Don't omit `skipTlsValidation=false` and assume certificate validation is enabled.
-- Don't assume the kernel's event storage determines read-model storage: the client's `DefaultSinkTypeId` selects that storage (MongoDB by default).
+Omit the claim name to read `tenant_id`. An unauthenticated principal or a missing or empty claim resolves to the default namespace, so require the claim in authorization before any store access. For an owned client pass the same instance as `new ChronicleClient(options, namespaceResolver: resolver)`. When Arc owns tenancy, per-tenant namespace selection belongs to `cratis-arc-isolate-tenant`.
 
-## When it goes off the usual path
+For a wiring check **only in two disposable namespaces**, use the host client and a discovered fact:
 
-- **The client cannot connect or register:** first verify the resolved host and port from the app's network. If it reaches the intended kernel, compare the installed client and running kernel versions for the operation that fails. Record versions and endpoint only, not credentials.
-- **A development connection worked but a shared endpoint fails TLS:** verify the trusted certificate and hostname. The development image bundles dependencies and generates an untrusted certificate; configure production dependencies and certificates explicitly. Don't turn off validation for a shared endpoint.
+```csharp
+using Cratis.Chronicle.Events;
+using Cratis.Chronicle.Registrations;
 
-## Related skills
+var store = await client.GetEventStore("dispatch", "test-east");
+var registered = await store.WaitForRegistration(TimeSpan.FromSeconds(30));
+if (!registered.IsSuccess)
+    throw new InvalidOperationException(
+        $"Registration failed: {string.Join(", ", registered.Failures.Select(_ => _.ArtifactType.Name))}", registered.Failure);
+var id = EventSourceId.New();
+var write = await store.EventLog.Append(id, new ParcelAccepted("Dock A"));
+if (!write.IsSuccess) throw new InvalidOperationException("Append failed");
+var here = await store.EventLog.GetFromSequenceNumber(EventSequenceNumber.First, id);
+var other = await client.GetEventStore("dispatch", "test-west");
+var elsewhere = await other.EventLog.GetFromSequenceNumber(EventSequenceNumber.First, id);
+if (here.Count != 1 || elsewhere.Count != 0) throw new InvalidOperationException("Unexpected partition contents");
 
-- Configure the Arc host (`cratis-arc-host-application` skill in `cratis/arc/csharp`)
-- Diagnose observer progress (`cratis-chronicle-inspect-observer` skill in `cratis/chronicle/client-dotnet`)
+[EventType("parcel-accepted")]
+public record ParcelAccepted(string Dock);
+```
 
-## Select namespace and wait for registration
+`store.Registration` is the current snapshot. A wait expiring throws `TaskCanceledException`; a completed failure returns an outcome. `IsSuccess` can be false while `Failure` is null: `Failure` is an exception that ended the whole run, and `Failures` lists the individual artifacts that did not register (each with `ArtifactType` and its `Failure`), so report both before retrying. When reading `store.Registration` directly, check `IsRegistering` too; while it is true the other members describe the previous run. The outcome covers projections and model-bound read models only, not reactors or reducers: wait for those with `store.Reactors.WaitTillSubscribed<T>()` / `WaitTillActive<T>()` (`Cratis.Chronicle.Reactors`) or the `store.Reducers` equivalents (`Cratis.Chronicle.Reducers`). Never gate on `IConnectionLifecycle.IsConnected`. Neither connection nor successful registration proves an observer processed the write. The health check tests connectivity and registration without appending; with automatic registration off it can be healthy on connectivity alone. To prove an observer caught up, use `cratis-chronicle-inspect-observer`; for real appends, constraints and transactions use `cratis-chronicle-record-event`.
 
-`GetEventStore(name, namespace)` selects explicitly. Omit the namespace and one configured `IEventStoreNamespaceResolver` decides it: the plain default returns Default; ASP.NET Core supplies a header resolver. Do not treat an untrusted header as tenant authorization. Normalize the authorized namespace, pass it explicitly in a background worker, and include it in cache keys. Never retain a scoped tenant store on a singleton. Events, positions, claims, materialized state and erasure effects are namespace-scoped even when definitions are shared per store. Listing is not ensuring or removing a namespace.
+Discovered `ICanSeedEvents` implementations run as the last registration step, after observers are registered. Scope tenant-specific seed data with `builder.ForNamespace("test-east")` inside `Seed`; unscoped entries apply to every namespace. Seeding is not a readiness gate: a seeder that fails to activate or run is logged and registration still succeeds, so verify seeded history by reading it. `cratis-chronicle-record-event` owns writing seeders.
 
-Use hosted DI for a long-lived worker. In a short-lived tool own and dispose the client after the registered work finishes. A transport connection, store selection, artifact registration and observer subscription are separate milestones. Await registration and inspect its outcome rather than adding a sleep; a compiled CLR type is not a store-local artifact registration. When using explicit aliases, resolve through that store's own registry. Additional event information is produced by client serialization. For synthetic data, implement `ICanSeedEvents` with explicit source IDs and scope it with `ForNamespace` unless it really belongs in every tenant. A program's complete discovered global declaration replaces its previous one for future namespaces; it never retracts appended events. Explicitly queued additions remain append-only. Seeding is not a synchronous readiness gate. Enable certificate validation explicitly for shared deployments; mTLS client certificates do not replace validation of the server. Load PKCS#12 credentials from a protected mount and never log passwords. A compatibility check logged as unreachable does not establish compatibility.
+Use `await client.GetEventStores(ct)` and `await store.GetNamespaces(ct)` for routing diagnostics. `client.EvictEventStores()` detaches cached stores from automatic registration; reacquire handles. This is not `await store.RemoveNamespace(name, ct)`, which is destructive. For a tool use `using var client = new ChronicleClient(options);`; let the host dispose its own client after dependent work stops.
+
+- [Transport and credentials](csharp-transport.md) — URI, authentication, trust, timeouts and session settings.
+- [Registration and workload policy](csharp-workload.md) — discovery, delivery, transaction and operational defaults.
+- [Client services](csharp-services.md) — injectable services, the event store's members, identity and causation, connection failures and federation management.
+- [Behavior patterns](csharp-patterns.md) — ask what a user or scope usually does.
+
+## Edge cases
+
+- **Readiness of a store the health check does not cover.** The `chronicle` health check is the default and reports the configured store only. For another store the application opens itself, read `client.GetStartupStatus("orders", EventStoreNamespaceName.Default, RegistrationMode.Inline)` in your own readiness endpoint and answer ready only when `State` is `EventStoreStartupState.Completed`. The other states are `NotStarted`, `Connecting`, `Registering` and `Failed`; `PendingArtifacts` lists the kinds of registration work still outstanding and is empty outside registration. The call is local: it neither opens the store nor contacts the kernel, so open the store on the normal startup path. Pass exactly the store name, namespace and registration mode the store was opened with (`options.RegistrationMode` unless a mode was passed to `GetEventStore`); no namespace is resolved for you, and a combination the client has not opened answers `NotStarted`. `Completed` means registration finished on the current connection, not that an observer has caught up.
+- **Arc host deployment.** Deploy a current Arc integration, Chronicle client and kernel together, and upgrade them together. Arc command features such as completing a stream scoped to one event source, several concurrency guards for one event source ID in the same command, and the generated-ID freshness check on staged events rely on all three; do not work around a mismatch in the command.
+
+## Not supported in this SDK
+
+- Borrowing a raw gRPC channel with caller-retained lifetime: let Chronicle construct its transport. Even the constructor accepting `IChronicleConnection` disposes that connection.
+- A standalone `IEventStore` ensure-namespace operation: open the intended partition through `GetEventStore` with registration enabled; do not infer creation from listing.
+- A client option for a global reactor error callback: surface processing failures through observer diagnostics. Custom reactor return values use side-effect handlers, not connection options.

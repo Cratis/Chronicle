@@ -15,15 +15,11 @@
 - 10. Specification limits
 - First append into a scope
 
-PLAY0515 refuses personal/secret
-concepts in stream-id types, composite parts and route sources, including nested
-paths. Composite keys require every named scalar part, not a legacy separator
-split. Text must be well-formed, nonempty NFC and Double integer ids bounded by
-±(2^53−1); PLAY0504 is an error for routed nominal destination-type mismatch.
-Canonical specification comparisons preserve part order and treat UUID case
-variants as equal. Key-schema evolution for stored events requires a new stream
-identity or migration. These checks do not protect command decision reads.
-See [stream-id rules](stream-id-rules.md) for literal and rename constraints.
+Use this file to place every business rule where it can be decided, and to record the rules
+the model cannot enforce. Stream-id formatting and routing checks classify facts; they never
+protect a decision (see [stream-id rules](stream-id-rules.md)). A consuming host must admit each
+construct below or refuse the model; confirm with `screenplay export` and the target's own
+admission check.
 
 ## 1. Invariant table (fill before writing constraints)
 | # | Rule (business words) | Data it needs | Decided atomically where | Screenplay construct | Status | Race / retry outcome |
@@ -42,10 +38,19 @@ Status describes how the model treats the requirement:
   compensating fact and the consequence that remains possible.
 
 `enforced` is a declaration, not a runtime test result. Chronicle checks a constraint at append
-and updates the index after commit. A pending index refuses governed appends with `ConstraintIndexUnavailable` without writing that attempt's events. Use caller-controlled backoff and retry the unchanged append with the same idempotency keys, if supplied. A suggested delay, when present, can inform backoff; don't require one. Do not retry a uniqueness or concurrency violation as if it were index downtime. On a separator-based claim index, distinct tuples can collide when a component contains the separator. Verify the target’s claim encoding and storage provider, including a separator-containing case when relevant. Index and append storage are not crash-atomic.
-Per row, cite the exact construct or description address
-and the scenario names; on extracted models keep the legacy evidence locator and separate an
-observed legacy check from verified atomic protection.
+and updates the index after commit; index and append storage are not crash-atomic. The kernel
+retries a failed index update a bounded number of times, then leaves it pending. A pending index
+refuses a *later* governed append with `ConstraintIndexUnavailable` and writes none of its
+events. Retry that request unchanged, with its original idempotency keys and caller-controlled
+backoff; never replay a known committed request as new work, and never retry a uniqueness or
+concurrency violation as if it were index downtime. Chronicle joins a multi-property claim into
+one index value with a separator, so distinct tuples can collide when a value contains it; add
+a separator-containing case to the target tests when values are free text. Record which
+provider produced each test result and repeat the competing-claim, failure/recovery and
+separator cases when the provider changes.
+Per row, cite the exact construct or description address and the scenario names. On a model
+extracted from existing code, keep the code location as evidence and separate an observed
+check from verified atomic protection.
 
 ## 2. Where a rule can be enforced
 | Rule depends on | Place | Notes |
@@ -55,18 +60,24 @@ observed legacy check from verified atomic protection.
 | a value across all sources | `unique <prop> on <Event>` | value owned by one source; same source may re-claim |
 | a fact at most once per source; mutually exclusive facts | `unique event` (+ `released by`) | covers simple lifecycle transitions |
 | state-dependent rule (balance, capacity, "only if approved") | eligible `reads` + `require` under `command reads protected` | required absence rejects; matching intervening facts conflict. Payload-key fan-in, joins, reducers and other refused shapes remain target gaps |
-| a view (read model) | unguarded materialized reads are not protection | legacy command and trigger reads remain unprotected; semantic Host/executor evidence is not generated-app protection |
+| a view (read model) | unguarded materialized reads are not protection | command reads without `command reads protected`, and reaction trigger reads, are unprotected; semantic Host/executor evidence is not generated-app protection |
 
 ## 3. Record each state-dependent rule that the model cannot enforce
 Never accept the caller's copy of the state: `currentStatus Status` on the command with
 `require currentStatus == "approved"` protects nothing, and neither does a boolean attestation
 input (`confirmsX == true`) standing in for the rule. Never move the rule into `handler` or
 `implementation hint` prose; prose alone leaves the rule unenforced in rendered scope.
+A per-request `provide` value is not a protected decision read. A provider query runs once
+per request, but that snapshot carries no read/append conflict check. Use a protected `reads`
+for a decision invariant, not a query-backed `provide`.
 
 For eligible command reads, declare `command reads protected` at the application root.
+A missing instance or refused key rejects with `Validation` and `<ReadModel> does not exist.`
+Refused text keys are empty, whitespace-only, padded with whitespace, exactly `*`, or
+contain `#`; the same checks apply to text parts of a composite key.
 A command that declares protected reads must not also declare `concurrency` (PLAY0783).
-A production's `for` must resolve to the command's scalar identifier: one command writes
-one stream declaratively.
+Productions may still target other sources with `for`; a protected read conflicts only with
+later facts of a type the view handles, appended for the read's own key.
 Retain absence/conflict specifications and verify whether the selected renderer preserves protection.
 Semantic Host/executor support has separate severity and outside-append limits. A payload-keyed
 fan-in such as the course-capacity example remains refused; the preamble is not a
@@ -98,7 +109,7 @@ b. **reservation by identity**: if the scarce things can be named (seat 1..N, sl
 c. **accept and compensate**: allow the over-commit, detect it in a view or automation and
    record a compensating fact (`EnrollmentWaitlisted`); only when the business agrees.
 
-**Default Arc realization:** Take a plain read-model parameter in `Handle()` under read protection `On` (the default in projects referencing `Cratis.Arc.Chronicle`). Use a validator constructor parameter if the check belongs in validation. Let Arc infer an unambiguous key; use `[LookUpBy(nameof(Property))]` when you need to select a specific command property. Chronicle folds the state from the event log and guards it through commit. If relevant facts change after the read, Arc reports a concurrency violation. A materialized or passive read without a guard does not protect the decision; plain parameters are unguarded under `Off` and `Measure`.
+**Default Arc realization:** Take a plain read-model parameter in `Handle()` under read protection `On` (the default in projects referencing `Cratis.Arc.Chronicle`). Use `Provide()` when the decision first needs data acquired or combined; the same enrollment applies. Keep the validator for input rules: a read model in a validator is an opt-in early-feedback hint that guards nothing. Let Arc infer an unambiguous key; use `[LookUpBy(nameof(Property))]` when you need to select a specific command property. Chronicle folds the state from the event log and guards it through commit. If relevant facts change after the read, Arc reports a concurrency violation. A materialized or passive read without a guard does not protect the decision; plain parameters are unguarded under `Off` and `Measure`.
 
 Supported shapes include a projection keyed directly by the event-source ID, a declared per-stream model bound to the command's route, and an unfiltered reducer with no constructor dependencies other than `ILogger<T>` (self-reducing models are exempt from that constructor restriction). For per-stream models, every writer must use the declared route.
 
@@ -106,14 +117,16 @@ Supported shapes include a projection keyed directly by the event-source ID, a d
 
 A read with joins, children, nested sources or **event-property routing** (fan-in from many streams by a payload reference) cannot be made safe by changing how it is injected. A guard on the referenced source does not see appends on the contributing sources. For those shapes and other refusals, choose state on its owning stream (a), reservation by identity (b), or business-approved compensation (c). Record the rule as **NOT enforced in the model today** and state the race consequence (see [Chronicle boundaries](chronicle-boundaries.md)).
 
+Before claiming protection in a hand-authored application, check that the actual Arc Chronicle adapter, Chronicle client, server and storage provider are compatible, separately from any Stage scaffold; prove the read/append race on the selected target. `ARCCHR0040` is advice about parameter style, not evidence of protection.
+
 **Stage-rendered applications:** Keep the scaffold-managed dependencies and check that Stage admits the modeled read. Arc's support for a hand-authored read does not prove the renderer can lower the same shape. Never infer protection from `.play` `reads` + `require` alone or weaken the rule to render.
 
 ## 4. Concurrency scenarios
 For each enforced or recorded rule write three short scenarios:
 - **race**: two commands for the same claim at the same moment -> which one wins, what the
   loser sees. With constraints: one append commits, the other is rejected. Note: Chronicle
-  checks uniqueness before the commit and updates the index after it; index update failures
-  are logged, not rolled back; do not call that an
+  checks uniqueness before the commit and updates the index after it; a failed index update leaves the
+  index pending and is not rolled back; do not call that an
   atomic index-and-append guarantee.
   When a command's protected read changed and its uniqueness constraint is violated in the same
   commit, the observable refusal is the constraint refusal, not the concurrency conflict: assert
@@ -128,7 +141,7 @@ Chronicle applies optimistic concurrency to appends by default; the `concurrency
 narrows the scope (eventSource, sourceType, streamType, streamId, events). It does not bind
 in the executable model; it documents intent for the target.
 
-See "First append into a scope" in SKILL.md.
+See [First append into a scope](#first-append-into-a-scope).
 
 ## 5. Three different guarantees (do not conflate)
 | Guarantee | Meaning | Screenplay evidence |
@@ -155,7 +168,7 @@ behavior. Write the answer in the slice `documentation`.
   then `then readmodel`; also cover a given child followed by `when append <ParentEvent>`.
   The reference evaluator defers the child until its original parent exists. A parent
   that never arrives leaves the child absent; an ambiguous parent still fails closed.
-  This is reference execution, not a Chronicle runtime/race proof. Use [cratis-screenplay-specify-outcome](../../cratis-screenplay-specify-outcome/SKILL.md) to run the outcome specifications.
+  This is reference execution, not a Chronicle runtime/race proof. Use `cratis-screenplay-specify-outcome` to run the outcome specifications.
 - Constraints are evaluated in append order, including earlier appends of the same command.
 
 ## 8. Projection lag and rebuild
@@ -174,16 +187,15 @@ behavior. Write the answer in the slice `documentation`.
   business names (`ResultCorrected`, `PaymentReversed`), and views apply it. Chronicle
   redaction and crypto-erasure exist for compliance only (prohibited content, erasure
   obligations): separately authorized operational work, not domain undo and not a scenario step.
-- `$context.occurred` is when it was recorded. If the business has an effective date that can
-  differ (backdated sickness, late-reported delivery), model it as a property and decide which
-  date views and rules use. Constraints and reactions still see record order.
+- In projections, `$eventContext.occurred` is the fact's occurrence time supplied by the runtime. Chronicle falls back to append time when no occurrence time is supplied. Neither timestamp determines replay order; the log's sequence records append order.
+- Model a distinct business-effective date as payload when it can differ (for example, a correction effective from the start of the billing period). Decide which date each view and rule uses; a backdated value does not move the fact earlier in the log.
 
 ## 10. Specification limits
 - A spec can show a source re-claiming its own value, a `unique event` violation and a collision
   between two different sources: `for` on `given` events establishes a claim on one source
   and attempts the same value on another (see [the worked example](streams-example.md)). It is
   a sequential history, not a race proof. Count a specification result only from a reference
-  run or rendered tests; see [cratis-screenplay-specify-outcome](../../cratis-screenplay-specify-outcome/SKILL.md).
+  run or rendered tests; see `cratis-screenplay-specify-outcome`.
 - Constraint violation messages are fixed strings: copy them exactly into `then error`.
 - For every value constraint write a competing-claim spec (one source owns the value, a
   different source attempts it) using `when <Command>` with the earlier fact as `given`.

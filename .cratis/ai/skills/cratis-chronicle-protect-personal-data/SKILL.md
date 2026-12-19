@@ -1,22 +1,37 @@
 ---
 name: cratis-chronicle-protect-personal-data
-description: Use when marking personal fields, releasing an encrypted read model or evaluating subject-key erasure. Not for deciding who may access a profile (use cratis-arc-authorize-request).
+description: Use when marking personal fields in Chronicle events or read models, releasing protected values, erasing a subject's key, or redacting recorded events that hold personal content. Not for deciding who may access a profile (use cratis-arc-authorize-request).
 compatibility: A supported application client and access to the intended kernel.
 ---
 <!-- cratis-ai-managed: skills/cratis-chronicle-protect-personal-data/SKILL.md -->
 
-# Separate field protection, authorized release and key deletion
+# Protect personal data under its subject's key
 
-For deciding who may access a profile, use `cratis-arc-authorize-request` (installed with `cratis/arc/identity`) if available.
+Chronicle keeps the event but can make a personal value unreadable: it encrypts marked fields for the person they describe and can destroy that person's key. This is not access control. Observers receive released events, so a reactor, webhook or export can create a plaintext copy outside that guarantee.
 
-Choose an opaque subject ID, not an email, phone number or name. Mark each sensitive field in the schema that stores it. Do not assume the source ID is the data subject, that field marking grants access, or that a new annotation retroactively protects old plaintext.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir, `pyproject.toml` → python); only the project's languages are installed.
 
-- C# (`.csproj`): [mark the C# schema and check release and erasure](references/csharp.md).
-- Node server (`package.json`): [declare the Node subject and fields](references/typescript.md).
-- Kotlin (`.kt`): [use a Kotlin personal concept](references/kotlin.md).
-- Java (`.java`): [use the Java compliance bridges](references/java.md).
-- Go (`go.mod`): [declare Go field policies and the subject](references/go.md).
-- Elixir (`mix.exs`): [mark the Elixir model and use a scoped read](references/elixir.md).
-- Python has no released application client: [delegate authorized release and erasure](references/python.md).
+## Default path
 
-Use synthetic data in a disposable namespace. Verify stored and authorized released representations separately. Before any real key deletion, obtain explicit approval for the store, namespace and subject. Confirm the formerly protected value cannot be released again; external exports, logs, backups and earlier plaintext require separate treatment. Deleting a subject key does not scrub retained causation properties; handle those and their copies separately (see [retention and redaction](references/csharp.md#handle-retained-causation-separately)). Never put released data in diagnostics.
+Names are illustrative. To protect a technician's contact number:
+
+1. Give the technician an opaque identifier. Use it as the event source ID for the technician's own history; if the number appears on a repair order, append under the order ID **with the technician as subject**. Check that neither identifier contains the contact number.
+2. Mark the contact number as PII in the event and in each projection or reducer destination that stores it. Give the reason for collection, not a sample value. Check the registered schemas: a marked source does not classify its destination.
+3. Append a synthetic number in a disposable namespace. Inspect storage without logging the payload; the number must not appear as plaintext. Then query through the authorized owning service: the released number must match. If either check fails, inspect the destination schema and resolved subject before continuing.
+4. With approval for the disposable subject, erase its key. Read afresh: the contact number is now empty while an unrelated technician's number is unchanged. Do not test with a previously released object. In production verify scope, pause affected writes, address partial failures and account for independent copies before reporting erasure.
+
+## Capability catalog
+
+- **Field classification:** mark individual personal fields, including nested values, where the enclosing type has mixed sensitivity.
+- **Type classification:** mark a reusable personal concept or value object when every use is personal; never classify the routable event source ID as PII.
+- **Rationale and providers:** record collection details in schema metadata; use a metadata provider or explicit schema declaration only when local annotations cannot express the policy.
+- **Confidentiality instead of erasure:** use separate confidentiality protection for retained secrets; do not combine it with PII on the same field. Its keys survive subject erasure.
+- **Event subject:** let the source ID identify the subject when they coincide; otherwise supply the subject on append or declare the event field from which to derive it. An explicit subject overrides inference.
+- **Model subject:** declare the owner field when the document key identifies something else; preserve Chronicle's reserved `__subject` and per-property `__subjects` overrides in raw documents. Do not model or rewrite them.
+- **Projected and reduced values:** mark each personal destination; a multi-person projection tracks ownership per populated property. Verify each person's fields independently rather than releasing everything under the view key.
+- **Managed query:** use a supported releasing query after authorization; verify both storage and query output because release passes unprotected plaintext through.
+- **Explicit release:** for raw storage, cached instances or watch results that have not been released, use the SDK's release operation with intact ownership metadata; use collection release for multiple instances where available. Never log the result.
+- **Subject erasure:** delete the subject key in the approved namespace. For an application store this fences the subject across registered non-system stores there, deletes the key, evicts cached keys and removes associated uniqueness claims; it does not delete the documents. Resolve incomplete coverage or partial failures and retry.
+- **Erasure-aware event read:** when an empty value must be distinguished from an erased field, opt into erased property paths where available, outside command decision logic. Empty values alone prove nothing: wrong-key decryption can also empty a property, and transport or key-store failures can fail the read. A path is listed only when its value is recognized as ciphertext, the key it needs is deleted or fenced (the key revision recorded in the value, or the subject's current key when the value records none) **and** the subject's erasure was recorded; values not recognized as ciphertext, decryptable values, missing keys without a recorded erasure and other release failures are never listed. A newer live key does not stop a value with a recorded revision from being listed, but a value without one is tried against that newer key and can fail the read instead. Recognition is by shape only (the legacy format is any Base64 value of a fixed decoded length), and nothing is decrypted once the key is gone, so a listed path proves neither that the value was encrypted nor that the ciphertext was intact. An unlisted path or an empty list therefore proves nothing: the list is not an erasure audit and cannot certify that nothing is left to erase. The paths describe only the returned current content, not the separately stored original, revision-history or per-generation content. A server without this read fails the call rather than returning an empty list; treat that as a failed read.
+- **New lifecycle:** only after separate approval, allow a new key for future personal data. The fence otherwise refuses provisioning; the new key cannot unlock old ciphertext.
+- **Redaction and retention:** key erasure empties only values that were marked personal when they were written. To remove the content of particular recorded events (selected event types for a source, or plaintext written before marking), redact those events with a reason that contains no personal data; `cratis-chronicle-record-event` owns the call and its limits. Redaction keeps the event's position and replaces its content with a marker; routing identifiers, tags and subject remain; the marker keeps the original Occurred, CorrelationId and CausedBy (causation types only, without property values), and the event's own context records the redaction. Copies outside the sequence are untouched. Every reducer or reactor that derived state from those types should also handle the marker (`EventRedacted` in C#) to remove or sanitize that state. Redaction is not a substitute for subject erasure. Omit causation property values on new writes if they should not be retained; deleting a key does not scrub existing causation metadata. Erasure also leaves the acting identity's display name in event metadata: renaming an identity corrects a name, appends no event and erases nothing, so keep personal data out of identity names that must be erasable. Plan separately for historical plaintext, other namespaces, downstream recipients, exports, backups and recoverable key copies.

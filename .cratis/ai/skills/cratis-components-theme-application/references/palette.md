@@ -32,12 +32,12 @@ Choose this when the product design system owns the entire palette and scheme be
 
 ## Scope action colors to a themed panel
 
-Override the action tokens on the panel wrapper itself. Match the explicit-light selector when the panel is light inside a dark theme. Pair the action foreground with all three backgrounds; do not set ordinary panel `color` as a substitute.
+Override the action tokens on the panel wrapper itself. Match the explicit-light selector when the panel is light inside a dark theme. Pair `--cratis-action-text` with all three backgrounds; do not set ordinary panel `color` as a substitute.
 
 ```css
 @media (forced-colors: none) {
-    .cratis-theme.cratis-light.author-admin,
-    .cratis-dark .cratis-theme.cratis-light.author-admin {
+    .cratis-theme.cratis-light.operator-admin,
+    .cratis-dark .cratis-theme.cratis-light.operator-admin {
         --cratis-action-background: #92400e;
         --cratis-action-background-hover: #78350f;
         --cratis-action-background-active: #451a03;
@@ -46,5 +46,4 @@ Override the action tokens on the panel wrapper itself. Match the explicit-light
 }
 ```
 
-Apply `cratis-theme cratis-light author-admin` to the light panel, not the page root. Inspect the computed action colors on a nested button in light, dark and forced-colors modes.
-
+Apply `cratis-theme cratis-light operator-admin` to the light panel, not the page root. Inspect the computed action colors on a nested button in light, dark and forced-colors modes.

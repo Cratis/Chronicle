@@ -14,3 +14,5 @@ List the qualified declaration, expected decision or state change, and the witne
 | `remove with` | Removed row and a row that survives. |
 
 For each obligation record one status: **named spec** (exact address), **domain-based exemption** (owner-approved reason), **open**, **question** (owner decision needed), or **gap** (including an unsupported engine). Availability and suspension are host checks, not reference-evaluator gate witnesses. A declaration alone never counts as a witness.
+
+In an MCP session, `find-specification-obligations` pages authored obligations with met or unmet status, and `find-assertion-gaps` lists slices with no `then` assertion. Both report what is authored, not what was executed. Confirm each named spec with `run-specifications` or `screenplay specs`.

@@ -11,9 +11,9 @@ function check(output, text, member) {
 try {
     const [project, file, member] = process.argv.slice(2);
     if (project === '--self-test') {
-        check('generated', 'export class Book', 'class Book');
-        assert.throws(() => check('', '', 'Book'), /empty/);
-        assert.throws(() => check('generated', 'Book', 'Return'), /absent/);
+        check('generated', 'export class Example', 'class Example');
+        assert.throws(() => check('', '', 'Example'), /empty/);
+        assert.throws(() => check('generated', 'Example', 'Return'), /absent/);
     } else {
         if (!project || !file || !member) throw Error('Usage: check-proxy.mjs backend.csproj relative-proxy.ts expected-text');
         const output = execFileSync('dotnet', ['msbuild', resolve(project), '-nologo', '-p:Configuration=Debug', '-getProperty:CratisProxiesOutputPath'], {encoding:'utf8'}).trim();

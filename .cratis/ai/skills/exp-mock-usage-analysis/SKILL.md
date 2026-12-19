@@ -36,7 +36,7 @@ Identify every `Substitute.For<T>()`, `.Returns(...)`, `.Throws(...)` and `Arg` 
 
 | Classification | Meaning |
 |----------------|---------|
-| **Used** | `Because()` reaches the call, or an assertion reads the result |
+| **Used** | `Because()` reaches a call this setup matches and no later matching setup overrides it, or an assertion reads the result |
 | **Unreachable** | A guard, early return or throw leaves the method before the call in this scenario |
 | **Unused** | The method under test never calls it for any input |
 | **Duplicated** | The same setup repeats across scenarios; not a defect on its own |
@@ -45,6 +45,7 @@ Rules that prevent false findings:
 
 - A setup in an inherited `Establish()` is used when any scenario that inherits it uses it. Unused by one `should_*` fact is not unused by the scenario, because every fact shares the setup that `Because()` runs through.
 - Judge a setup against the scenarios that inherit it. A shared base context may be correct for most derived specs and unnecessary for one; report that distinction.
+- Reaching the method is not enough. NSubstitute uses the most recently configured matching return value, so a base setup that a derived `Establish()` overrides for the same arguments supplies nothing in that scenario. Report it as overridden there; when other scenarios still rely on it, report the shared-setup distinction rather than recommending deletion.
 - `.Received()` and `.DidNotReceive()` are assertions, not stubbing. A specification that only asserts an interaction at an external boundary, such as a publisher, repository write or HTTP client, is valid even without a return-value assertion.
 - Duplicated setup is not automatically redundant. Propose extraction only into a scenario-local shared base context that every duplicating scenario uses, never a global mutable fixture or an order-dependent setup.
 - Look for early returns, guard clauses, exceptions thrown before a dependency is touched, and branches that dispatch to a different collaborator.
