@@ -38,7 +38,9 @@ public static class SqliteOccurred
     public static double JulianDay(DateTimeOffset occurred)
     {
         var utcTicks = occurred.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks;
-        var milliseconds = (utcTicks + (TicksPerMillisecond / 2)) / TicksPerMillisecond;
+        // SQLite rounds half a millisecond up on both sides of the epoch, so round down rather than toward zero.
+        var halfUp = utcTicks + (TicksPerMillisecond / 2);
+        var milliseconds = (halfUp / TicksPerMillisecond) - (halfUp % TicksPerMillisecond < 0 ? 1 : 0);
         return (milliseconds + JulianDayMillisecondsAtUnixEpoch) / MillisecondsPerDay;
     }
 
