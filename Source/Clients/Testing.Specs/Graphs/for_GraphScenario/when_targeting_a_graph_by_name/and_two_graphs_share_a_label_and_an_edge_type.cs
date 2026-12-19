@@ -33,6 +33,8 @@ public class and_two_graphs_share_a_label_and_an_edge_type : Specification
         await census.SeedNode(nameof(Census.Resident), Resident, Properties(Resident, "Census Ada"));
         await census.SeedNode(nameof(Census.Resident), CensusOnly, Properties(CensusOnly, "Census only"));
         await housing.SeedNode(nameof(Housing.Resident), Resident, Properties(Resident, "Housing Ada"));
+        await census.SeedNode(nameof(Census.Resident), Neighbour, Properties(Neighbour, "Census Grace"));
+        await housing.SeedNode(nameof(Housing.Resident), Neighbour, Properties(Neighbour, "Housing Grace"));
         await census.SeedEdge("NEIGHBOUR_OF", Resident, Neighbour, properties: new Dictionary<string, object?> { ["street"] = "Census Street" });
         await housing.SeedEdge("NEIGHBOUR_OF", Resident, Neighbour, properties: new Dictionary<string, object?> { ["street"] = "Housing Street" });
 
@@ -58,6 +60,6 @@ public class and_two_graphs_share_a_label_and_an_edge_type : Specification
     [Fact] void should_read_the_edge_seeded_in_the_second_graph() => _censusEdge!.Street.ShouldEqual("Census Street");
     [Fact] void should_list_only_the_edge_of_the_first_graph() => _housingEdges.Select(_ => _.Street).ShouldContainOnly("Housing Street");
     [Fact] void should_list_only_the_edge_of_the_second_graph() => _censusEdges.Select(_ => _.Street).ShouldContainOnly("Census Street");
-    [Fact] void should_list_only_the_nodes_of_the_first_graph() => _housingResidents.Select(_ => _.Name).ShouldContainOnly("Housing Ada");
-    [Fact] void should_list_only_the_nodes_of_the_second_graph() => _censusResidents.Select(_ => _.Name).OrderBy(_ => _).ShouldContainOnly("Census Ada", "Census only");
+    [Fact] void should_list_only_the_nodes_of_the_first_graph() => _housingResidents.Select(_ => _.Name).ShouldContainOnly("Housing Ada", "Housing Grace");
+    [Fact] void should_list_only_the_nodes_of_the_second_graph() => _censusResidents.Select(_ => _.Name).ShouldContainOnly("Census Ada", "Census Grace", "Census only");
 }
