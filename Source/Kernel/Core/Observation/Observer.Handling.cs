@@ -448,7 +448,8 @@ public partial class Observer
 
             // Record this partition as in-flight on the observer state and make it durable *before* the subscriber
             // is invoked. If the silo dies between this point and the post-handling state write, the marker survives
-            // on the reloaded observer state and drives partition catch-up on the next activation.
+            // on the reloaded observer state and drives partition catch-up on the next activation. A stalled marker
+            // write ends the delivery before dispatch because the save outcome is unknown.
             DeliveryFenceContext? deliveryFence = null;
             var inFlightPartitions = new HashSet<Key>(State.InFlightPartitions) { partition };
             State = State with { InFlightPartitions = inFlightPartitions };
