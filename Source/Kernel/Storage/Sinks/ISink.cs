@@ -121,6 +121,19 @@ public interface ISink
     Task<Option<Key>> TryFindRootKeyByChildValue(PropertyPath childPropertyPath, object childValue);
 
     /// <summary>
+    /// Gets whether a root-level join of the given value would write to at least one existing read model instance.
+    /// </summary>
+    /// <param name="joinOnProperty">The property the join matches on.</param>
+    /// <param name="joinValue">The join value, as the join write receives it.</param>
+    /// <returns>True if the join write would match an instance; otherwise false.</returns>
+    /// <remarks>
+    /// A sink should answer with the predicate and value conversion its own join write uses. The default answers with
+    /// <see cref="TryFindRootKeyByChildValue"/>.
+    /// </remarks>
+    async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue) =>
+        (await TryFindRootKeyByChildValue(joinOnProperty, joinValue)).TryGetValue(out _);
+
+    /// <summary>
     /// Find a root containing the child only within the specified read model instance.
     /// </summary>
     /// <param name="childPropertyPath">The property path to the child's identifier.</param>

@@ -13,7 +13,7 @@ public class and_all_with_unmatched_join_fallback_and_no_match : given.a_root_jo
 
     IDictionary<string, object?> Fallback => RowFor(Guid.Parse(JoinSource));
 
-    [Fact] void should_resolve_the_join_as_unmatched() => _resolvedKey.JoinMatch.ShouldEqual(JoinMatch.Unmatched);
+    [Fact] void should_resolve_the_join_as_unmatched() => _resolvedKey.JoinMatch.ShouldEqual(JoinMatch.UnmatchedWithFallback);
     [Fact] void should_write_a_row_under_the_event_source_id() => _sink.Collection.ContainsKey(Guid.Parse(JoinSource)).ShouldBeTrue();
     [Fact] void should_count_once_on_the_fallback_row() => Convert.ToInt64(Fallback["count"]).ShouldEqual(1L);
     [Fact] void should_not_apply_the_join_mappings() => Fallback.ContainsKey("name").ShouldBeFalse();

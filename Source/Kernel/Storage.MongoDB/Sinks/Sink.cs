@@ -1436,6 +1436,38 @@ public partial class Sink(
     }
 
     /// <inheritdoc/>
+    public async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue)
+    {
+        if ((await TryFindRootKeyByChildValue(joinOnProperty, joinValue)).TryGetValue(out _))
+        {
+            return true;
+        }
+
+        // The join write filters on the value converted through the schema of the joined-on column, so a Guid-backed
+        // column holds BinData that the raw comparison above never matches. Ask with the same comparand.
+        BsonValue comparand;
+        try
+        {
+            comparand = converter.ToBsonValue(joinValue, joinOnProperty);
+        }
+        catch (Exception)
+        {
+            comparand = joinValue.ToBsonValue();
+        }
+
+        if (comparand.IsBsonNull)
+        {
+            return false;
+        }
+
+        var (property, _) = converter.ToMongoDBProperty(joinOnProperty, ArrayIndexers.NoIndexers);
+        using var result = await Collection.FindAsync(
+            Builders<BsonDocument>.Filter.Eq(property, comparand),
+            new FindOptions<BsonDocument> { Projection = Builders<BsonDocument>.Projection.Include("_id"), Limit = 1 });
+        return await result.FirstOrDefaultAsync() is not null;
+    }
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyCollection<Key>> FindKeysHoldingChild(ChildRemovedFromAll childRemoved)
     {
         await SettleGuardedBulkReads();

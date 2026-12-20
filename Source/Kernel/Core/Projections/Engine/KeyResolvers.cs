@@ -137,7 +137,10 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
                     return new ResolvedKey(rootKey, key.Value) { JoinMatch = JoinMatch.Matched };
                 }
 
-                return new ResolvedKey(key with { ArrayIndexers = ArrayIndexers.NoIndexers }) { JoinMatch = JoinMatch.Unmatched };
+                // The lookup compares the raw value, but the join write converts it for the column. Only a miss under the
+                // write's own predicate is a miss; the key stays the event's, and the original join value is kept.
+                var matches = key.Value is not null && await sink.HasJoinMatch(joinOnProperty, key.Value);
+                return new ResolvedKey(key with { ArrayIndexers = ArrayIndexers.NoIndexers }) { JoinMatch = matches ? JoinMatch.Matched : JoinMatch.Unmatched };
             }
 
             var arrayIndexers = new List<ArrayIndexer>

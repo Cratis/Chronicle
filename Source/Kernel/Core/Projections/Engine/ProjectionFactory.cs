@@ -322,7 +322,7 @@ public class ProjectionFactory(
             }
 
             var everyEventKey = await everyEventKeyResolver(eventSequenceStorage, sink, @event);
-            return everyEventKey is ResolvedKey resolved ? resolved with { JoinMatch = JoinMatch.Unmatched } : everyEventKey;
+            return everyEventKey is ResolvedKey resolved ? resolved with { JoinMatch = JoinMatch.UnmatchedWithFallback } : everyEventKey;
         };
 
     static async ValueTask<long?> RevisionOf(IEventTypesStorage eventTypes) =>
@@ -1118,9 +1118,9 @@ public class ProjectionFactory(
             {
                 // An unmatched root join applies only the every-event mappers, as an ordinary keyed write under the
                 // from-every key. Everything else stays on the join path, so the event is never applied twice.
-                events.Where(_ => _.JoinMatch == JoinMatch.Unmatched)
+                events.Where(_ => _.JoinMatch == JoinMatch.UnmatchedWithFallback)
                     .Project(level.AccessorPath, level.IdentifiedBy, claimedEveryEventMappers, subscriptions: projection.Subscriptions);
-                events = events.Where(_ => _.JoinMatch != JoinMatch.Unmatched);
+                events = events.Where(_ => _.JoinMatch != JoinMatch.UnmatchedWithFallback);
             }
 
             var joinObservable = events

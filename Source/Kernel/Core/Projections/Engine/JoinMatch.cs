@@ -21,5 +21,10 @@ public enum JoinMatch
     /// <summary>
     /// The join matched no read model.
     /// </summary>
-    Unmatched = 2
+    Unmatched = 2,
+
+    /// <summary>
+    /// The join matched no read model and the projection opted in to apply the every-event mappings instead.
+    /// </summary>
+    UnmatchedWithFallback = 3
 }
