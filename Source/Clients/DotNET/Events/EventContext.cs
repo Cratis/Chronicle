@@ -183,7 +183,16 @@ public record EventContext(
     /// </summary>
     /// <param name="eventSourceId"><see cref="EventSourceId"/> to create for.</param>
     /// <returns>A new <see cref="EventContext"/>.</returns>
-    public static EventContext EmptyWithEventSourceId(EventSourceId eventSourceId) =>
+    public static EventContext EmptyWithEventSourceId(EventSourceId eventSourceId) => For(eventSourceId);
+
+    /// <summary>
+    /// Creates a context for an event source without requiring event store or event type metadata.
+    /// </summary>
+    /// <param name="eventSourceId">The event source for the context.</param>
+    /// <param name="occurred">The occurrence time. Defaults to <see cref="DateTimeOffset.UtcNow"/>.</param>
+    /// <param name="sequenceNumber">The sequence position. Defaults to <see cref="EventSequenceNumber.Unavailable"/>.</param>
+    /// <returns>A new <see cref="EventContext"/>.</returns>
+    public static EventContext For(EventSourceId eventSourceId, DateTimeOffset? occurred = null, EventSequenceNumber? sequenceNumber = null) =>
         From(
             EventStoreName.NotSet,
             EventStoreNamespaceName.NotSet,
@@ -192,8 +201,9 @@ public record EventContext(
             eventSourceId,
             EventStreamType.All,
             EventStreamId.Default,
-            EventSequenceNumber.Unavailable,
-            CorrelationId.NotSet);
+            sequenceNumber ?? EventSequenceNumber.Unavailable,
+            CorrelationId.NotSet,
+            occurred);
 
     /// <summary>
     /// Creates a copy of the context object with the new desired state.
