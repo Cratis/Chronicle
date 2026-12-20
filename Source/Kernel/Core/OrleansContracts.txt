@@ -359,14 +359,17 @@ class [GrainType("eventstoresubscriptionsmanager")] Cratis.Chronicle.Observation
 
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionObserverSubscriber")] Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionObserverSubscriber [Version(0)]
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager")] Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager [Version(1)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager")] Cratis.Chronicle.Observation.EventStoreSubscriptions.IEventStoreSubscriptionsManager [Version(2)]
   5CCD6F57: Add(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition) -> Task
   38383CEF: Ensure() -> Task
   DFC012F3: GetSubscriptionDefinitions() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>>
+  AAFB4209: GetTouch(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId) -> Task<(System.Guid, ulong)>
   69750054: ReleaseReservation(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, System.Guid) -> Task<bool>
   B096D1E4: Remove(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId) -> Task
   A9D04CE6: Reserve(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition, System.Guid) -> Task
   AC5A4CDC: SourceEventStoreAdded(Cratis.Chronicle.Concepts.EventStoreName) -> Task
+  3CC0F079: TryAppendWithdrawal(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, (Cratis.Chronicle.Concepts.Events.EventSequenceNumber, System.Guid, ulong), Cratis.Chronicle.EventSequences.EventToAppend[], Cratis.Chronicle.Concepts.Identities.Identity) -> Task<bool>
+  31D08272: TryTouch(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, Cratis.Chronicle.Concepts.Events.EventSequenceNumber) -> Task<bool>
   12134551: WaitUntilSubscribed(Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionId, System.TimeSpan) -> Task
 
 interface [GrainInterfaceType("Cratis.Chronicle.Observation.IDrainableObserverSubscriber")] Cratis.Chronicle.Observation.IDrainableObserverSubscriber [Version(0)]

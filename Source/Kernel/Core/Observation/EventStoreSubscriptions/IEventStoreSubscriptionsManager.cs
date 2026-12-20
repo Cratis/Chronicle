@@ -2,7 +2,10 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Concepts;
+using Cratis.Chronicle.Concepts.Events;
+using Cratis.Chronicle.Concepts.Identities;
 using Cratis.Chronicle.Concepts.Observation.EventStoreSubscriptions;
+using Cratis.Chronicle.EventSequences;
 using Orleans.CodeGeneration;
 using Orleans.Concurrency;
 
@@ -11,7 +14,7 @@ namespace Cratis.Chronicle.Observation.EventStoreSubscriptions;
 /// <summary>
 /// Defines a system that is responsible for supervising event store subscriptions.
 /// </summary>
-[Version(1)]
+[Version(2)]
 public interface IEventStoreSubscriptionsManager : IGrainWithStringKey
 {
     /// <summary>
@@ -77,4 +80,23 @@ public interface IEventStoreSubscriptionsManager : IGrainWithStringKey
     /// <param name="reservation">The unused legacy reservation token.</param>
     /// <returns>False, because there is no provisional reservation to release.</returns>
     Task<bool> ReleaseReservation(EventStoreSubscriptionId subscriptionId, Guid reservation);
+
+    /// <summary>Reads the activation-local revision component for a subscription.</summary>
+    /// <param name="subscriptionId">The subscription to read.</param>
+    /// <returns>The activation identifier and touch counter.</returns>
+    Task<(Guid ActivationId, ulong Counter)> GetTouch(EventStoreSubscriptionId subscriptionId);
+
+    /// <summary>Records a covered registration if the tail still matches the registration decision.</summary>
+    /// <param name="subscriptionId">The subscription to touch.</param>
+    /// <param name="expectedTail">The committed tail observed by the registering call.</param>
+    /// <returns>Whether the covered registration was recorded.</returns>
+    Task<bool> TryTouch(EventStoreSubscriptionId subscriptionId, EventSequenceNumber expectedTail);
+
+    /// <summary>Appends a withdrawal if both the activation-local revision and the log tail still match.</summary>
+    /// <param name="subscriptionId">The subscription to withdraw.</param>
+    /// <param name="revision">The committed tail, activation identifier and touch counter to compare.</param>
+    /// <param name="events">The removal and optional restoration to append atomically.</param>
+    /// <param name="causedBy">The identity that caused the withdrawal.</param>
+    /// <returns>Whether the withdrawal was committed.</returns>
+    Task<bool> TryAppendWithdrawal(EventStoreSubscriptionId subscriptionId, (EventSequenceNumber Tail, Guid ActivationId, ulong Counter) revision, EventToAppend[] events, Identity causedBy);
 }

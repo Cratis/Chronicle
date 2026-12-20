@@ -44,6 +44,7 @@ public class a_pinned_registration : an_event_store_subscriptions_service
         _sequence.Append(Arg.Any<EventSourceId>(), Arg.Any<object>(), Arg.Any<CorrelationId>(), Arg.Any<IEnumerable<Causation>>(), Arg.Any<Identity>(), Arg.Any<IEnumerable<Tag>>(), Arg.Any<EventSourceType>(), Arg.Any<EventStreamType>(), Arg.Any<EventStreamId>())
             .Returns(call => AppendResult.Success(CorrelationId.New(), _history.Commit(new EventStoreSubscriptionId(call.Arg<EventSourceId>().Value), call[1]!)));
         _manager = Substitute.For<IEventStoreSubscriptionsManager>();
+        _manager.TryTouch(Arg.Any<EventStoreSubscriptionId>(), Arg.Any<EventSequenceNumber>()).Returns(true);
         _manager.Add(Arg.Any<Concepts.Observation.EventStoreSubscriptions.EventStoreSubscriptionDefinition>()).Returns(async call =>
         {
             var history = new EventStoreSubscriptionHistory(target, _history.Serializer, null);
