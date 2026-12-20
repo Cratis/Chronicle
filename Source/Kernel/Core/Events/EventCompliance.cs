@@ -91,13 +91,24 @@ public class EventCompliance(
     /// <param name="release">The strict release operation.</param>
     /// <returns>The released events.</returns>
     /// <exception cref="InvalidOperationException">Protected values could not be released.</exception>
+    /// <exception cref="TimeoutException">The release timed out; the original message and causes are not kept.</exception>
+    /// <exception cref="OperationCanceledException">The release was cancelled; only the cancellation token is kept.</exception>
     internal static async Task<AppendedEvent[]> ReleaseForForwarding(Func<Task<AppendedEvent[]>> release)
     {
         try
         {
             return await release();
         }
-        catch (Exception exception) when (exception is not (PinnedEventTypeGenerationUnavailable or EventTypeGenerationNotRegisteredForObserver or TimeoutException or OperationCanceledException))
+        catch (TimeoutException)
+        {
+            // Kept a timeout so it is still recorded as one, but without the original message or causes.
+            throw new TimeoutException("Protected event release timed out");
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            throw new OperationCanceledException("Protected event release was cancelled", cancelled.CancellationToken);
+        }
+        catch (Exception exception) when (exception is not (PinnedEventTypeGenerationUnavailable or EventTypeGenerationNotRegisteredForObserver))
         {
             // Failed partitions and delivery logs must not retain release messages or inner exceptions containing PII.
             throw new InvalidOperationException($"Protected event release failed: {DescribeCauses(exception)}");

@@ -22,7 +22,7 @@ public class with_an_older_generation_that_cannot_be_released : given.a_pinned_s
         _events = [prefix, failing with { Context = failing.Context with { SequenceNumber = 43UL, EventSourceId = "failing-source", Subject = Subject } }];
         StoreEvents();
         _metadata.ReleaseStrict(Arg.Any<EventStoreName>(), Arg.Any<EventStoreNamespaceName>(), _schema, Arg.Any<string>(), Arg.Any<JsonObject>())
-            .ThrowsAsync(new SchemaMetadataActionFailed("release", "message", Subject, new EncryptionKeyFenceUnavailable(new InvalidOperationException(ProtectedValue))));
+            .ThrowsAsync(new SchemaMetadataActionFailed("release", "message", Subject, new EncryptionKeyFenceUnavailable(new AggregateException(new InvalidOperationException(ProtectedValue), new FormatException(Subject)))));
     }
 
     async Task Because() => _result = await Forward();
@@ -32,5 +32,6 @@ public class with_an_older_generation_that_cannot_be_released : given.a_pinned_s
     [Fact] void should_append_only_the_prefix_once() => ForwardedEvents().Single().EventSourceId.ShouldEqual((EventSourceId)"source-1");
     [Fact] void should_not_append_a_batch_containing_the_failed_event() => BatchAppendCalls().ShouldEqual(0);
     [Fact] void should_name_the_cause_type_in_the_failure() => string.Join(' ', _result.ExceptionMessages).ShouldContain(nameof(EncryptionKeyFenceUnavailable));
+    [Fact] void should_name_every_aggregated_cause_type_in_the_failure() => new[] { nameof(InvalidOperationException), nameof(FormatException) }.All(string.Join(' ', _result.ExceptionMessages).Contains).ShouldBeTrue();
     [Fact] void should_not_carry_the_subject_or_protected_value_in_the_failure() => new[] { Subject, ProtectedValue }.Any(string.Join(' ', _result.ExceptionMessages).Contains).ShouldBeFalse();
 }
