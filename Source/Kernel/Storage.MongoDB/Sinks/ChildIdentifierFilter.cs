@@ -153,13 +153,15 @@ internal static class ChildIdentifierFilter
 
     static BsonDocument OnFields((string Stored, string Raw) fields, BsonValue condition, object? rawValue, bool storedMustBeAbsent)
     {
-        var stored = new BsonDocument(fields.Stored, condition);
+        var withRawOrderings = rawValue is not null && IsComposite(rawValue) ? WithRawOrderings(condition, rawValue.ToBsonValue()) : condition;
         if (fields.Stored == fields.Raw)
         {
-            return stored;
+            // The field was never renamed, so the raw shape lives in the same field: try it in every bounded part order too.
+            return new BsonDocument(fields.Stored, withRawOrderings);
         }
 
-        var legacyCondition = rawValue is not null && IsComposite(rawValue) ? WithRawOrderings(condition, rawValue.ToBsonValue()) : condition;
+        var stored = new BsonDocument(fields.Stored, condition);
+        var legacyCondition = withRawOrderings;
         var legacy = storedMustBeAbsent
             ? new BsonDocument { [fields.Stored] = new BsonDocument("$exists", false), [fields.Raw] = legacyCondition }
             : new BsonDocument(fields.Raw, legacyCondition);
