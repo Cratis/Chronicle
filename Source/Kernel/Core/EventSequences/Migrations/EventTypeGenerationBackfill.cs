@@ -30,7 +30,7 @@ internal class EventTypeGenerationBackfill(
     IEventHashCalculator hashCalculator)
 {
     /// <summary>
-    /// Backfills the namespace's event log, scanning again when a pass finds a new generation.
+    /// Backfills every event sequence of the namespace, scanning again when a pass finds a new generation.
     /// </summary>
     /// <param name="eventStore">The event store.</param>
     /// <param name="namespace">The namespace.</param>
@@ -42,16 +42,33 @@ internal class EventTypeGenerationBackfill(
     {
         var store = storage.GetEventStore(eventStore);
         var definition = await store.EventTypes.GetDefinition(eventTypeId);
-        var sequence = store.GetNamespace(@namespace).GetEventSequence(WellKnownEventSequences.EventLog);
+        var namespaceStorage = store.GetNamespace(@namespace);
         var protectedMigrations = new ProtectedEventTypeMigrations(store.EventTypes, migrations, metadataManager, converter);
         var covered = new HashSet<EventTypeGeneration>();
         var skipped = 0;
         var completed = false;
         while (!cancellationToken.IsCancellationRequested)
         {
+            var listedSequences = await namespaceStorage.GetEventSequences();
+            var sequences = listedSequences
+                .Where(id => id != EventSequenceId.Log)
+                .Distinct()
+                .OrderBy(id => id.Value, StringComparer.Ordinal)
+                .Prepend(EventSequenceId.Log)
+                .Select(namespaceStorage.GetEventSequence)
+                .ToArray();
             var version = EventTypeMigrationsVersion.For(definition.Migrations);
             await store.EventTypes.RecordMigrationsVersion(eventTypeId, version, definition.Migrations);
-            skipped += await ScanPass(sequence, protectedMigrations, definition, version, eventStore, @namespace, logger, cancellationToken);
+            foreach (var sequence in sequences)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                skipped += await ScanPass(sequence, protectedMigrations, definition, version, eventStore, @namespace, logger, cancellationToken);
+            }
+
             if (cancellationToken.IsCancellationRequested)
             {
                 break;

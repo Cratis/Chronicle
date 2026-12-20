@@ -10,6 +10,7 @@ import { Guid } from '@cratis/fundamentals';
 
 /**
  * Starts the add-only generation backfill again for one event type in one namespace.
+ * The run re-scans every event of the type in every event sequence of that namespace.
  */
 export interface IRerunEventTypeGenerationBackfill {
 
@@ -24,7 +25,7 @@ export interface IRerunEventTypeGenerationBackfill {
     eventTypeId?: string;
 
     /**
-     * The namespace whose event log is backfilled.
+     * The namespace whose event sequences are backfilled.
      */
     namespace?: string;
 }
@@ -40,6 +41,7 @@ export class RerunEventTypeGenerationBackfillValidator extends CommandValidator<
 
 /**
  * Starts the add-only generation backfill again for one event type in one namespace.
+ * The run re-scans every event of the type in every event sequence of that namespace.
  */
 export class RerunEventTypeGenerationBackfill extends Command<IRerunEventTypeGenerationBackfill, Guid> implements IRerunEventTypeGenerationBackfill {
     static readonly sliceLocation: ArcSliceLocation = /*#__PURE__*/ new ArcSliceLocation('', '', 'EventTypes');
@@ -90,7 +92,7 @@ export class RerunEventTypeGenerationBackfill extends Command<IRerunEventTypeGen
         this.propertyChanged('eventTypeId');
     }
     /**
-     * The namespace whose event log is backfilled.
+     * The namespace whose event sequences are backfilled.
      */
     get namespace(): string {
         return this.#namespace;
