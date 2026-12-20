@@ -17,48 +17,55 @@ internal static class CachedChildRemoval
     /// </summary>
     /// <param name="state">The cached parent state to update in place.</param>
     /// <param name="childRemoved">The child and collection path to remove from.</param>
-    internal static void Remove(ExpandoObject state, ChildRemovedFromAll childRemoved)
+    /// <returns>Whether the state was edited.</returns>
+    internal static bool Remove(ExpandoObject state, ChildRemovedFromAll childRemoved)
     {
         var segments = childRemoved.ChildrenProperty.Segments.Select(_ => _.Value).ToArray();
-        VisitPath(state, segments, 0, childRemoved);
+        return VisitPath(state, segments, 0, childRemoved);
     }
 
-    static void VisitPath(IDictionary<string, object?> document, string[] segments, int index, ChildRemovedFromAll childRemoved)
+    static bool VisitPath(IDictionary<string, object?> document, string[] segments, int index, ChildRemovedFromAll childRemoved)
     {
         if (index >= segments.Length)
         {
-            return;
+            return false;
         }
 
         if (!document.TryGetValue(segments[index], out var value) || value is null)
         {
-            return;
+            return false;
         }
 
         if (index == segments.Length - 1)
         {
-            VisitChildCollection(value, childRemoved);
-            return;
+            return VisitChildCollection(value, childRemoved);
         }
 
         if (value is IDictionary<string, object?> nested)
         {
-            VisitPath(nested, segments, index + 1, childRemoved);
+            return VisitPath(nested, segments, index + 1, childRemoved);
         }
-        else if (value is IEnumerable collection)
+
+        var removed = false;
+        if (value is IEnumerable collection)
         {
             foreach (var item in collection.OfType<IDictionary<string, object?>>())
             {
-                VisitPath(item, segments, index + 1, childRemoved);
+                removed |= VisitPath(item, segments, index + 1, childRemoved);
             }
         }
+
+        return removed;
     }
 
-    static void VisitChildCollection(object value, ChildRemovedFromAll childRemoved)
+    static bool VisitChildCollection(object value, ChildRemovedFromAll childRemoved)
     {
         if (value is IList children && children.Cast<object>().FindByKey(childRemoved.IdentifiedByProperty, childRemoved.Key) is { } child)
         {
             children.Remove(child);
+            return true;
         }
+
+        return false;
     }
 }
