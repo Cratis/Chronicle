@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reactive.Disposables;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Cratis.Chronicle.Diagnostics;
@@ -81,6 +82,7 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
     readonly string _outOfProcessSqlDatabaseName = $"chronicle_{Guid.NewGuid():N}";
 
     readonly Lazy<string> _inProcessSqliteDirectory = new(CreateInProcessSqliteDirectory);
+    readonly Lazy<string> _importGateDirectory = new(CreateImportGateDirectory);
 
     readonly object _kernelFailureGate = new();
 
@@ -104,6 +106,15 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
     /// The kernel container is built from the constructor of this class, so an override must not depend on state the derived constructor assigns.
     /// </remarks>
     protected virtual IReadOnlyDictionary<string, string> KernelEnvironment => new Dictionary<string, string>();
+
+    internal string ImportGateDirectory => _importGateDirectory.Value;
+
+    internal IDisposable HoldImportCommit()
+    {
+        var hold = Path.Combine(ImportGateDirectory, "hold");
+        File.WriteAllText(hold, string.Empty);
+        return Disposable.Create(() => File.Delete(hold));
+    }
 
     /// <inheritdoc/>
     public override bool UsesPerContextMongoDBHost =>
@@ -198,7 +209,8 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
         {
             // Last, after the kernel container has stopped. The in-process silo is shared across fixtures and may still hold
             // the files open, so this is best effort: it succeeds on Linux and macOS and reports what it cannot delete elsewhere.
-            DeleteInProcessSqliteDirectory();
+            DeleteFixtureDirectory(_inProcessSqliteDirectory, "in-process SQLite");
+            DeleteFixtureDirectory(_importGateDirectory, "import gate");
         }
     }
 
@@ -216,14 +228,28 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
         return directory;
     }
 
-    void DeleteInProcessSqliteDirectory()
+    static string CreateImportGateDirectory()
     {
-        if (!_inProcessSqliteDirectory.IsValueCreated)
+        var directory = Path.Combine(Path.GetTempPath(), $"chronicle-import-gate-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        if (!OperatingSystem.IsWindows())
+        {
+            // A kernel container need not run as the host user, but must be able to stat the hold file.
+            const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+            File.SetUnixFileMode(directory, mode);
+        }
+        return directory;
+    }
+
+    static void DeleteFixtureDirectory(Lazy<string> fixtureDirectory, string description)
+    {
+        if (!fixtureDirectory.IsValueCreated)
         {
             return;
         }
 
-        var directory = _inProcessSqliteDirectory.Value;
+        var directory = fixtureDirectory.Value;
         try
         {
             if (Directory.Exists(directory))
@@ -235,13 +261,18 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
         {
             // Cleanup must not fail the run, but a leftover directory must not go unnoticed either. The unique directory
             // means later sessions are unaffected.
-            Console.WriteLine($"Failed to delete the in-process SQLite directory '{directory}': {ex.Message}");
+            Console.WriteLine($"Failed to delete the {description} directory '{directory}': {ex.Message}");
         }
     }
 
     /// <inheritdoc/>
     public override async Task RemoveAllDatabases(IEnumerable<string>? excludePrefixes = null)
     {
+        if (_importGateDirectory.IsValueCreated)
+        {
+            File.Delete(Path.Combine(ImportGateDirectory, "hold"));
+        }
+
         // For out-of-process modes the docker chronicle owns its data. Resetting it via the
         // development-only gRPC operation wipes the backing store (per storage type, via
         // ICanPerformKernelStateReset) and re-bootstraps identity + the system event store —
@@ -405,6 +436,8 @@ public class ChronicleConfigurableFixture : XUnit.Integration.ChronicleFixture
             .WithNetwork(network)
             .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
             .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
+            .WithBindMount(ImportGateDirectory, "/import-gate", AccessMode.ReadOnly)
+            .WithEnvironment("Cratis__Chronicle__Imports__CommitGateDirectory", "/import-gate")
             .WithEnvironment("Cratis__Chronicle__Storage__Type", storageType)
             .WithEnvironment("Cratis__Chronicle__Storage__ConnectionDetails", connectionDetails)
             .WithEnvironment("Logging__LogLevel__Default", "Information")
