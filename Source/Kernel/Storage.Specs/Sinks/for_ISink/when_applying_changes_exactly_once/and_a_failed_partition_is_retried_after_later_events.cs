@@ -1,12 +1,14 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Cratis.Chronicle.Storage.MongoDB.EventSequences;
+namespace Cratis.Chronicle.Storage.Sinks.for_ISink.when_applying_changes_exactly_once;
 
-namespace Cratis.Chronicle.Storage.MongoDB.Sinks.for_ExactlyOnceWrites;
-
-[Collection(ReplicaSetMongoDBCollection.Name)]
-public class when_a_failed_partition_is_retried_after_later_events(ReplicaSetMongoDBFixture fixture) : given.a_counter_written_by_several_partitions(fixture)
+/// <summary>
+/// A partition that failed and is retried arrives below what the document has seen, and must still be applied - once.
+/// </summary>
+/// <typeparam name="THarness">The <see cref="ISinkHarness"/> supplying the implementation under specification.</typeparam>
+public abstract class and_a_failed_partition_is_retried_after_later_events<THarness> : for_ISink.given.a_counter_written_by_several_partitions<THarness>
+    where THarness : ISinkHarness, new()
 {
     int _count;
 
@@ -24,5 +26,5 @@ public class when_a_failed_partition_is_retried_after_later_events(ReplicaSetMon
         _count = await StoredCount();
     }
 
-    [Fact] void should_apply_the_retried_events() => _count.ShouldEqual(4);
+    [Fact] public void should_apply_the_retried_events() => _count.ShouldEqual(4);
 }

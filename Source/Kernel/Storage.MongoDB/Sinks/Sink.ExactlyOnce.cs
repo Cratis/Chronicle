@@ -19,8 +19,12 @@ public partial class Sink
     static readonly TransactionOptions _exactlyOnceTransaction = new(ReadConcern.Snapshot, ReadPreference.Primary, WriteConcern.WMajority);
 
     Task<bool>? _supportsTransactions;
+    Task? _ledgerIndexed;
 
     AppliedLedger Ledger => new(Collection.Database);
+
+    /// <inheritdoc/>
+    public Task<bool> CanGuaranteeExactlyOnceWrites() => SupportsTransactions();
 
     /// <summary>
     /// Writes a changeset exactly once: the document update and the record of the applied event commit in one transaction, and an
@@ -60,9 +64,10 @@ public partial class Sink
         var ledger = Ledger;
         var collection = Collection;
         using var session = await collection.Database.Client.StartSessionAsync();
+        await EnsureLedgerIndexed(ledger);
         var applied = await session.WithTransactionAsync(
-            async (transaction, _) => await ledger.ApplyOnce(
-                transaction,
+            async (transaction, _) => await ExactlyOnceApplication.ApplyOnce(
+                ledger.In(transaction),
                 readModel.Identifier,
                 partition,
                 eventSequenceNumber,
@@ -99,6 +104,19 @@ public partial class Sink
         }
 
         return await SupportsTransactions() ? SinkWriteMode.ExactlyOnce : SinkWriteMode.Always;
+    }
+
+    async Task EnsureLedgerIndexed(AppliedLedger ledger)
+    {
+        try
+        {
+            await (_ledgerIndexed ??= ledger.EnsureIndexes());
+        }
+        catch
+        {
+            _ledgerIndexed = null;
+            throw;
+        }
     }
 
     Task<bool> SupportsTransactions() => _supportsTransactions ??= ProbeTransactions();
