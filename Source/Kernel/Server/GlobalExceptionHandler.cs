@@ -28,6 +28,8 @@ internal sealed class GlobalExceptionHandler(IProblemDetailsService problemDetai
     /// </summary>
     internal const string Title = "An unexpected error occurred.";
 
+    const string ProblemJsonContentType = "application/problem+json";
+
     /// <inheritdoc/>
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -61,8 +63,14 @@ internal sealed class GlobalExceptionHandler(IProblemDetailsService problemDetai
         };
         details.Extensions["traceId"] = traceId;
 
-        // The status is set either way; a caller that accepts no JSON gets the status without a body.
-        await problemDetails.TryWriteAsync(new() { HttpContext = httpContext, ProblemDetails = details });
+        // A caller whose Accept header excludes JSON (a browser asking for HTML) gets no body from the Problem Details
+        // writers, so the same generic body is written directly: every handled failure carries its trace id.
+        if (!await problemDetails.TryWriteAsync(new() { HttpContext = httpContext, ProblemDetails = details }))
+        {
+            details.Type ??= "about:blank";
+            await httpContext.Response.WriteAsJsonAsync(details, options: null, contentType: ProblemJsonContentType, cancellationToken);
+        }
+
         return true;
     }
 }
