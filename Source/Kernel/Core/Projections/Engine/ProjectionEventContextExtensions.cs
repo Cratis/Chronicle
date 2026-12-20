@@ -89,7 +89,7 @@ public static class ProjectionEventContextExtensions
     /// <param name="logger">The logger.</param>
     /// <param name="eventCompliance">Optional handler for releasing a stored join event's compliance and security fields before projecting it.</param>
     /// <param name="joinEventSchema">Optional schema for the stored join event.</param>
-    /// <param name="releasePinnedEvent">Optional pinned-generation release boundary, replacing compatibility release.</param>
+    /// <param name="releasePinnedEvent">Optional release boundary replacing the built-in release, for example to select a pinned generation.</param>
     /// <param name="forProjection">Optional preparation of the released join event for the projection.</param>
     /// <param name="fillStoredEvent">Optional default fill using the effective schema when neither release path applies.</param>
     /// <returns>A new observable for the ResolveJoin operation.</returns>
@@ -294,6 +294,35 @@ public static class ProjectionEventContextExtensions
         PropertyPath nestedProperty) =>
         observable.Do(_ => _.Changeset.ClearNested(nestedProperty, _.Key.ArrayIndexers));
 
+    /// <summary>
+    /// Releases a stored join's current content and history using the schemas of the stored generations.
+    /// </summary>
+    /// <param name="event">The stored event with a subject.</param>
+    /// <param name="eventCompliance">The compliance release service.</param>
+    /// <param name="storedSchemas">The schemas of the stored generations.</param>
+    /// <param name="fillRecordedDefaults">Whether to fill defaults in recorded original and revision content as well.</param>
+    /// <returns>The released event.</returns>
+    internal static async Task<AppendedEvent> ReleaseJoinEventWithHistory(
+        AppendedEvent @event,
+        IEventCompliance eventCompliance,
+        IDictionary<EventType, EventTypeSchema> storedSchemas,
+        bool fillRecordedDefaults = true)
+    {
+        using var releaseScope = ReleaseKeys.BeginScope();
+        var released = storedSchemas.TryGetValue(@event.Context.EventType, out var schema)
+            ? await eventCompliance.Release(@event, schema.Schema)
+            : @event;
+        if (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any())
+        {
+            return released;
+        }
+
+        released = fillRecordedDefaults
+            ? await eventCompliance.ReleaseJoinHistory(released, storedSchemas)
+            : await eventCompliance.ReleaseHistory(released, storedSchemas);
+        return await ReleaseKeys.Complete(() => released);
+    }
+
     static AppendedEvent ReleaseJoinEvent(
         AppendedEvent lastEvent,
         IEventCompliance? eventCompliance,
@@ -320,23 +349,15 @@ public static class ProjectionEventContextExtensions
 #pragma warning restore CA2007
     }
 
-    static async Task<AppendedEvent> ReleaseJoinEventWithHistory(AppendedEvent @event, IEventCompliance eventCompliance, JsonSchema schema)
-    {
-        using var releaseScope = ReleaseKeys.BeginScope();
-        var released = await eventCompliance.Release(@event, schema);
-        if (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any())
-        {
-            return released;
-        }
-
-        // A join without a pinned release callback only knows the stored generation's schema.
-        var schemas = new Dictionary<EventType, EventTypeSchema>
-        {
-            [@event.Context.EventType] = new(@event.Context.EventType, EventTypeOwner.Client, EventTypeSource.Code, schema)
-        };
-        released = await eventCompliance.ReleaseHistory(released, schemas);
-        return await ReleaseKeys.Complete(() => released);
-    }
+    static Task<AppendedEvent> ReleaseJoinEventWithHistory(AppendedEvent @event, IEventCompliance eventCompliance, JsonSchema schema) =>
+        ReleaseJoinEventWithHistory(
+            @event,
+            eventCompliance,
+            new Dictionary<EventType, EventTypeSchema>
+            {
+                [@event.Context.EventType] = new(@event.Context.EventType, EventTypeOwner.Client, EventTypeSource.Code, schema)
+            },
+            fillRecordedDefaults: false);
 
     static bool HasChild(ICollection<object> items, PropertyPath identifiedByProperty, object identifier) =>
         identifiedByProperty.IsSet && items.Contains(identifiedByProperty, identifier);

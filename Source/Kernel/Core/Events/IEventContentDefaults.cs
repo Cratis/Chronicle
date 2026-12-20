@@ -33,4 +33,13 @@ public interface IEventContentDefaults
     /// <param name="eventTypeSchemas">The schemas known for each <see cref="EventType"/>; a generation without one is left as stored.</param>
     /// <returns>The same instance when there is nothing to fill, otherwise a copy with the defaults filled in.</returns>
     AppendedEvent FillGenerations(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas);
+
+    /// <summary>
+    /// Fills unprotected defaults in all history payloads used by a stored join.
+    /// </summary>
+    /// <param name="event">The event carrying the stored history.</param>
+    /// <param name="effectiveSchemas">The effective protection schemas for the stored generations.</param>
+    /// <returns>The event with filled history and unchanged current content.</returns>
+    internal AppendedEvent FillJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> effectiveSchemas) =>
+        FillGenerations(@event, effectiveSchemas);
 }

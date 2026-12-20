@@ -44,22 +44,45 @@ public class EventContentDefaults(ITypeFormats typeFormats) : IEventContentDefau
         Dictionary<int, string>? changed = null;
         foreach (var (generation, content) in @event.GenerationalContent)
         {
-            if (string.IsNullOrEmpty(content) ||
-                !eventTypeSchemas.TryGetValue(new(@event.Context.EventType.Id, (uint)generation), out var schema))
+            if (FillSerializedContent(@event.Context.EventType.Id, (uint)generation, content, eventTypeSchemas) is { } filled)
             {
-                continue;
+                (changed ??= new(@event.GenerationalContent))[generation] = filled;
             }
-
-            var plan = PlanFor(schema.Schema);
-            if (plan.IsEmpty || !TryReadObject(content, out var json) || !plan.Fill(json!))
-            {
-                continue;
-            }
-
-            (changed ??= new(@event.GenerationalContent))[generation] = json!.ToJsonString();
         }
 
         return changed is null ? @event : @event with { GenerationalContent = changed };
+    }
+
+    AppendedEvent IEventContentDefaults.FillJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> effectiveSchemas) =>
+        FillJoinHistory(@event, effectiveSchemas);
+
+    /// <inheritdoc cref="IEventContentDefaults.FillJoinHistory"/>
+    protected AppendedEvent FillJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> effectiveSchemas)
+    {
+        if (effectiveSchemas.Count == 0)
+        {
+            return @event;
+        }
+
+        var filled = FillGenerations(@event, effectiveSchemas);
+        var typeId = @event.Context.EventType.Id;
+        if (FillSerializedContent(typeId, EventTypeGeneration.First, @event.OriginalContent, effectiveSchemas) is { } original)
+        {
+            filled = filled with { OriginalContent = original };
+        }
+
+        if (!filled.Revisions.Any())
+        {
+            return filled;
+        }
+
+        return filled with
+        {
+            Revisions = filled.Revisions.Select(revision =>
+                FillSerializedContent(typeId, revision.EventTypeGeneration, revision.Content, effectiveSchemas) is { } content
+                    ? revision with { Content = content }
+                    : revision).ToArray()
+        };
     }
 
     static bool TryReadObject(string content, out JsonObject? json)
@@ -74,6 +97,17 @@ public class EventContentDefaults(ITypeFormats typeFormats) : IEventContentDefau
             json = null;
             return false;
         }
+    }
+
+    string? FillSerializedContent(EventTypeId typeId, EventTypeGeneration generation, string content, IDictionary<EventType, EventTypeSchema> schemas)
+    {
+        if (string.IsNullOrEmpty(content) || !schemas.TryGetValue(new(typeId, generation), out var schema))
+        {
+            return null;
+        }
+
+        var plan = PlanFor(schema.Schema);
+        return !plan.IsEmpty && TryReadObject(content, out var json) && plan.Fill(json!) ? json!.ToJsonString() : null;
     }
 
     DefaultFillPlan PlanFor(JsonSchema schema) => _plans.GetValue(schema, schema => DefaultFillPlan.For(schema, typeFormats));

@@ -7,10 +7,11 @@ namespace Cratis.Chronicle.Projections.Engine.for_ProjectionFactory.when_creatin
 
 public class and_joining_to_a_stored_event_without_a_subject : given.a_join_to_a_stored_generation_with_inherited_protection
 {
-    IDictionary<string, object?> _joinedContent;
+    AppendedEvent _joined;
 
-    void Because() => _joinedContent = ResolveJoin(Subject.NotSet);
+    void Because() => _joined = ResolveJoin(Subject.NotSet);
 
-    [Fact] void should_not_fill_the_protected_property() => _joinedContent.ContainsKey("name").ShouldBeFalse();
-    [Fact] void should_fill_the_unprotected_property() => _joinedContent["quantity"].ShouldEqual(42);
+    [Fact]
+    void should_preserve_ciphertext_and_fill_only_unprotected_defaults_per_generation() =>
+        ReadPayloads(_joined).ShouldEqual([(ProtectedName, 42, false), (ProtectedName, 42, false), (ProtectedName, 17, false), (ProtectedName, 17, false), (ProtectedName, 17, false)]);
 }

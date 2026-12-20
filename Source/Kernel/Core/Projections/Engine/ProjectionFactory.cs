@@ -1167,19 +1167,42 @@ public class ProjectionFactory(
         var joinEventSchema = context.EventTypeSchemas.SchemaFor(joinEventType, level.Projection.GenerationDelivery)?.Schema;
         var mergedJoinProperties = GetMergedJoinProperties(joinDefinition, level.Schema, joinEventSchema, autoMap.AutoMap, autoMap.NoAutoMapProperties);
         var joinPropertyMappers = mergedJoinProperties.Select(kvp => ResolvePropertyMapper(level.Projection, level.AccessorPath + kvp.Key, kvp.Value, joinEventType, joinEventSchema)).ToArray();
-        Task<AppendedEvent> ReleaseEvent(AppendedEvent storedEvent) => level.Projection.ReleaseEvent(joinEventType, storedEvent);
-        var isPinned = level.Projection.GenerationDelivery == EventGenerationDelivery.Pinned;
+        Task<AppendedEvent> ReleaseEvent(AppendedEvent storedEvent) => level.Projection.GenerationDelivery == EventGenerationDelivery.Pinned
+            ? level.Projection.ReleaseEvent(joinEventType, storedEvent)
+            : ReleaseCompatibilityJoinEvent(context, storedEvent);
         var resolvedJoin = fromObservable.ResolveJoin(
             context.EventSequenceStorage,
             joinEventType,
             level.AccessorPath + joinDefinition.On,
             logger,
-            eventCompliance,
-            joinEventSchema,
-            isPinned ? ReleaseEvent : null,
-            level.Projection.DateTimes.ForProjection,
-            isPinned ? null : ReleaseEvent);
+            releasePinnedEvent: ReleaseEvent,
+            forProjection: level.Projection.DateTimes.ForProjection);
         ProjectJoined(level, resolvedJoin, joinPropertyMappers);
+    }
+
+    async Task<AppendedEvent> ReleaseCompatibilityJoinEvent(SubscriptionContext context, AppendedEvent storedEvent)
+    {
+        var eventStore = context.Plan.EventStore;
+        var eventTypes = context.EventTypesStorage ?? storage.GetEventStore(eventStore).EventTypes;
+        var schemas = new Dictionary<EventType, EventTypeSchema>();
+        await eventTypes.EnsureSchemasFor(schemas, [storedEvent]);
+
+        if (eventCompliance is not null && storedEvent.Context.Subject?.IsSet == true)
+        {
+            return await ProjectionEventContextExtensions.ReleaseJoinEventWithHistory(storedEvent, eventCompliance, schemas);
+        }
+
+        // Without a subject there is no release. The default filler skips protected fields in every payload.
+        foreach (var (type, schema) in schemas)
+        {
+            var effective = await _schemaCache.GetProtectionSchemaFor(eventStore, type.Id, type.Generation, schema.Schema);
+            schemas[type] = schema with { Schema = effective };
+        }
+
+        var filled = schemas.TryGetValue(storedEvent.Context.EventType, out var current)
+            ? _contentDefaults.Fill(storedEvent, current.Schema)
+            : storedEvent;
+        return _contentDefaults.FillJoinHistory(filled, schemas);
     }
 
     PropertyMapper<AppendedEvent, ExpandoObject> ResolveEveryEventPropertyMapper(Projection projection, PropertyPath propertyPath, string expression) =>

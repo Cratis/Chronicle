@@ -89,6 +89,9 @@ public class EventCompliance(
     public Task<AppendedEvent> ReleaseHistoryStrict(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
         ReleaseHistory(@event, eventTypeSchemas, strict: true);
 
+    Task<AppendedEvent> IEventCompliance.ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
+        ReleaseJoinHistory(@event, eventTypeSchemas);
+
     /// <summary>
     /// Runs a strict release without exposing sensitive failure details to partition diagnostics.
     /// </summary>
@@ -113,6 +116,10 @@ public class EventCompliance(
         }
     }
 
+    /// <inheritdoc cref="IEventCompliance.ReleaseJoinHistory"/>
+    protected Task<AppendedEvent> ReleaseJoinHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas) =>
+        ReleaseHistory(@event, eventTypeSchemas, strict: false, fillRecordedDefaults: true);
+
     static bool TryReadObject(string content, out JsonObject? json)
     {
         try
@@ -127,7 +134,7 @@ public class EventCompliance(
         }
     }
 
-    async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, bool strict)
+    async Task<AppendedEvent> ReleaseHistory(AppendedEvent @event, IDictionary<EventType, EventTypeSchema> eventTypeSchemas, bool strict, bool fillRecordedDefaults = false)
     {
         using var releaseScope = ReleaseKeys.BeginScope();
         if (@event.Context.EventType.Id == GlobalEventTypes.Redaction || (@event.GenerationalContent.Count == 0 && @event.OriginalContent.Length == 0 && !@event.Revisions.Any()))
@@ -184,7 +191,9 @@ public class EventCompliance(
             return released;
         }
 
-        var filled = _contentDefaults.FillGenerations(released, fillSchemas);
+        var filled = fillRecordedDefaults
+            ? _contentDefaults.FillJoinHistory(released, fillSchemas)
+            : _contentDefaults.FillGenerations(released, fillSchemas);
         return await ReleaseKeys.Complete(() => filled);
 
         async Task<JsonObject?> ReleaseRecordedContent(EventTypeGeneration generation, string content)
@@ -196,6 +205,11 @@ public class EventCompliance(
             }
 
             var effective = await GetEffectiveSchema(@event, eventType, schema.Schema);
+            if (fillRecordedDefaults)
+            {
+                fillSchemas[eventType] = schema with { Schema = effective };
+            }
+
             return effective.HasSchemaMetadata() ? await ReleaseHistoryContent(@event, effective, content, strict) : null;
         }
     }
