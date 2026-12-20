@@ -67,6 +67,23 @@ When an event has revision content and a revised generation, the job derives mis
 
 Each addition records its source generation and the content-addressed version of the migration definitions used to produce it. The job writes content, hash and provenance together only if the stored event still matches the state it read. A concurrent revision, redaction or generation addition causes it to re-read and retry once. A second conflict is logged and skipped without failing the step.
 
+### Re-run a backfill after skipped events
+
+When a run skipped events, it logs one warning at the end with the number skipped. The warning is logged only when the scan completes; a failed or cancelled scan logs no summary. The warning does not say which events were skipped. To add the missing generations, run the `RerunEventTypeGenerationBackfill` command on the EventTypes service with the event store, namespace and event type id. Only administrators can run it, and it refuses the System event store.
+
+The command re-scans every event of that type in the namespace's event log and adds only missing generations, so it is safe to repeat. It is refused while a backfill for the same event type is outstanding in that namespace. It returns a job id that you can follow in Workbench Jobs or `cratis chronicle jobs`, and stop or resume there. It can also target a non-default namespace, which the automatic job never covers.
+
+The example targets a local development kernel with a self-signed certificate. For a deployed kernel, use its trusted TLS endpoint and omit `-insecure`. Supply the access token through your approved credential mechanism as `CHRONICLE_ACCESS_TOKEN`.
+
+```sh
+grpcurl -insecure -protoset Source/Kernel/Protobuf/chronicle.desc \
+  -H "Authorization: Bearer ${CHRONICLE_ACCESS_TOKEN}" \
+  -d '{"EventStore":"orders","Namespace":"Default","EventTypeId":"OrderPlaced"}' localhost:35000 \
+  Cratis.Chronicle.Contracts.EventTypes.EventTypes/RerunEventTypeGenerationBackfill
+```
+
+No CLI command or Workbench button is provided for this yet.
+
 Already-stored generations remain unchanged, even when migration definitions change. Changing a migration alone does not start another backfill, so it is not a way to repair an already-derived representation.
 
 ## Topics

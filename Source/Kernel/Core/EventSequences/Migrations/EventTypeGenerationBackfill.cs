@@ -46,6 +46,7 @@ internal class EventTypeGenerationBackfill(
         await store.EventTypes.RecordMigrationsVersion(eventTypeId, version, definition.Migrations);
         var sequence = store.GetNamespace(@namespace).GetEventSequence(WellKnownEventSequences.EventLog);
         var protectedMigrations = new ProtectedEventTypeMigrations(store.EventTypes, migrations, metadataManager, converter);
+        var skipped = 0;
         using var cursor = await sequence.GetFromSequenceNumber(EventSequenceNumber.First, eventTypes: [new(eventTypeId, EventTypeGeneration.First)], cancellationToken: cancellationToken);
         while (await cursor.MoveNext())
         {
@@ -56,8 +57,16 @@ internal class EventTypeGenerationBackfill(
                     return JobStepResult.Failed(PerformJobStepError.CancelledWithNoResult());
                 }
 
-                await BackfillEvent(sequence, protectedMigrations, definition, version, eventStore, @namespace, @event.Context.SequenceNumber, logger);
+                if (await BackfillEvent(sequence, protectedMigrations, definition, version, eventStore, @namespace, @event.Context.SequenceNumber, logger))
+                {
+                    skipped++;
+                }
             }
+        }
+
+        if (skipped > 0)
+        {
+            logger.BackfillSkippedEvents(eventTypeId, @namespace, skipped);
         }
 
         return JobStepResult.Succeeded(null);
@@ -73,7 +82,7 @@ internal class EventTypeGenerationBackfill(
         return sourceIsAppended ? observed.AppendedGeneration! : observed.Content.Keys.MaxBy(_ => _.Value)!;
     }
 
-    async Task BackfillEvent(
+    async Task<bool> BackfillEvent(
         IEventSequenceStorage sequence,
         ProtectedEventTypeMigrations protectedMigrations,
         EventTypeDefinition definition,
@@ -88,13 +97,13 @@ internal class EventTypeGenerationBackfill(
             var observed = await sequence.GetStoredGenerations(number);
             if (observed is null || observed.EventTypeId != definition.Id || observed.Content.Count == 0)
             {
-                return;
+                return false;
             }
 
             var missing = definition.Generations.Select(_ => _.Generation).Except(observed.Content.Keys).ToHashSet();
             if (missing.Count == 0)
             {
-                return;
+                return false;
             }
 
             var isRevised = observed.RevisedGeneration is not null && observed.RevisedContent is not null;
@@ -109,7 +118,7 @@ internal class EventTypeGenerationBackfill(
             if (sourceDefinition is null)
             {
                 logger.SourceGenerationNotDefined(number, definition.Id, source);
-                return;
+                return false;
             }
 
             var json = JsonNode.Parse(isRevised ? observed.RevisedContent! : observed.Content[source])!.AsObject();
@@ -122,10 +131,11 @@ internal class EventTypeGenerationBackfill(
                 _.Key, _.Value, hashCalculator.Calculate(definition.Id, observed.EventSourceId, _.Value), provenance)).ToArray();
             if (await sequence.TryAddGenerations(observed, additions))
             {
-                return;
+                return false;
             }
         }
 
         logger.BackfillConflicted(number, definition.Id);
+        return true;
     }
 }
