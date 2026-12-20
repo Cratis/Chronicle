@@ -8,7 +8,7 @@
 // well-formed llms.txt. Node standard library only.
 //
 // Usage: node verify-discoverability.mjs --root dist --site https://blog.cratis.io [--require-llms] [--warn-only]
-// Exit codes: 0 clean or warnings only, 1 errors, 2 could not run.
+// Exit codes: 0 clean or warnings only, 1 error findings, 2 invalid --site or --root.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -20,11 +20,26 @@ const requireLlms = args.includes('--require-llms');
 const warnOnly = args.includes('--warn-only');
 const ignore = (option('--ignore', 'node_modules,.git,.cratis,.github,404.html,_astro,storybook') ?? '').split(',');
 
-if (!site || !existsSync(root)) {
-    console.error(`could not run: need --site and an existing --root (got ${root})`);
+function invalidInput(message) {
+    console.error(`could not run: ${message}`);
     process.exit(2);
 }
-const host = new URL(site).host;
+
+const siteError = '--site must be an absolute HTTP(S) URL';
+if (!/^https?:\/\//i.test(site ?? '')) invalidInput(siteError);
+let host;
+try {
+    host = new URL(site).host;
+} catch {
+    invalidInput(siteError);
+}
+
+let rootEntries;
+try {
+    rootEntries = readdirSync(root);
+} catch {
+    invalidInput(`--root must be a readable directory (got ${root})`);
+}
 let errors = 0;
 let warnings = 0;
 const report = (level, file, message) => {
@@ -32,8 +47,8 @@ const report = (level, file, message) => {
     console.log(`::${level === 'error' && !warnOnly ? 'error' : 'warning'} file=${file}::${message}`);
 };
 
-function* htmlFiles(dir) {
-    for (const name of readdirSync(dir)) {
+function* htmlFiles(dir, entries = readdirSync(dir)) {
+    for (const name of entries) {
         if (ignore.includes(name)) continue;
         const path = join(dir, name);
         if (statSync(path).isDirectory()) yield* htmlFiles(path);
@@ -45,7 +60,7 @@ const attr = (tag, name) => tag.match(new RegExp(`${name}\\s*=\\s*["']([^"']*)["
 const tags = (html, pattern) => [...html.matchAll(pattern)].map(match => match[0]);
 const titles = new Map();
 
-for (const path of htmlFiles(root)) {
+for (const path of htmlFiles(root, rootEntries)) {
     const file = relative(process.cwd(), path);
     const html = readFileSync(path, 'utf8');
     const metas = tags(html, /<meta\b[^>]*>/gi);
@@ -93,11 +108,11 @@ for (const [title, files] of titles) if (files.length > 1) report('warning', fil
 const robotsPath = join(root, 'robots.txt');
 if (!existsSync(robotsPath)) report('error', root, 'no robots.txt');
 else if (!/^\s*sitemap\s*:/im.test(readFileSync(robotsPath, 'utf8'))) report('warning', robotsPath, 'robots.txt does not declare a Sitemap');
-if (!readdirSync(root).some(name => /^sitemap.*\.xml$/.test(name))) report('error', root, 'no sitemap*.xml at the site root');
+if (!rootEntries.some(name => /^sitemap.*\.xml$/.test(name))) report('error', root, 'no sitemap*.xml at the site root');
 
 const llmsPath = join(root, 'llms.txt');
 if (existsSync(llmsPath)) {
-    // Same structure rules as vendor/claude-seo/scripts/agentic_check.py evaluate_llms_txt (Lighthouse llms-txt audit).
+    // Same structure rules as the Lighthouse llms-txt audit.
     const llms = readFileSync(llmsPath, 'utf8').replace(/^\uFEFF/, '');
     if (!/^\s*#\s+.+/m.test(llms)) report('error', llmsPath, 'llms.txt has no H1');
     if (!/\[.+\]\(.+\)/.test(llms)) report('error', llmsPath, 'llms.txt has no Markdown links');

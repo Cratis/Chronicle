@@ -102,6 +102,63 @@ groups:
           summary: "{{ $labels.ObserverId }} in {{ $labels.EventStore }}/{{ $labels.Namespace }} has failed repeatedly in the last 15 minutes"
 ```
 
+### Rules for convention names
+
+With `Telemetry:MetricNames` set to `Convention`, the same three counters are `cratis.chronicle.observer.partition_failures`, `cratis.chronicle.observer.partitions_quarantined` and `cratis.chronicle.observer.quarantines`, tagged `cratis.event_store.name`, `cratis.event_store.namespace` and `cratis.observer.id`. Through the default Prometheus translation they appear as `cratis_chronicle_observer_partition_failures_total`, `cratis_chronicle_observer_partitions_quarantined_total` and `cratis_chronicle_observer_quarantines_total`, with the labels `cratis_event_store_name`, `cratis_event_store_namespace` and `cratis_observer_id`. A backend that keeps UTF-8 names may keep the dots instead, so look the series up before relying on these names. These rules are the convention counterpart of the ones above:
+
+```yaml title="chronicle-observer-alerts-convention.yml"
+groups:
+  - name: chronicle-observers
+    rules:
+      - alert: ChroniclePartitionsQuarantined
+        expr: |
+          sum by (cratis_event_store_name, cratis_event_store_namespace, cratis_observer_id) (
+            increase(cratis_chronicle_observer_partitions_quarantined_total[30m])
+          ) > 0
+          or
+          count by (cratis_event_store_name, cratis_event_store_namespace, cratis_observer_id) (
+            cratis_chronicle_observer_partitions_quarantined_total > 0
+            unless cratis_chronicle_observer_partitions_quarantined_total offset 30m
+          )
+        labels:
+          severity: critical
+        annotations:
+          summary: "Partitions of {{ $labels.cratis_observer_id }} in {{ $labels.cratis_event_store_name }}/{{ $labels.cratis_event_store_namespace }} ran out of retries"
+          description: "Chronicle will not retry them again. Inspect with: cratis chronicle failed-partitions list -e {{ $labels.cratis_event_store_name }} -n {{ $labels.cratis_event_store_namespace }}"
+
+      - alert: ChronicleObserverQuarantined
+        expr: |
+          sum by (cratis_event_store_name, cratis_event_store_namespace, cratis_observer_id) (
+            increase(cratis_chronicle_observer_quarantines_total[30m])
+          ) > 0
+          or
+          count by (cratis_event_store_name, cratis_event_store_namespace, cratis_observer_id) (
+            cratis_chronicle_observer_quarantines_total > 0
+            unless cratis_chronicle_observer_quarantines_total offset 30m
+          )
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.cratis_observer_id }} in {{ $labels.cratis_event_store_name }}/{{ $labels.cratis_event_store_namespace }} was quarantined and processes no events"
+
+      - alert: ChroniclePartitionsFailing
+        expr: |
+          sum by (cratis_event_store_name, cratis_event_store_namespace, cratis_observer_id) (
+            increase(cratis_chronicle_observer_partition_failures_total[15m])
+          ) >= 3
+          or
+          count by (cratis_event_store_name, cratis_event_store_namespace, cratis_observer_id) (
+            cratis_chronicle_observer_partition_failures_total >= 3
+            unless cratis_chronicle_observer_partition_failures_total offset 15m
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.cratis_observer_id }} in {{ $labels.cratis_event_store_name }}/{{ $labels.cratis_event_store_namespace }} has failed repeatedly in the last 15 minutes"
+```
+
+With `Both`, each failure is recorded under both names. Load only one of the two rule files, or every incident alerts twice. Switch from the legacy rules to these in the same change that moves the kernel to `Convention`.
+
 Route the alerts with Alertmanager or Grafana to wherever your team works — email, Slack, Microsoft Teams, PagerDuty. Other backends that receive OTLP, such as Azure Monitor, Datadog or Grafana Cloud, can express the same conditions in their own alert languages. The two halves of each rule are what to carry over: a series that appears already above zero is as much a failure as one that climbs.
 
 :::caution[Older Kernels export different series]

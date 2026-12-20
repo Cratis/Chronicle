@@ -599,10 +599,12 @@ interface [GrainInterfaceType("Cratis.Chronicle.Observation.Webhooks.IWebhookObs
   A4C93315: Drain() -> Task
   952CCF25: OnNext(Cratis.Chronicle.Concepts.Keys.Key, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.AppendedEvent>, Cratis.Chronicle.Observation.ObserverSubscriberContext, System.Threading.CancellationToken) -> Task<Cratis.Chronicle.Observation.ObserverSubscriberResult>
 
-interface [GrainInterfaceType("Cratis.Chronicle.Observation.Webhooks.IWebhooks")] Cratis.Chronicle.Observation.Webhooks.IWebhooks [Version(0)]
+interface [GrainInterfaceType("Cratis.Chronicle.Observation.Webhooks.IWebhooks")] Cratis.Chronicle.Observation.Webhooks.IWebhooks [Version(1)]
   CB5E05BF: Add(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookDefinition) -> Task
   623D0C9F: Ensure() -> Task
   3176873C: GetWebhookDefinitions() -> Task<System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookDefinition>>
+  0B7BD71D: HasGoneRetiredObservers(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId) -> Task<bool>
+  DCDE6364: ReactivateAfterRegistration(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId) -> Task
   7C747F17: Remove(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId) -> Task
   93F96B71: SetAuthorization(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId, Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookAuthorization) -> Task
   D9DDD9D3: SetEventTypes(Cratis.Chronicle.Concepts.Observation.Webhooks.WebhookId, System.Collections.Generic.IEnumerable<Cratis.Chronicle.Concepts.Events.EventType>) -> Task

@@ -3,15 +3,13 @@ applyTo: "**/*.stories.tsx"
 profile: application
 paths:
   - "**/*.stories.tsx"
+audience: public
 ---
 <!-- cratis-ai-managed: rules/storybook.md -->
 
 # Storybook stories
 
-Colocate stories with reusable presentational components. Use deterministic props, not live Arc hooks or a backend. Use **cratis-specifications-observe-ui** for application behavior; stories are visual coverage and documentation.
-
-- Use the app's Cratis Components styles and `CratisComponentsProvider` in the preview. The CSS exports are `@cratis/components/tokens`, `@cratis/components/styles` and `@cratis/components/theme`. Add one toaster when showing notifications. Decorate router-dependent stories with a `MemoryRouter`.
-- Use `satisfies Meta<typeof Component>`, `StoryObj<typeof meta>` and the `autodocs` tag. Document props in their source; use `argTypes` for overrides, not to repeat inferred controls. Fix new accessibility violations.
-- Start with a controllable happy-path story. Showcase meaningful variants, state or composition without a story quota. If using the Arc story kit (`@cratis/arc.react/stories`), import `@cratis/arc.react/stories/styles.css` once in the preview. `StoryGrid` wraps automatically; `StorySection` takes child content, not a `label` prop.
-- Use `fn()` from `storybook/test` for tracked callbacks. Add a `play` interaction for meaningful owned state, not for static atoms or third-party overlay internals. Query by role where possible.
-- Run the repository's Storybook build for build-time coverage. It does not execute `play` assertions; report the interaction or behavior check separately.
+- Keep stories deterministic with fixed props and fake data, never backend calls, so they render the same everywhere. Put the provider, Components styles and router decorator (a `MemoryRouter` for components that use links or navigation) in the Storybook preview, not in each story.
+- Type the default export with `satisfies Meta<typeof Component>`, so story args keep the component's prop types. Start with a controllable default and add a variant only for a visibly or behaviorally distinct state.
+- Drive user-dependent state with a `play` function that queries by role and name. Opening the story replays it and the story test run executes it in CI, but a Storybook build runs none, so only the test run is evidence. See `cratis-specifications-observe-ui`.
+- With the Arc story kit (`@cratis/arc.react/stories`), import `@cratis/arc.react/stories/styles.css` once in the preview, since its components do not load it; it is dark unless an ancestor sets `data-theme="light"`. Lay out showcase stories with `StoryContainer` (`size` `sm`, `md` or `lg`; `asCard` for a card surface), `StorySection` to group related content, `StoryGrid` for a responsive grid, `StoryDivider` between sections and `StoryBadge` (`variant` `success`, `warning`, `error` or `info`) for status labels.

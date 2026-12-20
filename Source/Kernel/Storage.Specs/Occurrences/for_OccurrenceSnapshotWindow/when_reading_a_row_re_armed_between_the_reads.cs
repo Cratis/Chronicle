@@ -18,9 +18,14 @@ public class when_reading_a_row_re_armed_between_the_reads : Specification
             Create("newest-other", OccurrenceState.Completed, 2),
             Create("older", OccurrenceState.Completed, 1)
         ];
+        var rearmed = false;
         _result = await OccurrenceSnapshotWindow.Read(
-            fetch => Task.FromResult<IReadOnlyList<Occurrence>>(terminal.Take(fetch).ToArray()),
-            () => Task.FromResult<IReadOnlyList<Occurrence>>([Create("re-armed", OccurrenceState.Pending, 3)]),
+            fetch => Task.FromResult<IReadOnlyList<Occurrence>>(terminal.Where(occurrence => !rearmed || occurrence.Id.Value != "re-armed").Take(fetch).ToArray()),
+            () =>
+            {
+                rearmed = true;
+                return Task.FromResult<IReadOnlyList<Occurrence>>([Create("re-armed", OccurrenceState.Pending, 3)]);
+            },
             1);
     }
 

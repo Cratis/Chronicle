@@ -29,7 +29,7 @@ public class and_the_read_model_declares_indexes : given.a_sink_with_indexes
     [Fact] void should_create_the_declared_index() =>
         _indexManager.Received(1).CreateOneAsync(
             Arg.Is<CreateIndexModel<BsonDocument>>(model =>
-                model.Options.Name == $"chronicle_idx_{_indexedProperty.Path}"),
+                model.Options.Name == ReadModelIndexKeys.Name(new IndexDefinition(_indexedProperty))),
             Arg.Any<CreateOneIndexOptions>(),
             Arg.Any<CancellationToken>());
 }

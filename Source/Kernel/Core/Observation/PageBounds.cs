@@ -54,6 +54,13 @@ public record PageBounds(int MaxEvents, int MaxBytes)
             Cap(declared.MaxBytesPerPage, configuration.MaxBytesPerSubscriberCall));
     }
 
+    /// <summary>
+    /// Gets bounds that only limit the bytes of event content in one call.
+    /// </summary>
+    /// <param name="maxBytes">The most bytes of event content in one call.</param>
+    /// <returns>The <see cref="PageBounds"/>; <see cref="Unbounded"/> when <paramref name="maxBytes"/> is zero or less.</returns>
+    public static PageBounds BytesOnly(int maxBytes) => maxBytes <= 0 ? Unbounded : new(int.MaxValue, maxBytes);
+
     static int Cap(int declared, int kernelMaximum)
     {
         var maximum = kernelMaximum > 0 ? kernelMaximum : int.MaxValue;

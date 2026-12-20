@@ -124,6 +124,8 @@ public partial class Sink(
     {
     }
 
+    const int IndexOptionsConflict = 85;
+    const int IndexKeySpecsConflict = 86;
     const int MaxBulkOperations = 1000;
     const int MaxPrimaryReadAttempts = 3;
 
@@ -145,6 +147,8 @@ public partial class Sink(
     readonly ConcurrentDictionary<string, ExpandoObject> _bulkStateCache = new();
     readonly ConcurrentDictionary<string, Key> _bulkKeysByCacheKey = new();
     readonly BulkStateChildIndex _bulkChildIndex = new();
+    readonly BulkStateCacheUsage _bulkCacheUsage = new();
+    readonly BulkStateCacheMetrics? _bulkCacheMetrics;
 
     /// <summary>
     /// Highest event sequence number known to be applied to each document while a bulk window is open.
@@ -203,8 +207,22 @@ public partial class Sink(
     /// <inheritdoc/>
     public bool IsInBulkMode => _isBulkMode;
 
+    /// <summary>Registers this sink with the shared bulk cache gauges on creation.</summary>
+    internal BulkStateCacheMetrics? BulkCacheMetrics
+    {
+        init
+        {
+            _bulkCacheMetrics = value;
+            _bulkCacheMetrics?.Register(this, _bulkCacheUsage);
+        }
+    }
+
     /// <inheritdoc/>
-    public void Dispose() => _bulkCancellation.Dispose();
+    public void Dispose()
+    {
+        _bulkCacheMetrics?.Unregister(this);
+        _bulkCancellation.Dispose();
+    }
 
     /// <summary>
     /// Prefetches one page of read-model keys into the open bulk window. Does nothing outside bulk mode.
@@ -223,25 +241,35 @@ public partial class Sink(
     /// </summary>
     public void ClearPrefetchPage()
     {
-        var prefetched = _prefetchedCacheKeys.ToArray();
-        _prefetchedCacheKeys.Clear();
-        _pagePrefetch.Clear();
-        foreach (var (cacheKey, key) in prefetched)
+        lock (_bulkLock)
         {
-            if (!_bulkPendingDeletes.ContainsKey(cacheKey)) EvictBulkState(key);
+            var prefetched = _prefetchedCacheKeys.ToArray();
+            _prefetchedCacheKeys.Clear();
+            _pagePrefetch.Clear();
+            foreach (var (cacheKey, key) in prefetched)
+            {
+                if (!_bulkPendingDeletes.ContainsKey(cacheKey)) EvictBulkState(key);
+            }
         }
     }
 
     void SeedPrefetchedState(Key key, BsonDocument instance)
     {
         var cacheKey = SinkCacheKey.For(converter.ToBsonValue(key));
-        if (!_bulkPendingDeletes.ContainsKey(cacheKey) &&
-            _bulkStateCache.TryAdd(cacheKey, expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration())))
+        lock (_bulkLock)
         {
-            _bulkChildIndex.MarkDirty(cacheKey);
-            _bulkKeysByCacheKey[cacheKey] = key;
-            _prefetchedCacheKeys[cacheKey] = key;
-            SeedBulkWatermark(key, instance);
+            if (_bulkPendingDeletes.ContainsKey(cacheKey))
+            {
+                return;
+            }
+
+            var state = expandoObjectConverter.ToExpandoObject(instance, readModel.GetSchemaForLatestGeneration());
+            if (_bulkStateCache.TryAdd(cacheKey, state))
+            {
+                RecordBulkState(cacheKey, key, state);
+                _prefetchedCacheKeys[cacheKey] = key;
+                SeedBulkWatermark(key, instance);
+            }
         }
     }
 
@@ -392,7 +420,9 @@ public partial class Sink(
         // on it. When the window does not know the key's watermark yet, send the guarded write immediately instead:
         // the server's zero-match is then reported as superseded. This costs one bulk flush for that write; once it
         // is applied its watermark is cached and later writes for the key buffer again.
-        return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode)
+        //
+        // An exactly-once write is made on its own, in a transaction, so what the window holds is written first and it is never buffered.
+        return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode) || (mode == SinkWriteMode.ExactlyOnce && _isBulkMode)
             ? ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
             : ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode));
     }
@@ -450,10 +480,15 @@ public partial class Sink(
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
         await WaitForReplayAdmission();
-        options = options with { Partition = PartitionFor(key, changeset) };
+        options = options with { Partition = PartitionFor(key, changeset), Mode = await ResolveExactlyOnce(changeset, eventSequenceNumber, options.Mode) };
         if (options.Mode == SinkWriteMode.FencedGlobal)
         {
             return SinkWriteResult.Applied(await ApplyFencedGlobal(key, changeset, eventSequenceNumber));
+        }
+
+        if (options.Mode == SinkWriteMode.ExactlyOnce)
+        {
+            return await ApplyExactlyOnce(key, changeset, eventSequenceNumber, options);
         }
 
         var plan = PlanWrite(key, changeset);
@@ -724,12 +759,16 @@ public partial class Sink(
 
     void EvictBulkCache(string cacheKey)
     {
-        _pagePrefetch.Forget(cacheKey);
-        _prefetchedCacheKeys.TryRemove(cacheKey, out _);
-        _bulkStateCache.TryRemove(cacheKey, out _);
-        _bulkChildIndex.Remove(cacheKey);
-        _bulkKeysByCacheKey.TryRemove(cacheKey, out _);
-        _bulkWatermarks.TryRemove(cacheKey, out _);
+        lock (_bulkLock)
+        {
+            _pagePrefetch.Forget(cacheKey);
+            _prefetchedCacheKeys.TryRemove(cacheKey, out _);
+            _bulkStateCache.TryRemove(cacheKey, out _);
+            _bulkChildIndex.Remove(cacheKey);
+            _bulkKeysByCacheKey.TryRemove(cacheKey, out _);
+            _bulkWatermarks.TryRemove(cacheKey, out _);
+            _bulkCacheUsage.Remove(cacheKey);
+        }
     }
 
     void EvictDrainedCache(IEnumerable<BulkBatch> batches)
@@ -904,16 +943,26 @@ public partial class Sink(
         var cacheKey = SinkCacheKey.For(converter.ToBsonValue(key));
         return () =>
         {
-            _prefetchedCacheKeys.TryRemove(cacheKey, out _);
-            _bulkStateCache[cacheKey] = changeset.CurrentState;
-            _bulkChildIndex.MarkDirty(cacheKey);
-            _bulkKeysByCacheKey[cacheKey] = key;
-            _bulkPendingDeletes.TryRemove(cacheKey, out _);
-            if (eventSequenceNumber.IsActualValue)
+            lock (_bulkLock)
             {
-                RecordBulkWatermark(cacheKey, eventSequenceNumber.Value);
+                _prefetchedCacheKeys.TryRemove(cacheKey, out _);
+                var state = changeset.CurrentState;
+                _bulkStateCache[cacheKey] = state;
+                RecordBulkState(cacheKey, key, state);
+                _bulkPendingDeletes.TryRemove(cacheKey, out _);
+                if (eventSequenceNumber.IsActualValue)
+                {
+                    RecordBulkWatermark(cacheKey, eventSequenceNumber.Value);
+                }
             }
         };
+    }
+
+    void RecordBulkState(string cacheKey, Key key, ExpandoObject state)
+    {
+        _bulkChildIndex.MarkDirty(cacheKey);
+        _bulkKeysByCacheKey[cacheKey] = key;
+        _bulkCacheUsage.Record(cacheKey, state);
     }
 
     /// <inheritdoc/>
@@ -1032,13 +1081,17 @@ public partial class Sink(
 
     void ClearBulkState()
     {
-        ClearPrefetchPage();
-        _bulkHasGuardedWrites = false;
-        _bulkStateCache.Clear();
-        _bulkChildIndex.Clear();
-        _bulkKeysByCacheKey.Clear();
-        _bulkWatermarks.Clear();
-        _bulkPendingDeletes.Clear();
+        lock (_bulkLock)
+        {
+            ClearPrefetchPage();
+            _bulkHasGuardedWrites = false;
+            _bulkStateCache.Clear();
+            _bulkChildIndex.Clear();
+            _bulkKeysByCacheKey.Clear();
+            _bulkWatermarks.Clear();
+            _bulkPendingDeletes.Clear();
+            _bulkCacheUsage.Clear();
+        }
     }
 
     /// <inheritdoc/>
@@ -1521,17 +1574,12 @@ public partial class Sink(
                 var indexName = ReadModelIndexKeys.Name(stored);
                 var keys = ReadModelIndexKeys.For(stored);
 
-                var candidates = existingIndexes.FindAll(index => HasMatchingKeyAndOptions(index, keys));
-                if (!await IsIndexPresent(candidates, indexName, collation))
+                if (!await IsIndexPresent(existingIndexes, keys, collation))
                 {
-                    var indexModel = new CreateIndexModel<BsonDocument>(
-                        keys,
-                        new CreateIndexOptions { Name = indexName, Background = true });
-
-                    await collection.Indexes.CreateOneAsync(indexModel);
+                    await CreateIndex(collection, keys, indexName, collation);
                 }
 
-                await DropLegacyIndex(collection, existingIndexes, declared);
+                await DropLegacyIndex(collection, existingIndexes, declared, collation);
             }
         }
         catch (Exception exception) when (MongoDBAuthorizationErrors.IsUnauthorized(exception, out var operation))
@@ -1544,13 +1592,10 @@ public partial class Sink(
         authorizationDiagnostics.Clear(collection.CollectionNamespace.DatabaseNamespace.DatabaseName, collection.CollectionNamespace.CollectionName);
     }
 
-    static async Task<bool> IsIndexPresent(List<BsonDocument> candidates, string indexName, Lazy<Task<BsonValue>> collation)
+    static async Task<bool> IsIndexPresent(List<BsonDocument> existingIndexes, BsonDocument keys, Lazy<Task<BsonValue>> collation)
     {
-        if (candidates.Exists(index => index.GetValue("name", BsonNull.Value) == indexName))
-        {
-            return true;
-        }
-
+        // The name is not evidence: any managed name (current or earlier) is reused only when key, options and effective collation all match.
+        var candidates = existingIndexes.FindAll(index => HasMatchingKeyAndOptions(index, keys));
         if (candidates.Count == 0)
         {
             return false;
@@ -1558,6 +1603,25 @@ public partial class Sink(
 
         var effectiveCollation = await collation.Value;
         return candidates.Exists(index => GetCollation(index).Equals(effectiveCollation));
+    }
+
+    static async Task CreateIndex(IMongoCollection<BsonDocument> collection, BsonDocument keys, string name, Lazy<Task<BsonValue>> collation)
+    {
+        try
+        {
+            await collection.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(keys, new CreateIndexOptions { Name = name, Background = true }));
+        }
+        catch (MongoCommandException exception) when (exception.Code is IndexOptionsConflict or IndexKeySpecsConflict)
+        {
+            // A node running another version may have created the equivalent index under its own name since we listed.
+            // Accept that only when a fresh listing proves an equivalent index exists; anything else is a real conflict.
+            using var cursor = await collection.Indexes.ListAsync();
+            var current = await cursor.ToListAsync();
+            if (!await IsIndexPresent(current, keys, collation))
+            {
+                throw;
+            }
+        }
     }
 
     /// <inheritdoc/>
@@ -2275,9 +2339,12 @@ public partial class Sink(
             lock (_bulkLock)
             {
                 // Dirty parents own queued writes that MongoDB cannot answer yet; preserve their state in place.
-                foreach (var state in _bulkStateCache.Values)
+                foreach (var (cacheKey, state) in _bulkStateCache)
                 {
-                    CachedChildRemoval.Remove(state, childRemoved);
+                    if (CachedChildRemoval.Remove(state, childRemoved))
+                    {
+                        _bulkCacheUsage.Record(cacheKey, state);
+                    }
                 }
             }
         }

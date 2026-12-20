@@ -16,6 +16,8 @@ The event type declares `fulfillment-service`, so the reactor observes `inbox-fu
 
 Keep inferred sources to one store per reactor. Conflicting event-type sources throw `MultipleEventStoresDefined` at startup. If the inferred source is the reactor's own store, Chronicle selects the local event log instead of an inbox.
 
+A reactor that moves from its own store's inbox to the local event log keeps no history from the inbox. The Chronicle server starts it at the event-log tail in each namespace, so it does not act on history it never received. Reducers and projections rebuild from the event log. Upgrade the Chronicle server first, on every node, then the clients: a newer client connected to an older server makes such a reactor process the whole event log once. Avoid running old and new instances of the same service side by side while this happens, because the reactor then moves back and forth between the inbox and the log and misses events appended in that window.
+
 ## Observer-level EventStore for missing event metadata
 
 If you cannot change the event contracts, put `[EventStore]` on the reactor instead. This selects the source for the reactor without requiring the attribute on its event types.

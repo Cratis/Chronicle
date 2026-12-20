@@ -38,7 +38,7 @@ sorts above the released pin like a local stamp does.
 registry; use records consumers. `list [--json]` includes train stamps and their
 owners, tasks and consumers. `finish --task ID` previews completion; add `--apply`
 to mark the task finished without removing artifacts. See
-[Registry and list](dotnet-nuget.md#registry-and-list).
+[Clean in the helper runbook](helper-runbook.md#8-clean).
 
 `verify-pack STAMP --consumer C --producer P... --json` and
 `verify-assets CONSUMER STAMP [--npm] [--consumer C --producer P...] --json` print one line:

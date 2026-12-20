@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Configuration;
+
 namespace Cratis.Chronicle.Federation;
 
 /// <summary>
@@ -61,4 +63,18 @@ public interface IFederationRegistry
     /// </summary>
     /// <returns>Awaitable task.</returns>
     Task BootstrapFromConfiguration();
+
+    /// <summary>
+    /// Gets the dial settings the kernel was told at runtime.
+    /// </summary>
+    /// <returns>The settings, or null when the kernel was told none.</returns>
+    Task<FederationDialOptions?> GetToldDial();
+
+    /// <summary>
+    /// Tells the kernel which local event store its dial link feeds. Does nothing when configuration enables dialing or when the kernel was told the same.
+    /// </summary>
+    /// <param name="dial">The <see cref="FederationDialOptions"/> to dial with.</param>
+    /// <returns>Awaitable task.</returns>
+    /// <exception cref="InvalidFederationBinding">Thrown when the event store, namespace or logical source is empty.</exception>
+    Task ConfigureDial(FederationDialOptions dial);
 }

@@ -55,11 +55,12 @@ public class BranchCatalogStorage(IMongoCollection<BsonDocument> collection) : I
         Find(Builders<BsonDocument>.Filter.Eq(BranchCatalogDocument.StorageRemovalPendingField, true));
 
     /// <inheritdoc/>
-    public Task ClearStorageRemovalPending(BranchName name, BranchId id) =>
+    public Task ClearStorageRemovalPending(BranchName name, BranchId id, DateTimeOffset lastChanged) =>
         collection.UpdateOneAsync(
             Builders<BsonDocument>.Filter.And(
                 Builders<BsonDocument>.Filter.Eq("_id", BranchCatalogDocument.Id(name, id)),
-                Builders<BsonDocument>.Filter.Eq(BranchCatalogDocument.StorageRemovalPendingField, true)),
+                Builders<BsonDocument>.Filter.Eq(BranchCatalogDocument.StorageRemovalPendingField, true),
+                Builders<BsonDocument>.Filter.Eq(BranchCatalogDocument.LastChangedField, BranchCatalogDocument.Timestamp(lastChanged))),
             Builders<BsonDocument>.Update.Set(BranchCatalogDocument.StorageRemovalPendingField, false));
 
     async Task<IEnumerable<BranchDescriptor>> Find(FilterDefinition<BsonDocument> filter)

@@ -19,6 +19,11 @@ public static class SinkProvenanceNames
     public const string Inventory = "__cratis_sink_inventory";
 
     /// <summary>
+    /// The Chronicle-owned ledger of the last event applied per partition by <see cref="SinkWriteMode.ExactlyOnce"/> writes.
+    /// </summary>
+    public const string AppliedLedger = "__cratis_sink_applied";
+
+    /// <summary>
     /// Rejects metadata names, including names a provider compares without case sensitivity.
     /// </summary>
     /// <param name="destination">The ordinary destination.</param>
@@ -26,7 +31,8 @@ public static class SinkProvenanceNames
     public static void EnsureNotReserved(string destination)
     {
         if (string.Equals(destination, Metadata, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(destination, Inventory, StringComparison.OrdinalIgnoreCase))
+            string.Equals(destination, Inventory, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(destination, AppliedLedger, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("Read-model storage is not available.");
         }

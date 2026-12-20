@@ -77,4 +77,25 @@ public static class ObserverConfigProviderExtensions
         var config = await provider.GetFor(key);
         return Math.Max(0, config.MaxEventsPerSubscriberCall);
     }
+
+    /// <summary>
+    /// Gets the bounds of one call handed to a client without page delivery during catch-up, replay and partition recovery.
+    /// </summary>
+    /// <param name="provider">The <see cref="IConfigurationForObserverProvider"/>.</param>
+    /// <param name="key">The <see cref="ObserverKey"/> of the observer.</param>
+    /// <param name="subscription">The <see cref="ObserverSubscription"/> the events are handed to.</param>
+    /// <returns>The <see cref="PageBounds"/>; <see cref="PageBounds.Unbounded"/> unless the switch is on and the subscription qualifies.</returns>
+    public static async Task<PageBounds> GetLegacyCallBoundsForObserver(
+        this IConfigurationForObserverProvider provider,
+        ObserverKey key,
+        ObserverSubscription subscription)
+    {
+        if (!subscription.IsClientWithoutPageDelivery)
+        {
+            return PageBounds.Unbounded;
+        }
+
+        var config = await provider.GetFor(key);
+        return config.BoundCallsWithoutPageDelivery ? PageBounds.BytesOnly(config.MaxBytesPerSubscriberCall) : PageBounds.Unbounded;
+    }
 }

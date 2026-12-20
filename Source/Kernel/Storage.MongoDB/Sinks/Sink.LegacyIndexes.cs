@@ -9,17 +9,18 @@ namespace Cratis.Chronicle.Storage.MongoDB.Sinks;
 
 public partial class Sink
 {
-    async Task DropLegacyIndex(IMongoCollection<BsonDocument> collection, List<BsonDocument> existingIndexes, IndexDefinition declared)
+    async Task DropLegacyIndex(IMongoCollection<BsonDocument> collection, List<BsonDocument> existingIndexes, IndexDefinition declared, Lazy<Task<BsonValue>> collation)
     {
         if (!ReadModelIndexKeys.IsTranslated(declared))
         {
             return;
         }
 
-        var legacyName = ReadModelIndexKeys.Name(declared);
+        var legacyName = ReadModelIndexKeys.LegacyName(declared);
         var legacyKey = ReadModelIndexKeys.For(declared);
-        if (!existingIndexes.Exists(index =>
-            index.GetValue("name", BsonNull.Value) == legacyName && HasMatchingKeyAndOptions(index, legacyKey)))
+        var legacyIndex = existingIndexes.Find(index =>
+            index.GetValue("name", BsonNull.Value) == legacyName && HasMatchingKeyAndOptions(index, legacyKey));
+        if (legacyIndex is null || !GetCollation(legacyIndex).Equals(await collation.Value))
         {
             return;
         }

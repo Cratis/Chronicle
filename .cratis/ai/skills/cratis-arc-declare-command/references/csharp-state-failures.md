@@ -1,0 +1,23 @@
+<!-- cratis-ai-managed: skills/cratis-arc-declare-command/references/csharp-state-failures.md -->
+# Failures loading current state in C#
+
+
+## Failures when the current state cannot be loaded
+
+Failures when the state cannot be loaded. A refused caller-derived key (`[LookUpBy<TKeyProvider>]`) is not one of them: it is the authorization failure above, and application exception mappers do not change it. By default, of the table rows, the first two are client-input failures (HTTP 400, reason `ValidationResultReason.DependencyUnavailable`, a generic message that does not name the read model type), and the rest are defects in the application and surface as server errors. During command execution an `ICommandExceptionMapper` (`Cratis.Arc.Commands`) can replace these outcomes; a validation-only call does not consult it, and an `IExceptionResponseMapper` does not replace the built-in validation failures.
+
+| Failure | Cause | Fix |
+| --- | --- | --- |
+| `ReadModelDoesNotExistForCommand` | Non-nullable read-model parameter; the key resolved but no record exists. | Intended when the record is required. Make the parameter nullable when absence is valid. |
+| `UnableToResolveReadModelFromCommandContext` | The command carries no usable key. | Declare the command key (or the event source identity for a Chronicle command). |
+| `CannotResolveCommandDependency` | A non-nullable `Handle` or `Provide` parameter that is not a registered read model resolved to nothing. | Register the service, or make the parameter nullable. |
+| `CannotResolveValidatorDependency` | The same for a validator constructor parameter. | Register the service, or make the parameter nullable. |
+| `AmbiguousReadModelLookup` | Chronicle read model: several command properties have the model's key type. | Select one with `[LookUpBy(nameof(...))]`. |
+| `InvalidLookUpBy` | `[LookUpBy]` names a missing property, sits on a non-read-model parameter, combines the property and provider forms, puts a caller-derived lookup on a resolved parameter other than a non-per-stream Chronicle read model, or `Provide` supplies a value for a caller-keyed parameter. | Use exactly one lookup form on a read-model parameter and let Arc load it. |
+| `CommandReadModelKeysMissing` | Chronicle read model: the generated key metadata for the command or read model is absent while generated metadata is required. That is the default, and always the case where dynamic code is unavailable. | Enable the Arc source generator in the project that declares the type. Setting `ReadProtection:RequireGeneratedMetadata` to `false` instead falls back to reflection with a warning, only on a runtime that supports dynamic code; sibling lookups (`[LookUpBy(nameof(line), …)]`) get no fallback. |
+| `ReadCannotBeProtected` | Chronicle read protection `On`: the parameter's read model has a shape the decision guard cannot cover (a reducer with constructor dependencies or an event filter, joins or children, a key taken from an event property, a key whose read-model schema is neither a string without a format nor a `Guid` with format `guid` or `uuid` (the CLR type alone does not decide this), another event sequence, pinned generation delivery), or the parameter is an `IMongoCollection<T>` of a Chronicle read model. | Apply the fix the message names for that parameter: inject the read model itself, or read a source-keyed model without those features. Mark the parameter `[Unprotected("why")]` only if it cannot affect the decision. Under `Measure` or `On`, analyzer `ARCCHR0024` warns for the refused shapes visible in source; `ARCCHR0026` reports the `IMongoCollection<T>` parameter (a warning under `On`). |
+| `ProtectedReadModelKeyAccessorMissing` | Chronicle read protection: a key is a custom record or class (not a scalar, concept or tuple) that the source generator could not describe, for example a partial or external type. | Before the host starts, call `ProtectedReadModelKeyAccessors.Register<WarehouseKey>(new(nameof(WarehouseKey.Warehouse), key => key.Warehouse), new(nameof(WarehouseKey.Section), key => key.Section))` (`Cratis.Arc.Chronicle.ReadModels`) with every public readable instance property, once per concrete type. Prefer a concept or scalar key. |
+
+A spec that only asserts "the command was refused" also passes on `DependencyUnavailable`, where no rule ran. Assert the specific rule failure.
+
+To catch an unregistered `Handle` or validator-constructor dependency for every command before anything invokes it, add a command wiring check over the command assembly (`cratis-specifications-exercise-backend` skill). It needs no host and runs no command.

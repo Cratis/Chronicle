@@ -1,48 +1,122 @@
 <!-- cratis-ai-managed: skills/cratis-chronicle-constrain-append/references/csharp.md -->
-# Reject duplicate author names when appending a registration
+# Append constraints in C#
 
-1. In `Features/Authors/Registration/AuthorRegistered.cs`, extend the event from Record an event (`cratis-chronicle-record-event`) to declare the unique constraint on its **string** parameter. Reference `Cratis.Chronicle` and import `Cratis.Chronicle.Events.Constraints`:
+## Contents
+
+- Reserve and release a property
+- Map tuples and alternative claims
+- Occurrence rather than property
+- Close and reopen a write scope
+- Registration, failures and repair
+- In an Arc command
+
+## Reserve and release a property
+
+Reference `Cratis.Chronicle`. Names are illustrative. With a connected `IEventStore store`, include both event types in the store's registered artifacts. For a positional record, target the **property**, not the constructor parameter:
 
 ```csharp
-[property: Unique(name: "UniqueAuthorName", message: "Author name must be unique")] string Name
-```
-
-2. `AuthorRegistered` stores the Library name as a `string`. At the append boundary, unwrap the in-process `AuthorName` with `new AuthorRegistered(name.Value)`.
-3. Declare the removal event once, in its own feature. Name the reservation it releases:
-
-```csharp
-// Features/Authors/Removal/AuthorRemoved.cs
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.Events.Constraints;
 
-namespace Library.Features.Authors.Removal;
+[EventType]
+public record PickupCodeAssigned([property: Unique("PickupCode", "Code already assigned")] string Code);
 
-[EventType, RemoveConstraint("UniqueAuthorName")]
-public record AuthorRemoved;
+[EventType, RemoveConstraint("PickupCode")]
+public record LockerEmptied;
 ```
 
-For one registration event and a fixed refusal message, keep the attribute: its explicit `name` already gives callers a stable identifier. If the refusal must follow the current culture, use the `IConstraint` builder below even for one event. Omit the rename clause, keep `WithName("UniqueAuthorName")`, and add `.WithMessage(_ => Messages.AuthorNameMustBeUnique)` to the unique rule, where `Messages.AuthorNameMustBeUnique` reads your localized resource when the message is requested.
+In a disposable namespace, append `await store.EventLog.Append("locker-1", new PickupCodeAssigned("A7"))`, then the same event to `"locker-2"`. Only the first result should have `IsSuccess`. Append `new LockerEmptied()` to `"locker-1"`; the second assignment should now succeed. If both initial appends succeed, check store registration, event sequence and namespace before relying on the rule. `store.Constraints.HasFor("PickupCode")` checks local discovery, not kernel enforcement.
 
-## Try the same name for two author IDs
+By default the comparison is case-sensitive and `PerEventSource` replaces the owner's previous claim. Assigning the current value again succeeds for that owner. `[Unique]` also works on a property typed as a `ConceptAs<T>`: the underlying value is compared, so keep the concept type on the event. For multiple simultaneous codes, declare `[property: Unique("PickupCode", Mode = UniqueConstraintMode.PerValue)]`. To drop just one, put `[RemoveConstraint("PickupCode", Properties = new[] { nameof(CodeReleased.Code) })]` on a `CodeReleased(string Code)` event. No properties means release all for that owner in scope. Repeat the attribute for different rules, or use it on several ending events. Use a stable explicit name for shared declarations and removers; otherwise the attribute derives identity from the annotated member. Shared property declarations must agree on retention mode.
 
-One-off wiring check, not a spec of Chronicle's constraint mechanism. For an uncovered application refusal, use the existing backend fixture (`cratis-specifications-exercise-backend` skill in `cratis/application`).
+## Map tuples and alternative claims
 
-Start in a disposable namespace with no claim on the name. Use two different `AuthorId` values and `var name = new AuthorName("Aster");` from Name a domain value (`cratis-fundamentals-name-value` skill in `cratis/fundamentals`). Append `new AuthorRegistered(name.Value)` for the first ID and check `result.IsSuccess`. Try the same fact for the second ID: `result.IsSuccess` must be false and `result.ConstraintViolations.Single().ConstraintName.Value` must be `"UniqueAuthorName"`. No event should be stored for the second author. Append `new AuthorRemoved()` for the first ID and check acceptance. Retry the second registration and expect success.
+Replace the property attributes with a dedicated definition when multiple fields, comparison or scope need to be explicit. Here each event carries the two indicated string properties; use registered event records for every type.
 
-## Choose another rule only when needed
+```csharp
+public class DepotCodeRule : IConstraint
+{
+    public void Define(IConstraintBuilder builder) => builder
+        .ForEventLog()
+        .PerEventStreamType()
+        .Unique(u => u.WithName("DepotCode")
+            .On<CodeIssued>(e => e.Depot, e => e.Code)
+            .On<CodeImported>(e => e.Site, e => e.ExternalCode)
+            .IgnoreCasing()
+            .WithMode(UniqueConstraintMode.PerValue)
+            .RemovedWith<CodeWithdrawn>(e => e.Depot, e => e.Code)
+            .RemovedWith<LockerEmptied>()
+            .WithMessage("{PropertyName} is already reserved"));
+}
+```
 
-- **Choose a declarative rule when registration and rename must claim names in the same reservation.** Replace the `Unique` property attribute and `RemoveConstraint` release with one declarative rule. In a class implementing `IConstraint` from `Cratis.Chronicle.Events.Constraints`, add `public void Define(IConstraintBuilder builder) => builder.Unique(u => u.WithName("UniqueAuthorName").On<AuthorRegistered>(e => e.Name).On<AuthorRenamed>(e => e.Name).RemovedWith<AuthorRemoved>());`. Here the additional fact is `[EventType] public record AuthorRenamed(string Name);`. Check that a rename to a different author's name is refused and that removal releases the claim.
-- **Choose a class-level rule when the same source must not record an event type twice.** Put `[Unique]` directly on that event record, not on a property. Append two occurrences for one source and check the second is refused. Keep the property rule if names must also be unique across sources.
+Specify each claiming type once, selecting property paths (not computed expressions) in tuple order. Map the same order on a value-specific remover. No constrained properties present means no replacement. Runtime type mappings can use `u.On(eventType, new[] { "Depot", "Code" })`, `u.RemovedWith(removalType, new[] { "Site", "ExternalCode" })` or `u.RemovedWith(removalType)` with registered `EventType` values. Missing paths fail definition. A dedicated property definition without `WithName` uses its owner identity; without an owner supply the name.
 
-By default, `UniqueConstraintMode.PerEventSource` retains the source's current claim. Choose `Mode = UniqueConstraintMode.PerValue` on the property constraint when earlier values must stay reserved after that source claims another one. The append applies the constraint within one store, namespace and event sequence. Don't rely on query-before-append; two writers can both pass that check.
+A definition class only declares. The analyzers report a violation as a build error: `CHR0017`, `CHR0018` and `CHR0020`; their meanings are in the `cratis-code-review` (where installed) skill, `references/csharp-diagnostics.md`.
 
-## Related skills
+Select `.PerEventSourceType()`, `.PerEventStreamType()` or `.PerEventStreamId()` **before** declaring a unique rule; each partitions by one more dimension. Otherwise all sources compete for the tuple in that namespace and sequence. `.ForEventLog()` is `.ForEventSequences(EventSequenceId.Log)` (`Cratis.Chronicle.EventSequences`); e.g. `.ForEventSequences(new EventSequenceId("dispatch"))` selects another sequence. Sequence selection applies to the builder's built definitions. Attribute equivalent on `Unique` or `ClosesStream`: `EventSequences = new[] { "event-log" }`. Empty means all sequences independently; merged selections union, with unrestricted winning.
 
-- Record the registration (`cratis-chronicle-record-event`)
-- Protect a command decision (`cratis-chronicle-protect-decision`)
+## Occurrence rather than property
 
-## Select scope and retention separately
+`[EventType, Unique("DispatchDecision")]` on an event record limits it to once per source; the same named `RemoveConstraint` starts another cycle. Or in `Define`, group mutually exclusive facts and union their removers:
 
-Use the constraint builder for a composite claim. Choose `.IgnoreCasing()` only when differently cased values should collide. A property path identifies the field; it is not a place to call `ToLower()`.
+```csharp
+builder.Unique<DispatchAccepted>(v => $"Decision already recorded for {v.ConstraintName}", name: "DispatchDecision")
+       .Unique<DispatchDeclined>(name: "DispatchDecision")
+       .RemovedWith<DispatchReset>();
+```
 
-`[ClosesStream]` serializes the closing append and closure in one grain turn, but they are not crash-atomic. `ReopenedBy` removes only the exact event-owned closure of that constraint, never a manual closure. A targeted constraint reindex can repair a crash gap without reopening manual closures. Choose closing constraints only when a lifecycle fact should close or reopen a governed scope. If a property-sourced closing or reopening fact is redacted, the scope cannot be read from the payload; without a matching closure snapshot record the reindex leaves that constraint’s existing closures untouched. Choose the dimensions explicitly. In a manual `ClosedStreamScope` an omitted dimension is a wildcard: specifying only a source includes **all** its streams. Inspect the exact store, namespace and scope before any manual repair. Do not confuse an event-owned closure with an operator-owned closure.
+`RemovedWith<T>()` on the outer builder attaches to the last occurrence declaration. A grouped rule uses one message callback (the first), so put the desired message on the first declaration. A standalone `Unique<T>()` uses the event type ID as name. Supply `message: "Decision already recorded"` for a fixed template. For a computed property-rule message use `u.WithMessage(v => $"Reservation conflict: {v.ConstraintName}")`. Unlike a definition-time factory these delegates receive the actual violation at client message resolution; `{DetailKey}` substitutions follow. Empty output retains the kernel message.
+
+## Close and reopen a write scope
+
+```csharp
+using Cratis.Chronicle.EventSequences;
+
+[EventType, ClosesStream(Name = "RouteClosure", Dimensions = ClosedStreamDimensions.EventStreamId,
+    EventStreamIdFrom = nameof(RouteClosed.RouteId), ReopenedBy = new[] { typeof(RouteReopened) })]
+public record RouteClosed(string RouteId);
+[EventType] public record RouteReopened(string RouteId);
+```
+
+Equivalent in `Define`: `builder.ClosesStreamOn<RouteClosed>(c => c.PerEventStreamId().EventStreamIdFrom(e => e.RouteId).ReopenedBy<RouteReopened>(), name: "RouteClosure");`. Register either form. Without a property the ID comes from append metadata. A property adds the stream-ID dimension and must exist on every closing/reopening type and supply a nonempty ID. Without explicit dimensions the key combines source ID, stream type and stream ID. To replace this default, combine `ClosedStreamDimensions.EventSourceId`, `EventSourceType`, `EventStreamType`, `EventStreamId` flags or call the corresponding `PerEventSourceId()`, `PerEventSourceType()`, `PerEventStreamType()`, `PerEventStreamId()` on the **closing** builder. Omitted dimensions do not restrict the closure. Repeat `ReopenedBy<T>()` for other reopening facts. Without reopeners, ordinary appends cannot lift the closure. Same-name closing declarations must agree on dimensions and property; reopening clears only that owner's exact closure, not another rule or a manual closure. Reads still work.
+
+## Registration, failures and repair
+
+Let store startup discover and register artifacts before serving writes. With explicit artifacts, call `artifacts.RegisterEventType<PickupCodeAssigned>().RegisterEventType<LockerEmptied>()`; for a dedicated rule also register its event types and `artifacts.RegisterConstraint<DepotCodeRule>()` (or `RegisterConstraint(typeof(DepotCodeRule))`). When managing discovery explicitly, `await store.Constraints.Discover()` collects provider declarations and `await store.Constraints.Register()` sends the store's prepared definitions. Inspect with `GetFor(name)` after `HasFor(name)`. For provider integrations, `ICanProvideConstraints.Provide()` returns an immutable list of definitions; `builder.AddConstraint(definition)` adds a prepared one and `builder.Build()` returns the built list. The inner unique builder's `Build()` produces one definition; ordinary `Unique(callback)` already calls it.
+
+A declaration that cannot be built throws while constraints are discovered, before any append. Fix the declaration:
+
+| Failure | Cause |
+| --- | --- |
+| `PropertyDoesNotExistOnEventType` | A unique rule, or a closing or reopening declaration, names a property the event type does not have |
+| `NoEventTypesAddedToUniqueConstraint` | A unique rule was built without any `On<TEvent>(...)` |
+| `MissingNameForUniqueConstraint` | A unique rule has no explicit name and no owning constraint type to derive one from |
+| `NoUniqueEventTypeConstraintToRemove` | `RemovedWith<T>()` on the outer builder has no preceding occurrence rule (`Unique<TEvent>()`) to attach to |
+| `EventTypeAlreadyAddedToUniqueConstraint` | One unique rule maps the same event type twice with `On` |
+| `ConflictingUniqueConstraintModes` | `[Unique]` properties that share a name declare different `Mode` values |
+| `DuplicateConstraintNames` | Two rules built in one `Define` resolve to the same name. Occurrence rules that share a name are grouped instead, and so are closing declarations |
+| `MissingNameForClosesStreamConstraint` | A closing declaration has an empty name; the empty name is reserved for manual closures |
+| `ConflictingClosesStreamDeclarations` | Closing declarations that share a name differ in dimensions or stream-ID property, or a closing declaration shares its name with another kind of rule |
+
+One failure comes later, when the definitions are registered with the kernel: `ClosesStreamConstraintsNotSupported` means the connected kernel has no closing-event constraints. Upgrade the kernel before registering closing declarations.
+
+For an unsuccessful append, distinguish `result.IsRetryable` (transient refusal, no new events written; honor `result.RetryAfter` or back off and retry unchanged, preserving idempotency keys) from `result.ConstraintViolations`. For example, `result.ConstraintViolations.Any(v => v.ConstraintType == ConstraintType.Unique && v.ConstraintName.Value == "PickupCode")` identifies the domain conflict. Do not convert other failures into “code taken.” `UniqueEventType` is an occurrence violation; `Schema` means the event content does not match its registered schema and `Unknown` is a refusal the kernel could not classify, so treat neither as a business collision; `StreamClosed` is a closed-scope refusal: every one is the violation named `closed-stream`, whatever `Name` the closing declaration has. That `Name` identifies the closure owner, reported in `Details[WellKnownConstraintDetailKeys.ClosedBy]` and as `ClosedBy` from `GetClosedStreams()` (empty or null for a manual closure); match the refusal on `closed-stream` and use `ClosedBy` only to tell owners apart. Inspect `EventTypeId`, `SequenceNumber`, `Message` and `Details`; `WellKnownConstraintDetailKeys` includes `PropertyName`, `PropertyValue`, `ClosedBy` and `ClosedAtSequenceNumber`. Avoid logging sensitive values. `store.Constraints.ResolveMessageFor(v)` resolves a known local rule's callback/template, leaving unknown rules alone. Ordered batch validation includes earlier claims/releases in the batch; rejection writes none of the batch.
+
+For repair, on an authorized operator connection use `await services.ConstraintIndexes.ReindexConstraints(new ReindexConstraintsRequest { EventStore = "dispatch", Namespace = "default", EventSequenceId = "event-log", ConstraintNames = new[] { "PickupCode" } })` (`Cratis.Chronicle.Contracts.Events.Constraints.Operator`). An empty list selects all applicable indexed rules. Check command success before using `Response` as a job ID; follow that ID in Jobs until `CompletedSuccessfully`, then verify contention. Reindexing closures, unlike registration, applies history; redacted payload IDs may prevent reconstruction without a matching snapshot. Index updates and event writes are not crash-atomic. Do not treat startup or job acceptance as proof the storage index enforces uniqueness. Kernel upgrades that touch stored claims, the skipped-duplicates report and a rebuild that does not finish are in `references/operations.md`.
+
+**Not supported in this SDK:** no append constraint for cross-namespace/sequence uniqueness, arbitrary counts or balance predicates. Route competing claims to one authoritative scope; for decisions over previously read events use `cratis-chronicle-protect-decision`, not a preflight lookup.
+
+## In an Arc command
+
+When a constraint refuses the events an Arc command produces, the command fails as invalid and none of the events in that rejected batch are stored. Events an earlier immediate append or explicit commit already persisted stay persisted. Every violation, whatever its kind, becomes one entry in the result's `ValidationResults`:
+
+| Member | Value |
+| --- | --- |
+| `Severity` | `Error` |
+| `Reason` | `ValidationResultReason.ConstraintViolation`, serialized as `constraintViolation` |
+| `ReasonDetail` | The constraint name |
+| `Message` | The constraint's message |
+| `Members` | The violating property in camel case when the violation's details carry `PropertyName`; otherwise empty |
+
+Branch on `Reason` and `ReasonDetail`, never on the message. Clients select their text by constraint name, so give every rule a stable explicit name and treat renaming it as a breaking change for them. A lookup in a validator or the handler does not reserve the value; it never replaces the constraint.

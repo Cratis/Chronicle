@@ -3,13 +3,17 @@ applyTo: "**/for_*/**/*.*, **/when_*/**/*.*"
 paths:
   - "**/for_*/**/*.*"
   - "**/when_*/**/*.*"
+audience: public
 ---
 <!-- cratis-ai-managed: rules/specs.md -->
 
 # Specs
 
-Name observable behavior as a sentence. Cover contracted decisions, refusals and constraints, not getters, logging or forwarding. Use real event and projection scenarios; substitute owned collaborators. Keep specs with the feature. Before deleting a slice, check its dependencies and remove only its private implementation and private specs. Keep persisted event types, upcasters and historical readers, replay fixtures, audit and redaction checks, and durable contract tests. Name the contract (`.play` slice or agreed outline) and use its example values. Map each contract example to an executed case and report example → case → result, including cases not run. List cases inferred from code separately as proposed contract changes, not contract coverage. Record approved divergence and block on unresolved gaps.
+- Cover consequential behavior, not passthrough. Name it `for_<Subject>/when_<behavior>`; for alternatives use that folder with one `and_`, `with_` or `without_<condition>` file per outcome. `for_<Subject>/given/` is setup named for the state, never the action; act once per case.
+- Use real command and projection scenarios; substitute only owned collaborators. Prove persistence in a real store; report unproven delivery, provider, migration and wire behavior.
+- On acceptance assert the new event, source and distinguishing fields, not seeded history. On refusal assert validation, authorization or constraint kind and no append, not generic failure.
+- Use literal expectations; assert prose, logs, layout or third-party markup only if contracted. Await a bounded completion signal, not sleeps/polling; explain deliberate waits.
+- Use accepted contract values; report example → case → result, including unrun cases. Propose inferred cases separately, record approved divergence and block on gaps.
+- Delete only private slice code/specs; retain persisted types, upcasters, historical readers, replay, audit, redaction and durable contract coverage.
 
-For one outcome, use one `for_<Subject>/when_<behavior>` file or case. For alternatives, use `for_<Subject>/when_<behavior>/` with one file per outcome, named `and_<condition>`, `with_<condition>` or `without_<condition>`. Put shared givens in `for_<Subject>/given/`.
-
-Shared givens contain setup only. Perform the action under test in each concrete case; moving it into a shared given hides the behavior the case specifies.
+If installed, use `cratis-specifications-exercise-backend` for scenario APIs.

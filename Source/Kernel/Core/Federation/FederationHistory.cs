@@ -1,6 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Configuration;
+
 namespace Cratis.Chronicle.Federation;
 
 /// <summary>
@@ -12,6 +14,11 @@ internal sealed class FederationHistory
     readonly Dictionary<string, FederationGrantState> _grants = new(StringComparer.Ordinal);
     readonly HashSet<string> _bindingIdsEverSeen = new(StringComparer.Ordinal);
     readonly HashSet<string> _grantIdsEverSeen = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Gets the dial settings the kernel was told at runtime, or null when it was told none.
+    /// </summary>
+    public FederationDialOptions? Dial { get; private set; }
 
     /// <summary>
     /// Gets the effective bindings.
@@ -73,6 +80,18 @@ internal sealed class FederationHistory
                     bound.TargetEventStore,
                     bound.TargetNamespace,
                     bound.Origin);
+                break;
+
+            case FederationDialConfigured configured:
+                Dial = new()
+                {
+                    Enabled = true,
+                    EventStore = configured.EventStore,
+                    Namespace = configured.Namespace,
+                    LogicalSource = configured.LogicalSource,
+                    Serve = configured.Serve,
+                    ServeEventTypes = configured.ServeEventTypes
+                };
                 break;
 
             case FederationPeerUnbound:

@@ -26,7 +26,7 @@ current-property edits still require exactly one of `newGeneration` or
 `eventNeverPersisted`; unadmitted revisions default to in-place edits; admitted
 revisions accept only explicit `newGeneration`. Never hand-edit the sidecar except
 a reviewed correction. The baseline freezes resolved shared schemas too, not just
-event declaration text. For identity-aware workspace edits use [cratis-screenplay-edit-workspace](../../cratis-screenplay-edit-workspace/SKILL.md).
+event declaration text. For identity-aware workspace edits use `cratis-screenplay-edit-workspace`.
 
 Edit class depends on whether the event is **persisted** (facts may be stored: the model was
 accepted, deployed or rendered into a running system; ask when unsure). Changing an
@@ -59,7 +59,7 @@ effective names across generations and duplicate stored names across the applica
 refuse binding with **PLAY0472**. An equal-name pin is a no-op: no `storedName`, no
 change to the executable model. Remove equal-name pins (PLAY0471).
 
-Consumers must preserve `storedName` or refuse the model.
+Consumers must preserve `storedName` or refuse the model. The MCP proposal and review `eventPinWarnings` field remains an empty compatibility array; inspect diagnostics, `eventRename`, the effective stored name and release-baseline impact, because an empty array is not storage proof.
 Check the rendered event type against the stored name. Do not promise storage compatibility or remove the pin to make rendering pass.
 A passing reference specification is not a stored-history test: reference facts
 still use contract/display names. If a previous deployment stored events under
@@ -107,17 +107,14 @@ For each changed event, answer in the slice `documentation` or `STATE.md`:
 ## Identity rules
 - Generations of one event live in one slice; a same-named event in another slice is a
   different contract, not a generation (and ambiguous to the binder).
-- Leave `id` absent on new events; a pin equal to the event's current name is information
-  PLAY0471. Without a release baseline, renames pin by default;
-  "never persisted" requires storage evidence. With a baseline, an unadmitted event gets
-  no new pin; any admitted revision requires retaining its stored name and refuses
-  `eventNeverPersisted`. Inspect `eventRename.mutability` / `pinAdded` before apply.
+- Leave `id` absent on new events. On a typed rename, if any revision is admitted, retain the effective stored name across every generation; `eventNeverPersisted` is refused. If the baseline is readable and no revision is admitted, the rename does not insert a pin. Without a baseline, the rename inserts a pin by default unless `eventNeverPersisted` is supplied; use that flag only with storage evidence.
+- An existing differing pin normally stays; if the new name equals that pin, no pin is needed to preserve the stored name. Inspect `eventRename.mutability`, `pinAdded` and the actual effective stored name (pin or declaration name) in the proposal before apply. Admission evidence is not a search of deployed stores.
 - Every rename, move or removal of an event, constraint, command, read model, slice, feature
   or module is identity-affecting and is done by the identity owner.
 
 ## Identity owner
-The owning session, or an agent explicitly assigned the rename, applies identity changes with [cratis-screenplay-edit-workspace](../../cratis-screenplay-edit-workspace/SKILL.md). A subagent without MCP returns the catalog-changing request to the owner; never leave a requested change silently unapplied.
-- Stage refuses evolved events and their dependent scope with `STAGE-ESM-026`; its runtime also refuses evolved events. Those events are gap-fill. Use the `cratis-chronicle-evolve-event` skill (in `cratis/chronicle`) for hand-written migrations.
+The owning session, or an agent explicitly assigned the rename, applies identity changes with `cratis-screenplay-edit-workspace`. A subagent without MCP returns the catalog-changing request to the owner; never leave a requested change silently unapplied.
+- Stage refuses evolved events and their dependent scope with `STAGE-ESM-026`; its runtime also refuses evolved events. Those events are gap-fill. Use the `cratis-chronicle-evolve-event` skill for hand-written migrations.
 
 Complete compiled example: `evolution-example.md` (generation, rename pin, meaning change).
 

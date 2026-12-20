@@ -1,125 +1,119 @@
 <!-- cratis-ai-managed: skills/cratis-chronicle-record-event/references/csharp.md -->
-# Append an author registration
+# Record events with the C# client
 
 ## Contents
 
-- Read back the accepted registration
-- Read when an existing author registered
-- Choose a create-only append for an unused source
-- Related skills
-- Decide whether another append is safe
-- Observation commands
+- Record one fact
+- Common mistakes
+- Property types in events
+- Route one decision
+- Schedule a later fact
+- Choose a conditional path
 
-Declare the fact in the registration feature. This is all the event declaration needs:
+## Record one fact
 
-```csharp
-using Cratis.Chronicle.Events;
-
-namespace Library.Features.Authors.Registration;
-
-[EventType] public record AuthorRegistered(string Name);
-```
-
-1. For a writer, import `AuthorId` and `AuthorName` from Name a domain value (`cratis-fundamentals-name-value` skill in `cratis/fundamentals`). Reference `Cratis.Chronicle` in the backend. Keep the registration code in `Features/Authors/Registration/`.
-2. Mark the event `[EventType]`. The event-type ID is a plain string naming the schema, not the author. It defaults to the type name; if you rename the type later, retain its old ID with `[EventType("AuthorRegistered")]`.
-3. Inside Arc, return the fact from the handler (`cratis-arc-declare-command` skill in `cratis/arc/csharp`). For a standalone writer, append to `IEventLog`. Use the caller's `AuthorId` as the event source ID and return the append result.
-
-**Standalone writer only:**
+Add `Cratis.Chronicle` to the writer project and connect to a running kernel. Names are illustrative. For local development:
 
 ```csharp
-// Features/Authors/Registration/AuthorRegistry.cs
+using System;
+using Cratis.Chronicle;
+using Cratis.Chronicle.Connections;
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
-using Library.Features.Authors;
 
-namespace Library.Features.Authors.Registration;
-
-public class AuthorRegistry(IEventLog eventLog)
+using var client = new ChronicleClient(ChronicleConnectionString.Development);
+var store = await client.GetEventStore("Dispatch", "depot-east");
+var eventLog = store.EventLog;
+var shipmentId = new ShipmentId(Guid.NewGuid()); // keep this ID for later facts about the same shipment
+var result = await eventLog.Append(shipmentId, new ShipmentPacked(3));
+if (!result.IsSuccess)
 {
-    public Task<AppendResult> Register(AuthorId authorId, AuthorName name) =>
-        eventLog.Append(authorId, new AuthorRegistered(name.Value));
+    // Return a refusal: inspect ConstraintViolations, ConcurrencyViolation and Errors.
+    return;
 }
+var position = result.SequenceNumber;
+
+public record ShipmentId(Guid Value) : EventSourceId<Guid>(Value);
+[EventType]
+public record ShipmentPacked(int Cartons);
 ```
 
-## Read back the accepted registration
+## Common mistakes
 
-One-off wiring check in a disposable namespace, not a committed spec of append or readback. For an uncovered command outcome, use the backend scenario (`cratis-specifications-exercise-backend` skill in `cratis/application`).
+- Await the append and inspect `IsSuccess`; returning a result does not mean the fact was accepted.
+- For related facts reuse the source ID, not a new GUID per append.
 
-In a caller with the library's `IEventLog`, take the result from `var result = await new AuthorRegistry(eventLog).Register(authorId, new AuthorName("Aster"));`. Check `result.IsSuccess` before reporting success. On refusal inspect `result.ConstraintViolations`, `result.ConcurrencyViolation` and `result.Errors`. For an accepted registration, read only that author's registrations and match the returned position:
+In a configured host inject `IEventLog` for the intended store/namespace; select a different sequence only deliberately (`store.GetEventSequence(id)`). The client discovers event types in its configured assemblies. The parameterless `[EventType]` is the default: the ID is the type name, at the first generation. Pin an explicit ID such as `[EventType("shipment-packed")]` only to keep a stored ID stable across a type rename, to resolve a name collision, or to match an ID another system publishes. For an incompatible shape pin the same ID with `generation: 2` and supply the migration (`cratis-chronicle-evolve-event`). Each generation of a type ID is represented by exactly one type: two types that resolve to the same ID and generation make event type discovery fail at startup with `MultipleEventTypesWithSameIdFound`, before any append. Keep a superseded shape only as an earlier generation of the current type, with `[EventTypeGenerationFor<ShipmentPacked>(1)]` in place of `[EventType]`; never as a second `[EventType]` under the same ID. `[Tombstone]` marks terminal meaning; it does not enforce closure. The Chronicle analyzer warns on a nullable property of an event type: record an optional fact as a separate event type instead.
+
+`IsSuccess` is true only when none of these holds. Branch on the cause rather than reporting one generic failure:
+
+| Check | Meaning | Response |
+| --- | --- | --- |
+| `HasConstraintViolations` (`ConstraintViolations`) | An append constraint refused the fact, or the content does not match the type's registered schema (for example a missing required property) | Business refusal; report the named rule, do not retry. A schema refusal has `ConstraintType` `ConstraintType.Schema` (`Cratis.Chronicle.Events.Constraints`) and the failing JSON path in `Details["path"]`; `Errors` stays empty. Report the path and fix the producer of the content: the same payload is refused again |
+| `HasConcurrencyViolations` (`ConcurrencyViolation`) | A competing write moved the guarded history | Read again, decide again, then append |
+| `HasErrors` (`Errors`) | The kernel could not record it | With `IsRetryable`, retry unchanged after `RetryAfter`. A keyed append whose error starts with `IdempotencyKeyUnsettled` is also retryable although `IsRetryable` is false ([keyed appends](csharp-coordination.md)). Otherwise surface the failure |
+
+A refused append records nothing; use `SequenceNumber` only after success. `WasAlreadyAppended` on a successful result means the same idempotency key was already recorded: nothing new was written.
+
+## Property types in events
+
+Chronicle describes each event type with a schema derived from the record, and uses it to read stored content back. Read models follow the same rules.
+
+- **Default:** primitives, enums, nested records, collections, and `ConceptAs<T>` value types (`using Cratis.Concepts;`) (stored as their underlying primitive).
+- **Money and other exact amounts:** `decimal`, or a concept wrapping one. Chronicle keeps the value a decimal through event storage, projections and read-model sinks and never converts it to binary floating point; `double` and `float` stay floating point. The storage provider still limits the range and scale a read-model column holds.
+- **Never encode a fact as an absent member:** a nullable member holding `null` and a member missing from the stored content read back the same, as `null`, and a missing non-nullable member can read back as the type's default. Record "this did not happen" or "not yet known" as its own event type.
+- **Location, route or area:** `Point` (longitude first, then latitude), `LineString` and `Polygon` from `Cratis.Geospatial`, e.g. `new Point(10.456, 42.123)` or `new Polygon(Shell: new LinearRing(points), Holes: [])`. A ring's first and last point are the same. Projections copy them with auto-mapping; never split a geometry into coordinate properties.
+- **A type with its own JSON converter (edge case):** when the converter writes a different shape than the type's members, declare that shape with `[JsonSchemaType(typeof(string))]` (`Cratis.Chronicle.Schemas`) beside `[JsonConverter]`. It changes only the schema, not serialization, and keeps `[PII]` and nullability.
+
+## Route one decision
+
+Every event carries four routing values: event source type, event source ID, stream type and stream ID.
+
+- **Default:** supply only the source ID; the other three take their defaults. This is right while every event of an entity shares one history and one guard.
+- **Event source definition:** declare one when the same kind of entity is written from several places and the routing names must agree, or when the entity has parts with their own lifecycle or concurrency (a stream per month or process step, a stream that closes on its own, an observer for one stream). The definition supplies the source type and the stream type; the caller supplies the source ID and may supply a stream ID, which takes its default when omitted.
+- **Free-form route (edge case):** pass the routing values directly only when the writer already owns a routing convention and no definition is wanted.
+
+Use `Cratis.Chronicle.EventSources` to declare a route shared by writers:
 
 ```csharp
-var registrations = await eventLog.GetForEventSourceIdAndEventTypes(
-    authorId, [typeof(AuthorRegistered).GetEventType()]);
-var stored = registrations.Single(e => e.Context.SequenceNumber == result.SequenceNumber);
-var name = ((AuthorRegistered)stored.Content).Name;
-var registeredAt = stored.Context.Occurred;
+[EventSource("Shipment", Description = "Depot shipment", Concurrency = ConcurrencyDimensions.EventSourceId)]
+[EventStream("Packing")]
+public class Shipment : IEventSource;
 ```
 
-## Read when an existing author registered
-
-For a read-only lookup by `authorId`, query `IEventLog` for that author and the `AuthorRegistered` event type. Do not call `Register` to obtain a sequence number. If the slice allows one registration per author ID, add this method to `AuthorRegistry`. It returns the stored occurrence time or no timestamp when the author has not registered:
+`store.EventSources.All` lists definitions; `GetFor(typeof(Shipment))` or `GetFor("Shipment")` resolves one. A stream declaration can also specify `Description` and `Concurrency`. Supply the stream **instance**; unknown names or contradictory explicit metadata are refused.
 
 ```csharp
-public async Task<DateTimeOffset?> GetRegistrationTime(AuthorId authorId)
-{
-    var registrations = await eventLog.GetForEventSourceIdAndEventTypes(
-        authorId, [typeof(AuthorRegistered).GetEventType()]);
-    var stored = registrations.SingleOrDefault();
-    return stored?.Context.Occurred;
-}
+var routed = await eventLog.AppendThroughEventSource(typeof(Shipment), shipmentId, packed,
+    eventStream: "Packing", eventStreamId: packingRunId);
+var batch = await eventLog.AppendMany(shipmentId, new object[] { packed, sealedCarton });
+var mixed = await eventLog.AppendMany([
+    new EventForEventSourceId(shipmentId, packed) { EventSource = typeof(Shipment), EventStream = "Packing", EventStreamId = packingRunId },
+    new EventForEventSourceId(depotId, spaceReleased, cause) { Occurred = releaseTime }
+]);
 ```
 
-Use the stored occurrence time, not the lookup time. If another writer permits multiple registrations per source, select the intended registration by sequence number instead of taking the single result.
+These are alternatives. `eventLog.Append<Shipment>(shipmentId, packed, eventStream: "Packing", eventStreamId: packingRunId)` is the generic form of `AppendThroughEventSource`, and `AppendMany<Shipment>(...)` of `AppendManyThroughEventSource`, which routes one source's batch through a definition. Append through the definition rather than repeating its source type or stream name as free-form strings at call sites. The definition's name and its stream names are stored on every event, so renaming one is a data change, not a refactoring: stored events keep the old name and observers that filter on the new name do not see them. A definition route is checked before anything is sent: `UnknownEventSource` (the definition is not registered in this store), `EventStreamDoesNotBelongToEventSource` (the named stream is not declared on it) and `EventRoutingContradictsEventSource` (an explicit `eventSourceType` or `eventStreamType` differs from the definition) are thrown, not returned in the result. Fix the route; do not drop the definition to make the append pass. Check `IsSuccess` before consuming `SequenceNumbers`. For a free-form route use `eventSourceType`, `eventStreamType`, `eventStreamId`; absent overrides use the default source type, all-stream type and default stream ID. Use `occurred:` for historical time (otherwise approximately append time), `correlationId:` for the operation, `subject:` to override the subject derived from a `[property: Subject]` member. Ordinary append records the current identity, not an import entry's `CausedBy`.
 
-## Choose a create-only append for an unused source
+The default optimistic strategy isn't a guard for an earlier decision read (first append into an empty scope isn't checked by default). Pass `concurrencyScope: new ConcurrencyScope(observedTail, EventSourceId: shipmentId)` from `Cratis.Chronicle.EventSequences.Concurrency`, or `concurrencyScopes:` keyed by source for mixed entries. Re-decide after a conflict; see `cratis-chronicle-protect-decision`.
 
-Choose this when the rule is that the author's entire history in this sequence must be empty at the instant of append. A freshly generated ID is not proof. Import `Cratis.Chronicle.EventSequences.Concurrency` and replace the plain append with:
+## Schedule a later fact
+
+The kernel stores a keyed event and appends it once when it is due; it needs a kernel that supports scheduled appends, otherwise `ScheduledAppendsNotSupported` is thrown and nothing is sent.
 
 ```csharp
-var unused = new ConcurrencyScopeBuilder()
-    .ExpectingNoMatchingEvent()
-    .WithEventSourceId(authorId)
-    .Build();
-return eventLog.Append(authorId, new AuthorRegistered(name.Value), concurrencyScope: unused);
+var result = await eventLog.AppendManyWithSchedules(
+    [new EventForEventSourceId(trialId, new TrialGranted(days))],
+    [new ScheduledEvent($"trial:{trialId}", DateTimeOffset.UtcNow.AddDays(days), new EventForEventSourceId(trialId, new TrialExpired()))]);
 ```
 
-This scope checks any prior event for that source, regardless of type. Do not use it if prior unrelated events are legal. If names must be unique across authors, [add that constraint separately](../../cratis-chronicle-constrain-append/SKILL.md). On `result.ConcurrencyViolation`, read `await eventLog.GetFromSequenceNumber(EventSequenceNumber.First, authorId)` before deciding how to report the conflict.
+- `AppendManyWithSchedules` commits the events and the schedules together, or neither; inspect `result.Schedules`. A refused event or schedule, or a key being delivered at that moment, refuses the whole call. Inside a unit of work use `unitOfWork.AddScheduledEvents(eventSequenceId, schedules)`; an Arc command returns `ScheduledAppend` values beside its events (`cratis-arc-declare-command`).
+- `ScheduleAppend(key, due, eventSourceId, @event, ...)` schedules alone and returns `ScheduleAppendResult` (`Status`: `Scheduled`, `AlreadyScheduled`, `Delivering`, `Rejected`; `IsScheduled`, `Revision`, `Errors`). The same key while pending replaces it.
+- `CancelScheduledAppend(key)` returns `CancelScheduledAppendResult` (`IsCancelled`; `Status` also reports `NotFound`, `Delivered`, `Delivering`, `Failed`); a cancel and the delivery cannot both win. `GetScheduledAppend(key)` and `GetScheduledAppends(eventSourceId?, state?, limit?)` (default 100, at most 1000) list them, earliest due first.
 
-## Related skills
+## Choose a conditional path
 
-To correct a stored fact, append a correcting fact for the same source instead of editing the original.
+- [Append coordination](csharp-coordination.md): tags, enrichment, operation builders, keyed retries, prepared content, transactional completion and observer progress.
+- [History and bootstrap](csharp-history.md): reads, correction, closure, copy, redaction, import sessions and seeds.
 
-- [Evolve an event](../../cratis-chronicle-evolve-event/SKILL.md) before changing a stored payload's shape.
-- [Protect personal data](../../cratis-chronicle-protect-personal-data/SKILL.md) before recording identifying member details.
-
-- Return an event from an Arc command (`cratis-arc-declare-command` skill in `cratis/arc/csharp`)
-- [Reserve an author's name](../../cratis-chronicle-constrain-append/SKILL.md)
-
-## Decide whether another append is safe
-
-Distinguish a confirmed refusal from `AppendOutcomeUnknown`: the latter may already have committed. If using keyed retry, preserve the key, route and prepared content. Never retry unkeyed because the key was refused. `ConstraintIndexUnavailable` wrote nothing; wait for repair and retry that attempt unchanged. `Prepare` and `VerifyContent` compare content at a known position, not whether a logical request executed exactly once. `Equal` confirms matching content, `Different` means investigate the occupying event, and `Unavailable` (for example after erasure, after revision, or on SQL storage) establishes neither a duplicate nor a missing append. Do not retry or revise based on an inconclusive comparison. Named tags are metadata, not payload fields; authorize metadata reads even if they exclude content.
-
-For a lost batch reply, retain the prepared route, metadata, ordered payloads and stable operation key. Reissue the same call only to reconcile the uncertain attempt:
-
-```csharp
-if (!log.SupportsIdempotentAppends) throw new NotSupportedException();
-Task<AppendManyResult> Send() => log.AppendManyOnce(source, orderedEvents, operationKey);
-```
-
-`AppendManyOnce` derives each entry key with `IdempotencyKey.ForIndex(index)`; reordering or rebuilding changes the index-to-event binding. For a mixed-source batch, `EventForEventSourceId.IdempotencyKey` can be set per entry; any unkeyed entry has no duplicate protection. Inspect `AppendManyResult.Outcomes` in order. `Appended` and `AlreadyAppended` are accepted; `AlreadyAppendedAfterErasure` means do not recreate the event. `IdempotencyConflicts` are failures, not duplicate successes. `IdempotentAppendsNotSupported` refuses before sending, including for keyed appends staged in a unit of work or combined with effect receipts. Never fall back to an unkeyed retry.
-
-To preserve distinct guards for one source, pass ordered pairs instead of a dictionary:
-
-```csharp
-IEnumerable<KeyValuePair<EventSourceId, ConcurrencyScope>> guards =
-    new KeyValuePair<EventSourceId, ConcurrencyScope>[] { new(source, firstScope), new(source, secondScope) };
-var result = await log.AppendMany(entries, correlationId: null, tags: null, concurrencyScopes: guards);
-```
-
-Use the violation’s `ScopeIndex` and `Scope` to identify the failed predicate. If `IncompatibleConcurrencyScopesForEventSource` is thrown, do not drop a guard to make the write pass.
-
-When returning HTTP success depends on commit, complete the owning unit before sending the response. A batch is not a general ambient transaction; middleware completion after the response cannot turn a failure into an HTTP refusal. An accepted append also does not prove observer completion. When the caller needs it, inspect `WaitForCompletion` for timeout, failed partitions and outstanding observers before reporting completion.
-
-## Observation commands
-
-In an Arc observation command’s `Handle`, compare each incoming fact independently with the stream’s current facts or a keyed `[Passive]` read. Return no events for an identical observation and only the facts that changed otherwise. A lagging materialized view can suppress a real change or cause a duplicate. If writers can race, use [a protected decision read](../../cratis-chronicle-protect-decision/SKILL.md) for the comparison. Specify both an identical observation that appends nothing and a one-field change that appends exactly one fact.
+**Not supported in this SDK:** a public prepared-batch append (use atomic `AppendMany` for a batch or `Prepare` for a single serialized snapshot); manual reopening on `IEventSequence` (use an authorized administrative workflow, not a different stream ID); a named-tag predicate on `EventSequenceFilter` or any other typed named-tag query (look events up through `IEventSequences.QueryEventsWithNamedTags` in the `Cratis.Chronicle.Contracts` gRPC contract; an event store subscription's `WithNamedTag(name, value)` filters what the subscription forwards and is not a lookup).

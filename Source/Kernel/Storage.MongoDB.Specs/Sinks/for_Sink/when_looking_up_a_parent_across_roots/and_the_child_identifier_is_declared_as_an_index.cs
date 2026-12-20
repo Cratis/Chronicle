@@ -18,7 +18,7 @@ public class and_the_child_identifier_is_declared_as_an_index(MongoDBFixture fix
         _sink = CreateSink(new IndexDefinition(ChildPath));
         var start = Stopwatch.GetTimestamp();
         await _sink.EnsureIndexes();
-        _index = await MeasureIndex("chronicle_idx_items__id", Stopwatch.GetElapsedTime(start));
+        _index = await MeasureIndex(ReadModelIndexKeys.Name(ReadModelIndexKeys.Stored(new IndexDefinition(ChildPath))), Stopwatch.GetElapsedTime(start));
     }
 
     async Task Because() => _measurements = await MeasureLookups();

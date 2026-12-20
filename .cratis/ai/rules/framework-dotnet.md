@@ -1,15 +1,22 @@
 ---
-applyTo: "**/*.csproj"
+applyTo: "**/*.cs,**/*.csproj,**/Directory.Build.props"
 paths:
+  - "**/*.cs"
   - "**/*.csproj"
+  - "**/Directory.Build.props"
 profile: framework
+audience: engineering
 ---
 <!-- cratis-ai-managed: rules/framework-dotnet.md -->
 
-# Platform .NET conventions
+# Platform .NET targets
 
-Read `global.json`, build props and the project before choosing language features or runtime APIs. A language feature supported by the compiler is not permission to use a runtime API absent from another target. Preserve every supported target, guard target-specific code, and build all affected targets.
+Read `global.json`, the build props and the project's target frameworks before choosing a language feature or runtime API, because the SDK selects syntax while each target decides which APIs exist.
 
-- Prefer extension blocks for new extension APIs where supported; do not rewrite existing ones incidentally. Prefer `field` for simple backing storage and `System.Threading.Lock` where all targets support it.
-- Do not add `closed` to a published hierarchy, or introduce preview features that the project does not support.
-- Respect existing analyzer enforcement. Remove null suppression only when unnecessary on all targets; if only some targets need a suppression flagged by IDE0370, use at most a project-local `suggestion` setting with a tracking issue and verify all targets. Do not weaken shared rules.
+- Preserve every supported target and build all of them. Guard a runtime API that an older target lacks with a target symbol (`#if NETn_0_OR_GREATER`) and an equivalent fallback.
+- Never add `closed` to a published hierarchy, a public union to a multi-target contract, or a preview feature the project has not enabled, because each breaks or strands some consumer.
+- Prefer extension blocks for new extension APIs, `field` for simple backing storage, `System.Threading.Lock` where every target has it, and collection-expression arguments such as `[with(capacity: n), .. items]` where the language version allows; do not rewrite existing code only to adopt them.
+- Keep shared analyzer settings intact. Remove a null suppression only when every target agrees it is unnecessary; a per-target IDE0370 difference gets at most a project-local `suggestion` with a tracking issue.
+- Run `dotnet format --verify-no-changes` before reporting style clean, because a green build does not enforce IDE0001 or IDE0002.
+
+C# naming, structure and exception conventions: `cratis-engineering-csharp-conventions` (in `cratis/engineering/csharp`).

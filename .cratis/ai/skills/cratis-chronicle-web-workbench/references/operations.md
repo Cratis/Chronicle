@@ -1,73 +1,52 @@
 <!-- cratis-ai-managed: skills/cratis-chronicle-web-workbench/references/operations.md -->
-# Identify what each Workbench screen can change
+# Know what each Workbench operation changes before running it
 
-## The screens
+## Contents
 
-Routes are grouped by scope. Event-store-scoped screens apply to the whole
-store; namespace-scoped screens apply to one tenant namespace.
+- Screens that only read
+- Which operations ask before acting
+- Before changing delivery or access
+- Compensation, redaction, and revision
+- Troubleshooting a screen
 
-**Namespace-scoped:** Dashboard (the landing screen, `Default/dashboard`) ·
-Recommendations · Jobs · Sequences · Closed streams · Pivot · Patterns ·
-Pattern heatmap · Observers · Failed partitions · Read Models · Identities · Seed Data.
+## Screens that only read
 
-**Event-store-scoped:** Dashboard · Event Types · Event sources · Read Model Types ·
-Webhooks · External Services · Captures · Projections (namespace-routed) · Namespaces · Seed Data.
+These screens issue no state-changing operation: both Dashboards, Pivot,
+Patterns, Pattern heatmap, Failed partition groups, Read Models, Identities,
+Closed streams, Event sources, both Seed Data views, Connected Clients and
+Servers. Sequences is read-only until you pick Append, Redact, Revise or
+Compensate; **Export** changes nothing on the server but writes unmasked event
+content to a local file.
 
-**System:** Users · Applications · Connected Clients · Servers · Development
-Tools (offered only when the server reports them available).
+## Which operations ask before acting
 
-Reducers, Reactors, Sinks and a store-wide Sequences view have routes but no menu
-entry. Event types uses one list with a side panel (Schema and Observers tabs). Observer details includes
-connected clients in Summary; Failed partitions has Retry and a detail panel.
+A confirmation dialog is a last check, not the approval. Obtain approval before
+opening the screen, because the operations in the right-hand column run on the
+first click.
 
-## What each screen can change
-
-Read-only: Read Models, Identities, Pivot, Behavior patterns, Pattern heatmap,
-Connected Clients, Dashboards, Event sources, Closed streams.
-
-Everything below mutates the running server.
-
-| Screen | Operation | Confirmed in the UI? |
+| Screen | Asks for confirmation | Runs on first click |
 | --- | --- | --- |
-| Observers | Replay observer | yes |
-| Observers | Fast forward to sequence tail | yes |
-| Observers | Clear quarantine | **no** |
-| Observers | Remove observer | yes |
-| Failed partitions | Retry partition | **no** |
-| Jobs | Stop / Resume / Delete job | **no** |
-| Recommendations | Perform | **no** |
-| Recommendations | Ignore | yes |
-| Sequences | Append event | — |
-| Sequences | **Compensate** | yes, choose a registered compensation type and enter its content |
-| Sequences | **Redact event** | yes, twice: a confirmation and a required reason |
-| Sequences | **Revise event** | yes, and it lists the observers that will be replayed |
-| Sequences | Save / delete saved query and folder | — |
-| Event Types | Create / register event type | — |
-| Read Model Types | Create / update definition | — |
-| Projections | Save projection, save with inferred read model | — |
-| Captures | Save / start / stop / delete capture | — |
-| Webhooks · External Services | Add / remove | — |
-| Namespaces | Create namespace | — |
-| Users | Add, change password, require password change, remove | last two |
-| Applications | Add, change secret, remove | remove |
-| Development Tools | **Reset kernel state** | yes |
+| Observers | Replay, Replay partition, Fast forward, Remove observer | Clear quarantine |
+| Failed partitions | — | Retry |
+| Constraints | Reindex | — |
+| Jobs | Delete when more than one job is ticked | Stop, Resume, Delete of a single job |
+| Recommendations | Ignore, Unignore | Perform |
+| Sequences | Redact, Revise, delete saved query, delete folder | — (Append and Compensate submit from their own dialog) |
+| Webhooks, External Services | Remove | **Test** and add both contact the webhook endpoint |
+| Captures | Delete | Start, Stop |
+| Users | Remove, Require password change | — |
+| Applications | Remove | — |
+| Federation | Revoke grant, Remove binding | Reinstate grant |
+| Development Tools | Reset kernel state | — |
 
-Fast forward skips every unhandled event,
-discards failed partitions and retains already-built state. This is deliberate
-loss of pending processing, not a repair or replay. Check the resulting job outcome and observer position; acceptance is not proof it ran.
+Operations that open a form (add, edit, change password or secret, save) take
+effect when the form is submitted.
 
-**A missing confirmation dialog is not permission.** Clear quarantine, retry
-partition, stop/resume/delete job, and perform recommendation all fire on the
-first click. Decide before clicking, not after.
+## Before changing delivery or access
 
-**Reset kernel state is the most destructive operation in the product.** It is
-gated three ways — the *operation* is compiled in only for development builds
-(`KernelStateResetter.IsAvailable`; in any other build the gRPC call still exists,
-answers anonymously, and is a no-op), the screen reports itself unavailable when
-the server says so, and a confirmation dialog guards the button. Never run it
-against a store whose data anyone still needs, and never assume a production
-build is protected by authentication here — it is protected by the operation
-not being there.
+Replay a single partition rather than the whole observer if only that event source needs reprocessing. Fast forward is not a faster replay: it discards failures and skips pending work without rebuilding state. Preserve the original position and failure details so the approved scope can be checked afterward.
+
+On Jobs, check which rows are ticked before deleting: **Select all** ticks every listed job. For constraint reindexing, check the returned job ID in Jobs; the browser requests all constraints on the selected namespace's event log. For federation changes verify the side: grants govern producer access; bindings configure the consuming peer. Never share application secrets in diagnostics.
 
 ## Compensation, redaction, and revision
 
@@ -84,6 +63,12 @@ Use the browser sequence detail for these event operations; observer recovery co
   replayable observers that will be affected — read that list before confirming,
   because it is the blast radius.
 
+Redaction and revision have no supported CLI command. Do not substitute a CLI read, a terminal Workbench action or subject erasure for them.
+
 None is the mechanism for a personal-data erasure request. Erasure is the
 kernel's key-destruction path, keyed by compliance subject, and it is a
 different operation with different scope.
+
+## Troubleshooting a screen
+
+Confirm the screen and any CLI command you intend to use exist in the deployed Workbench and installed CLI (check the installed CLI's help before assuming a command). Reducers, Reactors, Sinks and a store-wide Sequences view have no menu entry; do not plan work around them. Use Observers for reducers and reactors, and the namespace Sequences screen for events. Development Tools is listed only when the server reports the tools available, which a production server does not. For a dashboard or detail view that looks stale, reproduce it in the same scope (store or namespace) and compare it with the Sequences or Observers data before proposing a fix.

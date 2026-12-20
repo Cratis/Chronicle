@@ -57,7 +57,7 @@ services:
 
   # ─── Aspire dashboard (all profiles) ──────────────────────────────────────────
   aspire-dashboard:
-    image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5
     environment:
       - DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true
       - ALLOW_UNSECURED_TRANSPORT=true

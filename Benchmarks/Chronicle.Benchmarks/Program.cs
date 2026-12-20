@@ -38,10 +38,15 @@ internal static class Program
         }
         if (Environment.GetEnvironmentVariable("CRATIS_BENCHMARK_SERIAL_BUILD") == "1")
         {
-            return ManualConfig.Create(DefaultConfig.Instance).AddJob(Job.Default.WithMsBuildArguments("-m:1", "-p:BuildInParallel=false").AsMutator());
+            return WithRoomToBuild(ManualConfig.Create(DefaultConfig.Instance).AddJob(Job.Default.WithMsBuildArguments("-m:1", "-p:BuildInParallel=false").AsMutator()));
         }
-        return null;
+
+        return WithRoomToBuild(ManualConfig.Create(DefaultConfig.Instance));
     }
+
+    // Each benchmark is built as its own project that restores and compiles the kernel and the clients. BenchmarkDotNet gives
+    // that build two minutes, which a shared runner does not meet, so every case was reported as NA and the run failed.
+    static ManualConfig WithRoomToBuild(ManualConfig config) => config.WithBuildTimeout(TimeSpan.FromMinutes(15));
 
     static bool HasFilter(string[] arguments) =>
         arguments.Any(argument =>

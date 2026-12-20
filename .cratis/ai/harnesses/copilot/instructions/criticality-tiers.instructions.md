@@ -2,45 +2,18 @@
 applyTo: "**/.cratis/ai/rules/criticality-tiers.*"
 paths:
   - "**/.cratis/ai/rules/criticality-tiers.*"
+audience: public
 ---
 <!-- cratis-ai-managed: harnesses/copilot/instructions/criticality-tiers.instructions.md -->
 <!-- cratis-ai: generated Copilot instructions. Do not edit; rules/ is the source. -->
 
-<!-- Copyright (c) Cratis. All rights reserved. -->
-<!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
-
 # Criticality tiers
 
-Classify by failure consequences, not repository name.
+Classify the change by what its failure would cost, not by the repository's name, and scope gates and review by the tier.
 
-- **Tier A — Critical:** product runtime, auth/credentials, data integrity/migrations,
-  production deployment or automation that can disrupt all CI. Require focused
-  behavior/rejection specs, independent review and security/product CI. Run full local
-  gates for changed inputs and their dependencies; reuse valid unchanged-input results.
-- **Tier B — Operational but bounded:** internal tools with limited, recoverable impact
-  (e.g. runner management). Smoke/regression-test meaningful behavior; review elevated
-  permissions, broad impact or escalation below. No unrelated product gate; Code Health
-  only for maintained, non-disposable code.
-- **Tier C — Disposable or advisory:** noncritical dashboards, reports, local helpers,
-  samples, experiments, prose and style checks. No mandatory new specs, review/artifacts,
-  Code Health scoring/uplift or full local gate. Smoke checks are optional absent a
-  specific failure risk; cheap checks may stay. Cosmetics are advisory.
-
-Credentials, secrets, authentication, authorization, workflow permissions, untrusted PRs
-(`pull_request_target`, `workflow_run`, forked-PR inputs), data exposure, trust boundaries,
-and destructive or irreversible actions escalate the affected part to Tier A with
-independent review. Critical subcomponents inherit Tier A; unknown critical dependencies
-fail closed to the higher tier. No unrelated legacy uplift or tier artifacts.
-
-Security, secrets, authorization, destructive-action and required CI contracts remain
-binding. Irrelevant CI checks report success/not-applicable, not pending. Keep required
-product/integration coverage until a validated narrower replacement exists.
-
-## Always kept, at every tier
-
-- Security and authorization checks
-- Secret redaction checks
-- Data integrity and migration checks
-- Event schema compatibility, upcasting, replay, and projection idempotency checks
-- Published contract tests (public APIs, wire formats, generated proxies)
-- Runner cost guards
+- **Tier A, critical:** product runtime, authentication and credentials, data integrity and migrations, production deployment, and automation that can disrupt all CI. Require focused behavior and rejection specs, independent review and the security and product CI, and run full local gates for changed inputs and their dependencies.
+- **Tier B, operational but bounded:** internal tools with limited, recoverable impact. Smoke- or regression-test meaningful behavior and review elevated permissions or broad impact; skip unrelated product gates, and score Code Health only for maintained code.
+- **Tier C, disposable or advisory:** dashboards, reports, local helpers, samples, experiments, prose and style checks. Add no mandatory specs, review artifacts, Code Health work or full local gate; cosmetics are advisory.
+- Escalate the affected part to Tier A with independent review when it touches credentials, secrets, authentication, authorization, workflow permissions, untrusted pull-request input (`pull_request_target`, `workflow_run`, forks), data exposure, trust boundaries or destructive actions. Critical subcomponents inherit Tier A, and an unknown critical dependency fails closed to the higher tier.
+- Reuse a gate result only for unchanged inputs, add no unrelated legacy uplift or tier artifacts, and make an irrelevant required check report success or not-applicable, never pending.
+- Keep at every tier: security and authorization checks, secret redaction, data integrity and migration checks, event schema compatibility, upcasting, replay and projection idempotency, published contract tests (public APIs, wire formats, generated proxies) and runner cost guards. Keep required product coverage until a validated narrower replacement exists.

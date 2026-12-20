@@ -23,6 +23,8 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
     readonly ILogger<SaveChanges> _logger;
     readonly IProjectionFuturesStore? _projectionFutures;
     readonly ReadModelContainerName? _changesetContainer;
+    Task<bool>? _sinkWritesExactlyOnce;
+    int _reportedSinkCannotWriteExactlyOnce;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SaveChanges"/> class.
@@ -226,12 +228,12 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
             : await ApplyToSink(projection, context, foldedFutureSaves);
     }
 
-    Task<SinkWriteResult> ApplyToSink(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
+    async Task<SinkWriteResult> ApplyToSink(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
     {
-        var mode = WriteModeFor(projection, context);
+        var mode = await WriteModeFor(projection, context);
         return foldedFutureSaves.Length > 0
-            ? _sink.ApplyChangesImmediatelyWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode)
-            : _sink.ApplyChangesWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode);
+            ? await _sink.ApplyChangesImmediatelyWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode)
+            : await _sink.ApplyChangesWithResult(context.Key, context.Changeset, context.Event.Context.SequenceNumber, mode);
     }
 
     async Task<SinkWriteResult> RecordAffectedParentsThenApply(IProjection projection, ProjectionEventContext context, PendingFutureSave[] foldedFutureSaves)
@@ -310,12 +312,31 @@ public partial class SaveChanges : ICanPerformProjectionPipelineStep
     /// against, and a guarded write never inserts. On a redelivery of that same creating event the instance is
     /// already there, so the write is guarded and correctly does nothing.
     /// </remarks>
-    SinkWriteMode WriteModeFor(IProjection projection, ProjectionEventContext context)
+    async Task<SinkWriteMode> WriteModeFor(IProjection projection, ProjectionEventContext context)
     {
         // Several namespaces write one global instance, so its sequence numbers are not comparable; the revision it was read at is.
         if (projection.SupportsFencedGlobalWrites)
         {
             return SinkWriteMode.FencedGlobal;
+        }
+
+        // A document several event sources write cannot be guarded by its own watermark: a retried partition arrives below
+        // it. Those writes are made exactly once per event, by recording what was applied per partition with the write.
+        if (_guardWritesOnWatermark && projection.SupportsExactlyOnceWrites)
+        {
+            // A sink that cannot do it is reported, loudly and once, instead of silently writing as before.
+            _sinkWritesExactlyOnce ??= _sink.CanGuaranteeExactlyOnceWrites();
+            if (await _sinkWritesExactlyOnce)
+            {
+                return SinkWriteMode.ExactlyOnce;
+            }
+
+            if (Interlocked.Exchange(ref _reportedSinkCannotWriteExactlyOnce, 1) == 0)
+            {
+                _logger.SinkCannotWriteExactlyOnce(projection.Identifier, $"{_sink.TypeId}");
+            }
+
+            return SinkWriteMode.Always;
         }
 
         return _guardWritesOnWatermark && projection.IsEventSourceKeyed && !context.IsNewInstance

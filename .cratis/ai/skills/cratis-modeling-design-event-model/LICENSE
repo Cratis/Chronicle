@@ -1,0 +1,19 @@
+# cratis-ai-managed: skills/cratis-modeling-design-event-model/LICENSE
+Copyright (c) Cratis. All rights reserved.
+Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+Third-party notices
+
+This skill adapts material (the modeling discipline: single issuer, causality, trusted context as
+input, narrative order, one view per screen component, applying feedback, deriving the next slice,
+the impact walkthrough and "do not cut corners") from the Eventmodelers Build-Kits skills by Martin
+Dilger and Nebulit GmbH (https://github.com/Nebulit-GmbH/Eventmodelers-Build-Kits;
+https://nebulit.de), used with the explicit consent of Martin Dilger and Nebulit GmbH. The adapted
+material remains credited to Martin Dilger and Nebulit GmbH.
+
+This skill also adapts material from agentic-engineer by Martin Dilger and Nebulit GmbH
+(https://github.com/Nebulit-GmbH/agentic-engineer, commit 07b0f30648d663cb588d7e2c7aa031af9dfc21f2;
+https://nebulit.de), used with the explicit consent of Martin Dilger and Nebulit GmbH. The adapted
+material remains credited to Martin Dilger and Nebulit GmbH.
+
+See references/provenance.md for the list of adapted material.

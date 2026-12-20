@@ -1,7 +1,4 @@
 <!-- cratis-ai-managed: skills/cratis-screenplay-streams-and-consistency/references/multi-service-models.md -->
-<!-- Copyright (c) Cratis. All rights reserved. -->
-<!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
-
 # Modeling a system of several services
 
 ## Contents
@@ -60,34 +57,34 @@ Producer, `Ordering/Screenplay/ordering.play`:
 domain Shop.Ordering
 concept OrderId : Uuid
 module Ordering
-    feature Placing
-        slice StateChange PlaceOrder
-            command PlaceOrder
-                orderId OrderId identifier
-                total Decimal
-                produces OrderPlaced
-                    for orderId
-                    total = total
-            event OrderPlaced
-                total Decimal
-            screen PlaceOrder
-              action PlaceOrder for screen
-        slice Translate PublishOrderAccepted
-            direction outbound
-            public event OrderAccepted
-                orderId OrderId
-                total Decimal
-            projection OrderAcceptedPublisher => OrderAccepted
-                from OrderPlaced
-                    orderId = $eventSourceId
-                    total = total
-            specification PublishingAPlacedOrder
-                when append OrderPlaced
-                    for "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-                    total = 10
-                then OrderAccepted
-                    orderId = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-                    total = 10
+  feature Placing
+    slice StateChange PlaceOrder
+      command PlaceOrder
+        orderId OrderId identifier
+        total   Decimal
+        produces OrderPlaced
+          for orderId
+          total = total
+      event OrderPlaced
+        total Decimal
+      screen PlaceOrder
+        action PlaceOrder for screen
+    slice Translate PublishOrderAccepted
+      direction outbound
+      public event OrderAccepted
+        orderId OrderId
+        total   Decimal
+      projection OrderAcceptedPublisher => OrderAccepted
+        from OrderPlaced
+          orderId = $eventSourceId
+          total   = total
+      specification PublishingAPlacedOrder
+        when append OrderPlaced
+          for "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          total = 10
+        then OrderAccepted
+          orderId = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          total   = 10
 ```
 
 Consumer, `Billing/Screenplay/billing.play`:
@@ -96,20 +93,20 @@ Consumer, `Billing/Screenplay/billing.play`:
 domain Shop.Billing
 concept OrderId : Uuid
 module Billing
-    feature Invoicing
-        slice Translate AcceptOrders
-            direction inbound
-            event OrderAccepted from "Ordering"
-                orderId OrderId
-                total Decimal
-            event InvoiceRequested
-                total Decimal
-            capture OrderIntake
-                source events
-                    from OrderAccepted
-                key orderId
-                append InvoiceRequested
-                    total = $.total
+  feature Invoicing
+    slice Translate AcceptOrders
+      direction inbound
+      event OrderAccepted from "Ordering"
+        orderId OrderId
+        total   Decimal
+      event InvoiceRequested
+        total Decimal
+      capture OrderIntake
+        source events
+          from OrderAccepted
+        key orderId
+        append InvoiceRequested
+          total = $.total
 ```
 
 - Name the public contract differently from the private fact it summarizes
@@ -121,7 +118,7 @@ module Billing
 - Both sides run in the reference evaluator: the producer's publication
   specification, and the consumer's capture over events, which a specification
   drives by presenting the consumed public event (`when append <Event>`).
-- Use [cratis-screenplay-model-translation](../../cratis-screenplay-model-translation/SKILL.md) to declare the contract crossing with an explicit direction.
+- Use `cratis-screenplay-model-translation` to declare the contract crossing with an explicit direction.
 
 ## Diagnostics at the service boundary
 
@@ -164,12 +161,12 @@ origins into one capture per origin (`PLAY0687`). Chronicle realizes one capture
   consumer's `from "…"` origin.
 - Stage renders bounded inbound source-event captures and outbound
   public-event projections; unsupported foreign/public/Translate uses retain
-  STAGE-ESM-032/033/024. Use the `cratis-stage-render-slice` skill (in `cratis/stage`) to render admitted modules with `--scope` and identify refused scope. For a refused integration, gap-fill against the model using the `cratis-chronicle-publish-contract` skill (in `cratis/chronicle`).
+  STAGE-ESM-032/033/024. Use the `cratis-stage-render-slice` skill to render admitted modules with `--scope` and identify refused scope. For a refused integration, gap-fill against the model using the `cratis-chronicle-publish-contract` skill.
   A semantic Host's seeded foreign facts/local public appends are not proof of
   real cross-service delivery.
 - Each rendered scaffold carries its own single-kernel compose file with fixed host
   ports. Run one kernel for all services instead
-  (`cratis-multi-service-local-orchestration` in `cratis/chronicle/core`).
+  (`cratis-multi-service-local-orchestration`).
 
 ## What nothing checks
 

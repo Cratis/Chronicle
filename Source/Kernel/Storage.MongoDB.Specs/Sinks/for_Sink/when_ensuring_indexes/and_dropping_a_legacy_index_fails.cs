@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.Chronicle.Concepts.ReadModels;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
@@ -30,7 +31,7 @@ public class and_dropping_a_legacy_index_fails : given.a_sink_with_indexes
     [Fact]
     void should_create_the_translated_index() =>
         _indexManager.Received(1).CreateOneAsync(
-            Arg.Is<CreateIndexModel<BsonDocument>>(model => model.Options.Name == "chronicle_idx_items__id"),
+            Arg.Is<CreateIndexModel<BsonDocument>>(model => model.Options.Name == ReadModelIndexKeys.Name(ReadModelIndexKeys.Stored(new IndexDefinition("items.id")))),
             Arg.Any<CreateOneIndexOptions>(),
             Arg.Any<CancellationToken>());
 
