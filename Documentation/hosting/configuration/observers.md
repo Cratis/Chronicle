@@ -308,7 +308,7 @@ You can override the failed-partition retry settings for a single observer. Add 
 | exponentialBackoffDelayFactor | number | Exponential backoff multiplier. Must be a finite number of at least 1 |
 | maximumBackoffDelay | number | Maximum backoff delay in seconds. Must be greater than 0 |
 
-A property you leave out inherits its value from the global `observers` section, and every other observer setting always comes from that section.
+A retry property you leave out inherits its value from the global `observers` section. These entries change only the retry settings; configure a [subscriber timeout override](#override-the-timeout-for-one-observer) separately.
 
 The full key must match exactly, including case. There are no wildcards, and the observer id alone does not match. An entry that matches no observer is ignored without a warning. You find the observer ids on the Workbench Observers page or with `cratis chronicle observers list`.
 
@@ -371,6 +371,39 @@ Live batches exceeding `liveDeliveryBudget` (default **100 events**) are deferre
 before calling the subscriber. The job starts at the batch's first unhandled event; the live position does not
 advance merely because the batch was deferred. A batch at the limit is delivered live. Set the budget to `0`
 or less to disable this handoff. This setting does not limit catch-up or replay batch sizes.
+
+### Override the timeout for one observer
+
+Set `observerSubscriberTimeouts` at the root of `chronicle.json`, alongside `observers`. For example, if a webhook
+needs more time during catch-up, give only that observer 90 seconds while every other observer keeps the global 30:
+
+```json
+{
+  "observers": { "subscriberTimeout": 30 },
+  "observerSubscriberTimeouts": {
+    "orders-webhook#my-store#Default#event-log": 90
+  }
+}
+```
+
+Use the exact, case-sensitive key `<observer id>#<event store>#<namespace>#<event sequence id>`. All four parts are
+required; there are no wildcards. Values must be whole seconds from `1` to `3600` inclusive. The map is empty by
+default. To restore inheritance, remove the entry (including any environment variable that sets it) and restart
+the kernel. `0` remains allowed as the global setting, but not as an override.
+
+When upgrading, roll out the new kernel binaries first, then distribute the same settings to all silos and
+restart them. You can also set an entry through [environment variables](environment-variables.md#observers),
+which take precedence over `chronicle.json`. Some shells and orchestrators reject `#` in variable names. Use
+`chronicle.json` in that case.
+
+The timeout override applies to live delivery, catch-up, replay and retry. Webhooks honor it even though they
+ignore `observerRetryOverrides`. A timeout above the live limit lengthens the wait only in catch-up, replay and
+partition recovery: live delivery still clamps the wait to five seconds below the effective Orleans response
+timeout. The kernel logs the clamp warning at most once per process.
+
+If abandoned-delivery fencing is enabled and the override exceeds `abandonedDeliveryHold`, the fence holds for
+the override duration after the delivery deadline on every path, including live. An override does not enable
+fencing when `abandonedDeliveryHold` is `0`.
 
 ## Bounded subscriber calls
 
