@@ -9,7 +9,7 @@ public class when_this_kernel_is_told_to_dial_and_configuration_dials : given.a_
 {
     IReadOnlyList<FederationBindingState> _bindings;
 
-    async Task Establish()
+    void Establish()
     {
         _options = new()
         {

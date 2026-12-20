@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Federation.given;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Federation.for_FederationServeClient.given;
 
