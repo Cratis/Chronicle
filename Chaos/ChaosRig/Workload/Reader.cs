@@ -3,7 +3,6 @@
 
 using Cratis.Chronicle.Events;
 using Cratis.Chronicle.EventSequences;
-using Cratis.Chronicle.Jobs;
 using Cratis.Chronicle.Observation;
 
 namespace Cratis.Chronicle.Chaos;
@@ -29,22 +28,25 @@ internal sealed class Reader(IEventStore store, Ledger ledger, SideLedger sideLe
         var events = await Events(cancellation);
         var observers = (await store.Observers.GetAll().WaitAsync(cancellation)).Where(observer => _expected.Contains(observer.Id.Value))
             .Select(observer => new ObserverValue(observer.Id.Value, observer.LastHandledEventSequenceNumber.Value, observer.RunningState == ObserverRunningState.Active)).ToArray();
-        var failed = (await store.FailedPartitions.GetAllFailedPartitions().WaitAsync(cancellation)).Count();
-        var jobs = (await store.Jobs.GetJobs().WaitAsync(cancellation)).Count(job => job.Status is not (JobStatus.CompletedSuccessfully or JobStatus.CompletedWithFailures));
-        var state = await inspection.Read(_expected, cancellation);
+        var failed = (await store.FailedPartitions.GetAllFailedPartitions().WaitAsync(cancellation)).ToArray();
+        var jobs = (await store.Jobs.GetJobs().WaitAsync(cancellation)).Select(job => new JobValue(job.Id.Value, job.Status, job.Progress)).ToArray();
+        var state = await inspection.Read(_expected, failed.Where(partition => !partition.IsResolved && partition.IsQuarantined != true).Select(partition => partition.Id.Value).ToArray(), cancellation);
         var (projections, reductions) = await Models(events, cancellation);
-        return new(
-            await ledger.Read().WaitAsync(cancellation),
-            events,
-            observers,
-            _expected,
-            failed,
-            state.InFlight,
-            jobs,
-            projections,
-            reductions,
-            await sideLedger.Read().WaitAsync(cancellation),
-            state.Documents);
+        return new VerdictInput
+        {
+            Ledger = await ledger.Read().WaitAsync(cancellation),
+            Events = events,
+            Observers = observers,
+            ExpectedObservers = _expected,
+            FailedPartitions = failed.Length,
+            InFlightPartitions = state.InFlight,
+            Jobs = jobs,
+            Projections = projections,
+            Reductions = reductions,
+            SideLedger = await sideLedger.Read().WaitAsync(cancellation),
+            ExpectedStateDocuments = state.Documents,
+            RecoveryDeadlines = state.Deadlines
+        };
     }
 
     static void EnsurePageAdvanced(EventSequenceNumber? current, EventSequenceNumber? next)
