@@ -71,6 +71,11 @@ public class FederationRegistry(
         Require(dial.Namespace, "a namespace is required", reason => new InvalidFederationBinding(FederationDial.BindingId, reason));
         Require(dial.LogicalSource, "a logical source is required", reason => new InvalidFederationBinding(FederationDial.BindingId, reason));
 
+        if (string.Equals(dial.EventStore, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidFederationBinding(FederationDial.BindingId, "the System event store cannot receive the events of a link");
+        }
+
         var @event = new FederationDialConfigured(dial.EventStore, dial.Namespace, dial.LogicalSource, dial.Serve, [.. dial.ServeEventTypes]);
         await Mutate(
             FederationDial.BindingId,
