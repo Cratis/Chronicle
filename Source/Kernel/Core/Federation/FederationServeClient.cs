@@ -62,10 +62,10 @@ public sealed class FederationServeClient(
     /// Start serving over a connection, replacing any earlier loop.
     /// </summary>
     /// <param name="connection">The connection the pull is made over, and now the serve call too.</param>
-    public void Start(IFederationPullConnection connection)
+    /// <param name="dial">The <see cref="FederationDialOptions"/> in effect, whether from configuration or told to the kernel at runtime.</param>
+    public void Start(IFederationPullConnection connection, FederationDialOptions dial)
     {
         Stop();
-        var dial = options.Value.Federation.Dial;
         if (!dial.Serve)
         {
             return;

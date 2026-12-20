@@ -56,14 +56,9 @@ public class a_serve_client : Specification
 
     protected void Start()
     {
-        var options = Options.Create(new ChronicleOptions
-        {
-            Federation = new Cratis.Chronicle.Configuration.Federation
-            {
-                Dial = new FederationDialOptions { Enabled = true, EventStore = "local", Namespace = "ns", Serve = _serving, ServeEventTypes = _serveEventTypes }
-            }
-        });
+        var dial = new FederationDialOptions { Enabled = true, EventStore = "local", Namespace = "ns", Serve = _serving, ServeEventTypes = _serveEventTypes };
+        var options = Options.Create(new ChronicleOptions { Federation = new Cratis.Chronicle.Configuration.Federation { Dial = dial } });
         _client = new(_pullService, options, NullLogger<FederationServeClient>.Instance, Timing, _clock, _dialStatus);
-        _client.Start(_connection);
+        _client.Start(_connection, dial);
     }
 }
