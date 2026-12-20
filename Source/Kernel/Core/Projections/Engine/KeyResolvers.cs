@@ -134,10 +134,10 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
                 var rootKeyResult = await sink.TryFindRootKeyByChildValue(joinOnProperty, key.Value!);
                 if (rootKeyResult.TryGetValue(out var rootKey))
                 {
-                    return KeyResolverResult.Resolved(rootKey, key.Value);
+                    return new ResolvedKey(rootKey, key.Value) { JoinMatch = JoinMatch.Matched };
                 }
 
-                return KeyResolverResult.Resolved(key with { ArrayIndexers = ArrayIndexers.NoIndexers });
+                return new ResolvedKey(key with { ArrayIndexers = ArrayIndexers.NoIndexers }) { JoinMatch = JoinMatch.Unmatched };
             }
 
             var arrayIndexers = new List<ArrayIndexer>

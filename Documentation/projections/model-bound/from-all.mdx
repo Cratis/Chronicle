@@ -45,9 +45,19 @@ The TypeScript `@fromAll` decorator is a deprecated alias of `@fromEvery`: it ma
 
 Fluent `fromAll(...)` requires Chronicle TypeScript client 6.42.0 or later. `@fromAllEvents` requires 6.44.0 or later.
 
+## Join-only events that match nothing
+
+Set `UnmatchedJoinFallback = true` on a root `[FromAll]` to apply only the all-events mappings to a join-only event that matches no read-model instance. The instance is written under the all-events key (the event source id by default). It applies only at the root, is off by default, and turning it on changes the projection definition, so the projection is replayed.
+
+```csharp
+public record ThingSeen(
+    [Key] Guid Id,
+    [property: FromAll(contextProperty: "Occurred", UnmatchedJoinFallback = true)] DateTimeOffset LastSeen);
+```
+
 ## Limitations
 
-- A join-only event type is excluded from the separate all-events subscription to avoid double counting. Its `FromAll` mapping follows the join, so an event with no matching read-model instance does not create a fallback instance under its own event source id. To construct an instance for that type, declare it in `From` as well; it then receives the every-event mapping once through `From`.
+- A join-only event type is excluded from the separate all-events subscription to avoid double counting. Its `FromAll` mapping follows the join, so by default an event with no matching read-model instance does not create a fallback instance under its own event source id. To construct an instance for that type, declare it in `From` as well, or opt in as described in [Join-only events that match nothing](#join-only-events-that-match-nothing).
 - The sequence-wide subscription is spelled `FromAll` in .NET, `fromAll(...)` (fluent) and `@fromAllEvents` (model-bound) in TypeScript, and `all` in the declaration language.
 - Use an event-specific mapping when a property should update only for selected event types.
 - Counting or incrementing into a dictionary-typed property with a dynamic, per-event key is available only through the fluent `.FromAll(...)` API today, not through `[FromAll]`. See [Projection With FromAll](../declarative/from-all#counting-into-a-dictionary-with-a-dynamic-key).

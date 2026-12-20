@@ -137,6 +137,10 @@ internal sealed class ProjectedMemberProcessor(
         if (scope.IsRoot)
         {
             scope.Definition.SubscribesToAllEvents = true;
+            if (fromAll.UnmatchedJoinFallback)
+            {
+                scope.All.UnmatchedJoinFallback = true;
+            }
         }
     }
 }

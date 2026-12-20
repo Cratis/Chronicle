@@ -50,7 +50,7 @@ public class ResolveKey(IEventSequenceStorage eventSequenceStorage, ISink sink, 
         var resolvedKey = (keyResult as ResolvedKey)!;
         var key = resolvedKey.Key;
         key = EnsureCorrectTypeForArrayIndexersOnKey(projection, key);
-        return context with { Key = key, JoinKey = resolvedKey.JoinKey ?? key.Value };
+        return context with { Key = key, JoinKey = resolvedKey.JoinKey ?? key.Value, JoinMatch = resolvedKey.JoinMatch };
     }
 
     Key EnsureCorrectTypeForArrayIndexersOnKey(IProjection projection, Key key)

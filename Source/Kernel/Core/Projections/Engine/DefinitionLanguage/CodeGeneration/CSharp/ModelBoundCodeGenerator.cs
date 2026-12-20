@@ -69,11 +69,19 @@ public partial class ModelBoundCodeGenerator
 
     static void AddEveryAttributes(PropertyInfo property, bool fromAll, List<AttributeSyntax> attributes)
     {
+        var first = attributes.Count;
         if (property.FromAllCount) attributes.Add(CreateEveryAttribute(fromAll, "count"));
         if (property.FromAllIncrement) attributes.Add(CreateEveryAttribute(fromAll, "increment"));
         if (property.FromAllDecrement) attributes.Add(CreateEveryAttribute(fromAll, "decrement"));
         if (property.FromAllContextProperty is not null) attributes.Add(CreateEveryAttribute(fromAll, contextProperty: property.FromAllContextProperty));
         if (property.FromAllProperty is not null) attributes.Add(CreateEveryAttribute(fromAll, property.FromAllProperty));
+        if (fromAll && property.FromAllUnmatchedJoinFallback && attributes.Count > first)
+        {
+            // The option belongs to the one from-all clause, so it is carried by a single [FromAll].
+            var existing = attributes[first].ArgumentList?.Arguments ?? default;
+            var fallback = AttributeArgument(LiteralExpression(SyntaxKind.TrueLiteralExpression)).WithNameEquals(NameEquals(IdentifierName("UnmatchedJoinFallback")));
+            attributes[first] = attributes[first].WithArgumentList(AttributeArgumentList(existing.Add(fallback)));
+        }
     }
 
     static AttributeSyntax CreateMappingAttribute(string attributeName, MappingSource mapping, PropertyPath target)
@@ -180,5 +188,6 @@ public partial class ModelBoundCodeGenerator
         public bool FromAllDecrement { get; set; }
         public string? FromAllProperty { get; set; }
         public string? FromAllContextProperty { get; set; }
+        public bool FromAllUnmatchedJoinFallback { get; set; }
     }
 }

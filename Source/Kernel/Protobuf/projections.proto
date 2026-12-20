@@ -71,6 +71,7 @@ message FromEveryDefinition {
    bool IncludeChildren = 2;
    AutoMap AutoMap = 3;
    string Key = 4;
+   bool UnmatchedJoinFallback = 5;
 }
 message GetAllDeclarationsRequest {
    string EventStore = 1;

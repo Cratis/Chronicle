@@ -40,6 +40,22 @@ A declared `Join` event type is excluded from the separate all-events subscripti
 
 If the join finds no read model instance, those mappings do not fall back to creating an instance under the event source ID. Keep this in mind when using `FromAll` to count events: a join-only event with no matching instance will not contribute a count.
 
+### Join-only events that match nothing
+
+By default a root join-only event whose join matches no read model instance is dropped. To apply only the `FromAll` mappings in that case, opt in with `WithUnmatchedJoinFallback()`:
+
+```csharp
+builder
+    .From<ThingStarted>(_ => _.Set(m => m.LinkId).To(e => e.LinkId))
+    .Join<ThingLinked>(_ => _.On(m => m.LinkId))
+    .FromAll(_ => _.Count(m => m.EventCount).WithUnmatchedJoinFallback());
+```
+
+- The fallback applies only the `FromAll` mappings, not the join's own mappings, and writes an ordinary keyed instance under the `FromAll` key (the event source id by default).
+- It applies only to the root projection that subscribes to all events, not to children or nested objects.
+- An event type that is also declared in `From` is unaffected, as it already receives the mappings through `From`.
+- It is off by default. Turning it on changes the projection definition, so the projection is replayed.
+
 ## Child events
 
 `FromAll` includes child-projection event types and has no child-exclusion switch. Child-only events apply its mappings once to their containing parent, using the child's resolved parent key. Unrelated event types use the configured all-events key. The root `all` block in the declaration language follows the same subscription scope.

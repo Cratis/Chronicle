@@ -614,6 +614,7 @@ orleans [Alias("Cratis.Chronicle.Concepts.Projections.Definitions.FromEveryDefin
   [Id(0)] Properties: System.Collections.Generic.IReadOnlyDictionary<Cratis.Chronicle.Properties.PropertyPath,string>
   [Id(2)] AutoMap: Cratis.Chronicle.Concepts.Projections.Definitions.AutoMap
   [Id(3)] Key: Cratis.Chronicle.Concepts.Projections.PropertyExpression
+  [Id(4)] UnmatchedJoinFallback: bool
   [Id(1,Level=0,Constructor=true)] IncludeChildren: bool
 orleans [Alias("Cratis.Chronicle.Concepts.Projections.Definitions.ImmutableJsonObject")] Cratis.Chronicle.Concepts.Projections.Definitions.ImmutableJsonObject
   [Id(0)] Json: string
