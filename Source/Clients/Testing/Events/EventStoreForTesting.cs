@@ -677,7 +677,7 @@ public class EventStoreForTesting : IEventStore, IDisposable
             {
                 throw new ClientArtifactActivationFailed(type, error);
             }
-            return activated.AsT0;
+            return activated.GetResult();
         }).ToArray();
 
     ReactorsImpl CreateReactors()

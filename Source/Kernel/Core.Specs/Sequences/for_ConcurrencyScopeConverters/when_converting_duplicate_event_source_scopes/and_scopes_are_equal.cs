@@ -23,6 +23,6 @@ public class and_scopes_are_equal : Specification
 
     [Fact] void should_not_throw() => _error.ShouldBeNull();
     [Fact] void should_succeed() => _result.IsSuccess.ShouldBeTrue();
-    [Fact] void should_merge_the_entries() => _result.AsT0.Entries.Count.ShouldEqual(1);
-    [Fact] void should_preserve_the_freshness_expectation() => _result.AsT0.Entries.Single().Scope.SequenceNumber.IsBeforeFirst.ShouldBeTrue();
+    [Fact] void should_merge_the_entries() => _result.GetResult().Entries.Count.ShouldEqual(1);
+    [Fact] void should_preserve_the_freshness_expectation() => _result.GetResult().Entries.Single().Scope.SequenceNumber.IsBeforeFirst.ShouldBeTrue();
 }

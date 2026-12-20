@@ -23,7 +23,7 @@ public class and_the_value_is_an_array : Specification
         _nullComponent = Value(null);
     }
 
-    string Value(object? value) => UniqueConstraintEncoder.Encode(_key, [new(value), new("tail")]).AsT0.Value;
+    string Value(object? value) => UniqueConstraintEncoder.Encode(_key, [new(value), new("tail")]).GetValue().Value;
 
     [Fact] void should_preserve_element_order() => _array.ShouldNotEqual(_reordered);
     [Fact] void should_distinguish_an_array_from_a_scalar() => _array.ShouldNotEqual(_scalar);

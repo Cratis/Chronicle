@@ -26,5 +26,5 @@ public class and_sequence_numbers_are_the_next_available : given.an_event_sequen
     async Task Because() => _result = await AppendMany(_tailSequenceNumber.Next(), new EventSequenceNumber(4));
 
     [Fact] void should_succeed() => _result.IsSuccess.ShouldBeTrue();
-    [Fact] void should_append_every_event_in_the_batch() => _result.AsT0.Count().ShouldEqual(2);
+    [Fact] void should_append_every_event_in_the_batch() => _result.GetResult().Count().ShouldEqual(2);
 }

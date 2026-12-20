@@ -674,6 +674,6 @@ public partial class ReadModelScenario<TReadModel>(TReadModel? initialState, Def
             throw new ProjectionDefinitionBuildFailed(projectionType, exception);
         }
 
-        return result.AsT0;
+        return result.GetResult();
     }
 }

@@ -20,6 +20,6 @@ public class and_a_different_publication_occupies_the_slot : given.a_publication
     }
 
     [Fact] void should_report_a_slot_collision_not_success() => _result.IsSuccess.ShouldBeFalse();
-    [Fact] void should_report_the_next_available_slot() => _result.AsT1.NextAvailableSequenceNumber.ShouldEqual((EventSequenceNumber)1);
+    [Fact] void should_report_the_next_available_slot() => _result.GetError().NextAvailableSequenceNumber.ShouldEqual((EventSequenceNumber)1);
     [Fact] void should_not_record_a_publication_receipt() => _receipt.HasValue.ShouldBeFalse();
 }

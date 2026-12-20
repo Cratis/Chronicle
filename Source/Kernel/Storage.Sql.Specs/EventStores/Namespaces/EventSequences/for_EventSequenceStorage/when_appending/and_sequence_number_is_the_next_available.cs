@@ -25,5 +25,5 @@ public class and_sequence_number_is_the_next_available : given.an_event_sequence
     async Task Because() => _result = await Append(_tailSequenceNumber.Next());
 
     [Fact] void should_succeed() => _result.IsSuccess.ShouldBeTrue();
-    [Fact] void should_append_at_the_next_available_sequence_number() => _result.AsT0.Context.SequenceNumber.ShouldEqual(_tailSequenceNumber.Next());
+    [Fact] void should_append_at_the_next_available_sequence_number() => _result.GetResult().Context.SequenceNumber.ShouldEqual(_tailSequenceNumber.Next());
 }

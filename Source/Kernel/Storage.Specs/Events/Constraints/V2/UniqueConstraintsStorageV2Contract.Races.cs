@@ -21,7 +21,7 @@ public abstract partial class UniqueConstraintsStorageV2Contract
         start.SetResult();
         var results = await Task.WhenAll(attempts).WaitAsync(TimeSpan.FromSeconds(30));
         results.Count(result => result.IsSuccess).ShouldEqual(1);
-        var winner = results.Single(result => result.IsSuccess).AsT0;
+        var winner = results.Single(result => result.IsSuccess).GetResult();
         ShouldRefuse(results.Single(result => !result.IsSuccess), UniqueConstraintWriteFailure.AuthorityMismatch);
         _storage = await ReopenStorage();
         (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)winner);
@@ -42,7 +42,7 @@ public abstract partial class UniqueConstraintsStorageV2Contract
         results.Count(result => result.IsSuccess).ShouldEqual(1);
         ShouldRefuse(results.Single(result => !result.IsSuccess), UniqueConstraintWriteFailure.AuthorityMismatch);
         _storage = await ReopenStorage();
-        (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)results.Single(result => result.IsSuccess).AsT0);
+        (await _storage.GetAuthority(_definition.Name)).ShouldEqual((Option<UniqueConstraintWriteAuthority>)results.Single(result => result.IsSuccess).GetResult());
         await ShouldRetainClaim();
     }
 
@@ -92,7 +92,7 @@ public abstract partial class UniqueConstraintsStorageV2Contract
             {
                 var transitioned = await _storage.TryTransition(_definition.Name, _authority, Run(1));
                 transitioned.IsSuccess.ShouldBeTrue();
-                next = transitioned.AsT0;
+                next = transitioned.GetResult();
             },
             () => Mutation(operation, _authority),
             transitionFirst);

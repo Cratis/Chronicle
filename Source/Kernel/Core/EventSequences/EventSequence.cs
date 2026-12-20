@@ -700,7 +700,7 @@ public partial class EventSequence(
         if (appendResult.TryGetError(out var retryFailure)) return retryFailure;
         var recordedReceipt = effectReceipt is null ? null : await EffectReceiptStorage.GetEffectReceipt(ReceiptId(effectReceipt));
 
-        var (appendedEventsList, unsettled) = await SettleAppendedBatch(appendResult.AsT0.ToList(), eventsToAppend, correlationId, effectReceipt);
+        var (appendedEventsList, unsettled) = await SettleAppendedBatch(appendResult.GetResult().ToList(), eventsToAppend, correlationId, effectReceipt);
         if (unsettled is not null) return unsettled;
 
         // Commit the next slot only once the durable acknowledgment is complete. Receipt retries
@@ -891,7 +891,7 @@ public partial class EventSequence(
                 var stored = await settle();
                 return stored is null ? await unknown() : Result<TAppended, TFailure>.Success(stored);
             }
-            if (!result.TryGetError(out var duplicateError)) return Result<TAppended, TFailure>.Success(result.AsT0);
+            if (!result.TryGetError(out var duplicateError)) return Result<TAppended, TFailure>.Success(result.GetResult());
             await renumber(duplicateError);
             if (SequenceNumberCollisionsExhausted(++collisions)) return collisionsPersisted();
             if (await validateRetry() is { } failure) return failure;
@@ -1082,7 +1082,7 @@ public partial class EventSequence(
                 () => AppendResult.Failed(correlationId, [AppendError.SequenceNumberCollisionsPersisted]));
             if (appendResult.TryGetError(out var retryFailure)) return retryFailure;
 
-            committed = appendResult.AsT0;
+            committed = appendResult.GetResult();
         }
         catch (Exception ex) when (_namespaceAppendStorage is null)
         {
@@ -1112,7 +1112,7 @@ public partial class EventSequence(
             : await EventSequenceStorage.AppendMany([eventToAppend]);
         return result.TryGetResult(out var appended)
             ? Result<AppendedEvent, DuplicateEventSequenceNumber>.Success(appended.Single())
-            : result.AsT1;
+            : result.GetError();
     }
 
     /// <summary>
@@ -1170,7 +1170,7 @@ public partial class EventSequence(
             return error;
         }
 
-        return await ValidateConstraints(prepared.AsT0, eventSourceType, eventSourceId, eventStreamId, eventType, correlationId);
+        return await ValidateConstraints(prepared.GetResult(), eventSourceType, eventSourceId, eventStreamId, eventType, correlationId);
     }
 
     /// <summary>
@@ -1240,7 +1240,7 @@ public partial class EventSequence(
                 return error;
             }
 
-            return (compliantEventAsExpandoObject, compliantContent, constraintContext.AsT0);
+            return (compliantEventAsExpandoObject, compliantContent, constraintContext.GetResult());
         }
         catch (Exception ex)
         {

@@ -43,7 +43,7 @@ public record CompleteStream(
 
         return result.TryGetError(out var error)
             ? new CompleteStreamOutcome(false, EventSequenceNumber.Unavailable, ToLocalError(error))
-            : new CompleteStreamOutcome(true, result.AsT0, CompleteStreamError.None);
+            : new CompleteStreamOutcome(true, result.GetResult(), CompleteStreamError.None);
     }
 
     static CompleteStreamError ToLocalError(Cratis.Chronicle.EventSequences.CompleteStreamError error) => error switch

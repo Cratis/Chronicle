@@ -38,7 +38,7 @@ public class and_concurrency_violation_detected_but_the_conflicting_event_cannot
     async Task Because() => _result = await _validator.Validate(_eventSourceId, _scope);
 
     [Fact] void should_still_report_the_violation() => _result.HasValue.ShouldBeTrue();
-    [Fact] void should_report_the_actual_sequence_number() => _result.AsT0.ActualSequenceNumber.Value.ShouldEqual(44UL);
-    [Fact] void should_not_report_a_conflicting_event_type() => _result.AsT0.ConflictingEventTypeId.ShouldBeNull();
-    [Fact] void should_not_report_a_conflicting_sequence_number() => _result.AsT0.ConflictingSequenceNumber.ShouldBeNull();
+    [Fact] void should_report_the_actual_sequence_number() => _result.GetValue().ActualSequenceNumber.Value.ShouldEqual(44UL);
+    [Fact] void should_not_report_a_conflicting_event_type() => _result.GetValue().ConflictingEventTypeId.ShouldBeNull();
+    [Fact] void should_not_report_a_conflicting_sequence_number() => _result.GetValue().ConflictingSequenceNumber.ShouldBeNull();
 }
