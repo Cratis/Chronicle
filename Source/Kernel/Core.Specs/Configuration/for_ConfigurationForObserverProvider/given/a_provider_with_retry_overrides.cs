@@ -11,6 +11,7 @@ public class a_provider_with_retry_overrides : Specification
     protected const string FullKey = "full#my-store#Default#event-log";
     protected const string PartialKey = "partial#my-store#Default#event-log";
 
+    protected ChronicleOptions _options;
     protected Observers _global;
     protected ConfigurationForObserverProvider _provider;
 
@@ -66,8 +67,7 @@ public class a_provider_with_retry_overrides : Specification
             MaxCatchupRecoveryAttempts = 43
         };
 
-        var monitor = Substitute.For<IOptionsMonitor<ChronicleOptions>>();
-        monitor.CurrentValue.Returns(new ChronicleOptions
+        _options = new ChronicleOptions
         {
             Observers = _global,
             ObserverRetryOverrides =
@@ -81,7 +81,9 @@ public class a_provider_with_retry_overrides : Specification
                 },
                 [PartialKey] = new ObserverRetryOverride { MaxRetryAttempts = 2 }
             }
-        });
+        };
+        var monitor = Substitute.For<IOptionsMonitor<ChronicleOptions>>();
+        monitor.CurrentValue.Returns(_options);
         _provider = new ConfigurationForObserverProvider(monitor);
     }
 }
