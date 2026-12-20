@@ -193,9 +193,10 @@ public class ChronicleConnectionString
     /// <remarks>
     /// <see cref="ToString"/> renders the connection string in full, credentials included — never log
     /// that. Use this instead everywhere a connection string is written to a log, an error message or
-    /// any other diagnostic output: scheme, host, port and the non-sensitive options are preserved, while
-    /// the user name, the password, the API key, the certificate password and any option whose name
-    /// looks like a credential are replaced by <c language="csharp">REDACTED</c>.
+    /// any other diagnostic output. Only the scheme and the server hosts and ports are kept; a user name or
+    /// password that is present is replaced by <c language="csharp">REDACTED</c>. Any other option, a path, a
+    /// query or a fragment, or input whose structure cannot be attributed, makes the whole result
+    /// <c language="csharp">REDACTED</c>: the redaction fails closed instead of keeping options it cannot vouch for.
     /// </remarks>
     public string Redacted => _redacted ??= _builder.BuildRedacted();
 
