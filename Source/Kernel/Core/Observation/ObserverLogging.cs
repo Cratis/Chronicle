@@ -228,6 +228,9 @@ internal static partial class ObserverLogMessages
     [LoggerMessage(LogLevel.Critical, "Observer failed for unknown reasons after handling events")]
     internal static partial void ObserverFailedForUnknownReasonsAfterHandlingEvents(this ILogger<Observer> logger, Exception exception);
 
+    [LoggerMessage(LogLevel.Warning, "Observer state write ({Cause}) did not complete within {Bound}; the activation stops writing and deactivates so its state is reloaded from storage")]
+    internal static partial void ObserverStateWriteStalled(this ILogger<Observer> logger, ObserverStateWriteCause cause, TimeSpan bound);
+
     [LoggerMessage(LogLevel.Debug, "Observer is replaying. Transitioning to replay state.")]
     internal static partial void Replaying(this ILogger<Observer> logger);
 
