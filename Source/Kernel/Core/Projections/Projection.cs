@@ -63,6 +63,12 @@ public class Projection(
 
     readonly ObserverManager<INotifyProjectionDefinitionsChanged> _definitionObservers = new(TimeSpan.FromDays(365 * 4), logger);
     readonly Dictionary<EventStoreNamespaceName, EngineProjection> _projectionsByNamespace = new();
+
+    /// <summary>
+    /// Namespaces whose projection moved to another event sequence and has not started its rebuild yet. A later edit on the new
+    /// sequence sees no move of its own, so the requirement is carried here until a replay starts.
+    /// </summary>
+    readonly HashSet<EventStoreNamespaceName> _rebuildsForSequenceMove = [];
     string _identifierPropertyName = "id";
     long _definitionEvolution;
 
@@ -688,10 +694,17 @@ public class Projection(
             currentDefinition,
             objectComparer);
 
+        // A move to another sequence (own inbox to the event log) carries a position numbered in the old sequence;
+        // only a rebuild from the start of the new one is correct, whatever the policy.
+        if (previousDefinition.EventSequenceId != currentDefinition.EventSequenceId)
+        {
+            _rebuildsForSequenceMove.UnionWith(namespaces);
+        }
+
         foreach (var @namespace in namespaces)
         {
             var plan = DefinitionEvolutionPlan.FullReplay;
-            if (addedEventTypes.Length > 0)
+            if (addedEventTypes.Length > 0 && !_rebuildsForSequenceMove.Contains(@namespace))
             {
                 var eventSequence = storage.GetEventStore(key.EventStore).GetNamespace(@namespace).GetEventSequence(currentDefinition.EventSequenceId);
 
@@ -706,16 +719,13 @@ public class Projection(
         }
 
         var policy = options.Value.Observers.DefinitionEvolution;
-
-        // A move to another sequence (own inbox to the event log) carries a position numbered in the old sequence;
-        // only a rebuild from the start of the new one is correct, whatever the policy.
-        var sequenceChanged = previousDefinition.EventSequenceId != currentDefinition.EventSequenceId;
         var changeId = DefinitionChangeIdentity.For(currentDefinition);
         var initializationProgress = namespacePlans.Exists(_ => _.Plan.Operation == DefinitionEvolutionOperation.FullReplay)
             ? await storage.GetEventStore(key.EventStore).GenerationInitialization.GetProgress()
             : GenerationInitializationProgress.NotStarted;
         foreach (var (@namespace, plan) in namespacePlans)
         {
+            var sequenceChanged = _rebuildsForSequenceMove.Contains(@namespace);
             switch (plan.Operation)
             {
                 case DefinitionEvolutionOperation.NoAction:
@@ -812,6 +822,7 @@ public class Projection(
                 logger.DefinitionChangeReplayNotReplayable(key.ProjectionId, @namespace);
                 break;
             default:
+                _rebuildsForSequenceMove.Remove(@namespace);
                 logger.AutoReplayingProjection(key.ProjectionId, @namespace);
                 break;
         }
