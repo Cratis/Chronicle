@@ -42,7 +42,9 @@ public class when_setting_a_version_a_peer_just_set : given.a_populated_definiti
     [Fact] void should_report_the_version_as_set() => _result.ShouldBeTrue();
     [Fact] async Task should_store_the_version() => (await _storage.Get(_definition.Identifier)).Version.ShouldEqual("1.0.0");
 
-    // Just before the guarded update runs, the row is changed to exactly the payload this call is about to write, as a peer would have.
+    /// <summary>
+    /// Just before the guarded update runs, changes the row to exactly the payload this call is about to write, as a peer would have.
+    /// </summary>
     sealed class PeerWritesTheSameVersionFirst : DbCommandInterceptor
     {
         public bool Wrote { get; private set; }
