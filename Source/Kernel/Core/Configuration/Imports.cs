@@ -24,6 +24,11 @@ public class Imports
     public int CommitChunkSize { get; init; } = 1000;
 
     /// <summary>
+    /// Gets the directory for the test-only import commit pacing seam. Only honored in Development; never set in production.
+    /// </summary>
+    public string? CommitGateDirectory { get; init; }
+
+    /// <summary>
     /// Gets the most events one staged chunk may carry.
     /// </summary>
     public int MaxChunkEvents { get; init; } = 1000;
