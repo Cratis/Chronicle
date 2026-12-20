@@ -111,7 +111,8 @@ public sealed class FederationLinkPump(
     async Task<TimeSpan?> StepCore(CancellationToken cancellationToken)
     {
         var federation = options.Value.Federation;
-        var binding = federation.ConsumerEnabled
+        var dial = FederationDial.Effective(federation.Dial, federation.Dial.Enabled ? null : await registry.GetToldDial());
+        var binding = federation.Enabled || dial.Enabled
             ? (await registry.GetBindings()).FirstOrDefault(_ => _.Id == bindingId)
             : null;
 
@@ -138,7 +139,7 @@ public sealed class FederationLinkPump(
 
         var selector = new FederationEventSelector(await subscriptions.Get(binding));
         var dials = dialClients is not null && FederationDial.IsDial(binding);
-        var serves = dials && federation.Dial.Serve;
+        var serves = dials && dial.Serve;
         if (selector.EventTypeIds.Count == 0 && !serves)
         {
             // Nothing subscribes: pull nothing rather than everything.
@@ -164,7 +165,7 @@ public sealed class FederationLinkPump(
             {
                 _dialSerial = await dialClients!.GetCurrentSerial();
                 _connection = await dialClients.Create(binding);
-                serveClient?.Start(_connection);
+                serveClient?.Start(_connection, dial);
             }
             else
             {

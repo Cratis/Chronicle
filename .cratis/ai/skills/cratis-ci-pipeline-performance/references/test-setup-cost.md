@@ -3,6 +3,7 @@
 
 ## Contents
 
+- Measure the spec loop
 - Time hidden outside per-test timing
 - Profile the test host
 - Fix setup upstream
@@ -10,6 +11,17 @@
 - Surface compile errors early
 - Count compiles per push
 - Analyzer cost
+
+## Measure the spec loop
+
+A slower build or spec run is a regression to fix in the change that caused it, so every change that can alter test cost carries two numbers, before and after:
+
+- **Cold full suite:** a clean build plus the whole spec run, wall-clock.
+- **Focused loop:** one spec folder, rebuilt after a one-line edit. This is what a developer waits for dozens of times a day.
+
+Take both on the same machine with the same build cache state and concurrency, and report them next to each other. A cold spec gate under a minute is the budget to protect; it is never a reason to delete coverage.
+
+Parallel safety is part of cost: specs that share mutable static state, assume an order, or claim a fixed port, path or name force serial runs. Fix the isolation and keep the suite parallel.
 
 ## Time hidden outside per-test timing
 

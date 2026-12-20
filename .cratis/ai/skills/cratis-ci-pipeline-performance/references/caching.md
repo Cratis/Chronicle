@@ -32,7 +32,20 @@ key and one path list.
   to never save and `save` to always save.
 - `dotnet-cache` inputs: `path`, `key-files`, `key-prefix`, `mode`. Keep `path`
   identical everywhere; a different path list is a different cache. Bump the
-  version suffix of `key-prefix` to start a fresh cache.
+  version suffix of `key-prefix` to start a fresh cache. `key-files` already
+  hashes `packages.lock.json`, `*.props`, `*.targets`, `*.csproj`, `NuGet.config`,
+  root `*.slnx` and `global.json`; set it only when another file decides what is
+  restored.
+- `exclude` leaves glob patterns, such as the `.nupkg` archives, out of both
+  restore and save; it changes the path list, so set it the same everywhere.
+- `prune-on-miss: 'true'` empties the default package folder after a partial
+  restore in save mode, so the saved cache holds only current versions instead
+  of accumulating stale ones. Only for a job that restores and builds everything
+  the cache must contain; give narrower jobs `mode: restore`.
+- `yarn-cache` caches the Yarn cache folder (never `node_modules`) keyed on
+  `yarn.lock` and `.yarnrc.yml` in `working-directory`. Without `path` it asks
+  Yarn for its cache folder, falling back to `.yarn/cache`, so run it after
+  `setup-node` and `corepack enable`.
 - Outputs: `cache-hit`, `matched-key`, `key`, `mode`.
 - A cache is only saved from the default branch, so a repository with no push
   workflow on that branch never warms one. Add a scheduled warm-up workflow that

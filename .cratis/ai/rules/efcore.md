@@ -1,19 +1,24 @@
 ---
-applyTo: "**/*DbContext.cs,**/Migrations/**/*.cs"
+applyTo: "**/*DbContext*.cs,**/Migrations/**/*.cs"
 paths:
-  - "**/*DbContext.cs"
+  - "**/*DbContext*.cs"
   - "**/Migrations/**/*.cs"
 profile: application
+audience: public
 ---
 <!-- cratis-ai-managed: rules/efcore.md -->
 
 # Arc Entity Framework Core
 
-Applies to applications using `Cratis.Arc.EntityFrameworkCore`.
+For applications using `Cratis.Arc.EntityFrameworkCore`. `cratis-arc-connect-storage` teaches registration, providers, tenancy and live queries; `cratis-arc-migrate-relational-schema` teaches schema changes.
 
-- Use `ReadOnlyDbContext` for feature-owned read models; ordinary `SaveChanges()` and `SaveChangesAsync(cancellationToken)` calls throw. This does not replace database write permissions. Change projected state through events, not through the read context. Use `BaseDbContext` for a context that intentionally owns writable state.
-- Keep related entities in one focused context. Configure the shared connection string through `WithEntityFrameworkCore`. Discovery is on by default and registers public `BaseDbContext` subtypes when that string is set.
-- For a context with its own connection or options, opt out with `[IgnoreAutoRegistration]`. Register it with `AddReadOnlyDbContextWithConnectionString<T>` for read models or `AddDbContextWithConnectionString<T>` for writable state. To scan only selected assemblies for read models, use `AddReadModelDbContextsFromAssemblies` with an options callback or `AddReadModelDbContextsWithConnectionStringFromAssemblies` with a shared connection string. Disable broad discovery when using assembly scanning instead.
-- Use `UseDatabaseFromConnectionString` for Arc’s provider inference and migration SQL generators.
-- Keep concept properties strongly typed. When registering a context using plain EF Core, enable Arc's concept query support with `AddConceptAsSupport()` if the context queries concepts. Do not duplicate the setup in Arc-managed registration. Use `[Json]` for Arc-managed JSON columns.
-- For live read models, use `DbSet` observation: `Observe` for collections, `ObserveById` for a key and `ObserveSingle` for one matching row. Follow the Arc documentation for supported keys, absence/deletion behavior and provider-specific setup. For migration generation, rehearsal, application or rollback, use **cratis-arc-migrate-relational-schema**. Migration runner, design-time factory and folder layout are not Arc conventions.
+- Never write an event-owned read model from application code; append events instead, because a replay rebuilds it from the log and drops the write. Only its projection or reducer, or a deliberate reference-data sync, writes it.
+- Derive query contexts from `ReadOnlyDbContext` and register them read-only for no-tracking reads and a save guard. The guard does not stop raw SQL, `ExecuteUpdate` or `ExecuteDelete`; use read-only database credentials where writes must be impossible.
+- Derive a context that owns current state from `BaseDbContext`. An `OnModelCreating` override calls `base.OnModelCreating` first, or concept conversions and entity maps are lost; put your own configuration after it.
+- Put each entity's table, key, index and relationship mapping in exactly one `IEntityTypeConfiguration<T>` class, and expose the entity as a public `DbSet<T>` on every context that uses it: Arc applies a map only to public `DbSet<T>` entity types, shares that one map across all contexts, and fails model creation when two maps target the same type. Keep maps free of tenant or request state, because the model is built once per context type and reused for every tenant. `cratis-arc-connect-storage` shows how to write one.
+- Register contexts through Arc's discovery or helpers, not plain EF registration, which skips entity maps, concept query support and per-tenant connection resolution. Design-time creation for migrations needs the same registration, because a directly constructed context silently skips entity maps and scaffolds migrations that diverge from the runtime model.
+- Configure options at registration, never in `OnConfiguring`, and never capture tenant or request state in them: contexts are pooled and reused across tenants, and the tenant's connection is resolved when it opens.
+- Keep concept-typed properties rather than converting to primitives by hand; Arc converts them in the model and in queries. Let Arc infer the provider from the connection string instead of hardcoding one, which skips Arc's migration SQL generator.
+- Do not write migrations for tables a Chronicle projection or reducer owns; its SQL sink creates them, and a column type change needs a replay.
+- Never edit or delete a migration once it is committed or applied anywhere; correct it with a new one, because a database that ran it never runs it again.
+- Run migrations under the schema connection purpose with credentials separate from the runtime identity, and apply them to every tenant database before deploying code that needs them.

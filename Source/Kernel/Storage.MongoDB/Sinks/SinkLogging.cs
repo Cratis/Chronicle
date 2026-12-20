@@ -37,6 +37,9 @@ internal static partial class SinkLogging
     [LoggerMessage(LogLevel.Error, "Read model '{ReadModel}' key '{Key}' (partition '{Partition}'): the changeset touches more than {MaxBatchSize} documents (ReadModels.MaxBatchSize) and collection '{Collection}' holds operations that cannot be split safely: {Operations}. Raise ReadModels.MaxBatchSize and retry the partition")]
     internal static partial void RefusedOversizedChangesetSplit(this ILogger<Sink> logger, ReadModelIdentifier readModel, string key, string partition, string collection, int maxBatchSize, string operations);
 
+    [LoggerMessage(LogLevel.Warning, "Read model '{ReadModel}' collapses event sources onto one document, which can only be written exactly once on a MongoDB replica set or mongos. This server is standalone, so a redelivered event may be applied twice")]
+    internal static partial void ExactlyOnceNeedsTransactions(this ILogger<Sink> logger, ReadModelIdentifier readModel);
+
     [LoggerMessage(LogLevel.Error, "Shutdown bulk write to collection '{Collection}' for read model '{ReadModel}' failed with {ErrorType}; the outcome of {FailedPartitionCount} partitions is unknown")]
     internal static partial void ShutdownBulkWriteOutcomeUnknown(this ILogger<Sink> logger, string collection, ReadModelIdentifier readModel, string errorType, int failedPartitionCount);
 

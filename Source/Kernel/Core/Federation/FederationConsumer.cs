@@ -59,7 +59,7 @@ public sealed class FederationConsumer(
             logger,
             timeProvider: timeProvider,
             dialClients: dialClients,
-            serveClient: _serveClient = new FederationServeClient(pullService, options, serveLogger, timeProvider: timeProvider));
+            serveClient: _serveClient = new FederationServeClient(pullService, serveLogger, timeProvider: timeProvider));
 
         _active = true;
         _timer = this.RegisterGrainTimer(

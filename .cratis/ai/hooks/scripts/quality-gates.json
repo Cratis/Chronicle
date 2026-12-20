@@ -8,7 +8,8 @@
     "A gate runs only when the working tree contains a change matching one of its \u0022changed\u0022 globs,",
     "AND every entry in \u0022requires\u0022 is satisfied, AND its project was discovered. Any of those",
     "unsatisfied makes the gate a NO-OP with a message on stderr \u2014 that is how a repo that has no",
-    ".NET, no frontend, or no source at all stays quiet.",
+    ".NET, no frontend, or no source at all stays quiet. The Screenplay gate resolves an affected",
+    "model root per changed document in its command.",
     "",
     "Gate fields:",
     "  id               stable identifier, shown in failure output",
@@ -46,7 +47,8 @@
     "                   (Pi\u0027s whole-tool deadline still applies); timeout exits 2, never a pass",
     "  timeoutHint      narrower command to run when the gate times out; diagnostic text, never executed",
     "",
-    "Managed corpus and adapter trees (.cratis/**, .pi/**, .claude/**) never count as a relevant change:",
+    "Managed corpus and adapter trees (.cratis/**, .pi/**, .claude/**) and the agent scratch folder (.ai-work/**)",
+    "never count as a relevant change:",
     "a corpus update must not run a repository\u0027s application gates over files that are not its application.",
     "",
     "No gate names a product\u0027s solution, package or source root \u2014 a default that does would",
@@ -94,7 +96,9 @@
         "**/bin/**",
         ".cratis/**",
         ".pi/**",
-        ".claude/**"
+        ".claude/**",
+        ".ai-work/**",
+        "**/.ai-work/**"
       ],
       "requires": {
         "commands": [
@@ -130,7 +134,9 @@
         "**/bin/**",
         ".cratis/**",
         ".pi/**",
-        ".claude/**"
+        ".claude/**",
+        ".ai-work/**",
+        "**/.ai-work/**"
       ],
       "requires": {
         "commands": [
@@ -165,7 +171,9 @@
         "**/bin/**",
         ".cratis/**",
         ".pi/**",
-        ".claude/**"
+        ".claude/**",
+        ".ai-work/**",
+        "**/.ai-work/**"
       ],
       "requires": {
         "commands": [
@@ -202,11 +210,16 @@
         "**/bin/**",
         ".cratis/**",
         ".pi/**",
-        ".claude/**"
+        ".claude/**",
+        ".ai-work/**",
+        "**/.ai-work/**"
       ],
       "requires": {
         "commands": [
           "yarn"
+        ],
+        "packageScripts": [
+          "lint:ci"
         ]
       },
       "workingDirectoryFrom": [
@@ -233,7 +246,9 @@
         "**/bin/**",
         ".cratis/**",
         ".pi/**",
-        ".claude/**"
+        ".claude/**",
+        ".ai-work/**",
+        "**/.ai-work/**"
       ],
       "requires": {
         "commands": [
@@ -267,7 +282,9 @@
         "**/bin/**",
         ".cratis/**",
         ".pi/**",
-        ".claude/**"
+        ".claude/**",
+        ".ai-work/**",
+        "**/.ai-work/**"
       ],
       "requires": {
         "commands": [
@@ -301,11 +318,16 @@
         "**/bin/**",
         ".cratis/**",
         ".pi/**",
-        ".claude/**"
+        ".claude/**",
+        ".ai-work/**",
+        "**/.ai-work/**"
       ],
       "requires": {
         "commands": [
           "yarn"
+        ],
+        "packageScripts": [
+          "test"
         ]
       },
       "workingDirectoryFrom": [
@@ -315,6 +337,33 @@
       "command": [
         "yarn",
         "test"
+      ]
+    },
+    {
+      "id": "screenplay-validate",
+      "description": "Screenplay validation (executable binding; Cratis target admission for model-only installs) for changed models",
+      "changed": [
+        "**/*.play"
+      ],
+      "excludeChanged": [
+        "**/node_modules/**",
+        "**/obj/**",
+        "**/bin/**",
+        "**/.cratis/**",
+        "**/.pi/**",
+        "**/.claude/**",
+        ".ai-work/**",
+        "**/.ai-work/**"
+      ],
+      "requires": {
+        "commands": [
+          "cratis"
+        ]
+      },
+      "command": [
+        "bash",
+        "-c",
+        "exec bash \u0022$CRATIS_HOOKS_SCRIPTS_DIR/cratis-validate-play.sh\u0022"
       ]
     }
   ],

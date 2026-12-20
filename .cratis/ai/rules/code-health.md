@@ -10,9 +10,17 @@ paths:
   - "**/*.java"
   - "**/*.ex"
   - "**/*.exs"
+audience: public
 ---
 <!-- cratis-ai-managed: rules/code-health.md -->
 
 # Code Health floor
 
-Before shaping production code changes, read `code-health-policy.txt` alongside this rule. It defines scope, thresholds, checks and exceptions.
+Score Tier A and maintained Tier B code only (see the `criticality-tiers` rule); Tier C and generated files are not uplift targets.
+
+- Keep changed files from declining; check the 9.5 floor separately because a passing safeguard does not prove it. Aim for 10 on new code.
+- Batch at most one behavior-preserving uplift pass per file to avoid extra review cycles. Report a second scoring round as a finding; never build or test just for a score.
+- Report before/after scores and the reason for any shortfall. Suggest follow-up rather than widening a narrow fix to reach 9.5.
+- Prefer Cratis conventions to the metric. Report missing tools and unknown scores as unknown, not failed.
+
+Follow `code-health-policy.txt` for tool order and reporting.

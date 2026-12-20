@@ -15,7 +15,7 @@
 - Boundary checklist
 - Review questions
 
-Read when splitting, merging or connecting modules. For grammar use [cratis-screenplay-model-automation](../../cratis-screenplay-model-automation/SKILL.md) for reactions and [cratis-screenplay-model-translation](../../cratis-screenplay-model-translation/SKILL.md) for translations.
+Read when splitting, merging or connecting modules. For grammar use `cratis-screenplay-model-automation` for reactions and `cratis-screenplay-model-translation` for translations.
 
 ## Establish the boundary, not an organizational formula
 A `module` groups business behavior; it does not automatically define a team, deployment, event
@@ -55,8 +55,8 @@ upstream will surprise.
 ## Ownership interview
 Run it when ownership, autonomy or integration decisions are missing; skip it when the user or
 the model already states all three. Ask one question at a time, offer the options, and follow
-the trigger. Unattended: assume the most conservative option, mark it `ASSUMED` in the slice or
-module `description`, give the reason in its `documentation`, and add it to `STATE.md`.
+the trigger. Unattended: record an owned open question and a conservative option in `STATE.md`; proceed on an assumption only when authorized, and then mark it `ASSUMED` in the slice or
+module `description` and give the reason in its `documentation`.
 
 | # | Question (options) | Decides | Follow-up trigger |
 |---|---|---|---|
@@ -161,7 +161,7 @@ integration support.
   consumers named, and breaking changes become new events.
 - Events are private by default. Mark a public contract with `public event X`; declare a foreign public event's shape locally with `event X from "store"`.
   A command never produces a public event (PLAY0607/0613); crossing the boundary is a `Translate`
-  slice with an explicit direction. Use [cratis-screenplay-model-translation](../../cratis-screenplay-model-translation/SKILL.md) to declare it. Nothing checks
+  slice with an explicit direction. Use `cratis-screenplay-model-translation` to declare it. Nothing checks
   that the foreign shape matches the other store, so name consumers in the event’s `documentation`
   and keep the list in `STATE.md`. Public-event use is not universally renderable.
 
@@ -178,7 +178,7 @@ Never let an external system's ids, codes or shapes become our domain vocabulary
 the edge, keep the external reference as a property when it is needed for correlation or dedup.
 Stage renders supported internal event-triggered Automation and bounded
 source-event capture/outbound Translate paths. Unsupported translation shapes
-remain gap-fill with the model as contract; check admission with the `cratis-stage-render-slice` skill (in `cratis/stage`) rather than assuming that any foreign/public boundary renders.
+remain gap-fill with the model as contract; check admission with the `cratis-stage-render-slice` skill rather than assuming that any foreign/public boundary renders.
 
 ## Change data capture is not a domain event
 A row change captured from a database (CDC) says which columns changed, not why. Treat it as an

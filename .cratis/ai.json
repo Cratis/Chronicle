@@ -13,7 +13,8 @@
     "cratis/engineering/csharp",
     "cratis/engineering/react",
     "cratis/application/csharp",
-    "cratis/application/react"
+    "cratis/application/react",
+    "cratis/direct"
   ],
   "languages": [
     "csharp",

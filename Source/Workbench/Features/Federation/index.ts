@@ -7,6 +7,7 @@ export * from './AllIssuedCertificates';
 export * from './AllPolicies';
 export * from './AllSubjectLinks';
 export * from './BindFederationPeer';
+export * from './ConfigureFederationDial';
 export * from './CreateFederationEnrollment';
 export * from './CurrentEnrollmentStatus';
 export * from './FederatedEvent';

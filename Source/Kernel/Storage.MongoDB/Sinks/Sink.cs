@@ -394,7 +394,9 @@ public partial class Sink(
         // on it. When the window does not know the key's watermark yet, send the guarded write immediately instead:
         // the server's zero-match is then reported as superseded. This costs one bulk flush for that write; once it
         // is applied its watermark is cached and later writes for the key buffer again.
-        return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode)
+        //
+        // An exactly-once write is made on its own, in a transaction, so what the window holds is written first and it is never buffered.
+        return IsGuardedWithUnknownWatermark(key, eventSequenceNumber, mode) || (mode == SinkWriteMode.ExactlyOnce && _isBulkMode)
             ? ApplyChangesImmediatelyWithResult(key, changeset, eventSequenceNumber, mode)
             : ApplyChangesCore(key, changeset, eventSequenceNumber, new SinkWriteOptions(mode));
     }
@@ -452,10 +454,15 @@ public partial class Sink(
     {
         _bulkCancellation.Token.ThrowIfCancellationRequested();
         await WaitForReplayAdmission();
-        options = options with { Partition = PartitionFor(key, changeset) };
+        options = options with { Partition = PartitionFor(key, changeset), Mode = await ResolveExactlyOnce(changeset, eventSequenceNumber, options.Mode) };
         if (options.Mode == SinkWriteMode.FencedGlobal)
         {
             return SinkWriteResult.Applied(await ApplyFencedGlobal(key, changeset, eventSequenceNumber));
+        }
+
+        if (options.Mode == SinkWriteMode.ExactlyOnce)
+        {
+            return await ApplyExactlyOnce(key, changeset, eventSequenceNumber, options);
         }
 
         var plan = PlanWrite(key, changeset);

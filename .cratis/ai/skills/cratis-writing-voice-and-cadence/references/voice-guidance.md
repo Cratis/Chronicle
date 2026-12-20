@@ -8,21 +8,21 @@
 - What a person leaves behind
 - Hedging that protects the writer
 - Who is speaking, and to whom
+- First person is not a license to invent
 - Channel policies on AI-assisted writing
 
 Detail for the revision workflow in `SKILL.md`: batch structure, substance,
-speaker and channel questions. Read the stop conditions in `SKILL.md` and the [author and batch guidance](author-and-batch.md) before proposing first-person copy.
+speaker and channel questions. Read the stop conditions in `SKILL.md` before proposing
+first-person copy.
 
 ## Structural sameness is the more damaging half
 
 A reader meeting the second piece in a series can recognize the format before reading a word
-of it, and a per-piece review can't see that. Put ten comparable pieces side by side, same
-channel and same content type, and compare openings, shapes, lengths and closes.
+of it, and a per-piece review can't see that. Select the batch using the Default path in
+`SKILL.md`, then use T1–T6 in the [pattern catalog](ai-tells.md) to compare pieces.
 
-Openings come first. Classify each first sentence as an event, a problem, a question, direct
-address, a number, an identifier, or an abstract assertion ("A registration test can…"). Six
-of ten opening the same way, or three that share their first two words, is an uncalibrated
-trigger to inspect the batch for a template.
+Openings come first. Look for recurring opening types, such as abstract assertions
+("A registration test can…"), or for different pieces that start with the same words.
 
 Then paragraph shapes: how many paragraphs, and how much each weighs. When most pieces run
 three or four paragraphs of about the same size, the format is doing the writing. Length
@@ -30,8 +30,8 @@ across the batch tells the same story. Pieces on very different subjects shouldn
 within a few words of each other.
 
 Last, closes. Label each last paragraph as a result, a next step, an open question, a limit,
-a summary or a maxim. A summary or maxim in most of the batch is a template. So is the same
-labeled caveat at the bottom of every piece.
+a summary or a maxim. Look for recurring summary or maxim closes and labeled caveats in
+particular.
 
 Within a piece, sentence length that barely moves reads as a monotone. Compare it with the
 rest of your own corpus; there is no correct spread, and short reference entries or numbered
@@ -39,8 +39,7 @@ steps are allowed to be even.
 
 The fix for a template is not a better template. Swapping every abstract opening for a
 question gives you ten question openings. Flag concentration in the batch, never one outlier,
-and don't adopt a target shape. With fewer than five comparable pieces, say so and skip the
-batch conclusions.
+and don't adopt a target shape.
 
 ## Fix with substance
 
@@ -55,8 +54,8 @@ this piece different from the last one:
 - a reason the author owns, in words they would say out loud, supplied by them;
 - the limit, placed in the sentence it limits: "On macOS and Linux, the installer…".
 
-Where a sentence has nothing to add, cut it. Add specific details only when
-they help the reader understand the opening.
+Where a sentence has nothing to add, cut it. Add a specific detail only when it helps the
+reader understand or act; a dense run of identifiers is its own template.
 
 If the source material doesn't contain the substance, don't supply it yourself. Ask the
 author, or leave the passage plain and accurate.
@@ -105,15 +104,28 @@ documentation with a name on it. How personal it gets is the author's call.
 A question earns its place when the argument raised it and the author wants the answer. One
 bolted on to collect replies is bait.
 
+## First person is not a license to invent
+
+Never invent experience, anecdotes, opinions, customers, incidents, benchmarks or quotes. That
+applies to a named founder, a company account, and the vague "one team we worked with". A
+hypothetical example is labeled as one.
+
+Copy in the first person needs the named author's own input: the detail, the opinion and the
+reason come from them. It also needs their sign-off on the final wording, and until it has
+both it stays a draft. A meaningful edit to first-person copy goes back to them as well.
+Spotting the gap is part of the review ("this paragraph needs the real reason you picked
+PostgreSQL"). Filling it in on the author's behalf is out of bounds.
+
 ## Channel policies on AI-assisted writing
 
 LinkedIn allows writing assistance but asks members to represent their own
 voice and perspective. Check that the author owns the view. Do not turn the
 platform's guidance into a claim that AI assistance alone reduces reach.
 
-Hacker News prohibits generated or AI-edited comments.
+Hacker News prohibits generated or AI-edited comments and separately asks that generated text not be put in submissions.
 
-The rule is written for comments. Cratis applies it, as its own stricter policy, to
-everything it posts there: nothing Cratis posts to Hacker News is written or edited by AI,
+See [pattern evidence](pattern-evidence.md) for LinkedIn's exact conditional statement, the HN guideline wording and studies of responses to AI assistance. Treat those studies only as limits on generalizing, and reread current platform statements before citing them.
+
+Cratis applies a stricter policy of its own to everything it posts there: nothing Cratis posts to Hacker News is written or edited by AI,
 whether title, text or comment. Don't run a voice pass on HN copy. You can help the person
 check facts and links.

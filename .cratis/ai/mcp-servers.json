@@ -4,7 +4,8 @@
     {
       "id": "screenplay",
       "profiles": [
-        "cratis/screenplay"
+        "cratis/screenplay",
+        "cratis/modeling/screenplay-stage"
       ],
       "transport": "stdio",
       "command": "cratis",

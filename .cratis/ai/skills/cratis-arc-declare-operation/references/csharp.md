@@ -1,80 +1,52 @@
 <!-- cratis-ai-managed: skills/cratis-arc-declare-operation/references/csharp.md -->
-# C#: return a command operation with compensation
+# C#: reserve a seat before commit
 
-Prerequisite: `Cratis.Arc`; add the Chronicle integration only when the command also records an event.
-
-In `Features/Books/Reservations/`, put `ReservationId` in `ReservationId.cs` and `BookId` in `BookId.cs`. Both files use `namespace Library.Features.Books.Reservations;` and the `Cratis` global usings:
+In an Arc-configured `Cratis.Arc` server, place the command and its operation in the same feature. Names are illustrative. Give the operation immutable business inputs; register the provider, not an executor. In this example `ReservationId` and `SeatId` are application concepts wrapping a `Guid`.
 
 ```csharp
-public record ReservationId(Guid Value) : ConceptAs<Guid>(Value);
-public record BookId(Guid Value) : ConceptAs<Guid>(Value);
-```
+using Cratis.Arc.Commands;
+using Cratis.Arc.Commands.ModelBound;
 
-Place the provider interface, command and operation in `Features/Books/Reservations/ReserveBook.cs`:
-
-```csharp
-namespace Library.Features.Books.Reservations;
-
-public interface IBookReservations
+public interface ISeatHolds
 {
-    Task Reserve(ReservationId id, BookId book, CancellationToken cancellationToken);
-    Task Cancel(ReservationId id, CancellationToken cancellationToken);
+    Task Hold(ReservationId id, SeatId seat, CancellationToken token);
+    Task Release(ReservationId id, CancellationToken token);
 }
 
 [Command]
-public record ReserveBook(ReservationId Id, BookId Book)
+public record ReserveSeat(ReservationId Id, SeatId Seat)
 {
-    public ReserveBookOperation Handle() => new(Id, Book);
+    public HoldSeat Handle() => new(Id, Seat);
 }
 
-public record ReserveBookOperation(ReservationId Id, BookId Book) : ICommandOperation
+public record HoldSeat(ReservationId Id, SeatId Seat) : ICommandOperation
 {
-    public Task Execute(IBookReservations reservations, CancellationToken cancellationToken) =>
-        reservations.Reserve(Id, Book, cancellationToken);
-
-    public Task Compensate(IBookReservations reservations, CancellationToken cancellationToken) =>
-        reservations.Cancel(Id, cancellationToken);
+    public Task Execute(ISeatHolds holds, CancellationToken token) => holds.Hold(Id, Seat, token);
+    public Task Compensate(ISeatHolds holds, CancellationToken token) => holds.Release(Id, token);
 }
 ```
 
-Implement `IBookReservations` in `Features/Books/Reservations/BookReservations.cs` as `BookReservations` and register it before `Build()` in `Program.cs`: `builder.Services.AddScoped<IBookReservations, BookReservations>();`. The caller chooses one `ReservationId` per booking attempt. For the same owner, tenant, book and ID, a repeated `Reserve` must not create a second booking. Reject reuse for a different request. `Cancel` removes only this attempt's pending reservation; it succeeds without removing anything if that reservation is absent or already confirmed. This also covers a lost provider acknowledgement: Arc can compensate an attempted `Execute` even when it threw before returning.
+Before `Build()`, register your implementation: `builder.Services.AddScoped<ISeatHolds, SeatHolds>();`. Bind the caller-supplied ID to the tenant, owner and seat. Reject conflicting reuse. Release only this attempt's pending hold; absence is success and a finalized reservation must be protected. A provider can accept a hold and then lose its acknowledgement.
 
-Use one operation for one provider action. Choose an ordered batch when several actions must run in order: if the command holds `Id, Book` and `SecondId, SecondBook`, use `public CommandOperations Handle() => [new ReserveBookOperation(Id, Book), new ReserveBookOperation(SecondId, SecondBook)];`. A plain array does not declare an operation batch. Import `Cratis.Arc.Commands` for `ICommandOperation` and `CommandOperations` if needed.
+## Declaration and binding
 
-When a successful booking also needs a durable fact, mark `ReserveBook`'s `Id` parameter with `[property: Key]` (`Cratis.Chronicle.Keys`) so the reservation ID identifies the event source. Return a tuple containing the `BookReserved` event and the `ReserveBookOperation`. Arc enrolls the event, runs the reservation, then completes the event transaction. Send the confirmation from a reactor on the committed fact, using the booking ID to deduplicate delivery. Do not send mail in `Execute`: canceling a reservation cannot unsend a message.
+Declare exactly one `Execute`, at most one `Compensate` and optionally one `AfterCommit` for work that is only safe after the command committed and succeeded. `AfterCommit` runs at most once and is not durable; its failure is reported on the server-side result without changing the committed outcome, so use a reactor for guaranteed delivery. Each is a public, concrete, nongeneric instance method returning `void`, `Task` or `ValueTask`; never `async void`. Omit `Compensate` only when there is no business reversal. Arc resolves required service parameters for **both** methods before any invocation. Each accepts at most one `CancellationToken`; only compensation can also take one `CommandOperationFailure`. Don't overload either method, use by-reference, pointer, optional or `params` arguments, or inject a service locator (`IServiceProvider`, `IServiceScope`, `IServiceScopeFactory`).
 
-## Verify recovery through the pipeline
+Build diagnostics: ARC0016 flags invalid methods; ARC0017 rejects bare operation collections; ARC0018 requires the operation and its containing types to be accessible to generated code (public/internal, not generic or file-local). Prefer typed generated invokers; Arc validates a reflection fallback when generated metadata is unavailable.
 
-In the test, use `await using var scenario = new CommandScenario<ReserveBook>();` from `Cratis.Arc.Testing.Commands`. Register a test double `reservations` with `scenario.Services.AddSingleton<IBookReservations>(reservations);` (`Microsoft.Extensions.DependencyInjection`). Configure `Reserve` to fail after the provider may have accepted it, then run `var result = await scenario.Execute(new ReserveBook(id, book));`. Assert that `Cancel` receives the same reservation ID and the result still reports the original failure. For a batch, fail a later `Execute` and verify reverse-order recovery with the failed attempt first. Make one compensator fail and verify that Arc keeps the original failure and attempts the earlier compensators while the recovery budget remains.
+## Return shapes
 
-## When the commit outcome is unclear
+- Return the concrete operation or `ICommandOperation`; reference and value types are supported. For example, `public HoldSeat? Handle() => AlreadyHeld ? null : new(Id, Seat);` skips execution on the null path. Don't hide the declaration behind `object`.
+- For several seats, `public CommandOperations Handle() => [new HoldSeat(Id, Seat), new HoldSeat(OtherId, OtherSeat)];`. `new CommandOperations(sequence)` copies the enumerable; `CommandOperations.Create(span)` accepts a `ReadOnlySpan<ICommandOperation>`. Membership is fixed, null entries invalid, `[]` and `default(CommandOperations)` empty. Nullable batches are absent when null. Plain arrays/enumerables do not run as batches.
+- To echo the identifier, `public (ReservationId Response, HoldSeat Operation) Handle() => (Id, new(Id, Seat));`. Tuples may contain multiple server-handled values but at most one client value. Operations are excluded from the proxy contract. In `Result`/`OneOf` only the active branch is classified; for example a success branch can contain this tuple while a rejection contains no operation. `Task<T>`/`ValueTask<T>` handlers are awaited before classification.
+- With the Arc Chronicle integration configured, give the command its `EventSourceId` and return a registered event alongside the operation, e.g. `public (SeatReserved Event, HoldSeat Operation) Handle() => (new(Seat), new(Id, Seat));`. After authorization, validation, `Provide` and the decision, Arc plans operations and handles controls and returned effects. `TransactionalCommandScope` enrolls the returned event before execution and completes the transaction afterward. A known append rejection permits reversal; an uncertain commit does not. Never explicitly commit inside the operation boundary.
 
-- **Commit is unknown or mixed:** reconcile the event and provider state before reversing anything. A failed response is not proof that nothing committed.
-- **A committed outcome is wrong:** use a corrective fact instead of calling `Compensate`.
+## Recovery and specialized integrations
 
-## Avoid
+Read [recovery, scope contracts and pipeline specs](csharp-recovery.md) when testing a failure or integrating storage. For a modeled external system, use [system abilities](csharp-abilities.md) rather than duplicating invocation metadata in provider calls.
 
-- Do not generate the reservation ID or call the provider in `Handle`.
-- Do not put the provider in the operation constructor; declare it on the methods.
-- Do not return response data from `Execute`; use `void`, `Task` or `ValueTask`.
-- Do not track success with a mutable flag or undo in a catch block. Let Arc decide recovery from the commit outcome.
+## Not supported in this SDK
 
-## How Arc runs and recovers operations
-
-Arc checks every declared operation and the dependencies of both `Execute` and `Compensate` before any of them runs. It then handles the response and returned events, runs the operations one at a time in declaration order and completes the transaction. A failure during the dependency check has started nothing and compensates nothing.
-
-When the command fails, the observed commit outcome decides recovery:
-
-| `CommandCommitDisposition` | Recovery |
-| --- | --- |
-| `NoCommit`, `NotCommitted` | Compensate the started operations in reverse order, including the one that threw. |
-| `Committed` | No automatic reversal. |
-| `Unknown`, `Mixed` | No automatic reversal; reconcile first. |
-
-Compensation has its own budget, `CommandOperationOptions.CompensationTimeout`, 30 seconds by default. An expired budget, a missing compensator and a failed compensator are each reported separately and never replace the original failure. Read them from `Recovery` and `OperationOutcomes` on the server-side result; neither is in the HTTP response.
-
-Nothing is journaled: a process crash loses the recovery. Don't start a nested batch from inside an operation, and don't assume a MongoDB or EF Core write made elsewhere is coordinated with the Chronicle append.
-
-## Custom commit participants
-
-Implement `ICommandOperationExecutionScope` for a scope that participates in this boundary. Keep `IsCommitParticipant` stable: it identifies the deferred committer, not whether a particular commit succeeded. Arc supports at most one such participant. `Begin` must not commit and must leave resources safe to clean up if initialization fails partway through. Arc reads `GetCommitDisposition` before operations start and after completion. Report `NotCommitted` (or `NoCommit` when there is no commit) while work is deferred; `Committed`, `Unknown` or `Mixed` describes actual early or uncertain commitment and can prevent operations from starting. After completion, including a failed `Complete`, report provider facts: unknown is not uncommitted, and a later scope failure cannot undo a known commit. Verify with the real provider that operations start while commit is deferred and that pre-commit failure and post-commit failure yield the right storage and recovery outcomes.
+- Execution receipts, nested commands and parallel/detached participation. A command started through the same host's pipeline from inside `Execute` (for example via `ICommandPipeline`) inherits the active command frame, so it is refused and does not run. When Arc's nesting guard records the attempt, the outer command fails after that operation returns even if the operation ignored the child's result. From `Compensate`, the attempt is recorded as a failed compensation. Instead decide the whole flat batch in `Handle`: take the provider's request key from the command as a caller-supplied business identifier that a retry reuses, pass it into the operation, and return the event and response beside the operation as in the return shapes above. A `[GeneratedValue]` `Handle` parameter shares one value between the event, response and operation within one execution, but a resubmission resolves it again and can get a different value, so do not use it alone as the provider's deduplication key. Represent a provider-assigned result in a separate decision.
+- Durable compensation, retry or atomicity across arbitrary provider/database writes — reconcile against provider and storage records, or react idempotently to a committed fact.
+- Client-visible recovery observations — store the backend result under an application-owned invocation ID; do not infer a reversal from a failed HTTP call.

@@ -1,0 +1,16 @@
+<!-- cratis-ai-managed: skills/cratis-screenplay-specify-outcome/references/provenance.md -->
+# Provenance
+
+Parts of this skill adapt work by Martin Dilger and Nebulit GmbH (https://nebulit.de), used with the explicit consent of Martin Dilger and Nebulit GmbH. The adapted material remains credited to them.
+
+Source: https://github.com/Nebulit-GmbH/Eventmodelers-Build-Kits at commit `bfab0313e1f0d070c6f446b9b19c5890c7b5f423`, skills under `eventmodelers-cli/stacks/modeling-kit/templates/.claude/skills/`.
+
+| Source skill | Idea used | Used in | Form |
+| --- | --- | --- | --- |
+| `eventmodeling-elaborating-scenarios/SKILL.md` (scenario types) | The questions that find the cases beyond one success and one failure: validation, state violation, repeated action, alternative path, external failure and compensation, with the number of cases decided by the domain | `case-questions.md` | Close adaptation. Extended with authorization, ordering and view questions |
+| `eventmodeling-elaborating-scenarios/SKILL.md` (examples are the scenario; no bare steps) | A rule belongs in the steps and never only in a note; the state a rule reads is a given; a step is never left without its essential values | `scenario-discipline.md` (The rule lives in the steps) | Close adaptation. The note is the `description` of a specification, and a refusal names its message |
+| `eventmodeling-elaborating-scenarios/SKILL.md` (values essential to the scenario) | Show the values the rule decides on, the identifier that links the steps and the asserted outcome, so a reader sees what the case turns on | `scenario-discipline.md` (Show only the deciding values) | Close adaptation. Screenplay requires every required property on a command or event step, so the other values move into a typed example instead of being left empty |
+| `eventmodeling-elaborating-scenarios/SKILL.md` (business rules, not technical guarantees; error descriptions) | No scenarios for malformed fields, colliding identifiers, retried requests or infrastructure failures; a repeated business action is a case; the refusal reads as the user would read it | `scenario-discipline.md`, `case-questions.md` | Close adaptation. The message is declared on the rule and the specification asserts it exactly |
+| `examples/SKILL.md` | Read the neighboring examples first, keep values short and from the domain, and never overwrite an existing example | `scenario-discipline.md` (Example values) | Idea. Generating example rows on a board is not adopted |
+| `scenario-coverage/SKILL.md` | Count only meaningful cases, both existing and missing; coverage per slice is the meaningful cases specified out of those derived; state each missing case as given, action and outcome without guessing; never round up | `coverage-worksheet.md` | Close adaptation. Reported as two counts in the hand-off, not stored as a percentage on a board |
+| `summarize-scenarios/SKILL.md` | One narrative per slice for a business reader: group instead of transcribing, order it as normal flow, rules, refusals and lifecycle, state each rule with its example, account for every scenario and keep open points out | `scenario-narrative.md` | Close adaptation. Delivered in the reply; kept in the slice's `documentation` only on request |

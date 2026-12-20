@@ -5,19 +5,17 @@ paths:
   - "**/when_*/**/*.ts"
   - "**/for_*/**/*.tsx"
   - "**/when_*/**/*.tsx"
+audience: public
 ---
 <!-- cratis-ai-managed: rules/specs.typescript.md -->
 
-# TypeScript spec assertions
+# TypeScript specs
 
-Follow the adjacent specs: keep their assertion API, file extension (`.ts` or `.tsx`) and fixture. Add a `given` file only when multiple contexts share setup.
+- Follow the adjacent specs' runner, assertion API, file extension and fixtures, and never convert between `expect` and `.should`: a second style splits the suite.
+- Import `given` from where adjacent specs do; helpers differ in what they pass to the context constructor. `given(Context, ...)` builds one context shared by every `it` in the `describe`: act in `beforeEach`, reset any state the action accumulates, and keep each `it` ("should …") to one read-only assertion.
+- Compare JSON by parsing both sides and using deep equality, never string equality: key order is insertion order.
+- Stub only the collaborator boundary, assert the arguments it received, and restore stubs after each case (`afterEach(() => sinon.restore())` or the runner's equivalent) so they never leak into the next.
+- `when_*` may be a file or a directory; match the runner's include patterns and confirm a focused run reports a nonzero case count.
+- In `ChronicleKernelScenario`, await seeding and check execution success before reading a projected row: writes wait for affected observers, but `shouldHaveReadModel` reads once. Keep the command tenant at `Default`; seed and read stay there even if the command context changes.
 
-Only in repositories that already use the strict `when_*.ts` convention: act once in `beforeEach`, start each `it` description with “should”, and make one Chai `.should` assertion per `it`. Elsewhere keep related observations together when that is the existing style; don't replace `expect` with `.should`.
-
-The `general.md` rule decides whether a spec is needed and at which layer. This file covers assertion style only.
-
-Compare JSON by parsing both sides and using the runner's deep equality assertion, not string equality. If saving canonical JSON fixtures, sort object keys recursively, including objects inside arrays, but preserve array order.
-
-Stub only the collaborator boundary and assert the arguments it received. With Sinon already installed, for example, `const save = sinon.stub(repository, 'save')`; after the action, assert that `save.calledOnceWithExactly(expected)` is true using the local assertion API. Register `afterEach(() => sinon.restore())` to restore replaced methods. Otherwise use the existing runner's equivalent spy and cleanup.
-
-Match the local runner’s includes: `when_*` can be a file or a directory. Where the suite uses `given(ContextClass, context => ...)`, keep that fixture rather than inventing a separate lifecycle.
+Mechanisms: `cratis-specifications-test-typescript-behavior` for direct calls; `cratis-arc-testing-typescript` for the Arc Node pipeline; `cratis-specifications-exercise-backend` for Chronicle-specific proofs, including kernel delivery. Use `cratis-specifications-test-application-ui` for React screen decisions and `cratis-specifications-observe-ui` for browser-visible behavior.

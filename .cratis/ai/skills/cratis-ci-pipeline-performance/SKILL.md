@@ -1,212 +1,251 @@
 ---
 name: cratis-ci-pipeline-performance
-description: Use when GitHub Actions is slow, queues, wastes runner minutes or repeatedly reruns and cancels work. Not for checking whether the expected CI run passed (use cratis-engineering-ci-gates).
+description: Use when a Cratis GitHub Actions workflow is slow, waits for runners, wastes runner minutes or keeps failing, rerunning or cancelling, or to stop Publish runs cancelling or dropping releases as merges cluster, or before adding a cache, shard, path filter, concurrency group, runner label or shared Cratis workflow. Also when pull-request CI should run only the .NET tests a change can reach with `cratis affected` (rollout, coverage maps, full-run triggers, mapped paths). Not for whether an expected run passed (use `cratis-engineering-ci-gates`), app runtime speed (use `cratis-performance-review`), release labels and notes (use `cratis-platform-prepare-release-pr`) or recovering a failed or missing release (use `cratis-release-notes`).
 license: LICENSE
 ---
 <!-- cratis-ai-managed: skills/cratis-ci-pipeline-performance/SKILL.md -->
 
-# Measure the workflow, then pick the lever
+# CI pipeline performance
 
-A workflow is slow for one of four different reasons, and each has a different
-fix. Adding runners cures a queue and does nothing for a serial build; a faster
-build does nothing for a workflow that fails a quarter of the time. Measure,
-classify, change one lever, measure again. Never optimize from the YAML alone.
+## Contents
 
-Follow the `github-actions` rule where installed with an engineering profile
-for capacity, timeout, concurrency and runner constraints. For release intent,
-use [cratis-platform-prepare-release-pr](../cratis-platform-prepare-release-pr/SKILL.md).
+- What it is
+- When to use it
+- How a run spends time
+- Default path
+- Guardrails
+- Capability catalog
+- Verify
+- References
 
-## 1. Measure first
+## What it is
 
-Execute the bundled script (needs `gh` authenticated for the repository, and `jq`):
+**Wall clock** follows the longest dependency chain through the required checks, including waits for runners. **Runner-minutes** sum execution time across jobs. A change can cut one and raise the other. Optimize the bottleneck: repeated failures, wasted superseded runs, queues, or work on the critical path.
 
-```bash
-bash scripts/ci-timings.sh --repo OWNER/REPO --workflow ci.yml
-```
+Prefer thin callers of shared actions and workflows. Private repositories use shared runner pools; `cratis/release-action` controls publication.
 
-Run from this skill’s directory. Compare populations with
-`--branch <default-branch>` or `--event pull_request`; they behave differently. `bash scripts/ci-timings.sh --self-test`
-proves the script itself works without network access. Exit codes: `0` report
-printed, `2` usage error, `3` no runs or no data, `4` missing `gh`/`jq` or `gh`
-not authenticated. Exit `3` and `4` are an unknown, not a clean workflow: say the
-measurement was not made.
+## When to use it
 
-The report separates **wall clock** (what a developer waits for) from
-**runner-minutes** (what the organization pays for or occupies). A change can
-cut one and raise the other; report both. It prints a one-line classification:
+| Situation | Use |
+| --- | --- |
+| A workflow is slow, queues, burns minutes, fails, reruns or cancels too often | This skill |
+| Did this change's run pass; watch it by head SHA | `cratis-engineering-ci-gates` |
+| The application, not the pipeline, is slow | `cratis-performance-review` |
+| Release label and publishable pull request description | `cratis-platform-prepare-release-pr` |
+| Publish runs cancel or replace each other and drop releases; diagnose and prevent it | This skill |
+| Recover a release that already ran wrongly, failed or went missing | `cratis-release-notes` |
+| Release assurance | `cratis-governed-release-methodology` |
 
-| Class | Hint threshold | Meaning | First lever |
-|---|---|---|---|
-| failure-bound | failed or rerun >= 15% of completed runs | Time and minutes go into runs that are redone | Flaky and hung jobs; fail fast |
-| cancel-bound | cancelled >= 20% | Superseded work still ran heavy legs | Cheap gate first, path filters, smaller PR matrix |
-| queue-bound | median longest job wait >= 25% of wall | Jobs wait for runners, not for work | Fewer, bigger jobs; runner routing |
-| execution-bound | none of the above | The critical path is serial work | Build once and shard; caching |
+Follow the `github-actions` rule for timeouts, concurrency,
+runner routing, pinning and publish gating; this skill explains the levers behind it.
 
-The thresholds are a hint, not a verdict. Several classes can hold at once; the
-script lists extras after the primary class. Then find the **critical path over
-the required checks**: the longest chain of `needs` from the start to the last
-required job. Only work on that chain shortens wall clock; shaving a parallel
-sibling does not.
+Read `references/<language>.md` for the project's SDK (`.csproj` → csharp, Node server `package.json` → typescript, `*.kt` → kotlin, `*.java` → java, `go.mod` → go, `mix.exs` → elixir); only the project's languages are installed.
 
-Without `gh` access, read the workflow YAML, state that the result is
-**static-only analysis**, and rank findings as hypotheses to measure later.
+The CI mechanisms here are not application SDK APIs. Examples use illustrative names.
 
-## 2. Guardrails before proposing a fix
+## How a run spends time
 
-- **Never hide required validation.** Release, schema, migration, analyzer and
-  shared-library checks stay on the path that gates a merge or a release. Moving
-  them to a schedule needs an explicit owner decision, not an optimization.
-- **Say what less parallelism costs.** Merging jobs lowers queue and setup cost
-  but lengthens the critical path when the merged work was parallel. State the
-  expected wall change and runner-minute change together.
-- **Separate repository changes from organization settings.** Workflow YAML is a
-  repository change. Runner capacity, scale sets and plan limits are not; report
-  them as a request to the owner and do not work around them in YAML.
-- **One lever per change.** Two levers at once make the measured difference
-  unattributable.
-- **Rank by what it saves.** Estimate minutes per day as (saving per run) x
-  (runs per day) from the report, and take the top one to three items.
+- Every job pays runner startup, checkout and setup. Cluster pods are ephemeral; caches and artifacts carry outputs forward. Fan-out beyond a pool's capacity queues. Route by job weight using labels; GitHub cannot infer the weight.
+- Skipping a workflow can leave a required check pending; skipping a job can report green. A release can also skip green, and an empty test filter can exit successfully. Check expected work, not just exit status.
+- `push` and `pull_request` start separate runs. Within one concurrency group a newer run replaces a pending run unless the queue is extended. Keep release queues separate from cancellable verification.
+- Shared caches restore on PRs; save from trusted default-branch runs. Stable keys and paths enable reuse.
 
-## 3. Lever catalogue
+## Default path
 
-Each lever lists when it fits, the Cratis default and the main pitfall. Read the
-named reference before applying one.
+1. **Measure.** From this skill's directory run
+   `bash scripts/ci-timings.sh --repo OWNER/REPO --workflow ci.yml` (needs `gh`
+   authenticated for the repository, and `jq`). Compare populations with `--branch`
+   and `--event`; default-branch and pull-request runs behave differently. Exit `3`
+   or `4` is an unknown, not a clean workflow: say the measurement was not made.
+   Without `gh` access, read the YAML, label the result **static-only analysis** and
+   rank findings as hypotheses to measure later.
+2. **Classify.** The report prints wall clock and runner-minutes separately and a
+   one-line class:
 
-**Build once, shard the tests.** Fits execution-bound workflows where build and
-tests run serially or several jobs each rebuild. Default: one job builds in
-`Release`, uploads the output with `actions/upload-artifact`, and a matrix of shard jobs downloads it and runs
-each built spec executable; only VSTest projects use `dotnet test <project> --no-build`. Pitfall: a shard whose filter matches nothing still
-passes, so assert that every shard ran tests. Each build tuple has one analyzer
-owner (section "One analyzer owner per build tuple"). Read
-[references/build-once-and-shard.md](references/build-once-and-shard.md) when applying or reviewing this.
+   | Class | Hint threshold | First lever |
+   | --- | --- | --- |
+   | failure-bound | failed or rerun >= 15% of completed runs | Flaky and hung jobs; fail fast |
+   | cancel-bound | cancelled >= 20% | Cheap gate first, path filters, smaller PR matrix |
+   | queue-bound | median longest job wait >= 25% of wall | Fewer, bigger jobs; runner routing |
+   | execution-bound | none of the above | Build once and shard; caching; affected tests |
 
-**Fewer, bigger jobs.** Fits queue-bound workflows: every job pays a scheduler
-start, checkout and toolchain setup. Default: merge small sibling jobs that share
-a setup; keep shards only where the work is long enough to repay a start. Pitfall:
-merging the long pole into a serial chain. Read `references/build-once-and-shard.md`.
+   Thresholds are a hint, and several classes can hold at once (extras follow the
+   primary class).
+3. **Find the critical path** over the required checks. Only work on that chain
+   shortens wall clock; shaving a parallel sibling does not.
+4. **Rank.** Estimate minutes per day as saving per run times runs per day, and take
+   the top one to three items.
+5. **Apply one lever** from the catalog, preferring an existing shared block to a new
+   local step, and read the lever's reference first.
+6. **Verify** as below.
 
-**Dependency caching.** Fits any job with a measurable restore or install step.
-Default: the shared `Cratis/Workflows` composite actions `dotnet-cache` and
-`yarn-cache` (restore on pull requests, save on the default branch), NuGet lock files and
-`yarn install --immutable`. Pitfall: a cache key that changes every run, or a
-different path list per workflow, which creates separate caches. Read
-[references/caching.md](references/caching.md).
+## Guardrails
 
-**Docker layer cache.** Fits image builds that repeat unchanged layers. Default:
-`docker/build-push-action` with `cache-from`/`cache-to` of type `gha` and a custom
-`scope` per image and platform. Pitfall: the default scope is shared, so builds
-overwrite each other's cache. Read `references/caching.md`.
+- Keep release, schema, migration, analyzer and shared-library checks on the path they gate. Moving them to a schedule needs owner approval.
+- Merging parallel jobs may save setup while increasing wall time. Report both metrics and change one lever at a time.
+- Ask runner owners about capacity, scale sets and plan limits; do not work around them in YAML.
+- Keep pinning, minimal permissions, untrusted-code isolation and cache safety.
 
-**Path filters with an always-run aggregator.** Fits cancel-bound workflows and
-documentation-only changes. Default: filter heavy jobs by changed paths, and make
-a single aggregator job with `if: always()` check every `needs.*.result`; require
-only the aggregator. Pitfall: a required check skipped by `paths:` never reports
-and the pull request hangs. Read [references/required-checks-and-path-filters.md](references/required-checks-and-path-filters.md).
+## Capability catalog
 
-**Concurrency.** Pull-request verification uses `cancel-in-progress: true` keyed
-by workflow and ref. Publish never cancels; where releases share one group, `queue:
-max` keeps up to 100 pending runs in order instead of replacing the single pending
-one. Pitfall: leaving the single pending slot where a replaced merge's run alone
-would have released something (merges into the default branch share a group, also
-when keyed on `github.ref` for merged `pull_request` `closed` events). A workflow
-whose release tooling aggregates since the last release may keep one pending slot,
-documented. Read [references/publish-pipelines.md](references/publish-pipelines.md).
+### Measurement script
 
-**Runner routing.** Fits queue-bound workflows. Consult the Infrastructure
-repository's GitHub runners guide for the `cratis-arc` and `cratis-arc-small`
-scale sets; do not copy its capacity numbers. Read
-[references/runner-sizing-and-images.md](references/runner-sizing-and-images.md) when choosing hosted versus self-hosted
-runners, sizing in-job parallelism or weighing fan-out against cold starts.
+| Option | What, when |
+| --- | --- |
+| `--repo OWNER/REPO`, `--workflow FILE_OR_NAME` | Required: the repository and the workflow file (`ci.yml`) or display name |
+| `--limit N` | Runs to list, newest first (default 50); raise for low-traffic workflows |
+| `--jobs N` | Successful first-attempt runs whose job and step timings are fetched (default 10) |
+| `--branch B`, `--event E` | Restrict to one branch or one trigger event |
+| `--self-test`, `--help` | Run on bundled fixtures without network or `gh` to prove the script works; print usage |
+| Exit codes | `0` report, `2` usage, `3` no runs or no data, `4` missing `gh`/`jq` or not authenticated |
 
-**Publish from tested artifacts.** Fits release workflows that rebuild what the
-pull-request run already built and tested. Default: build and pack once, then
-publish exactly those packages. Pitfall: a second build can differ from the
-tested one. Read `references/publish-pipelines.md`.
+### Levers
 
-**Fail fast on cheap gates.** Fits failure-bound and cancel-bound workflows.
-Default: formatting, lint and unit-level checks run first, and expensive legs
-depend on them with `needs`. Pitfall: serializing checks that were parallel; keep
-the cheap gate short enough to repay its place on the critical path.
+| Lever | Fits | Default | Reference |
+| --- | --- | --- | --- |
+| Build once, shard the tests | Execution-bound; serial build and test, or jobs that each rebuild | One job builds and uploads; shards download and run the built specs; assert every shard ran tests | `build-once-and-shard.md` |
+| Fewer, bigger jobs | Queue-bound; many short jobs each paying setup | Merge siblings that share a setup; keep shards only where work repays a start | `build-once-and-shard.md` |
+| Compile once, analyze once | One push compiles the same code several times | Exactly one build per build tuple owns the analyzers, in a parallel required job; the rest build without them | `build-once-and-shard.md` |
+| Affected tests | Compatible xUnit lanes mostly run tests the change cannot reach | Start at `project` level with a fail-closed guard or independent full-test fallback | `affected-tests.md` |
+| Dependency caching | Measurable restore or install steps | Shared `dotnet-cache` and `yarn-cache`, lock files, immutable installs | `caching.md` |
+| Docker layer cache | Image builds that repeat unchanged layers | Build-push action with a `gha` cache and its own `scope` per image and platform | `caching.md` |
+| Path filters with an aggregator | Cancel-bound; documentation-only changes | A change classifier gates heavy jobs; one `if: always()` aggregator is the only required check | `required-checks-and-path-filters.md` |
+| Event deduplication | Feature-branch commits verified twice | `pull_request` for open PRs, `push` only on the default branch | `required-checks-and-path-filters.md` |
+| Cancel superseded PR runs | Cancel-bound | Group by workflow and ref; `cancel-in-progress` on pull requests only | `required-checks-and-path-filters.md` |
+| Release queue | Merges in quick succession lose or delay releases | One constant group with `queue: max`; never cancel a publish | `publish-pipelines.md` |
+| Publish from tested artifacts | Release workflows that rebuild what was tested | Build and pack once, publish exactly those packages | `publish-pipelines.md` |
+| Fail fast on cheap gates | Failure- and cancel-bound | Format, lint and unit checks first; expensive legs `needs` them | `flaky-and-hung-jobs.md` |
+| Expensive matrix off the PR path | Wide OS or framework matrices | Full matrix on schedule and manual runs, with an owner who reads failures; one representative leg on PRs | — |
+| Bound, diagnose, quarantine | Failure-bound; hung or flaky jobs | A timeout on every job, hang dumps, retry only a diagnosed flake, quarantine with an issue | `flaky-and-hung-jobs.md` |
+| Merge queue | Passing PRs break each other after merge | `merge_group` trigger; aggregator handles both events | `required-checks-and-path-filters.md` |
+| Cores per job before job count | Uniformly slow jobs | Check cores and memory limit before sharding; request capacity with evidence | `runner-sizing-and-images.md` |
+| Runner routing | Queue-bound or wrong-weight jobs | Light guards on `cratis-arc-small`, heavy work on `cratis-arc`, public PRs hosted | `runner-sizing-and-images.md` |
+| Images and runner contents | Jobs pulling unused images or installing tools per run | Pull only what the job uses; bake tools into the runner image; publish stays cold | `runner-sizing-and-images.md` |
+| Hidden test setup | Test step time far above reported test time | Profile the test host; fix per-class setup upstream instead of sharding it | `test-setup-cost.md` |
+| Test a guarantee where it can break | Suites re-testing a dependency | Run upstream, on a pin change or nightly; keep one check of each guarantee | `test-setup-cost.md` |
+| Skip a repeated scheduled run | A schedule re-verifying a commit that already passed | `skip-if-already-ran` | `shared-workflows.md` |
+| Label and edit runs build nothing | PR runs triggered only by a label or body edit | Reuse the exact head's code verdict. For Arc's non-polling pattern, see Exact-head PR gate reconciliation in [required checks](references/required-checks-and-path-filters.md); existing polling callers use `pr-code-run-gate` | |
+| Trim/AOT diagnostic ratchet | Arc changes that affect trim or AOT diagnostics | Build with `CratisAotAnalysis`, reject new diagnostics or suppressions and lock in improvements | [Arc ratchets](references/trim-and-aot-ratchets.md) |
+| Published acceptance ratchet | Arc changes that affect published hosts | Run the published variants and validate the full TRX against tracked outcomes | [Arc ratchets](references/trim-and-aot-ratchets.md) |
+| Spread schedules | Same-minute bursts starve shared runners | A repository-specific minute, never minute zero or a copied cron | rule |
 
-**Expensive matrices off the PR path.** Fits cancel-bound workflows with a wide
-OS or framework matrix. Default: full matrix on `schedule` and
-`workflow_dispatch`, a Linux-only representative smoke on pull requests (the
-rule states this). Pitfall: the full matrix needs an owner who reads its failures.
+### Workflow controls
 
-**Flaky and hung jobs.** Fits failure-bound workflows. Default: a
-`timeout-minutes` on every job, `--blame-hang` with a mini dump, retry only a diagnosed flake, and
-quarantine a test with an issue. Pitfall: a blanket rerun hides the defect and
-doubles minutes. Read [references/flaky-and-hung-jobs.md](references/flaky-and-hung-jobs.md).
+| Control | What, when |
+| --- | --- |
+| `concurrency.group` + `cancel-in-progress` | Cancel superseded verification; true only for pull requests |
+| `concurrency.queue: max` | Release and publish groups: keep up to 100 pending runs in order; omit `cancel-in-progress` |
+| `timeout-minutes` | Every job, sized to its tier, so a hang cannot hold a runner for hours |
+| `needs` + `if: always()` | The required aggregator inspects every direct dependency's result |
+| `on.<event>.paths` / `paths-ignore` | Only on workflows that are not required checks; required ones skip jobs instead |
+| `merge_group` | Required workflows in a repository that uses a merge queue |
+| `strategy.fail-fast: false` | Shard matrices, so one failing shard does not hide the others |
+| Artifact upload and download | Hand one build's output to shard and publish jobs |
+| `permissions` | Least privilege per job; caches and artifacts never cross into untrusted runs |
 
-**Merge queue.** Fits repositories where passing pull requests break each other
-after merge. Default: add the `merge_group` trigger, and make the aggregator
-handle it. Pitfall: without `merge_group` the required check never reports in the
-queue. Read `references/required-checks-and-path-filters.md`.
+### Cratis runners
 
-**Compile once, analyze once.** Fits any workflow where one push compiles the same
-code several times. Exactly one build owns the analyzers per build tuple, never
-zero: by default a parallel required job on the same tuple, while the spec path is
-built by a non-owner; a repository may instead let the shared spec build own them by
-its own decision record. Default: build the spec path without analyzers
-(`-p:RunAnalyzers=false`) and reuse the output; enforce every analyzer with warnings
-as errors in one parallel **required** job that fails early on compile and analyzer
-errors, while the local fast loop may skip analyzers and the pre-push gate runs them.
-Pitfall: dropping analyzers from the only build that consumers enforce, or leaving
-the analyzer job out of the required checks. Measure analyzer cost per rule before
-and after (binlog analyzer timings), and fix a slow analyzer at its source rather
-than switching it off. Read [references/test-setup-cost.md](references/test-setup-cost.md).
+| Label or control | Use |
+| --- | --- |
+| `cratis-arc` | Private-repository builds, specs, audits, deployments and Docker work |
+| `cratis-arc-small` | Script and API guards; no Docker daemon, container actions, services or Testcontainers |
+| `cratis-arc-release` | Release jobs that must not wait behind pull-request CI; only where the runner owners assigned it |
+| GitHub-hosted | Public-repository pull-request jobs; Windows and macOS |
+| `vars.RUNNER_GATE` | Reroute a light job without editing the workflow; a direct `runs-on` expression takes one label |
+| `vars.RUNNER_FORCE` | Reroute a heavy job; a direct `runs-on` expression takes one label |
+| `RUNNER_FORCE_UNTIL` | Expire the force after the inclusive UTC date, only through the selector |
+| `METAL_OFF` | Set a nonempty value to pause automatic metal routing without overriding explicit choices |
+| `determine-runner` | Use for dynamic weight or a label list; set `runs-on` from `fromJSON` of its `runner` output. See Budget and routing for inputs and outputs |
+| `runner-guard` | Infrastructure's static private-runner, retention and Pulumi policy checks |
+| `metal-watchdog` | Detect a first-attempt metal queue stall with no online runner and request cancellation |
+| `metal-rerun` | Recover a verified watchdog cancellation or a qualifying lost-runner failure; not a test retry |
 
-**Cores per job before job count.** Fits uniformly slow jobs. Default: check `nproc`
-and the runner's resources before sharding; undersized runners make every job slow.
-Pitfall: adding jobs to an undersized pool. Read `references/runner-sizing-and-images.md`.
+### Shared composite actions
 
-**Hidden test setup.** Fits test lanes whose step time far exceeds the runner's
-reported test time. Default: profile the test host and fix per-class setup upstream
-rather than sharding it. Pitfall: sharding that divides the waste. Read
-`references/test-setup-cost.md`.
+Used as a step: `uses: Cratis/Workflows/.github/actions/<name>@<ref>`.
 
-**Test a guarantee where it can break.** Fits suites that re-test a dependency.
-Default: run them upstream, or on a dependency pin change or nightly; use snapshots
-for shape and post-deploy synthetic checks where possible. Pitfall: relocating the
-only check of a required guarantee. Read `references/test-setup-cost.md`.
+| Action | What, when |
+| --- | --- |
+| `dotnet-cache` | One NuGet cache per repository: `mode` (`auto`, `restore`, `save`), `key-prefix`, `key-files`, `path`, `exclude`, `prune-on-miss` |
+| `yarn-cache` | The same for the Yarn cache, never `node_modules`: `working-directory`, `path`, `key-prefix`, `mode` |
+| `skip-if-already-ran` | Output `skip` when this workflow already passed for the commit: `events`, `sha`, `token`; also `previous-run-url` |
+| `pr-code-run-gate` | Fails a label or edit run unless the code run of the same head passed: `head-sha`, `workflow-file`, `code-marker`, `timeout-seconds`, `poll-seconds`, `token` |
+| `affected-cli` | Installs an exact Cratis CLI `version` for `cratis affected`; output `path` |
+| `pulumi-guarded` | Runs one Pulumi command and withholds secret-bearing output: `command`, `stack-name`, `work-dir`, `args`, `output-file` |
 
-**Images and runner contents.** Fits jobs that pull unused images or install tools per
-run. Default: pull only what the job uses, in parallel, and bake tools into the runner
-image; content-addressed caches before warm volumes, publish stays cold. Read
-`references/runner-sizing-and-images.md`.
+Both cache actions output `cache-hit`, `matched-key`, `key` and `mode`.
 
-Speed work must not weaken supply-chain hygiene. Read
-[references/security-and-pinning.md](references/security-and-pinning.md) when a change adds or updates an action,
-touches `permissions:`, uses `pull_request_target`, or adds a cache.
+### Shared reusable workflows
 
-## 4. Verify
+Called as a job: `uses: Cratis/Workflows/.github/workflows/<name>.yml@<ref>`.
 
-1. Re-run the same `ci-timings.sh` command on the same workflow after enough new
-   runs exist (at least the sample size of the baseline; say so when fewer).
-2. Report expected against measured savings, wall and runner-minutes separately,
-   and whether the classification moved. A saving that is not measured is labeled
-   as expected.
-3. Run the linters locally on every edited workflow when installed: `actionlint`
-   (syntax, expressions, embedded shell) and `zizmor` (security audits such as
-   `unpinned-uses` and `excessive-permissions`). Pass means exit `0` with no
-   findings; a tool that is not installed is reported as not run, not as clean.
-   Do not assume CI runs either.
-4. Compare required check names before and after; a renamed job silently removes
-   a required check. See `references/required-checks-and-path-filters.md`.
-5. Confirm the workflow change ships as `no-release`.
+| Workflow | What, when |
+| --- | --- |
+| `verify-pull-request-policy` | Release notes and work records in one read-only job; release labels checked only on PRs into `main`. Require an equivalent release-label gate on any other release target |
+| `workflow-lint` | actionlint, optional shellcheck and a zizmor audit on every workflow change |
+| `check-public-runners` | Public repositories: fails when a pull-request job resolves to a self-hosted runner |
+| `docker-cleanup-gate` | Fails when Docker cleanup is not scoped to its own run |
+| `affected-tests` | Select and run on PRs, refresh maps on the default branch. Require independent verification of selection and execution or a separate full-test fallback |
+| `update-packages` | Updates and builds dependencies, then pushes or opens a pull request |
+| `close-superseded-bump-pulls` | Closes dependency-bump pull requests a newer one superseded |
+| `cleanup-pr-artifacts` | Deletes the package versions published for one pull request |
+| `trigger-documentation-build` | Dispatches the documentation site build |
+| `verify-ai-corpus-impact` | Requires one corpus-impact decision on PRs touching configured paths |
+| `verify-discoverability` | Audits a built static site for search discoverability |
+| `verify-no-work-records` | Standalone work-record gate when not running policy; set `runs-on` for private repositories |
+| `verify-release-notes` | Standalone notes gate for existing callers; new callers use the policy workflow |
+| `verify-release-intent` | Standalone label gate for existing callers; new callers use the policy workflow when targeting `main` |
 
-For a failing required check, diagnose the failure before optimizing it. Use
-`cratis-performance-review` for application runtime performance and
-`cratis-governed-release-methodology` for release assurance.
+Pass `runs-on` for existing private-runner routes where the workflow accepts it.
+Where accepted, set `workflows-ref` equal to the ref in `uses:`.
+
+### Release decision
+
+`cratis/release-action` normally reads the single release label of the merged pull request. Manual dispatch can flush a configured batch or request an explicit GitHub release; a PR-derived prerelease publishes only artifacts.
+Inputs: `version`, `release-notes`, `tag-prefix`, `major-labels`, `minor-labels`,
+`patch-labels`, `no-release-labels`, `hotfix-labels`, `release-window` (batched
+releases), `close-resolved-issues`, `github-token`. Outputs: `should-publish`,
+`version`, `tag`, `prerelease`, `isolated-for-pull-request`, `previous-version`,
+`pull-requests`, `reason`. Gate every publish job on `should-publish`, and fail the
+workflow when `reason` is `no-label` or `error`. Each reason and input is in
+`publish-pipelines.md`.
+
+### Affected tests
+
+| Command | What, when |
+| --- | --- |
+| `cratis affected select` | Decides what to run and writes the report: `--from`, `--to`, `--mode` (`pr`, `merge`, `nightly`), `--level` (`project`, `test`), `--run-all`, `--no-discovery`, `--framework`, `--configuration`, `--report-directory` |
+| `cratis affected run` | Selects, then runs; in `merge` mode refreshes the coverage maps: adds `--results-directory`, `--collector`, `--parallelism`, `--projects` |
+| `cratis affected projects` | Lists test projects to split a merge-time run across jobs: `--to` |
+| `cratis affected replay` | Measures the selection on merged history: `--branch`, `--count`, `--failures`, `--report-directory` |
+
+`.cratis/affected.json` tunes triggers, project roles, file policies, granularity,
+attribution and rollup. See Configuration and Commands in `affected-tests.md` for every key and the global CLI flags. Use a separate required lane for tests the affected runner cannot execute; use path filters and sharding there if useful.
+
+## Verify
+
+1. Re-run the same `ci-timings.sh` command after at least as many new runs as the
+   baseline sampled; say so when fewer exist.
+2. Report expected against measured savings, wall and runner-minutes separately, and
+   whether the class moved. A saving not measured is labelled expected.
+3. Run `actionlint` and `zizmor` on every edited workflow when installed. Pass is exit
+   `0` with no findings; a tool not installed is reported as not run, not as clean.
+4. Compare required check names before and after; a renamed job or matrix key
+   silently removes a required check.
+5. Ship the workflow change as `no-release`.
+
+Diagnose a failing required check before optimizing it.
 
 ## References
 
-- Read `references/build-once-and-shard.md` when changing how a build is shared across jobs or how tests are split.
-- Read `references/caching.md` when adding or changing a dependency, Docker or build cache.
-- Read `references/required-checks-and-path-filters.md` when adding path filters, an aggregator, or `merge_group`.
-- Read `references/publish-pipelines.md` when a release or deploy workflow queues, drops runs or rebuilds.
-- Read `references/flaky-and-hung-jobs.md` when runs fail, hang or are rerun.
-- Read `references/test-setup-cost.md` when test steps outlast reported test time, tests duplicate a dependency's suite, or compiles repeat per push.
-- Read `references/runner-sizing-and-images.md` when choosing runners, sizing parallelism, or when jobs are uniformly slow, pull images, install tools or reuse workspaces.
-- Read `references/security-and-pinning.md` when a change touches actions, permissions, triggers or caches.
-- Execute `scripts/ci-timings.sh` for every measurement; read it only to change it. Its self-test reads the synthetic inputs `scripts/fixtures/runs.json` and `scripts/fixtures/jobs/1003.json`, `scripts/fixtures/jobs/1007.json`, `scripts/fixtures/jobs/1010.json`; edit them only together with the expected lines in the script.
+- [build-once-and-shard](references/build-once-and-shard.md): sharing one build across jobs, splitting tests, merging jobs, analyzer ownership.
+- [caching](references/caching.md): adding or changing a dependency, Docker or build cache.
+- [required-checks-and-path-filters](references/required-checks-and-path-filters.md): path filters, the aggregator, event deduplication, `merge_group`.
+- [publish-pipelines](references/publish-pipelines.md): a release or deploy workflow queues, drops runs or rebuilds; release action inputs, outputs and reasons.
+- [flaky-and-hung-jobs](references/flaky-and-hung-jobs.md): runs fail, hang or are rerun.
+- [test-setup-cost](references/test-setup-cost.md): test steps outlast reported test time, tests duplicate a dependency's suite, compiles repeat per push.
+- [runner-sizing-and-images](references/runner-sizing-and-images.md): choosing runners, sizing parallelism, uniformly slow jobs, images, tools, warm workspaces.
+- [security-and-pinning](references/security-and-pinning.md): a change touches actions, permissions, triggers or caches.
+- [affected-tests](references/affected-tests.md): a .NET pull-request lane mostly runs tests the change cannot reach.
+- [shared-workflows](references/shared-workflows.md): before adding a cache, gate, policy or maintenance job; each shared block's inputs and caller rules.
+- Run `scripts/ci-timings.sh` for measurements. Change its fixtures only together with the matching self-test expectations.

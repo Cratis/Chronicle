@@ -112,6 +112,9 @@ public class OverlaySink(
     /// </summary>
     public bool IsReplaying => _replay.IsActive;
 
+    /// <inheritdoc/>
+    public Task<bool> CanGuaranteeExactlyOnceWrites() => own.CanGuaranteeExactlyOnceWrites();
+
     /// <summary>
     /// Check whether an event changes an instance, following the rules of a live rehearsal.
     /// </summary>

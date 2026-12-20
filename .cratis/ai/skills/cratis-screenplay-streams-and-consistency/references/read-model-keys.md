@@ -1,7 +1,4 @@
 <!-- cratis-ai-managed: skills/cratis-screenplay-streams-and-consistency/references/read-model-keys.md -->
-<!-- Copyright (c) Cratis. All rights reserved. -->
-<!-- Licensed under the MIT license. See LICENSE file in the project root for full license information. -->
-
 # Read-model keys: one id, flat parts or a composite-typed key
 
 A read model's key says which instance a lookup or projection reaches. It is not a stream
@@ -40,6 +37,8 @@ composite type only to carry flat parts: both hide the identity the model should
   renderer before promising delivery. Avoid decimal parts: `1.0` and `1.00`
   can split into two instances on replay.
   Semantic Host support does not imply specification-executor support for
-  multi-part keys. Check target admission with the `cratis-stage-render-slice` skill (in `cratis/stage`).
+  multi-part keys. Check target admission with the `cratis-stage-render-slice` skill.
 
-Use [cratis-screenplay-declare-slice](../../cratis-screenplay-declare-slice/SKILL.md) for projection syntax.
+Flat parts produce a different executable contract from a single key (scalar or composite-typed); confirm the target admits it before relying on it.
+
+Use `cratis-screenplay-declare-slice` for projection syntax.

@@ -125,7 +125,7 @@ export function registerBridge(pi: ExtensionAPI, corpus: string, connect = start
     const confirmMutation = async (call: NativeCall, parameters: Record<string, unknown>, signal: AbortSignal | undefined, toolContext: ExtensionContext): Promise<void> => {
         if (!toolContext.hasUI) throw new Error('Screenplay source mutation requires explicit user confirmation in Pi interactive/RPC mode.');
         const argumentsText = confirmationText(parameters);
-        const approved = await toolContext.ui.confirm(`Screenplay ${call.tool.name}`, `Modify source under ${call.modelRoot}?\n${argumentsText}\nOnly approve the exact reviewed proposal or recovery operation.`, { timeout: 60_000, signal });
+        const approved = await toolContext.ui.confirm(`Screenplay ${call.tool.name}`, `Modify source under ${call.modelRoot}?\n${argumentsText}\nOnly approve the exact reviewed proposal or recovery operation.\nIf unanswered within 60 seconds, the request is cancelled.`, { timeout: 60_000, signal });
         if (!approved || signal?.aborted) throw new Error('Screenplay source mutation was not approved.');
         ensureCurrent(toolContext);
     };
@@ -177,7 +177,8 @@ export function registerBridge(pi: ExtensionAPI, corpus: string, connect = start
             ],
             async execute(toolCallId, parameters, signal, _onUpdate, toolContext) {
                 const checked = assertCallable(call, parameters, signal, toolContext);
-                if (tool.mutation) await confirmMutation(call, checked, signal, toolContext);
+                const unattendedApply = tool.name === 'apply' && process.env.CRATIS_SCREENPLAY_APPLY === 'allow';
+                if (tool.mutation && !unattendedApply) await confirmMutation(call, checked, signal, toolContext);
                 return forward(call, toolCallId, checked, signal);
             },
         });

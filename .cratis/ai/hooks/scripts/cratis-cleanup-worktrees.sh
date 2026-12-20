@@ -3,15 +3,16 @@
 # Copyright (c) Cratis. All rights reserved.
 # Licensed under the MIT license. See LICENSE file in the project root for full license information.
 #
-# Deterministic cleanup of delivered work: linked worktrees and local branches whose work has
-# reached the default branch. One script, every harness: Claude Code and Pi run it from hooks, and
-# the ship-changes prompt runs it as a mandatory last step for harnesses without hooks.
+# Deterministic cleanup of linked worktrees whose work has reached the default branch. Local branches
+# are reported but kept: Git cannot atomically check that a branch is unused and delete its verified tip.
+# Claude Code and Pi run this from hooks, and the ship-changes prompt runs it for harnesses without hooks.
 #
-# A worktree or branch is removed only on EVIDENCE that its work was delivered, never on a guess:
+# Cleanup requires EVIDENCE that the work was delivered, never a guess:
 #   1. its tip is merged into origin/<default> AND was integrated (it is not simply sitting on the
 #      default branch's first-parent history, which is where a brand-new, empty branch sits), or
 #   2. its tip is merged into origin/<default> and its upstream is gone (the PR branch was deleted), or
-#   3. GitHub reports a merged pull request whose head commit is exactly this tip.
+#   3. GitHub reports a pull request for this exact head ref and tip merged into the default branch,
+#      and its merge commit is reachable from the locally known origin/<default>.
 # Anything else is KEPT and reported with the reason. Nothing is ever forced: a dirty, locked,
 # current or live-held worktree is kept. Ignored/untracked files must be archived or removed first,
 # including .ai-work/. A non-empty .ai-work/ is also preserved when tracked, unless opted in below.
@@ -36,6 +37,8 @@
 # Usage:
 #   cratis-cleanup-worktrees.sh [--dry-run] [--quiet] [--no-fetch] [--no-reclaim] [--include-work-records=<path>]...
 #                                                                 run in the repository (any worktree)
+#   --dry-run                                                   use existing refs without fetching,
+#                                                               pruning or updating worktree metadata
 #   --include-work-records=<path>                                bypass record preservation for this
 #                                                                 exact worktree only; repeatable, manual
 #                                                                 only, ignored in hook mode. It permits
@@ -96,8 +99,13 @@ IDLE_MINUTES=${CRATIS_RECLAIM_IDLE_MINUTES:-60}
 # ── Self-test ─────────────────────────────────────────────────────────────────
 if [ "$SELFTEST" = 1 ]; then
     self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
-    t=$(mktemp -d "${TMPDIR:-/tmp}/cleanup-selftest.XXXXXX"); holder=''
-    trap '[ -z "$holder" ] || { kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; }; rm -rf "$t"' EXIT
+    t=$(mktemp -d "${TMPDIR:-/tmp}/cleanup-selftest.XXXXXX") || exit 2
+    holder=''
+    # A signal can arrive just before holder=$!; nounset on Bash 3.2 rejects an unset $!.
+    trap 'set +u; holder=${holder:-$!}; [ -z "$holder" ] || { kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; }; rm -rf "$t"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     t=$(cd "$t" && pwd -P)
     export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t CRATIS_CLEANUP_NO_GH=1
     git init -q --bare -b main "$t/origin.git"
@@ -127,7 +135,8 @@ if [ "$SELFTEST" = 1 ]; then
     echo j > "$t/wt-unmerged/obj/junk"; echo h > "$t/wt-live-holder/bin/h.dll"; echo m > "$t/repo/bin/m.dll"
     echo handoff > "$t/wt-records/.ai-work/.handoff"
     echo build > "$t/wt-ignored/ignored-output"
-    (cd "$t/wt-live-holder" && exec sleep 120) & holder=$!
+    # The EXIT trap, not elapsed test time, ends the holder. exec leaves only one PID to reap.
+    (cd "$t/wt-live-holder" && exec sleep 604800) & holder=$!
     git -C "$t/wt-locked-detached" checkout -q --detach
     git worktree lock "$t/wt-locked"
     git worktree lock --reason pinned "$t/wt-locked-detached"
@@ -138,8 +147,8 @@ if [ "$SELFTEST" = 1 ]; then
     out=$("$self" --no-fetch 2>&1) || { echo "FAIL: exit $?"; echo "$out"; exit 1; }
     fail=0; checks=0; chk() { checks=$((checks + 1)); if ! eval "$2"; then echo "FAIL: $1"; fail=1; fi; }
     chk "delivered worktree removed"   '[ ! -d "$t/wt-delivered" ]'
-    chk "delivered branch removed"     '! git rev-parse -q --verify refs/heads/delivered >/dev/null'
-    chk "loose merged branch removed"  '! git rev-parse -q --verify refs/heads/loose-delivered >/dev/null'
+    chk "delivered branch kept"        'git rev-parse -q --verify refs/heads/delivered >/dev/null'
+    chk "loose merged branch kept"     'git rev-parse -q --verify refs/heads/loose-delivered >/dev/null'
     chk "dirty worktree kept"          '[ -d "$t/wt-dirty" ]'
     chk "unmerged worktree kept"       '[ -d "$t/wt-unmerged" ]'
     chk "unmerged branch kept"         'git rev-parse -q --verify refs/heads/unmerged >/dev/null'
@@ -159,7 +168,7 @@ if [ "$SELFTEST" = 1 ]; then
     chk "live holder kept"             '[ -d "$t/wt-live-holder" ]'
     chk "live holder reason reported"  'grep -F "worktree $t/wt-live-holder (live-holder):" <<<"$out" | grep -E ": (live holder|live process)" >/dev/null'
     chk "built delivered worktree removed" '[ ! -d "$t/wt-built" ]'
-    chk "built delivered branch removed"   '! git rev-parse -q --verify refs/heads/built >/dev/null'
+    chk "built delivered branch kept"      'git rev-parse -q --verify refs/heads/built >/dev/null'
     chk "fresh worktree output kept"   '[ -f "$t/wt-unmerged/bin/o.dll" ] && [ -f "$t/wt-unmerged/node_modules/pkg/i.js" ]'
     chk "ignored file kept"            '[ -f "$t/wt-ignored/ignored-output" ]'
     chk "ignored file reason"          'grep -Fq "has ignored/untracked files; archive or remove them first" <<<"$out"'
@@ -183,25 +192,41 @@ if [ "$SELFTEST" = 1 ]; then
     out=$("$self" --no-fetch "--include-work-records=$t/wt-records" "--include-work-records=$t/wt-tracked-records" 2>&1) || { echo "FAIL: opt-in exit $?"; echo "$out"; exit 1; }
     chk "opt-in keeps ignored records" '[ -f "$t/wt-records/.ai-work/.handoff" ]'
     chk "opt-in removes tracked records" '[ ! -d "$t/wt-tracked-records" ]'
-    chk "opt-in removes branch"        '! git rev-parse -q --verify refs/heads/tracked-records >/dev/null'
+    chk "opt-in preserves branch"      'git rev-parse -q --verify refs/heads/tracked-records >/dev/null'
     chk "opt-in scope preserves others" '[ -f "$t/wt-scoped-records/.ai-work/.handoff" ]'
     chk "opt-in keeps locked"          '[ -d "$t/wt-locked" ]'
     chk "opt-in keeps locked detached" '[ -d "$t/wt-locked-detached" ]'
     out=$("$self" --include-work-records 2>&1); code=$?
     chk "bare opt-in rejected"         "[ '$code' = 2 ]"
     chk "bare opt-in guidance"         'grep -Fq "requires an explicit worktree path" <<<"$out"'
+    if command -v jq >/dev/null 2>&1; then
+        mkdir "$t/bin" || exit 2
+        cat > "$t/bin/gh" <<'STUB' || exit 2
+#!/bin/sh
+: > "$0.called" || exit 1
+printf '[]\n'
+STUB
+        chmod +x "$t/bin/gh" || exit 2
+        git remote set-url origin https://github.com/example/cleanup.git || exit 2
+        out=$(PATH="$t/bin:$PATH" CRATIS_CLEANUP_NO_GH=0 "$self" --hook --dry-run --no-fetch 2>&1 <<<'{"tool_input":{"command":"git merge topic"}}') || { echo "FAIL: hook dry-run exit $?"; echo "$out"; exit 1; }
+        chk "hook dry-run gets GitHub evidence without creating state" '[ -f "$t/bin/gh.called" ] && [ ! -e .git/cratis-cleanup-gh ]'
+    else
+        echo "SKIP: hook dry-run GitHub cache check requires jq"
+    fi
     [ "$fail" = 0 ] && echo "cratis-cleanup-worktrees self-test: $checks checks passed" && exit 0
     echo "$out"; exit 1
 fi
 
 # ── Locate the repository ─────────────────────────────────────────────────────
+# Read-only checks must not refresh worktree indexes or fetch missing objects in partial clones.
+if [ "$DRY" = 1 ]; then export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1; fi
 git rev-parse --git-dir >/dev/null 2>&1 || { [ "$QUIET" = 1 ] || echo "cratis-cleanup-worktrees: not in a git repository" >&2; exit "$([ "$HOOK" = 1 ] && echo 0 || echo 2)"; }
 here=$(pwd -P)
 main_wt=$(git worktree list --porcelain | awk 'NR==1 && $1=="worktree"{sub(/^worktree /,""); print; exit}')
 if [ ! -d "$main_wt" ]; then echo "cratis-cleanup-worktrees: cannot find the main worktree" >&2; exit 2; fi
 cd "$main_wt" || exit 2
 
-if [ "$FETCH" = 1 ]; then git fetch --prune --quiet origin >/dev/null 2>&1 || LOG_NOFETCH=1; fi
+if [ "$DRY" = 0 ] && [ "$FETCH" = 1 ]; then git fetch --prune --quiet origin >/dev/null 2>&1 || LOG_NOFETCH=1; fi
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
 [ -n "$default" ] || { for c in origin/main origin/master; do git rev-parse -q --verify "refs/remotes/$c" >/dev/null && default=$c && break; done; }
 [ -n "$default" ] || { [ "$QUIET" = 1 ] || echo "cratis-cleanup-worktrees: no origin default branch; nothing to compare against" >&2; exit "$([ "$HOOK" = 1 ] && echo 0 || echo 2)"; }
@@ -219,7 +244,10 @@ GH_PULLS=''
 valid_pulls() {
     jq -e -s 'length == 1 and (.[0] | type == "array" and all(.[];
         type == "object" and has("merged_at") and (.merged_at == null or (.merged_at | type == "string")) and
-        (.head | type == "object" and (.ref | type == "string") and (.sha | type == "string"))))' "$1" >/dev/null 2>&1
+        (.head | type == "object" and (.ref | type == "string") and (.sha | type == "string")) and
+        (.base | type == "object" and (.ref | type == "string" and length > 0)) and
+        has("merge_commit_sha") and ((.merged_at == null and .merge_commit_sha == null) or
+            (.merge_commit_sha | type == "string" and test("\\A([a-f0-9]{40}|[a-f0-9]{64})\\z")))))' "$1" >/dev/null 2>&1
 }
 lock_stat() { stat -c '%i %Y' "$1" 2>/dev/null || stat -f '%i %m' "$1" 2>/dev/null; }
 fresh_stamp() {
@@ -256,6 +284,10 @@ hook_pulls() (
     common=$(git rev-parse --git-common-dir) || exit 1
     state="$common/cratis-cleanup-gh/$repo"
     now=$(date +%s)
+    if [ "$DRY" = 1 ]; then
+        cached_pulls || gh api "repos/$repo/pulls?state=closed&per_page=100" 2>/dev/null
+        exit $?
+    fi
     mkdir -p "$state" 2>/dev/null || exit 1
     if ! take_lock; then cached_pulls; exit $?; fi
     read -r lock_inode _ < <(lock_stat "$state/lock")
@@ -309,8 +341,16 @@ ancestry_delivered() {
     return 1
 }
 github_delivered() {
-    printf '%s' "$GH_PULLS" | jq -e --arg br "$1" --arg sha "$2" \
-        'any(.[]; .merged_at != null and .head.ref == $br and .head.sha == $sha)' >/dev/null 2>&1
+    local merges merge
+    merges=$(printf '%s' "$GH_PULLS" | jq -r --arg br "$1" --arg sha "$2" --arg base "$default_local" \
+        '.[] | select(.merged_at != null and .head.ref == $br and .head.sha == $sha and .base.ref == $base)
+             | .merge_commit_sha' 2>/dev/null) || return 2
+    while IFS= read -r merge; do
+        [ -n "$merge" ] || continue
+        [ "$(GIT_NO_LAZY_FETCH=1 git rev-parse --verify "$merge^{commit}" 2>/dev/null)" = "$merge" ] || continue
+        if GIT_NO_LAZY_FETCH=1 git merge-base --is-ancestor "$merge" "refs/remotes/$default" 2>/dev/null; then return 0; fi
+    done <<< "$merges"
+    return 1
 }
 PLAN_KIND=(); PLAN_PATH=(); PLAN_SHA=(); PLAN_BRANCH=(); PLAN_EVIDENCE=(); NEEDS_GH=0
 plan_item() {
@@ -392,7 +432,7 @@ lsof_matches() {
         /^f./ { kind = substr($0, 2); type = ""; next }
         /^t./ { type = substr($0, 2); next }
         /^n/ {
-            seen_name = 1; path = substr($0, 2)
+            seen_name = 1; path = substr($0, 2); name = path
             if (ignored || path == "(revoked)") next
             # A diagnostic suffix can follow the target directory itself, not just a child path.
             sub(/ (\(stat:|\(FD info error:|FD info error:).*/, "", path)
@@ -415,6 +455,10 @@ lsof_matches() {
                     if (path ~ /^(anon_inode:)?\[[[:alnum:]_]+(:[0-9]+(,[0-9]+)*)?\]$/) next
                     # lsof truncates long names, leaving a digit/comma list ending in `...` with no closing bracket.
                     if (path ~ /^(anon_inode:)?\[[[:alnum:]_]+:[0-9,]*\.\.\.$/) next
+                    # Some lsof builds keep the closing bracket after the ellipsis. Only an a_inode record qualifies,
+                    # because a Unix socket can be bound to that literal file name, and the unstripped name must
+                    # match, so no diagnostic suffix can hide behind it.
+                    if (type == "a_inode" && name ~ /^(anon_inode:)?\[[[:alnum:]_]+:[0-9,]*\.\.\.\]$/) next
                     if (type == "a_inode" && path ~ /^(anon_inode:)?[[:alnum:]_]+$/) next
                     if (type == "unix" && path ~ /^type=[[:upper:]]+( \([[:upper:]]+\))?$/) next
                     if (type == "netlink" && path ~ /^[[:upper:]_]+$/) next
@@ -562,17 +606,18 @@ while IFS= read -r line; do
 done < <(git worktree list --porcelain; echo)
 process_worktree
 
-in_use=$(git worktree list --porcelain | sed -n 's#^branch refs/heads/##p')
+contains_line() { [[ $'\n'"$1"$'\n' == *$'\n'"$2"$'\n'* ]]; }
+in_use=$(git worktree list --porcelain)
 planned_branches=$(printf '%s\n' "${PLAN_BRANCH[@]+"${PLAN_BRANCH[@]}"}")
-while IFS='|' read -r b bsha; do
+while IFS=$'\t' read -r ref bsha; do
+    b=${ref#refs/heads/}
     if [ -z "$b" ] || [ "$b" = "$default_local" ]; then continue; fi
-    # Drain producers under pipefail: grep -q can turn a match into a SIGPIPE failure.
-    if printf '%s\n' "$in_use" | grep -x "$b" >/dev/null; then
+    if contains_line "$in_use" "branch $ref"; then
         [ "$DRY" = 0 ] || continue
-        printf '%s\n' "$planned_branches" | grep -x "$b" >/dev/null || continue
+        contains_line "$planned_branches" "$b" || continue
     fi
     plan_item branch "$b" "$bsha" "$b"
-done < <(git for-each-ref --format='%(refname:short)|%(objectname)' refs/heads)
+done < <(git for-each-ref --format='%(refname)%09%(objectname)' refs/heads)
 
 abort_sweep() {
     echo "cratis-cleanup-worktrees: GitHub evidence unavailable; 0 removed, keeping the entire sweep" >&2
@@ -587,23 +632,34 @@ for ((i=0; i<${#PLAN_KIND[@]}; i++)); do
     fi
 done
 
+report_branch() {
+    local br="$1" sha="$2" ev="$3" ref listing
+    ref="refs/heads/$br"
+    if [ -n "$ev" ] && [ "$(git rev-parse -q --verify "$ref")" != "$sha" ]; then
+        note_kept "branch $br: tip changed since planning"
+    elif ! listing=$(git worktree list --porcelain) || [ -z "$listing" ]; then
+        note_kept "branch $br: could not verify worktree occupancy"
+    elif contains_line "$listing" "branch $ref"; then
+        [ -z "$ev" ] || note_kept "branch $br: checked out in a worktree"
+    elif [ -z "$ev" ]; then
+        note_kept "branch $br: work not delivered to $default"
+    else
+        # A future deletion needs an expected-old OID and exclusion of concurrent checkout.
+        # Git's ref transaction can compare the OID but cannot make this occupancy check atomic.
+        note_kept "branch $br: $ev; cannot rule out a concurrent checkout"
+    fi
+}
+
 # ── Execute the resolved plan, rechecking tips and worktree safety ─────────────
-git worktree prune >/dev/null 2>&1
+if [ "$DRY" = 0 ]; then git worktree prune >/dev/null 2>&1; fi
 for ((i=0; i<${#PLAN_KIND[@]}; i++)); do
     kind=${PLAN_KIND[i]}; path=${PLAN_PATH[i]}; sha=${PLAN_SHA[i]}; br=${PLAN_BRANCH[i]}; ev=${PLAN_EVIDENCE[i]}
-    if [ "$kind" = branch ]; then
-        git worktree list --porcelain | sed -n 's#^branch refs/heads/##p' | grep -x "$br" >/dev/null && continue
-    fi
+    if [ "$kind" = branch ]; then report_branch "$br" "$sha" "$ev"; continue; fi
     if [ -z "$ev" ]; then
-        if [ "$kind" = worktree ]; then note_kept "worktree $path (${br:-detached}): work not delivered to $default"
-        else note_kept "branch $br: work not delivered to $default"; fi
+        note_kept "worktree $path (${br:-detached}): work not delivered to $default"
         continue
     fi
-    if [ "$kind" = worktree ]; then wt=$path; execute_worktree "$ev"; continue; fi
-    [ "$(git rev-parse -q --verify "refs/heads/$br")" = "$sha" ] || { note_kept "branch $br: tip changed since planning"; continue; }
-    if [ "$DRY" = 1 ]; then note_removed "branch $br: would delete, $ev"
-    elif git branch -D "$br" >/dev/null 2>&1; then note_removed "branch $br: $ev"
-    else note_kept "branch $br: git refused to delete it"; fi
+    wt=$path; execute_worktree "$ev"
 done
 
 # ── Reclaim build output from the worktrees that stay ─────────────────────────

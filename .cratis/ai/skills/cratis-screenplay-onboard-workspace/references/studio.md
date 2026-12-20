@@ -1,0 +1,6 @@
+<!-- cratis-ai-managed: skills/cratis-screenplay-onboard-workspace/references/studio.md -->
+# Exchange a model with Studio
+
+- **Import:** In an open board choose Screenplay file, folder or ZIP. Check the preview's diagnostics and omissions before **Accept & Import**. Check the imported slices and any reported sketch, mockup, image or issue-link losses. Cancel rather than treating a lossy preview as a round trip.
+- **Export:** Choose Screenplay folder for a repository or to carry sketches, mockups, images and issue links. Extract the ZIP intact, read export warnings, and compile the exported model; re-import into an empty project and compare when continuity matters.
+- **Git sync:** Choose a dedicated branch/folder destination; Studio commits the board's files there, replacing whatever the folder holds. Studio never overwrites a repository change it has not seen: when the folder changed since its last commit, it stops committing and lists **Files that differ**. Then import the repository's version through import preview, or confirm committing the board's version on top (the repository's change stays in history). Enable the import offer if repository edits should come back. Reconcile elsewhere first if both changes must survive. **Stop syncing** (after confirmation) only stops future commits; nothing already committed is removed.

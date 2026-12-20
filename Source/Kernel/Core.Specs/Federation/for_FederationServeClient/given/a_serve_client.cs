@@ -4,7 +4,6 @@
 using Cratis.Chronicle.Configuration;
 using Cratis.Chronicle.Federation.given;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace Cratis.Chronicle.Federation.for_FederationServeClient.given;
 
@@ -56,14 +55,8 @@ public class a_serve_client : Specification
 
     protected void Start()
     {
-        var options = Options.Create(new ChronicleOptions
-        {
-            Federation = new Cratis.Chronicle.Configuration.Federation
-            {
-                Dial = new FederationDialOptions { Enabled = true, EventStore = "local", Namespace = "ns", Serve = _serving, ServeEventTypes = _serveEventTypes }
-            }
-        });
-        _client = new(_pullService, options, NullLogger<FederationServeClient>.Instance, Timing, _clock, _dialStatus);
-        _client.Start(_connection);
+        var dial = new FederationDialOptions { Enabled = true, EventStore = "local", Namespace = "ns", Serve = _serving, ServeEventTypes = _serveEventTypes };
+        _client = new(_pullService, NullLogger<FederationServeClient>.Instance, Timing, _clock, _dialStatus);
+        _client.Start(_connection, dial);
     }
 }

@@ -17,13 +17,13 @@ The example is intentionally not binding-ready: `reads` and the `concurrency` bl
 
 domain Acme.Academy
 
-concept MemberId : Uuid                    // event source id of one member stream
-concept CourseId : Uuid                    // event source id of one course stream
+concept MemberId     : Uuid                    // event source id of one member stream
+concept CourseId     : Uuid                    // event source id of one course stream
 concept EnrollmentId : Uuid                 // event source id of one enrollment stream
-concept Email : String pii
+concept Email        : String pii
   pii reason "Identifies a person"
   validate
-    not empty  message "An email is required"
+    not empty message "An email is required"
 
 policy IsAuthenticated
   require authenticated
@@ -47,7 +47,7 @@ module Membership
         authorize IsCoordinator
         produces event MemberRegistered
           email Email = email
-          name String = name
+          name  String = name
       constraint UniqueMemberEmail
         unique email on MemberRegistered
         ignore casing
@@ -127,7 +127,7 @@ module Courses
         by courseId CourseId
       projection CourseAvailabilityProjection => CourseAvailability
         from CourseOpened
-          courseId = $eventSourceId
+          courseId  = $eventSourceId
           openSeats = seats
         from MemberEnrolled key courseId
           decrement openSeats
@@ -158,11 +158,11 @@ module Courses
         then denied
 
     slice StateChange EnrollMember
-      description "Enforced at append: one active enrollment per member and course (composite unique constraint, released by withdrawal), and one MemberEnrolled per enrollment stream. A retry with the same enrollment ID after a lost reply cannot enroll twice; the composite constraint alone lets a source reclaim its own value. Constraint-index maintenance runs after commit; retry unchanged if Chronicle refuses the append while the index catches up. NOT enforced in the model today: 'enrollments never exceed the course capacity'. The rule depends on other streams' state: `reads` is PLAY0271 and `require` over a view is PLAY0268 at binding. The enrollment-to-course fan-in cannot be protected as modeled (see the CourseAvailability slice): concurrent enrollments can overbook. Target enforcement is an open decision (consistency-and-concurrency.md section 3); the model stays as stated intent, recorded in STATE.md."
+      description "Enforced at append: one active enrollment per member and course (composite unique constraint, released by withdrawal), and one MemberEnrolled per enrollment stream. A retry with the same enrollment ID after a lost reply cannot enroll twice; the composite constraint alone lets a source reclaim its own value. Constraint-index maintenance runs after commit; the append is already committed; if Chronicle refuses a later append while the index catches up, retry that later request unchanged with its original idempotency keys. NOT enforced in the model today: 'enrollments never exceed the course capacity'. The rule depends on other streams' state: `reads` is PLAY0271 and `require` over a view is PLAY0268 at binding. The enrollment-to-course fan-in cannot be protected as modeled (see the CourseAvailability slice): concurrent enrollments can overbook. Target enforcement is an open decision (consistency-and-concurrency.md section 3); the model stays as stated intent, recorded in STATE.md."
       command EnrollMember
         enrollmentId EnrollmentId identifier
-        courseId    CourseId
-        memberId    MemberId
+        courseId     CourseId
+        memberId     MemberId
         concurrency
           eventSource
         reads CourseAvailability as course by courseId   // stated intent, unprotected (PLAY0271 at binding)
@@ -188,8 +188,8 @@ module Courses
           seats = 12
         when EnrollMember
           enrollmentId = "0d3b9e2a-6c4f-4f1e-8b7a-5e2d1c3b4a01"
-          courseId    = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
-          memberId    = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
+          courseId     = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
+          memberId     = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
         then MemberEnrolled
           for "0d3b9e2a-6c4f-4f1e-8b7a-5e2d1c3b4a01"
           courseId = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
@@ -207,8 +207,8 @@ module Courses
           memberId = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
         when EnrollMember
           enrollmentId = "0d3b9e2a-6c4f-4f1e-8b7a-5e2d1c3b4a01"
-          courseId    = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
-          memberId    = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
+          courseId     = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
+          memberId     = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
         then error "Constraint 'EnrolOnce' is violated: the event source already has the constrained event."
 
       specification RefusingAnEnrollmentWithoutTheCoordinatorRole
@@ -216,8 +216,8 @@ module Courses
           authenticated
         when EnrollMember
           enrollmentId = "0d3b9e2a-6c4f-4f1e-8b7a-5e2d1c3b4a01"
-          courseId    = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
-          memberId    = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
+          courseId     = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
+          memberId     = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
         then denied
       specification RefusingASecondActiveEnrollmentUnderANewId
         given caller
@@ -232,8 +232,8 @@ module Courses
           memberId = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
         when EnrollMember
           enrollmentId = "1e4c0f3b-7d5a-4a2f-9c8b-6f3e2d4c5b12"
-          courseId    = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
-          memberId    = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
+          courseId     = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
+          memberId     = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
         then error "Constraint 'OneActiveEnrollmentPerMemberAndCourse' is violated: another event source already holds the constrained value."
       specification ReEnrollingAfterWithdrawal
         given caller
@@ -251,8 +251,8 @@ module Courses
           courseId = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
         when EnrollMember
           enrollmentId = "1e4c0f3b-7d5a-4a2f-9c8b-6f3e2d4c5b12"
-          courseId    = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
-          memberId    = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
+          courseId     = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
+          memberId     = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
         then MemberEnrolled
           for "1e4c0f3b-7d5a-4a2f-9c8b-6f3e2d4c5b12"
           courseId = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
@@ -262,7 +262,7 @@ module Courses
       description "NOT enforced in the model today: a withdrawal must name an existing active enrollment of the same course. `courseId` is only a routing reference supplied by the caller, so without this check a wrong course would restore a seat elsewhere, and a withdrawal of an enrollment that does not exist would invent a free seat. Stated as `reads` + `require` over ActiveEnrollmentEntry (PLAY0271/PLAY0268 at binding). Target enforcement: a protected decision read of the enrollment (it is keyed directly by the enrollment source id, so it qualifies). Requirements to test in the target: withdrawing an unknown enrollment is rejected; withdrawing with another course is rejected; a correct withdrawal restores one seat."
       command WithdrawEnrollment
         enrollmentId EnrollmentId identifier
-        courseId    CourseId
+        courseId     CourseId
         reads ActiveEnrollmentEntry as enrollment by enrollmentId   // stated intent, unprotected
         validate
           require enrollment.courseId == courseId
@@ -283,7 +283,7 @@ module Courses
           memberId = "6f1c2a8e-0b1d-4d55-9a3e-2f6a7c1d0e11"
         when WithdrawEnrollment
           enrollmentId = "0d3b9e2a-6c4f-4f1e-8b7a-5e2d1c3b4a01"
-          courseId    = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
+          courseId     = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
         then EnrollmentWithdrawn
           for "0d3b9e2a-6c4f-4f1e-8b7a-5e2d1c3b4a01"
           courseId = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
@@ -292,7 +292,7 @@ module Courses
           authenticated
         when WithdrawEnrollment
           enrollmentId = "0d3b9e2a-6c4f-4f1e-8b7a-5e2d1c3b4a01"
-          courseId    = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
+          courseId     = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
         then denied
       specification RefusingASecondWithdrawal
         given caller
@@ -307,7 +307,7 @@ module Courses
           courseId = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
         when WithdrawEnrollment
           enrollmentId = "0d3b9e2a-6c4f-4f1e-8b7a-5e2d1c3b4a01"
-          courseId    = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
+          courseId     = "a4e7c1d2-3b5f-4a6e-9c8d-7f1e2d3c4b02"
         then error "The enrollment does not belong to that course"
       specification AppendingASecondWithdrawal
         given MemberEnrolled
@@ -326,15 +326,15 @@ module Courses
       description "An active enrollment is present until withdrawal; the facts stay in history."
       readmodel ActiveEnrollmentEntry
         enrollmentId EnrollmentId
-        courseId    CourseId
-        memberId    MemberId
+        courseId     CourseId
+        memberId     MemberId
       query ActiveEnrollmentById => ActiveEnrollmentEntry optional
         by enrollmentId EnrollmentId
       projection ActiveEnrollments => ActiveEnrollmentEntry
         from MemberEnrolled
           enrollmentId = $eventSourceId
-          courseId = courseId
-          memberId = memberId
+          courseId     = courseId
+          memberId     = memberId
         remove with EnrollmentWithdrawn
       specification ShowingAnActiveEnrollment
         given caller

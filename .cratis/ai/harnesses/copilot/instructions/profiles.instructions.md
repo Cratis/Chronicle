@@ -2,23 +2,21 @@
 applyTo: "**/.cratis/**"
 paths:
   - "**/.cratis/**"
+audience: public
 ---
 <!-- cratis-ai-managed: harnesses/copilot/instructions/profiles.instructions.md -->
 <!-- cratis-ai: generated Copilot instructions. Do not edit; rules/ is the source. -->
 
 # Profiles
 
-In `.cratis/ai.json`, use the narrowest `profiles` and `languages` that cover the repository. Start with `cratis/application` for a product built on Cratis or `cratis/engineering` for a Cratis library or tool. Use `cratis ai profiles list --all` for other IDs. In `profile-catalog.json`, `availableTargets` lists a profile's skills; `composes` includes other profiles transitively. The selection is a union. A composed profile must match a configured language or be language-agnostic; direct selections and omitted `languages` bypass that filter.
+Select `profiles` and `languages` in `.cratis/ai.json` that cover exactly what the repository writes, because every installed rule and skill costs each session context. Take IDs from `cratis ai profiles list`; never guess them.
 
-| Rule frontmatter | Profile condition |
-|---|---|
-| No `profile` | None. |
-| `profile: framework` | Selection or composition includes `cratis/engineering` or a child. |
-| `profile: application` | Selection or composition includes `cratis/application` or a child. The mixed `cratis/v2/application` profile alone is not a match. |
-| `profile: cratis/<id>` | The repository directly selects that ID or a child; composition alone does not count. |
+- **Base.** `cratis/application` for a product built on Cratis; `cratis/engineering` for a Cratis library or tool. Narrow an application through `languages`, not `cratis/application/<lang>` profiles, which omit the skills for running and diagnosing it.
+- **List every language written**, frontend included (`csharp,typescript`), because a composed profile for an unlisted language is dropped silently.
+- **Add per tool.** `cratis/stage` to render or run a model, `cratis/studio` to work in Studio through its MCP server, `cratis/direct` to start new work as Cratis Direct stories, `cratis/chronicle/mcp` to inspect a running store, `cratis/screenplay` to model where the selection lacks it. `cratis/modeling/screenplay-stage` installs only modeling, Screenplay authoring and the Stage sandbox; `cratis/stage` adds render; `cratis/screenplay` adds handoff and the extended Screenplay skills. A selected profile is not model-first opt-in. **Only during an upgrade:** the matching `cratis/migrate/<product>-<from>-to-<to>` profile; reinstall without it once the upgrade is merged.
+- **Select explicitly.** `cratis/application` composes neither `cratis/arc/typescript` nor `cratis/arc/go`, which a TypeScript or Go backend needs; no profile composes `cratis/codescene`, `cratis/playwright` or `cratis/orchestration`. `cratis/application` composes `cratis/application/python`, which carries the Arc and Chronicle Python skills; `cratis/language/<lang>` alone adds conventions, not SDK skills.
 
-An installed rule must also pass language selection: unscoped or language-neutral `applyTo` is universal; language globs must match a configured language or select documentation through `cratis/documentation` for Markdown. Harnesses use `applyTo` or `paths` to scope loading by file.
+When changing the catalog or rule frontmatter (`cratis-ai-corpus-authoring`, profile `cratis/engineering/core`):
 
-Opt into `cratis/codescene` or `cratis/playwright` explicitly. `cratis ai install` registers selected MCP declarations in managed harnesses. Install `cs-mcp` separately for CodeScene and authenticate when required. Pi starts deferred servers through `cratis_enable_mcp`; `mcpServers.<id>.eager: true` starts them with the session. Set `mcpServers.<id>.enabled: false` to opt out. Report missing tools; exploratory browser checks are not substitutes for repository tests.
-
-Change the canonical catalog or asset, not a consumer's managed copy or generated adapter. Keep linked skills reachable in every profile that installs their caller; the full plugin tree does not prove profile reachability.
+- A composed profile installs only when a configured language or `language-agnostic` matches it; direct selections and omitted `languages` skip that filter.
+- Rule `profile: application` or `framework` needs `cratis/application` or `cratis/engineering` (or a child) in the resolved selection, so `cratis/v2/application` alone drops it; `profile: cratis/<id>` needs that ID or a child selected directly. A language `applyTo` also needs that language configured (Markdown: `cratis/documentation`).

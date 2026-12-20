@@ -1,59 +1,25 @@
 <!-- cratis-ai-managed: skills/cratis-arc-expose-query/references/csharp.md -->
-# C#: expose a model-bound Arc query
+# Expose an Arc query in C#
 
-Prerequisite: an Arc host with the storage integration for the read model registered.
+- [`csharp-declare.md`](csharp-declare.md) — read when declaring a read model and its queries: method rules, return shapes, arguments and injected services.
+- [`csharp-route-options.md`](csharp-route-options.md) — read when setting the route or HTTP method, binding query options, or running a query in process.
+- [`csharp-observable.md`](csharp-observable.md) — read when the query is observable: provider sources, change delivery and subscriptions.
+- [`csharp-live-guards.md`](csharp-live-guards.md) — read when a live query needs emission guards, row narrowing or clock-driven re-evaluation.
+- [`csharp-filters.md`](csharp-filters.md) — read when adding query filters, renderers, read-model interceptors or serving a Chronicle-backed read model.
 
-Connect MongoDB with `WithMongoDB()` before resolving the collection. Start with the existing `Author` projection; it already owns the row shape and event mapping. Mark the record `[ReadModel]` if it is not already marked and add this public static method. Import `Cratis.Arc.Queries.ModelBound` for the attribute and `MongoDB.Driver` for the collection. Arc supplies the collection; it is not a client argument.
 
-```csharp
-public static IEnumerable<Author> AllAuthors(IMongoCollection<Author> collection) =>
-    collection.Find(_ => true).ToList();
-```
+`ParkingPermit`, `PermitId` and the other names below are illustrative; use the application's own domain language.
 
-Register an author and check that calling the query returns the known `Id` and `Name`.
+## Common mistakes
 
-## Choose a live query when an open view must stay current
+- Making the query an instance method instead of `public static`.
+- Placing a C# optional (default-valued) parameter before a required service parameter. Nullable alone does not make a parameter optional in C#.
 
-Replace the snapshot method with this method and import `System.Reactive.Subjects`:
+## Not supported in this SDK
 
-```csharp
-public static ISubject<IEnumerable<Author>> AllAuthors(IMongoCollection<Author> collection) =>
-    collection.Observe();
-```
-
-Subscribe to `AllAuthors`. Check its first list, register an author, then check that the same subscription delivers the new `Id` and `Name`.
-
-## When the first result is empty or changes never arrive
-
-- **The first result looks empty:** a ready, successful frame with `data: []` is a valid list. If no initial frame is ready, keep it pending or show the transport failure; do not show an empty list.
-- **Initial rows load but changes never arrive:** verify MongoDB supports change streams and check the live response before changing the projection or adding client polling.
-
-## When the caller wants one graph snapshot
-
-Start with registered graph views and the graph projection's existing `Group`, `Person` and `MemberOf` declarations. Import `Cratis.Chronicle.Graphs` and `Cratis.Arc.Queries.ModelBound`. Anchor a view at the root node; follow the edge only for the member the caller needs:
-
-```csharp
-[ViewOf<Person>]
-public record MemberSummary(PersonId Id, PersonName? Name);
-
-[ReadModel, ViewOf<Group>]
-public record GroupWithMembers(GroupId Id, [Follows<MemberOf>] IReadOnlyList<MemberSummary> Members)
-{
-    public static Task<GroupWithMembers?> ById(GroupId id, IGraph graph) =>
-        graph.Nodes<GroupWithMembers>().Where(g => g.Id, id).FirstOrDefault();
-}
-```
-
-Expect `null` for a missing group, an empty list for an existing group with no members. A relation filter selects matching **roots**, not a subset of each root's members. Return this as a finite query; it isn't a live subscription. For a path of unknown length, use parameterized Cypher with a tenant-scoped `IGraphSession` rather than expanding a recursive view. In shared-database mode the session alone does not isolate raw Cypher: restrict every matched node and relationship to the trusted namespace or keep the typed view. For an ordinary list or a single document by ID, don't add a graph just to populate a DTO.
-
-## Avoid
-
-- Do not materialize `Observe()` into a list; subscribers need subsequent deliveries.
-- Do not expose helper methods as public static queries; keep helpers private.
-- Use `ISubject<IEnumerable<Author>>` for this .NET observable list; a finite query does not need a subject.
-
-## Routes, transformations and time
-
-- **Route:** Arc derives the route. To set it, put `[Path("/api/authors")]` (`Cratis.Arc.Queries.ModelBound`) on the query method; not ASP.NET `[Route]`, which a model-bound query does not read.
-- **Per-caller transformation:** implement `IInterceptReadModel<Author>` to format or resolve values after the query selected the rows. An interceptor sees only delivered rows, so it cannot rebuild totals and does not replace authorization or owner-scoped selection.
-- **Time:** an observable emits when stored data changes. For a view that must also emit when time passes, see "Date-sensitive observable queries" in `cratis-arc-diagnose-live-query`.
+- No `id`/`consumes`/field-type metadata on `[ReadModel]`: model CLR properties explicitly, keep a stable `Id` for delta delivery, and configure event consumption on the projection or reducer.
+- No presence-preserving flag on a model-bound parameter. Use a separate explicit criterion when “omitted” differs from “use this default”. No arbitrary nested DTO binding: use scalar arguments or an MVC action for that contract.
+- No declarative watch/topic list on a query. Compose provider observations or return a subscription-owned subject that emits refreshed data on notifications.
+- No model-bound attribute to force a transport independently of result type, or built-in counted-page return wrapper for these methods. Return a supported subject for live delivery or `IQueryable<T>` for provider paging.
+- No observable query in an ahead-of-time compiled host unless its element type is registered. Arc's source generator (it ships with the Arc package) does that for each model-bound query returning `ISubject<T>` or `IAsyncEnumerable<T>` in the project it builds, and is the supported way to register. An unregistered element type fails there with `MissingObservableQueryElementType`, naming the type. The registration alone does not make the whole application ahead-of-time compatible.
+- No per-caller hub quotas or frame-byte limits in `QueryOptions`. Bound emissions there and enforce additional connection and request limits at the host or gateway.

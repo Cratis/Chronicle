@@ -39,7 +39,8 @@ public class FederationRegistry(
         typeof(FederationPeerBound).GetEventType(),
         typeof(FederationPeerUnbound).GetEventType(),
         typeof(FederationGrantSet).GetEventType(),
-        typeof(FederationLinkRevoked).GetEventType()
+        typeof(FederationLinkRevoked).GetEventType(),
+        typeof(FederationDialConfigured).GetEventType()
     ];
 
     readonly SemaphoreSlim _lock = new(1, 1);
@@ -58,7 +59,30 @@ public class FederationRegistry(
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<FederationBindingState>> GetBindings() =>
-        WithDialBinding(await Read(_ => _.Bindings), options.Value.Federation.Dial);
+        await Read(history => WithDialBinding(history.Bindings, FederationDial.Effective(options.Value.Federation.Dial, history.Dial)));
+
+    /// <inheritdoc/>
+    public Task<FederationDialOptions?> GetToldDial() => Read(_ => _.Dial);
+
+    /// <inheritdoc/>
+    public async Task ConfigureDial(FederationDialOptions dial)
+    {
+        Require(dial.EventStore, "an event store is required", reason => new InvalidFederationBinding(FederationDial.BindingId, reason));
+        Require(dial.Namespace, "a namespace is required", reason => new InvalidFederationBinding(FederationDial.BindingId, reason));
+        Require(dial.LogicalSource, "a logical source is required", reason => new InvalidFederationBinding(FederationDial.BindingId, reason));
+
+        if (string.Equals(dial.EventStore, EventStoreName.System.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidFederationBinding(FederationDial.BindingId, "the System event store cannot receive the events of a link");
+        }
+
+        var @event = new FederationDialConfigured(dial.EventStore, dial.Namespace, dial.LogicalSource, dial.Serve, [.. dial.ServeEventTypes]);
+        await Mutate(
+            FederationDial.BindingId,
+            @event,
+            history => EnsureInboxIsAvailable(FederationDial.Binding(dial)!, history.Bindings),
+            history => options.Value.Federation.Dial.Enabled || SameAs(history.Dial, dial));
+    }
 
     /// <inheritdoc/>
     public Task<IReadOnlyList<FederationGrantState>> GetGrants() => Read(_ => _.Grants);
@@ -71,7 +95,7 @@ public class FederationRegistry(
     public async Task Bind(FederationBindingState binding)
     {
         var @event = ToBoundEvent(binding, FederationOrigin.Runtime);
-        await Mutate(binding.Id, @event, history => EnsureInboxIsAvailable(binding, WithDialBinding(history.Bindings, options.Value.Federation.Dial)));
+        await Mutate(binding.Id, @event, history => EnsureInboxIsAvailable(binding, WithDialBinding(history.Bindings, FederationDial.Effective(options.Value.Federation.Dial, history.Dial))));
     }
 
     /// <inheritdoc/>
@@ -174,6 +198,14 @@ public class FederationRegistry(
         var dial = FederationDial.Binding(dialOptions);
         return dial is null ? bindings : [.. bindings.Where(_ => _.Id != dial.Id), dial];
     }
+
+    static bool SameAs(FederationDialOptions? told, FederationDialOptions dial) =>
+        told is not null &&
+        told.EventStore == dial.EventStore &&
+        told.Namespace == dial.Namespace &&
+        told.LogicalSource == dial.LogicalSource &&
+        told.Serve == dial.Serve &&
+        told.ServeEventTypes.SequenceEqual(dial.ServeEventTypes);
 
     static void EnsureInboxIsAvailable(FederationBindingState binding, IReadOnlyList<FederationBindingState> bindings)
     {
@@ -300,12 +332,20 @@ public class FederationRegistry(
         }
     }
 
-    async Task Mutate(string id, object @event, Action<FederationHistory> validateAgainstState)
+    Task Mutate(string id, object @event, Action<FederationHistory> validateAgainstState) =>
+        Mutate(id, @event, validateAgainstState, _ => false);
+
+    async Task Mutate(string id, object @event, Action<FederationHistory> validateAgainstState, Func<FederationHistory, bool> alreadyDone)
     {
         await _lock.WaitAsync();
         try
         {
             await CatchUp();
+            if (alreadyDone(_history))
+            {
+                return;
+            }
+
             validateAgainstState(_history);
             await Append(id, @event);
         }
@@ -329,7 +369,7 @@ public class FederationRegistry(
             configured.TargetNamespace,
             FederationOrigin.Configuration);
         var @event = ToBoundEvent(state, FederationOrigin.Configuration);
-        EnsureInboxIsAvailable(state, WithDialBinding(_history.Bindings, dial));
+        EnsureInboxIsAvailable(state, WithDialBinding(_history.Bindings, FederationDial.Effective(dial, _history.Dial)));
         await Append(id, @event);
         logger.BootstrappedBinding(id);
         await CatchUp();

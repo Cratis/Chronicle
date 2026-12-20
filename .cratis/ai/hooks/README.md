@@ -21,6 +21,15 @@ Two layers:
 
 Claude’s `Stop` gate runs at the end of a turn and checks the working tree, which can differ from the staged changes; it is not a pre-commit hook.
 
+### Read-only exemptions to the secrets guard
+
+The baseline decides first. Only ambiguous file or pattern denials can be exempted, and only for a
+fully understood sequence of read-only commands. The exemption recognizes search filters, tag-list
+patterns, Git pathspecs, find name/path tests, and literal file lists in simple loops. It checks the
+actual operands against the baseline's credential list, including resolved home paths and candidate
+files of content searches. Substitutions, wrappers, arbitrary filter programs, unsafe links, and
+unknown syntax retain the baseline verdict. Failure in the exemption checker retains the denial.
+
 ### Inline interpreter policy
 
 Inline interpreter argv programs (`node -e`/`--eval`/`-p`/`--print`, Python `-c`, Ruby/Perl/Lua/
@@ -73,6 +82,9 @@ Proposed in Cratis/AI#1114 and drafted as `decisions/153-pi-hook-bridge-runs-onl
 Reader glob probes skip directories only when decoded options establish a nonrecursive reader;
 unknown or recursive grep options keep directory matches conservative. Simple sed print/substitution
 programs are data only without in-place edits, execution, or file writes; `-f` remains a file operand.
+A glob with one star over a fixed suffix (`*.xml`, `*.csproj`, `*.props`) is decided from its real matches, so it gets the
+same verdict as naming each matching file: a token-named match refuses it. The probe also runs when the text is a `;` or `&&`
+chain of one reader, plain `ls` listings and literal read-only Git metadata. When no probe can run, the glob is refused.
 GitHub API endpoints are normalized before checking sensitive paths.
 GitHub output filters (`--jq`/`-q`, `--template`/`-t`) may select response fields such as `.env`,
 but may not read the process environment through `env` or `$ENV`, including within expressions.
@@ -147,7 +159,7 @@ The shell-write reference scan keeps conservative leading-dot intersections: a t
 `SHELL`, and the hook process's options do not establish the execution shell's options. Globbed writes
 therefore remain blocked. Read operands under protected paths are not write targets: `rg -n`/`-l`,
 quoted `--glob`/`-g` filters, `grep`/`egrep`/`fgrep` filename filters (`--include`/`--exclude` with a non-empty
-`=value` or separate literal value, never an unquoted glob), and numeric/last-line `sed -n …p` scripts are recognized as read-only.
+`=value` or separate literal value; an unquoted glob is accepted only inside the attached `--include=`/`--exclude=` value), and numeric/last-line `sed -n …p` scripts are recognized as read-only.
 Plain `git branch --list` and `git tag -l`/`--list` accept literal pattern operands, including quoted globs;
 option-looking operands, mutation flags and extra options are not admitted. These list forms retain the
 `&&`-only chain restriction. `git branch -l` is not a list exemption.
@@ -296,15 +308,54 @@ an explicit quality-gate tool, Stop gates, SessionStart, SessionEnd,
 and automatic worktree cleanup. Use the repository's explicit verification and cleanup
 workflows; this slice neither provides full hook parity nor completes Codex integration.
 
+## GitHub Copilot shell-command adapter (partial)
+
+`../harnesses/copilot/hooks.json` registers one `preToolUse` command. With the Copilot
+integration in `cratis ai install` or `cratis ai update`, selecting `copilot` links
+`.github/hooks/cratis-ai.json` to this file. If the repository already owns that path,
+the CLI keeps its file and warns that the Cratis guards are not active. Other files in
+`.github/hooks/` are user hooks outside this adapter's control.
+
+Copilot CLI 1.0.128 loaded the symlink only after the folder was trusted. Trust the
+folder interactively, or use `--trust-folder` for one prompt-mode session. No separate
+hook approval was observed. The same version accepted an unknown top-level key, but
+the managed hook file intentionally omits the ownership marker.
+
+Tool names are matched case-insensitively. The adapter checks `bash` (Copilot CLI)
+and recognizes `run_in_terminal` (not yet verified in VS Code). It accepts
+`toolName`/`toolArgs` or `tool_name`/`tool_input`, including arguments encoded as a
+JSON string. Shell calls need a command and an absolute, existing working directory.
+
+The adapter denies `write_bash` and `write_powershell` because interactive shell
+input cannot be reliably checked as a standalone command. It also denies `powershell`,
+`pwsh`, `sh`, `zsh`, `cmd`, the VS Code task tools `run_task` and
+`create_and_run_task` (tasks can run shell commands), and unrecognized tool names
+containing `bash`, `shell`, `pwsh`, `terminal`, `exec`, or `command`. `read_bash`,
+`list_bash`, `stop_bash`, and non-shell tools such as `view` pass without starting the guards. The hook has no Windows `powershell`
+entry, so these guards are not enforced on Windows/PowerShell hosts.
+
+The bridge runs the store-mutation, secrets, PR-body and shell-write guards without
+executing the pending command. Malformed shell input and guard errors fail closed:
+the adapter reports a denial with exit **2**. Warnings go to stderr, not to the hook
+response. Node and Git are required for the configured hook; if either is missing,
+the hook errors and Copilot denies every tool call, not just shell calls.
+
+The native **30-second timeout fails open**. A 2-second stdin deadline, a 16 MiB input
+limit and a shared **20-second guard budget** (with 10 seconds per guard and bounded
+process-group cleanup) reduce the risk of reaching it; they do not guarantee enforcement.
+
+**Not wired:** edit/create protection, Stop gates or verification of the VS Code
+terminal tool. This adapter is a shell guardrail, not full Copilot hook coverage.
+
 ## Cleanup of delivered work
 
-`scripts/cratis-cleanup-worktrees.sh` is the one place that removes linked worktrees and local
-branches after their work shipped; worktrees pile up otherwise (`gh pr merge --delete-branch`
-cannot delete a branch that a worktree still has checked out, so the pair is left behind) and eat disk.
+`scripts/cratis-cleanup-worktrees.sh` removes linked worktrees after their work ships. It reports
+local branches but keeps them because it cannot exclude a concurrent checkout during deletion.
 It removes only on **evidence of delivery**, never on a guess: the tip is merged into `origin/<default>`
 and was integrated rather than merely sitting on the default branch's first-parent history (where a
 brand-new empty branch sits), or it is merged and its upstream is gone, or GitHub reports a merged pull
-request whose head is exactly that tip. It never forces: a dirty, locked, current or live-held worktree
+request with that exact head ref and tip, the default branch as its base, and a merge commit reachable
+from the local `origin/<default>` ref. It never forces: a dirty, locked, current or live-held worktree
 is kept, as is anything undelivered, and every kept item is reported with its reason. Before removal
 (including dry-run), it checks for live processes with a cwd or open file under the worktree, preferring
 validated `pi-holders --json` results with `jq`, falling back to `lsof` when either is unavailable.
@@ -324,7 +375,8 @@ first. Non-empty `.ai-work/` directories, even when tracked, are additionally ke
   Harnesses with no hook wiring (Copilot, Cursor, OpenCode) rely on the **ship-changes** prompt, whose
   final step runs the same script, and on running it by hand.
 - **By hand.** `bash .cratis/ai/hooks/scripts/cratis-cleanup-worktrees.sh [--dry-run]` from any worktree;
-  run from the main checkout to also collect the worktree you are standing in. Add
+  run from the main checkout to also collect the worktree you are standing in. A dry run uses existing
+  refs without fetching, pruning, or changing refs or worktree metadata. Add
   `--include-work-records=<path>` only after preserving any records you still need. It bypasses the
   record-preservation check for that exact worktree only (repeat for multiple paths), permitting clean
   tracked `.ai-work/` content to go with it, never ignored/untracked files. Bare `--include-work-records`
@@ -333,13 +385,14 @@ first. Non-empty `.ai-work/` directories, even when tracked, are additionally ke
 - **GitHub lookups.** The complete worktree and branch sweep is planned before any removal. Git
   ancestry is checked first; only a plan needing more evidence triggers the single REST batch. It
   reads the latest 100 closed pull requests, so older merged branches absent from that page are simply
-  kept. Only merged entries with the exact branch and head commit qualify. Hook runs share an atomic
-  stamp and cache under the Git common directory, with at most one request per repository every
-  15 minutes, including failed attempts. A fresh successful cache is reused. A failed request, invalid
-  response, or unavailable lock without a fresh successful cache aborts **all** removals in that sweep,
-  including ancestry-proven worktrees and branches, with a one-line notice. Failed attempts are marked
-  for the full window: later plans needing GitHub also abort all removals without retrying, while plans
-  needing only ancestry evidence proceed without GitHub. Locks older than 15 minutes can be reclaimed.
+  kept. A merge commit missing locally or not reachable from the local default ref is not evidence.
+  Hook runs share an atomic stamp and cache under the Git common directory, with at most one request
+  per repository every 15 minutes, including failed attempts. A fresh successful cache is reused.
+  A failed request, invalid response, or unavailable lock without a fresh successful cache aborts
+  **all** removals in that sweep, including ancestry-proven worktrees, with a one-line notice.
+  Failed attempts are marked for the full window: later plans needing GitHub also abort all removals
+  without retrying, while plans needing only ancestry evidence proceed without GitHub. Locks older
+  than 15 minutes can be reclaimed.
   Manual runs are not throttled, but also use at most one request per run and abort all removals if
   that request fails.
 - **Disable GitHub only.** Set `CRATIS_CLEANUP_NO_GH=1` to avoid all GitHub lookups while keeping
@@ -529,10 +582,29 @@ Cratis AI repository pins each row with JSON-only invocations (no candidate text
 | Directory resolution | Literal cwd, `cd`, Git `-C`, logical and physical (symlink) path checks | Ambiguous destructive cwd; links resolving into protected or whole-worktree scope | `CDPATH`, unmodeled directory options, symlinks created during execution |
 | Expansion and quoting | Literal and quoted operands; ordinary source globs and bounded literal-prefix probes; archive operands whose first character is a literal other than `-`/`@` (`./?x`, `dir/?x`; a quoted expansion such as `"$x"` never anchors, and `--` is no anchor) or quoting | Archive operands that can expand to options or `@` (above); unresolved destructive operands; over-budget parsing | General shell grammar (bash versus zsh), indirect expansion |
 | Copy option integrity (`cp`, `rsync`) | Both guards check that active globs cannot supply options. A literal `./` or `dir/` prefix keeps the first character from being `-`. Simple unprefixed `*`/`?` source globs can still work in plain commands with known roles and a supplied absolute `cwd`, after a bounded clean filename check. | Globs that can supply an option, even after `--`. The secrets guard does not use the filename check to admit option-value or destination globs. | Changes to filenames after the check |
+| Metadata reader option integrity (`ls`, `stat`, `test`, `[`) | The secrets guard allows the exact metadata options below in a single command naming a protected path. | Unknown options, unreviewed `test` expressions, recursive/dereference flags, and active globs that could supply options even after `--`. | Behavior of shadowing executables or options added by aliases |
 | Wrappers and shell entry points | Modeled wrappers (`env`, `nice`, `sudo`, `timeout`, …) and literal nested `sh -c` bodies | Protected inline-interpreter vocabulary; executable heredocs; uncertain destructive wrapper context | Dynamic code, external scripts, generated stdin, custom wrappers, archive file-list (`-T`) contents |
 
 The copy check does not authorize the transfer. Even with `./`, the secrets guard still checks for
 protected sources, and the shell-write guard independently checks write scope.
+
+The metadata exception is limited to these options and expressions:
+
+- `ls`: short flags `1@aAbBcCdeFfGghiklmnopqQrsStuUvx` (individual or bundled); `--all`, `--almost-all`,
+  `--author`, `--classify`, `--directory`, `--file-type`, `--full-time`, `--human-readable`, `--inode`, `--literal`,
+  `--numeric-uid-gid`, `--reverse`, `--size`, and `--color`/`--colour` (with optional `=always`, `=auto`, or `=never`).
+- `stat`: short flags `fnqrstx` (individual or bundled), `--file-system`, `--terse`, and `-c`,
+  `--format` or `--printf` with a literal format. Attach a format that starts with `-`. BSD `-f` and
+  GNU `-f` parse differently: use an attached BSD format starting with `%` (for example, `stat -f%z .env`)
+  or a separate non-option one (for example, `stat -f '%z' .env`), and prefix
+  dash-leading paths with `./` even after `--`.
+- `test` and `[ … ]`: one non-option operand, one unary predicate from `abcdefghkLNOprSsuwxGnz` (each
+  prefixed with `-`), or a comparison using `-ef`, `-nt`, `-ot`, `=`, `==` or `!=`; optional leading `!`.
+
+For `ls` and `stat`, `--` ends literal option parsing but does not make an otherwise option-shaped glob
+safe. Use an anchored operand such as `./?x` instead. A pattern whose first character is a literal other
+than `-` (such as the zsh group `.(e)nv`) is anchored; one ending in `)` (a zsh glob qualifier), or combining a group with a brace expansion, is not. The exception does not extend to `file`, `du`, `wc`,
+`readlink` or `realpath`; their existing protected-reference checks remain in effect.
 
 Remaining redesign (a command-shape allowlist per tool family, argument-file and dynamic-code handling, a
 recovered #1222 shape inventory) stays on #1223. Shipped hook changes reach a consuming repository through
@@ -597,8 +669,27 @@ allowances, not general shell execution permission. Output-to-file options such 
 `git diff --output=...` are never exempt, even with a non-protected destination on a line
 that references a protected file.
 
-`gh` (apart from the literal publish shape above), `ag`, `sort`, `uniq`, `cut`, `jq`, `yq`, `less`, `more`, `stat`,
-`file`, `diff`, `cmp`, checksum tools, `realpath`, `dirname`, `basename`, `which` and `type`
+Read-only probes admitted with a closed option grammar (any other option or operand refuses the whole text):
+
+- `curl`: GET only, with `-s -S -L -k -f -i -I`, `-m/--max-time`, `--connect-timeout`, `--retry*`, `-w/--write-out`
+  (no leading `@`, no `%output`) and `-o/--output /dev/null`; a literal `http(s)` URL or host. Data, upload, header,
+  config, trace and every other output option refuse.
+- `echo`: operands after any leading `-n/-e/-E` cluster are text, never options. `$?` and `${PIPESTATUS[N]}` are the
+  only expansions the lexer treats as inert; every other `$`, backtick or substitution still refuses.
+- `grep`: `-A/-B/-C/-m N` (also joined and `--max-count=N`), `-I`, and an unquoted glob after
+  `--include=`/`--exclude=`.
+- `find`: name/path predicates, depth limits, `-type`, `-print`, `-prune` and boolean connectives. `-exec*`, `-ok*`,
+  `-delete`, `-fprint*` and `-fls` refuse.
+- `cd` may be followed by `;` or a newline when no command in the text writes a file (a redirect other than to
+  `/dev/null`, `cp`/`rsync`/`install`, or an index change); `cd dir 2>/dev/null` is accepted. `&`, `|` after a `cd` still refuse.
+  A redirect to `/dev/null` writes no file.
+- `cut`, `which`, `tr`, `strings`, `sleep`, `lsof`, `nc -z`, `docker ps|info|version`, and `--version`/`--help`/`version`
+  probes of `node`, `npm`, `yarn`, `pnpm`, `dotnet`, `docker`, `cratis` and `screenplay`, each with a fixed option shape.
+- `cratis screenplay validate` and `cratis render ... --check` (dry run). `cratis render` without `--check` and
+  `cratis screenplay export` are not admitted.
+
+`gh` (apart from the literal publish shape above), `ag`, `sort`, `uniq`, `jq`, `yq`, `less`, `more`, `stat`,
+`file`, `diff`, `cmp`, checksum tools, `realpath`, `dirname`, `basename` and `type`
 are not on this list: their option surfaces are deliberately not analysed here.
 
 Assignment prefixes and assignment-only commands are not allowlisted. Neither are wrappers,
@@ -840,7 +931,23 @@ the managed gates running unchanged.
 **Gated** (`Stop`, exit 2): Debug build, specs, Release
 build (with `-p:CratisProxiesSkip=true -p:CratisProxiesOutputPath=`, so the proxy generator does not
 re-run and touch already-correct generated files), frontend lint / compile / compile-specs /
-test.
+test, and Screenplay executable validation (including Cratis target admission in model-only installs).
+
+`screenplay-validate` runs `cratis screenplay validate --executable` once per affected model when
+`cratis` is on `PATH`. If `.cratis/ai.json` lists the `cratis/modeling/screenplay-stage` profile or a
+child profile, the gate also passes `--target cratis` to check target admission without rendering
+files. It validates a persisted Screenplay workspace as a folder so the CLI can use the workspace's
+application name. Otherwise it passes `--name` with a C# identifier derived from the model folder.
+
+The gate uses the configured `mcpServers.screenplay.root` from `.cratis/ai.json`
+for changes beneath it, otherwise the closest ancestor with `application.play`, otherwise the
+changed file's directory. When not using a persisted workspace for target admission, it validates
+`application.play` or the single changed file at the model root if it is the only `.play` source
+outside excluded directories. The CLI follows the entry point's imports; scope import globs to
+model sources. If there is no single entry point, the gate reports folder validation. Folder
+validation is unverified if it would pick up `.play` files in scratch, managed, or build directories.
+For a model without persisted identities, add an `application.play` entry point in that case.
+Missing model roots and roots with no remaining model sources are skipped.
 
 ## Configuration is data, not code
 
@@ -872,8 +979,8 @@ override that does state `requires` replaces it whole, so list `packageScripts` 
 command needs them.
 
 Every shipped gate ignores the managed corpus and adapter trees (`.cratis/**`, `.pi/**`,
-`.claude/**`) through `excludeChanged`, so a `cratis ai update` never runs a repository's application
-gates. A repository whose own source lives there, like this corpus, restates `excludeChanged` for the
+`.claude/**`) and the agent scratch folder (`.ai-work/**`) through `excludeChanged`, so a `cratis ai
+update` or a scratch render never runs a repository's application gates. A repository whose own source lives there, like this corpus, restates `excludeChanged` for the
 gates it needs in `.cratis/ai/quality-gates.project.json`.
 
 **No shipped gate names a product's file.** A default that did would activate in exactly one
@@ -962,13 +1069,16 @@ the intended action and the permitted alternative; it does not loosen its own co
 Supply credentials through the environment, never echo them or place them in committed files.
 A missing or disabled hook is not evidence that a protected action is safe.
 
-The shipped `permissions.ask` rules (`git push`, `gh pr`) are for a person at a terminal. In
-`claude -p` an `ask` rule wins over `--dangerously-skip-permissions`, and with nobody to answer,
-the call is denied. A runner whose work includes pushing or opening pull requests answers those
-prompts with `--permission-prompt-tool` (an MCP tool that returns an allow decision); `deny` rules
-and denying hooks are settled first and still refuse. Do not drop the project settings with
-`--setting-sources user` instead: on Claude Code 2.1.280 that also stops the repository's
+The template asks only before force-pushes (`git push --force`, `-f`, `--force-with-lease`).
+Ordinary pushes and pull requests need no prompt: authority comes from the request, and the
+PR-body and secrets guards still apply. In `claude -p` an `ask` rule wins over
+`--dangerously-skip-permissions` and, with nobody to answer, the call is denied; a runner that must
+force-push answers through `--permission-prompt-tool`. Keep project settings loaded rather than
+using `--setting-sources user`: on Claude Code 2.1.280 that also stops the repository's
 `CLAUDE.md`, skills and hooks from loading.
+
+If `.claude/settings.local.json` carries matching `allow` entries, they win over the template's
+`ask` entries, because local settings take precedence over project settings.
 
 ## Method lineage
 
@@ -1075,9 +1185,3 @@ versions genuinely disagree: 0.9.0 flags `A && B || C` (SC2015) where 0.11.0 doe
 run can be green while CI is red. The scripts are currently clean under **both** 0.9.0 and 0.11.0.
 If a runner image upgrade introduces a new finding, fix the script — the version line at the top of
 the step log says which version changed its mind.
-
-## Note on `.claude/settings.local.json`
-
-If that file carries `allow` entries for `Bash(git push *)` and `Bash(gh pr *)`, they win: local
-settings take precedence over project settings, so they override the `ask` entries the template
-puts in `.claude/settings.json`. Remove them there if you want the confirmation prompt back.
