@@ -528,6 +528,11 @@ public class ChronicleOptions : IValidatableObject
         {
             yield return new ValidationResult("Shutdown.HostShutdownReserve must be greater than zero.", ["Shutdown.HostShutdownReserve"]);
         }
+
+        if (Shutdown.DrainTimeout < TimeSpan.Zero)
+        {
+            yield return new ValidationResult("Shutdown.DrainTimeout must not be negative; zero disables the drain.", ["Shutdown.DrainTimeout"]);
+        }
     }
 
     ValidationResult? ValidateSinks()
