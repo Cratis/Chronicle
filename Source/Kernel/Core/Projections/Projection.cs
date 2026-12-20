@@ -706,6 +706,10 @@ public class Projection(
         }
 
         var policy = options.Value.Observers.DefinitionEvolution;
+
+        // A move to another sequence (own inbox to the event log) carries a position numbered in the old sequence;
+        // only a rebuild from the start of the new one is correct, whatever the policy.
+        var sequenceChanged = previousDefinition.EventSequenceId != currentDefinition.EventSequenceId;
         var changeId = DefinitionChangeIdentity.For(currentDefinition);
         var initializationProgress = namespacePlans.Exists(_ => _.Plan.Operation == DefinitionEvolutionOperation.FullReplay)
             ? await storage.GetEventStore(key.EventStore).GenerationInitialization.GetProgress()
@@ -717,10 +721,10 @@ public class Projection(
                 case DefinitionEvolutionOperation.NoAction:
                     logger.ProjectionEvolutionNeedsNoAction(key.ProjectionId, @namespace);
                     break;
-                case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global && initializationProgress == GenerationInitializationProgress.NotStarted:
+                case DefinitionEvolutionOperation.FullReplay when (sequenceChanged || policy.Allows(plan.Operation)) && currentDefinition.Scope != ProjectionScope.Global && initializationProgress == GenerationInitializationProgress.NotStarted:
                     this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, evolution, 0));
                     break;
-                case DefinitionEvolutionOperation.FullReplay when policy.Allows(plan.Operation) && currentDefinition.Scope != ProjectionScope.Global:
+                case DefinitionEvolutionOperation.FullReplay when (sequenceChanged || policy.Allows(plan.Operation)) && currentDefinition.Scope != ProjectionScope.Global:
                     await AddReplayRecommendation(key, @namespace, currentDefinition, changeId, GenerationInitializationReplayNotSupported.StartRefusedReason);
                     break;
                 default:
