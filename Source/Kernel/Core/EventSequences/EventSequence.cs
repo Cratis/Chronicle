@@ -72,6 +72,7 @@ namespace Cratis.Chronicle.EventSequences;
 /// <param name="timeProvider">The clock for default occurrence times and effect receipts; defaults to the system clock.</param>
 /// <param name="supervisor">The optional <see cref="ISiloSupervisor"/> that reconciles the subscriptions of the event log after a silo departure.</param>
 /// <param name="serviceProvider">Resolves the kernel serializer options, which store the schedules an append carries.</param>
+/// <param name="stopBudget">The shared kernel shutdown drain deadline.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.EventSequences)]
 [EventSequencePlacement]
 public partial class EventSequence(
@@ -95,7 +96,8 @@ public partial class EventSequence(
     IEncryptionKeyStorage? encryptionKeyStorage = null,
     TimeProvider? timeProvider = null,
     ISiloSupervisor? supervisor = null,
-    IServiceProvider? serviceProvider = null) : Grain<EventSequenceState>, IEventSequence, IOnBroadcastChannelSubscribed
+    IServiceProvider? serviceProvider = null,
+    IShutdownDrainBudget? stopBudget = null) : Grain<EventSequenceState>, IEventSequence, IOnBroadcastChannelSubscribed
 {
     /// <summary>
     /// Caps collisions per append. Renumbering jumps past the committed tail, so a short race can clear
@@ -231,7 +233,7 @@ public partial class EventSequence(
         {
             try
             {
-                await WriteStateAsync();
+                await WriteStateOnDeactivation(cancellationToken);
             }
             catch (NamespaceCommitRejected)
             {
@@ -1455,6 +1457,21 @@ public partial class EventSequence(
         {
             eventsToAppend[index] = eventsToAppend[index] with { SequenceNumber = sequenceNumber };
             sequenceNumber = sequenceNumber.Next();
+        }
+    }
+
+    async Task WriteStateOnDeactivation(CancellationToken cancellationToken)
+    {
+        if (stopBudget is not { IsStopping: true })
+        {
+            await WriteStateAsync();
+            return;
+        }
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopBudget.Token);
+        if (deadline.IsCancellationRequested || !await WriteStateAsync().CompletesBefore(deadline.Token))
+        {
+            logger.DeactivationStateWriteAbandoned(_eventSequenceKey);
         }
     }
 
