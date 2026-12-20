@@ -100,13 +100,24 @@ public class EventCompliance(
         catch (Exception exception) when (exception is not (PinnedEventTypeGenerationUnavailable or EventTypeGenerationNotRegisteredForObserver or TimeoutException or OperationCanceledException))
         {
             // Failed partitions and delivery logs must not retain release messages or inner exceptions containing PII.
-            var types = new List<string>();
-            for (var cause = exception; cause is not null; cause = cause.InnerException)
-            {
-                types.Add(cause.GetType().Name);
-            }
-            throw new InvalidOperationException($"Protected event release failed: {string.Join(" -> ", types)}");
+            throw new InvalidOperationException($"Protected event release failed: {DescribeCauses(exception)}");
         }
+    }
+
+    /// <summary>
+    /// Describes an exception and its causes by type only, so no message reaches diagnostics.
+    /// </summary>
+    /// <param name="exception">The exception to describe.</param>
+    /// <returns>The cause types, outermost first; every cause of an <see cref="AggregateException"/> is listed in brackets.</returns>
+    static string DescribeCauses(Exception exception)
+    {
+        var name = exception.GetType().Name;
+        if (exception is AggregateException aggregate)
+        {
+            return $"{name} [{string.Join(", ", aggregate.InnerExceptions.Select(DescribeCauses))}]";
+        }
+
+        return exception.InnerException is { } inner ? $"{name} -> {DescribeCauses(inner)}" : name;
     }
 
     static bool TryReadObject(string content, out JsonObject? json)
