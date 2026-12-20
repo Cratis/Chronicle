@@ -86,7 +86,7 @@ public class Observers
     /// Gets the maximum time in seconds to hold an abandoned client delivery after its timeout.
     /// A non-positive value disables fencing. Positive values are at least the subscriber timeout.
     /// </summary>
-    public int AbandonedDeliveryHold { get; init; } = 300;
+    public int AbandonedDeliveryHold { get; init; } = ObservationDefaults.AbandonedDeliveryHold;
 
     /// <summary>
     /// Gets the most events handed to a client-owned or webhook subscriber in one call during catch-up, replay and
