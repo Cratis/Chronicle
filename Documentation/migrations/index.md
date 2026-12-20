@@ -63,6 +63,8 @@ Before registering a new generation, upgrade every kernel silo. A silo is a node
 
 Registering a new generation starts a background job for that event type in the **default namespace's event log only**. The job does not backfill other namespaces or event sequences, and registration does not mean historical events already have the new representation.
 
+If another generation of the same event type is registered while that job is outstanding, no second job starts. The job scans the events again for the new generation when its current pass ends. A stopped job does so when it is resumed.
+
 When an event has revision content and a revised generation, the job derives missing generations from that revision. Otherwise it uses the appended generation's stored content. If the appended generation is unknown or its content is missing, the job falls back to the highest stored generation and records a derived source. An unknown appended generation stays unknown; missing content for a known appended generation produces a warning.
 
 Each addition records its source generation and the content-addressed version of the migration definitions used to produce it. The job writes content, hash and provenance together only if the stored event still matches the state it read. A concurrent revision, redaction or generation addition causes it to re-read and retry once. A second conflict is logged and skipped without failing the step.

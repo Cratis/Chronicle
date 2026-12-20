@@ -4,7 +4,6 @@
 using Cratis.Arc.Commands;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.EventSequences.Migrations;
-using Cratis.Chronicle.Observation;
 using Cratis.Chronicle.Sequences;
 using Cratis.Chronicle.Storage;
 using FluentValidation;
@@ -51,17 +50,14 @@ internal class RerunEventTypeGenerationBackfillValidator : CommandValidator<Reru
                 return;
             }
 
-            // Read the job storage directly: the jobs manager turns a lookup failure into an empty list, which would let a duplicate start.
-            var lookup = await store.GetNamespace(command.Namespace).Jobs.GetOutstandingJobs();
+            var lookup = await store.GetNamespace(command.Namespace).Jobs.GetOutstandingGenerationBackfills(command.EventTypeId);
             if (!lookup.TryGetResult(out var outstanding))
             {
                 context.AddFailure(nameof(command.EventTypeId), "Outstanding jobs could not be read, so a duplicate backfill cannot be ruled out. Try again.");
                 return;
             }
 
-            var existing = outstanding.FirstOrDefault(job =>
-                (job.Request is BackfillEventTypeGenerationsRequest backfill && backfill.EventTypeId == command.EventTypeId) ||
-                (job.Request is MigrateExistingEventsForTypeRequest legacy && legacy.EventTypeId == command.EventTypeId));
+            var existing = outstanding.Count > 0 ? outstanding[0] : null;
             if (existing is not null)
             {
                 context.AddFailure(

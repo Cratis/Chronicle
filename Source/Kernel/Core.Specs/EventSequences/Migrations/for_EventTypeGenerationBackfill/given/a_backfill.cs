@@ -49,14 +49,22 @@ public class a_backfill : Specification
             _additions.AddRange(call.Arg<IEnumerable<GenerationToAdd>>());
             return _writeResult(observed);
         });
-        var cursor = Substitute.For<IEventCursor>();
-        cursor.MoveNext().Returns(true, false);
-        cursor.Current.Returns([new AppendedEvent(EventContext.From("store", "default", new(TypeId, 2), EventSourceType.Default, "source", EventStreamType.All, EventStreamId.Default, 0, CorrelationId.NotSet), new ExpandoObject())]);
-        _sequence.GetFromSequenceNumber(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>()).Returns(cursor);
+        _sequence.GetFromSequenceNumber(Arg.Any<EventSequenceNumber>(), Arg.Any<EventSourceId?>(), Arg.Any<EventSourceType?>(), Arg.Any<EventStreamType?>(), Arg.Any<EventStreamId?>(), Arg.Any<IEnumerable<EventType>?>(), Arg.Any<IEnumerable<Tag>?>(), Arg.Any<CancellationToken>()).Returns(_ => CreateCursor());
         var converter = new ExpandoObjectConverter(new TypeFormats());
         _backfill = new(_storage, new EventTypeMigrations(_storage, converter), Substitute.For<IJsonSchemaMetadataManager>(), converter, new EventHashCalculator());
     }
 
     protected Task Perform() => _backfill.Perform("store", "default", TypeId, NullLogger.Instance, CancellationToken.None);
     protected string AddedValue() => (string)((IDictionary<string, object?>)_additions[0].Content)["renamed"]!;
+
+    protected Task VerifyScansFromTheBeginning(int count) =>
+        _sequence.Received(count).GetFromSequenceNumber(EventSequenceNumber.First, eventTypes: Arg.Any<IEnumerable<EventType>?>());
+
+    static IEventCursor CreateCursor()
+    {
+        var cursor = Substitute.For<IEventCursor>();
+        cursor.MoveNext().Returns(true, false);
+        cursor.Current.Returns([new AppendedEvent(EventContext.From("store", "default", new(TypeId, 2), EventSourceType.Default, "source", EventStreamType.All, EventStreamId.Default, 0, CorrelationId.NotSet), new ExpandoObject())]);
+        return cursor;
+    }
 }
