@@ -53,6 +53,7 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// <param name="eventCompliance">Optional <see cref="IEventCompliance"/> for releasing stored join events before projecting them.</param>
 /// <param name="eventGenerationRelease">The pinned-generation release boundary for stored key and join events.</param>
 /// <param name="graphProjectionFactory">Optional <see cref="IGraphProjectionFactory"/> for projections that target a graph.</param>
+/// <param name="typeFormats">Optional <see cref="ITypeFormats"/> for typing a join key to the read model property it is compared with.</param>
 [Singleton]
 public class ProjectionFactory(
     IReadModelPropertyExpressionResolvers propertyMapperExpressionResolvers,
@@ -64,7 +65,8 @@ public class ProjectionFactory(
     ILogger<ProjectionFactory> logger,
     IEventCompliance? eventCompliance = null,
     IEventGenerationRelease? eventGenerationRelease = null,
-    IGraphProjectionFactory? graphProjectionFactory = null) : IProjectionFactory
+    IGraphProjectionFactory? graphProjectionFactory = null,
+    ITypeFormats? typeFormats = null) : IProjectionFactory
 {
     /// <summary>
     /// The versioned algorithm for complete, registration-metadata-independent definition content.
@@ -92,6 +94,7 @@ public class ProjectionFactory(
     static readonly TypeFormats _templateTypeFormats = new();
 
     readonly ProjectionPlanCache _plans = new();
+    readonly ITypeFormats _typeFormats = typeFormats ?? new TypeFormats();
 
     /// <summary>
     /// Gets the number of plans held, one per compiled projection however many namespaces run it.
@@ -806,11 +809,17 @@ public class ProjectionFactory(
             new(nestedDefinition, nestedSchema, nestedPropertyPath, level.IdentifiedBy),
             level.IsChild,
             IsNested: true,
-            NestedAutoMap: new(nestedAutoMap, nestedNoAutoMapProperties));
+            NestedAutoMap: new(nestedAutoMap, nestedNoAutoMapProperties),
+            Owner: level.IsNested ? level.Owner : level);
 
         SetupNestedFromSubscriptions(nestedLevel, context, everyEventMappers);
 
-        if (!projection.HasParent)
+        if (projection.HasParent)
+        {
+            SetupNestedJoinsBeneathChildren(nestedLevel, context, everyEventMappers);
+            SetupNestedJoinBackfillFromChild(nestedLevel, context);
+        }
+        else
         {
             SetupJoinSubscriptions(nestedLevel, context, everyEventMappers, nestedDefinition.From.Keys.Select(_ => _.Id).ToHashSet());
         }
@@ -837,9 +846,88 @@ public class ProjectionFactory(
         {
             logger.NestedRemovalViaJoinNotSupported(projection.Identifier.Value, nestedPropertyPath.Path);
         }
-        if (projection.HasParent && nestedDefinition.Join.Count > 0)
+    }
+
+    void SetupNestedJoinsBeneathChildren(ProjectionLevel level, SubscriptionContext context, EveryEventMappers everyEventMappers)
+    {
+        // A join source can match a nested object in several children, of several roots. SaveChanges finds the roots
+        // holding a child whose nested on-property equals the join key, and maps every such child by its own identifier.
+        var projection = level.Projection;
+        var autoMap = level.AutoMapSettings;
+        foreach (var (eventType, joinDefinition) in level.Definition.Join)
         {
-            logger.NestedJoinInChildrenNotSupported(projection.Identifier.Value, nestedPropertyPath.Path);
+            var eventSchema = context.EventTypeSchemas.SchemaFor(eventType, projection.GenerationDelivery)?.Schema;
+            var mergedJoinProperties = GetMergedJoinProperties(joinDefinition, level.Schema, eventSchema, autoMap.AutoMap, autoMap.NoAutoMapProperties);
+            var propertyMappers = mergedJoinProperties.ConvertAll(kvp => ResolvePropertyMapper(projection, level.AccessorPath + kvp.Key, kvp.Value, eventType, eventSchema));
+            propertyMappers.AddRange(everyEventMappers.ClaimFor(eventType.Id));
+            var mappings = new ChildJoinMappings(projection, projection, propertyMappers, NestedJoinTarget(level, joinDefinition));
+            projection.Subscriptions.Add(projection.Event
+                .WhereEventTypeEquals(eventType, projection.GenerationDelivery)
+                .Subscribe(eventContext => eventContext.ChildJoinMappings.Add(mappings)));
+        }
+    }
+
+    Func<AppendedEvent, ArrayIndexer?> NestedJoinTarget(ProjectionLevel level, JoinDefinition joinDefinition)
+    {
+        // Each join carries its own target: an event type has one key resolver per projection, so two nested joins on
+        // the same event would otherwise share the first join's on-property. The key is typed to the nested
+        // on-property, as stored children hold it, so an untyped event source id still matches a Guid property.
+        var projection = level.Projection;
+        var onPropertyInChild = PropertyPath.CreateFrom([.. (level.AccessorPath + joinDefinition.On).Segments.Skip(projection.ChildrenPropertyPath.Segments.Count())]);
+        var targetType = level.Schema.GetTargetTypeForPropertyPath(joinDefinition.On, _typeFormats);
+        var keyProvider = GetRootJoinKeyValueProvider(joinDefinition.Key);
+        return @event =>
+        {
+            var key = keyProvider?.Invoke(@event) ?? EventValueProviders.EventSourceId(@event);
+            return key is null ? null : new ArrayIndexer(projection.ChildrenPropertyPath, onPropertyInChild, ToTargetType(targetType, key));
+        };
+
+        static object ToTargetType(Type? targetType, object key)
+        {
+            if (targetType is null)
+            {
+                return key;
+            }
+
+            try
+            {
+                return DecimalValues.ConvertTo(targetType, key);
+            }
+            catch (Exception exception) when (exception is InvalidCastException or FormatException or OverflowException or ArgumentException)
+            {
+                // A key that is not of the property's type cannot match a stored child either way; keep it as it is.
+                return key;
+            }
+        }
+    }
+
+    void SetupNestedJoinBackfillFromChild(ProjectionLevel nestedLevel, SubscriptionContext context)
+    {
+        // A child's own from can set the on-property of a nested object at any depth directly. Backfill the joined
+        // values from it as the nested block's own from does, unless that from already sets the on-property for the
+        // same event.
+        if (nestedLevel.Owner is not { } childLevel)
+        {
+            return;
+        }
+
+        var projection = childLevel.Projection;
+        var nestedPathInChild = PropertyPath.CreateFrom([.. nestedLevel.AccessorPath.Segments.Skip(childLevel.AccessorPath.Segments.Count())]);
+        var nestedAutoMap = nestedLevel.AutoMapSettings;
+        foreach (var (eventType, fromDefinition) in childLevel.Definition.From.Where(_ => _.Key != childLevel.Definition.FromEventProperty?.Event))
+        {
+            var eventSchema = context.EventTypeSchemas.SchemaFor(eventType, projection.GenerationDelivery)?.Schema;
+            var childProperties = GetMergedFromProperties(fromDefinition, childLevel.Schema, eventSchema, projection.AutoMap, projection.NoAutoMapProperties);
+            var nestedProperties = nestedLevel.Definition.From.TryGetValue(eventType, out var nestedFrom)
+                ? GetMergedFromProperties(nestedFrom, nestedLevel.Schema, eventSchema, nestedAutoMap.AutoMap, nestedAutoMap.NoAutoMapProperties)
+                : [];
+            var joins = nestedLevel.Definition.Join.Where(join =>
+                childProperties.Exists(property => property.Key == nestedPathInChild + join.Value.On) &&
+                !nestedProperties.Exists(property => property.Key == join.Value.On));
+            foreach (var join in joins)
+            {
+                SetupResolvedJoin(nestedLevel, context, projection.Event.WhereEventTypeEquals(eventType, projection.GenerationDelivery), join);
+            }
         }
     }
 
@@ -856,10 +944,7 @@ public class ProjectionFactory(
 
             var fromObservable = projection.Event.WhereEventTypeEquals(eventType, projection.GenerationDelivery);
             projection.Subscriptions.Add(fromObservable.ProjectNested(propertyMappers).Subscribe());
-            if (!projection.HasParent)
-            {
-                SetupJoinsForFromDefinition(level, context, new(new(fromDefinition, eventType), fromObservable));
-            }
+            SetupJoinsForFromDefinition(level, context, new(new(fromDefinition, eventType), fromObservable));
         }
     }
 
@@ -1302,12 +1387,11 @@ public class ProjectionFactory(
                 GetEventTypeWithKeyResolver(projection, f.Key, f.Value.Key, actualIdentifiedByProperty, hasParent, f.Value.ParentKey),
                 ProjectionOperationType.From)));
 
-            if (!hasParent)
-            {
-                result.AddRange(nestedDefinition.Join.Select(j => (
-                    GetEventTypeWithKeyResolverForJoin(projection, j.Key, j.Value.Key, actualIdentifiedByProperty, nestedPath + j.Value.On),
-                    ProjectionOperationType.Join)));
-            }
+            result.AddRange(nestedDefinition.Join.Select(j => (
+                hasParent
+                    ? GetEventTypeWithKeyResolverForNestedJoinBeneathChildren(projection, j.Key, j.Value.Key, nestedPath + j.Value.On)
+                    : GetEventTypeWithKeyResolverForJoin(projection, j.Key, j.Value.Key, actualIdentifiedByProperty, nestedPath + j.Value.On),
+                ProjectionOperationType.Join)));
 
             result.AddRange(nestedDefinition.RemovedWith.Select(r => (
                 GetEventTypeWithKeyResolver(projection, r.Key, r.Value.Key, actualIdentifiedByProperty, hasParent, r.Value.ParentKey),
@@ -1336,16 +1420,29 @@ public class ProjectionFactory(
         return new EventTypeWithKeyResolver(eventType, keyResolver);
     }
 
+    EventTypeWithKeyResolver GetEventTypeWithKeyResolverForNestedJoinBeneathChildren(Projection projection, EventType eventType, PropertyExpression key, PropertyPath joinOnProperty)
+    {
+        // The join key is compared with the nested on-property of each child, not with the child's identifier, so it
+        // keeps the event's value untyped as a root join does. The child's array indexer carries the on-property
+        // relative to the child, which SaveChanges uses to find every child holding the join key.
+        var onPropertyInChild = PropertyPath.CreateFrom([.. joinOnProperty.Segments.Skip(projection.ChildrenPropertyPath.Segments.Count())]);
+        var keyResolver = keyResolvers.ForJoin(projection, GetRootJoinKeyResolver(key), onPropertyInChild, joinOnProperty);
+        return new EventTypeWithKeyResolver(eventType, keyResolver);
+    }
+
     KeyResolver GetRootJoinKeyResolver(PropertyExpression key)
     {
-        if (!CanResolveKey(key) || !new EventContentExpressionResolver().CanResolve(key))
-        {
-            return keyResolvers.FromEventSourceId;
-        }
-
         // A missing property falls back to the event source id, as a root join did before it honored its key.
-        return keyResolvers.FromEventValueProviderWithFallbackToEventSourceId(new EventContentExpressionResolver().Resolve(key));
+        var keyProvider = GetRootJoinKeyValueProvider(key);
+        return keyProvider is null
+            ? keyResolvers.FromEventSourceId
+            : keyResolvers.FromEventValueProviderWithFallbackToEventSourceId(keyProvider);
     }
+
+    ValueProvider<AppendedEvent>? GetRootJoinKeyValueProvider(PropertyExpression key) =>
+        CanResolveKey(key) && new EventContentExpressionResolver().CanResolve(key)
+            ? new EventContentExpressionResolver().Resolve(key)
+            : null;
 
     void WarnUnsupportedRootJoinKey(Projection projection, ProjectionDefinition definition)
     {
@@ -1443,7 +1540,8 @@ public class ProjectionFactory(
         ProjectionTarget Target,
         bool IsChild,
         bool IsNested = false,
-        AutoMapSettings? NestedAutoMap = null)
+        AutoMapSettings? NestedAutoMap = null,
+        ProjectionLevel? Owner = null)
     {
         public ProjectionDefinition Definition => Target.Definition;
 

@@ -15,10 +15,12 @@ namespace Cratis.Chronicle.Projections.Engine;
 /// <param name="Ancestor">The projection level receiving the mappings.</param>
 /// <param name="Child">The projection level that owns the join.</param>
 /// <param name="Mappers">The mappings to apply to the ancestor.</param>
+/// <param name="Target">Optional join-specific target, used instead of the child's key resolver for the event type.</param>
 internal sealed record ChildJoinMappings(
     IProjection Ancestor,
     IProjection Child,
-    IReadOnlyList<PropertyMapper<AppendedEvent, ExpandoObject>> Mappers)
+    IReadOnlyList<PropertyMapper<AppendedEvent, ExpandoObject>> Mappers,
+    Func<AppendedEvent, ArrayIndexer?>? Target = null)
 {
     /// <summary>
     /// Locates the containing ancestor instances of the matched child in a root, once per ancestor.
@@ -48,10 +50,17 @@ internal sealed record ChildJoinMappings(
     /// </summary>
     /// <param name="context">The event's projection context.</param>
     /// <returns>The join's target array indexer, or null if the child key wasn't resolved.</returns>
-    internal ArrayIndexer? TargetFor(ProjectionEventContext context) =>
-        context.TryGetResolvedKey(Child.GetKeyResolverFor(context.Event.Context.EventType), out var result) && result is ResolvedKey resolved
+    internal ArrayIndexer? TargetFor(ProjectionEventContext context)
+    {
+        if (Target is not null)
+        {
+            return Target(context.Event);
+        }
+
+        return context.TryGetResolvedKey(Child.GetKeyResolverFor(context.Event.Context.EventType), out var result) && result is ResolvedKey resolved
             ? resolved.Key.ArrayIndexers.All.LastOrDefault()
             : null;
+    }
 
     /// <summary>
     /// Follows the path to an ancestral child and adds its identity to the indexers.
