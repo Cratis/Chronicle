@@ -27,6 +27,7 @@ public class a_provider_with_retry_overrides : Specification
             MaxEventsPerSubscriberCall = 17,
             MaxEventsPerPage = 321,
             MaxBytesPerSubscriberCall = 1234,
+            BoundCallsWithoutPageDelivery = true,
             SubscriptionReadyTimeout = 19,
             MaxRetryAttempts = 23,
             BackoffDelay = 3,

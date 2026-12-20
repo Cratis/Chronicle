@@ -115,6 +115,8 @@ public class Observers
     /// <summary>
     /// Gets the most bytes of event content, and for a reducer of the states it reduces from, handed to a client reactor
     /// or reducer that declared page delivery, in one call, on every path. Zero or less leaves pages unbounded by size.
+    /// When <see cref="BoundCallsWithoutPageDelivery"/> is on it also bounds the calls to a client that did not declare it,
+    /// during catch-up, replay and partition recovery.
     /// </summary>
     /// <remarks>
     /// An event's size is the UTF-8 length of its JSON content. A reducer page also holds the state of every partition in
@@ -127,6 +129,14 @@ public class Observers
     /// receive limit at that default should declare a smaller bound.
     /// </remarks>
     public int MaxBytesPerSubscriberCall { get; init; } = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// Gets a value indicating whether catch-up, replay and partition recovery also apply <see cref="MaxBytesPerSubscriberCall"/>
+    /// to the event content sent to a client reactor or reducer that did not declare page delivery. A call whose event
+    /// content exceeds the bound is split into several calls, each dispatched, answered and checkpointed on its own.
+    /// An event larger than the bound is sent alone. Live delivery and dormant resume are not affected. Off by default.
+    /// </summary>
+    public bool BoundCallsWithoutPageDelivery { get; init; }
 
     /// <summary>
     /// Gets the timeout in seconds to wait for an event store subscription to become ready before returning to the client.
