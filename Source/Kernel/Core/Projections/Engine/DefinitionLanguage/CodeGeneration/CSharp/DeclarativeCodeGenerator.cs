@@ -85,7 +85,11 @@ public class DeclarativeCodeGenerator
         }
     }
 
-    // A block whose every operation is an explanation has no chain to start, so the explanations go in an empty body.
+    /// <summary>
+    /// Builds the callback for a from block. A block whose every operation is an explanation has no chain to start, so the explanations go in an empty body.
+    /// </summary>
+    /// <param name="operations">The operations of the from block.</param>
+    /// <returns>The callback expression.</returns>
     static string FromCallback(List<string> operations) => operations.Exists(operation => operation.StartsWith('.'))
         ? $"_ => _{string.Concat(operations)}"
         : $"_ => {{ {string.Concat(operations)} }}";
