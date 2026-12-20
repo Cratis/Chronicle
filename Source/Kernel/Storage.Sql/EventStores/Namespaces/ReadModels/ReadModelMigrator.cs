@@ -117,6 +117,25 @@ public class ReadModelMigrator(
     }
 
     /// <inheritdoc/>
+    public async Task EnsureSinkAppliedPositions(ReadModelDbContext context)
+    {
+        if (SinkCycleReceiptSchema.IsVerify(context))
+        {
+            await SinkAppliedPositionSchema.Validate(context);
+            return;
+        }
+
+        try
+        {
+            await tableMigrator.EnsureTableMigrated(WellKnownTableNames.SinkAppliedPositions, context, CreateSinkAppliedPositions);
+        }
+        catch (Exception exception) when (IsDuplicateTable(exception))
+        {
+            await tableMigrator.EnsureTableMigrated(WellKnownTableNames.SinkAppliedPositions, context, CreateSinkAppliedPositions);
+        }
+    }
+
+    /// <inheritdoc/>
     public void ClearMigrationCache(string connectionStringPrefix)
     {
         tableMigrator.ClearMigrationCacheForConnectionString(connectionStringPrefix);
@@ -141,6 +160,9 @@ public class ReadModelMigrator(
             constraints: table => table.PrimaryKey($"PK_{tableName}", promotion => promotion.Id));
         await tableMigrator.ExecuteMigrationOperations(context, migrationBuilder);
     }
+
+    async Task CreateSinkAppliedPositions(ReadModelDbContext context, string tableName) =>
+        await tableMigrator.ExecuteMigrationOperations(context, SinkAppliedPositionSchema.CreateOperations(context.Database.ProviderName, tableName));
 
     async Task CreateSinkCycleReceipts(ReadModelDbContext context, string tableName)
     {

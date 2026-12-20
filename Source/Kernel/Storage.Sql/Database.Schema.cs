@@ -120,6 +120,7 @@ public partial class Database
         {
             await VerifyDatabase(context, target);
             await SinkCycleReceiptSchema.Validate(context);
+            await SinkAppliedPositionSchema.Validate(context);
         }
         else
         {
@@ -133,6 +134,7 @@ public partial class Database
             }
 
             await SinkCycleReceiptSchema.Provision(context, serviceProvider);
+            await SinkAppliedPositionSchema.Provision(context, serviceProvider);
         }
 
         return context.Database.GetDbConnection().Database;

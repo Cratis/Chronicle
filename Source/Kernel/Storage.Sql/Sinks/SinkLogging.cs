@@ -34,6 +34,9 @@ internal static partial class SinkLogging
     [LoggerMessage(LogLevel.Error, "SQL read model {ReadModel}: the outcome of the multi-write cycle for sequence number {SequenceNumber} (receipt {ReceiptId}) is unknown and too old to verify. It is not applied again; decide on a replay.")]
     internal static partial void CycleOutcomeUnknown(this ILogger<Sink> logger, string readModel, long sequenceNumber, Guid receiptId);
 
+    [LoggerMessage(LogLevel.Error, "SQL read model {ReadModel}: the table of applied positions is not available ({Reason}), so a projection that collapses event sources onto it cannot be written exactly once. Provision the table with the schema command.")]
+    internal static partial void AppliedPositionsUnavailable(this ILogger<Sink> logger, string readModel, string reason);
+
     [LoggerMessage(LogLevel.Warning, "SQL read model {ReadModel}: the receipt of a finished multi-write cycle could not be cleaned up; it is swept later")]
     internal static partial void CycleReceiptCleanupFailed(this ILogger<Sink> logger, Exception exception, string readModel);
 }
