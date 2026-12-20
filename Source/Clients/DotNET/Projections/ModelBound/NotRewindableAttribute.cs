@@ -4,7 +4,10 @@
 namespace Cratis.Chronicle.Projections.ModelBound;
 
 /// <summary>
-/// Marks a projection as not rewindable - it's a moving forward only projection.
+/// Sets <c>IsRewindable</c> to <c>false</c> on the model-bound projection definition.
 /// </summary>
+/// <remarks>
+/// The flag is separate from observer replayability; it does not prevent the projection from being replayed.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = false)]
 public sealed class NotRewindableAttribute : Attribute, IProjectionAnnotation;
