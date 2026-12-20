@@ -40,7 +40,7 @@ Chronicle resolves the configured concurrency strategy for an event target that 
 
 Dispose the unit of work even when enrollment validation fails, and inspect `IsSuccess` after commit. A completed `Commit` can still report a constraint or concurrency rejection rather than a successful append.
 
-Consecutive `AddEvent` calls keep their existing source-grouped order. Each `AddEvents` call creates an exact-order segment between those legacy segments. Commit flattens the segments in enrollment-call order and sends all of them through one atomic append.
+Commit keeps the order in which events were staged, across event sources: each `AddEvent` call keeps its place, and each `AddEvents` call keeps its batch in exact order. All of them go through one atomic append.
 
 Legacy-only `AddEvent` calls retain their historical event-sequence behavior. Once `AddEvents` participates, every event in the unit of work must name the same event sequence; a mismatch is rejected before the ordered batch is staged.
 
