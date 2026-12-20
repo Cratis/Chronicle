@@ -65,8 +65,12 @@ public class RebuildConstraintIndexesForUtcInstants(IStorage storage, IGrainFact
 
     static bool ContainsDateTime(JsonSchema schema, HashSet<string> visited) =>
         visited.Add(schema.GetStructuralKey()) &&
-        (schema.Format?.TrimEnd('?') is "date-time" or "date-time-offset" ||
+        (IsDateTimeFormat(schema.Format?.TrimEnd('?')) ||
             SchemaChildren(schema).Any(child => ContainsDateTime(child, visited)));
+
+    static bool IsDateTimeFormat(string? format) =>
+        string.Equals(format, "date-time", StringComparison.Ordinal) ||
+        string.Equals(format, "date-time-offset", StringComparison.Ordinal);
 
     static IEnumerable<JsonSchema> SchemaChildren(JsonSchema schema)
     {
