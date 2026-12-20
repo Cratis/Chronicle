@@ -213,6 +213,7 @@ message ProjectionWithDeclaration {
    string Identifier = 1;
    string ContainerName = 2;
    string Declaration = 3;
+   string DeclarationUnavailableReason = 4;
 }
 message ReadModelDefinition {
    ReadModelType Type = 1;

@@ -1436,33 +1436,35 @@ public partial class Sink(
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Asks exactly what the root join write asks: it flushes what a bulk window holds before it filters, and filters on
+    /// the value converted for the joined-on column. A row only buffered, or stored differently than the raw value, is
+    /// matched here exactly when the write would update it. The conversion diagnostic is left to the write.
+    /// </remarks>
     public async Task<bool> HasJoinMatch(PropertyPath joinOnProperty, object joinValue)
     {
-        if ((await TryFindRootKeyByChildValue(joinOnProperty, joinValue)).TryGetValue(out _))
+        if (_isBulkMode)
         {
-            return true;
+            // Failures of the flushed batch stay in the ledger until the window drains, where they are reported.
+            // Batches already in flight are awaited too, so a row on its way to the collection is seen.
+            await CompleteNextBulkBatch();
+            BulkBatch[] inFlight;
+            lock (_bulkLock)
+            {
+                inFlight = [.. _inFlight];
+            }
+
+            await Task.WhenAll(inFlight.Select(batch => batch.Completion.Task));
         }
 
-        // The join write filters on the value converted through the schema of the joined-on column, so a Guid-backed
-        // column holds BinData that the raw comparison above never matches. Ask with the same comparand.
-        BsonValue comparand;
-        try
-        {
-            comparand = converter.ToBsonValue(joinValue, joinOnProperty);
-        }
-        catch (Exception)
-        {
-            comparand = joinValue.ToBsonValue();
-        }
-
-        if (comparand.IsBsonNull)
+        var target = JoinFilterTarget.ForRoot(converter, joinOnProperty, joinValue, () => { });
+        if (target.HasNoValue)
         {
             return false;
         }
 
-        var (property, _) = converter.ToMongoDBProperty(joinOnProperty, ArrayIndexers.NoIndexers);
         using var result = await Collection.FindAsync(
-            Builders<BsonDocument>.Filter.Eq(property, comparand),
+            target.ToFilter(),
             new FindOptions<BsonDocument> { Projection = Builders<BsonDocument>.Projection.Include("_id"), Limit = 1 });
         return await result.FirstOrDefaultAsync() is not null;
     }

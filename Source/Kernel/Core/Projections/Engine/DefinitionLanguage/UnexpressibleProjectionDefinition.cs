@@ -11,4 +11,10 @@ namespace Cratis.Chronicle.Projections.Engine.DeclarationLanguage;
 /// <param name="projection">The <see cref="ProjectionId"/> of the projection.</param>
 /// <param name="setting">The name of the setting that cannot be expressed.</param>
 public class UnexpressibleProjectionDefinition(ProjectionId projection, string setting)
-    : Exception($"Projection '{projection}' uses '{setting}', which the projection declaration language cannot express. Generating a declaration would silently drop it, so it is rejected.");
+    : Exception($"Projection '{projection}' uses '{setting}', which the projection declaration language cannot express. Generating a declaration would silently drop it, so it is rejected.")
+{
+    /// <summary>
+    /// Gets a short reason, without the projection, for why no declaration can be generated.
+    /// </summary>
+    public string Reason { get; } = $"uses '{setting}', which the projection declaration language cannot express";
+}

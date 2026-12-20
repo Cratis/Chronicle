@@ -312,17 +312,25 @@ public class ProjectionFactory(
         level.Definition.FromEvery.UnmatchedJoinFallback &&
         !keyedFromEventTypeIds.Contains(eventType.Id);
 
-    static KeyResolver WithUnmatchedJoinFallback(KeyResolver joinKeyResolver, KeyResolver everyEventKeyResolver) =>
+    static KeyResolver WithUnmatchedJoinFallback(KeyResolver joinKeyResolver, KeyResolver everyEventKeyResolver, PropertyPath joinOnProperty) =>
         async (eventSequenceStorage, sink, @event) =>
         {
             var result = await joinKeyResolver(eventSequenceStorage, sink, @event);
-            if (result is not ResolvedKey { JoinMatch: JoinMatch.Unmatched })
+            if (result is not ResolvedKey resolved)
             {
                 return result;
             }
 
+            // The join writes under the value it was resolved with, so only a miss under the write's own predicate is a
+            // miss. Only an opted-in projection asks; without the fallback the join resolves exactly as it always has.
+            var joinValue = resolved.JoinKey ?? resolved.Key.Value;
+            if (joinValue is not null && await sink.HasJoinMatch(joinOnProperty, joinValue))
+            {
+                return resolved with { JoinMatch = JoinMatch.Matched };
+            }
+
             var everyEventKey = await everyEventKeyResolver(eventSequenceStorage, sink, @event);
-            return everyEventKey is ResolvedKey resolved ? resolved with { JoinMatch = JoinMatch.UnmatchedWithFallback } : everyEventKey;
+            return everyEventKey is ResolvedKey fallback ? fallback with { JoinMatch = JoinMatch.UnmatchedWithFallback } : everyEventKey;
         };
 
     static async ValueTask<long?> RevisionOf(IEventTypesStorage eventTypes) =>
@@ -1372,7 +1380,7 @@ public class ProjectionFactory(
         keyResolver = keyResolvers.ForJoin(projection, keyResolver, actualIdentifiedByProperty, joinOnProperty);
         if (unmatchedJoinFallbackKey is not null)
         {
-            keyResolver = WithUnmatchedJoinFallback(keyResolver, GetKeyResolverFor(projection, unmatchedJoinFallbackKey, actualIdentifiedByProperty).Resolver);
+            keyResolver = WithUnmatchedJoinFallback(keyResolver, GetKeyResolverFor(projection, unmatchedJoinFallbackKey, actualIdentifiedByProperty).Resolver, joinOnProperty);
         }
 
         // A join matches the event against existing roots by a joined value, collapsing distinct event sources onto

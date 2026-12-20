@@ -134,13 +134,10 @@ public partial class KeyResolvers(ILogger<KeyResolvers> logger, ProjectionFuture
                 var rootKeyResult = await sink.TryFindRootKeyByChildValue(joinOnProperty, key.Value!);
                 if (rootKeyResult.TryGetValue(out var rootKey))
                 {
-                    return new ResolvedKey(rootKey, key.Value) { JoinMatch = JoinMatch.Matched };
+                    return KeyResolverResult.Resolved(rootKey, key.Value);
                 }
 
-                // The lookup compares the raw value, but the join write converts it for the column. Only a miss under the
-                // write's own predicate is a miss; the key stays the event's, and the original join value is kept.
-                var matches = key.Value is not null && await sink.HasJoinMatch(joinOnProperty, key.Value);
-                return new ResolvedKey(key with { ArrayIndexers = ArrayIndexers.NoIndexers }) { JoinMatch = matches ? JoinMatch.Matched : JoinMatch.Unmatched };
+                return KeyResolverResult.Resolved(key with { ArrayIndexers = ArrayIndexers.NoIndexers });
             }
 
             var arrayIndexers = new List<ArrayIndexer>
