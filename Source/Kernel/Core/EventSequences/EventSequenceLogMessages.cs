@@ -13,9 +13,6 @@ namespace Cratis.Chronicle.EventSequences;
 /// </summary>
 internal static partial class EventSequenceLogMessages
 {
-    [LoggerMessage(LogLevel.Warning, "Abandoning deactivation state write for {Sequence} because the shutdown deadline passed or deactivation was canceled; the next activation can rebuild from the event tail")]
-    internal static partial void DeactivationStateWriteAbandoned(this ILogger<EventSequence> logger, EventSequenceKey sequence);
-
     [LoggerMessage(LogLevel.Warning, "Could not find the rehearsals and branches a changed event reaches")]
     internal static partial void FailedFindingRehearsalsAndBranchesForChange(this ILogger<EventSequence> logger, Exception exception);
 

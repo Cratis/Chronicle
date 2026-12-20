@@ -72,7 +72,6 @@ namespace Cratis.Chronicle.EventSequences;
 /// <param name="timeProvider">The clock for default occurrence times and effect receipts; defaults to the system clock.</param>
 /// <param name="supervisor">The optional <see cref="ISiloSupervisor"/> that reconciles the subscriptions of the event log after a silo departure.</param>
 /// <param name="serviceProvider">Resolves the kernel serializer options, which store the schedules an append carries.</param>
-/// <param name="stopBudget">The shared kernel shutdown drain deadline.</param>
 [StorageProvider(ProviderName = WellKnownGrainStorageProviders.EventSequences)]
 [EventSequencePlacement]
 public partial class EventSequence(
@@ -96,8 +95,7 @@ public partial class EventSequence(
     IEncryptionKeyStorage? encryptionKeyStorage = null,
     TimeProvider? timeProvider = null,
     ISiloSupervisor? supervisor = null,
-    IServiceProvider? serviceProvider = null,
-    IShutdownDrainBudget? stopBudget = null) : Grain<EventSequenceState>, IEventSequence, IOnBroadcastChannelSubscribed
+    IServiceProvider? serviceProvider = null) : Grain<EventSequenceState>, IEventSequence, IOnBroadcastChannelSubscribed
 {
     /// <summary>
     /// Caps collisions per append. Renumbering jumps past the committed tail, so a short race can clear
@@ -212,9 +210,10 @@ public partial class EventSequence(
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Flushes any state accumulated since the last periodic write so a subsequent activation can warm-start from it.
-    /// Correctness does not depend on this write — <see cref="EventSequencesStorageProvider"/> rebuilds the state from
-    /// the event tail on activation — it only lets the next activation skip re-deriving the per-event-type tails.
+    /// Flushes any state accumulated since the last periodic write. The event tail can repair sequence numbers, but it
+    /// cannot recover the mutation epoch. This callback awaits the write even after the kernel shutdown drain deadline:
+    /// canceling a submitted storage request does not guarantee it won't commit after a newer activation saves its state.
+    /// Orleans still enforces its own deactivation timeout.
     /// </remarks>
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
     {
@@ -233,7 +232,7 @@ public partial class EventSequence(
         {
             try
             {
-                await WriteStateOnDeactivation(cancellationToken);
+                await WriteStateAsync();
             }
             catch (NamespaceCommitRejected)
             {
@@ -1457,21 +1456,6 @@ public partial class EventSequence(
         {
             eventsToAppend[index] = eventsToAppend[index] with { SequenceNumber = sequenceNumber };
             sequenceNumber = sequenceNumber.Next();
-        }
-    }
-
-    async Task WriteStateOnDeactivation(CancellationToken cancellationToken)
-    {
-        if (stopBudget is not { IsStopping: true })
-        {
-            await WriteStateAsync();
-            return;
-        }
-
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopBudget.Token);
-        if (deadline.IsCancellationRequested || !await WriteStateAsync().CompletesBefore(deadline.Token))
-        {
-            logger.DeactivationStateWriteAbandoned(_eventSequenceKey);
         }
     }
 
