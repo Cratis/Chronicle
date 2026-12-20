@@ -66,7 +66,7 @@ public class Projection(
 
     /// <summary>
     /// Namespaces whose projection moved to another event sequence and has not started its rebuild yet. A later edit on the new
-    /// sequence sees no move of its own, so the requirement is carried here until a replay starts.
+    /// sequence sees no move of its own, so the requirement is carried here until a replay starts or a recommendation is stored.
     /// </summary>
     readonly HashSet<EventStoreNamespaceName> _rebuildsForSequenceMove = [];
     string _identifierPropertyName = "id";
@@ -735,12 +735,12 @@ public class Projection(
                     this.ScheduleInSeparateTurn(() => ReplayProjectionWhenSubscribed(key, @namespace, changeId, evolution, 0));
                     break;
                 case DefinitionEvolutionOperation.FullReplay when (sequenceChanged || policy.Allows(plan.Operation)) && currentDefinition.Scope != ProjectionScope.Global:
-                    _rebuildsForSequenceMove.Remove(@namespace);
                     await AddReplayRecommendation(key, @namespace, currentDefinition, changeId, GenerationInitializationReplayNotSupported.StartRefusedReason);
+                    _rebuildsForSequenceMove.Remove(@namespace);
                     break;
                 default:
-                    _rebuildsForSequenceMove.Remove(@namespace);
                     await AddReplayRecommendation(key, @namespace, currentDefinition, changeId);
+                    _rebuildsForSequenceMove.Remove(@namespace);
                     break;
             }
         }
@@ -787,8 +787,8 @@ public class Projection(
                 return;
             }
 
-            _rebuildsForSequenceMove.Remove(@namespace);
             await AddReplayRecommendationFromDefinition(key, @namespace, State, changeId, exception);
+            _rebuildsForSequenceMove.Remove(@namespace);
             return;
         }
 
@@ -830,7 +830,7 @@ public class Projection(
         }
 
         // Retries return above, so this outcome is final for the change: a replay runs, or the recommendation it leaves
-        // carries the rebuild. Only a superseded or retried attempt keeps a sequence move's rebuild pending.
+        // carries the rebuild. A failed recommendation write also skips this removal by throwing.
         _rebuildsForSequenceMove.Remove(@namespace);
     }
 
