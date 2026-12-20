@@ -524,8 +524,8 @@ hostBuilder
        services.AddStorageAuthorizationHealthCheck();
    });
 
-// A repeated failure is written a few times and then counted, see RepeatedFailureLog.
-Cratis.Chronicle.Diagnostics.RepeatedFailureLoggerProvider.ThrottleRepeatedFailures(builder.Services);
+// Failures with exceptions and identical lines without exceptions are counted in separate windows.
+RepeatedFailureLoggerProvider.ThrottleRepeatedFailures(builder.Services, TimeSpan.FromSeconds(chronicleOptions.RepeatedLineWindowSeconds));
 var app = builder.Build();
 _ = app.Services.GetRequiredService<IShutdownDrainBudget>();
 

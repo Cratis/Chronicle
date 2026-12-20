@@ -142,6 +142,11 @@ public class ChronicleOptions : IValidatableObject
     public Telemetry Telemetry { get; init; } = new();
 
     /// <summary>
+    /// Gets the window in seconds for counting identical warnings and errors without exceptions. Zero disables counting.
+    /// </summary>
+    public int RepeatedLineWindowSeconds { get; init; } = RepeatedLineLog.DefaultWindowSeconds;
+
+    /// <summary>
     /// Gets the memory management configuration.
     /// </summary>
     public MemoryManagement Memory { get; init; } = new MemoryManagement();
