@@ -18,4 +18,4 @@ namespace Cratis.Chronicle.Federation;
 /// <param name="Serve">Whether the kernel also serves its public outbox to the authority over the same connection.</param>
 /// <param name="ServeEventTypes">The event types served. Empty serves every public event type.</param>
 [EventType]
-public record FederationDialConfigured(string EventStore, string Namespace, string LogicalSource, bool Serve, string[] ServeEventTypes);
+public record FederationDialConfigured(string EventStore, string Namespace, string LogicalSource, bool Serve, IEnumerable<string> ServeEventTypes);

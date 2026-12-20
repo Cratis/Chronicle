@@ -194,6 +194,14 @@ public class FederationRegistry(
         return dial is null ? bindings : [.. bindings.Where(_ => _.Id != dial.Id), dial];
     }
 
+    static bool SameAs(FederationDialOptions? told, FederationDialOptions dial) =>
+        told is not null &&
+        told.EventStore == dial.EventStore &&
+        told.Namespace == dial.Namespace &&
+        told.LogicalSource == dial.LogicalSource &&
+        told.Serve == dial.Serve &&
+        told.ServeEventTypes.SequenceEqual(dial.ServeEventTypes);
+
     static void EnsureInboxIsAvailable(FederationBindingState binding, IReadOnlyList<FederationBindingState> bindings)
     {
         if (bindings.Any(other => other.Id != binding.Id && HasSameInbox(binding, other)))
@@ -318,14 +326,6 @@ public class FederationRegistry(
             _lock.Release();
         }
     }
-
-    static bool SameAs(FederationDialOptions? told, FederationDialOptions dial) =>
-        told is not null &&
-        told.EventStore == dial.EventStore &&
-        told.Namespace == dial.Namespace &&
-        told.LogicalSource == dial.LogicalSource &&
-        told.Serve == dial.Serve &&
-        told.ServeEventTypes.SequenceEqual(dial.ServeEventTypes);
 
     Task Mutate(string id, object @event, Action<FederationHistory> validateAgainstState) =>
         Mutate(id, @event, validateAgainstState, _ => false);

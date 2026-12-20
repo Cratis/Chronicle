@@ -525,7 +525,7 @@ public class a_hosted_federation_link : Specification
                 return Task.FromResult(new FederatedEventBatch(FederatedEventBatchStatus.Ok, CustomerStore, events, events.Length == 0 ? from : tail + 1, tail));
             });
 
-        _serveClient = new(outboxReader, customerOptions, NullLogger<FederationServeClient>.Instance, Timing);
+        _serveClient = new(outboxReader, NullLogger<FederationServeClient>.Instance, Timing);
         _pumpStatus = Substitute.For<IFederationStatus>();
         _pump = new(
             binding.Id,
