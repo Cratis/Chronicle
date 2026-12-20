@@ -5,7 +5,7 @@
         <IsTestProject>true</IsTestProject>
         <GenerateProgramFile>false</GenerateProgramFile>
         <LocalImageName>$(CRATIS_CHRONICLE_LOCAL_IMAGE)</LocalImageName>
-        <LocalImageName Condition="'$(LocalImageName)' == ''">cratis/chronicle:local-development</LocalImageName>
+        <LocalImageName Condition="'$(LocalImageName)' == ''">cratis/chronicle:$(ChronicleLocalImageTag)-development</LocalImageName>
         <!-- Explicitly set TargetFramework to net11.0 to override Directory.Build.props -->
         <TargetFramework>net11.0</TargetFramework>
         <TargetFrameworks></TargetFrameworks>
