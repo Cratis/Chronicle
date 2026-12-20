@@ -11,12 +11,15 @@ namespace Cratis.Chronicle.EventSequences.Migrations.for_EventTypeGenerationBack
 public class and_a_generation_is_registered_while_a_later_sequence_is_scanned : given.a_backfill
 {
     IEventSequenceStorage _laterSequence;
+    IEventSequenceStorage _newSequence;
 
     void Establish()
     {
         EventSequenceId laterId = "orders";
-        _listedSequences = [laterId];
+        EventSequenceId newId = "returns";
+        _namespaceStorage.GetEventSequences().Returns([laterId], [laterId, newId]);
         _laterSequence = RegisterSequence(laterId);
+        _newSequence = RegisterSequence(newId);
         var withFourth = _definition with
         {
             Generations = [.. _definition.Generations, new EventTypeGenerationDefinition(4, _definition.Generations.Last().Schema)],
@@ -32,9 +35,17 @@ public class and_a_generation_is_registered_while_a_later_sequence_is_scanned : 
     async Task Because() => await Perform();
 
     [Fact]
-    async Task should_scan_every_sequence_again()
+    async Task should_scan_existing_sequences_again()
     {
         await VerifyScansFromTheBeginning(2);
         await VerifyScansFromTheBeginning(2, _laterSequence);
+    }
+
+    [Fact]
+    async Task should_backfill_the_new_sequence_on_the_rescan()
+    {
+        await VerifyScansFromTheBeginning(1, _newSequence);
+        await _newSequence.Received(1).TryAddGenerations(
+            _snapshot, Arg.Is<IEnumerable<GenerationToAdd>>(additions => additions.Any(addition => addition.Generation == 4)));
     }
 }

@@ -43,20 +43,20 @@ internal class EventTypeGenerationBackfill(
         var store = storage.GetEventStore(eventStore);
         var definition = await store.EventTypes.GetDefinition(eventTypeId);
         var namespaceStorage = store.GetNamespace(@namespace);
-        var listedSequences = await namespaceStorage.GetEventSequences();
-        var sequences = listedSequences
-            .Where(id => id != EventSequenceId.Log)
-            .Distinct()
-            .OrderBy(id => id.Value, StringComparer.Ordinal)
-            .Prepend(EventSequenceId.Log)
-            .Select(namespaceStorage.GetEventSequence)
-            .ToArray();
         var protectedMigrations = new ProtectedEventTypeMigrations(store.EventTypes, migrations, metadataManager, converter);
         var covered = new HashSet<EventTypeGeneration>();
         var skipped = 0;
         var completed = false;
         while (!cancellationToken.IsCancellationRequested)
         {
+            var listedSequences = await namespaceStorage.GetEventSequences();
+            var sequences = listedSequences
+                .Where(id => id != EventSequenceId.Log)
+                .Distinct()
+                .OrderBy(id => id.Value, StringComparer.Ordinal)
+                .Prepend(EventSequenceId.Log)
+                .Select(namespaceStorage.GetEventSequence)
+                .ToArray();
             var version = EventTypeMigrationsVersion.For(definition.Migrations);
             await store.EventTypes.RecordMigrationsVersion(eventTypeId, version, definition.Migrations);
             foreach (var sequence in sequences)
