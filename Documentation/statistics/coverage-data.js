@@ -6095,15 +6095,16 @@ window.COVERAGE_DATA = {
   },
   "schemaVersion": 2,
   "latestAttempt": {
-    "state": "measured",
-    "attemptedAt": 1797683551261,
+    "state": "missing",
+    "attemptedAt": 1797758441154,
     "observer": {
       "releaseContext": "unverified",
-      "runId": 50487688116,
+      "runId": 50606793831,
       "runAttempt": 1,
-      "executionSha": "1c76af4c7ff5cdac7d7d46b97624a851b1f2cc89",
-      "requestedVersion": "19.261.1"
-    }
+      "executionSha": "3bbb50e01b3a02574316b97bb47823b37ef2b8e7",
+      "requestedVersion": "19.261.2"
+    },
+    "reason": "no scheduled main coverage producer within 30 runs/30 days"
   },
   "measurement": {
     "measuredAt": 1797671517861,
