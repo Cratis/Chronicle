@@ -243,7 +243,7 @@ public partial class Observer(
             // The runtime has stopped waiting for this activation and marked it invalid, so carrying on would only end in
             // a failure nobody observes. It ends as cancelled; record how far it got and how long it took, which is what
             // tells why the runtime gave up on it.
-            logger.ActivationCancelled(_observerId, Stopwatch.GetElapsedTime(started), _activationStep);
+            logger.ActivationCancelled(_observerId, Stopwatch.GetElapsedTime(started), _activationStep, _observerKey.EventStore, _observerKey.Namespace, _observerKey.EventSequenceId);
             throw;
         }
     }
