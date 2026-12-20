@@ -30,20 +30,23 @@ public partial class HandleEventsForPartition
     /// <param name="Timeout">How long the subscriber has to answer a call.</param>
     /// <param name="NonRedactionEventTypeIds">The ids of the event types read that are not redactions.</param>
     /// <param name="Filters">The observer's filters, if any.</param>
+    /// <param name="LegacyCallBounds">The bounds of one call to a client without page delivery; unbounded when calls are not split.</param>
     sealed record DeliveryPlan(
         HandleEventsForPartitionState State,
         BoundedEventCursor Events,
         ObserverSubscriberContext Context,
         TimeSpan Timeout,
         HashSet<EventTypeId> NonRedactionEventTypeIds,
-        ObserverFilters? Filters);
+        ObserverFilters? Filters,
+        PageBounds LegacyCallBounds);
 
     /// <summary>
     /// What the subscriber answered for one batch, and the events it was given.
     /// </summary>
     /// <param name="Result">The subscriber's answer.</param>
     /// <param name="HandledEvents">The events the subscriber was given.</param>
-    sealed record ObservedBatch(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents);
+    /// <param name="Dispatched">The events read for the call, before preparation; null when it is the cursor's current batch.</param>
+    sealed record ObservedBatch(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents, IEnumerable<AppendedEvent>? Dispatched = null);
 
     /// <summary>
     /// Why a batch failed.

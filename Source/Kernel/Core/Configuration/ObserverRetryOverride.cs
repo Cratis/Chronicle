@@ -54,6 +54,7 @@ public class ObserverRetryOverride
         MaxEventsPerSubscriberCall = observers.MaxEventsPerSubscriberCall,
         MaxEventsPerPage = observers.MaxEventsPerPage,
         MaxBytesPerSubscriberCall = observers.MaxBytesPerSubscriberCall,
+        BoundCallsWithoutPageDelivery = observers.BoundCallsWithoutPageDelivery,
         SubscriptionReadyTimeout = observers.SubscriptionReadyTimeout,
         MaxRetryAttempts = MaxRetryAttempts ?? observers.MaxRetryAttempts,
         BackoffDelay = BackoffDelay ?? observers.BackoffDelay,

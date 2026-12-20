@@ -15,6 +15,7 @@ Observer configuration controls retry behavior, timeouts, watchdog monitoring, a
     "maxEventsPerSubscriberCall": 100,
     "maxEventsPerPage": 1000,
     "maxBytesPerSubscriberCall": 4194304,
+    "boundCallsWithoutPageDelivery": false,
     "maxRetryAttempts": 10,
     "backoffDelay": 1,
     "exponentialBackoffDelayFactor": 2,
@@ -59,6 +60,7 @@ The example shows the defaults of a production build. The `-development` image s
 | maxEventsPerSubscriberCall | number | 100 | The most events handed to a gRPC client (reactor or reducer) or webhook subscriber in one call during catch-up, replay and partition recovery. `0` or less hands over storage batches as read. See [Bounded subscriber calls](#bounded-subscriber-calls) |
 | maxEventsPerPage | number | 1000 | The most events in one page for a client reactor or reducer that declared page bounds, on every path. Caps the declared bound; never makes a page larger than the path hands over. `0` or less sets no count limit. See [Page bounds](#page-bounds) |
 | maxBytesPerSubscriberCall | number | 4194304 | The most bytes in one page for a client reactor or reducer that declared page bounds, on every path: event content, and for a reducer the states it reduces from. `0` or less sets no size limit. See [Page bounds](#page-bounds) |
+| boundCallsWithoutPageDelivery | boolean | false | Also applies `maxBytesPerSubscriberCall` to a client reactor or reducer that did not declare page delivery, during catch-up, replay and retry. See [Page bounds](#page-bounds) |
 | maxRetryAttempts | number | 10 | Maximum retry attempts for failed partitions (0 = infinite). The limit applies per retry budget: clearing the quarantine of a partition starts a new budget, so it gets this many attempts again. An attempt that fails at a later event than the previous one made progress and also starts a new budget, so only a partition that keeps failing at the same event is quarantined |
 | quarantineOnFailedPartitionCount | number | 0 | Quarantine the observer once this many of its partitions have failed (0 = never) |
 | quarantineOnFailedPartitionPercentage | number | 0.0 | Quarantine the observer once this share of its observed partitions have failed (0.0 = never) |
@@ -421,7 +423,13 @@ A maximum of `0` or less means the kernel sets none, so the declared bound appli
 - The declared delay (`MaxDelayMilliseconds`) is accepted but not applied yet: a live page holds what is already
   waiting.
 - A client that does not receive pages is delivered one partition at a time, bounded only by
-  `maxEventsPerSubscriberCall` during catch-up, replay and retry.
+  `maxEventsPerSubscriberCall` during catch-up, replay and retry. With `boundCallsWithoutPageDelivery` on, it also
+  gets calls of at most `maxBytesPerSubscriberCall` bytes of event content during catch-up, replay and retry. Each call
+  is answered and checkpointed on its own (the durable write is debounced by the Jobs checkpoint settings), and the
+  partition stops at the first call that is not handled. An event larger than the bound goes alone. A reducer's
+  remembered state counts toward the bound; when it pushes a call over, that call is sent as consecutive calls that
+  share one `subscriberTimeout`, as for pages. The bound covers content, not the encoded message. Live delivery and
+  dormant resume are not affected. Off by default.
 
 ## Abandoned client deliveries
 

@@ -125,15 +125,35 @@ public partial class ReducerObserverSubscriber(
     /// <returns>The <see cref="PageBounds"/>; unbounded for a client that did not declare page delivery.</returns>
     async Task<PageBounds> PageBoundsFor(ObserverSubscriberContext context)
     {
-        if (context.Metadata is not ConnectedClient connectedClient ||
-            reducerMediator.GetPageDelivery(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace) is not { } declared)
+        if (context.Metadata is not ConnectedClient connectedClient)
         {
             return PageBounds.Unbounded;
+        }
+
+        if (reducerMediator.GetPageDelivery(_key.ObserverId, connectedClient.ConnectionId, _key.EventStore, _key.Namespace) is not { } declared)
+        {
+            return await LegacyCallBoundsFor(context);
         }
 
         // Read for every delivery, like the job cursor reads its bounds, so a changed setting takes effect without a restart.
         var configuration = configurationProvider is null ? new Observers() : await configurationProvider.GetFor(_key);
         return PageBounds.For(declared, configuration);
+    }
+
+    /// <summary>
+    /// Gets the byte bound of a call to a client that declared no page delivery, applied to the calls the jobs make only.
+    /// </summary>
+    /// <param name="context">The <see cref="ObserverSubscriberContext"/> of the delivery.</param>
+    /// <returns>The <see cref="PageBounds"/>; unbounded unless the switch is on and the call comes from a job.</returns>
+    async Task<PageBounds> LegacyCallBoundsFor(ObserverSubscriberContext context)
+    {
+        if (context.Origin is not (ObservationOrigin.CatchUp or ObservationOrigin.Replay or ObservationOrigin.Retry) || configurationProvider is null)
+        {
+            return PageBounds.Unbounded;
+        }
+
+        var configuration = await configurationProvider.GetFor(_key);
+        return configuration.BoundCallsWithoutPageDelivery ? PageBounds.BytesOnly(configuration.MaxBytesPerSubscriberCall) : PageBounds.Unbounded;
     }
 
     /// <summary>

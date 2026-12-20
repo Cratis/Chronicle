@@ -64,6 +64,7 @@ public partial class HandleEventsForObserver(
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     readonly SemaphoreSlim _flushGate = new(1, 1);
     TimeSpan _abandonedDeliveryHold;
+    PageBounds _legacyCallBounds = PageBounds.Unbounded;
     ISubscriberCallTelemetry? _subscriberCallTelemetry;
     SubscriberCallMeasurement _subscriberCallMeasurement;
     DeliveryFenceContext? _deliveryFence;
@@ -386,6 +387,7 @@ public partial class HandleEventsForObserver(
             // A storage batch can hold thousands of events; a client or webhook subscriber gets them a bounded call
             // at a time, so its timeout guards a known amount of work and every answered call is checkpointed.
             var maxEventsPerCall = await configurationProvider.GetMaxEventsPerSubscriberCallForObserver(currentState.ObserverKey, _subscription.SubscriberType);
+            _legacyCallBounds = await configurationProvider.GetLegacyCallBoundsForObserver(currentState.ObserverKey, _subscription);
             var storageEvents = Storage.EventSequences.BoundedEventCursor.Over(
                 await eventSequenceStorage.GetRange(
                     GetReadStartAndLogRange(currentState),
@@ -512,60 +514,79 @@ public partial class HandleEventsForObserver(
                             continue;
                         }
 
-                        var handleEventsResult = await HandlePartitionEvents(partition, partitionEvents, subscriberTimeout, cancellationToken);
-                        if (handleEventsResult.TryGetException(out var handleEventsException))
+                        var firstSlice = true;
+                        foreach (var slice in await SlicesOf(partitionEvents))
                         {
-                            var exceptionMessages = handleEventsException.GetAllMessages().ToArray();
-                            var exceptionStackTrace = handleEventsException.StackTrace ?? string.Empty;
-                            lastEventSequenceNumberAttempted = partitionEvents[0].Context.SequenceNumber;
-                            if (TransientTimeouts.IsTimeout(handleEventsException))
+                            // The first slice was checked with the partition above; later ones are checked like later partitions.
+                            if (!firstSlice && cancellationToken.IsCancellationRequested)
                             {
-                                // The observer is not told yet: it is the grain that was too busy to answer, and the job runs
-                                // the step again before it reports the partition.
-                                var shortMessage = TransientTimeouts.ShortMessageFor(handleEventsException);
-                                logger.StepTimedOut(shortMessage);
-                                var messages = SubscriberTimeoutIdentity.IncludeIn(handleEventsException, [shortMessage]);
                                 if (!await FlushReplayReports()) return ClosedResult();
+                                LogCancelled(lastSuccessfullyHandledEventSequenceNumber);
+                                return JobStepResult.Failed(PerformJobStepError.CancelledWithPartialResult(CreateResult(_lastDurableCheckpoint)));
+                            }
+
+                            firstSlice = false;
+                            var handleEventsResult = await HandlePartitionEvents(partition, slice.Events, slice.Prepared, subscriberTimeout, cancellationToken);
+                            if (handleEventsResult.TryGetException(out var handleEventsException))
+                            {
+                                var exceptionMessages = handleEventsException.GetAllMessages().ToArray();
+                                var exceptionStackTrace = handleEventsException.StackTrace ?? string.Empty;
+                                lastEventSequenceNumberAttempted = slice.Events[0].Context.SequenceNumber;
+                                if (TransientTimeouts.IsTimeout(handleEventsException))
+                                {
+                                    // The observer is not told yet: it is the grain that was too busy to answer, and the job runs
+                                    // the step again before it reports the partition.
+                                    var shortMessage = TransientTimeouts.ShortMessageFor(handleEventsException);
+                                    logger.StepTimedOut(shortMessage);
+                                    var messages = SubscriberTimeoutIdentity.IncludeIn(handleEventsException, [shortMessage]);
+                                    if (!await FlushReplayReports()) return ClosedResult();
+                                    if (!Advanced(await FlushFromWork()))
+                                    {
+                                        return ClosedResult();
+                                    }
+
+                                    return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
+                                        CreateResult(_lastDurableCheckpoint) with
+                                        {
+                                            TransientFailure = new(partition, lastEventSequenceNumberAttempted, messages) { DeliveryFence = _deliveryFence }
+                                        },
+                                        messages,
+                                        string.Empty));
+                                }
+
+                                if (!await FlushReplayReports()) return ClosedResult();
+                                await _observer.PartitionFailed(partition, lastEventSequenceNumberAttempted, exceptionMessages, exceptionStackTrace, handleEventsException.ToFailureKind());
                                 if (!Advanced(await FlushFromWork()))
                                 {
                                     return ClosedResult();
                                 }
 
                                 return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
-                                    CreateResult(_lastDurableCheckpoint) with
-                                    {
-                                        TransientFailure = new(partition, lastEventSequenceNumberAttempted, messages) { DeliveryFence = _deliveryFence }
-                                    },
-                                    messages,
+                                    CreateResult(_lastDurableCheckpoint),
+                                    TransientTimeouts.ShortenForStep(exceptionMessages),
                                     string.Empty));
                             }
-
-                            if (!await FlushReplayReports()) return ClosedResult();
-                            await _observer.PartitionFailed(partition, lastEventSequenceNumberAttempted, exceptionMessages, exceptionStackTrace, handleEventsException.ToFailureKind());
-                            if (!Advanced(await FlushFromWork()))
+                            if (handleEventsResult.TryGetResult(out var handledEventsResult))
                             {
-                                return ClosedResult();
-                            }
+                                var (eventObserverResult, handledEvents) = handledEventsResult;
+                                var (result, newLastSuccessfullyHandledEventSequenceNumber) = await HandleSubscriberResult(
+                                    currentState,
+                                    partition,
+                                    eventObserverResult,
+                                    handledEvents,
+                                    lastSuccessfullyHandledEventSequenceNumber,
+                                    cancellationToken);
+                                lastSuccessfullyHandledEventSequenceNumber = newLastSuccessfullyHandledEventSequenceNumber;
+                                if (result is not null)
+                                {
+                                    return result;
+                                }
 
-                            return JobStepResult.Failed(PerformJobStepError.FailedWithPartialResult(
-                                CreateResult(_lastDurableCheckpoint),
-                                TransientTimeouts.ShortenForStep(exceptionMessages),
-                                string.Empty));
-                        }
-                        if (handleEventsResult.TryGetResult(out var handledEventsResult))
-                        {
-                            var (eventObserverResult, handledEvents) = handledEventsResult;
-                            var (result, newLastSuccessfullyHandledEventSequenceNumber) = await HandleSubscriberResult(
-                                currentState,
-                                partition,
-                                eventObserverResult,
-                                handledEvents,
-                                lastSuccessfullyHandledEventSequenceNumber,
-                                cancellationToken);
-                            lastSuccessfullyHandledEventSequenceNumber = newLastSuccessfullyHandledEventSequenceNumber;
-                            if (result is not null)
-                            {
-                                return result;
+                                // A slice that was not handled stops the partition: later slices must not overtake it.
+                                if (eventObserverResult.State != ObserverSubscriberState.Ok)
+                                {
+                                    break;
+                                }
                             }
                         }
                     }
@@ -1099,11 +1120,30 @@ public partial class HandleEventsForObserver(
         }
     }
 
-    Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, TimeSpan subscriberTimeout, CancellationToken cancellationToken) =>
+    async Task<IReadOnlyList<(AppendedEvent[] Events, bool Prepared)>> SlicesOf(AppendedEvent[] partitionEvents)
+    {
+        if (!_legacyCallBounds.IsBounded)
+        {
+            return [(partitionEvents, false)];
+        }
+
+        try
+        {
+            var decrypted = await DecryptEvents(partitionEvents);
+            return [.. _legacyCallBounds.Split(decrypted).Select(slice => (slice.ToArray(), true))];
+        }
+        catch (Exception)
+        {
+            // Hand the batch over unsliced so the existing failure handling reports the preparation failure.
+            return [(partitionEvents, false)];
+        }
+    }
+
+    Task<Catch<(ObserverSubscriberResult Result, AppendedEvent[] HandledEvents), None>> HandlePartitionEvents(Key partition, AppendedEvent[] events, bool prepared, TimeSpan subscriberTimeout, CancellationToken cancellationToken) =>
         _subscription.SubscriberType.IsAssignableTo(typeof(IAmOwnedByClient))
-            ? TryHandleEvents(partition, events, subscriberTimeout)
+            ? TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared)
             : TransientTimeouts.RetryOnceOnTimeout(
-                () => TryHandleEvents(partition, events, subscriberTimeout),
+                () => TryHandleEvents(partition, events, subscriberTimeout, prepared: prepared),
                 TransientRetryDelay,
                 timeout => logger.RetryingAfterTimeout(partition, TransientTimeouts.ShortMessageFor(timeout)),
                 cancellationToken);
@@ -1113,11 +1153,12 @@ public partial class HandleEventsForObserver(
         AppendedEvent[] events,
         TimeSpan subscriberTimeout,
         bool page = false,
-        Action? onPageDispatch = null)
+        Action? onPageDispatch = null,
+        bool prepared = false)
     {
         try
         {
-            var decryptedEvents = await DecryptEvents(events);
+            var decryptedEvents = prepared ? events : await DecryptEvents(events);
             var target = subscriberSelector.Select(_subscription, partition);
 
             // PerformStep (and everything it calls, including this method) runs off the grain's activation
