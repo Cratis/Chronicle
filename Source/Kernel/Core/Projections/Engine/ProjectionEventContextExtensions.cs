@@ -91,7 +91,7 @@ public static class ProjectionEventContextExtensions
     /// <param name="joinEventSchema">Optional schema for the stored join event.</param>
     /// <param name="releasePinnedEvent">Optional pinned-generation release boundary, replacing compatibility release.</param>
     /// <param name="forProjection">Optional preparation of the released join event for the projection.</param>
-    /// <param name="contentDefaults">Optional fill of absent properties of a stored join event that is not released through a pin.</param>
+    /// <param name="fillStoredEvent">Optional default fill using the effective schema when neither release path applies.</param>
     /// <returns>A new observable for the ResolveJoin operation.</returns>
     public static IObservable<ProjectionEventContext> ResolveJoin(
         this IObservable<ProjectionEventContext> observable,
@@ -103,7 +103,7 @@ public static class ProjectionEventContextExtensions
         JsonSchema? joinEventSchema = null,
         Func<AppendedEvent, Task<AppendedEvent>>? releasePinnedEvent = null,
         Func<AppendedEvent, AppendedEvent>? forProjection = null,
-        IEventContentDefaults? contentDefaults = null)
+        Func<AppendedEvent, Task<AppendedEvent>>? fillStoredEvent = null)
     {
         // Note: TryGetLastEventBefore is awaited synchronously here because this runs inside the
         // synchronous Rx Subject pipeline. HandleEvent.Perform commits the changeset immediately
@@ -135,7 +135,7 @@ public static class ProjectionEventContextExtensions
                         maybeLastEvent =>
                         {
                             if (!maybeLastEvent.HasValue) return;
-                            var releasedEvent = ReleaseJoinEvent((AppendedEvent)maybeLastEvent, eventCompliance, joinEventSchema, releasePinnedEvent, contentDefaults);
+                            var releasedEvent = ReleaseJoinEvent((AppendedEvent)maybeLastEvent, eventCompliance, joinEventSchema, releasePinnedEvent, fillStoredEvent);
                             var lastEvent = forProjection?.Invoke(releasedEvent) ?? releasedEvent;
 
                             var changeset = context.Changeset.ResolvedJoin(
@@ -299,35 +299,24 @@ public static class ProjectionEventContextExtensions
         IEventCompliance? eventCompliance,
         JsonSchema? joinEventSchema,
         Func<AppendedEvent, Task<AppendedEvent>>? releasePinnedEvent,
-        IEventContentDefaults? contentDefaults)
+        Func<AppendedEvent, Task<AppendedEvent>>? fillStoredEvent)
     {
+#pragma warning disable CA2007
         if (releasePinnedEvent is not null)
         {
-#pragma warning disable CA2007
             return Task.Run(() => releasePinnedEvent(lastEvent)).GetAwaiter().GetResult();
-#pragma warning restore CA2007
         }
 
-        // Filled before compliance: an event without a subject is not released, and the fill never touches a protected value.
-        if (contentDefaults is not null && joinEventSchema is not null)
+        if (eventCompliance is not null && joinEventSchema is not null)
         {
-            lastEvent = contentDefaults.Fill(lastEvent, joinEventSchema);
+            // Compliance resolves current protection for the stored generation and fills defaults after release.
+            if (lastEvent.Context.Subject?.IsSet == true)
+            {
+                return Task.Run(() => ReleaseJoinEventWithHistory(lastEvent, eventCompliance, joinEventSchema)).GetAwaiter().GetResult();
+            }
         }
 
-        if (eventCompliance is null || joinEventSchema is null)
-        {
-            return lastEvent;
-        }
-
-        if (lastEvent.Context.Subject?.IsSet != true)
-        {
-            return lastEvent;
-        }
-
-        // A retained own schema can predate classification. EventCompliance resolves
-        // current effective protection for the stored generation; never gate on this hint.
-#pragma warning disable CA2007
-        return Task.Run(() => ReleaseJoinEventWithHistory(lastEvent, eventCompliance, joinEventSchema)).GetAwaiter().GetResult();
+        return fillStoredEvent is null ? lastEvent : Task.Run(() => fillStoredEvent(lastEvent)).GetAwaiter().GetResult();
 #pragma warning restore CA2007
     }
 
