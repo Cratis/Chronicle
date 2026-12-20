@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Chronicle.Events;
+using Cratis.Chronicle.EventSequences;
 using Microsoft.Extensions.Logging;
 
 namespace Cratis.Chronicle.Reactors.SideEffects;
@@ -40,4 +41,9 @@ public record ReactorContext(EventContext EventContext, object Reactor, ReactorC
     /// Gets the logger the invocation pipeline offers side-effect handlers.
     /// </summary>
     internal ILogger? Logger { get; init; }
+
+    /// <summary>
+    /// Gets the optional scenario callback for each completed append batch. Empty batches have no append result.
+    /// </summary>
+    internal Action<int, IReadOnlyList<object>, AppendManyResult?>? AppendBatchCompleted { get; init; }
 }

@@ -19,8 +19,9 @@ internal static class ReactorEffectKeys
     /// <param name="reactorContext">The <see cref="ReactorContext"/> of the delivery.</param>
     /// <param name="eventStore">The <see cref="IEventStore"/> events are appended to.</param>
     /// <param name="index">The zero-based position of the event in the returned value.</param>
+    /// <param name="batchIndex">The zero-based batch index for an ordered append, or <see langword="null"/> for other returned effects.</param>
     /// <returns>The derived key, or <see langword="null"/> when there is no delivery or the kernel lacks idempotent appends.</returns>
-    internal static IdempotencyKey? ForReturned(ReactorContext reactorContext, IEventStore eventStore, int index)
+    internal static IdempotencyKey? ForReturned(ReactorContext reactorContext, IEventStore eventStore, int index, int? batchIndex = null)
     {
         if (reactorContext.Delivery is null) return null;
         if (!eventStore.EventLog.SupportsIdempotentAppends)
@@ -29,7 +30,9 @@ internal static class ReactorEffectKeys
             return null;
         }
 
-        return reactorContext.Delivery.ReturnedEffectKey(index);
+        return batchIndex is { } batch
+            ? reactorContext.Delivery.ReturnedBatchEffectKey(batch, index)
+            : reactorContext.Delivery.ReturnedEffectKey(index);
     }
 
     /// <summary>
@@ -38,9 +41,10 @@ internal static class ReactorEffectKeys
     /// <param name="reactorContext">The <see cref="ReactorContext"/> of the delivery.</param>
     /// <param name="eventStore">The <see cref="IEventStore"/> events are appended to.</param>
     /// <param name="events">The events in the order the reactor returned them.</param>
+    /// <param name="batchIndex">The zero-based batch index for an ordered append, or <see langword="null"/> for other returned effects.</param>
     /// <returns>The events to append.</returns>
     /// <exception cref="IdempotentAppendsNotSupported">An event carries its own key and the kernel lacks idempotent appends.</exception>
-    internal static IReadOnlyList<EventForEventSourceId> Apply(ReactorContext reactorContext, IEventStore eventStore, IReadOnlyList<EventForEventSourceId> events)
+    internal static IReadOnlyList<EventForEventSourceId> Apply(ReactorContext reactorContext, IEventStore eventStore, IReadOnlyList<EventForEventSourceId> events, int? batchIndex = null)
     {
         if (events.Any(_ => _.IdempotencyKey is not null) && !eventStore.EventLog.SupportsIdempotentAppends)
         {
@@ -52,7 +56,7 @@ internal static class ReactorEffectKeys
         var result = new List<EventForEventSourceId>(events.Count);
         for (var index = 0; index < events.Count; index++)
         {
-            var key = events[index].IdempotencyKey is null ? ForReturned(reactorContext, eventStore, index) : null;
+            var key = events[index].IdempotencyKey is null ? ForReturned(reactorContext, eventStore, index, batchIndex) : null;
             result.Add(key is null ? events[index] : events[index] with { IdempotencyKey = key });
         }
 
