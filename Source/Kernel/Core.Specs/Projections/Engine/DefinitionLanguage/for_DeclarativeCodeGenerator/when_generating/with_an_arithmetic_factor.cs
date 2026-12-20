@@ -50,5 +50,5 @@ public class with_an_arithmetic_factor : given.a_declarative_code_generator
     [Fact] void should_explain_the_factor_as_not_expressible() => _result.ShouldContain("Not expressible with the declarative builder: add on 'Total' by a factor ('quantity * unitPrice')");
     [Fact] void should_not_emit_the_factor_as_an_event_property() => _result.ShouldNotContain("e.quantity * unitPrice");
     [Fact] void should_keep_an_ordinary_add() => _result.ShouldContain(".Add(m => m.Items).With(e => e.quantity)");
-    [Fact] void should_give_a_block_with_only_explanations_an_empty_body() => _result.ShouldContain(".From<ItemPriced>(_ => {");
+    [Fact] void should_give_a_block_with_only_explanations_an_empty_body() => string.Concat(_result.Where(_ => !char.IsWhiteSpace(_))).ShouldContain(".From<ItemPriced>(_=>{/*");
 }
