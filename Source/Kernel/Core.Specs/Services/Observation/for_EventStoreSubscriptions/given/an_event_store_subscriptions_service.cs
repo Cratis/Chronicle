@@ -25,6 +25,7 @@ public class an_event_store_subscriptions_service : Specification
         _subject = new KernelEventStoreSubscriptions(
             _grainFactory,
             Substitute.For<IStorage>(),
-            Options.Create(new ChronicleOptions()));
+            Options.Create(new ChronicleOptions()),
+            Substitute.For<IEventSerializer>());
     }
 }

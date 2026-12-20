@@ -30,6 +30,8 @@ The three arguments are:
 
 Choose a stable subscription ID that is unique within the target event store. The kernel stores the definition under this ID. Repeating an identical registration does not create another subscription; changing the definition under the same ID updates that subscription.
 
+Subscriptions converge on their latest committed registration once every Chronicle kernel silo runs this release; a mixed or downgraded cluster keeps the previous behaviour.
+
 A name that describes the consuming relationship is easier to recognize later:
 
 <ChronicleClientTabs snippet="subscriptions/explicit-subscriptions/naming-convention" />
@@ -74,6 +76,8 @@ Pins and the delivery policy survive restarts, reconnects, and identical registr
 The default is `Compatibility`. Existing subscriptions continue to send generation 1 in their registration and retain their forwarding behavior. The global client generation-delivery option does not opt subscriptions into pinned delivery.
 
 ## Waiting Until a Subscription Listens
+
+Readiness waits until the installed observer in every observed namespace matches the registration.
 
 A `Compatibility` subscription is added even when it does not listen to its event types before the kernel's subscription readiness timeout; the kernel logs a warning instead of failing the registration. In the .NET client, a caller that must know the subscription listens before it publishes can ask with `WaitUntilReady(subscriptionId, timeout)` on the event store's subscriptions. The kernel caps the timeout at its configured readiness timeout, and a timeout of zero answers `NotReady` without checking. The answer is `Ready`, `NotReady`, or `Unknown` when the kernel predates the check. `Unknown` does not mean the subscription is ready. Call it again or retry later on `NotReady`.
 

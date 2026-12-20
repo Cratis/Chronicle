@@ -16,17 +16,23 @@ public class and_automatic_reconciliation_after_restart_is_ready_while_quarantin
     readonly EventType[] _eventTypes = [EventType.Unknown];
     readonly TestKitSilo _managerSilo = new();
     EventStoreSubscriptionsManager _manager;
+    EventStoreSubscriptionDefinition _definition;
 
     async Task Establish()
     {
+        _definition = new(new EventStoreSubscriptionId(_observerKey.EventStore.Value), _observerKey.EventStore, _eventTypes);
         var namespaces = Substitute.For<INamespaces>();
         namespaces.HasEveryNamespace().GetAll().Returns([_observerKey.Namespace]);
-        _managerSilo.AddEventStoreStorage();
+        var storage = _managerSilo.AddEventStoreStorage();
+        _managerSilo.AddObserverDefinitions(storage);
+        var history = _managerSilo.AddCommittedSubscriptions(storage, "target");
         _managerSilo.AddService(Substitute.For<ILocalSiloDetails>());
         _managerSilo.AddProbe(_ => namespaces);
         _managerSilo.AddProbe<IObserver>(_ => _observer);
-        _manager = await _managerSilo.UsingObserverDefinitions().CreateGrainAsync<EventStoreSubscriptionsManager>("target");
-        await _manager.Add(new(new EventStoreSubscriptionId(_observerKey.EventStore.Value), _observerKey.EventStore, _eventTypes));
+        _manager = await _managerSilo.CreateGrainAsync<EventStoreSubscriptionsManager>("target");
+
+        // The registration commits after the manager activated, so only the reconcile in Because can publish it.
+        history.Commit(_definition);
         (await _observer.IsSubscribed()).ShouldBeFalse();
     }
 

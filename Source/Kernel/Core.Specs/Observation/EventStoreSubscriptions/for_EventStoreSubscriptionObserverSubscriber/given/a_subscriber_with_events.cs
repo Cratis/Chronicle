@@ -31,6 +31,7 @@ public class a_subscriber_with_events : Specification
     protected CorrelationId _sharedCorrelation = CorrelationId.New();
     protected Cratis.Chronicle.Namespaces.INamespaceCasing _namespaceCasing;
     protected string _inboxKey;
+    protected virtual string SubscriptionId => "subscription";
     protected virtual EventStoreName SourceEventStore => "Admin";
     protected virtual EventStoreNamespaceName SourceNamespace => EventStoreNamespaceName.Default;
     protected Func<EventToAppend, IdempotencyKey, CorrelationId, IdempotentAppendResult> _appendResultFor = (_, _, correlationId) => new(AppendResult.Success(correlationId, 1UL));
@@ -79,7 +80,7 @@ public class a_subscriber_with_events : Specification
         });
 
         var subscriberKey = new ObserverSubscriberKey(
-            new ObserverId("subscription->Lobby"),
+            new ObserverId($"{SubscriptionId}->Lobby"),
             SourceEventStore,
             SourceNamespace,
             EventSequenceId.Outbox,

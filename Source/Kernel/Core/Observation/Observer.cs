@@ -656,6 +656,18 @@ public partial class Observer(
     }
 
     /// <inheritdoc/>
+    public async Task<bool> UnsubscribeIfInstallation(SubscriptionInstallationId expected)
+    {
+        if (!_subscription.IsSubscribed || _subscription.InstallationId != expected)
+        {
+            return false;
+        }
+
+        await Unsubscribe();
+        return true;
+    }
+
+    /// <inheritdoc/>
     public async Task UnsubscribeIfMatchesClient(ConnectionId connectionId)
     {
         // Single-threaded grain — the check and the subscription change form an atomic action.
@@ -1289,7 +1301,10 @@ public partial class Observer(
             typeof(TObserverSubscriber),
             siloAddress,
             subscriberArgs,
-            isReplayable);
+            isReplayable)
+        {
+            InstallationId = SubscriptionInstallationId.New()
+        };
         ForgetSupersededRegistrations();
         RecordDurableSubscription();
 
@@ -1334,7 +1349,8 @@ public partial class Observer(
                 isReplayable,
                 filters)
             {
-                GenerationDelivery = generationDelivery
+                GenerationDelivery = generationDelivery,
+                InstallationId = SubscriptionInstallationId.New()
             };
             return;
         }
@@ -1356,7 +1372,8 @@ public partial class Observer(
             {
                 SiloAddress = targets[0].SiloAddress,
                 Arguments = targets[0].ConnectedClient,
-                Targets = targets
+                Targets = targets,
+                InstallationId = SubscriptionInstallationId.New()
             };
             return;
         }
@@ -1378,7 +1395,8 @@ public partial class Observer(
             filters)
         {
             Targets = [target],
-            GenerationDelivery = generationDelivery
+            GenerationDelivery = generationDelivery,
+            InstallationId = SubscriptionInstallationId.New()
         };
     }
 
