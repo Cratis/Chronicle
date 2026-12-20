@@ -65,8 +65,9 @@ public enum SinkWriteMode
     /// <remarks>
     /// <para>
     /// Requested for a projection that collapses several event sources onto one document (a constant key or a key taken from
-    /// an event property), where the document's watermark cannot tell a redelivery from a retried partition. The sink keeps the
-    /// last event sequence number it applied for each partition in an applied ledger and updates the document and the ledger in
+    /// an event property), where the document's watermark cannot tell a redelivery from a retried partition. Also requested
+    /// for event-source-keyed root joins on sinks that advertise <see cref="ISink.SupportsExactlyOnceJoinWrites"/>. The sink keeps the
+    /// last event sequence number it applied for each partition in an applied ledger and updates the read model and the ledger in
     /// one transaction, so an event at or below the partition's recorded position is a no-op and every other event is applied.
     /// </para>
     /// <para>

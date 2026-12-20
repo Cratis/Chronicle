@@ -159,7 +159,7 @@ public class ProjectionReplayHandler(
 
     /// <inheritdoc/>
     public Task<Result<ICanHandleReplayForObserver.Error>> BeginReplayPartitionFor(ObserverDetails observerDetails, Key partition) =>
-        CheckPartitionReplay(observerDetails);
+        CheckPartitionReplay(observerDetails, partition);
 
     /// <inheritdoc/>
     public Task<Result<ICanHandleReplayForObserver.Error>> EndReplayPartitionFor(ObserverDetails observerDetails, Key partition) =>
@@ -218,7 +218,7 @@ public class ProjectionReplayHandler(
             (await definitions.Get(observerDetails.Key.ObserverId.Value)).IsKernelOwned;
     }
 
-    async Task<Result<ICanHandleReplayForObserver.Error>> CheckPartitionReplay(ObserverDetails observerDetails)
+    async Task<Result<ICanHandleReplayForObserver.Error>> CheckPartitionReplay(ObserverDetails observerDetails, Key? partition = null)
     {
         await GlobalProjectionReplay.EnsureSupported(storage, observerDetails.Key, observerDetails.Type);
         if (!CanHandle(observerDetails))
@@ -237,6 +237,25 @@ public class ProjectionReplayHandler(
         if (projection.Scope == ProjectionScope.Global)
         {
             throw new GlobalProjectionReplayNotSupported();
+        }
+
+        if (partition is not null && (projection.SupportsExactlyOnceWrites || projection.SupportsExactlyOnceJoinWrites))
+        {
+            // Replay start awaits this hook. The observer service discards handler results, so propagate a clear
+            // failure as an exception: starting the steps with a stale ledger would silently skip events.
+            if (binding is not null)
+            {
+                await binding.Pipeline.ClearAppliedPartition(partition);
+            }
+            else
+            {
+                var namespaceStorage = storage.GetEventStore(observerDetails.Key.EventStore).GetNamespace(observerDetails.Key.Namespace);
+                var sink = await namespaceStorage.Sinks.GetWithoutProvisioning(projection.ReadModel);
+                if (sink.SupportsExactlyOnceJoinWrites)
+                {
+                    await sink.ClearAppliedPartition(partition);
+                }
+            }
         }
 
         return Result<ICanHandleReplayForObserver.Error>.Success();

@@ -101,6 +101,11 @@ public class ReadModelDbContext(
     /// </summary>
     internal DbSet<SinkCycleReceipt> SinkCycleReceipts => Set<SinkCycleReceipt>();
 
+    /// <summary>
+    /// Gets the applied positions that share the write transaction with read-model changes.
+    /// </summary>
+    internal DbSet<SinkAppliedPartition> SinkAppliedPartitions => Set<SinkAppliedPartition>();
+
     /// <inheritdoc/>
     public async Task EnsureTableExists()
     {
@@ -180,6 +185,15 @@ public class ReadModelDbContext(
             entity.HasKey(receipt => receipt.Id).HasName($"PK_{WellKnownTableNames.SinkCycleReceipts}");
             entity.Property(receipt => receipt.CreatedAt).HasDefaultValueSql(SinkCycleReceipt.NowSql(databaseType)).ValueGeneratedOnAdd();
             entity.HasIndex(receipt => receipt.CreatedAt);
+        })
+        .Entity<SinkAppliedPartition>(entity =>
+        {
+            entity.ToTable(WellKnownTableNames.SinkAppliedLedger);
+            entity.HasKey(entry => new { entry.ReadModel, entry.PartitionHash }).HasName($"PK_{WellKnownTableNames.SinkAppliedLedger}");
+            entity.Property(entry => entry.ReadModel).HasColumnName("read_model").HasMaxLength(256);
+            entity.Property(entry => entry.PartitionHash).HasColumnName("partition_hash").HasMaxLength(64);
+            entity.Property(entry => entry.Partition).HasColumnName("partition_key");
+            entity.Property(entry => entry.SequenceNumber).HasColumnName("sequence_number");
         })
         .SharedTypeEntity<DynamicReadModelEntity>(tableName, entity =>
         {

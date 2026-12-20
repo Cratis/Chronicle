@@ -206,6 +206,11 @@ public static class WellKnownTableNames
     public const string SinkCycleReceipts = "chronicle_sink_cycle_receipts";
 
     /// <summary>
+    /// The read-model database ledger of the last event applied per observer partition.
+    /// </summary>
+    public const string SinkAppliedLedger = "chronicle_sink_applied";
+
+    /// <summary>
     /// The table that holds read model definitions.
     /// </summary>
     public const string ReadModelDefinitions = "ReadModelDefinitions";

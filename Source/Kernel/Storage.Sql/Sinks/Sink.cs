@@ -152,7 +152,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         ILogger<Sink> logger,
         Func<Task<IEnumerable<ReadModelDefinition>>>? registeredReadModels)
     {
-        SinkProvenanceNames.EnsureNotReserved(readModel.ContainerName);
+        SinkProvenanceSchema.EnsureNotReserved(readModel.ContainerName);
         _logger = logger;
         _registeredReadModels = registeredReadModels;
         _telemetry = SqlStorageTelemetry.For(database);
@@ -256,6 +256,17 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
 
         var id = GetIdString(key);
         await using var scope = await OpenActiveScope();
+
+        if (mode == SinkWriteMode.ExactlyOnce)
+        {
+            mode = SinkWriteMode.Always;
+            if (eventSequenceNumber.IsActualValue &&
+                AppliedClaim(scope.DbContext.TableName, key, changeset.Incoming, eventSequenceNumber) is { } claim)
+            {
+                await EnsureAppliedLedger(scope.DbContext);
+                return await ApplyCycle(new CycleWrite { Scope = scope, Key = key, Id = id, Changeset = changeset, SequenceNumber = eventSequenceNumber, Mode = mode }, claim);
+            }
+        }
 
         if (changeset.HasBeenRemoved())
         {
@@ -490,8 +501,16 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
     public async Task PrepareInitialRun()
     {
         await using var scope = await OpenScope(ActiveTableName);
-        scope.DbContext.Entries.RemoveRange(scope.DbContext.Entries);
-        await scope.DbContext.SaveChangesAsync();
+        var dbContext = scope.DbContext;
+        await EnsureAppliedLedger(dbContext);
+        await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await dbContext.Database.BeginTransactionAsync();
+            await AppliedPartitionsFor(dbContext, dbContext.TableName).ExecuteDeleteAsync();
+            dbContext.Entries.RemoveRange(dbContext.Entries);
+            await dbContext.SaveChangesAsync();
+            await transaction.CommitAsync();
+        });
     }
 
     async Task RemoveContainer(ReadModelContainerName containerName, bool refuseReplayBackup)
@@ -502,6 +521,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
         // replay's backup. Resolve ownership through the marker table on the primary's connection.
         await using var scope = await OpenScope(_tableName);
         await scope.DbContext.EnsureReplayPromotions();
+        await EnsureAppliedLedger(scope.DbContext);
         var database = scope.DbContext.Database;
         var physicalName = PrimaryKeyNames.TableIdentifier(database.GetDatabaseType(), containerName.Value);
         var revertName = containerName.Value;
@@ -518,6 +538,7 @@ public partial class Sink : ISink, ICanReconcileIndexes, ISinkCompositeKeyLookup
             if (!belongsToAnotherReplay)
             {
                 await ExecuteDdl(scope, BuildDropSql(scope, containerName.Value));
+                await AppliedPartitionsFor(scope.DbContext, containerName.Value).ExecuteDeleteAsync();
             }
 
             // Retention calls Remove for each unique logical revert name, even after the read model's

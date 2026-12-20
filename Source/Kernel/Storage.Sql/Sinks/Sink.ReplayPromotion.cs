@@ -29,6 +29,7 @@ public partial class Sink
         await using var scope = await OpenScope(replayName, ConnectionPurpose.Schema);
 
         await scope.DbContext.EnsureReplayPromotions();
+        await EnsureAppliedLedger(scope.DbContext);
         var replayHasRows = await scope.DbContext.Entries.AsNoTracking().AnyAsync();
         var databaseType = scope.DbContext.Database.GetDatabaseType();
         var revertName = context.RevertContainerName.Value;
@@ -84,6 +85,7 @@ public partial class Sink
         if (!replayHasRows)
         {
             // No backup is touched on this path, so its ownership cannot block an empty replay.
+            await AppliedPartitionsFor(scope.DbContext, replayName).ExecuteDeleteAsync();
             await ExecuteDdl(scope, BuildDropSql(scope, replayName));
             return false;
         }
@@ -115,6 +117,12 @@ public partial class Sink
         await PrimaryKeyConstraints.NameAfterTable(scope, _tableName);
         await ReadModelIndexes.NameAfterTable(scope.DbContext, revertName);
         await ReadModelIndexes.NameAfterTable(scope.DbContext, _tableName);
+
+        // Keep the live ledger until the table swap commits. An abandoned replay must not leave its
+        // positions attached to the live rows. Backups retain their own positions until removed.
+        await AppliedPartitionsFor(scope.DbContext, revertName).ExecuteDeleteAsync();
+        await AppliedPartitionsFor(scope.DbContext, _tableName).ExecuteUpdateAsync(set => set.SetProperty(entry => entry.ReadModel, revertName));
+        await AppliedPartitionsFor(scope.DbContext, replayName).ExecuteUpdateAsync(set => set.SetProperty(entry => entry.ReadModel, _tableName));
         await RecordPromotion(scope.DbContext, marker);
         return preservedLegacyBackup;
     }

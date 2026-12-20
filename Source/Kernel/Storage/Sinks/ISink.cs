@@ -29,6 +29,11 @@ public interface ISink
     bool SupportsIsolatedReplace => false;
 
     /// <summary>
+    /// Gets whether <see cref="SinkWriteMode.ExactlyOnce"/> applies to a cycle containing root joins.
+    /// </summary>
+    bool SupportsExactlyOnceJoinWrites => false;
+
+    /// <summary>
     /// Gets a value indicating whether a bulk window is open on the sink, so writes are buffered in it.
     /// </summary>
     /// <remarks>
@@ -37,6 +42,13 @@ public interface ISink
     /// and use the default implementation.
     /// </remarks>
     bool IsInBulkMode => false;
+
+    /// <summary>
+    /// Clears the position recorded by the sink for a partition before starting its replay.
+    /// </summary>
+    /// <param name="partition">The observer partition to replay.</param>
+    /// <returns>The clear operation, or a completed task if the sink does not implement partition clears.</returns>
+    Task ClearAppliedPartition(Key partition) => Task.CompletedTask;
 
     /// <summary>
     /// Revalidates database provenance before a retained pipeline starts another operation.
