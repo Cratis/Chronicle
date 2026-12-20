@@ -14,12 +14,12 @@ namespace Cratis.Chronicle.EventTypes;
 /// Starts the add-only generation backfill again for one event type in one namespace.
 /// </summary>
 /// <remarks>
-/// The run re-scans every event of the type in that namespace's event log. Events that already hold every
-/// registered generation are skipped. The returned <see cref="JobId"/> can be followed, stopped or resumed
+/// The run re-scans every event of the type in every event sequence of that namespace. Events that already
+/// hold every registered generation are skipped. The returned <see cref="JobId"/> can be followed, stopped or resumed
 /// with the existing Jobs operations.
 /// </remarks>
 /// <param name="EventStore">The event store holding the event type.</param>
-/// <param name="Namespace">The namespace whose event log is backfilled.</param>
+/// <param name="Namespace">The namespace whose event sequences are backfilled.</param>
 /// <param name="EventTypeId">The event type to backfill.</param>
 [Command]
 [Cratis.Arc.Authorization.Authorize(Policy = Security.WellKnownAuthorizationPolicies.Administrator)]

@@ -2,9 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.Choreography.Jobs;
+using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Concepts.EventSequences;
 using Cratis.Chronicle.Events.EventSequences.Migrations;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Observation.Reactors.Kernel;
 using Cratis.Chronicle.Storage;
 using Microsoft.Extensions.Logging;
@@ -12,8 +14,8 @@ using Microsoft.Extensions.Logging;
 namespace Cratis.Chronicle.EventSequences.Migrations;
 
 /// <summary>
-/// Reactor that observes <see cref="EventTypeGenerationAdded"/> system events and starts
-/// a backfill only when none is outstanding that can cover the new generation.
+/// Reactor that observes <see cref="EventTypeGenerationAdded"/> system events in the default namespace
+/// and starts backfills across the event store's namespaces.
 /// </summary>
 /// <param name="grainFactory">The <see cref="IGrainFactory"/> for creating grains.</param>
 /// <param name="storage">The storage holding outstanding jobs.</param>
@@ -22,26 +24,48 @@ namespace Cratis.Chronicle.EventSequences.Migrations;
 public class EventTypeGenerationMigrationReactor(IGrainFactory grainFactory, IStorage storage, ILogger<EventTypeGenerationMigrationReactor> logger) : Reactor
 {
     /// <summary>
-    /// Starts a migration job for the new generation unless an outstanding job will cover it.
+    /// Starts a backfill for the new generation in each namespace unless an outstanding job in that namespace will cover it.
     /// </summary>
     /// <param name="event">The event containing the event type and new generation information.</param>
     /// <param name="context">The <see cref="EventContext"/> of the system event.</param>
     /// <returns>Awaitable task.</returns>
+    /// <exception cref="OutstandingGenerationBackfillsCouldNotBeRead">An outstanding job lookup failed in one or more namespaces.</exception>
     public async Task EventTypeGenerationAdded(EventTypeGenerationAdded @event, EventContext context)
     {
-        var lookup = await storage.GetEventStore(context.EventStore).GetNamespace(context.Namespace).Jobs.GetOutstandingGenerationBackfills(@event.EventTypeId);
-        var outstanding = lookup.Match(jobs => jobs, exception => throw new OutstandingGenerationBackfillsCouldNotBeRead(@event.EventTypeId, exception));
-        var existing = outstanding.FirstOrDefault(job => job.Status is not JobStatus.Removing);
-        if (existing is not null)
+        var store = storage.GetEventStore(context.EventStore);
+        var namespaces = await grainFactory.GetGrain<INamespaces>(context.EventStore.Value).GetAll();
+        Exception? firstLookupFailure = null;
+        foreach (var @namespace in new[] { EventStoreNamespaceName.Default }.Union(namespaces))
         {
-            logger.BackfillAlreadyOutstanding(@event.EventTypeId, @event.Generation, context.EventStore, existing.Id, existing.Status);
-            return;
+            var lookup = await store.GetNamespace(@namespace).Jobs.GetOutstandingGenerationBackfills(@event.EventTypeId);
+            if (!lookup.TryGetResult(out var outstanding))
+            {
+                lookup.TryGetException(out var exception);
+                firstLookupFailure ??= exception;
+                continue;
+            }
+
+            var existing = outstanding.FirstOrDefault(job => job.Status is not JobStatus.Removing);
+            if (existing is not null)
+            {
+                logger.BackfillAlreadyOutstanding(@event.EventTypeId, @event.Generation, context.EventStore, existing.Id, existing.Status);
+                continue;
+            }
+
+            logger.StartingMigrationJob(@event.EventTypeId, @event.Generation, context.EventStore, @namespace);
+
+            var jobsManager = grainFactory.GetJobsManager(context.EventStore, @namespace);
+            var started = await jobsManager.Start<IBackfillEventTypeGenerations, BackfillEventTypeGenerationsRequest>(
+                new BackfillEventTypeGenerationsRequest(@event.EventTypeId));
+            if (started.TryGetError(out var error))
+            {
+                logger.BackfillCouldNotBeStarted(@event.EventTypeId, @event.Generation, context.EventStore, @namespace, error);
+            }
         }
 
-        logger.StartingMigrationJob(@event.EventTypeId, @event.Generation, context.EventStore);
-
-        var jobsManager = grainFactory.GetJobsManager(context.EventStore, context.Namespace);
-        await jobsManager.Start<IBackfillEventTypeGenerations, BackfillEventTypeGenerationsRequest>(
-            new BackfillEventTypeGenerationsRequest(@event.EventTypeId));
+        if (firstLookupFailure is not null)
+        {
+            throw new OutstandingGenerationBackfillsCouldNotBeRead(@event.EventTypeId, firstLookupFailure);
+        }
     }
 }

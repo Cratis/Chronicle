@@ -7,6 +7,7 @@ using Cratis.Choreography.Storage.Jobs;
 using Cratis.Chronicle.Concepts;
 using Cratis.Chronicle.Concepts.Events;
 using Cratis.Chronicle.Events.EventSequences.Migrations;
+using Cratis.Chronicle.Namespaces;
 using Cratis.Chronicle.Storage;
 using Cratis.Monads;
 using Microsoft.Extensions.Logging;
@@ -15,28 +16,18 @@ namespace Cratis.Chronicle.EventSequences.Migrations.for_EventTypeGenerationMigr
 
 public class a_reactor : Specification
 {
+    protected static readonly EventStoreNamespaceName OtherNamespace = "tenant-b";
     protected EventTypeGenerationMigrationReactor _reactor;
     protected IJobsManager _jobsManager;
     protected IJobStorage _jobStorage;
+    protected Dictionary<EventStoreNamespaceName, (IJobsManager Manager, IJobStorage Storage)> _jobs = [];
+    protected IEnumerable<EventStoreNamespaceName> _namespaces = [EventStoreNamespaceName.Default];
     protected ImmutableList<JobState> _outstanding = ImmutableList<JobState>.Empty;
     protected EventTypeGenerationAdded _event;
     protected EventContext _context;
-    IStorage _storage;
 
     void Establish()
     {
-        var grainFactory = Substitute.For<IGrainFactory>();
-        _jobsManager = Substitute.For<IJobsManager>();
-        grainFactory.GetGrain<IJobsManager>(Arg.Any<long>(), Arg.Any<string>(), Arg.Any<string>()).Returns(_jobsManager);
-        _jobsManager
-            .Start<IBackfillEventTypeGenerations, BackfillEventTypeGenerationsRequest>(Arg.Any<BackfillEventTypeGenerationsRequest>())
-            .Returns(Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
-        _storage = Substitute.For<IStorage>();
-        _jobStorage = Substitute.For<IJobStorage>();
-        _storage.GetEventStore(Arg.Any<EventStoreName>()).GetNamespace(Arg.Any<EventStoreNamespaceName>()).Jobs.Returns(_jobStorage);
-        _jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult(Catch<IImmutableList<JobState>>.Success(_outstanding)));
-        _reactor = new EventTypeGenerationMigrationReactor(grainFactory, _storage, Substitute.For<ILogger<EventTypeGenerationMigrationReactor>>());
-
         _event = new EventTypeGenerationAdded("backfilled-type", 2, "{}");
         _context = EventContext.From(
             new EventStoreName("some-event-store"),
@@ -48,5 +39,29 @@ public class a_reactor : Specification
             EventStreamId.Default,
             EventSequenceNumber.First,
             new CorrelationId(Guid.NewGuid()));
+
+        var grainFactory = Substitute.For<IGrainFactory>();
+        var namespaces = Substitute.For<INamespaces>();
+        grainFactory.GetGrain<INamespaces>(_context.EventStore.Value).Returns(namespaces);
+        namespaces.GetAll().Returns(_ => Task.FromResult(_namespaces));
+
+        var storage = Substitute.For<IStorage>();
+        var store = storage.GetEventStore(_context.EventStore);
+        foreach (var @namespace in new[] { EventStoreNamespaceName.Default, OtherNamespace })
+        {
+            var jobs = Substitute.For<IJobsManager>();
+            grainFactory.GetGrain<IJobsManager>(0, new JobsManagerKey(_context.EventStore, @namespace)).Returns(jobs);
+            jobs.Start<IBackfillEventTypeGenerations, BackfillEventTypeGenerationsRequest>(Arg.Any<BackfillEventTypeGenerationsRequest>())
+                .Returns(Task.FromResult(Result<JobId, StartJobError>.Success(JobId.New())));
+
+            var jobStorage = Substitute.For<IJobStorage>();
+            store.GetNamespace(@namespace).Jobs.Returns(jobStorage);
+            jobStorage.GetJobs(Arg.Any<JobQuery>()).Returns(_ => Task.FromResult(Catch<IImmutableList<JobState>>.Success(
+                @namespace == EventStoreNamespaceName.Default ? _outstanding : [])));
+            _jobs.Add(@namespace, (jobs, jobStorage));
+        }
+
+        (_jobsManager, _jobStorage) = _jobs[EventStoreNamespaceName.Default];
+        _reactor = new EventTypeGenerationMigrationReactor(grainFactory, storage, Substitute.For<ILogger<EventTypeGenerationMigrationReactor>>());
     }
 }
