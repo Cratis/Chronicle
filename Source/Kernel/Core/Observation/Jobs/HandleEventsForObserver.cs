@@ -1051,7 +1051,23 @@ public partial class HandleEventsForObserver(
         logger.FailedHandlingEvents(partition, handledCount, lastEventSequenceNumberAttempted, lastSuccessfullyHandledEventSequenceNumber);
         var failedAt = lastEventSequenceNumberAttempted.IsActualValue ? lastEventSequenceNumberAttempted : currentState.StartEventSequenceNumber;
         if (!await FlushReplayReports()) return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);
-        await _observer.PartitionFailed(partition, failedAt, eventObserverResult.ExceptionMessages, eventObserverResult.ExceptionStackTrace, FailureKind.Handling, failurePolicy: eventObserverResult.FailurePolicy);
+        if (eventObserverResult.WebhookGone is { } gone)
+        {
+            await _observer.PartitionFailed(
+                partition,
+                eventObserverResult.FailedAt.IsActualValue ? eventObserverResult.FailedAt : failedAt,
+                eventObserverResult.ExceptionMessages,
+                eventObserverResult.ExceptionStackTrace,
+                FailureKind.Handling,
+                null,
+                null,
+                new PartitionFailureContext(eventObserverResult.FailurePolicy) { WebhookGone = gone });
+        }
+        else
+        {
+            await _observer.PartitionFailed(partition, failedAt, eventObserverResult.ExceptionMessages, eventObserverResult.ExceptionStackTrace, FailureKind.Handling, failurePolicy: eventObserverResult.FailurePolicy);
+        }
+
         if (!Advanced(await FlushFromWork()))
         {
             return (ClosedResult(), lastSuccessfullyHandledEventSequenceNumber);

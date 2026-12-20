@@ -144,6 +144,7 @@ orleans [Alias("Cratis.Chronicle.Alerts.ObserverAlertSnapshot")] Cratis.Chronicl
   [Id(6)] Revision: long
   [Id(7)] QuarantineEpisodeId: System.Guid?
   [Id(8)] Endings: System.Collections.Generic.IReadOnlyDictionary<System.Guid,Cratis.Chronicle.Concepts.Alerts.AlertClearedReason>
+  [Id(9)] WebhookRetirement: Cratis.Chronicle.Storage.Observation.WebhookRetirement
   [Id(0,Level=0,Constructor=true)] Observer: Cratis.Chronicle.Concepts.Observation.ObserverKey
   [Id(1,Level=0,Constructor=true)] FailedPartitions: System.Collections.Generic.IReadOnlyCollection<Cratis.Chronicle.Alerts.FailedPartitionSnapshot>
   [Id(2,Level=0,Constructor=true)] IsQuarantined: bool
@@ -1294,6 +1295,7 @@ orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscriberResult")] Cratis.
   [Id(5)] FailedAt: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(6)] Deferral: Cratis.Chronicle.Concepts.Observation.PartitionDeferral
   [Id(7)] FailurePolicy: Cratis.Chronicle.Observation.WebhookDeliveryFailurePolicy
+  [Id(8)] WebhookGone: Cratis.Chronicle.Observation.WebhookGoneDelivery
   [Id(0,Level=0,Constructor=true)] State: Cratis.Chronicle.Observation.ObserverSubscriberState
   [Id(1,Level=0,Constructor=true)] LastSuccessfulObservation: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(2,Level=0,Constructor=true)] ExceptionMessages: System.Collections.Generic.IEnumerable<string>
@@ -1320,6 +1322,7 @@ orleans [Alias("Cratis.Chronicle.Observation.ObserverSubscription")] Cratis.Chro
   [Id(6,Level=0,Constructor=true)] IsReplayable: bool
   [Id(7,Level=0,Constructor=true)] Filters: Cratis.Chronicle.Concepts.Observation.ObserverFilters
 orleans [Alias("Cratis.Chronicle.Observation.PartitionFailureContext")] Cratis.Chronicle.Observation.PartitionFailureContext
+  [Id(4)] WebhookGone: Cratis.Chronicle.Observation.WebhookGoneDelivery
   [Id(0,Level=0,Constructor=true)] Policy: Cratis.Chronicle.Observation.WebhookDeliveryFailurePolicy
   [Id(1,Level=0,Constructor=true)] DeliveryFence: Cratis.Chronicle.Concepts.Observation.DeliveryFenceContext
   [Id(2,Level=0,Constructor=true)] ReplayEpoch: Cratis.Chronicle.Concepts.Observation.ReplayEpoch
@@ -1334,6 +1337,9 @@ enum Cratis.Chronicle.Observation.WebhookDeliveryFailurePolicy : int
   ParkPartition = 2
   PauseObserver = 1
   Retry = 0
+orleans [Alias("Cratis.Chronicle.Observation.WebhookGoneDelivery")] Cratis.Chronicle.Observation.WebhookGoneDelivery
+  [Id(0,Level=0,Constructor=true)] LifecycleId: System.Guid
+  [Id(1,Level=0,Constructor=true)] Retirement: Cratis.Chronicle.Storage.Observation.WebhookRetirement
 orleans [Alias("Cratis.Chronicle.Occurrences.EffectReceipt")] Cratis.Chronicle.Occurrences.EffectReceipt
   [Id(0,Level=0,Constructor=true)] OccurrenceId: string
   [Id(1,Level=0,Constructor=true)] EffectKey: string
@@ -1631,6 +1637,7 @@ orleans [Alias("Cratis.Chronicle.Storage.Observation.ObserverState")] Cratis.Chr
   [Id(27)] QuarantineReason: Cratis.Chronicle.Storage.Observation.ObserverQuarantineReason
   [Id(28)] QuarantineReasonEpisodeId: System.Guid?
   [Id(29)] HeldBackDeliveries: System.Collections.Generic.IEnumerable<Cratis.Chronicle.Storage.Observation.HeldBackPartition>
+  [Id(30)] WebhookRetirement: Cratis.Chronicle.Storage.Observation.WebhookRetirement
   [Id(0,Level=0,Constructor=true)] Identifier: Cratis.Chronicle.Concepts.Observation.ObserverId
   [Id(1,Level=0,Constructor=true)] LastHandledEventSequenceNumber: Cratis.Chronicle.Concepts.Events.EventSequenceNumber
   [Id(2,Level=0,Constructor=true)] RunningState: Cratis.Chronicle.Concepts.Observation.ObserverRunningState
@@ -1703,6 +1710,9 @@ orleans [Alias("Cratis.Chronicle.Storage.Observation.WebhookProbeState")] Cratis
   [Id(1,Level=0,Constructor=true)] QuarantineId: System.Guid
   [Id(2,Level=0,Constructor=true)] Due: System.DateTimeOffset
   [Id(3,Level=0,Constructor=true)] Failures: int
+orleans [Alias("Cratis.Chronicle.Storage.Observation.WebhookRetirement")] Cratis.Chronicle.Storage.Observation.WebhookRetirement
+  [Id(0,Level=0,Constructor=true)] Authority: string
+  [Id(1,Level=0,Constructor=true)] Occurred: System.DateTimeOffset
 enum Cratis.Chronicle.Storage.Occurrences.EffectOutcome : int
   Appended = 0
   NoEvents = 1

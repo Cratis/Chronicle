@@ -52,11 +52,13 @@ public partial class HandleEventsForPartition
     /// <param name="StackTrace">The stack trace.</param>
     /// <param name="Kind">The kind of failure.</param>
     /// <param name="Policy">The delivery recovery policy.</param>
+    /// <param name="WebhookGone">The lifecycle-scoped HTTP 410 report.</param>
     sealed record BatchFailure(
         string[] Messages,
         string StackTrace,
         FailureKind Kind,
-        WebhookDeliveryFailurePolicy Policy = WebhookDeliveryFailurePolicy.Retry);
+        WebhookDeliveryFailurePolicy Policy = WebhookDeliveryFailurePolicy.Retry,
+        WebhookGoneDelivery? WebhookGone = null);
 
     /// <summary>
     /// What came of applying one batch: carry on, stop with a result, or fail the batch.
