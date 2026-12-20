@@ -76,6 +76,7 @@ public partial class Observer
             AlertDisposition = _alertDisposition,
             QuarantineEpisodeId = _quarantineEpisodeId,
             WebhookProbe = _webhookProbe,
+            WebhookRetirement = _webhookRetirement,
             DeliveryFences = DeliveryFenceSnapshot(),
             HeldBackDeliveries = HeldBackSnapshot(),
             DurableSubscription = DurableSubscriptionToWrite(),

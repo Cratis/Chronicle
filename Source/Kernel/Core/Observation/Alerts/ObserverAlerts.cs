@@ -88,7 +88,7 @@ public class ObserverAlerts(
             // authorize removal unless this non-interleaved barrier and the subsequent history read succeed.
             // A healthy report from an activation that already folded the history and knows no open incident has
             // nothing to close, so the barrier and the history read are skipped (#6113).
-            var quiet = snapshot.FailedPartitions.Count == 0 && !snapshot.IsQuarantined;
+            var quiet = snapshot.FailedPartitions.Count == 0 && !snapshot.IsQuarantined && snapshot.WebhookRetirement is null;
             if (!(quiet && _historyLoaded && _openIncidents.Count == 0))
             {
                 await GrainFactory.GetSystemEventSequence().DrainAppends();
@@ -171,7 +171,8 @@ public class ObserverAlerts(
             source.AlertLifecycleId == snapshot.LifecycleId &&
             source.AlertRevision == snapshot.Revision &&
             source.AlertDisposition == snapshot.Disposition &&
-            source.QuarantineEpisodeId == snapshot.QuarantineEpisodeId;
+            source.QuarantineEpisodeId == snapshot.QuarantineEpisodeId &&
+            source.WebhookRetirement == snapshot.WebhookRetirement;
     }
 
     async Task RefreshHistory()

@@ -278,7 +278,8 @@ public partial class HandleEventsForPartition
             eventObserverResult.ExceptionMessages.ToArray(),
             eventObserverResult.ExceptionStackTrace,
             FailureKind.Handling,
-            eventObserverResult.FailurePolicy);
+            eventObserverResult.FailurePolicy,
+            eventObserverResult.WebhookGone);
         if (eventObserverResult.HandledAnyEvents)
         {
             var failedEvent = batch.HandledEvents.FirstOrDefault(e => e.Context.SequenceNumber > eventObserverResult.LastSuccessfulObservation);

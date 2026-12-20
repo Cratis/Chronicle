@@ -7,6 +7,7 @@ using Cratis.Chronicle.Concepts.Alerts;
 using Cratis.Chronicle.Concepts.Observation;
 using Cratis.Chronicle.Concepts.Projections;
 using Cratis.Chronicle.Observation.Alerts;
+using Cratis.Chronicle.Storage.Observation;
 
 namespace Cratis.Chronicle.Observation;
 
@@ -24,6 +25,7 @@ public partial class Observer
     long _alertRevision;
     AlertDisposition _alertDisposition;
     Guid? _quarantineEpisodeId;
+    WebhookRetirement? _webhookRetirement;
     bool _alertReconciliationPending;
     bool _alertReportRequested;
     bool _alertStateNeedsPersistence;
@@ -163,6 +165,7 @@ public partial class Observer
                     LifecycleId = source.AlertLifecycleId,
                     Revision = source.AlertRevision,
                     QuarantineEpisodeId = source.QuarantineEpisodeId,
+                    WebhookRetirement = source.WebhookRetirement,
                     Endings = _alertEndings.ToImmutableDictionary(_ => _.Key.Value, _ => _.Value)
                 };
             }
@@ -233,6 +236,7 @@ public partial class Observer
     void ScheduleActivationAlertReportIfNeeded()
     {
         if (_alertReconciliationPending ||
+            State.WebhookRetirement is not null ||
             Failures.HasFailedPartitions ||
             State.RunningState == ObserverRunningState.Quarantined)
         {
@@ -273,6 +277,8 @@ public partial class Observer
         _alertDisposition = State.AlertDisposition;
         _quarantineEpisodeId = State.QuarantineEpisodeId;
 
+        _webhookRetirement = State.WebhookRetirement;
+
         // The state provider supplies an identifier even for missing records. Consult storage rather than
         // treating a management probe (or a shared definition in another namespace) as observer creation.
         var source = await storage.GetEventStore(_observerKey.EventStore).GetNamespace(_observerKey.Namespace).Observers.Get(_observerId);
@@ -291,6 +297,33 @@ public partial class Observer
         }
 
         await EnsureAlertState();
+        await ClearStaleWebhookRetirement();
+    }
+
+    /// <summary>
+    /// Drops a retirement record that no longer stands because the observer is not retired.
+    /// </summary>
+    /// <remarks>
+    /// An older kernel that does not know the record can re-register the observer and leave the record behind. After
+    /// upgrading again the record would fence a healthy webhook, so it is cleared and persisted. The retained alert it
+    /// raised may still be open, and the older kernel may have released the alert reminder, so a report is requested
+    /// through the reminder to close it durably. Runs after <see cref="EnsureAlertState"/> so the write is not skipped.
+    /// </remarks>
+    async Task ClearStaleWebhookRetirement()
+    {
+        if (IsRetired || State.WebhookRetirement is null)
+        {
+            return;
+        }
+
+        _webhookRetirement = null;
+        State = State with { WebhookRetirement = null };
+        ChangeAlertState();
+        await WriteStateAsync();
+
+        // Registered here rather than in a separate turn: the reminder is the durable retry that closes the alert.
+        _alertReminderRegistered = true;
+        await this.RegisterOrUpdateReminder(AlertReminderName, AlertReminderDueTime, _minimumRetryReminderPeriod);
     }
 
     /// <summary>
@@ -322,6 +355,7 @@ public partial class Observer
             !_observerExists ||
             _alertReconciliationPending ||
             _alertStateNeedsPersistence ||
+            _webhookRetirement is not null ||
             Failures.HasFailedPartitions ||
             State.RunningState == ObserverRunningState.Quarantined)
         {
@@ -368,7 +402,8 @@ public partial class Observer
         _alertLifecycleId = State.AlertLifecycleId;
         _alertRevision = State.AlertRevision;
         _quarantineEpisodeId = State.QuarantineEpisodeId;
-        if (IsRetired)
+        _webhookRetirement = State.WebhookRetirement;
+        if (IsRetired && _webhookRetirement is null)
         {
             await DiscardFailedPartitions(AlertClearedReason.Removed);
             await LeaveQuarantineForSubscription();
@@ -383,6 +418,7 @@ public partial class Observer
             _alertRevision = 0;
             _alertDisposition = AlertDisposition.Active;
             _projectionDefinitionExists = null;
+            _webhookRetirement = null;
             ChangeAlertState();
             await WriteStateAsync();
         }
@@ -441,7 +477,7 @@ public partial class Observer
         // reactivation can determine whether the source still exists.
         if (_removed) return;
 
-        if (_alertReconciliationPending || Failures.HasFailedPartitions ||
+        if (_alertReconciliationPending || _webhookRetirement is not null || Failures.HasFailedPartitions ||
             (_alertDisposition == AlertDisposition.Active && State.RunningState == ObserverRunningState.Quarantined))
         {
             await ReportAlertState();

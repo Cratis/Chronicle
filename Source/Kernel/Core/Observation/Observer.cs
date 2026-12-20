@@ -1157,6 +1157,7 @@ public partial class Observer(
             }
 
             if (IsRetiredAndNotReactivating(reactivateRetired)) return;
+            if (State.WebhookRetirement is not null && (automatic || recovering || !typeof(IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber)))) return;
 
             // Only an accepted subscription may move the definition; persist ownership before any cleanup writes.
             await ClaimDefinitionForKey(type);
@@ -1165,12 +1166,14 @@ public partial class Observer(
             PublishFailedPartitionsGauge();
             await PositionAtForkPointWhenNew(storageWasReset);
             await ApplyPendingStartAtTail(storageWasReset);
-            await BeginAlertLifecycle();
+            var clearingWebhookRetirement = State.WebhookRetirement is not null;
+            if (!clearingWebhookRetirement) await BeginAlertLifecycle();
             var webhookSubscription = typeof(IWebhookObserverSubscriber).IsAssignableFrom(typeof(TObserverSubscriber));
             if (webhookSubscription)
             {
                 await SetUpSubscription<TObserverSubscriber>(type, eventTypes, siloAddress, subscriberArgs, isReplayable, filters, generationDelivery);
                 if (!await ValidateStoredWebhookTarget()) return;
+                if (clearingWebhookRetirement) await BeginAlertLifecycle();
             }
 
             if (recovering)
